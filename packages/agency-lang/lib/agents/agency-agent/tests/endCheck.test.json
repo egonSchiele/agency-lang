@@ -1,0 +1,77 @@
+{
+  "sourceFile": "endCheck.agency",
+  "tests": [
+    {
+      "nodeName": "aCallersBlockRunsTheTurn",
+      "description": "an unfinished reply is continued through the block the caller passed",
+      "input": "",
+      "expectedOutput": "\"done by the caller|The task is not finished. Continue it now, or say why you can't.\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": {
+        "endCheck": [
+          {
+            "decide": {
+              "answer": {
+                "type": "choice",
+                "choice": "unfinished",
+                "confidence": 0.9,
+                "probabilities": {}
+              }
+            }
+          },
+          {
+            "decide": {
+              "answer": {
+                "type": "choice",
+                "choice": "finished",
+                "confidence": 0.9,
+                "probabilities": {}
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "nodeName": "aBlockedReplyIsPushedOnce",
+      "description": "a second blocked answer ends the run after one push",
+      "input": "",
+      "expectedOutput": "\"still blocked 1|1\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": {
+        "endCheck": [
+          {
+            "decide": {
+              "answer": {
+                "type": "choice",
+                "choice": "blocked",
+                "confidence": 0.9,
+                "probabilities": {}
+              }
+            }
+          },
+          {
+            "decide": {
+              "answer": {
+                "type": "choice",
+                "choice": "blocked",
+                "confidence": 0.9,
+                "probabilities": {}
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

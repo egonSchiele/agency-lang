@@ -1,14 +1,15 @@
 /** @module
   @summary The check at the end of a one-shot turn. A run nobody watches
   ends on the brain's first text reply, so the router's decision model reads
-  that reply, and a reply that says work remains gets up to two more turns.
+  that reply. A reply that says work remains gets up to two more turns, and
+  one that says the brain is blocked is told once to decide for itself. The
+  caller passes the turn to run, as a block.
   See docs/dev/agents/agent-brains.md.
 */
 import { modelOptions } from "std::llm"
 import { userMessage } from "std::thread"
 
 import { getRouterModel, getRouterProvider } from "../shared.agency"
-import { runContinueTurn } from "./turn.agency"
 import { formatTurnFailure } from "./utils.agency"
 import { _debug } from "agency-lang/stdlib-lib/statelog.js"
 
@@ -18,6 +19,17 @@ static const MAX_CONTINUE_TURNS = 2
 static const END_CHECK_TIMEOUT = 10s
 
 export static const CONTINUE_MESSAGE = "The task is not finished. Continue it now, or say why you can't."
+
+export static const BLOCKED_MESSAGE = "No one will reply to you. Decide yourself and continue, or say what makes the task impossible."
+
+type Push = { message: string; times: number }
+
+// What each answer gets: the message sent to the brain, and how many times
+// in one run. An answer with no row ("finished") ends the run.
+static const PUSHES = {
+  unfinished: { message: CONTINUE_MESSAGE, times: MAX_CONTINUE_TURNS },
+  blocked: { message: BLOCKED_MESSAGE, times: 1 }
+}
 
 static const END_CHECK_QUESTION = """That was the last reply an agent wrote at the end of a task. Nobody is watching the run, so the agent cannot ask a question and wait for an answer. Which one is true?
 finished: the reply says the task is done. A reply that says the task is done is finished even when it adds that a final check could not be repeated, or offers optional extra work.
@@ -44,13 +56,12 @@ def askEndCheck(reply: string, model: string, provider: string): ReplyState {
   return state
 }
 
-// True only when the check ran and said "unfinished". No router model, or a
-// failed question, reads as finished: a check that cannot run never keeps a
-// run going.
-def replyIsUnfinished(reply: string): boolean {
+// What the check said about a reply. No router model, or a failed question,
+// reads as finished: a check that cannot run never keeps a run going.
+def endCheckState(reply: string): ReplyState {
   const model = getRouterModel()
   if (model == "") {
-    return false
+    return "finished"
   }
   // Recorded in the statelog, not printed: a one-shot run's output is the
   // reply and the session's cost, and nothing else.
@@ -59,35 +70,42 @@ def replyIsUnfinished(reply: string): boolean {
     _debug("end check failed", {
       error: asked.error
     })
-    return false
+    return "finished"
   }
+  // The cast: a Result's value loses the union's literal types.
+  const state = asked.value as ReplyState
   _debug("end check", {
-    state: asked.value
+    state: state
   })
-  return asked.value == "unfinished"
+  return state
 }
 
-export def finishUnfinishedTask(reply: string): string {
+export def finishUnfinishedTask(reply: string, block: (message: string) -> Result<string>): string {
   """
-  Give the brain up to two more turns while its reply says work remains,
-  and return the last reply. Call only after a turn that succeeded.
+  Give the brain up to two more turns while its reply says work remains or
+  says it is blocked, and return the last reply. A blocked reply is pushed
+  once. Call only after a turn that succeeded.
 
   @param reply - The brain's reply to the user's message
+  @param block - Runs one more turn of the brain with the message it is given
   """
   let current = reply
   let extraTurns = 0
-  let keepGoing = replyIsUnfinished(current)
-  while (keepGoing) {
-    const next = try runContinueTurn(CONTINUE_MESSAGE)
+  let pushed: Record<string, number> = {}
+  while (extraTurns < MAX_CONTINUE_TURNS) {
+    const state = endCheckState(current)
+    const push = PUSHES[state]
+    const given = pushed[state] ?? 0
+    if (push == null || given >= push.times) {
+      return current
+    }
+    pushed[state] = given + 1
+    const next = try block(push.message)
     extraTurns = extraTurns + 1
     if (next is failure(problem)) {
       return "${current}\n\n${formatTurnFailure("${problem}")}"
     } else if (next is success(text)) {
       current = text ?? ""
-    }
-    keepGoing = false
-    if (extraTurns < MAX_CONTINUE_TURNS) {
-      keepGoing = replyIsUnfinished(current)
     }
   }
   return current

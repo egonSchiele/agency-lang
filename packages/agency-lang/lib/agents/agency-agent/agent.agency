@@ -45,6 +45,7 @@ import {
   setBrainName,
   resolveBrainName,
   resolveStartTarget,
+  runContinueTurn,
   runTurnResult,
   startTargetsFor,
  } from "./lib/turn.agency"
@@ -78,7 +79,9 @@ def oneShot(args: any, brainName: string, target: string, prompt: string) {
       // work remains gets more turns. A start target runs a program, not
       // the brain, and has nothing to continue.
       if (target == "") {
-        reply = finishUnfinishedTask(reply)
+        reply = finishUnfinishedTask(reply) as message {
+          return runContinueTurn(message)
+        }
       }
     } else if (result is failure(problem)) {
       reply = formatTurnFailure("${problem}")

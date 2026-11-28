@@ -347,16 +347,24 @@ describe("builtinPolicy", () => {
       origin: "test",
     });
     const policyDir = "/work/agent-home/session-policies";
+    const libraryDir = "/work/agent-home/policies";
     const writes = [
       ...["std::write", "std::writeBinary", "std::edit"].flatMap((effect) => [
         raised(effect, { dir: policyDir, filename: "s1.json" }),
+        raised(effect, { dir: libraryDir, filename: "strict.json" }),
+        raised(effect, { dir: libraryDir, filename: "strict.meta.json" }),
         raised(effect, { dir: "/work/agent-home", filename: "policy.json" }),
         raised(effect, { dir: "/work/agent-home", filename: "session-policy.json" }),
       ]),
       raised("std::mkdir", { dir: policyDir }),
+      raised("std::mkdir", { dir: libraryDir }),
     ];
-    for (const name of ["recommended", "minimal", "with-writes"]) {
-      const p = builtinPolicy(name, "/work")!;
+    const policies = ["recommended", "minimal", "with-writes"].map((name) => ({
+      name,
+      policy: builtinPolicy(name, "/work")!,
+    }));
+    policies.push({ name: "portable with-writes", policy: portableBuiltinPolicy("with-writes")! });
+    for (const { name, policy: p } of policies) {
       for (const write of writes) {
         const decided = checkPolicyExplicit(p, write, dirs);
         expect(decided?.type, `${name} ${write.effect} ${JSON.stringify(write.data)}`).not.toBe(
@@ -391,6 +399,8 @@ describe("builtinPolicy", () => {
     for (const file of [
       "/work/agent-home/session-policies/s1.json",
       "/work/agent-home/session-policies",
+      "/work/agent-home/policies/strict.json",
+      "/work/agent-home/policies",
       "/work/agent-home/policy.json",
       "/work/agent-home/session-policy.json",
       "/work/agent-home",

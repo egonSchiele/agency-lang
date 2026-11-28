@@ -3,7 +3,7 @@
   "packageManager": "pnpm@12.4.2",
   "private": true,
   "scripts": {
-    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "prepare": "[ -n \"$AGENCY_NO_GIT_HOOKS\" ] || ! git rev-parse --git-dir >/dev/null 2>&1 || git config core.hooksPath .githooks || true",
     "build": "pnpm -r --if-present --stream run build",
     "test": "pnpm -r --if-present --stream run test",
     "test:run": "pnpm -r --if-present --stream run test:run",

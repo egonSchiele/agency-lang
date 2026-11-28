@@ -13,6 +13,12 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "defaultInASavedSessionLinksToTheSavedPolicy",
+      "input": "",
+      "expectedOutput": "[\"saved\",\"no-copy\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "savedSessionCopiesNamedPolicy",
       "input": "",
       "expectedOutput": "[\"own-copy\",\"reject\",\"reject\"]",

@@ -200,13 +200,16 @@ what they resolve to as its own policy file,
   own state would be the saving sitting's after a resume with other
   flags.
 - **`--policy <id>`**, a named policy in `<agent home>/policies/` (see
-  "Named policies" in `approval-policies.md`), and `--policy default`,
-  which is `policy.json`, behave as a path does. A saved session gets a
-  copy of the policy as its own file, and its "always" answers go to the
-  copy, never to the named policy. A session that isn't saved, such as an
-  incognito one, has no file of its own, so its "always" answers are
-  written to the named policy's file, which every session using it
-  shares.
+  "Named policies" in `approval-policies.md`), behaves as a path does. A
+  saved session gets a copy of the policy as its own file, and its
+  "always" answers go to the copy, never to the named policy. A session
+  that isn't saved, such as an incognito one, has no file of its own, so
+  its "always" answers are written to the named policy's file, which every
+  session using it shares.
+- **`--policy default`** is exactly no `--policy`: the session runs under
+  `policy.json`, its "always" answers go there, and it gets no copy
+  (`policyFlag`). Given to `agency run` or `perry -p`, it reads
+  `policy.json`, and a missing one is an error that says so.
 
 The record's `policy` field is something else: the id of a named policy
 the session *links* to, written by a front-end that keeps sessions on

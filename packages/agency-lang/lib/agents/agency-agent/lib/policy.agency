@@ -47,9 +47,10 @@ export def printPolicyHelp() {
 }
 
 /** What `--policy` names, as the rest of `getPolicyForAgent` reads it:
-  `default` is the saved policy, as no `--policy` is, and the id of a
-  named policy is its file, so it behaves as a path does. A built-in
-  name is never a named policy's id. */
+  `default` is the saved policy, exactly as no `--policy` is (a saved
+  session gets no copy of its own: `policyFlag` in sessionPolicy.agency),
+  and the id of a named policy is its file, so it behaves as a path does.
+  A built-in name is never a named policy's id. */
 def policyArgument(arg: string): string {
   if (arg == "default") {
     return ""

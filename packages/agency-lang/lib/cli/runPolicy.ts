@@ -23,7 +23,13 @@ export type RunPolicyFlags = {
  *  Null when it names neither, so the argument is read as a path. */
 function fileInHome(policy: string, home: string | undefined): string | null {
   if (home === undefined) return null;
-  if (policy === "default") return path.join(home, "policy.json");
+  if (policy === "default") {
+    const saved = path.join(home, "policy.json");
+    if (!existsSync(saved)) {
+      throw new Error(`--policy default reads ${saved}, which doesn't exist yet.`);
+    }
+    return saved;
+  }
   const named = _libraryPolicyFile({ home, id: policy });
   return named.success && existsSync(named.value) ? named.value : null;
 }

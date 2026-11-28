@@ -5,6 +5,7 @@
  */
 import { checkPolicy } from "std::policy"
 import { _createLibraryPolicy } from "agency-lang/stdlib-lib/agentPolicyLibrary.js"
+import { _writePolicyFile } from "agency-lang/stdlib-lib/policy.js"
 import { readCarriedPolicy } from "agency-lang/stdlib-lib/agentSessionPolicy.js"
 
 import { POLICY_DIR, POLICY_PATH } from "../lib/config.agency"
@@ -45,6 +46,21 @@ node namedPolicyResolves(): string[] {
 node defaultIsTheSavedPolicy(): string {
   const { policyFile } = getPolicyForAgent("default", "", "", false)
   return label(policyFile == POLICY_PATH, "saved", "wrong-file")
+}
+
+// A saved session started with `--policy default` is as one started with
+// no --policy: it runs under policy.json, its "always" answers go there,
+// and it gets no copy of its own.
+node defaultInASavedSessionLinksToTheSavedPolicy(): string[] {
+  // A saved policy, so the agent asks no first-run question.
+  _writePolicyFile(POLICY_PATH, { "test::stub": [{ action: "reject" }] }, [])
+  const sessionPolicy = newSessionPolicy("s2", { policy: "default" })
+  const carried = readCarriedPolicy({ home: POLICY_DIR, id: "s2" })
+  let copy = "unreadable"
+  if (carried.success) {
+    copy = label(carried.value == null, "no-copy", "copy")
+  }
+  return [label(sessionPolicy.file == POLICY_PATH, "saved", "wrong-file"), copy]
 }
 
 // A saved session gets a copy of the named policy, and its "always"

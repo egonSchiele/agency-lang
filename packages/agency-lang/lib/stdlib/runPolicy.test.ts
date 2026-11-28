@@ -58,6 +58,15 @@ describe("_resolveRunPolicy with an agent home", () => {
     });
   });
 
+  it("--policy default with no policy.json yet says so", () => {
+    withHome((home) => {
+      const result = _resolveRunPolicy({ policy: "default" }, "/x", home);
+      expect(!result.success && result.error).toBe(
+        `--policy default reads ${path.join(home, "policy.json")}, which doesn't exist yet.`,
+      );
+    });
+  });
+
   it("--policy strict without home is still an unknown policy", () => {
     withHome((home) => {
       writePolicy(path.join(home, "policies", "strict.json"), strict);

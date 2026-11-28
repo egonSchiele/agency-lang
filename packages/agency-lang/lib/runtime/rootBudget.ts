@@ -11,29 +11,66 @@ import type { StateStack } from "./state/stateStack.js";
  *  budget its host bound via runtime-config overrides. `undefined` means "no
  *  cap this dimension"; a value still passes through the disable rule at the
  *  call site (cost < 0 / time <= 0 install nothing). FAILS CLOSED on a
- *  malformed value. */
+ *  malformed value.
+ *
+ *  `hostBudget` is the budget of the program that starts the run, from its
+ *  `hostConfig` option. It beats the env vars, per dimension: a program run
+ *  from inside another run's shell inherits that run's vars, and its own
+ *  flags must still decide its limits, as `agency run --max-cost` decides
+ *  its child's. `contextBudget` never beats the env vars, because it may
+ *  hold a served request's `config.budget`, which must not raise the
+ *  operator's cap. */
 function resolveRootLimits(
   settings: HostSettings,
-  contextBudget?: { maxCost?: number; maxTimeMs?: number },
+  contextBudget?: RootBudget,
+  hostBudget?: RootBudget,
 ): {
   cost?: number;
   timeMs?: number;
 } {
-  const rawCost = settings.read(AGENCY_MAX_COST) ?? undefined;
-  const cost =
-    rawCost !== undefined
-      ? parseBudgetValue(rawCost, AGENCY_MAX_COST)
-      : contextBudget?.maxCost !== undefined
-        ? finiteContextBudget(contextBudget.maxCost, "budget.maxCost")
-        : undefined;
-  const rawTime = settings.read(AGENCY_MAX_TIME) ?? undefined;
-  const timeMs =
-    rawTime !== undefined
-      ? parseBudgetValue(rawTime, AGENCY_MAX_TIME)
-      : contextBudget?.maxTimeMs !== undefined
-        ? finiteContextBudget(contextBudget.maxTimeMs, "budget.maxTime")
-        : undefined;
-  return { cost, timeMs };
+  return {
+    cost: rootLimit({
+      fromHost: hostBudget?.maxCost,
+      hostName: "hostConfig budget.maxCost",
+      raw: settings.read(AGENCY_MAX_COST) ?? undefined,
+      variable: AGENCY_MAX_COST,
+      fromContext: contextBudget?.maxCost,
+      contextName: "budget.maxCost",
+    }),
+    timeMs: rootLimit({
+      fromHost: hostBudget?.maxTimeMs,
+      hostName: "hostConfig budget.maxTime",
+      raw: settings.read(AGENCY_MAX_TIME) ?? undefined,
+      variable: AGENCY_MAX_TIME,
+      fromContext: contextBudget?.maxTimeMs,
+      contextName: "budget.maxTime",
+    }),
+  };
+}
+
+/** A budget as the context holds it: dollars, and milliseconds. */
+export type RootBudget = { maxCost?: number; maxTimeMs?: number };
+
+/** One dimension's limit: the starting program's, else the env var's, else
+ *  the context budget's. */
+function rootLimit(sources: {
+  fromHost: number | undefined;
+  hostName: string;
+  raw: string | undefined;
+  variable: string;
+  fromContext: number | undefined;
+  contextName: string;
+}): number | undefined {
+  if (sources.fromHost !== undefined) {
+    return finiteContextBudget(sources.fromHost, sources.hostName);
+  }
+  if (sources.raw !== undefined) {
+    return parseBudgetValue(sources.raw, sources.variable);
+  }
+  if (sources.fromContext !== undefined) {
+    return finiteContextBudget(sources.fromContext, sources.contextName);
+  }
+  return undefined;
 }
 
 function pushRootGuard(stack: StateStack, guard: CostGuard | TimeGuard): void {
@@ -58,10 +95,11 @@ function pushRootGuard(stack: StateStack, guard: CostGuard | TimeGuard): void {
 export function installRootBudget(
   stack: StateStack,
   host: Host,
-  contextBudget?: { maxCost?: number; maxTimeMs?: number },
+  contextBudget?: RootBudget,
+  hostBudget?: RootBudget,
 ): void {
   if (isIpcMode()) return;
-  const { cost, timeMs } = resolveRootLimits(host.settings, contextBudget);
+  const { cost, timeMs } = resolveRootLimits(host.settings, contextBudget, hostBudget);
   if (cost !== undefined && cost >= 0) pushRootGuard(stack, new CostGuard(cost));
   if (timeMs !== undefined && timeMs > 0)
     pushRootGuard(stack, new TimeGuard(timeMs, undefined, host.clock));
@@ -87,10 +125,11 @@ export function installRootBudget(
 export function reinstallRootBudget(
   stack: StateStack,
   host: Host,
-  contextBudget?: { maxCost?: number; maxTimeMs?: number },
+  contextBudget?: RootBudget,
+  hostBudget?: RootBudget,
 ): void {
   if (isIpcMode()) return;
-  const { cost, timeMs } = resolveRootLimits(host.settings, contextBudget);
+  const { cost, timeMs } = resolveRootLimits(host.settings, contextBudget, hostBudget);
   const clock = host.clock;
   const hostCost = cost !== undefined && cost >= 0 ? cost : undefined;
   const hostTimeMs = timeMs !== undefined && timeMs > 0 ? timeMs : undefined;

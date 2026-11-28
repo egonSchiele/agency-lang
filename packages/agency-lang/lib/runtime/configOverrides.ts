@@ -101,6 +101,9 @@ export async function withRuntimeConfigOverrides<T>(
  *     caps.
  *   • `checkpoints.maxRestores` → the restore cap.
  *
+ * A field added here goes in `HOST_CONFIG_PATHS` (`hostConfigPaths.ts`) too,
+ * unless a run cannot take it once it has started.
+ *
  * Other `client` paths are not applied: `client.statelog` and
  * `client.llamaCpp` are baked only, and the rest (`modelAliases`, `modelsDir`,
  * and so on) are read from the config file at runtime by the code that needs

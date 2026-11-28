@@ -52,8 +52,9 @@ the top-level `observability` master switch:
     directory. `logTraces()` reads it back against the host's working
     directory, so the two differ for a run whose host has its own `cwd`.
   - `logFile` in a run's invocation options replaces this one for that run,
-    and is made absolute against the run's host. See "The log file a
-    program names" in `docs/dev/hosting/per-invocation-config.md`.
+    and is made absolute against the run's host. A host's override of
+    `log.logFile` beats it. See "The log file a program names" in
+    `docs/dev/hosting/per-invocation-config.md`.
 - **`debugMode`** — extra console diagnostics.
 - **`requestTimeoutMs`** — per-request timeout for the remote POST (`DEFAULT_REQUEST_TIMEOUT_MS`,
   1500ms) so a slow or unreachable host can't wedge end-of-run cleanup.

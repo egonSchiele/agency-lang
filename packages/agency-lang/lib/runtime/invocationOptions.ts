@@ -41,13 +41,30 @@ export type InvocationOptions = {
    *  `log.logFile` in `agency.json`. For a program that knows where its
    *  logs belong only once it is running, such as in a folder the user
    *  chose. It takes effect when `observability` is on, and a resume does
-   *  not remember it, so the caller passes it again.
+   *  not remember it, so the caller passes it again. A host's override of
+   *  `log.logFile` (`AGENCY_CONFIG_OVERRIDES`, or a parent run's overrides)
+   *  beats this one.
    *
    *  This is not `config.log.logFile`, which stays inert: `config` may be
    *  built from a request, and a path a caller chose is a way to write any
    *  file. Only the program that starts the run sets this option. A host
    *  that serves requests must never copy a request's field into it. */
   logFile?: string;
+  /** Runtime config from the program that starts the run, such as a file
+   *  named on its command line. It is merged over the compiled config and
+   *  the environment's overrides, and under `config`. It applies the fields
+   *  in `HOST_CONFIG_PATHS` and ignores every other one, `traceFile` and
+   *  `traceDir` included. A resume does not remember it, so the caller
+   *  passes it again.
+   *
+   *  Its `budget` is the starting program's own limit, such as a
+   *  `--max-cost` flag. Unlike `config.budget`, it beats an `AGENCY_MAX_COST`
+   *  or `AGENCY_MAX_TIME` the process inherited. Its `log.logFile` is made
+   *  absolute against the run's host, as `logFile` is.
+   *
+   *  Trusted, like `logFile`: nothing is filtered out for safety. A host
+   *  that serves requests must never copy a request's field into it. */
+  hostConfig?: Partial<AgencyConfig>;
   /** Called with each background job the run starts, right after the run
    *  adds it to its held jobs. For a caller that runs a program one leg at
    *  a time and must know of a job before the leg pauses, such as a
@@ -121,6 +138,8 @@ export type ResolvedInvocation = {
   host?: Host;
   /** The log file for this invocation, when the caller named one. */
   logFile?: string;
+  /** The starting program's runtime config, when the caller sent one. */
+  hostConfig?: Partial<AgencyConfig>;
   /** The `input()` override for this invocation, when the caller sent one. */
   inputOverride?: (prompt: string) => Promise<string>;
   /** The job-start listener for this invocation, when the caller sent one. */
@@ -231,6 +250,7 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
   const host = request.options?.host;
   const inputOverride = request.options?.inputOverride;
   const logFile = request.options?.logFile;
+  const hostConfig = request.options?.hostConfig;
   const onJobStarted = request.options?.onJobStarted;
 
   if (request.kind === "resume") {
@@ -240,6 +260,7 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
       policy,
       host,
       logFile,
+      hostConfig,
       inputOverride,
       onJobStarted,
     };
@@ -254,7 +275,16 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
   if (runId.length === 0) {
     throw new Error("traceId must not be empty");
   }
-  return { runId, contextOverride, policy, host, logFile, inputOverride, onJobStarted };
+  return {
+    runId,
+    contextOverride,
+    policy,
+    host,
+    logFile,
+    hostConfig,
+    inputOverride,
+    onJobStarted,
+  };
 }
 
 /**

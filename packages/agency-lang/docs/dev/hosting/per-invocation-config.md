@@ -101,6 +101,13 @@ await respondToInterrupts(interrupts, responses, { invocation: options });
   write any file. `logFile` sits beside `policy` and `host`: the options only
   the program that starts the run sets. A host that serves requests must never
   copy a request's field into it.
+- **A host's override of `log.logFile` beats the program's own.** The host's
+  override is the `log.logFile` in `AGENCY_CONFIG_OVERRIDES`, or in the
+  overrides a parent run sends its subprocess. The eval harness is the
+  example: it names the file it reads a command agent's record from, and a
+  program that keeps its own log must still write there. One consequence:
+  a subprocess that names a `logFile` for a run loses it to its parent's
+  file, because a parent always sends its log settings.
 - **`observability` still decides whether anything is logged.** With it off,
   naming a file writes nothing.
 - **A resume does not remember it.** The caller passes it again, like the
@@ -110,6 +117,61 @@ await respondToInterrupts(interrupts, responses, { invocation: options });
   other relative path is under the host's working directory. The writer,
   `logTraces()` and a subprocess (through `getStatelogSink`) then open the
   same file, also when the run's host has its own `cwd`.
+
+## Config from the program that starts the run
+
+`InvocationOptions.hostConfig` is runtime config a program hands a run it
+starts in its own process, such as a file named on the program's command
+line:
+
+```ts
+const options = {
+  hostConfig: { client: { openRouter: { provider: { only: ["alibaba"] } } } },
+};
+const result = await main({ ...options });
+await respondToInterrupts(interrupts, responses, { invocation: options });
+```
+
+It exists because `config` cannot carry these fields. `config` may be built
+from a request, so it keeps only its allow-list and drops every `client.*`
+field.
+
+- **It applies the fields in `HOST_CONFIG_PATHS`**
+  (`lib/runtime/hostConfigPaths.ts`): the fields the runtime merge applies,
+  except `traceFile` and `traceDir`. A run truncates its trace file before
+  its execution context exists, so a `hostConfig` cannot move it. Any other
+  field is ignored.
+- **Where it sits.** Lowest first: the compiled config, the environment's
+  overrides, the overrides a parent run sent, `hostConfig`, then `config`.
+- **Its `budget` is the starting program's own, and beats an inherited
+  limit.** The root budget takes each dimension from the first of these
+  that names it (`resolveRootLimits` in `lib/runtime/rootBudget.ts`):
+
+  1. `hostConfig.budget`;
+  2. the `AGENCY_MAX_COST` / `AGENCY_MAX_TIME` variables;
+  3. every other budget: `config.budget`, the environment's overrides, the
+     compiled config.
+
+  A program run from inside another run's shell inherits that run's
+  variables. Its own `--max-cost` must still decide its limit, as
+  `agency run --max-cost` decides its child's, so the flag travels in
+  `hostConfig`. `config.budget` stays below the variables, because a served
+  request may have built it and a request must not raise the operator's
+  cap. A dimension `hostConfig.budget` leaves out is left to the variable.
+- **Its `log.logFile` is the last choice** after a host's override and the
+  run's own `logFile` option. Like that option, it is made absolute against
+  the run's host.
+- **It changes one run.** `createExecutionContext` merges it into that
+  run's execution context and leaves the global context alone. A subprocess
+  of the run gets the run's model settings and tool caps, since
+  `parentConfigOverrides` reads them from the execution context.
+- **A resume does not remember it.** The caller passes it again.
+- **It is trusted, like `logFile`.** Nothing is filtered out for safety. A
+  host that serves requests must never copy a request's field into it.
+- **The node wrapper forwards it by name.** Generated code hands `runNode`
+  each option it knows (`invocationFromWrapperOptions` in
+  `lib/backends/typescriptBuilder.ts`), so a new option needs a line there
+  and in `nodeWrapperParams.ts`.
 
 ## Being told of each job a run starts
 

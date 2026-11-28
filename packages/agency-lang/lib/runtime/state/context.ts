@@ -332,6 +332,9 @@ export class RuntimeContext<T> {
 
   // stored so createExecutionContext can create new StatelogClients
   private statelogConfig: StatelogConfig;
+  /** The `log.logFile` this process's host named, in `AGENCY_CONFIG_OVERRIDES`
+   *  or in the overrides a parent run sent. It beats the file a run names. */
+  private hostLogFile: string | undefined;
   maxRestores: number;
   /** Ceiling on logical function-call nesting depth before the runaway-
    *  recursion guard trips. See lib/runtime/callDepth.ts. */
@@ -343,6 +346,11 @@ export class RuntimeContext<T> {
    *  Undefined means "no config budget"; the guard installer then relies on the
    *  env vars alone. */
   budget?: { maxCost?: number; maxTimeMs?: number };
+  /** The budget in this run's `hostConfig`: the starting program's own, such
+   *  as its `--max-cost` flag. installRootBudget takes it over an inherited
+   *  AGENCY_MAX_* variable, which `budget` never beats. Not serialized, so
+   *  the caller passes `hostConfig` again on a resume. */
+  hostBudget?: { maxCost?: number; maxTimeMs?: number };
 
   /** Fresh per-invocation usage meter for the serve cost seam. One per
    *  execution context, so each `/node` / `/function` / `/resume` leg meters
@@ -404,8 +412,11 @@ export class RuntimeContext<T> {
     // tree-wide --log). Env first, then IPC on top: IPC (explicit,
     // per-child) wins per field, env fills the rest. Sequential application
     // also layers nested `log`/`trace` objects rather than clobbering them.
-    args = applyRuntimeConfigOverridesToContextArgs(args, readConfigOverrides());
-    args = applyRuntimeConfigOverridesToContextArgs(args, getRuntimeConfigOverrides());
+    const envOverrides = readConfigOverrides();
+    const ipcOverrides = getRuntimeConfigOverrides();
+    args = applyRuntimeConfigOverridesToContextArgs(args, envOverrides);
+    args = applyRuntimeConfigOverridesToContextArgs(args, ipcOverrides);
+    this.hostLogFile = ipcOverrides?.log?.logFile ?? envOverrides.log?.logFile;
     const host = args.host ?? defaultHost();
     this.host = args.clock ? withClock(host, args.clock) : host;
     this.policyDirs = resolvePolicyDirs(this.host);
@@ -548,56 +559,80 @@ export class RuntimeContext<T> {
 
   async createExecutionContext(invocation: ResolvedInvocation): Promise<RuntimeContext<T>> {
     const { runId, contextOverride } = invocation;
-    // Layer the already-narrowed per-invocation override on top of this frozen
-    // parent's config, through the ONE runtime merge. `contextOverride` is
-    // undefined for a plain run, in which case `effective` is just the parent's
-    // values. The resolver has already projected the allow-list, so this method
-    // never re-derives it.
-    const effective: RuntimeContextConstructorArgs = applyRuntimeConfigOverridesToContextArgs(
-      {
-        statelogConfig: this.statelogConfig,
-        smoltalkDefaults: this.smoltalkDefaults,
-        dirname: this.dirname,
-        budget: this.budget,
-        maxCallDepth: this.maxCallDepth,
-        failurePropagation: this.failurePropagation,
-      },
-      contextOverride,
+    // Layer this invocation's config on top of this frozen parent's, through
+    // the ONE runtime merge: first `hostConfig`, from the program that starts
+    // the run, then the already-narrowed `contextOverride`. Both are undefined
+    // for a plain run, in which case `effective` is just the parent's values.
+    // The resolver has already projected the allow-list, so this method never
+    // re-derives it.
+    const fromParent: RuntimeContextConstructorArgs = {
+      statelogConfig: this.statelogConfig,
+      smoltalkDefaults: this.smoltalkDefaults,
+      dirname: this.dirname,
+      budget: this.budget,
+      maxCallDepth: this.maxCallDepth,
+      failurePropagation: this.failurePropagation,
+      maxToolResultChars: this.maxToolResultChars,
+      maxToolSchemaChars: this.maxToolSchemaChars,
+      providerModules: this.providerModules,
+      maxRestores: this.maxRestores,
+    };
+    const effective = [invocation.hostConfig, contextOverride].reduce(
+      // The merge reads the process's active overrides when it is handed
+      // none, and those are already in the parent's values.
+      (args, overrides) =>
+        overrides === undefined ? args : applyRuntimeConfigOverridesToContextArgs(args, overrides),
+      fromParent,
     );
+    const maxRestores = effective.maxRestores ?? this.maxRestores;
 
     const execCtx = Object.create(RuntimeContext.prototype) as RuntimeContext<T>;
     execCtx.graph = this.graph;
-    execCtx.smoltalkDefaults = this.smoltalkDefaults;
-    execCtx.maxToolResultChars = this.maxToolResultChars;
-    execCtx.maxToolSchemaChars = this.maxToolSchemaChars;
-    execCtx.providerModules = this.providerModules;
+    execCtx.smoltalkDefaults = effective.smoltalkDefaults;
+    execCtx.maxToolResultChars = effective.maxToolResultChars;
+    execCtx.maxToolSchemaChars = effective.maxToolSchemaChars;
+    execCtx.providerModules = effective.providerModules ?? this.providerModules;
     execCtx.trustedModules = this.trustedModules;
     execCtx._llmClient = this._llmClient;
     execCtx.dirname = this.dirname;
-    // A log file the program named for this invocation replaces the one in
-    // the config. It is made absolute against the run's host, so the writer,
-    // `logTraces()` and a subprocess (`getStatelogSink`) all open one file.
+    // A log file the program named for this invocation, in `logFile` or else
+    // in its `hostConfig`, replaces the one in the config, unless this
+    // process's host named one: the host's wins. The program's is made
+    // absolute against the run's host, so the writer, `logTraces()` and a
+    // subprocess (`getStatelogSink`) all open one file.
+    execCtx.hostLogFile = this.hostLogFile;
+    const programLogFile = invocation.logFile ?? invocation.hostConfig?.log?.logFile;
+    const namedLogFile =
+      programLogFile === undefined
+        ? undefined
+        : absoluteLogFile(programLogFile, invocation.host ?? this.host);
+    const logFile = this.hostLogFile ?? namedLogFile;
     execCtx.statelogConfig =
-      invocation.logFile === undefined
-        ? effective.statelogConfig
-        : {
-            ...effective.statelogConfig,
-            logFile: absoluteLogFile(invocation.logFile, invocation.host ?? this.host),
-          };
+      logFile === undefined ? effective.statelogConfig : { ...effective.statelogConfig, logFile };
     execCtx.stateStack = new StateStack();
     execCtx.globals = GlobalStore.withTokenStats();
-    execCtx.maxRestores = this.maxRestores;
+    execCtx.maxRestores = maxRestores;
     execCtx.maxCallDepth = effective.maxCallDepth ?? this.maxCallDepth;
     execCtx.failurePropagation = effective.failurePropagation ?? this.failurePropagation;
     // Non-serialized field — must be copied here (see the class comment) so
     // installRootBudget, which reads execCtx.budget, actually sees the resolved
     // config/override budget. Without this the root budget is a silent no-op.
     execCtx.budget = effective.budget;
+    // The starting program's own budget, resolved by the same merge so a
+    // malformed `maxTime` fails the same way.
+    const programBudget = invocation.hostConfig?.budget;
+    execCtx.hostBudget =
+      programBudget === undefined
+        ? undefined
+        : applyRuntimeConfigOverridesToContextArgs(
+            { ...fromParent, budget: undefined },
+            { budget: programBudget },
+          ).budget;
     // Fresh meter per execution context (Object.create bypasses the field
     // initializer). Never carried from the parent context. `restoreState`
     // sets it from the checkpoint it restores.
     execCtx.invocationUsage = new InvocationUsageMeter();
-    execCtx.checkpoints = new CheckpointStore(this.maxRestores);
+    execCtx.checkpoints = new CheckpointStore(maxRestores);
     // The execution context is built via Object.create, bypassing the
     // constructor, so carry the host over from the global context. Without
     // this the run would meter against `undefined` and the fake-clock seam

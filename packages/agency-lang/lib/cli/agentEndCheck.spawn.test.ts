@@ -72,15 +72,40 @@ describe.skipIf(!cliIsBuilt)("the end check in agency agent -p (end-to-end)", ()
     expect(r.stdout).not.toContain("request failed");
   }, 90_000);
 
-  it("a reply the check calls blocked ends the run", async () => {
+  it("a blocked reply gets one push, then the run goes on", async () => {
     const r = await oneShot({
       router: [ROUTE_TO_COORDINATOR],
-      endCheck: [endCheck("blocked")],
-      "*": [reply("I need database access to go on.")],
+      endCheck: [endCheck("blocked"), endCheck("finished")],
+      "*": [reply("I need a decision on the schema."), reply("Chose the schema myself; all done.")],
     });
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("I need database access to go on.");
+    expect(r.stdout).toContain("Chose the schema myself; all done.");
+    expect(r.log).toContain(
+      "No one will reply to you. Decide yourself and continue, or say what makes the task impossible.",
+    );
+  }, 90_000);
+
+  it("a second blocked reply ends the run", async () => {
+    const r = await oneShot({
+      router: [ROUTE_TO_COORDINATOR],
+      endCheck: [endCheck("blocked"), endCheck("blocked")],
+      "*": [reply("Blocked once."), reply("Blocked twice."), reply("This turn should not run.")],
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("Blocked twice.");
+    expect(r.stdout).not.toContain("This turn should not run.");
     expect(r.stdout).not.toContain("request failed");
+  }, 90_000);
+
+  it("blocked and unfinished share the two extra turns", async () => {
+    const r = await oneShot({
+      router: [ROUTE_TO_COORDINATOR],
+      endCheck: [endCheck("unfinished"), endCheck("blocked"), endCheck("unfinished")],
+      "*": [reply("Step one."), reply("Step two."), reply("Step three."), reply("Step four.")],
+    });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("Step three.");
+    expect(r.stdout).not.toContain("Step four.");
   }, 90_000);
 
   it("gives at most two extra turns", async () => {

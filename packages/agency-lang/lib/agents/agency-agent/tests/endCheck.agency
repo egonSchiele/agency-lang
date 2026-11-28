@@ -1,0 +1,39 @@
+// The end check under a scripted decision model, with the caller's own
+// continue turn. Mocks for the check's calls sit in the "endCheck" scope,
+// the module's name.
+import { finishUnfinishedTask } from "../lib/endCheck.agency"
+import { applyResolved } from "../shared.agency"
+
+// What the end check sent to the caller's turn.
+let sent: string[] = []
+
+// The check asks the router's model, so the router slot must be set.
+def useARouter() {
+  applyResolved(
+    {
+      router: {
+        model: "jev-1.14",
+        provider: "openrouter",
+        via: "default:per-slot"
+      }
+    },
+  )
+}
+
+node aCallersBlockRunsTheTurn(): string {
+  useARouter()
+  const result = finishUnfinishedTask("Continuing.") as message {
+    sent = [...sent, message]
+    return success("done by the caller")
+  }
+  return "${result}|${sent.join("|")}"
+}
+
+node aBlockedReplyIsPushedOnce(): string {
+  useARouter()
+  const result = finishUnfinishedTask("I need a decision.") as message {
+    sent = [...sent, message]
+    return success("still blocked ${sent.length}")
+  }
+  return "${result}|${sent.length}"
+}

@@ -63,6 +63,8 @@ The spawn runner sets two env vars:
   `agent.js` it spawns is). So the agent's own record — tool calls, cost,
   interrupts, its whole process tree — lands exactly where the harness
   folds it into the run directory, and grading/judging work unchanged.
+  This holds for a program that names its own log file for a run, such as
+  a host that keeps a log in its own folder: the harness's path wins.
 - `AGENCY_TRACE_ID` (`lib/config/config.ts`) → one trace id for the whole tree,
   ROOT INCLUDED: the harness mints the id (`runSuite`), and
   `resolveInvocation` (`lib/runtime/invocationOptions.ts`) uses it for a

@@ -5,8 +5,14 @@ import {
   getRuntimeConfigOverrides,
   setRuntimeConfigOverrides,
   withRuntimeConfigOverrides,
+  type RuntimeContextConstructorArgs,
 } from "./configOverrides.js";
-import { CONFIG_OVERRIDES_ENV, serializeConfigOverrides } from "../config/config.js";
+import { fieldsOutsideHostConfig, HOST_CONFIG_PATHS } from "./hostConfigPaths.js";
+import {
+  CONFIG_OVERRIDES_ENV,
+  serializeConfigOverrides,
+  type AgencyConfig,
+} from "../config/config.js";
 import { RuntimeContext } from "./state/context.js";
 import { resolveAgentLaunchArgs } from "../cli/runBundledAgent.js";
 
@@ -416,5 +422,64 @@ describe("budget override (how statelog sets a served agent's spend limit)", () 
   it("leaves budget unset when the override omits it", () => {
     const merged = applyRuntimeConfigOverridesToContextArgs(base(), { maxCallDepth: 7 });
     expect(merged.budget).toBeUndefined();
+  });
+});
+
+describe("HOST_CONFIG_PATHS", () => {
+  const baseArgs: RuntimeContextConstructorArgs = {
+    statelogConfig: { host: "", apiKey: "", projectId: "", debugMode: false, observability: false },
+    smoltalkDefaults: { model: "base-model" },
+    dirname: "/project",
+  };
+
+  // One config per path, each with a value that differs from `baseArgs`.
+  const examples: Record<string, Partial<AgencyConfig>> = {
+    log: { log: { logFile: "/l.jsonl" } },
+    observability: { observability: true },
+    maxCallDepth: { maxCallDepth: 7 },
+    failurePropagation: { failurePropagation: "off" },
+    budget: { budget: { maxCost: 1 } },
+    "checkpoints.maxRestores": { checkpoints: { maxRestores: 3 } },
+    "client.providerModules": { client: { providerModules: ["./p.js"] } },
+    "client.defaultModel": { client: { defaultModel: "other-model" } },
+    "client.defaultProvider": { client: { defaultProvider: "anthropic" } },
+    "client.apiKey": { client: { apiKey: { openRouter: "k" } } },
+    "client.baseUrl": { client: { baseUrl: { openRouter: "http://localhost:1" } } },
+    "client.logLevel": { client: { logLevel: "debug" } },
+    "client.openRouter": { client: { openRouter: { provider: { only: ["alibaba"] } } } },
+    "client.maxToolResultChars": { client: { maxToolResultChars: 5 } },
+    "client.maxToolSchemaChars": { client: { maxToolSchemaChars: 6 } },
+  };
+
+  it("has an example here for every path, so a new path cannot skip the check below", () => {
+    expect(Object.keys(examples)).toEqual(HOST_CONFIG_PATHS);
+  });
+
+  it.each(Object.keys(examples))("the runtime merge applies %s", (pathName) => {
+    expect(applyRuntimeConfigOverridesToContextArgs(baseArgs, examples[pathName])).not.toEqual(
+      baseArgs,
+    );
+  });
+
+  it.each(Object.keys(examples))("fieldsOutsideHostConfig accepts %s", (pathName) => {
+    expect(fieldsOutsideHostConfig(examples[pathName])).toEqual([]);
+  });
+
+  it("names the fields a hostConfig does not apply, in the config's key order", () => {
+    const mixed = {
+      typechecker: { enabled: true },
+      client: { statelog: {}, modelAliases: {}, logLevel: "warn" },
+      memory: {},
+      checkpoints: { maxRestores: 3, other: 1 },
+      traceFile: "/t",
+    } as unknown as Partial<AgencyConfig>;
+    expect(fieldsOutsideHostConfig(mixed)).toEqual([
+      "typechecker",
+      "client.statelog",
+      "client.modelAliases",
+      "memory",
+      "checkpoints.other",
+      "traceFile",
+    ]);
   });
 });

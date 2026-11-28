@@ -213,13 +213,32 @@ model reads the reply on a thread of its own and picks one of three labels:
 type ReplyState = "finished" | "unfinished" | "blocked"
 ```
 
-- `"finished"` and `"blocked"` end the run, as before. A blocked reply needs
-  something only a person can give, so another turn cannot help.
+- `"finished"` ends the run.
 - `"unfinished"` runs the brain again with the message "The task is not
   finished. Continue it now, or say why you can't." The run prints the last
   reply.
+- `"blocked"` runs the brain again, once, with the message "No one will
+  reply to you. Decide yourself and continue, or say what makes the task
+  impossible." A brain that asks for a decision can usually make it. A
+  second `"blocked"` ends the run.
 
-The run gets at most 2 extra turns, and the root budget still applies.
+What each label gets is one row of `PUSHES` in `lib/endCheck.agency`: the
+message, and how many times in one run. A label with no row ends the run.
+
+The run gets at most 2 extra turns, whichever messages they carry, and the
+root budget still applies.
+
+`finishUnfinishedTask` does not know how to run a turn. Its caller passes
+that as a block, so a program with its own turn and tools can use the check:
+
+```
+reply = finishUnfinishedTask(reply) as message {
+  return runContinueTurn(message)
+}
+```
+
+The block returns a `Result`. A failure ends the check with the earlier
+reply and the failure's text.
 
 The check runs only after a turn that succeeded, and only for the brain,
 not a start target. With no router model, or when the question fails, the
@@ -228,7 +247,8 @@ Each answer, and a failed question with its error, is a `debug` event in
 the run's statelog ("end check" and "end check failed"). It is not printed,
 because a one-shot run's output is the reply and the session's cost.
 
-The extra turn goes through `runContinueTurn` in `lib/turn.agency`. Its
+In `agency agent`, the extra turn goes through `runContinueTurn` in
+`lib/turn.agency`. Its
 message is the harness's, not the user's, so it gets no slash expansion, no
 project block, and no attachments, and it is marked rewritten
 (`setMessageRewritten`), so the router does not route it. Routing it would

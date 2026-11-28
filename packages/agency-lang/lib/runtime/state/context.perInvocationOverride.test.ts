@@ -1,9 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { safeDeleteDirectoryWithin } from "../../utils.js";
 import { nodeHost } from "../../host/node/nodeHost.js";
+import { CONFIG_OVERRIDES_ENV, serializeConfigOverrides } from "../../config/config.js";
+import { setRuntimeConfigOverrides } from "../configOverrides.js";
 import { RuntimeContext } from "./context.js";
 
 // The per-invocation override reaches a run through createExecutionContext: the
@@ -212,5 +214,78 @@ describe("createExecutionContext log file", () => {
     } finally {
       safeDeleteDirectoryWithin(os.tmpdir(), dir);
     }
+  });
+
+  describe("with a host's override", () => {
+    const savedEnv = { ...process.env };
+    afterEach(() => {
+      process.env = { ...savedEnv };
+      setRuntimeConfigOverrides(undefined);
+    });
+
+    it("a host's AGENCY_CONFIG_OVERRIDES log file beats the one the run names", async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "invocation-log-"));
+      try {
+        const fromHost = path.join(dir, "host.jsonl");
+        const fromProgram = path.join(dir, "program.jsonl");
+        process.env[CONFIG_OVERRIDES_ENV] = serializeConfigOverrides({
+          observability: true,
+          log: { logFile: fromHost },
+        });
+        const execCtx = await parentThatLogs(path.join(dir, "config.jsonl")).createExecutionContext(
+          { runId: "run", logFile: fromProgram },
+        );
+
+        await execCtx.statelogClient.debug("hello", {});
+
+        expect(linesIn(fromHost)).toHaveLength(1);
+        expect(fs.existsSync(fromProgram)).toBe(false);
+        expect(execCtx.getStatelogSink().logFile).toBe(fromHost);
+      } finally {
+        safeDeleteDirectoryWithin(os.tmpdir(), dir);
+      }
+    });
+
+    // A child applies the overrides its parent sent before it builds its
+    // contexts, so this is the child's case.
+    it("a child whose parent forwards log.* over IPC keeps the parent's file over its own run's", async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "invocation-log-"));
+      try {
+        const fromParent = path.join(dir, "parent.jsonl");
+        const fromProgram = path.join(dir, "program.jsonl");
+        setRuntimeConfigOverrides({ observability: true, log: { logFile: fromParent } });
+        const execCtx = await parentThatLogs().createExecutionContext({
+          runId: "run",
+          logFile: fromProgram,
+        });
+
+        await execCtx.statelogClient.debug("hello", {});
+
+        expect(linesIn(fromParent)).toHaveLength(1);
+        expect(fs.existsSync(fromProgram)).toBe(false);
+      } finally {
+        safeDeleteDirectoryWithin(os.tmpdir(), dir);
+      }
+    });
+
+    it("lets the run's file win when the host's override names no log file", async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "invocation-log-"));
+      try {
+        const fromConfig = path.join(dir, "config.jsonl");
+        const fromProgram = path.join(dir, "program.jsonl");
+        process.env[CONFIG_OVERRIDES_ENV] = serializeConfigOverrides({ observability: true });
+        const execCtx = await parentThatLogs(fromConfig).createExecutionContext({
+          runId: "run",
+          logFile: fromProgram,
+        });
+
+        await execCtx.statelogClient.debug("hello", {});
+
+        expect(linesIn(fromProgram)).toHaveLength(1);
+        expect(linesIn(fromConfig)).toEqual([]);
+      } finally {
+        safeDeleteDirectoryWithin(os.tmpdir(), dir);
+      }
+    });
   });
 });

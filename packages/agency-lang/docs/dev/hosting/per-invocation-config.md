@@ -101,6 +101,13 @@ await respondToInterrupts(interrupts, responses, { invocation: options });
   write any file. `logFile` sits beside `policy` and `host`: the options only
   the program that starts the run sets. A host that serves requests must never
   copy a request's field into it.
+- **A host's override of `log.logFile` beats the program's own.** The host's
+  override is the `log.logFile` in `AGENCY_CONFIG_OVERRIDES`, or in the
+  overrides a parent run sends its subprocess. The eval harness is the
+  example: it names the file it reads a command agent's record from, and a
+  program that keeps its own log must still write there. One consequence:
+  a subprocess that names a `logFile` for a run loses it to its parent's
+  file, because a parent always sends its log settings.
 - **`observability` still decides whether anything is logged.** With it off,
   naming a file writes nothing.
 - **A resume does not remember it.** The caller passes it again, like the

@@ -332,6 +332,9 @@ export class RuntimeContext<T> {
 
   // stored so createExecutionContext can create new StatelogClients
   private statelogConfig: StatelogConfig;
+  /** The `log.logFile` this process's host named, in `AGENCY_CONFIG_OVERRIDES`
+   *  or in the overrides a parent run sent. It beats the file a run names. */
+  private hostLogFile: string | undefined;
   maxRestores: number;
   /** Ceiling on logical function-call nesting depth before the runaway-
    *  recursion guard trips. See lib/runtime/callDepth.ts. */
@@ -404,8 +407,11 @@ export class RuntimeContext<T> {
     // tree-wide --log). Env first, then IPC on top: IPC (explicit,
     // per-child) wins per field, env fills the rest. Sequential application
     // also layers nested `log`/`trace` objects rather than clobbering them.
-    args = applyRuntimeConfigOverridesToContextArgs(args, readConfigOverrides());
-    args = applyRuntimeConfigOverridesToContextArgs(args, getRuntimeConfigOverrides());
+    const envOverrides = readConfigOverrides();
+    const ipcOverrides = getRuntimeConfigOverrides();
+    args = applyRuntimeConfigOverridesToContextArgs(args, envOverrides);
+    args = applyRuntimeConfigOverridesToContextArgs(args, ipcOverrides);
+    this.hostLogFile = ipcOverrides?.log?.logFile ?? envOverrides.log?.logFile;
     const host = args.host ?? defaultHost();
     this.host = args.clock ? withClock(host, args.clock) : host;
     this.policyDirs = resolvePolicyDirs(this.host);
@@ -575,15 +581,17 @@ export class RuntimeContext<T> {
     execCtx._llmClient = this._llmClient;
     execCtx.dirname = this.dirname;
     // A log file the program named for this invocation replaces the one in
-    // the config. It is made absolute against the run's host, so the writer,
+    // the config, unless this process's host named one: the host's wins. The
+    // program's is made absolute against the run's host, so the writer,
     // `logTraces()` and a subprocess (`getStatelogSink`) all open one file.
-    execCtx.statelogConfig =
+    execCtx.hostLogFile = this.hostLogFile;
+    const namedLogFile =
       invocation.logFile === undefined
-        ? effective.statelogConfig
-        : {
-            ...effective.statelogConfig,
-            logFile: absoluteLogFile(invocation.logFile, invocation.host ?? this.host),
-          };
+        ? undefined
+        : absoluteLogFile(invocation.logFile, invocation.host ?? this.host);
+    const logFile = this.hostLogFile ?? namedLogFile;
+    execCtx.statelogConfig =
+      logFile === undefined ? effective.statelogConfig : { ...effective.statelogConfig, logFile };
     execCtx.stateStack = new StateStack();
     execCtx.globals = GlobalStore.withTokenStats();
     execCtx.maxRestores = this.maxRestores;

@@ -41,7 +41,9 @@ export type InvocationOptions = {
    *  `log.logFile` in `agency.json`. For a program that knows where its
    *  logs belong only once it is running, such as in a folder the user
    *  chose. It takes effect when `observability` is on, and a resume does
-   *  not remember it, so the caller passes it again.
+   *  not remember it, so the caller passes it again. A host's override of
+   *  `log.logFile` (`AGENCY_CONFIG_OVERRIDES`, or a parent run's overrides)
+   *  beats this one.
    *
    *  This is not `config.log.logFile`, which stays inert: `config` may be
    *  built from a request, and a path a caller chose is a way to write any

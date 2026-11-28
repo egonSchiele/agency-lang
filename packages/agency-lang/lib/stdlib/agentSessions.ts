@@ -62,6 +62,11 @@ export type SessionRecord = {
   runFormat?: RunFormat;
   /** The front-end that has this session open now, and its process id. */
   heldBy?: SessionHolder;
+  /** The id of the named policy the session links to
+   *  (`agentPolicyLibrary.ts`). Absent means policy.json. A front-end
+   *  that links sessions to policies writes it, as Perry does; the
+   *  terminal agent never reads it. */
+  policy?: string;
 };
 
 /** What a record's run file holds. A record that does not say is a
@@ -117,7 +122,9 @@ export function isSessionRecord(value: unknown): value is SessionRecord {
     value.runFormat == null ||
     (typeof value.runFormat === "string" && RUN_FORMATS.includes(value.runFormat));
   const heldByIsValid = value.heldBy == null || isSessionHolder(value.heldBy);
+  const policyIsValid = value.policy == null || isText("policy");
   return (
+    policyIsValid &&
     forkIsValid &&
     threadIsValid &&
     heldByIsValid &&

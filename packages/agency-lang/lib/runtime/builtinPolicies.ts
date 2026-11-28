@@ -252,7 +252,13 @@ function dirScope(baseDir: string): string {
 // The agent's own policy files, left to the prompt ahead of with-writes'
 // scope. That scope reaches them when the agent home is inside `baseDir`:
 // AGENCY_AGENT_HOME set to a folder in the project, or the agent run from
-// the home itself.
+// the home itself. `policies/` holds the named policies
+// (`agentPolicyLibrary.ts`) and their meta files.
+const OWN_POLICY_FOLDERS = ["session-policies", "policies"].flatMap((folder) => [
+  `${AGENT_HOME}/${folder}`,
+  `${AGENT_HOME}/${folder}/**`,
+]);
+
 function ownPolicyFileRules(): PolicyRule[] {
   return [
     {
@@ -260,7 +266,7 @@ function ownPolicyFileRules(): PolicyRule[] {
       action: "propagate",
     },
     {
-      match: { dir: `{${AGENT_HOME}/session-policies,${AGENT_HOME}/session-policies/**}` },
+      match: { dir: `{${OWN_POLICY_FOLDERS.join(",")}}` },
       action: "propagate",
     },
   ];
@@ -270,7 +276,12 @@ function ownPolicyFileRules(): PolicyRule[] {
 // `target`, a copy's `dest`, a move's `src` and `dest`. The home itself is
 // listed too, since a remove or a move of it takes the files with it, and a
 // copy of a folder onto it can replace them.
-const OWN_POLICY_PATHS = `{${AGENT_HOME},${AGENT_HOME}/policy.json,${AGENT_HOME}/session-policy.json,${AGENT_HOME}/session-policies,${AGENT_HOME}/session-policies/**}`;
+const OWN_POLICY_PATHS = `{${[
+  AGENT_HOME,
+  `${AGENT_HOME}/policy.json`,
+  `${AGENT_HOME}/session-policy.json`,
+  ...OWN_POLICY_FOLDERS,
+].join(",")}}`;
 
 function ownPolicyPathRules(fields: string[]): PolicyRule[] {
   return fields.map((field): PolicyRule => ({
@@ -373,4 +384,13 @@ export function builtinPolicy(name: string, baseDir: string): Policy | null {
   if (name === "with-writes") return withWritesPolicy(baseDir);
   if (name === "approve-all") return approveAllPolicy;
   return null;
+}
+
+/** A built-in policy that pins no folder: `with-writes` is scoped to `.`,
+ *  which the matcher reads as the run's folder at match time. A policy
+ *  file made from it is right for any run that uses it, in any folder,
+ *  as a named policy several sessions share must be. Null for an unknown
+ *  name. */
+export function portableBuiltinPolicy(name: string): Policy | null {
+  return builtinPolicy(name, ".");
 }

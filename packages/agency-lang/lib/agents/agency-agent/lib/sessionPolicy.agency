@@ -37,8 +37,19 @@ export type SessionPolicy = {
   file: string
 }
 
+/** `--policy` as given, with `default` as none: it names policy.json, the
+  policy a session runs under when no --policy is given, so a session
+  started with it links to policy.json and gets no copy of its own. */
+def policyFlag(flags: any): string {
+  const given = flags.policy ?? ""
+  if (given == "default") {
+    return ""
+  }
+  return given
+}
+
 def anyPolicyFlag(flags: any): boolean {
-  return (flags.policy ?? "") != "" || (flags.approve ?? "") != "" || (flags.reject ?? "") != ""
+  return policyFlag(flags) != "" || (flags.approve ?? "") != "" || (flags.reject ?? "") != ""
 }
 
 def carriedPolicyPath(id: string): string {
@@ -94,10 +105,10 @@ export def resumedSessionPolicy(id: string, flags: any): SessionPolicy {
   let extra: Policy | null = null
   if (anyPolicyFlag(flags)) {
     const fromFlags = _resolveRunPolicy({
-      policy: flags.policy ?? "",
+      policy: policyFlag(flags),
       approve: flags.approve ?? "",
       reject: flags.reject ?? ""
-    }, cwd())
+    }, cwd(), POLICY_DIR)
     if (fromFlags is failure(reason)) {
       print(color.red(reason))
       _exit(1)

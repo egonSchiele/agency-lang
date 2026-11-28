@@ -995,8 +995,9 @@ out is one prompt when you change your model.
 Three more things in that same directory are the same kind of hole, so
 no `dir` rule covers the home either:
 
-- `policy.json`, `session-policy.json` and `session-policies/**` (each
-  saved session's own policy). They *are* this policy. An agent that can
+- `policy.json`, `session-policy.json`, `session-policies/**` (each
+  saved session's own policy) and `policies/**` (the named policies, see
+  "Named policies" below). They *are* this policy. An agent that can
   rewrite them can grant itself anything it likes, and the approval
   prompt stops meaning what it says. `with-writes` puts a `propagate`
   rule for them ahead of its scope, since that scope reaches the home
@@ -1024,6 +1025,32 @@ the record the stdlib composes.
 The save and review gates (`std::skills::save`, `std::skills::review`,
 `std::toolbox::save`, `std::toolbox::review`) have no rule in any
 built-in but `approve-all`. They prompt.
+
+### Named policies
+
+`<agent-home>/policies/<id>.json` holds policies a person keeps by name
+(`lib/stdlib/agentPolicyLibrary.ts`). Each is a plain policy file. Its
+name and description, both optional, are in `<id>.meta.json` beside it,
+so the policy file stays one any Agency version reads. A meta file that
+is missing or broken means no name and no description, never a policy
+that can't be listed.
+
+- **Ids** match `^[a-z0-9][a-z0-9-]{0,39}$`. A built-in's name and
+  `default` (which means `policy.json`) are never ids. `_createLibraryPolicy`
+  makes the id from the name and adds `-2`, `-3` for one that is taken.
+  It writes with `create-only`, so a file made between the check and the
+  write is never written over: it tries the next id instead.
+- **The list** skips meta files and files whose names are not ids, such
+  as a hand-copied `My Policy.json`.
+- **`--policy <id>`** finds one (see `resolveRunPolicy`). It behaves as a
+  path does.
+- **Guarded** like `policy.json` (above).
+- **Known gap.** A policy file made from an older built-in has the old
+  guard frozen in it, and most people's `policy.json` is one. Under such a
+  policy, with the agent home inside the run's folder and writes approved
+  there, the agent could write to `policies/` without asking. The same
+  was true of `session-policies/` when it was added. Making the policy
+  again from the built-in closes it.
 
 All four read rules, and the `std::mkdir` rule, are placeholders, not paths. `.` expands to the
 run's working folder (the process's, unless the run's host was given one),
@@ -1211,14 +1238,21 @@ Three semantics to keep straight:
    `useAgentCwd: true`, so the `dir` in interrupt data is an absolute path
    by the time the policy sees it. A relative pattern in a policy file
    therefore never matches an agent's dir — except via the dot rule below.
-2. **`.` in a `dir` pattern means the launch directory.** A `dir` pattern
-   gets a second match attempt with `.` resolved against the run's working
-   folder, `host.system.cwd()` —
+2. **`.` in a path pattern means the launch directory.** A pattern on a
+   path field (`dir`, `target`, `src`, `dest`, and git's `cwd`: `DOT_FIELDS`
+   in `policy.ts`) gets a second match attempt with `.` resolved against
+   the run's working folder, `host.system.cwd()` —
    standing alone (`"."`), as a prefix (`"./sub/**"`), or as a brace
    alternative (`"{.,./**}"`). This lets a static policy say "wherever the
    agent is running" instead of hard-coding an absolute path. The raw
-   pattern is always tried first, so no existing match is taken away. Only
-   the `dir` field resolves; `command` and the rest match raw.
+   pattern is always tried first, so no existing match is taken away;
+   `command` and the other fields match raw.
+
+   Before 0.48 only `dir` resolved, so a `.` in `target`, `src`, `dest` or
+   `cwd` matched nothing (the values arrive absolute). A rule written that
+   way, approve or reject, now matches inside the run's folder.
+   `portableBuiltinPolicy` relies on it: it is `with-writes` built on `.`,
+   so one saved copy fits a run in any folder.
 
    That folder is the process's unless the run's host was given one with
    `nodeHost({ cwd })`. Nothing inside a run can move it, and

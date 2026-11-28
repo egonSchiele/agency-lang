@@ -11,18 +11,20 @@ import {
   Policy,
  } from "std::policy"
 import { _policyOverlayFromFlags, _writePolicyFile } from "agency-lang/stdlib-lib/policy.js"
+import { _findLibraryPolicy, _listLibraryPolicies } from "agency-lang/stdlib-lib/agentPolicyLibrary.js"
 import { cwd } from "std::system"
 import { ChoiceItem, chooseOption } from "std::ui/cli"
 
-import { POLICY_PATH, SESSION_POLICY_PATH } from "./config.agency"
+import { POLICY_DIR, POLICY_PATH, SESSION_POLICY_PATH } from "./config.agency"
 
 
 // Print `--policy` usage and list the built-in policies (name + one-line
-// description). Shown when `--policy` is passed with no value.
+// description), then the named policies in the agent home. Shown when
+// `--policy` is passed with no value.
 export def printPolicyHelp() {
-  print(color.bold("Usage: agency agent --policy <name | path>"))
+  print(color.bold("Usage: agency agent --policy <name | id | default | path>"))
   print(
-    "Select the approval policy for this run: a built-in name below, or a path to a policy JSON file.",
+    "Select the approval policy for this run: a built-in name below, one of your named policies, default for ${POLICY_PATH}, or a path to a policy JSON file.",
   )
   print("")
   print(color.bold("Built-in policies:"))
@@ -30,6 +32,33 @@ export def printPolicyHelp() {
     print("  ${color.cyan(p.name)}")
     print("      ${p.description}")
   }
+  // A Result made in TypeScript: `is success(...)` doesn't recognize it.
+  const listed = _listLibraryPolicies(POLICY_DIR)
+  if (listed.success) {
+    if (listed.value.length > 0) {
+      print("")
+      print(color.bold("Your policies:"))
+      for (p in listed.value) {
+        print("  ${color.cyan(p.id)}")
+        print("      ${p.description ?? p.name ?? ""}")
+      }
+    }
+  }
+}
+
+/** What `--policy` names, as the rest of `getPolicyForAgent` reads it:
+  `default` is the saved policy, exactly as no `--policy` is (a saved
+  session gets no copy of its own: `policyFlag` in sessionPolicy.agency),
+  and the id of a named policy is its file, so it behaves as a path does.
+  A built-in name is never a named policy's id. */
+def policyArgument(arg: string): string {
+  if (arg == "default") {
+    return ""
+  }
+  if (arg == "" || builtinPolicy(arg, cwd()) != null) {
+    return arg
+  }
+  return _findLibraryPolicy({ home: POLICY_DIR, id: arg }) ?? arg
 }
 
 export def givePolicyChoice() {
@@ -71,11 +100,12 @@ def saveStartupPolicy(policy: Policy) {
 }
 
 export def getPolicyForAgent(
-  _policyArg: string,
+  policyFlag: string,
   approveArg: string,
   rejectArg: string,
   interactive: boolean,
 ): { policyFile: string; sessionPolicy: Policy | null; startPolicy: Policy | null } {
+  const _policyArg = policyArgument(policyFlag)
   let policyFile = POLICY_PATH
   let sessionPolicy: Policy | null = null
   // The resolved base policy value, for the --approve/--reject overlay below.

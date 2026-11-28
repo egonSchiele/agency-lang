@@ -1,0 +1,28 @@
+{
+  "tests": [
+    {
+      "nodeName": "namedPolicyResolves",
+      "input": "",
+      "expectedOutput": "[\"library-file\",\"reject\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "defaultIsTheSavedPolicy",
+      "input": "",
+      "expectedOutput": "\"saved\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "defaultInASavedSessionLinksToTheSavedPolicy",
+      "input": "",
+      "expectedOutput": "[\"saved\",\"no-copy\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "savedSessionCopiesNamedPolicy",
+      "input": "",
+      "expectedOutput": "[\"own-copy\",\"reject\",\"reject\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

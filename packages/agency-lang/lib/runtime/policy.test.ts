@@ -1195,3 +1195,48 @@ describe("list fields", () => {
     expect(validatePolicy(rule("a".repeat(MAX_PATTERN_LENGTH))).success).toBe(true);
   });
 });
+
+describe("`.` in every path field", () => {
+  const dirs = {
+    cwd: "/work/app",
+    agentHome: "/home/me/.agency-agent",
+    home: "/home/me",
+    agencyInstallDir: null,
+  };
+  const check = (policy: Policy, effect: string, data: Record<string, unknown>) =>
+    checkPolicyWith(policy, { effect, message: "m", data, origin: "std::fs" }, dirs).type;
+  const scoped = (effect: string, fields: string[]): Policy => ({
+    [effect]: [
+      {
+        match: Object.fromEntries(fields.map((field) => [field, "{.,./**}"])),
+        action: "approve" as const,
+      },
+    ],
+  });
+
+  it("reads . as the run's folder in target, src, dest and cwd", () => {
+    expect(
+      check(scoped("std::remove", ["target"]), "std::remove", { target: "/work/app/a.txt" }),
+    ).toBe("approve");
+    expect(
+      check(scoped("std::move", ["src", "dest"]), "std::move", {
+        src: "/work/app/a",
+        dest: "/work/app/b",
+      }),
+    ).toBe("approve");
+    expect(
+      check(scoped("std::git::commit", ["cwd"]), "std::git::commit", { cwd: "/work/app" }),
+    ).toBe("approve");
+    expect(
+      check(scoped("std::remove", ["target"]), "std::remove", { target: "/work/other/a.txt" }),
+    ).toBe("propagate");
+  });
+
+  it("a hand-written reject on target ./secrets/** now rejects removes there", () => {
+    const policy: Policy = {
+      "std::remove": [{ match: { target: "./secrets/**" }, action: "reject" as const }],
+    };
+    expect(check(policy, "std::remove", { target: "/work/app/secrets/key.pem" })).toBe("reject");
+    expect(check(policy, "std::remove", { target: "/work/app/src/a.ts" })).toBe("propagate");
+  });
+});

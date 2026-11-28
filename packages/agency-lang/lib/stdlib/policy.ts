@@ -227,6 +227,7 @@ export {
 
 export {
   builtinPolicy as _builtinPolicy,
+  portableBuiltinPolicy as _portableBuiltinPolicy,
   builtinPolicyNames as _builtinPolicyNames,
   BUILTIN_POLICIES as _BUILTIN_POLICIES,
   minimalAutoApprovePolicy as _minimalAutoApprovePolicy,

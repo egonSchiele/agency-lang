@@ -137,7 +137,7 @@ from a request, so it keeps only its allow-list and drops every `client.*`
 field.
 
 - **It applies the fields in `HOST_CONFIG_PATHS`**
-  (`lib/runtime/configOverrides.ts`): the fields the runtime merge applies,
+  (`lib/runtime/hostConfigPaths.ts`): the fields the runtime merge applies,
   except `traceFile` and `traceDir`. A run truncates its trace file before
   its execution context exists, so a `hostConfig` cannot move it. Any other
   field is ignored.

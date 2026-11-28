@@ -11,6 +11,8 @@
 !.prettierrc.json
 !.prettierignore
 !.vscode/
+# The pre-commit hook the root `prepare` script turns on.
+!.githooks/
 # Explicit (also matched by the .* rule above): the incremental-build
 # scratch dir — tsc buildinfo now, Stage A manifest later. Kept explicit
 # so the intent survives if the broad dot-rule is ever narrowed.

@@ -7,6 +7,7 @@ export {
   readConfig,
   type ConfigTarget,
 } from "./target.js";
+export { runOptionsFromFlags, type RunOptions } from "../cli/runOptions.js";
 export {
   McpServersSchema,
   type McpHttpServerConfig,

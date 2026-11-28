@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyRuntimeConfigOverridesToContextArgs,
   getRuntimeConfigOverrides,
-  HOST_CONFIG_PATHS,
   setRuntimeConfigOverrides,
   withRuntimeConfigOverrides,
   type RuntimeContextConstructorArgs,
 } from "./configOverrides.js";
+import { fieldsOutsideHostConfig, HOST_CONFIG_PATHS } from "./hostConfigPaths.js";
 import {
   CONFIG_OVERRIDES_ENV,
   serializeConfigOverrides,
@@ -459,5 +459,27 @@ describe("HOST_CONFIG_PATHS", () => {
     expect(applyRuntimeConfigOverridesToContextArgs(baseArgs, examples[pathName])).not.toEqual(
       baseArgs,
     );
+  });
+
+  it.each(Object.keys(examples))("fieldsOutsideHostConfig accepts %s", (pathName) => {
+    expect(fieldsOutsideHostConfig(examples[pathName])).toEqual([]);
+  });
+
+  it("names the fields a hostConfig does not apply, in the config's key order", () => {
+    const mixed = {
+      typechecker: { enabled: true },
+      client: { statelog: {}, modelAliases: {}, logLevel: "warn" },
+      memory: {},
+      checkpoints: { maxRestores: 3, other: 1 },
+      traceFile: "/t",
+    } as unknown as Partial<AgencyConfig>;
+    expect(fieldsOutsideHostConfig(mixed)).toEqual([
+      "typechecker",
+      "client.statelog",
+      "client.modelAliases",
+      "memory",
+      "checkpoints.other",
+      "traceFile",
+    ]);
   });
 });

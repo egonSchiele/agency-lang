@@ -1211,14 +1211,21 @@ Three semantics to keep straight:
    `useAgentCwd: true`, so the `dir` in interrupt data is an absolute path
    by the time the policy sees it. A relative pattern in a policy file
    therefore never matches an agent's dir — except via the dot rule below.
-2. **`.` in a `dir` pattern means the launch directory.** A `dir` pattern
-   gets a second match attempt with `.` resolved against the run's working
-   folder, `host.system.cwd()` —
+2. **`.` in a path pattern means the launch directory.** A pattern on a
+   path field (`dir`, `target`, `src`, `dest`, and git's `cwd`: `DOT_FIELDS`
+   in `policy.ts`) gets a second match attempt with `.` resolved against
+   the run's working folder, `host.system.cwd()` —
    standing alone (`"."`), as a prefix (`"./sub/**"`), or as a brace
    alternative (`"{.,./**}"`). This lets a static policy say "wherever the
    agent is running" instead of hard-coding an absolute path. The raw
-   pattern is always tried first, so no existing match is taken away. Only
-   the `dir` field resolves; `command` and the rest match raw.
+   pattern is always tried first, so no existing match is taken away;
+   `command` and the other fields match raw.
+
+   Before 0.48 only `dir` resolved, so a `.` in `target`, `src`, `dest` or
+   `cwd` matched nothing (the values arrive absolute). A rule written that
+   way, approve or reject, now matches inside the run's folder.
+   `portableBuiltinPolicy` relies on it: it is `with-writes` built on `.`,
+   so one saved copy fits a run in any folder.
 
    That folder is the process's unless the run's host was given one with
    `nodeHost({ cwd })`. Nothing inside a run can move it, and

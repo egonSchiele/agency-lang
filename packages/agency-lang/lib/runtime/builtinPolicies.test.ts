@@ -5,8 +5,9 @@ import {
   builtinPolicyNames,
   BUILTIN_POLICIES,
   approveAllPolicy,
+  portableBuiltinPolicy,
 } from "./builtinPolicies.js";
-import { checkPolicyExplicit, type PolicyDirs } from "./policy.js";
+import { checkPolicyExplicit, type Policy, type PolicyDirs } from "./policy.js";
 
 describe("builtinPolicy", () => {
   it("resolves 'recommended' with reads scoped by token and no write rule", () => {
@@ -432,5 +433,38 @@ describe("builtinPolicy", () => {
   it("lists the four built-in names", () => {
     expect(builtinPolicyNames()).toEqual(["recommended", "minimal", "with-writes", "approve-all"]);
     expect(BUILTIN_POLICIES).toHaveLength(4);
+  });
+});
+
+describe("portableBuiltinPolicy", () => {
+  const dirsIn = (cwd: string): PolicyDirs => ({
+    cwd,
+    agentHome: "/home/me/.agency-agent",
+    home: "/home/me",
+    agencyInstallDir: null,
+  });
+  const decide = (policy: Policy, effect: string, data: Record<string, unknown>, cwd: string) =>
+    checkPolicyExplicit(policy, { effect, message: "m", data, origin: "std::fs" }, dirsIn(cwd))?.type ?? "propagate";
+
+  it("portable with-writes approves writes, removes and git in whatever folder the run is in", () => {
+    const policy = portableBuiltinPolicy("with-writes")!;
+    for (const cwd of ["/work/a", "/work/b"]) {
+      expect(decide(policy, "std::write", { dir: `${cwd}/src`, filename: "x" }, cwd)).toBe("approve");
+      expect(decide(policy, "std::remove", { target: `${cwd}/x` }, cwd)).toBe("approve");
+      expect(decide(policy, "std::move", { src: `${cwd}/x`, dest: `${cwd}/y` }, cwd)).toBe("approve");
+      expect(decide(policy, "std::git::commit", { cwd }, cwd)).toBe("approve");
+    }
+    expect(decide(policy, "std::write", { dir: "/elsewhere", filename: "x" }, "/work/a")).not.toBe("approve");
+    expect(decide(policy, "std::remove", { target: "/elsewhere/x" }, "/work/a")).not.toBe("approve");
+  });
+
+  it("portable minimal, recommended and approve-all equal the built-ins", () => {
+    for (const name of ["minimal", "recommended", "approve-all"]) {
+      expect(portableBuiltinPolicy(name)).toEqual(builtinPolicy(name, "/x"));
+    }
+  });
+
+  it("portableBuiltinPolicy of an unknown name is null", () => {
+    expect(portableBuiltinPolicy("nope")).toBeNull();
   });
 });

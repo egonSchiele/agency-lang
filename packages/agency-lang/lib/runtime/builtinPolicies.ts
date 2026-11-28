@@ -374,3 +374,12 @@ export function builtinPolicy(name: string, baseDir: string): Policy | null {
   if (name === "approve-all") return approveAllPolicy;
   return null;
 }
+
+/** A built-in policy that pins no folder: `with-writes` is scoped to `.`,
+ *  which the matcher reads as the run's folder at match time. A policy
+ *  file made from it is right for any run that uses it, in any folder,
+ *  as a named policy several sessions share must be. Null for an unknown
+ *  name. */
+export function portableBuiltinPolicy(name: string): Policy | null {
+  return builtinPolicy(name, ".");
+}

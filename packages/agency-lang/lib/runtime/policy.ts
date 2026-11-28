@@ -136,7 +136,8 @@ export type PolicyDirs = {
   agencyInstallDir: string | null;
 };
 
-// In a `dir` pattern, `.` also means "wherever the agent was launched".
+// In a path field (`DOT_FIELDS`), `.` also means "wherever the agent was
+// launched".
 // Tools absolutize the dir they put in interrupt data, so a literal `.` in
 // a policy file could never match those; resolving it lets a static policy
 // say "the current directory, whatever it is" instead of hard-coding an
@@ -214,8 +215,13 @@ export function substitutePlaceholders(pattern: string, dirs: PolicyDirs): strin
 /** The data fields that hold a path, where the named placeholders
  *  (`<agent-home>`, `<home>`, `<agency>`) are resolved: `dir` for the
  *  single-file effects, `target` for a remove, `src` and `dest` for a copy
- *  or a move. `.` is resolved in `dir` alone. */
+ *  or a move. */
 const PLACEHOLDER_FIELDS = ["dir", "target", "src", "dest"];
+
+/** The data fields where `.` means the run's folder: the path fields
+ *  above, and `cwd` for git. `with-writes` scopes all five, so a copy of
+ *  it built on `.` follows the run to any folder. */
+const DOT_FIELDS = [...PLACEHOLDER_FIELDS, "cwd"];
 
 function matchesGlob(value: string, pattern: string, dot: boolean): boolean {
   return pattern === "" ? value === "" : picomatch.isMatch(value, pattern, { dot });
@@ -282,7 +288,7 @@ function matchesScalar(
   const raw = matchesGlob(stripDotSlash(value), stripDotSlash(pattern), dot);
   const viaDot =
     !raw &&
-    key === "dir" &&
+    DOT_FIELDS.includes(key) &&
     matchesGlob(stripDotSlash(value), stripDotSlash(substituteDot(pattern, dirs.cwd)), dot);
   const viaPlaceholders =
     !raw &&

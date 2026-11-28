@@ -147,13 +147,26 @@ describe("createExecutionContext hostConfig", () => {
     expect(second.maxRestores).toBe(parent.maxRestores);
   });
 
-  it("the config option's budget beats the hostConfig's, one dimension at a time", async () => {
+  // The root budget takes this over an inherited AGENCY_MAX_* variable
+  // (rootBudget.test.ts), which `budget`, the allow-listed one, never beats.
+  it("keeps the hostConfig's budget apart, as the starting program's own", async () => {
     const execCtx = await makeParent().createExecutionContext({
       runId: "run",
       hostConfig: { budget: { maxCost: 9, maxTime: "2h" } },
       contextOverride: { budget: { maxCost: 2.75 } },
     });
-    expect(execCtx.budget).toEqual({ maxCost: 2.75, maxTimeMs: 7_200_000 });
+    expect(execCtx.hostBudget).toEqual({ maxCost: 9, maxTimeMs: 7_200_000 });
+  });
+
+  it("has no budget of the starting program's when the hostConfig names none", async () => {
+    const parent = makeParent();
+    const plain = await parent.createExecutionContext({ runId: "plain" });
+    const pinned = await parent.createExecutionContext({
+      runId: "pinned",
+      hostConfig: { client: { openRouter: pin } },
+    });
+    expect(plain.hostBudget).toBeUndefined();
+    expect(pinned.hostBudget).toBeUndefined();
   });
 
   describe("and the log file", () => {
@@ -198,6 +211,22 @@ describe("createExecutionContext hostConfig", () => {
     it("with neither, the hostConfig's file is the run's", async () => {
       const execCtx = await parentThatLogs().createExecutionContext({ runId: "run", hostConfig });
       expect(execCtx.getStatelogSink().logFile).toBe("/logs/from-host-config.jsonl");
+    });
+
+    // As for the `logFile` option, so the writer, `logTraces()` and a
+    // subprocess open one file when the run's host has its own folder.
+    it("puts a relative name from the hostConfig under the folder of the run's host", async () => {
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "host-config-log-")));
+      try {
+        const execCtx = await parentThatLogs().createExecutionContext({
+          runId: "run",
+          host: nodeHost({ cwd: dir }),
+          hostConfig: { log: { logFile: "perry.jsonl" } },
+        });
+        expect(execCtx.getStatelogSink().logFile).toBe(path.join(dir, "perry.jsonl"));
+      } finally {
+        safeDeleteDirectoryWithin(os.tmpdir(), dir);
+      }
     });
   });
 });

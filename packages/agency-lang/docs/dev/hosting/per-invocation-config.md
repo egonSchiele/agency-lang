@@ -143,10 +143,24 @@ field.
   field is ignored.
 - **Where it sits.** Lowest first: the compiled config, the environment's
   overrides, the overrides a parent run sent, `hostConfig`, then `config`.
-  So a `budget` in `config` beats one in `hostConfig`, one dimension at a
-  time.
+- **Its `budget` is the starting program's own, and beats an inherited
+  limit.** The root budget takes each dimension from the first of these
+  that names it (`resolveRootLimits` in `lib/runtime/rootBudget.ts`):
+
+  1. `hostConfig.budget`;
+  2. the `AGENCY_MAX_COST` / `AGENCY_MAX_TIME` variables;
+  3. every other budget: `config.budget`, the environment's overrides, the
+     compiled config.
+
+  A program run from inside another run's shell inherits that run's
+  variables. Its own `--max-cost` must still decide its limit, as
+  `agency run --max-cost` decides its child's, so the flag travels in
+  `hostConfig`. `config.budget` stays below the variables, because a served
+  request may have built it and a request must not raise the operator's
+  cap. A dimension `hostConfig.budget` leaves out is left to the variable.
 - **Its `log.logFile` is the last choice** after a host's override and the
-  run's own `logFile` option.
+  run's own `logFile` option. Like that option, it is made absolute against
+  the run's host.
 - **It changes one run.** `createExecutionContext` merges it into that
   run's execution context and leaves the global context alone. A subprocess
   of the run gets the run's model settings and tool caps, since

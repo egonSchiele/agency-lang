@@ -346,6 +346,11 @@ export class RuntimeContext<T> {
    *  Undefined means "no config budget"; the guard installer then relies on the
    *  env vars alone. */
   budget?: { maxCost?: number; maxTimeMs?: number };
+  /** The budget in this run's `hostConfig`: the starting program's own, such
+   *  as its `--max-cost` flag. installRootBudget takes it over an inherited
+   *  AGENCY_MAX_* variable, which `budget` never beats. Not serialized, so
+   *  the caller passes `hostConfig` again on a resume. */
+  hostBudget?: { maxCost?: number; maxTimeMs?: number };
 
   /** Fresh per-invocation usage meter for the serve cost seam. One per
    *  execution context, so each `/node` / `/function` / `/resume` leg meters
@@ -590,15 +595,17 @@ export class RuntimeContext<T> {
     execCtx.trustedModules = this.trustedModules;
     execCtx._llmClient = this._llmClient;
     execCtx.dirname = this.dirname;
-    // A log file the program named for this invocation replaces the one in
-    // the config, unless this process's host named one: the host's wins. The
-    // program's is made absolute against the run's host, so the writer,
-    // `logTraces()` and a subprocess (`getStatelogSink`) all open one file.
+    // A log file the program named for this invocation, in `logFile` or else
+    // in its `hostConfig`, replaces the one in the config, unless this
+    // process's host named one: the host's wins. The program's is made
+    // absolute against the run's host, so the writer, `logTraces()` and a
+    // subprocess (`getStatelogSink`) all open one file.
     execCtx.hostLogFile = this.hostLogFile;
+    const programLogFile = invocation.logFile ?? invocation.hostConfig?.log?.logFile;
     const namedLogFile =
-      invocation.logFile === undefined
+      programLogFile === undefined
         ? undefined
-        : absoluteLogFile(invocation.logFile, invocation.host ?? this.host);
+        : absoluteLogFile(programLogFile, invocation.host ?? this.host);
     const logFile = this.hostLogFile ?? namedLogFile;
     execCtx.statelogConfig =
       logFile === undefined ? effective.statelogConfig : { ...effective.statelogConfig, logFile };
@@ -611,6 +618,16 @@ export class RuntimeContext<T> {
     // installRootBudget, which reads execCtx.budget, actually sees the resolved
     // config/override budget. Without this the root budget is a silent no-op.
     execCtx.budget = effective.budget;
+    // The starting program's own budget, resolved by the same merge so a
+    // malformed `maxTime` fails the same way.
+    const programBudget = invocation.hostConfig?.budget;
+    execCtx.hostBudget =
+      programBudget === undefined
+        ? undefined
+        : applyRuntimeConfigOverridesToContextArgs(
+            { ...fromParent, budget: undefined },
+            { budget: programBudget },
+          ).budget;
     // Fresh meter per execution context (Object.create bypasses the field
     // initializer). Never carried from the parent context. `restoreState`
     // sets it from the checkpoint it restores.

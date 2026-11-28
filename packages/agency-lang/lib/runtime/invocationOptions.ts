@@ -57,6 +57,11 @@ export type InvocationOptions = {
    *  `traceDir` included. A resume does not remember it, so the caller
    *  passes it again.
    *
+   *  Its `budget` is the starting program's own limit, such as a
+   *  `--max-cost` flag. Unlike `config.budget`, it beats an `AGENCY_MAX_COST`
+   *  or `AGENCY_MAX_TIME` the process inherited. Its `log.logFile` is made
+   *  absolute against the run's host, as `logFile` is.
+   *
    *  Trusted, like `logFile`: nothing is filtered out for safety. A host
    *  that serves requests must never copy a request's field into it. */
   hostConfig?: Partial<AgencyConfig>;

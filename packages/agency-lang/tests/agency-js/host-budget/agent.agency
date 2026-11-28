@@ -1,0 +1,14 @@
+// A program that pauses once and then takes 400ms. Its caller starts it
+// with a time limit already in the environment, as a program run from
+// inside another run's shell would be.
+effect test::gate {
+  step: number
+}
+
+node main(): string {
+  raise test::gate("ok to continue?", {
+    step: 1
+  })
+  sleep(400ms)
+  return "done"
+}

@@ -212,7 +212,7 @@ async function initStaticsForResume(
   staticGlobals.restoreTokenStats(runGlobals.getTokenStats());
   const stack = execCtx.stateStack;
   const guardCount = stack.guards.length;
-  installRootBudget(stack, execCtx.host, execCtx.budget);
+  installRootBudget(stack, execCtx.host, execCtx.budget, execCtx.hostBudget);
   execCtx.globals = staticGlobals;
   try {
     await runInBootstrapFrame(execCtx, (run) => __initAllRegisteredStatics(run));
@@ -252,7 +252,7 @@ export async function restoreForResume(
   if (!isAttachedResume(request.metadata as Record<string, unknown> | undefined)) {
     mintDebugRun(execCtx);
   }
-  reinstallRootBudget(execCtx.stateStack, execCtx.host, execCtx.budget);
+  reinstallRootBudget(execCtx.stateStack, execCtx.host, execCtx.budget, execCtx.hostBudget);
   // Globals were written into the checkpoint by the edits above; the
   // args of a frame not yet entered still wait for its entry.
   applyRestoreOverrides(execCtx, checkpoint, { args: request.overrides?.args }, request.at);

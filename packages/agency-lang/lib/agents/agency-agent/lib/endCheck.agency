@@ -26,7 +26,7 @@ type Push = { message: string; times: number }
 
 // What each answer gets: the message sent to the brain, and how many times
 // in one run. An answer with no row ("finished") ends the run.
-static const PUSHES = {
+static const PUSHES: Record<string, Push> = {
   unfinished: { message: CONTINUE_MESSAGE, times: MAX_CONTINUE_TURNS },
   blocked: { message: BLOCKED_MESSAGE, times: 1 }
 }

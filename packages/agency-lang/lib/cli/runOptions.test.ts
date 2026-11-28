@@ -3,7 +3,11 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { safeDeleteDirectoryWithin } from "../utils.js";
+import { AGENCY_MAX_COST } from "../constants.js";
 import { applyRuntimeConfigOverridesToContextArgs } from "../runtime/configOverrides.js";
+import { CostGuard } from "../runtime/guard.js";
+import { installRootBudget } from "../runtime/rootBudget.js";
+import { RuntimeContext } from "../runtime/state/context.js";
 import { runOptionsFromFlags } from "./runOptions.js";
 
 const pin = { provider: { only: ["alibaba"], allowFallbacks: false } };
@@ -23,19 +27,59 @@ describe("runOptionsFromFlags", () => {
     return file;
   }
 
-  it("turns the budget flags into the config option's budget", () => {
+  it("turns the budget flags into the hostConfig's budget", () => {
     expect(runOptionsFromFlags({ maxCost: "2.75", maxTime: "60m" })).toEqual({
       success: true,
-      value: { config: { budget: { maxCost: 2.75, maxTime: "60m" } } },
+      value: { hostConfig: { budget: { maxCost: 2.75, maxTime: "60m" } } },
     });
   });
 
   it("leaves out a dimension no flag sets, and the whole option when neither is given", () => {
     expect(runOptionsFromFlags({ maxCost: "2.75" })).toEqual({
       success: true,
-      value: { config: { budget: { maxCost: 2.75 } } },
+      value: { hostConfig: { budget: { maxCost: 2.75 } } },
     });
     expect(runOptionsFromFlags({})).toEqual({ success: true, value: {} });
+  });
+
+  // The case of a program run from inside another run's shell: that run's
+  // limit is in the environment, and the program's own flag must decide.
+  describe("with AGENCY_MAX_COST already in the environment", () => {
+    afterEach(() => {
+      delete process.env[AGENCY_MAX_COST];
+    });
+
+    it.each([
+      { inherited: "5", flag: "2", limit: 2 },
+      { inherited: "1", flag: "20", limit: 20 },
+    ])(
+      "--max-cost $flag beats an inherited $inherited, as the run installs it",
+      async ({ inherited, flag, limit }) => {
+        process.env[AGENCY_MAX_COST] = inherited;
+        const options = runOptionsFromFlags({ maxCost: flag });
+        if (!options.success) {
+          throw new Error(options.error);
+        }
+        const parent = new RuntimeContext({
+          statelogConfig: {
+            host: "",
+            apiKey: "",
+            projectId: "",
+            debugMode: false,
+            observability: false,
+          },
+          smoltalkDefaults: {},
+          dirname: "/project",
+        });
+        const execCtx = await parent.createExecutionContext({ runId: "run", ...options.value });
+
+        // The call a fresh run makes (initFreshExecCtx in runtime/node.ts).
+        installRootBudget(execCtx.stateStack, execCtx.host, execCtx.budget, execCtx.hostBudget);
+
+        const guard = execCtx.stateStack.guards.find((g) => g instanceof CostGuard) as CostGuard;
+        expect(guard.costLimit).toBe(limit);
+      },
+    );
   });
 
   it.each([
@@ -60,7 +104,9 @@ describe("runOptionsFromFlags", () => {
       smoltalkDefaults: {},
       dirname: "/project",
     };
-    expect(() => applyRuntimeConfigOverridesToContextArgs(base, result.value.config)).not.toThrow();
+    expect(() =>
+      applyRuntimeConfigOverridesToContextArgs(base, result.value.hostConfig),
+    ).not.toThrow();
   });
 
   it("fails on a bad budget value with resolveBudget's message", () => {
@@ -79,15 +125,14 @@ describe("runOptionsFromFlags", () => {
     });
   });
 
-  // That the flag wins per dimension is the runtime merge's rule, pinned in
-  // context.perInvocationOverride.test.ts.
-  it("keeps the file's budget in hostConfig and the flag's in config", () => {
-    const configPath = configFile(JSON.stringify({ budget: { maxCost: 9, maxTime: "2h" } }));
+  it("a flag beats the file's budget, one dimension at a time", () => {
+    const configPath = configFile(
+      JSON.stringify({ budget: { maxCost: 9, maxTime: "2h" }, client: { openRouter: pin } }),
+    );
     expect(runOptionsFromFlags({ maxCost: "2.75", configPath })).toEqual({
       success: true,
       value: {
-        config: { budget: { maxCost: 2.75 } },
-        hostConfig: { budget: { maxCost: 9, maxTime: "2h" } },
+        hostConfig: { budget: { maxCost: 2.75, maxTime: "2h" }, client: { openRouter: pin } },
       },
     });
   });

@@ -157,7 +157,7 @@ async function initFreshExecCtx(
   mintDebugRun(execCtx);
   // Installed before any user code runs — see the function comment (#966).
   installRunPolicyHandler(execCtx, opts.policy);
-  installRootBudget(execCtx.stateStack, execCtx.host, execCtx.budget);
+  installRootBudget(execCtx.stateStack, execCtx.host, execCtx.budget, execCtx.hostBudget);
 
   // initializeGlobals + callback registration both invoke Agency
   // code that goes through `__call` — and `__call` reads `ctx` /

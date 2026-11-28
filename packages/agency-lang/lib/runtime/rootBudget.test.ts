@@ -212,3 +212,65 @@ describe("reinstallRootBudget (resume: host-authoritative limit)", () => {
     expect(restored.costLimit).toBe(999);
   });
 });
+
+// The budget of the program that starts the run, from its `hostConfig`.
+// A program run from inside another run's shell inherits that run's
+// variables, and its own flags must still decide its limits.
+describe("the starting program's budget", () => {
+  function limits(stack: StateStack): { cost?: number; timeMs?: number } {
+    const cost = stack.guards.find((g) => g instanceof CostGuard) as CostGuard | undefined;
+    const time = stack.guards.find((g) => g instanceof TimeGuard) as TimeGuard | undefined;
+    return { cost: cost?.costLimit, timeMs: time?.timeLimit };
+  }
+
+  test("beats an inherited variable, whether it is lower or higher", () => {
+    process.env[AGENCY_MAX_COST] = "5";
+    const lower = new StateStack();
+    installRootBudget(lower, host, undefined, { maxCost: 2 });
+    expect(limits(lower).cost).toBe(2);
+
+    process.env[AGENCY_MAX_COST] = "1";
+    const higher = new StateStack();
+    installRootBudget(higher, host, undefined, { maxCost: 20 });
+    expect(limits(higher).cost).toBe(20);
+  });
+
+  test("leaves a dimension it does not name to the inherited variable", () => {
+    process.env[AGENCY_MAX_COST] = "5";
+    process.env[AGENCY_MAX_TIME] = "60000";
+    const stack = new StateStack();
+    installRootBudget(stack, host, undefined, { maxCost: 2 });
+    expect(limits(stack)).toEqual({ cost: 2, timeMs: 60000 });
+  });
+
+  test("beats the context budget too", () => {
+    const stack = new StateStack();
+    installRootBudget(stack, host, { maxCost: 9, maxTimeMs: 1000 }, { maxCost: 2 });
+    expect(limits(stack)).toEqual({ cost: 2, timeMs: 1000 });
+  });
+
+  test("applies the disable rule: a negative cost means no limit, even under a variable", () => {
+    process.env[AGENCY_MAX_COST] = "5";
+    const stack = new StateStack();
+    installRootBudget(stack, host, undefined, { maxCost: -1 });
+    expect(stack.guards.length).toBe(0);
+  });
+
+  test("clamps a restored root guard on a resume, over an inherited variable", () => {
+    process.env[AGENCY_MAX_COST] = "5";
+    const stack = new StateStack();
+    const restored = new CostGuard(999);
+    restored.isRootBudget = true;
+    stack.pushGuard(restored);
+
+    reinstallRootBudget(stack, host, undefined, { maxCost: 2 });
+
+    expect(restored.costLimit).toBe(2);
+  });
+
+  test("refuses a number that is not finite", () => {
+    expect(() => installRootBudget(new StateStack(), host, undefined, { maxCost: NaN })).toThrow(
+      /hostConfig budget\.maxCost/,
+    );
+  });
+});

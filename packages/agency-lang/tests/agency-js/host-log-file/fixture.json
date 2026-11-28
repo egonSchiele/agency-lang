@@ -1,5 +1,6 @@
 {
   "theHostFileGotTheStartAndTheResume": true,
   "theProgramFileWasNotWritten": true,
-  "withoutAHostOverrideTheProgramFileGetsTheEvents": true
+  "withoutAHostOverrideTheProgramFileGetsTheEvents": true,
+  "aHostConfigNamesTheLogFileForTheStartAndTheResume": true
 }

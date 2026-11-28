@@ -105,6 +105,103 @@ describe("createExecutionContext per-invocation override", () => {
   });
 });
 
+// A program that starts a run may hand it runtime config, such as a file
+// named on its command line. It arrives as `hostConfig`, beside `logFile`,
+// and is merged under `contextOverride`.
+describe("createExecutionContext hostConfig", () => {
+  const pin = { provider: { only: ["alibaba"], allowFallbacks: false } };
+
+  it("applies a client field the config option drops", async () => {
+    const execCtx = await makeParent().createExecutionContext({
+      runId: "run",
+      hostConfig: { client: { openRouter: pin } },
+    });
+    expect(execCtx.smoltalkDefaults.openRouter).toEqual(pin);
+  });
+
+  it("sets the tool caps, the restore cap and the provider modules", async () => {
+    const execCtx = await makeParent().createExecutionContext({
+      runId: "run",
+      hostConfig: {
+        client: { maxToolResultChars: 111, maxToolSchemaChars: 222, providerModules: ["./p.js"] },
+        checkpoints: { maxRestores: 7 },
+      },
+    });
+    expect(execCtx.maxToolResultChars).toBe(111);
+    expect(execCtx.maxToolSchemaChars).toBe(222);
+    expect(execCtx.providerModules).toContain("./p.js");
+    expect(execCtx.maxRestores).toBe(7);
+  });
+
+  it("leaves the parent, and the next run, as they were", async () => {
+    const parent = makeParent();
+    await parent.createExecutionContext({
+      runId: "first",
+      hostConfig: { client: { openRouter: pin, maxToolResultChars: 111 } },
+    });
+    const second = await parent.createExecutionContext({ runId: "second" });
+
+    expect(parent.smoltalkDefaults.openRouter).toBeUndefined();
+    expect(second.smoltalkDefaults.openRouter).toBeUndefined();
+    expect(second.maxToolResultChars).toBeUndefined();
+    expect(second.maxRestores).toBe(parent.maxRestores);
+  });
+
+  it("the config option's budget beats the hostConfig's, one dimension at a time", async () => {
+    const execCtx = await makeParent().createExecutionContext({
+      runId: "run",
+      hostConfig: { budget: { maxCost: 9, maxTime: "2h" } },
+      contextOverride: { budget: { maxCost: 2.75 } },
+    });
+    expect(execCtx.budget).toEqual({ maxCost: 2.75, maxTimeMs: 7_200_000 });
+  });
+
+  describe("and the log file", () => {
+    const savedEnv = { ...process.env };
+    afterEach(() => {
+      process.env = { ...savedEnv };
+    });
+
+    function parentThatLogs() {
+      return new RuntimeContext({
+        statelogConfig: {
+          host: "",
+          apiKey: "",
+          projectId: "p",
+          debugMode: false,
+          observability: true,
+        },
+        smoltalkDefaults: {},
+        dirname: "/project",
+      });
+    }
+
+    const hostConfig = { log: { logFile: "/logs/from-host-config.jsonl" } };
+
+    it("a host's log file beats the hostConfig's", async () => {
+      process.env[CONFIG_OVERRIDES_ENV] = serializeConfigOverrides({
+        log: { logFile: "/logs/from-host.jsonl" },
+      });
+      const execCtx = await parentThatLogs().createExecutionContext({ runId: "run", hostConfig });
+      expect(execCtx.getStatelogSink().logFile).toBe("/logs/from-host.jsonl");
+    });
+
+    it("the run's logFile option beats the hostConfig's", async () => {
+      const execCtx = await parentThatLogs().createExecutionContext({
+        runId: "run",
+        hostConfig,
+        logFile: "/logs/from-program.jsonl",
+      });
+      expect(execCtx.getStatelogSink().logFile).toBe("/logs/from-program.jsonl");
+    });
+
+    it("with neither, the hostConfig's file is the run's", async () => {
+      const execCtx = await parentThatLogs().createExecutionContext({ runId: "run", hostConfig });
+      expect(execCtx.getStatelogSink().logFile).toBe("/logs/from-host-config.jsonl");
+    });
+  });
+});
+
 // A program that starts a run may name the file its events go to. That
 // arrives as `logFile` on the resolved invocation, beside the host and the
 // policy, and never through `contextOverride`, which may come from a request.

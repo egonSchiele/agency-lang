@@ -10,13 +10,14 @@ const dir = mkdtempSync(join(tmpdir(), "host-log-file-"));
 
 // Runs program.mjs with `overrides` as the host's AGENCY_CONFIG_OVERRIDES,
 // or with none. Gives the event counts the program saw in `counted`.
-function run({ overrides, named, counted }) {
+function run({ overrides, named, counted, mode }) {
   const env = { ...process.env };
   delete env.AGENCY_CONFIG_OVERRIDES;
   if (overrides !== undefined) {
     env.AGENCY_CONFIG_OVERRIDES = JSON.stringify(overrides);
   }
-  const out = execFileSync(process.execPath, [program, named, counted], {
+  const args = mode === undefined ? [named, counted] : [named, counted, mode];
+  const out = execFileSync(process.execPath, [program, ...args], {
     env,
     encoding: "utf-8",
   });
@@ -36,12 +37,17 @@ try {
   const aloneFile = join(dir, "alone.jsonl");
   const alone = run({ named: aloneFile, counted: aloneFile });
 
+  const configFile = join(dir, "host-config.jsonl");
+  const fromHostConfig = run({ named: configFile, counted: configFile, mode: "--host-config" });
+
   result = {
     theHostFileGotTheStartAndTheResume:
       withHost.afterStart > 0 && withHost.afterResume > withHost.afterStart,
     theProgramFileWasNotWritten: !existsSync(programFile),
     withoutAHostOverrideTheProgramFileGetsTheEvents:
       alone.afterStart > 0 && alone.afterResume > alone.afterStart,
+    aHostConfigNamesTheLogFileForTheStartAndTheResume:
+      fromHostConfig.afterStart > 0 && fromHostConfig.afterResume > fromHostConfig.afterStart,
   };
 } finally {
   safeDeleteDirectoryWithin(tmpdir(), dir);

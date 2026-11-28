@@ -175,6 +175,19 @@ describe("resolveInvocation — log file", () => {
   });
 });
 
+describe("resolveInvocation — hostConfig", () => {
+  // Nothing is filtered: the program that starts the run built it.
+  it("carries hostConfig, unfiltered, on a fresh run and on a resume", () => {
+    const hostConfig = { client: { defaultModel: "m" }, log: { logFile: "/l" } };
+    expect(resolveInvocation({ kind: "fresh", options: { hostConfig } }).hostConfig).toBe(
+      hostConfig,
+    );
+    expect(
+      resolveInvocation({ kind: "resume", runId: "r", options: { hostConfig } }).hostConfig,
+    ).toBe(hostConfig);
+  });
+});
+
 describe("resolveInvocation — policy", () => {
   const policy = { "std::env": [{ match: { name: "A" }, action: "approve" as const }] };
 

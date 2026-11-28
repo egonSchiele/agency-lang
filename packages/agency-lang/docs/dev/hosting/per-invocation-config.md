@@ -118,6 +118,47 @@ await respondToInterrupts(interrupts, responses, { invocation: options });
   `logTraces()` and a subprocess (through `getStatelogSink`) then open the
   same file, also when the run's host has its own `cwd`.
 
+## Config from the program that starts the run
+
+`InvocationOptions.hostConfig` is runtime config a program hands a run it
+starts in its own process, such as a file named on the program's command
+line:
+
+```ts
+const options = {
+  hostConfig: { client: { openRouter: { provider: { only: ["alibaba"] } } } },
+};
+const result = await main({ ...options });
+await respondToInterrupts(interrupts, responses, { invocation: options });
+```
+
+It exists because `config` cannot carry these fields. `config` may be built
+from a request, so it keeps only its allow-list and drops every `client.*`
+field.
+
+- **It applies the fields in `HOST_CONFIG_PATHS`**
+  (`lib/runtime/configOverrides.ts`): the fields the runtime merge applies,
+  except `traceFile` and `traceDir`. A run truncates its trace file before
+  its execution context exists, so a `hostConfig` cannot move it. Any other
+  field is ignored.
+- **Where it sits.** Lowest first: the compiled config, the environment's
+  overrides, the overrides a parent run sent, `hostConfig`, then `config`.
+  So a `budget` in `config` beats one in `hostConfig`, one dimension at a
+  time.
+- **Its `log.logFile` is the last choice** after a host's override and the
+  run's own `logFile` option.
+- **It changes one run.** `createExecutionContext` merges it into that
+  run's execution context and leaves the global context alone. A subprocess
+  of the run gets the run's model settings and tool caps, since
+  `parentConfigOverrides` reads them from the execution context.
+- **A resume does not remember it.** The caller passes it again.
+- **It is trusted, like `logFile`.** Nothing is filtered out for safety. A
+  host that serves requests must never copy a request's field into it.
+- **The node wrapper forwards it by name.** Generated code hands `runNode`
+  each option it knows (`invocationFromWrapperOptions` in
+  `lib/backends/typescriptBuilder.ts`), so a new option needs a line there
+  and in `nodeWrapperParams.ts`.
+
 ## Being told of each job a run starts
 
 `InvocationOptions.onJobStarted` is a function the run calls with each

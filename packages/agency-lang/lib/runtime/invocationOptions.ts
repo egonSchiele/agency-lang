@@ -50,6 +50,16 @@ export type InvocationOptions = {
    *  file. Only the program that starts the run sets this option. A host
    *  that serves requests must never copy a request's field into it. */
   logFile?: string;
+  /** Runtime config from the program that starts the run, such as a file
+   *  named on its command line. It is merged over the compiled config and
+   *  the environment's overrides, and under `config`. It applies the fields
+   *  in `HOST_CONFIG_PATHS` and ignores every other one, `traceFile` and
+   *  `traceDir` included. A resume does not remember it, so the caller
+   *  passes it again.
+   *
+   *  Trusted, like `logFile`: nothing is filtered out for safety. A host
+   *  that serves requests must never copy a request's field into it. */
+  hostConfig?: Partial<AgencyConfig>;
   /** Called with each background job the run starts, right after the run
    *  adds it to its held jobs. For a caller that runs a program one leg at
    *  a time and must know of a job before the leg pauses, such as a
@@ -123,6 +133,8 @@ export type ResolvedInvocation = {
   host?: Host;
   /** The log file for this invocation, when the caller named one. */
   logFile?: string;
+  /** The starting program's runtime config, when the caller sent one. */
+  hostConfig?: Partial<AgencyConfig>;
   /** The `input()` override for this invocation, when the caller sent one. */
   inputOverride?: (prompt: string) => Promise<string>;
   /** The job-start listener for this invocation, when the caller sent one. */
@@ -233,6 +245,7 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
   const host = request.options?.host;
   const inputOverride = request.options?.inputOverride;
   const logFile = request.options?.logFile;
+  const hostConfig = request.options?.hostConfig;
   const onJobStarted = request.options?.onJobStarted;
 
   if (request.kind === "resume") {
@@ -242,6 +255,7 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
       policy,
       host,
       logFile,
+      hostConfig,
       inputOverride,
       onJobStarted,
     };
@@ -256,7 +270,16 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
   if (runId.length === 0) {
     throw new Error("traceId must not be empty");
   }
-  return { runId, contextOverride, policy, host, logFile, inputOverride, onJobStarted };
+  return {
+    runId,
+    contextOverride,
+    policy,
+    host,
+    logFile,
+    hostConfig,
+    inputOverride,
+    onJobStarted,
+  };
 }
 
 /**

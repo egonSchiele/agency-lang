@@ -286,6 +286,7 @@ function invocationFromWrapperOptions(): TsNode {
     host: ts.id("__invocationHost"),
     inputOverride: ts.id("__invocationInputOverride"),
     logFile: ts.id("__invocationLogFile"),
+    hostConfig: ts.id("__invocationHostConfig"),
     onJobStarted: ts.id("__invocationOnJobStarted"),
   });
 }

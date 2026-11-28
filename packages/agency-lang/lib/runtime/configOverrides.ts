@@ -29,6 +29,28 @@ export type RuntimeContextConstructorArgs = {
   logLevel?: LogLevel;
 };
 
+/** The config fields a run's `hostConfig` option applies, as dotted paths.
+ *  They are the fields the merge below applies, except `traceFile` and
+ *  `traceDir`: a run truncates its trace file before its execution context
+ *  exists, so a `hostConfig` cannot move it. */
+export const HOST_CONFIG_PATHS: string[] = [
+  "log",
+  "observability",
+  "maxCallDepth",
+  "failurePropagation",
+  "budget",
+  "checkpoints.maxRestores",
+  "client.providerModules",
+  "client.defaultModel",
+  "client.defaultProvider",
+  "client.apiKey",
+  "client.baseUrl",
+  "client.logLevel",
+  "client.openRouter",
+  "client.maxToolResultChars",
+  "client.maxToolSchemaChars",
+];
+
 let activeRuntimeConfigOverrides: Partial<AgencyConfig> | undefined;
 
 export function setRuntimeConfigOverrides(overrides: Partial<AgencyConfig> | undefined): void {
@@ -100,6 +122,9 @@ export async function withRuntimeConfigOverrides<T>(
  *   • `client.maxToolResultChars` and `client.maxToolSchemaChars` → the tool
  *     caps.
  *   • `checkpoints.maxRestores` → the restore cap.
+ *
+ * A field added here goes in `HOST_CONFIG_PATHS` too, unless a run cannot
+ * take it once it has started.
  *
  * Other `client` paths are not applied: `client.statelog` and
  * `client.llamaCpp` are baked only, and the rest (`modelAliases`, `modelsDir`,

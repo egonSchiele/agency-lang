@@ -554,29 +554,39 @@ export class RuntimeContext<T> {
 
   async createExecutionContext(invocation: ResolvedInvocation): Promise<RuntimeContext<T>> {
     const { runId, contextOverride } = invocation;
-    // Layer the already-narrowed per-invocation override on top of this frozen
-    // parent's config, through the ONE runtime merge. `contextOverride` is
-    // undefined for a plain run, in which case `effective` is just the parent's
-    // values. The resolver has already projected the allow-list, so this method
-    // never re-derives it.
-    const effective: RuntimeContextConstructorArgs = applyRuntimeConfigOverridesToContextArgs(
-      {
-        statelogConfig: this.statelogConfig,
-        smoltalkDefaults: this.smoltalkDefaults,
-        dirname: this.dirname,
-        budget: this.budget,
-        maxCallDepth: this.maxCallDepth,
-        failurePropagation: this.failurePropagation,
-      },
-      contextOverride,
+    // Layer this invocation's config on top of this frozen parent's, through
+    // the ONE runtime merge: first `hostConfig`, from the program that starts
+    // the run, then the already-narrowed `contextOverride`. Both are undefined
+    // for a plain run, in which case `effective` is just the parent's values.
+    // The resolver has already projected the allow-list, so this method never
+    // re-derives it.
+    const fromParent: RuntimeContextConstructorArgs = {
+      statelogConfig: this.statelogConfig,
+      smoltalkDefaults: this.smoltalkDefaults,
+      dirname: this.dirname,
+      budget: this.budget,
+      maxCallDepth: this.maxCallDepth,
+      failurePropagation: this.failurePropagation,
+      maxToolResultChars: this.maxToolResultChars,
+      maxToolSchemaChars: this.maxToolSchemaChars,
+      providerModules: this.providerModules,
+      maxRestores: this.maxRestores,
+    };
+    const effective = [invocation.hostConfig, contextOverride].reduce(
+      // The merge reads the process's active overrides when it is handed
+      // none, and those are already in the parent's values.
+      (args, overrides) =>
+        overrides === undefined ? args : applyRuntimeConfigOverridesToContextArgs(args, overrides),
+      fromParent,
     );
+    const maxRestores = effective.maxRestores ?? this.maxRestores;
 
     const execCtx = Object.create(RuntimeContext.prototype) as RuntimeContext<T>;
     execCtx.graph = this.graph;
-    execCtx.smoltalkDefaults = this.smoltalkDefaults;
-    execCtx.maxToolResultChars = this.maxToolResultChars;
-    execCtx.maxToolSchemaChars = this.maxToolSchemaChars;
-    execCtx.providerModules = this.providerModules;
+    execCtx.smoltalkDefaults = effective.smoltalkDefaults;
+    execCtx.maxToolResultChars = effective.maxToolResultChars;
+    execCtx.maxToolSchemaChars = effective.maxToolSchemaChars;
+    execCtx.providerModules = effective.providerModules ?? this.providerModules;
     execCtx.trustedModules = this.trustedModules;
     execCtx._llmClient = this._llmClient;
     execCtx.dirname = this.dirname;
@@ -594,7 +604,7 @@ export class RuntimeContext<T> {
       logFile === undefined ? effective.statelogConfig : { ...effective.statelogConfig, logFile };
     execCtx.stateStack = new StateStack();
     execCtx.globals = GlobalStore.withTokenStats();
-    execCtx.maxRestores = this.maxRestores;
+    execCtx.maxRestores = maxRestores;
     execCtx.maxCallDepth = effective.maxCallDepth ?? this.maxCallDepth;
     execCtx.failurePropagation = effective.failurePropagation ?? this.failurePropagation;
     // Non-serialized field — must be copied here (see the class comment) so
@@ -605,7 +615,7 @@ export class RuntimeContext<T> {
     // initializer). Never carried from the parent context. `restoreState`
     // sets it from the checkpoint it restores.
     execCtx.invocationUsage = new InvocationUsageMeter();
-    execCtx.checkpoints = new CheckpointStore(this.maxRestores);
+    execCtx.checkpoints = new CheckpointStore(maxRestores);
     // The execution context is built via Object.create, bypassing the
     // constructor, so carry the host over from the global context. Without
     // this the run would meter against `undefined` and the fake-clock seam

@@ -95,6 +95,19 @@ describe("the policy library", () => {
     });
   });
 
+  it("never gives out an id the caller says is still in use", async () => {
+    await withHome(async (home) => {
+      const made = await _createLibraryPolicy({
+        home,
+        name: "Strict",
+        description: "",
+        policy: strict,
+        avoid: ["strict", "strict-2"],
+      });
+      expect(made.success && made.value.id).toBe("strict-3");
+    });
+  });
+
   it("refuses a policy that isn't valid and writes nothing", async () => {
     await withHome(async (home) => {
       const bad = { "std::write": "approve" } as unknown as Policy;

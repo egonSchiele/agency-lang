@@ -197,14 +197,18 @@ async function createIfFree(home: string, id: string, content: string): Promise<
 }
 
 /** Saves `policy` as a new named policy, with an id made from `name`. A
- *  policy that is not valid is refused, and nothing is written. */
+ *  policy that is not valid is refused, and nothing is written. `avoid`
+ *  lists ids the caller still links to, such as a deleted policy's that
+ *  sessions name: a new policy under that id would put them on rules no
+ *  one picked for them. */
 export async function _createLibraryPolicy(args: {
   home: string;
   name: string;
   description: string;
   policy: Policy;
+  avoid?: string[];
 }): Promise<Result<LibraryPolicy>> {
-  const { home, name, description, policy } = args;
+  const { home, name, description, policy, avoid = [] } = args;
   const valid = validatePolicy(policy);
   if (!valid.success) {
     return failure(`That is not a valid policy: ${valid.error}`);
@@ -214,7 +218,7 @@ export async function _createLibraryPolicy(args: {
   try {
     for (let attempt = 1; attempt <= MAX_CREATE_ATTEMPTS; attempt++) {
       const id = candidateId(base, attempt);
-      if (isReserved(id) || !(await createIfFree(home, id, content))) {
+      if (isReserved(id) || avoid.includes(id) || !(await createIfFree(home, id, content))) {
         continue;
       }
       await writeMeta({ home, id, name, description });

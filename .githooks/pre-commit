@@ -1,0 +1,82 @@
+#!/bin/sh
+# Checks what this commit adds or changes in packages/agency-lang as CI's
+# Prettier and lint jobs do, so a commit CI would refuse stops here:
+#   - formatting of the staged .ts files (`pnpm run fmt:ts:check`)
+#   - ESLint on the staged files under lib/, and the structure scripts
+#     (`pnpm run lint:structure`), when lib/ or docs/dev/ changed
+# `pnpm install` turns it on (the root `prepare` script sets core.hooksPath).
+# Skip it once with `git commit --no-verify`.
+# See docs/dev/contributing/formatting.md.
+
+package="packages/agency-lang"
+prettier="$package/node_modules/.bin/prettier"
+eslint="$package/node_modules/.bin/eslint"
+if [ ! -x "$prettier" ] || [ ! -x "$eslint" ]; then
+  echo "pre-commit: $package/node_modules is missing, so formatting and lint are not checked. Run pnpm install." >&2
+  exit 0
+fi
+
+# The patterns are git's (they match at any depth under the path), so the
+# shell must not expand them against the files here.
+set -f
+
+# The pathspecs given, which are relative to the package, as git reads
+# them: from the repo root, whatever --relative says.
+in_package() {
+  for spec in "$@"; do
+    printf '%s\n' "$package/$spec"
+  done
+}
+
+# Staged paths matching the pathspecs, relative to the package,
+# NUL-separated.
+staged() {
+  # shellcheck disable=SC2046
+  git diff --cached --name-only --diff-filter=ACMR --relative="$package" -z -- $(in_package "$@")
+}
+
+has_staged() {
+  # shellcheck disable=SC2046
+  [ -n "$(git diff --cached --name-only --diff-filter=ACMR --relative="$package" -- $(in_package "$@"))" ]
+}
+
+failed=0
+
+# Prettier skips what the package's .prettierignore names, read from the
+# package folder, as CI runs it.
+if has_staged "*.ts"; then
+  if ! staged "*.ts" | (cd "$package" && xargs -0 node_modules/.bin/prettier --check --log-level warn); then
+    echo "" >&2
+    echo "pre-commit: the files above are not formatted. Run pnpm run fmt:ts in $package and stage the changes." >&2
+    failed=1
+  fi
+fi
+
+# ESLint lints lib/ in CI. With no file it must not run at all: with no
+# arguments it would lint the whole package.
+code="lib/*.ts lib/*.tsx lib/*.js lib/*.mjs lib/*.cjs"
+if has_staged $code; then
+  if ! staged $code | (cd "$package" && xargs -0 node_modules/.bin/eslint --no-warn-ignored); then
+    echo "" >&2
+    echo "pre-commit: the lint above failed. Fix it and stage the changes." >&2
+    failed=1
+  fi
+fi
+
+# The rest of lint:structure reads the whole package: a few seconds, so only
+# when what it checks changed.
+if has_staged "lib/*" "docs/dev/*"; then
+  for script in lint-run-reads lint-browser-reach lint-dev-docs-index; do
+    # Each prints a line when it passes; only a failure's output is shown.
+    if ! output=$(cd "$package" && node "scripts/$script.mjs" 2>&1); then
+      printf '%s\n\n' "$output" >&2
+      echo "pre-commit: scripts/$script.mjs failed. Fix it and stage the changes." >&2
+      failed=1
+    fi
+  done
+fi
+
+if [ "$failed" -ne 0 ]; then
+  echo "pre-commit: commit again once these pass, or skip once with git commit --no-verify." >&2
+fi
+exit "$failed"

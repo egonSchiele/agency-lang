@@ -269,6 +269,14 @@ describe("saved run format", () => {
       expect(await _listSessions(dir)).toEqual([held]);
     }));
 
+  it("a record's policy round-trips, and a record whose policy is a number is skipped", () =>
+    withDir(async (dir) => {
+      const linked = { ...record("p", 1), policy: "strict" };
+      await _saveSession(dir, linked, {});
+      await _saveSession(dir, { ...record("bad", 2), policy: 7 } as never, {});
+      expect(await _listSessions(dir)).toEqual([linked]);
+    }));
+
   it("_readSessionRecord reads one record, and null for a missing or malformed one", () =>
     withDir(async (dir) => {
       await _saveSession(dir, record("a", 1), {});

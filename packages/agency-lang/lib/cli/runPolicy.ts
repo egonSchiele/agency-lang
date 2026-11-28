@@ -1,8 +1,10 @@
 import { existsSync, readFileSync } from "fs";
+import path from "path";
 import type { Policy } from "@/runtime/policy.js";
 import { validatePolicy } from "@/runtime/policy.js";
 import { builtinPolicy, builtinPolicyNames } from "@/runtime/builtinPolicies.js";
 import { policyOverlayFromFlags } from "@/runtime/policyFlags.js";
+import { _libraryPolicyFile } from "@/stdlib/agentPolicyLibrary.js";
 
 export type RunPolicyFlags = {
   policy?: string;
@@ -11,14 +13,31 @@ export type RunPolicyFlags = {
   interactive?: boolean;
   waitForResponse?: boolean;
   cwd: string;
+  /** The agent home. With it, `default` means its policy.json, and a
+   *  named policy's id means `policies/<id>.json` in it. */
+  home?: string;
 };
 
-function loadBase(policy: string | undefined, cwd: string): Policy {
+/** The file `--policy` names in the agent home, after the built-ins:
+ *  `default` is policy.json, and an id with a file is that named policy.
+ *  Null when it names neither, so the argument is read as a path. */
+function fileInHome(policy: string, home: string | undefined): string | null {
+  if (home === undefined) return null;
+  if (policy === "default") return path.join(home, "policy.json");
+  const named = _libraryPolicyFile({ home, id: policy });
+  return named.success && existsSync(named.value) ? named.value : null;
+}
+
+function loadBase(policy: string | undefined, cwd: string, home?: string): Policy {
   if (!policy) return {};
   const builtin = builtinPolicy(policy, cwd);
   if (builtin) {
     // Clone so inline overlay never mutates the shared built-in object.
     return JSON.parse(JSON.stringify(builtin));
+  }
+  const inHome = fileInHome(policy, home);
+  if (inHome !== null) {
+    return loadBase(inHome, cwd);
   }
   if (!existsSync(policy)) {
     throw new Error(
@@ -74,7 +93,7 @@ export function resolveRunPolicy(flags: RunPolicyFlags): ResolvedRunPolicy | nul
   const policy = policyOverlayFromFlags(
     flags.approve,
     flags.reject,
-    loadBase(flags.policy, flags.cwd),
+    loadBase(flags.policy, flags.cwd, flags.home),
   );
 
   return {

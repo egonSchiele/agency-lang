@@ -63,6 +63,19 @@ export function _libraryPolicyFile(args: { home: string; id: string }): Result<s
   return success(path.join(args.home, policyTarget(args.id)));
 }
 
+/** The policy file of library policy `id` when there is one, or null:
+ *  for an id that is not valid, and for one with no file. */
+export async function _findLibraryPolicy(args: { home: string; id: string }): Promise<string | null> {
+  if (!isLibraryId(args.id)) {
+    return null;
+  }
+  try {
+    return (await exists(args.home, args.id)) ? path.join(args.home, policyTarget(args.id)) : null;
+  } catch {
+    return null;
+  }
+}
+
 type Meta = { name: string | null; description: string | null };
 
 const NO_META: Meta = { name: null, description: null };

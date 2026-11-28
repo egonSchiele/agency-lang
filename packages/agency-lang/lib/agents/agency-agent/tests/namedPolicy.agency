@@ -1,0 +1,65 @@
+/*
+ * --policy <id>: a named policy in the agent home's policies/ folder
+ * (agentPolicyLibrary.ts). It behaves as a path does. Each test runs in
+ * its own agent home, the test runner's sandbox.
+ */
+import { checkPolicy } from "std::policy"
+import { _createLibraryPolicy } from "agency-lang/stdlib-lib/agentPolicyLibrary.js"
+import { readCarriedPolicy } from "agency-lang/stdlib-lib/agentSessionPolicy.js"
+
+import { POLICY_DIR, POLICY_PATH } from "../lib/config.agency"
+import { getPolicyForAgent } from "../lib/policy.agency"
+import { newSessionPolicy } from "../lib/sessionPolicy.agency"
+
+def decide(policy: any, effect: string): string {
+  return checkPolicy(policy, { effect: effect, data: {} }).type
+}
+
+def label(cond: boolean, yes: string, no: string): string {
+  if (cond) {
+    return yes
+  }
+  return no
+}
+
+/** Saves a named policy "Strict" that rejects test::stub, and answers
+  its file. */
+def makeStrict(): string {
+  const strict = { "test::stub": [{ action: "reject" }] }
+  const made = _createLibraryPolicy({ home: POLICY_DIR, name: "Strict", description: "", policy: strict })
+  if (made.success) {
+    return made.value.file
+  }
+  return ""
+}
+
+// The id finds the file in policies/, and the run starts on its rules.
+// "Always" answers of a session that isn't saved go to that file.
+node namedPolicyResolves(): string[] {
+  const file = makeStrict()
+  const { policyFile, startPolicy } = getPolicyForAgent("strict", "", "", false)
+  return [label(file != "" && policyFile == file, "library-file", "wrong-file"), decide(startPolicy, "test::stub")]
+}
+
+// `default` is the saved policy, policy.json.
+node defaultIsTheSavedPolicy(): string {
+  const { policyFile } = getPolicyForAgent("default", "", "", false)
+  return label(policyFile == POLICY_PATH, "saved", "wrong-file")
+}
+
+// A saved session gets a copy of the named policy, and its "always"
+// answers go to the copy, never to the shared file.
+node savedSessionCopiesNamedPolicy(): string[] {
+  const file = makeStrict()
+  const sessionPolicy = newSessionPolicy("s1", { policy: "strict" })
+  const carried = readCarriedPolicy({ home: POLICY_DIR, id: "s1" })
+  let carriedDecision = "unreadable"
+  if (carried.success) {
+    carriedDecision = decide(carried.value, "test::stub")
+  }
+  return [
+    label(sessionPolicy.file != file && sessionPolicy.file.endsWith("session-policies/s1.json"), "own-copy", "wrong-file"),
+    decide(sessionPolicy.policy, "test::stub"),
+    carriedDecision,
+  ]
+}

@@ -199,6 +199,20 @@ what they resolve to as its own policy file,
   asks, and `forkSessionPolicy` read it there. A copy kept in the agent's
   own state would be the saving sitting's after a resume with other
   flags.
+- **`--policy <id>`**, a named policy in `<agent home>/policies/` (see
+  "Named policies" in `approval-policies.md`), and `--policy default`,
+  which is `policy.json`, behave as a path does. A saved session gets a
+  copy of the policy as its own file, and its "always" answers go to the
+  copy, never to the named policy. A session that isn't saved, such as an
+  incognito one, has no file of its own, so its "always" answers are
+  written to the named policy's file, which every session using it
+  shares.
+
+The record's `policy` field is something else: the id of a named policy
+the session *links* to, written by a front-end that keeps sessions on
+named policies, as Perry does. Absent means `policy.json`. The terminal
+agent never reads it, as it never reads `heldBy` to decide anything but
+who holds the session.
 
 ### The transcript
 

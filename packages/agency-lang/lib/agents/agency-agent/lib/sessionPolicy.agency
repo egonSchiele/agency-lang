@@ -97,7 +97,7 @@ export def resumedSessionPolicy(id: string, flags: any): SessionPolicy {
       policy: flags.policy ?? "",
       approve: flags.approve ?? "",
       reject: flags.reject ?? ""
-    }, cwd())
+    }, cwd(), POLICY_DIR)
     if (fromFlags is failure(reason)) {
       print(color.red(reason))
       _exit(1)

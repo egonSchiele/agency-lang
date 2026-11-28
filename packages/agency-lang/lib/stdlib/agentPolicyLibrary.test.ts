@@ -65,7 +65,15 @@ describe("the policy library", () => {
         if (!made.success) throw new Error(made.error);
         ids.push(made.value.id);
       }
-      expect(ids).toEqual(["minimal-2", "default-2", "policy", "policy-2", "x", "strict", "strict-2"]);
+      expect(ids).toEqual([
+        "minimal-2",
+        "default-2",
+        "policy",
+        "policy-2",
+        "x",
+        "strict",
+        "strict-2",
+      ]);
       for (const id of ids) {
         expect(id).toMatch(/^[a-z0-9][a-z0-9-]{0,39}$/);
       }
@@ -141,7 +149,12 @@ describe("the policy library", () => {
       fs.writeFileSync(path.join(policiesDir(home), "strict.meta.json"), "{not json");
       const listed = await _listLibraryPolicies(home);
       expect(listed.success && listed.value).toEqual([
-        { id: "strict", name: null, description: null, file: path.join(policiesDir(home), "strict.json") },
+        {
+          id: "strict",
+          name: null,
+          description: null,
+          file: path.join(policiesDir(home), "strict.json"),
+        },
       ]);
     });
   });
@@ -150,7 +163,10 @@ describe("the policy library", () => {
     await withHome(async (home) => {
       fs.mkdirSync(policiesDir(home));
       fs.writeFileSync(path.join(policiesDir(home), "My Policy.json"), JSON.stringify(strict));
-      fs.writeFileSync(path.join(policiesDir(home), "lonely.meta.json"), JSON.stringify({ name: "x" }));
+      fs.writeFileSync(
+        path.join(policiesDir(home), "lonely.meta.json"),
+        JSON.stringify({ name: "x" }),
+      );
       fs.writeFileSync(path.join(policiesDir(home), "notes.txt"), "hi");
       expect(await _listLibraryPolicies(home)).toEqual({ success: true, value: [] });
     });
@@ -162,14 +178,21 @@ describe("the policy library", () => {
       await create(home, "Alpha");
       fs.writeFileSync(path.join(policiesDir(home), "beta.json"), JSON.stringify(strict));
       const listed = await _listLibraryPolicies(home);
-      expect(listed.success && listed.value.map((entry) => entry.id)).toEqual(["alpha", "beta", "zeta"]);
+      expect(listed.success && listed.value.map((entry) => entry.id)).toEqual([
+        "alpha",
+        "beta",
+        "zeta",
+      ]);
     });
   });
 
   it("remove deletes the policy and its meta", async () => {
     await withHome(async (home) => {
       await create(home, "Strict", "Asks first");
-      expect(await _removeLibraryPolicy({ home, id: "strict" })).toEqual({ success: true, value: null });
+      expect(await _removeLibraryPolicy({ home, id: "strict" })).toEqual({
+        success: true,
+        value: null,
+      });
       expect(fs.readdirSync(policiesDir(home))).toEqual([]);
       expect(await _removeLibraryPolicy({ home, id: "strict" })).toEqual({
         success: false,

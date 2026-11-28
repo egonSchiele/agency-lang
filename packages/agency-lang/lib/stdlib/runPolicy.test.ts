@@ -47,14 +47,20 @@ describe("_resolveRunPolicy with an agent home", () => {
   it("--policy strict resolves the library file when home is given", () => {
     withHome((home) => {
       writePolicy(path.join(home, "policies", "strict.json"), strict);
-      expect(_resolveRunPolicy({ policy: "strict" }, "/x", home)).toEqual({ success: true, value: strict });
+      expect(_resolveRunPolicy({ policy: "strict" }, "/x", home)).toEqual({
+        success: true,
+        value: strict,
+      });
     });
   });
 
   it("--policy default resolves policy.json when home is given", () => {
     withHome((home) => {
       writePolicy(path.join(home, "policy.json"), saved);
-      expect(_resolveRunPolicy({ policy: "default" }, "/x", home)).toEqual({ success: true, value: saved });
+      expect(_resolveRunPolicy({ policy: "default" }, "/x", home)).toEqual({
+        success: true,
+        value: saved,
+      });
     });
   });
 

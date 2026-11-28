@@ -5,7 +5,7 @@
 // Perry lets a session link to one. The built-in policies guard the folder
 // as they guard policy.json. See docs/dev/agents/approval-policies.md,
 // "Named policies".
-import * as path from "path";
+import path from "#path";
 import { builtinPolicyNames } from "../runtime/builtinPolicies.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { validatePolicy, type Policy } from "../runtime/policy.js";
@@ -65,7 +65,10 @@ export function _libraryPolicyFile(args: { home: string; id: string }): Result<s
 
 /** The policy file of library policy `id` when there is one, or null:
  *  for an id that is not valid, and for one with no file. */
-export async function _findLibraryPolicy(args: { home: string; id: string }): Promise<string | null> {
+export async function _findLibraryPolicy(args: {
+  home: string;
+  id: string;
+}): Promise<string | null> {
   if (!isLibraryId(args.id)) {
     return null;
   }
@@ -145,11 +148,17 @@ export async function _listLibraryPolicies(home: string): Promise<Result<Library
       .map((entry) => entry.name.slice(0, -POLICY_SUFFIX.length))
       .filter(isLibraryId);
     const listed = await Promise.all(
-      ids.map(async (id) => ({ id, ...(await readMeta(home, id)), file: path.join(home, policyTarget(id)) })),
+      ids.map(async (id) => ({
+        id,
+        ...(await readMeta(home, id)),
+        file: path.join(home, policyTarget(id)),
+      })),
     );
     return success(listed.sort((left, right) => sortKey(left).localeCompare(sortKey(right))));
   } catch (error) {
-    return failure(`Could not list the policies in ${path.join(home, POLICIES_DIR)}: ${messageOf(error)}`);
+    return failure(
+      `Could not list the policies in ${path.join(home, POLICIES_DIR)}: ${messageOf(error)}`,
+    );
   }
 }
 
@@ -259,7 +268,10 @@ export async function _describeLibraryPolicy(args: {
 }
 
 /** Removes a named policy and its meta file. */
-export async function _removeLibraryPolicy(args: { home: string; id: string }): Promise<Result<null>> {
+export async function _removeLibraryPolicy(args: {
+  home: string;
+  id: string;
+}): Promise<Result<null>> {
   if (!isLibraryId(args.id)) {
     return failure(`"${args.id}" is not a policy id.`);
   }

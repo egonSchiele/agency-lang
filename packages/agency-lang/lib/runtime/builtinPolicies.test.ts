@@ -454,18 +454,27 @@ describe("portableBuiltinPolicy", () => {
     agencyInstallDir: null,
   });
   const decide = (policy: Policy, effect: string, data: Record<string, unknown>, cwd: string) =>
-    checkPolicyExplicit(policy, { effect, message: "m", data, origin: "std::fs" }, dirsIn(cwd))?.type ?? "propagate";
+    checkPolicyExplicit(policy, { effect, message: "m", data, origin: "std::fs" }, dirsIn(cwd))
+      ?.type ?? "propagate";
 
   it("portable with-writes approves writes, removes and git in whatever folder the run is in", () => {
     const policy = portableBuiltinPolicy("with-writes")!;
     for (const cwd of ["/work/a", "/work/b"]) {
-      expect(decide(policy, "std::write", { dir: `${cwd}/src`, filename: "x" }, cwd)).toBe("approve");
+      expect(decide(policy, "std::write", { dir: `${cwd}/src`, filename: "x" }, cwd)).toBe(
+        "approve",
+      );
       expect(decide(policy, "std::remove", { target: `${cwd}/x` }, cwd)).toBe("approve");
-      expect(decide(policy, "std::move", { src: `${cwd}/x`, dest: `${cwd}/y` }, cwd)).toBe("approve");
+      expect(decide(policy, "std::move", { src: `${cwd}/x`, dest: `${cwd}/y` }, cwd)).toBe(
+        "approve",
+      );
       expect(decide(policy, "std::git::commit", { cwd }, cwd)).toBe("approve");
     }
-    expect(decide(policy, "std::write", { dir: "/elsewhere", filename: "x" }, "/work/a")).not.toBe("approve");
-    expect(decide(policy, "std::remove", { target: "/elsewhere/x" }, "/work/a")).not.toBe("approve");
+    expect(decide(policy, "std::write", { dir: "/elsewhere", filename: "x" }, "/work/a")).not.toBe(
+      "approve",
+    );
+    expect(decide(policy, "std::remove", { target: "/elsewhere/x" }, "/work/a")).not.toBe(
+      "approve",
+    );
   });
 
   it("portable minimal, recommended and approve-all equal the built-ins", () => {

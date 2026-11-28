@@ -11,6 +11,16 @@ pnpm run fmt:ts:check   # exit non-zero if anything is unformatted (this is what
 
 Both commands run from `packages/agency-lang`. `agency fmt` is unrelated: it formats `.agency` files, not TypeScript.
 
+## The pre-commit hook
+
+`.githooks/pre-commit` at the repo root runs CI's Prettier and lint checks on what a commit adds or changes in `packages/agency-lang`, so a commit CI would refuse stops before it is pushed:
+
+- Prettier on the staged `.ts` files, from the package folder, so `.prettierignore` applies as in CI.
+- ESLint on the staged files under `lib/`.
+- `scripts/lint-run-reads.mjs`, `lint-browser-reach.mjs` and `lint-dev-docs-index.mjs`, the rest of `pnpm run lint:structure`, when anything under `lib/` or `docs/dev/` is staged. They read the whole package and take a few seconds.
+
+`pnpm install` turns it on: the root `prepare` script sets `core.hooksPath` to `.githooks`. Without `node_modules` it warns and lets the commit through. Skip it once with `git commit --no-verify`.
+
 ## Configuration
 
 - `packages/agency-lang/.prettierrc.json` holds the options. It is Prettier's defaults plus `printWidth: 100`, chosen because it was the closest match to how the code was already written when Prettier was introduced.

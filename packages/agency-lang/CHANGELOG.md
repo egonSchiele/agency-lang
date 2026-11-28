@@ -1,3 +1,35 @@
+## Nov 28 2026 — v0.48.0
+
+### Highlights:
+
+- Named policies: keep several policies in `policies/<id>.json` in the agent home, and pick one with `--policy <id>`.
+- A program that starts its own run, such as Perry, can give it trusted runtime config with the new `hostConfig` option.
+
+### Breaking
+
+- **A `.` in a policy's `target`, `src`, `dest` or `cwd` pattern now matches the run's folder,** as it already did in `dir`. Before, it matched nothing. This holds for approve rules too: `{ "target": "./build/**", "action": "approve" }` now approves removes under the run's `build/`.
+- **`--policy X` now looks for `<agent home>/policies/X.json` before it tries `X` as a path.** This applies to `agency agent`, `agency run` and `perry -p`.
+- **`agency agent -p`: a reply the end check calls "blocked" now gets one more turn** with the message "No one will reply to you. Decide yourself and continue, or say what makes the task impossible." A second blocked reply ends the run. Eval runs that hit this are not comparable with earlier ones.
+
+### Policies
+
+- **Named policies live in `policies/<id>.json` in the agent home,** with an optional name and description in `<id>.meta.json`. `agency agent --policy` with no value lists them, and `--policy default` means the same as no `--policy`.
+- With a named policy, a saved session gets its own copy and its "always" answers go to the copy, as they do for a policy given by path.
+- The built-in policies now guard `policies/**` the way they guard `policy.json` and `session-policies/**`.
+
+### Running a program
+
+- **A run takes `hostConfig`,** runtime config from the program that starts it, such as a provider pin read from a file on its command line. It applies the `client.*` fields that the `config` option drops, and it is trusted like `logFile`.
+- **`agency-lang/config` exports `runOptionsFromFlags`,** which turns `--max-cost`, `--max-time` and a `--config` file into the options a program gives a run it starts. It refuses config fields a running program cannot take, and its budget beats an inherited `AGENCY_MAX_COST` or `AGENCY_MAX_TIME`.
+
+### Agent
+
+- The end check (`finishUnfinishedTask`) now takes the caller's turn as a block, so a program with its own turn and tools can use it.
+
+### Fixes
+
+- **A command agent's trace reaches the eval even when the program names its own log file.** A host's `log.logFile` override (from `AGENCY_CONFIG_OVERRIDES` or a parent run) now beats a run's `logFile` option.
+
 ## Nov 27 2026 — v0.47.0
 
 ### Highlights:

@@ -4,7 +4,7 @@
   subagents. For benchmarks and sandboxed runs, where every tool definition
   and prompt line is paid for on every request.
 */
-import { AgentSettings, commandJudgeOf } from "std::agents/brains/settings"
+import { AgentSettings, commandJudgeOf, promptFor } from "std::agents/brains/settings"
 import { modelOptions } from "std::llm"
 import { AGENT_SPILL_OVER } from "std::agents/lib/shared"
 import { codingFileAndShellTools, CODING_RULES } from "std::agents/lib/toolkits"
@@ -40,7 +40,7 @@ export def minimalBrain(
   @param settings - The call's settings
   @param extraTools - Tools added to the four
   """
-  ensureSystemMessage(CODING_RULES)
+  ensureSystemMessage(promptFor(settings, CODING_RULES))
   if (settings.context != "") {
     systemMessage(settings.context, expires: "llmCall")
   }

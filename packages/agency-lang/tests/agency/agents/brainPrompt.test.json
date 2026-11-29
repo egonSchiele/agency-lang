@@ -1,0 +1,59 @@
+{
+  "sourceFile": "brainPrompt.agency",
+  "tests": [
+    {
+      "nodeName": "replacesTheCoordinatorsPrompt",
+      "description": "The coordinator sends the edited prompt in place of coordinator.md.",
+      "input": "",
+      "expectedOutput": "\"true|false\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "replacesTheMinimalPrompt",
+      "description": "The minimal brain sends the edited prompt in place of its coding rules.",
+      "input": "",
+      "expectedOutput": "\"true|false\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "replacesTheSimplePrompt",
+      "description": "The simple brain sends the edited prompt in place of its own.",
+      "input": "",
+      "expectedOutput": "\"true|false\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "keepsTheOwnPromptWhenEmpty",
+      "description": "An empty systemPrompt sends the brain's own prompt.",
+      "input": "",
+      "expectedOutput": "\"true\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "keepsTheLearnPrimer",
+      "description": "The learntest brain sends the edited prompt and keeps its learn primer.",
+      "input": "",
+      "expectedOutput": "\"true|true\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "brainPromptMatchesWhatIsSent",
+      "description": "brainPrompt returns each brain's own prompt; learntest's is minimal's.",
+      "input": "",
+      "expectedOutput": "{\"__type\":\"resultType\",\"success\":true,\"value\":\"You are a helpful assistant. Answer directly and concisely.|true|true|true\"}",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": []
+    }
+  ]
+}

@@ -5,7 +5,7 @@
   plain message straight to the coder or the researcher. See
   docs/dev/agents/agent-brains.md.
 */
-import { AgentSettings, reasoningOptions } from "std::agents/brains/settings"
+import { AgentSettings, promptFor, reasoningOptions } from "std::agents/brains/settings"
 import { agencyCodeAgent, codeAgent } from "std::agents/brains/coordinator/code"
 import { explorerAgent } from "std::agents/brains/coordinator/explorer"
 import { generateImageFile, viewImageFile } from "std::agents/brains/coordinator/images"
@@ -46,6 +46,14 @@ def coordinatorPromptOrFailure(prompt: Result<string>): Result<string> {
     failure(reason) => failure("Could not read the coordinator's prompt, coordinator.md: ${reason}")
     _ => prompt
   }
+}
+
+export def coordinatorPrompt(): Result<string> {
+  """
+  Return the coordinator's own prompt, coordinator.md, or a failure that
+  names the file when it can't be read.
+  """
+  return coordinatorPromptOrFailure(COORDINATOR_PROMPT)
 }
 
 export def coordinatorTools(settings: AgentSettings, turnStart: any): any[] {
@@ -141,7 +149,10 @@ export def coordinatorBrain(
   @param settings - The call's settings
   @param extraTools - Tools added to the coordinator's own
   """
-  const systemPrompt = coordinatorPromptOrFailure(COORDINATOR_PROMPT)?
+  // A prompt in the settings takes the place of coordinator.md, which then
+  // isn't needed.
+  const given = settings.systemPrompt ?? ""
+  const systemPrompt = if given != "" then given else coordinatorPrompt()?
   // The prompt tells the model to watch the clock (elapsedTime), so it must
   // be in its tool list. elapsedTime is anchored to this turn's start.
   const turnStart = now()

@@ -1,0 +1,80 @@
+// A brain takes a prompt in place of its own (`AgentSettings.systemPrompt`),
+// and `brainPrompt` returns each brain's own.
+import { brainPrompt } from "std::agents/agency"
+import { coordinatorBrain } from "std::agents/brains/coordinator"
+import { learntestBrain } from "std::agents/brains/learntest"
+import { minimalBrain } from "std::agents/brains/minimal"
+import { AgentSettings } from "std::agents/brains/settings"
+import { simpleBrain } from "std::agents/brains/simple"
+
+// Every model request, in order.
+let calls: any[] = []
+
+callback("onLLMCallStart") as data {
+  calls = [...calls, data]
+}
+
+def settingsWithPrompt(systemPrompt: string): AgentSettings {
+  return {
+    context: "",
+    model: "",
+    provider: "",
+    reasoningModel: "",
+    reasoningProvider: "",
+    routerModel: "",
+    routerProvider: "",
+    judgeModel: "",
+    judgeProvider: "",
+    imageModel: "",
+    imageProvider: "",
+    coderTools: [],
+    systemPrompt: systemPrompt
+  }
+}
+
+def sentSystemText(text: string): boolean {
+  for (message in calls[0].messages) {
+    const content = "${message.content}"
+    if (message.role == "system" && content.includes(text)) {
+      return true
+    }
+  }
+  return false
+}
+
+// The edited prompt is sent, and the brain's own is not.
+node replacesTheCoordinatorsPrompt(): string {
+  coordinatorBrain(["say hi"], settingsWithPrompt("Be terse."), [])
+  return "${sentSystemText("Be terse.")}|${sentSystemText("You are the top-level coordinator")}"
+}
+
+node replacesTheMinimalPrompt(): string {
+  minimalBrain(["say hi"], settingsWithPrompt("Be terse."), [])
+  return "${sentSystemText("Be terse.")}|${sentSystemText("You are a coding assistant")}"
+}
+
+node replacesTheSimplePrompt(): string {
+  simpleBrain(["say hi"], settingsWithPrompt("Be terse."), [])
+  return "${sentSystemText("Be terse.")}|${sentSystemText("You are a helpful assistant")}"
+}
+
+// An empty prompt means the brain's own.
+node keepsTheOwnPromptWhenEmpty(): string {
+  simpleBrain(["say hi"], settingsWithPrompt(""), [])
+  return "${sentSystemText("You are a helpful assistant")}"
+}
+
+// A trial brain's primer is not its prompt, and stays.
+node keepsTheLearnPrimer(): string {
+  learntestBrain(["say hi"], settingsWithPrompt("Be terse."), [])
+  return "${sentSystemText("Be terse.")}|${sentSystemText("You can gain tools")}"
+}
+
+node brainPromptMatchesWhatIsSent(): Result<string> {
+  const simple = brainPrompt("simple")?
+  const minimal = brainPrompt("minimal")?
+  const learntest = brainPrompt("learntest")?
+  const coordinator = brainPrompt("coordinator")?
+  const sameAsMinimal = learntest == minimal
+  return success("${simple}|${minimal.startsWith("You are a coding assistant")}|${sameAsMinimal}|${coordinator.startsWith("You are the top-level coordinator")}")
+}

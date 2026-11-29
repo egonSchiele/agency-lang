@@ -65,6 +65,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   ],
   "std::agents/agency": [
     "agencyAgentBrains",
+    "brainPrompt",
     "agencyAgent"
   ],
   "std::agents/agency/coding": [
@@ -89,6 +90,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "agencyVerifierAgent"
   ],
   "std::agents/brains/coordinator": [
+    "coordinatorPrompt",
     "coordinatorTools",
     "coordinatorBrain"
   ],
@@ -140,6 +142,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "scripttestBrain"
   ],
   "std::agents/brains/settings": [
+    "promptFor",
     "reasoningChoice",
     "commandJudgeFor",
     "commandJudgeOf",

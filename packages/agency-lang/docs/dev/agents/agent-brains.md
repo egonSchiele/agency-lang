@@ -133,6 +133,21 @@ parameter is left out of the tool's schema, so the model sees only
 `userMsg` and the budget parameters. `tests/agency/agents/brainCoordinatorTools.agency`
 checks this.
 
+## A prompt in place of the brain's own
+
+`AgentSettings.systemPrompt` (and `agencyAgent`'s `systemPrompt`) takes the
+place of the prompt a brain puts on the thread. Missing or `""` means the
+brain's own. Each brain calls `promptFor(settings, OWN)`; the coordinator
+skips reading `coordinator.md` when one is given. A trial brain's primer is
+not its prompt: `spawntest`, `scripttest` and `learntest` keep theirs and
+replace only the minimal brain's coding rules.
+
+`brainPrompt(brain)` returns a brain's own prompt, so a front-end can show
+it and start an edit from it. The trial brains return the minimal brain's.
+The coordinator's is a failure when `coordinator.md` can't be read.
+Subagents keep their own prompts. Perry uses this for a chat's edited
+prompt. `tests/agency/agents/brainPrompt.agency` checks it.
+
 ## What the harness passes in
 
 Paths in this section are relative to `lib/agents/agency-agent/`.

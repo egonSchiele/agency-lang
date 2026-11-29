@@ -52,6 +52,56 @@
       ]
     },
     {
+      "nodeName": "clearFreesTheProvider",
+      "input": "",
+      "expectedOutput": "\"anthropic -> [] [] 100000 0\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "clearDropsTheChoices",
+      "input": "",
+      "expectedOutput": "\"{\\\"pin\\\":\\\"\\\",\\\"slots\\\":{}}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "clearWithNoPresetKeepsTheChoices",
+      "input": "",
+      "expectedOutput": "\"this session has no preset to leave. {\\\"pin\\\":\\\"\\\",\\\"slots\\\":{\\\"reasoning\\\":\\\"claude-sonnet-4-6\\\"},\\\"effort\\\":\\\"low\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "mixedProvidersShareTheLowerCap",
+      "input": "",
+      "expectedOutput": "\"131072 openrouter/z-ai/glm-5.3 20000\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "sameLocalModelKeepsItsOverride",
+      "input": "",
+      "expectedOutput": "\"30000\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "unresolvablePresetChangesNothing",
       "input": "",
       "expectedOutput": "\"small\"",
@@ -175,6 +225,16 @@
       "nodeName": "presetCommandLists",
       "input": "",
       "expectedOutput": "\"{\\\"kind\\\":\\\"list\\\",\\\"name\\\":\\\"\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "presetCommandLeaves",
+      "input": "",
+      "expectedOutput": "\"{\\\"kind\\\":\\\"off\\\",\\\"name\\\":\\\"\\\"}\"",
       "evaluationCriteria": [
         {
           "type": "exact"

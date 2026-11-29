@@ -12,6 +12,16 @@
       ]
     },
     {
+      "nodeName": "saveNamedOffOffersOnlyTheFlag",
+      "input": "",
+      "expectedOutput": "\"Created the 'off' preset. To start with it, agency agent --preset off.\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "replaceKeepsTheDefault",
       "input": "",
       "expectedOutput": "\"Replaced the 'opus' preset. To use it now, the user runs /preset opus. To start with it, agency agent --preset opus.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"fast\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{\\\"opus\\\":{\\\"provider\\\":\\\"anthropic\\\",\\\"pin\\\":\\\"claude-opus-4-8\\\",\\\"default\\\":true}}}\"",

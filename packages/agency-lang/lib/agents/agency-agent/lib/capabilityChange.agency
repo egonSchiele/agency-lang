@@ -4,7 +4,6 @@
   apply what can apply now. The screen that picks the change is the
   terminal's (capabilitiesUi.agency).
 */
-import { setLlmOptions } from "std::llm"
 import { disableMemory } from "std::memory"
 
 import {
@@ -12,6 +11,7 @@ import {
   mergeCapabilityOverride,
   removeCapabilityField,
  } from "./capabilities.agency"
+import { applySharedMaxTokens, sharedMaxTokens } from "./session.agency"
 import { getCapabilitySettings, loadSettings, saveSettings } from "./settings.agency"
 import {
   EmbeddingKeyStatus,
@@ -76,16 +76,18 @@ def patchFor(field: string, value: any): CapabilityPatch | null {
   return null
 }
 
-/** Re-apply the resolved cap as the branch default. After a reset the
-  resolved value falls back to a built-in layer, which is always numeric
-  for known providers, so live-apply covers removal too. */
-def applyLiveMaxTokens() {
-  const capValue = getCapabilities().maxTokens
-  if (capValue != null) {
-    setLlmOptions({
-      maxTokens: capValue
-    })
+/** Apply the cap again, held to the lowest of the chat models'
+  (sharedMaxTokens). Returns a line for the person when the cap sent is
+  lower than this model's own, which happens when another chat slot is on
+  a model with a lower cap. Otherwise returns "". */
+def applyLiveMaxTokens(): string {
+  applySharedMaxTokens()
+  const own = getCapabilities().maxTokens
+  const sent = sharedMaxTokens()
+  if (own != null && sent != null && sent < own) {
+    return "Each call is sent a cap of ${sent}, the lowest of the chat models' caps."
   }
+  return ""
 }
 
 /** Saves the change, resolves the profile again, and applies what can
@@ -109,7 +111,10 @@ export def applyCapabilityChange(change: CapabilityChange): Result<string[]> {
   refreshCapabilities(getCapabilityModelKey(), getCapabilityProvider())
   let lines: string[] = []
   if (change.field == "maxTokens") {
-    applyLiveMaxTokens()
+    const held = applyLiveMaxTokens()
+    if (held != "") {
+      lines.push(held)
+    }
   }
   if (change.field == "memory") {
     if (getCapabilities().memory) {

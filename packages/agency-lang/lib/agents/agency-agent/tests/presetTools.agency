@@ -43,6 +43,18 @@ node saveChangesOnlyPresets(): string {
   return "${reply}\n${fileText()}"
 }
 
+// `/preset off` leaves the preset, so the reply doesn't offer it.
+node saveNamedOffOffersOnlyTheFlag(): string {
+  if (!startFrom(START)) {
+    return "not sandboxed"
+  }
+  let reply = ""
+  handle {
+    reply = savePreset("off", { provider: "anthropic" })
+  } with approve
+  return reply
+}
+
 node replaceKeepsTheDefault(): string {
   if (!startFrom(START)) {
     return "not sandboxed"

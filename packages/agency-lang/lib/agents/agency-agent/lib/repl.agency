@@ -207,11 +207,15 @@ def presetSlashCommand(command: string): boolean {
     saveToPreset(parsed.name)
     return true
   }
-  const name = parsed.name
-  changePreset(name)
-  const after = sessionFacts()
-  if (after.preset == name) {
-    pushSlots("Preset set: ${name}", after.models)
+  if (parsed.kind == "off") {
+    // The preset answer "" means no preset.
+    if (changePreset("")) {
+      pushSlots("Preset off", sessionFacts().models)
+    }
+    return true
+  }
+  if (changePreset(parsed.name)) {
+    pushSlots("Preset set: ${parsed.name}", sessionFacts().models)
   }
   return true
 }

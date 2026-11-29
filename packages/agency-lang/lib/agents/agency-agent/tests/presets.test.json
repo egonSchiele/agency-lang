@@ -114,7 +114,17 @@
     {
       "nodeName": "listLinesMarkTheActive",
       "input": "",
-      "expectedOutput": "[\"Presets:\",\"  opus\",\"  cheap (active)\",\"  broken (not valid: preset 'broken': maxToolCallRounds must be a whole number above zero)\",\"Switch with /preset <name>.\"]",
+      "expectedOutput": "[\"Presets:\",\"  opus\",\"  cheap (active)\",\"  broken (not valid: preset 'broken': maxToolCallRounds must be a whole number above zero)\",\"Switch with /preset <name>, or leave the preset with /preset off.\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "listLinesMarkACommandWordName",
+      "input": "",
+      "expectedOutput": "[\"Presets:\",\"  off (start with --preset off)\",\"Switch with /preset <name>, or leave the preset with /preset off.\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

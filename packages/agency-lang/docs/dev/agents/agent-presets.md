@@ -253,6 +253,11 @@ The default `maxTokens` is resolved in `resolveCapabilities`
 
 The user's `capabilities` settings come after all four.
 
+The cap is the main model's, so it is set again whenever the models
+change: at startup, and in `applyRequestOptions` after `/model`, a preset
+switch or `/preset off`. Keeping the last model's would send GLM's
+131,072 to Anthropic after a switch, which Anthropic refuses.
+
 A model the catalog does not know has no known window, so the agent never
 compacts its conversation and cannot check that the cap fits. OpenRouter
 accepts a cap above the model's limit: a request with a 64,000 cap

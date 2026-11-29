@@ -203,15 +203,20 @@ def chatModels(): EffortModel[] {
   ]
 }
 
-// Call after the models are applied: the warning and the effort read them.
+// Call after the models are applied: the warning, the effort and the
+// output cap read them.
 def applyRequestOptions(request: ModelRequest, settings: ModelSettings) {
   const options = requestLlmOptions(request, settings)
   applyLlmOptions(options)
   const models = chatModels()
   const asked = requestEffort(request)
-  // A null removes the level an earlier model or preset set.
+  // A null removes the level an earlier model or preset set. The output
+  // cap is the main model's (applyResolved resolves its capabilities
+  // again), as startup sets it: the last model's could be more than this
+  // provider takes.
   setLlmOptions({
-    reasoningEffort: effortToSend(asked, models)
+    reasoningEffort: effortToSend(asked, models),
+    maxTokens: getCapabilities().maxTokens ?? null
   })
   const warnings = [mixedProviderWarning(options, [model.provider for model in models]), noDefaultWarning(asked, models)]
   for (warning in warnings) {
@@ -974,13 +979,11 @@ export def switchPreset(name: string): Result<PresetSwitch> {
   return takePreset(name, preset.value)
 }
 
-export def clearPreset(): Result<PresetSwitch> {
-  """
-  Take this session off its preset, with no /model choices: back to the
-  startup flags and settings.json alone, so a provider the preset fixed is
-  free again. Takes effect on the next turn. Changes nothing, and returns
-  the reason, when those models do not resolve.
-  """
+// Take this session off its preset: back to the startup flags and
+// settings.json alone, so a provider the preset fixed is free again.
+// Private: applyPresetAnswer("") is the way in, since it also drops the
+// session's /model choices and reacts to the slot changes.
+def clearPreset(): Result<PresetSwitch> {
   return takePreset("", null)
 }
 

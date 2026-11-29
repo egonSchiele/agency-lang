@@ -209,11 +209,9 @@ def presetSlashCommand(command: string): boolean {
   }
   // `/preset off` is a switch to "", no preset.
   const name = parsed.name
-  changePreset(name)
-  const after = sessionFacts()
-  if (after.preset == name) {
+  if (changePreset(name)) {
     const heading = if name == "" then "Preset off" else "Preset set: ${name}"
-    pushSlots(heading, after.models)
+    pushSlots(heading, sessionFacts().models)
   }
   return true
 }

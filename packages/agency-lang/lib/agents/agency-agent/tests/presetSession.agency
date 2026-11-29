@@ -7,12 +7,14 @@ import { Ctx } from "../lib/resolution.agency"
 import { activePresetName, readPresetTable, refreshPresetTable, setPresetTable } from "../lib/presets.agency"
 import {
   Session,
+  applyEffortAnswer,
   applyModelRequest,
+  applyModelSpec,
   applyPresetAnswer,
   applySessionLlmOptions,
-  clearPreset,
   currentModelRequest,
   fixedProvider,
+  modelChoices,
   notePresetBaseline,
   parsePresetCommand,
   presetChanges,
@@ -92,28 +94,32 @@ node unknownPresetChangesNothing(): string {
   return "unexpected success"
 }
 
-// Leaving a preset that fixed a provider frees it, drops the preset's
-// limits, and leaves nothing for a save to compare against.
+// The answer's "" leaves the preset, as `/preset off` does. Leaving one
+// that fixed a provider frees it, drops the preset's limits, and leaves
+// nothing for a save to compare against.
 node clearFreesTheProvider(): string {
   usePresets()
   switchPreset("big")
   const before = fixedProvider()
-  const cleared = clearPreset()
+  const cleared = applyPresetAnswer("")
   if (isFailure(cleared)) {
     return "failed: ${cleared.error}"
   }
   return "${before} -> [${activePresetName()}] [${fixedProvider()}] ${cleared.value.limits.maxToolResultChars} ${presetChanges(noModelChoices()).length}"
 }
 
-// The answer's "" leaves the preset, as `/preset off` does.
-node emptyAnswerLeavesThePreset(): string {
+// Leaving the preset drops the session's own choices too, so a later
+// /model can't bring back a slot or an effort picked under the preset.
+node clearDropsTheChoices(): string {
   usePresets()
-  switchPreset("small")
-  const answered = applyPresetAnswer("")
-  if (isFailure(answered)) {
-    return "failed: ${answered.error}"
+  applyPresetAnswer("big")
+  applyModelSpec("reasoning=claude-sonnet-4-6")
+  applyEffortAnswer("low")
+  const cleared = applyPresetAnswer("")
+  if (isFailure(cleared)) {
+    return "failed: ${cleared.error}"
   }
-  return "[${activePresetName()}]"
+  return JSON.stringify(modelChoices())
 }
 
 node unresolvablePresetChangesNothing(): string {

@@ -62,9 +62,9 @@
       ]
     },
     {
-      "nodeName": "emptyAnswerLeavesThePreset",
+      "nodeName": "clearDropsTheChoices",
       "input": "",
-      "expectedOutput": "\"[]\"",
+      "expectedOutput": "\"{\\\"pin\\\":\\\"\\\",\\\"slots\\\":{}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"

@@ -1,3 +1,11 @@
+## Nov 29 2026 — v0.48.2
+
+Allow users a way to go back to no-preset.
+
+## Nov 28 2026 — v0.48.1
+
+Let users modify any brain's main prompt, and `learn` more tools to its main agent.
+
 ## Nov 28 2026 — v0.48.0
 
 ### Highlights:

@@ -59,7 +59,7 @@ export type AgencyAgentBrain =
   | "learntest"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L51))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L52))
 
 ### AgentExtraTools
 
@@ -76,7 +76,7 @@ export type AgentExtraTools = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L54))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L55))
 
 ### BrainInfo
 
@@ -90,7 +90,7 @@ export type BrainInfo = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L63))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L64))
 
 ## Functions
 
@@ -104,7 +104,27 @@ Return the brains `agencyAgent` can run, each with a one-line description.
 
 **Returns:** `BrainInfo[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L68))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L69))
+
+### brainPrompt
+
+```ts
+brainPrompt(brain: AgencyAgentBrain): Result<string>
+```
+
+Return the prompt a brain puts on the thread when no `systemPrompt` takes
+  its place. The trial brains are the minimal brain with a primer, and
+  their prompt is the minimal brain's: the primer is not part of it.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| brain | [AgencyAgentBrain](#agencyagentbrain) |  | The brain |
+
+**Returns:** `Result<string>`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L101))
 
 ### agencyAgent
 
@@ -128,6 +148,8 @@ agencyAgent(
   imageProvider: string = "",
   extraTools: AgentExtraTools = {},
   attachments: Attachment[] = [],
+  systemPrompt: string = "",
+  learn: boolean = false,
 ): Result<string>
 ```
 
@@ -162,9 +184,11 @@ A negative `maxCost` or `maxTime` means no limit. A model that is given
 | imageProvider | `string` | "" | The image model's provider |
 | extraTools | [AgentExtraTools](#agentextratools) | {} | Extra tools: `main` for the model that answers, `coder` for the coders |
 | attachments | `Attachment[]` | [] | Images or files sent with the task |
+| systemPrompt | `string` | "" | A prompt in place of the brain's own, or "" for the brain's own |
+| learn | `boolean` | false | Whether the main agent gets `learn`, which learns new tools as it works |
 
 **Returns:** `Result<string>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L105))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L127))

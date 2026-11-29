@@ -44,7 +44,14 @@ export type AgentSettings = {
   imageModel: string;
   imageProvider: string;
   // Tools added to the coder's and the Agency coder's own.
-  coderTools: any[]
+  coderTools: any[];
+  // A prompt that takes the place of the brain's own. Missing or "" means
+  // the brain's own (`brainPrompt` in std::agents/agency returns it). A
+  // trial brain's primer is not its prompt, and stays.
+  systemPrompt?: string;
+  // Whether the main agent gets `learn`, which learns new tools as it works
+  // (std::agents/lib/learnTool). Missing means off.
+  learn?: boolean
 }
 ```
 
@@ -62,9 +69,29 @@ export type ModelChoice = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L39))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L61))
 
 ## Functions
+
+### promptFor
+
+```ts
+promptFor(settings: AgentSettings, own: string): string
+```
+
+Return the prompt a brain puts on the thread: the call's `systemPrompt`
+  when it is set, else the brain's own.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| settings | [AgentSettings](#agentsettings) |  | The call's settings |
+| own | `string` |  | The brain's own prompt |
+
+**Returns:** `string`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L45))
 
 ### reasoningChoice
 
@@ -83,7 +110,7 @@ Return the reasoning model and its provider, or the main model when no
 
 **Returns:** [ModelChoice](#modelchoice)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L45))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L67))
 
 ### commandJudgeFor
 
@@ -103,7 +130,7 @@ Return the judge for broad shell lines, or null when no judge model is
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L64))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L86))
 
 ### commandJudgeOf
 
@@ -121,7 +148,7 @@ Return the call's judge for broad shell lines, or null when it has none.
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L81))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L103))
 
 ### reasoningOptions
 
@@ -140,4 +167,4 @@ Return the `llm()` options that pick the reasoning model, or the main
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L90))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L112))

@@ -18,7 +18,8 @@ minimalOptions(settings: AgentSettings, extraTools: any[]): any
 ```
 
 Return the `llm` options of the minimal brain: the main model, the four
-  coding tools followed by `extraTools`, and the spill limit.
+  coding tools, `learn` when it is on, `extraTools`, and the tools learned
+  in this run, and the spill limit.
 
 A brain built on this one calls this for an `llm` call of its own, so
   the call gets the same model, tools, and spill limit as `minimalBrain`'s.
@@ -32,7 +33,7 @@ A brain built on this one calls this for an `llm` call of its own, so
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/minimal.agency#L15))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/minimal.agency#L17))
 
 ### minimalBrain
 
@@ -57,4 +58,4 @@ Answer one message with one tool loop over read, bash, edit, and write,
 
 **Returns:** `Result<string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/minimal.agency#L30))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/minimal.agency#L38))

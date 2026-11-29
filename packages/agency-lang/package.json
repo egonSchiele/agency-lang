@@ -1,6 +1,6 @@
 {
   "name": "agency-lang",
-  "version": "0.48.0",
+  "version": "0.48.2",
   "description": "The Agency language",
   "main": "./dist/lib/index.js",
   "scripts": {

@@ -14,6 +14,27 @@ records so they survive a checkpoint and a saved session.
 
   The records belong to the run. Two agents in one run share them.
 
+## Types
+
+### LearnedTool
+
+A learned tool as a front-end lists it: the name it is offered under,
+  the `std::` module or file path it was learned from ("" for a record
+  saved by an older version), and the function.
+
+```ts
+/** A learned tool as a front-end lists it: the name it is offered under,
+  the `std::` module or file path it was learned from ("" for a record
+  saved by an older version), and the function. */
+export type LearnedTool = {
+  name: string;
+  source: string;
+  function: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/learning.agency#L40))
+
 ## Functions
 
 ### getGeneratedTools
@@ -33,7 +54,7 @@ Rebuild the learned tools from their records. Call it each time the
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/learning.agency#L43))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/learning.agency#L58))
 
 ### learnSessionTools
 
@@ -68,4 +89,36 @@ Learn the functions and record them. The whole batch is refused when a
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/learning.agency#L53))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/learning.agency#L68))
+
+### learnedTools
+
+```ts
+learnedTools(): LearnedTool[]
+```
+
+List the tools learned in this run, in the order they were learned, each
+  with the name it is offered under, its source, and its function.
+
+**Returns:** `LearnedTool[]`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/learning.agency#L90))
+
+### forgetLearnedTools
+
+```ts
+forgetLearnedTools(names: string[]): string[]
+```
+
+Stop offering the learned tools of those names in this run. Returns the
+  names that were dropped; a name that isn't learned is ignored.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| names | `string[]` |  | The names the tools are offered under |
+
+**Returns:** `string[]`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/learning.agency#L98))

@@ -1,14 +1,15 @@
 ---
 name: "learntest"
-description: "A trial brain: the minimal brain, plus a tool that learns new"
+description: "A trial brain: the minimal brain with `learn` on, so it can"
 ---
 
 # learntest
 
-tools from Agency files on disk.
+learn new tools from Agency files on disk.
 
-  A brain of the Agency agent. It is the minimal brain with one more tool
-  and a few lines in its system message:
+  A brain of the Agency agent. It is the minimal brain with
+  `AgentSettings.learn` set, which adds one tool and a few lines to the
+  next model call (`std::agents/lib/learnTool`):
 
   - `learn` takes the path of an Agency file and the names of functions in
     it, and continues the turn with those functions as tools.
@@ -16,7 +17,9 @@ tools from Agency files on disk.
     of the ones worth learning is.
 
   The model finds a tool with its own `read` and `bash` tools, so the
-  whole library costs a few lines of context until a tool is learned.
+  whole library costs a few lines of context until a tool is learned. Any
+  brain can offer `learn` the same way; this one exists so the trial keeps
+  its name.
 
   The brain installs no handler. Reading the stdlib folder raises the
   ordinary read effects. `learn` raises `std::run` to inspect the file, and
@@ -49,4 +52,4 @@ Answer one message with the minimal brain, plus a tool that learns new
 
 **Returns:** `Result<string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/learntest.agency#L102))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/learntest.agency#L29))

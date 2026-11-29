@@ -7,7 +7,7 @@
 */
 import { AgentSettings, reasoningOptions } from "std::agents/brains/settings"
 import { getGeneratedTools } from "std::agents/lib/learning"
-import { addLearnPrimer, learnTools } from "std::agents/lib/learnTool"
+import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
 import { agencyCodeAgent, codeAgent } from "std::agents/brains/coordinator/code"
 import { explorerAgent } from "std::agents/brains/coordinator/explorer"
 import { generateImageFile, viewImageFile } from "std::agents/brains/coordinator/images"
@@ -153,7 +153,7 @@ export def coordinatorOptions(turnStart: any, settings: AgentSettings, extraTool
     memory: true,
     tools: [
       ...coordinatorTools(settings, turnStart),
-      ...learnTools(coordinatorOptions.partial(turnStart: turnStart), settings, extraTools),
+      ...learnToolFor(coordinatorOptions.partial(turnStart: turnStart), settings, extraTools),
       ...extraTools,
       ...getGeneratedTools(),
     ]

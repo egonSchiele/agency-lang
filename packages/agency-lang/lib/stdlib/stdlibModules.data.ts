@@ -201,7 +201,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   "std::agents/lib/learnTool": [
     "learnPrimer",
     "addLearnPrimer",
-    "learnTools"
+    "learnToolFor"
   ],
   "std::agents/lib/learning": [
     "getGeneratedTools",

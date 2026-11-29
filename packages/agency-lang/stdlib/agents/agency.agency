@@ -106,10 +106,16 @@ export def brainPrompt(brain: AgencyAgentBrain): Result<string> {
 
   @param brain - The brain
   """
+  // Each brain is named, so a new one gets no prompt by accident: it fails
+  // here until someone decides what its prompt is.
   return match(brain) {
     "simple" => success(SIMPLE_PROMPT)
     "coordinator" => coordinatorPrompt()
-    _ => success(CODING_RULES)
+    "minimal" => success(CODING_RULES)
+    "learntest" => success(CODING_RULES)
+    "spawntest" => success(CODING_RULES)
+    "scripttest" => success(CODING_RULES)
+    _ => failure("No prompt is known for the ${brain} brain.")
   }
 }
 

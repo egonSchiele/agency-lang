@@ -4,7 +4,7 @@
 */
 import { AgentSettings, promptFor } from "std::agents/brains/settings"
 import { getGeneratedTools } from "std::agents/lib/learning"
-import { addLearnPrimer, learnTools } from "std::agents/lib/learnTool"
+import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
 import { modelOptions } from "std::llm"
 import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
 
@@ -42,6 +42,6 @@ export def simpleOptions(settings: AgentSettings, extraTools: any[]): any {
   """
   return {
     ...modelOptions(settings.model, settings.provider),
-    tools: [...learnTools(simpleOptions, settings, extraTools), ...extraTools, ...getGeneratedTools()]
+    tools: [...learnToolFor(simpleOptions, settings, extraTools), ...extraTools, ...getGeneratedTools()]
   }
 }

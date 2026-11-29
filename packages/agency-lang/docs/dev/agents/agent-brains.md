@@ -515,7 +515,7 @@ it: the two differ only in the tool and the sentences.
 ## `learn` on any brain, and the run's learned tools
 
 - **`AgentSettings.learn`** (and `agencyAgent`'s `learn`) turns `learn` on
-  for the brain's main agent. Each brain adds `learnTools(optionsFor,
+  for the brain's main agent. Each brain adds `learnToolFor(optionsFor,
   settings, extraTools)` to its own tool list, binding its own options
   builder as `optionsFor`: `minimalOptions`, `simpleOptions`, or
   `coordinatorOptions` with `turnStart` bound, so the call after a learn
@@ -525,6 +525,10 @@ it: the two differ only in the tool and the sentences.
   message with `expires: "llmCall"`). Turning `learn` off between turns
   takes it away. It is still there for the handoff's own call, which runs
   inside the call that offered `learn`.
+- **The agent's own `learnTools` handoff** (`cliTools.agency`, a tool with
+  a namespace) builds its continued call from `coordinatorOptions`, with
+  the CLI tools as the caller's, so a model that uses it keeps `learn` and
+  every other tool for the rest of the turn.
 - **Every brain offers the run's learned tools,** after its own and the
   caller's, whether `learn` is on or not. A caller can learn tools itself
   with `learnSessionTools` and they reach the main agent. Subagents don't

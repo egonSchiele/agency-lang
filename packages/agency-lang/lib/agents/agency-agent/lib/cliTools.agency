@@ -5,9 +5,9 @@
   background job tools. The harness passes them to `agencyAgent`.
 */
 import { AgencySource } from "std::agency"
-import { AgentSettings, commandJudgeFor, reasoningOptions } from "std::agents/brains/settings"
-import { coordinatorTools } from "std::agents/brains/coordinator"
-import { getGeneratedTools, learnSessionTools } from "std::agents/lib/learning"
+import { AgentSettings, commandJudgeFor } from "std::agents/brains/settings"
+import { coordinatorOptions } from "std::agents/brains/coordinator"
+import { learnSessionTools } from "std::agents/lib/learning"
 import { jobTools, spillTools } from "std::agents/lib/toolkits"
 import { skillsDir } from "std::skills"
 import { endTurn } from "std::thread"
@@ -119,25 +119,15 @@ handoff def learnTools(
   not saved in the permanent toolbox. Existing names are never replaced;
   choose another namespace if a name is already available.
   """
-  const before = [
-    ...coordinatorTools(settings, turnStart),
-    ...cliTools(turnStart, settings),
-    ...getGeneratedTools(),
-  ]
+  // The coordinator's own options, with these CLI tools as the caller's:
+  // the continued call keeps every tool the coordinator had, `learn` and
+  // the run's learned tools included.
+  const before = coordinatorOptions(turnStart, settings, cliTools(turnStart, settings)).tools
   const offeredNames = [tool.name for tool in before]
   const learned = learnSessionTools(source, names, namespace, offeredNames)?
-  const tools = [
-    ...coordinatorTools(settings, turnStart),
-    ...cliTools(turnStart, settings),
-    ...getGeneratedTools(),
-  ]
   const answer = llm(
     "The tools ${learned.join(", ")} are now available for this conversation. Continue the user's request using them as needed.",
-    {
-      ...reasoningOptions(settings),
-      memory: true,
-      tools: tools
-    },
+    coordinatorOptions(turnStart, settings, cliTools(turnStart, settings)),
   )
   endTurn()
   return success(answer)

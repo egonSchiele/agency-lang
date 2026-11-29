@@ -8,7 +8,7 @@ import { AgentSettings, commandJudgeOf, promptFor } from "std::agents/brains/set
 import { modelOptions } from "std::llm"
 import { AGENT_SPILL_OVER } from "std::agents/lib/shared"
 import { getGeneratedTools } from "std::agents/lib/learning"
-import { addLearnPrimer, learnTools } from "std::agents/lib/learnTool"
+import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
 import { codingFileAndShellTools, CODING_RULES } from "std::agents/lib/toolkits"
 import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
 
@@ -27,7 +27,7 @@ export def minimalOptions(settings: AgentSettings, extraTools: any[]): any {
     ...modelOptions(settings.model, settings.provider),
     tools: [
       ...codingFileAndShellTools(commandJudgeOf(settings)),
-      ...learnTools(minimalOptions, settings, extraTools),
+      ...learnToolFor(minimalOptions, settings, extraTools),
       ...extraTools,
       ...getGeneratedTools(),
     ],

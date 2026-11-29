@@ -7,7 +7,7 @@
   learns, then makes its own call on the caller's thread with the longer
   tool list. To build that list it needs the brain's own `llm` options, so
   each brain binds its options builder as `optionsFor` when it offers the
-  tool (`learnTools`). There is no table of brains here: each brain stays
+  tool (`learnToolFor`). There is no table of brains here: each brain stays
   self-contained.
 
   Reading the stdlib folder raises the ordinary read effects. `learn`
@@ -45,7 +45,7 @@ export def addLearnPrimer(settings: AgentSettings) {
   }
 }
 
-export def learnTools(optionsFor: any, settings: AgentSettings, extraTools: any[]): any[] {
+export def learnToolFor(optionsFor: any, settings: AgentSettings, extraTools: any[]): any[] {
   """
   Return the `learn` tool when `settings.learn` is on, else nothing.
 

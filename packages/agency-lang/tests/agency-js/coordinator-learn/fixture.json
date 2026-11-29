@@ -5,5 +5,9 @@
   "afterLearnOffersCoordinatorTools": true,
   "afterLearnOffersLearn": true,
   "afterLearnOffersLearned": true,
-  "requestCount": 2
+  "pausedOnTheLearn": true,
+  "requestsBeforeResume": 3,
+  "resumedReply": "answered after the resume",
+  "afterResumeOffers": true,
+  "requestCount": 4
 }

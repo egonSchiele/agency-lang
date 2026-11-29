@@ -80,11 +80,11 @@ export def cliTools(turnStart: any, settings: AgentSettings): any[] {
   tools that differ per user come first, since the router reads the first
   names it is given. The learned and saved tools are read from the agent
   home on every turn, so a tool the user saves in this session is callable
-  on the next turn.
+  on the next turn. The tools learned in this run are not here: every
+  brain offers them itself, after the caller's tools.
   """
   return [
     ...learnedExtras(),
-    ...getGeneratedTools(),
     ...claudeSkillTools(),
     ...getMcpTools(),
     learnSkill,
@@ -119,10 +119,18 @@ handoff def learnTools(
   not saved in the permanent toolbox. Existing names are never replaced;
   choose another namespace if a name is already available.
   """
-  const before = [...coordinatorTools(settings, turnStart), ...cliTools(turnStart, settings)]
+  const before = [
+    ...coordinatorTools(settings, turnStart),
+    ...cliTools(turnStart, settings),
+    ...getGeneratedTools(),
+  ]
   const offeredNames = [tool.name for tool in before]
   const learned = learnSessionTools(source, names, namespace, offeredNames)?
-  const tools = [...coordinatorTools(settings, turnStart), ...cliTools(turnStart, settings)]
+  const tools = [
+    ...coordinatorTools(settings, turnStart),
+    ...cliTools(turnStart, settings),
+    ...getGeneratedTools(),
+  ]
   const answer = llm(
     "The tools ${learned.join(", ")} are now available for this conversation. Continue the user's request using them as needed.",
     {

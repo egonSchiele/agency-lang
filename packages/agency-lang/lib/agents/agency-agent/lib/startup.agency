@@ -10,10 +10,9 @@ import { disableMemory } from "std::memory"
 import { setJobToolsOn } from "./cliTools.agency"
 import { startPresetAndModels } from "./lastSettings.agency"
 import { activePreset } from "./presets.agency"
-import { notePresetBaseline, startupModelFlags } from "./session.agency"
+import { notePresetBaseline, sharedMaxTokens, startupModelFlags } from "./session.agency"
 import { loadSettings } from "./settings.agency"
 import { applyToolLimits, limitFlagsFromArgs, setStartupLimitFlags } from "./toolLimits.agency"
-import { getCapabilities } from "../shared.agency"
 
 /** Set the run up from the command line. Returns the warnings to show,
   or the reason the run can't start. `oneShot` is `agency agent -p`: a
@@ -44,7 +43,8 @@ export def setUpSession(args: any, oneShot: boolean): Result<string[]> {
   // What a preset's changes are reported against: the preset as this
   // session took it.
   notePresetBaseline()
-  const capsMaxTokens = getCapabilities().maxTokens
+  // The lowest cap of the chat models, as every model change sets it.
+  const capsMaxTokens = sharedMaxTokens()
   if (capsMaxTokens != null) {
     setLlmOptions({
       maxTokens: capsMaxTokens

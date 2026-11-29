@@ -63,8 +63,10 @@ import {
   Ctx,
   SlotChange,
  } from "./resolution.agency"
+import { resolveCapabilities } from "./capabilities.agency"
 import {
   ModelSettings,
+  getCapabilitySettings,
   getModelSettings,
   loadSettings,
  } from "./settings.agency"
@@ -203,6 +205,29 @@ def chatModels(): EffortModel[] {
   ]
 }
 
+export def sharedMaxTokens(): number | null {
+  """
+  The output cap for every LLM call: the lowest any chat model takes, or
+  null when none has one. It is one shared default, so the main model's
+  alone could reach another chat model that refuses it, as Anthropic
+  refuses GLM's 131,072. The main model's own profile is in the list,
+  since a local model's curated name is only there (configureLocalModel).
+  Read after the models are applied.
+  """
+  const user = getCapabilitySettings(loadSettings())
+  const others = [
+    resolveCapabilities(model.model, demoteProvider(model.provider), user).values.maxTokens
+    for model in chatModels()
+  ]
+  let lowest: number | null = null
+  for (cap in [getCapabilities().maxTokens, ...others]) {
+    if (cap != null && (lowest == null || cap < lowest)) {
+      lowest = cap
+    }
+  }
+  return lowest
+}
+
 // Call after the models are applied: the warning, the effort and the
 // output cap read them.
 def applyRequestOptions(request: ModelRequest, settings: ModelSettings) {
@@ -210,13 +235,10 @@ def applyRequestOptions(request: ModelRequest, settings: ModelSettings) {
   applyLlmOptions(options)
   const models = chatModels()
   const asked = requestEffort(request)
-  // A null removes the level an earlier model or preset set. The output
-  // cap is the main model's (applyResolved resolves its capabilities
-  // again), as startup sets it: the last model's could be more than this
-  // provider takes.
+  // A null removes the level an earlier model or preset set.
   setLlmOptions({
     reasoningEffort: effortToSend(asked, models),
-    maxTokens: getCapabilities().maxTokens ?? null
+    maxTokens: sharedMaxTokens()
   })
   const warnings = [mixedProviderWarning(options, [model.provider for model in models]), noDefaultWarning(asked, models)]
   for (warning in warnings) {

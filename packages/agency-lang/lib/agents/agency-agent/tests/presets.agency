@@ -114,6 +114,12 @@ node listLinesMarkTheActive(): string[] {
   return presetListLines(table(), "cheap")
 }
 
+// `/preset off` leaves the preset, so the listing says how to reach one
+// named `off`.
+node listLinesMarkACommandWordName(): string[] {
+  return presetListLines(readPresetTable({ off: { provider: "anthropic" } }), "")
+}
+
 // `constructor` passes the name rule, and a plain record lookup would
 // answer with Object.prototype's value for it.
 node prototypeNamesAreNotSavedPresets(): string {

@@ -253,10 +253,14 @@ The default `maxTokens` is resolved in `resolveCapabilities`
 
 The user's `capabilities` settings come after all four.
 
-The cap is the main model's, so it is set again whenever the models
-change: at startup, and in `applyRequestOptions` after `/model`, a preset
-switch or `/preset off`. Keeping the last model's would send GLM's
-131,072 to Anthropic after a switch, which Anthropic refuses.
+The cap is one LLM default shared by every call, so it is the lowest any
+chat model takes (`sharedMaxTokens` in `lib/session.agency`). It is set
+again whenever the models change: at startup, in `applyRequestOptions`
+after `/model`, a preset switch or `/preset off`, and after a `/settings`
+change. The main model's cap alone is not enough: with the main model on
+GLM and reasoning on Claude, GLM's 131,072 would reach Claude, and the
+Anthropic client refuses it. The price is that GLM is held to Claude's
+20,000 in that mix.
 
 A model the catalog does not know has no known window, so the agent never
 compacts its conversation and cannot check that the cap fits. OpenRouter

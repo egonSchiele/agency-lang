@@ -12,8 +12,8 @@ approval policy.
 
 A new chat starts with the preset, models, and effort the user last
 chose, in any chat. There is no default preset. To have new chats start
-with a preset, the user switches to it with `/preset <name>`. You can't
-do that for them.
+with a preset, the user switches to it with `/preset <name>`, and
+`/preset off` leaves it. You can't do either for them.
 
 ## Fields
 
@@ -68,8 +68,8 @@ Every preset change asks the user to approve reading and writing settings.json.
    preset, or names one you have not seen.
 2. Before replacing a preset that exists, tell the user what it holds now
    and ask whether to replace it.
-3. After a save, tell the user to run `/preset <name>` to use it now, or
-   `agency agent --preset <name>` to start with it. Saving does not
+3. After a save, tell the user how to use it in the words of the tool's
+   reply: it gives the commands that work for that name. Saving does not
    switch the current session.
 4. Report what the tool replied. A reply that starts with "Not saved"
    means nothing was saved.

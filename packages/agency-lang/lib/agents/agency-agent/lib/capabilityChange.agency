@@ -12,6 +12,7 @@ import {
   mergeCapabilityOverride,
   removeCapabilityField,
  } from "./capabilities.agency"
+import { sharedMaxTokens } from "./session.agency"
 import { getCapabilitySettings, loadSettings, saveSettings } from "./settings.agency"
 import {
   EmbeddingKeyStatus,
@@ -76,11 +77,12 @@ def patchFor(field: string, value: any): CapabilityPatch | null {
   return null
 }
 
-/** Re-apply the resolved cap as the branch default. After a reset the
-  resolved value falls back to a built-in layer, which is always numeric
-  for known providers, so live-apply covers removal too. */
+/** Re-apply the resolved cap as the branch default, held to the lowest of
+  the chat models' (sharedMaxTokens). After a reset the resolved value
+  falls back to a built-in layer, which is always numeric for known
+  providers, so live-apply covers removal too. */
 def applyLiveMaxTokens() {
-  const capValue = getCapabilities().maxTokens
+  const capValue = sharedMaxTokens()
   if (capValue != null) {
     setLlmOptions({
       maxTokens: capValue

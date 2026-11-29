@@ -72,6 +72,16 @@
       ]
     },
     {
+      "nodeName": "mixedProvidersShareTheLowerCap",
+      "input": "",
+      "expectedOutput": "\"131072 openrouter/z-ai/glm-5.3 20000\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "unresolvablePresetChangesNothing",
       "input": "",
       "expectedOutput": "\"small\"",

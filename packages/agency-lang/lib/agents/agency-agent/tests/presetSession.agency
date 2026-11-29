@@ -21,6 +21,7 @@ import {
   refreshAndSavePreset,
   saveSessionPreset,
   setStartupModelFlags,
+  sharedMaxTokens,
   switchModel,
   switchPreset,
  } from "../lib/session.agency"
@@ -120,6 +121,23 @@ node clearDropsTheChoices(): string {
     return "failed: ${cleared.error}"
   }
   return JSON.stringify(modelChoices())
+}
+
+// The output cap is one default for every call. A session all on GLM gets
+// GLM's; with the main model on GLM and reasoning left on Claude, it is
+// held to Claude's, which Anthropic would otherwise refuse.
+node mixedProvidersShareTheLowerCap(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setStartupModelFlags(noModelFlags(), {})
+  setPresetTable(readPresetTable({
+    glm: { provider: "openrouter", pin: "z-ai/glm-5.3" }
+  }))
+  applyPresetAnswer("glm")
+  const allGlm = sharedMaxTokens()
+  applyPresetAnswer("")
+  applyModelSpec("main=openrouter/z-ai/glm-5.3")
+  const main: Resolved = getResolvedSlots()["main"]
+  return "${allGlm} ${main.provider}/${main.model} ${sharedMaxTokens()}"
 }
 
 node unresolvablePresetChangesNothing(): string {

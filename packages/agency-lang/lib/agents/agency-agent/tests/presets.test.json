@@ -122,6 +122,16 @@
       ]
     },
     {
+      "nodeName": "listLinesMarkACommandWordName",
+      "input": "",
+      "expectedOutput": "[\"Presets:\",\"  off (start with --preset off)\",\"Switch with /preset <name>, or leave the preset with /preset off.\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "prototypeNamesAreNotSavedPresets",
       "input": "",
       "expectedOutput": "\"No preset named constructor. Saved presets: opus, cheap.\"",

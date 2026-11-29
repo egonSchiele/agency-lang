@@ -8,6 +8,7 @@
 */
 import { PresetInput, checkPreset } from "./presetRules.agency"
 import {
+  PRESET_COMMAND_WORDS,
   PresetEditOutcome,
   activePresetName,
   editPresets,
@@ -16,13 +17,9 @@ import {
  } from "./presets.agency"
 import { confirmServerUrl } from "./llmOptionTools.agency"
 
-// `/preset off` and `/preset save` are commands of their own, so a preset
-// with either name can only be started with.
-static const COMMAND_WORDS = ["off", "save"]
-
 def useItHint(name: string): string {
   const startWith = "To start with it, agency agent --preset ${name}."
-  if (COMMAND_WORDS.includes(name)) {
+  if (PRESET_COMMAND_WORDS.includes(name)) {
     return startWith
   }
   return "To use it now, the user runs /preset ${name}. ${startWith}"

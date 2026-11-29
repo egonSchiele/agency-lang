@@ -286,10 +286,16 @@ export def presetListing(table: PresetTable, active: string): PresetListing {
   }
 }
 
+/** `/preset off` and `/preset save` are commands of their own, so a preset
+  with either name can only be started with (`agency agent --preset`). */
+export static const PRESET_COMMAND_WORDS = ["off", "save"]
+
 // A preset marked default is not marked: the mark no longer decides what
 // a new chat starts with.
-def presetMarks(isActive: boolean): string {
-  return if isActive then " (active)" else ""
+def presetMarks(name: string, isActive: boolean): string {
+  const active = if isActive then " (active)" else ""
+  const startOnly = if PRESET_COMMAND_WORDS.includes(name) then " (start with --preset ${name})" else ""
+  return "${active}${startOnly}"
 }
 
 /** The lines /preset prints with no argument. */
@@ -299,7 +305,7 @@ export def presetListLines(table: PresetTable, active: string): string[] {
   if (names.length == 0 && invalid.length == 0) {
     return ["No presets are saved. Ask the agent to make one, or add them to ${SETTINGS_PATH}."]
   }
-  const rows = ["  ${name}${presetMarks(name == active)}" for name in names]
+  const rows = ["  ${name}${presetMarks(name, name == active)}" for name in names]
   const broken = ["  ${name} (not valid: ${table.problems[name]})" for name in invalid]
   return ["Presets:", ...rows, ...broken, "Switch with /preset <name>, or leave the preset with /preset off."]
 }

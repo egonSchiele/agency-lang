@@ -1,0 +1,50 @@
+{
+  "sourceFile": "brainLearn.agency",
+  "tests": [
+    {
+      "nodeName": "coordinatorOffersLearnWhenAsked",
+      "description": "With learn on, the coordinator offers learn and sends the primer.",
+      "input": "",
+      "expectedOutput": "\"true|true\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "coordinatorHasNoLearnByDefault",
+      "description": "With learn off, the coordinator offers no learn and sends no primer.",
+      "input": "",
+      "expectedOutput": "\"false|false\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "simpleOffersLearnWhenAsked",
+      "description": "With learn on, the simple brain offers learn.",
+      "input": "",
+      "expectedOutput": "\"true\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "everyBrainOffersLearnedTools",
+      "description": "A tool the caller learned is offered by the minimal and simple brains with learn off.",
+      "input": "",
+      "expectedOutput": "\"true|true\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }, { "return": "hi" }]
+    },
+    {
+      "nodeName": "learnedToolsNamesTheSource",
+      "description": "learnedTools names a module source by its module and a file source by its path.",
+      "input": "",
+      "expectedOutput": "\"weather_celsiusToFahrenheit|std::weather|celsiusToFahrenheit|fixture_double|true|double\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": []
+    }
+  ]
+}

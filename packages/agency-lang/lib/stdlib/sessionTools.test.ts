@@ -7,8 +7,12 @@ import { callFromOutside } from "../runtime/toolInvocation.js";
 import type { PreparedFunctions } from "./agencyFunctions.js";
 import {
   _addLearnedRecords,
+  _forgetLearned,
   _learnedRecords,
+  _learnedToolInfo,
+  _sourceName,
   _toolsFromRecords,
+  _withSource,
   type LearnedState,
 } from "./sessionTools.js";
 
@@ -150,4 +154,39 @@ it("refuses a whole batch when a name is already held, offered, repeated, or too
     success: true,
     value: records,
   });
+});
+
+it("names each record's source, and an older record's as empty", () => {
+  const fromModule = _withSource(_learnedRecords([learned()]), "std::weather");
+  const older = _learnedRecords([learned("session_other", "other")]);
+  const state: LearnedState = {
+    programs: [...fromModule.programs],
+    records: [...fromModule.records, ...older.records],
+  };
+  expect(_learnedToolInfo(state)).toEqual([
+    { name: "session_lookup", source: "std::weather", function: "lookup" },
+    { name: "session_other", source: "", function: "other" },
+  ]);
+});
+
+it("names a module source by its module and a file source by its path", () => {
+  expect(_sourceName({ kind: "module", module: "std::weather" })).toBe("std::weather");
+  expect(_sourceName({ kind: "file", dir: "/a/b", filename: "trip.agency" })).toBe(
+    "/a/b/trip.agency",
+  );
+  expect(_sourceName({ kind: "source", source: "export def f() {}" })).toBe("");
+});
+
+it("forgets only the named records and says which it dropped", () => {
+  const first = _learnedRecords([learned()]);
+  const both: LearnedState = {
+    programs: first.programs,
+    records: [...first.records, ..._learnedRecords([learned("session_other", "other")]).records],
+  };
+  const forgotten = _forgetLearned(both, ["session_other", "nothing"]);
+  expect(forgotten.dropped).toEqual(["session_other"]);
+  expect(forgotten.state.records.map((record) => record.advertisedName)).toEqual([
+    "session_lookup",
+  ]);
+  expect(forgotten.state.programs).toBe(both.programs);
 });

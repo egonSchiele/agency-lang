@@ -38,11 +38,12 @@ runtime callbacks, and through `onEmit`, which receives an event with
 `agency agent` on the command line is a caller of this function.
 */
 import { AgentSettings } from "std::agents/brains/settings"
-import { coordinatorBrain } from "std::agents/brains/coordinator"
+import { coordinatorBrain, coordinatorPrompt } from "std::agents/brains/coordinator"
 import { learntestBrain } from "std::agents/brains/learntest"
 import { minimalBrain } from "std::agents/brains/minimal"
 import { scripttestBrain } from "std::agents/brains/scripttest"
-import { simpleBrain } from "std::agents/brains/simple"
+import { SIMPLE_PROMPT, simpleBrain } from "std::agents/brains/simple"
+import { CODING_RULES } from "std::agents/lib/toolkits"
 import { spawntestBrain } from "std::agents/brains/spawntest"
 import { guarded } from "std::decorators"
 import { Attachment } from "std::thread"
@@ -97,6 +98,27 @@ export def agencyAgentBrains(): BrainInfo[] {
   ]
 }
 
+export def brainPrompt(brain: AgencyAgentBrain): Result<string> {
+  """
+  Return the prompt a brain puts on the thread when no `systemPrompt` takes
+  its place. The trial brains are the minimal brain with a primer, and
+  their prompt is the minimal brain's: the primer is not part of it.
+
+  @param brain - The brain
+  """
+  // Each brain is named, so a new one gets no prompt by accident: it fails
+  // here until someone decides what its prompt is.
+  return match(brain) {
+    "simple" => success(SIMPLE_PROMPT)
+    "coordinator" => coordinatorPrompt()
+    "minimal" => success(CODING_RULES)
+    "learntest" => success(CODING_RULES)
+    "spawntest" => success(CODING_RULES)
+    "scripttest" => success(CODING_RULES)
+    _ => failure("No prompt is known for the ${brain} brain.")
+  }
+}
+
 /** A negative `maxCost` or `maxTime` means no limit. A model that is given
   this function as a tool fills in every parameter it can see, so bind the
   budgets, the models, and `extraTools` with `.partial` before you hand it
@@ -120,6 +142,8 @@ export def agencyAgent(
   imageProvider: string = "",
   extraTools: AgentExtraTools = {},
   attachments: Attachment[] = [],
+  systemPrompt: string = "",
+  learn: boolean = false,
 ): Result<string> {
   """
   Hand a task to the Agency agent, a general assistant that can read and
@@ -144,6 +168,8 @@ export def agencyAgent(
   @param imageProvider - The image model's provider
   @param extraTools - Extra tools: `main` for the model that answers, `coder` for the coders
   @param attachments - Images or files sent with the task
+  @param systemPrompt - A prompt in place of the brain's own, or "" for the brain's own
+  @param learn - Whether the main agent gets `learn`, which learns new tools as it works
   """
   const settings: AgentSettings = {
     context: context,
@@ -157,7 +183,9 @@ export def agencyAgent(
     judgeProvider: judgeProvider,
     imageModel: imageModel,
     imageProvider: imageProvider,
-    coderTools: extraTools.coder ?? []
+    coderTools: extraTools.coder ?? [],
+    systemPrompt: systemPrompt,
+    learn: learn
   }
   const mainTools = extraTools.main ?? []
   const message: string | (string | Attachment)[] = if attachments.length == 0 then task else [task, ...attachments]

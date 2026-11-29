@@ -14,18 +14,33 @@ import { MAX_TOOL_NAME_LEN } from "std::skills"
 
 import {
   _addLearnedRecords,
+  _forgetLearned,
   _learnedRecords,
+  _learnedToolInfo,
+  _sourceName,
   _toolsFromRecords,
+  _withSource,
  } from "agency-lang/stdlib-lib/sessionTools.js"
 
 // Plain records survive the session checkpoint. Each turn rebuilds its
 // callable values without rereading or recompiling the original source.
+// `source` is missing in a record saved by an older version.
 type LearnedRecord = {
   advertisedName: string;
   definition: any;
   programIndex: number;
   exportName: string;
-  options: any
+  options: any;
+  source?: string
+}
+
+/** A learned tool as a front-end lists it: the name it is offered under,
+  the `std::` module or file path it was learned from ("" for a record
+  saved by an older version), and the function. */
+export type LearnedTool = {
+  name: string;
+  source: string;
+  function: string
 }
 
 type LearnedState = {
@@ -66,8 +81,28 @@ export def learnSessionTools(
   @param offeredNames - Names the agent already offers, which a learned tool may not take
   """
   const learned = learn(source, names, namespace)?
-  const candidates = _learnedRecords(learned)
+  const candidates = _withSource(_learnedRecords(learned), _sourceName(source))
   const updated = _addLearnedRecords(learnedState, candidates, offeredNames, MAX_TOOL_NAME_LEN)?
   learnedState = updated
   return success([record.advertisedName for record in candidates.records])
+}
+
+export def learnedTools(): LearnedTool[] {
+  """
+  List the tools learned in this run, in the order they were learned, each
+  with the name it is offered under, its source, and its function.
+  """
+  return _learnedToolInfo(learnedState)
+}
+
+export def forgetLearnedTools(names: string[]): string[] {
+  """
+  Stop offering the learned tools of those names in this run. Returns the
+  names that were dropped; a name that isn't learned is ignored.
+
+  @param names - The names the tools are offered under
+  """
+  const forgotten = _forgetLearned(learnedState, names)
+  learnedState = forgotten.state
+  return forgotten.dropped
 }

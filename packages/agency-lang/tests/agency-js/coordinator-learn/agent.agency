@@ -1,0 +1,46 @@
+// The coordinator with `learn` on, driven by a scripted model in test.js:
+// `learn` carries on the turn with the coordinator's own tools plus the
+// new one.
+import { coordinatorBrain } from "std::agents/brains/coordinator"
+import { AgentSettings } from "std::agents/brains/settings"
+
+def learnSettings(): AgentSettings {
+  return {
+    context: "",
+    model: "",
+    provider: "",
+    reasoningModel: "",
+    reasoningProvider: "",
+    routerModel: "",
+    routerProvider: "",
+    judgeModel: "",
+    judgeProvider: "",
+    imageModel: "",
+    imageProvider: "",
+    coderTools: [],
+    learn: true
+  }
+}
+
+def answer(message: string): string {
+  const reply = coordinatorBrain(message, learnSettings(), [])
+  if (reply is success(text)) {
+    return text
+  }
+  return "failed: ${reply.error}"
+}
+
+node main() {
+  handle {
+    return answer("Learn the series tool and use it.")
+  } with (intr) {
+    return approve()
+  }
+}
+
+// No handler: the learn's own std::run leaves the run with `learnFromFile`
+// on the stack, whose frame holds the coordinator's options builder as a
+// partial function. test.js answers it from a fresh copy of the program.
+node pausesAtTheLearn() {
+  return answer("Learn the series tool again.")
+}

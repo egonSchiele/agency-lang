@@ -1,0 +1,117 @@
+/** @module
+  @summary The `learn` tool, for any brain: it learns functions from an
+  Agency file or a stdlib module and carries on the turn with them. A brain
+  offers it when `AgentSettings.learn` is on.
+
+  A running `llm` call cannot gain a tool, so `learn` is a handoff: it
+  learns, then makes its own call on the caller's thread with the longer
+  tool list. To build that list it needs the brain's own `llm` options, so
+  each brain binds its options builder as `optionsFor` when it offers the
+  tool (`learnToolFor`). There is no table of brains here: each brain stays
+  self-contained.
+
+  Reading the stdlib folder raises the ordinary read effects. `learn`
+  raises `std::run` to inspect the file, and each call of a learned tool
+  raises `std::run` and then the function's own effects. Learned tools
+  belong to the run (`std::agents/lib/learning`), and every brain offers
+  them to its main agent.
+*/
+import { AgentSettings } from "std::agents/brains/settings"
+import { getGeneratedTools, learnSessionTools } from "std::agents/lib/learning"
+import { getAgentCwd } from "std::index"
+import { endTurn, systemMessage } from "std::thread"
+
+import { _learnSource } from "agency-lang/stdlib-lib/learnSource.js"
+import { _agentPromptsDir, _stdlibDir } from "agency-lang/stdlib-lib/skills.js"
+
+export def learnPrimer(): string {
+  """
+  Return the lines that tell the model it can gain tools, where the
+  stdlib's Agency files are, and where the list of the ones worth learning
+  is. Built in a function: the lines hold the install path.
+  """
+  const stdlib = _stdlibDir()
+  const index = "${_agentPromptsDir()}/learnable-tools.md"
+  return """
+You can gain tools. The Agency files under ${stdlib} hold tools for data sources, the web, images, OCR, speech, GitHub, calendar, and weather. ${index} lists them, one per line, and you can grep the folder for anything else. When a task needs one, call learn with the file's path and the names of the functions you want. The tools stay for the rest of the conversation.
+"""
+}
+
+/** Put the primer on the next `llm` call when `learn` is on. It expires
+  with that call, so turning `learn` off takes it away. */
+export def addLearnPrimer(settings: AgentSettings) {
+  if (settings.learn ?? false) {
+    systemMessage(learnPrimer(), expires: "llmCall")
+  }
+}
+
+export def learnToolFor(optionsFor: any, settings: AgentSettings, extraTools: any[]): any[] {
+  """
+  Return the `learn` tool when `settings.learn` is on, else nothing.
+
+  @param optionsFor - The brain's options builder, called as `optionsFor(settings, extraTools)`
+  @param settings - The call's settings
+  @param extraTools - The caller's tools, passed back to `optionsFor`
+  """
+  if (!(settings.learn ?? false)) {
+    return []
+  }
+  return [
+    learnFromFile.partial(
+      optionsFor: optionsFor,
+      settings: settings,
+      extraTools: extraTools,
+    ).rename("learn"),
+  ]
+}
+
+/**
+A running `llm` call cannot gain a tool, so this is a handoff: it learns,
+then makes its own call on the caller's thread with the longer tool list.
+*/
+handoff def learnFromFile(
+  optionsFor: any,
+  settings: AgentSettings,
+  extraTools: any[],
+  file: string,
+  names: string[],
+): Result<string> {
+  """
+  Gain new tools from an Agency file, then continue the user's request
+  with them. Find the file and the names of its exported functions first,
+  with grep or the list of learnable tools. Learning starts a separate
+  process and can ask for approval, as each call of a learned tool does.
+  When a learn is refused, nothing has changed.
+
+  @param file - The path of the Agency file, as grep or the list printed it
+  @param names - The exported functions to learn, at least one
+  """
+  if (names.length == 0) {
+    return failure(
+      "Name the functions to learn. Grep the file for `export def` to see them.",
+    )
+  }
+  const before = optionsFor(settings, extraTools).tools
+  const offered = [tool.name for tool in before]
+  const alreadyLearned = [tool.name for tool in getGeneratedTools()]
+  for (name in names) {
+    if (alreadyLearned.includes(name)) {
+      return failure(
+        "You already learned a tool named '${name}'. If it is the function you want, call it. A second function with that name cannot be learned in this conversation.",
+      )
+    }
+    if (offered.includes(name)) {
+      return failure(
+        "A tool named '${name}' is already in your tools, so this function cannot be learned in this conversation.",
+      )
+    }
+  }
+  const source = _learnSource(file, getAgentCwd())?
+  const learned = learnSessionTools(source, names, "", offered)?
+  const answer: string = llm(
+    "The tools ${learned.join(", ")} are now available. Continue the user's request with them.",
+    optionsFor(settings, extraTools),
+  )
+  endTurn()
+  return success(answer)
+}

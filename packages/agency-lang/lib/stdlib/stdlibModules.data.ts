@@ -65,6 +65,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   ],
   "std::agents/agency": [
     "agencyAgentBrains",
+    "brainPrompt",
     "agencyAgent"
   ],
   "std::agents/agency/coding": [
@@ -89,7 +90,9 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "agencyVerifierAgent"
   ],
   "std::agents/brains/coordinator": [
+    "coordinatorPrompt",
     "coordinatorTools",
+    "coordinatorOptions",
     "coordinatorBrain"
   ],
   "std::agents/brains/coordinator/budgets": [
@@ -140,13 +143,15 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "scripttestBrain"
   ],
   "std::agents/brains/settings": [
+    "promptFor",
     "reasoningChoice",
     "commandJudgeFor",
     "commandJudgeOf",
     "reasoningOptions"
   ],
   "std::agents/brains/simple": [
-    "simpleBrain"
+    "simpleBrain",
+    "simpleOptions"
   ],
   "std::agents/brains/spawntest": [
     "startAgent",
@@ -193,9 +198,16 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "feedbackHasErrors",
     "failOpenFeedback"
   ],
+  "std::agents/lib/learnTool": [
+    "learnPrimer",
+    "addLearnPrimer",
+    "learnToolFor"
+  ],
   "std::agents/lib/learning": [
     "getGeneratedTools",
-    "learnSessionTools"
+    "learnSessionTools",
+    "learnedTools",
+    "forgetLearnedTools"
   ],
   "std::agents/lib/search": [
     "setSearchMode",

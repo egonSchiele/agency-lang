@@ -1,3 +1,4 @@
+import path from "#path";
 import { AgencyFunction } from "../runtime/agencyFunction.js";
 import { createTool, type CreatedToolDefinition } from "../runtime/createdTool.js";
 import { failure, success, type ResultValue } from "../runtime/result.js";
@@ -10,7 +11,20 @@ export type LearnedRecord = {
   programIndex: number;
   exportName: string;
   options: Record<string, unknown>;
+  /** The `std::` module or the file path it was learned from. Missing in a
+   *  record saved by an older version. */
+  source?: string;
 };
+
+/** A learned tool as a front-end lists it. `source` is "" for a record
+ *  saved by an older version. */
+export type LearnedToolInfo = { name: string; source: string; function: string };
+
+/** The source a batch was learned from, as a front-end shows it. */
+type LearnedSource =
+  | { kind: "module"; module: string }
+  | { kind: "file"; dir: string; filename: string }
+  | { kind: "source" };
 
 /** The coordinator keeps this data together in one Agency global. */
 export type LearnedState = {
@@ -114,4 +128,45 @@ export function _addLearnedRecords(
     programs: [...current.programs, ...candidates.programs],
     records: [...current.records, ...added],
   });
+}
+
+/** A source's name: the module for a `std::` module, the path for a file,
+ *  and "" for source text. */
+export function _sourceName(source: LearnedSource): string {
+  switch (source.kind) {
+    case "module":
+      return source.module;
+    case "file":
+      return path.join(source.dir, source.filename);
+    case "source":
+      return "";
+  }
+}
+
+/** The batch with its source on every record. */
+export function _withSource(state: LearnedState, source: string): LearnedState {
+  return { ...state, records: state.records.map((record) => ({ ...record, source })) };
+}
+
+/** Each learned tool's name, source and function. */
+export function _learnedToolInfo(state: LearnedState): LearnedToolInfo[] {
+  return state.records.map((record) => ({
+    name: record.advertisedName,
+    source: record.source ?? "",
+    function: record.exportName,
+  }));
+}
+
+/** The state without the records of those names, and the names it dropped.
+ *  The prepared programs stay: other records may share them, and a record's
+ *  index into them must not move. */
+export function _forgetLearned(
+  state: LearnedState,
+  names: string[],
+): { state: LearnedState; dropped: string[] } {
+  const dropped = state.records
+    .map((record) => record.advertisedName)
+    .filter((name) => names.includes(name));
+  const records = state.records.filter((record) => !names.includes(record.advertisedName));
+  return { state: { programs: state.programs, records }, dropped };
 }

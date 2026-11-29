@@ -1,0 +1,13 @@
+{
+  "reply": "learned and answered",
+  "firstOffersLearn": true,
+  "firstOffersCoordinatorTools": true,
+  "afterLearnOffersCoordinatorTools": true,
+  "afterLearnOffersLearn": true,
+  "afterLearnOffersLearned": true,
+  "pausedOnTheLearn": true,
+  "requestsBeforeResume": 3,
+  "resumedReply": "answered after the resume",
+  "afterResumeOffers": true,
+  "requestCount": 4
+}

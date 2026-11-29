@@ -1,0 +1,9 @@
+// A file `brainLearn.agency` learns a tool from, to check a file source.
+export def double(n: number): number {
+  """
+  Double a number.
+
+  @param n - The number
+  """
+  return n * 2
+}

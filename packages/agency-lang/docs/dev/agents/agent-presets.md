@@ -14,7 +14,9 @@ the session goes back to its startup flags and `settings.json`, with no
 provider fixes it, and `/model` can't change it, so this is the way to
 free it in a session. A front-end sends it as a preset answer with the
 name `""` (`applyPresetAnswer`). Like a switch, it is kept in the last
-settings, so new sessions start with no preset.
+settings, so new sessions start with no preset. In a session with no
+preset it is a failure that changes nothing, because applying it would
+drop the models and effort picked with `/model`.
 
 ## Where things live
 
@@ -254,13 +256,25 @@ The default `maxTokens` is resolved in `resolveCapabilities`
 The user's `capabilities` settings come after all four.
 
 The cap is one LLM default shared by every call, so it is the lowest any
-chat model takes (`sharedMaxTokens` in `lib/session.agency`). It is set
-again whenever the models change: at startup, in `applyRequestOptions`
-after `/model`, a preset switch or `/preset off`, and after a `/settings`
-change. The main model's cap alone is not enough: with the main model on
-GLM and reasoning on Claude, GLM's 131,072 would reach Claude, and the
-Anthropic client refuses it. The price is that GLM is held to Claude's
-20,000 in that mix.
+chat model takes (`sharedMaxTokens` in `lib/session.agency`).
+`applySharedMaxTokens` sets it again whenever the models change: at
+startup, in `applyRequestOptions` after `/model`, a preset switch or
+`/preset off`, after `/local`, and after a `/settings` change. The main
+model's cap alone is not enough: with the main model on GLM and
+reasoning on Claude, GLM's 131,072 would reach Claude, and the Anthropic
+client refuses it. The price is that GLM is held to Claude's 20,000 in
+that mix, and `/settings` says so when it saves a higher cap.
+
+The main model's cap comes from its cached profile, and a slot on the
+same model shares it. For a local model that profile was resolved from
+the short curated name, such as `qwen3.5-27b-mlx`, which is where a
+`/settings` override is saved. Looking up the slot's served name instead
+would miss the override.
+
+Each slot can't send its own cap yet, because the agent hands the
+reasoning model to the stdlib agent (`reasoningModel` in
+`stdlib/agents/brains/settings.agency`), which makes those calls. A cap
+per slot would need a matching option there.
 
 A model the catalog does not know has no known window, so the agent never
 compacts its conversation and cannot check that the cap fits. OpenRouter

@@ -149,6 +149,7 @@ export def currentModelRequest(choices: ModelChoices): ModelRequest {
 }
 
 export static const LOCAL_MODELS_OFF = "Local models are not available here."
+static const NO_PRESET_TO_LEAVE = "this session has no preset to leave."
 
 // Where the process cannot host a local model, a slot on a local provider
 // is refused too. `mlx/some-model` as a model spec names one without
@@ -205,19 +206,28 @@ def chatModels(): EffortModel[] {
   ]
 }
 
+def sameModel(slot: Resolved, main: Resolved | null): boolean {
+  return main != null && slot.model == main.model && slot.provider == main.provider
+}
+
+/** The output cap for every LLM call: the lowest cap of any chat model,
+  or null when none has one. It is one shared default, so the main
+  model's cap alone could reach another chat model that refuses it, as
+  Anthropic refuses GLM's 131,072. Read after the models are applied.
+
+  The main model's cap is its cached profile (getCapabilities), not a
+  fresh lookup: for a local model, configureLocalModel resolved that
+  profile from the short curated name, which is where a /settings
+  override for it is saved. A slot on the same model as main shares that
+  profile, so only the other chat models are looked up. */
 export def sharedMaxTokens(): number | null {
-  """
-  The output cap for every LLM call: the lowest any chat model takes, or
-  null when none has one. It is one shared default, so the main model's
-  alone could reach another chat model that refuses it, as Anthropic
-  refuses GLM's 131,072. The main model's own profile is in the list,
-  since a local model's curated name is only there (configureLocalModel).
-  Read after the models are applied.
-  """
+  const slots = getResolvedSlots()
+  const main = slots["main"]
   const user = getCapabilitySettings(loadSettings())
   const others = [
-    resolveCapabilities(model.model, demoteProvider(model.provider), user).values.maxTokens
-    for model in chatModels()
+    resolveCapabilities(slots[slot].model, demoteProvider(slotProvider(slots[slot])), user).values.maxTokens
+    for slot in chatSlots(Object.keys(slots))
+    if slots[slot] != null && !sameModel(slots[slot], main)
   ]
   let lowest: number | null = null
   for (cap in [getCapabilities().maxTokens, ...others]) {
@@ -226,6 +236,15 @@ export def sharedMaxTokens(): number | null {
     }
   }
   return lowest
+}
+
+/** Send sharedMaxTokens as the cap of every later LLM call. Call it after
+  every change to the models or to their capability settings. A null
+  removes the cap an earlier model set. */
+export def applySharedMaxTokens() {
+  setLlmOptions({
+    maxTokens: sharedMaxTokens()
+  })
 }
 
 // Call after the models are applied: the warning, the effort and the
@@ -237,9 +256,9 @@ def applyRequestOptions(request: ModelRequest, settings: ModelSettings) {
   const asked = requestEffort(request)
   // A null removes the level an earlier model or preset set.
   setLlmOptions({
-    reasoningEffort: effortToSend(asked, models),
-    maxTokens: sharedMaxTokens()
+    reasoningEffort: effortToSend(asked, models)
   })
+  applySharedMaxTokens()
   const warnings = [mixedProviderWarning(options, [model.provider for model in models]), noDefaultWarning(asked, models)]
   for (warning in warnings) {
     if (warning != "") {
@@ -536,7 +555,8 @@ export def applyEffortAnswer(effort: string): Result<boolean> {
 /** Switch the session to a saved preset: its models, options, effort and
   tool limits, with the session's own choices started again. A name of ""
   leaves the preset instead (clearPreset). A preset that is unknown or
-  cannot be used is a failure, and nothing changes. Returns what the
+  cannot be used is a failure, and nothing changes. So is "" when the
+  session has no preset. Returns what the
   switch produced, for a caller that shows it. */
 export def applyPresetAnswer(name: string): Result<PresetSwitch> {
   const switched = if name == "" then clearPreset() else switchPreset(name)
@@ -602,6 +622,7 @@ export def useLocalModel(model: string): Result<boolean> {
   const before = getResolvedSlots()
   const router = explicitRouterSpec()
   configureLocalModel(model, "", router, imageSpec())?
+  applySharedMaxTokens()
   configureSearch(true)
   for (change in diffResolved(before, getResolvedSlots())) {
     reactToSlotChange(change)
@@ -1004,8 +1025,13 @@ export def switchPreset(name: string): Result<PresetSwitch> {
 // Take this session off its preset: back to the startup flags and
 // settings.json alone, so a provider the preset fixed is free again.
 // Private: applyPresetAnswer("") is the way in, since it also drops the
-// session's /model choices and reacts to the slot changes.
+// session's /model choices and reacts to the slot changes. With no preset
+// it is a failure that changes nothing, because applying it would drop
+// the models and effort the person picked with /model.
 def clearPreset(): Result<PresetSwitch> {
+  if (activePresetName() == "") {
+    return failure(NO_PRESET_TO_LEAVE)
+  }
   return takePreset("", null)
 }
 

@@ -26,7 +26,7 @@ import {
   switchPreset,
  } from "../lib/session.agency"
 import { setStartupLimitFlags } from "../lib/toolLimits.agency"
-import { applyResolved, explicitRouterSpec, getResolvedSlots } from "../shared.agency"
+import { applyResolved, configureLocalModel, explicitRouterSpec, getResolvedSlots } from "../shared.agency"
 
 static const CTX: Ctx = {
   provider: "anthropic",
@@ -123,21 +123,53 @@ node clearDropsTheChoices(): string {
   return JSON.stringify(modelChoices())
 }
 
+// With no preset there is nothing to leave. Applying it anyway would drop
+// the slot and the effort picked with /model, so it is refused instead.
+node clearWithNoPresetKeepsTheChoices(): string {
+  usePresets()
+  applyModelSpec("reasoning=claude-sonnet-4-6")
+  applyEffortAnswer("low")
+  const cleared = applyPresetAnswer("")
+  if (isFailure(cleared)) {
+    return "${cleared.error} ${JSON.stringify(modelChoices())}"
+  }
+  return "cleared"
+}
+
 // The output cap is one default for every call. A session all on GLM gets
 // GLM's; with the main model on GLM and reasoning left on Claude, it is
 // held to Claude's, which Anthropic would otherwise refuse.
 node mixedProvidersShareTheLowerCap(): string {
   setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  // The preset's provider must have a key, or the switch fails.
+  setEnv("OPENROUTER_API_KEY", "test-key") with approve
   setStartupModelFlags(noModelFlags(), {})
   setPresetTable(readPresetTable({
     glm: { provider: "openrouter", pin: "z-ai/glm-5.3" }
   }))
-  applyPresetAnswer("glm")
+  const switched = applyPresetAnswer("glm")
+  if (isFailure(switched)) {
+    return "failed: ${switched.error}"
+  }
   const allGlm = sharedMaxTokens()
   applyPresetAnswer("")
   applyModelSpec("main=openrouter/z-ai/glm-5.3")
   const main: Resolved = getResolvedSlots()["main"]
   return "${allGlm} ${main.provider}/${main.model} ${sharedMaxTokens()}"
+}
+
+// A local model's /settings override is saved under its short curated
+// name, but every chat slot holds its served name. The slots on the main
+// model share its profile, so the override is not undercut by the
+// generic MLX cap that a lookup of the served name finds.
+node sameLocalModelKeepsItsOverride(): string {
+  if (usingDefaultAgentHome()) {
+    return "not sandboxed"
+  }
+  const settings = { capabilities: { models: { "qwen3.5-27b-mlx": { maxTokens: 30000 } } } }
+  write(SETTINGS_FILE, JSON.stringify(settings), POLICY_DIR) with approve
+  configureLocalModel("qwen3.5-27b-mlx", "", "off")
+  return "${sharedMaxTokens()}"
 }
 
 node unresolvablePresetChangesNothing(): string {

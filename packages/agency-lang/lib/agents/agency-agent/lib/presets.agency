@@ -287,7 +287,7 @@ export def presetListing(table: PresetTable, active: string): PresetListing {
 }
 
 /** `/preset off` and `/preset save` are commands of their own, so a preset
-  with either name can only be started with (`agency agent --preset`). */
+  with either name can only be started with `agency agent --preset`. */
 export static const PRESET_COMMAND_WORDS = ["off", "save"]
 
 // A preset marked default is not marked: the mark no longer decides what

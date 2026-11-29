@@ -1,0 +1,9 @@
+{
+  "reply": "learned and answered",
+  "firstOffersLearn": true,
+  "firstOffersCoordinatorTools": true,
+  "afterLearnOffersCoordinatorTools": true,
+  "afterLearnOffersLearn": true,
+  "afterLearnOffersLearned": true,
+  "requestCount": 2
+}

@@ -1,0 +1,87 @@
+// Any brain offers `learn` when `AgentSettings.learn` is on, every brain
+// offers the run's learned tools, and `learnedTools` names each one's
+// source. The learn handoff carrying on with the coordinator's tools is
+// covered by tests/agency-js/coordinator-learn, where a scripted model
+// calls it.
+import { coordinatorBrain } from "std::agents/brains/coordinator"
+import { minimalBrain } from "std::agents/brains/minimal"
+import { AgentSettings } from "std::agents/brains/settings"
+import { simpleBrain } from "std::agents/brains/simple"
+import { learnSessionTools, learnedTools } from "std::agents/lib/learning"
+
+// Every model request, in order.
+let calls: any[] = []
+
+callback("onLLMCallStart") as data {
+  calls = [...calls, data]
+}
+
+def settingsWithLearn(learn: boolean): AgentSettings {
+  return {
+    context: "",
+    model: "",
+    provider: "",
+    reasoningModel: "",
+    reasoningProvider: "",
+    routerModel: "",
+    routerProvider: "",
+    judgeModel: "",
+    judgeProvider: "",
+    imageModel: "",
+    imageProvider: "",
+    coderTools: [],
+    learn: learn
+  }
+}
+
+def offered(call: any, name: string): boolean {
+  return [tool.name for tool in call.tools].includes(name)
+}
+
+def sentSystemText(call: any, text: string): boolean {
+  for (message in call.messages) {
+    const content = "${message.content}"
+    if (message.role == "system" && content.includes(text)) {
+      return true
+    }
+  }
+  return false
+}
+
+node coordinatorOffersLearnWhenAsked(): string {
+  coordinatorBrain(["say hi"], settingsWithLearn(true), [])
+  return "${offered(calls[0], "learn")}|${sentSystemText(calls[0], "You can gain tools")}"
+}
+
+node coordinatorHasNoLearnByDefault(): string {
+  coordinatorBrain(["say hi"], settingsWithLearn(false), [])
+  return "${offered(calls[0], "learn")}|${sentSystemText(calls[0], "You can gain tools")}"
+}
+
+node simpleOffersLearnWhenAsked(): string {
+  simpleBrain(["say hi"], settingsWithLearn(true), [])
+  return "${offered(calls[0], "learn")}"
+}
+
+// A tool the caller learned is offered by the minimal and simple brains,
+// with `learn` off.
+node everyBrainOffersLearnedTools(): string {
+  learnSessionTools({ kind: "module", module: "std::weather" }, ["celsiusToFahrenheit"], "weather") with approve
+  minimalBrain(["say hi"], settingsWithLearn(false), [])
+  simpleBrain(["say hi"], settingsWithLearn(false), [])
+  return "${offered(calls[0], "weather_celsiusToFahrenheit")}|${offered(calls[1], "weather_celsiusToFahrenheit")}"
+}
+
+// The file's source is its absolute path, which differs per machine, so
+// only its end is checked.
+node learnedToolsNamesTheSource(): string {
+  learnSessionTools({ kind: "module", module: "std::weather" }, ["celsiusToFahrenheit"], "weather") with approve
+  const fromFileLearn = learnSessionTools({ kind: "file", dir: "tests/agency/agents", filename: "learnSourceFixture.agency" }, ["double"], "fixture") with approve
+  if (fromFileLearn is failure(reason)) {
+    return "the file's learn failed: ${reason}"
+  }
+  const tools = learnedTools()
+  const fromModule = "${tools[0].name}|${tools[0].source}|${tools[0].function}"
+  const fromFile = "${tools[1].name}|${tools[1].source.endsWith("tests/agency/agents/learnSourceFixture.agency")}|${tools[1].function}"
+  return "${fromModule}|${fromFile}"
+}

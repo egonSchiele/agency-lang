@@ -7,6 +7,8 @@
 import { AgentSettings, commandJudgeOf, promptFor } from "std::agents/brains/settings"
 import { modelOptions } from "std::llm"
 import { AGENT_SPILL_OVER } from "std::agents/lib/shared"
+import { getGeneratedTools } from "std::agents/lib/learning"
+import { addLearnPrimer, learnTools } from "std::agents/lib/learnTool"
 import { codingFileAndShellTools, CODING_RULES } from "std::agents/lib/toolkits"
 import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
 
@@ -15,14 +17,20 @@ import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
 export def minimalOptions(settings: AgentSettings, extraTools: any[]): any {
   """
   Return the `llm` options of the minimal brain: the main model, the four
-  coding tools followed by `extraTools`, and the spill limit.
+  coding tools, `learn` when it is on, `extraTools`, and the tools learned
+  in this run, and the spill limit.
 
   @param settings - The call's settings
   @param extraTools - Tools added to the four
   """
   return {
     ...modelOptions(settings.model, settings.provider),
-    tools: [...codingFileAndShellTools(commandJudgeOf(settings)), ...extraTools],
+    tools: [
+      ...codingFileAndShellTools(commandJudgeOf(settings)),
+      ...learnTools(minimalOptions, settings, extraTools),
+      ...extraTools,
+      ...getGeneratedTools(),
+    ],
     spillToolResultsOver: AGENT_SPILL_OVER
   }
 }
@@ -41,6 +49,7 @@ export def minimalBrain(
   @param extraTools - Tools added to the four
   """
   ensureSystemMessage(promptFor(settings, CODING_RULES))
+  addLearnPrimer(settings)
   if (settings.context != "") {
     systemMessage(settings.context, expires: "llmCall")
   }

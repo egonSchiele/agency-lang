@@ -3,6 +3,8 @@
   tools of its own, on the caller's conversation thread.
 */
 import { AgentSettings, promptFor } from "std::agents/brains/settings"
+import { getGeneratedTools } from "std::agents/lib/learning"
+import { addLearnPrimer, learnTools } from "std::agents/lib/learnTool"
 import { modelOptions } from "std::llm"
 import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
 
@@ -22,13 +24,24 @@ export def simpleBrain(
   @param extraTools - The tools the call offers
   """
   ensureSystemMessage(promptFor(settings, SIMPLE_PROMPT))
+  addLearnPrimer(settings)
   if (settings.context != "") {
     systemMessage(settings.context, expires: "llmCall")
   }
-  const options = {
-    ...modelOptions(settings.model, settings.provider),
-    tools: extraTools
-  }
-  const reply: string = llm(prompt, options)
+  const reply: string = llm(prompt, simpleOptions(settings, extraTools))
   return success(reply)
+}
+
+export def simpleOptions(settings: AgentSettings, extraTools: any[]): any {
+  """
+  Return the `llm` options of the simple brain: the main model, `learn`
+  when it is on, `extraTools`, and the tools learned in this run.
+
+  @param settings - The call's settings
+  @param extraTools - The caller's tools
+  """
+  return {
+    ...modelOptions(settings.model, settings.provider),
+    tools: [...learnTools(simpleOptions, settings, extraTools), ...extraTools, ...getGeneratedTools()]
+  }
 }

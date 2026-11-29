@@ -1,0 +1,35 @@
+// The coordinator with `learn` on, driven by a scripted model in test.js:
+// `learn` carries on the turn with the coordinator's own tools plus the
+// new one.
+import { coordinatorBrain } from "std::agents/brains/coordinator"
+import { AgentSettings } from "std::agents/brains/settings"
+
+def learnSettings(): AgentSettings {
+  return {
+    context: "",
+    model: "",
+    provider: "",
+    reasoningModel: "",
+    reasoningProvider: "",
+    routerModel: "",
+    routerProvider: "",
+    judgeModel: "",
+    judgeProvider: "",
+    imageModel: "",
+    imageProvider: "",
+    coderTools: [],
+    learn: true
+  }
+}
+
+node main() {
+  handle {
+    const reply = coordinatorBrain("Learn the series tool and use it.", learnSettings(), [])
+    if (reply is success(text)) {
+      return text
+    }
+    return "failed: ${reply.error}"
+  } with (intr) {
+    return approve()
+  }
+}

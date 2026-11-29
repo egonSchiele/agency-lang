@@ -445,7 +445,10 @@ costs context on every call. This brain is given five tools and is told
 where more are.
 
 `learntestBrain` in `stdlib/agents/brains/learntest.agency` is the minimal
-brain with one more tool and four sentences in its system message:
+brain with `AgentSettings.learn` on. Any brain offers the same tool when
+`learn` is on (see "`learn` on any brain" below); this brain keeps the
+trial's name. With it on, a brain has one more tool and four sentences on
+its next model call:
 
 - `learn(file, names)` takes the path of an Agency file and the names of
   functions in it. Those functions become tools for the rest of the
@@ -469,9 +472,10 @@ it: the two differ only in the tool and the sentences.
 
 - **`learn` is a handoff.** The tool list of a running `llm` call is
   fixed, so a tool learned during a call cannot join it. `learnFromFile`
-  learns, makes its own `llm` call on the caller's thread with the longer
-  tool list, and calls `endTurn()`. That call uses `minimalOptions`, the
-  same options `minimalBrain` uses, so the model keeps every tool it had.
+  (`stdlib/agents/lib/learnTool.agency`) learns, makes its own `llm` call
+  on the caller's thread with the longer tool list, and calls `endTurn()`.
+  That call uses the options builder the brain bound when it offered the
+  tool, so the model keeps every tool it had.
 - **The path rules** are in `_learnSource` (`lib/stdlib/learnSource.ts`).
   A leading `~` is expanded. A relative path is looked up in the agent's
   working directory, then in the stdlib folder, so the model can pass a
@@ -507,6 +511,36 @@ it: the two differ only in the tool and the sentences.
   function.
 - **The harness treats it as the minimal brain.** `agency agent` gives it
   no CLI tools, no REPL style line, and no `--agent` start targets.
+
+## `learn` on any brain, and the run's learned tools
+
+- **`AgentSettings.learn`** (and `agencyAgent`'s `learn`) turns `learn` on
+  for the brain's main agent. Each brain adds `learnTools(optionsFor,
+  settings, extraTools)` to its own tool list, binding its own options
+  builder as `optionsFor`: `minimalOptions`, `simpleOptions`, or
+  `coordinatorOptions` with `turnStart` bound, so the call after a learn
+  keeps the coordinator's clock. There is no table of brains; a new brain
+  binds its own builder.
+- **The primer expires with the next call** (`addLearnPrimer`, a system
+  message with `expires: "llmCall"`). Turning `learn` off between turns
+  takes it away. It is still there for the handoff's own call, which runs
+  inside the call that offered `learn`.
+- **Every brain offers the run's learned tools,** after its own and the
+  caller's, whether `learn` is on or not. A caller can learn tools itself
+  with `learnSessionTools` and they reach the main agent. Subagents don't
+  get them.
+- **The records name their source.** `learnedTools()` lists each learned
+  tool's name, its source (the `std::` module or the file's path) and its
+  function, for a front-end to show. A record saved by an older version
+  has no source, and is listed with `""`. `forgetLearnedTools(names)`
+  drops records; the prepared programs stay, since other records may share
+  them.
+- **`_learnableModules()`** (`lib/stdlib/learnableModules.ts`) returns
+  `learnable-tools.md` as module ids and notes, so a front-end can offer
+  the same list the primer points the model at.
+
+`tests/agency/agents/brainLearn.agency` and
+`tests/agency-js/coordinator-learn` check these.
 
 ## Adding a brain
 

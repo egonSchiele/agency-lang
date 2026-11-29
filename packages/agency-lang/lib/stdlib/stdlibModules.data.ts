@@ -92,6 +92,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   "std::agents/brains/coordinator": [
     "coordinatorPrompt",
     "coordinatorTools",
+    "coordinatorOptions",
     "coordinatorBrain"
   ],
   "std::agents/brains/coordinator/budgets": [
@@ -149,7 +150,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "reasoningOptions"
   ],
   "std::agents/brains/simple": [
-    "simpleBrain"
+    "simpleBrain",
+    "simpleOptions"
   ],
   "std::agents/brains/spawntest": [
     "startAgent",
@@ -196,9 +198,16 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "feedbackHasErrors",
     "failOpenFeedback"
   ],
+  "std::agents/lib/learnTool": [
+    "learnPrimer",
+    "addLearnPrimer",
+    "learnTools"
+  ],
   "std::agents/lib/learning": [
     "getGeneratedTools",
-    "learnSessionTools"
+    "learnSessionTools",
+    "learnedTools",
+    "forgetLearnedTools"
   ],
   "std::agents/lib/search": [
     "setSearchMode",

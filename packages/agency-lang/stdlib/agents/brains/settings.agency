@@ -36,7 +36,10 @@ export type AgentSettings = {
   // A prompt that takes the place of the brain's own. Missing or "" means
   // the brain's own (`brainPrompt` in std::agents/agency returns it). A
   // trial brain's primer is not its prompt, and stays.
-  systemPrompt?: string
+  systemPrompt?: string;
+  // Whether the main agent gets `learn`, which learns new tools as it works
+  // (std::agents/lib/learnTool). Missing means off.
+  learn?: boolean
 }
 
 export def promptFor(settings: AgentSettings, own: string): string {

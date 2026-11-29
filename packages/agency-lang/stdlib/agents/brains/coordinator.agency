@@ -5,7 +5,9 @@
   plain message straight to the coder or the researcher. See
   docs/dev/agents/agent-brains.md.
 */
-import { AgentSettings, promptFor, reasoningOptions } from "std::agents/brains/settings"
+import { AgentSettings, reasoningOptions } from "std::agents/brains/settings"
+import { getGeneratedTools } from "std::agents/lib/learning"
+import { addLearnPrimer, learnTools } from "std::agents/lib/learnTool"
 import { agencyCodeAgent, codeAgent } from "std::agents/brains/coordinator/code"
 import { explorerAgent } from "std::agents/brains/coordinator/explorer"
 import { generateImageFile, viewImageFile } from "std::agents/brains/coordinator/images"
@@ -135,6 +137,29 @@ def routeFor(
   }
 }
 
+export def coordinatorOptions(turnStart: any, settings: AgentSettings, extraTools: any[]): any {
+  """
+  Return the `llm` options of the coordinator's own call: the reasoning
+  model, its tools, `learn` when it is on, `extraTools`, and the tools
+  learned in this run. `learn` gets this function with `turnStart` bound,
+  so the call it makes after learning keeps the same clock.
+
+  @param turnStart - When the turn started
+  @param settings - The call's settings
+  @param extraTools - Tools added to the coordinator's own
+  """
+  return {
+    ...reasoningOptions(settings),
+    memory: true,
+    tools: [
+      ...coordinatorTools(settings, turnStart),
+      ...learnTools(coordinatorOptions.partial(turnStart: turnStart), settings, extraTools),
+      ...extraTools,
+      ...getGeneratedTools(),
+    ]
+  }
+}
+
 export def coordinatorBrain(
   prompt: string | (string | Attachment)[],
   settings: AgentSettings,
@@ -176,12 +201,8 @@ export def coordinatorBrain(
   } else {
     // The coordinator runs on the reasoning model: it holds the whole
     // conversation and makes every routing decision.
-    const options = {
-      ...reasoningOptions(settings),
-      memory: true,
-      tools: [...builtIns, ...extraTools]
-    }
-    const reply: string = llm(prompt, options)
+    addLearnPrimer(settings)
+    const reply: string = llm(prompt, coordinatorOptions(turnStart, settings, extraTools))
     result = success(reply)
   }
   // The researcher sets its own memory id; the conversation keeps "main".

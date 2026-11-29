@@ -137,6 +137,7 @@ export def agencyAgent(
   extraTools: AgentExtraTools = {},
   attachments: Attachment[] = [],
   systemPrompt: string = "",
+  learn: boolean = false,
 ): Result<string> {
   """
   Hand a task to the Agency agent, a general assistant that can read and
@@ -162,6 +163,7 @@ export def agencyAgent(
   @param extraTools - Extra tools: `main` for the model that answers, `coder` for the coders
   @param attachments - Images or files sent with the task
   @param systemPrompt - A prompt in place of the brain's own, or "" for the brain's own
+  @param learn - Whether the main agent gets `learn`, which learns new tools as it works
   """
   const settings: AgentSettings = {
     context: context,
@@ -176,7 +178,8 @@ export def agencyAgent(
     imageModel: imageModel,
     imageProvider: imageProvider,
     coderTools: extraTools.coder ?? [],
-    systemPrompt: systemPrompt
+    systemPrompt: systemPrompt,
+    learn: learn
   }
   const mainTools = extraTools.main ?? []
   const message: string | (string | Attachment)[] = if attachments.length == 0 then task else [task, ...attachments]

@@ -8,6 +8,14 @@ settings the person chose, which may name a preset (see "The last
 settings" below). There is no default preset. The coordinator has three
 tools to manage presets.
 
+`/preset off` leaves the preset (`clearPreset` in `lib/session.agency`):
+the session goes back to its startup flags and `settings.json`, with no
+`/model` choices, as a switch starts them again. A preset that names a
+provider fixes it, and `/model` can't change it, so this is the way to
+free it in a session. A front-end sends it as a preset answer with the
+name `""` (`applyPresetAnswer`). Like a switch, it is kept in the last
+settings, so new sessions start with no preset.
+
 ## Where things live
 
 Paths are relative to `lib/agents/agency-agent/`.
@@ -469,7 +477,9 @@ tool does not list a skill it should.
 - A `pin` with no `provider`, naming a model the catalog does not list,
   resolves to `openai`, as `--model` does.
 - A preset named `save` cannot be reached with `/preset save`, which
-  saves to the active preset. It still loads with `--preset save`.
+  saves to the active preset. It still loads with `--preset save`. In
+  the same way, one named `off` cannot be reached with `/preset off`,
+  which leaves the preset.
 - The first save of a preset with no `provider` and a detected provider
   reports changes even when the session changed nothing: a bare `pin`
   is rewritten as two `provider/model` slots. Later saves are stable.

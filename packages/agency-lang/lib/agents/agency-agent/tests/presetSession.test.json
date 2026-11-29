@@ -52,6 +52,26 @@
       ]
     },
     {
+      "nodeName": "clearFreesTheProvider",
+      "input": "",
+      "expectedOutput": "\"anthropic -> [] [] 100000 0\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "emptyAnswerLeavesThePreset",
+      "input": "",
+      "expectedOutput": "\"[]\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "unresolvablePresetChangesNothing",
       "input": "",
       "expectedOutput": "\"small\"",
@@ -175,6 +195,16 @@
       "nodeName": "presetCommandLists",
       "input": "",
       "expectedOutput": "\"{\\\"kind\\\":\\\"list\\\",\\\"name\\\":\\\"\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "presetCommandLeaves",
+      "input": "",
+      "expectedOutput": "\"{\\\"kind\\\":\\\"off\\\",\\\"name\\\":\\\"\\\"}\"",
       "evaluationCriteria": [
         {
           "type": "exact"

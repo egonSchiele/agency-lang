@@ -33,7 +33,8 @@ export def changeModel(spec: string) {
   rememberSettings(activePresetName(), modelChoices())
 }
 
-/** `/preset <name>`: switch to a saved preset, whole. */
+/** `/preset <name>`: switch to a saved preset, whole. A name of "" is
+  `/preset off`: leave the preset. */
 export def changePreset(name: string) {
   // Another session may have saved this preset since this run read the
   // presets. Reading them is the agent's own bookkeeping, caused by a

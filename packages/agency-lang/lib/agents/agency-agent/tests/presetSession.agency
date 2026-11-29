@@ -8,8 +8,11 @@ import { activePresetName, readPresetTable, refreshPresetTable, setPresetTable }
 import {
   Session,
   applyModelRequest,
+  applyPresetAnswer,
   applySessionLlmOptions,
+  clearPreset,
   currentModelRequest,
+  fixedProvider,
   notePresetBaseline,
   parsePresetCommand,
   presetChanges,
@@ -87,6 +90,30 @@ node unknownPresetChangesNothing(): string {
     return "${activePresetName()}: ${switched.error}"
   }
   return "unexpected success"
+}
+
+// Leaving a preset that fixed a provider frees it, drops the preset's
+// limits, and leaves nothing for a save to compare against.
+node clearFreesTheProvider(): string {
+  usePresets()
+  switchPreset("big")
+  const before = fixedProvider()
+  const cleared = clearPreset()
+  if (isFailure(cleared)) {
+    return "failed: ${cleared.error}"
+  }
+  return "${before} -> [${activePresetName()}] [${fixedProvider()}] ${cleared.value.limits.maxToolResultChars} ${presetChanges(noModelChoices()).length}"
+}
+
+// The answer's "" leaves the preset, as `/preset off` does.
+node emptyAnswerLeavesThePreset(): string {
+  usePresets()
+  switchPreset("small")
+  const answered = applyPresetAnswer("")
+  if (isFailure(answered)) {
+    return "failed: ${answered.error}"
+  }
+  return "[${activePresetName()}]"
 }
 
 node unresolvablePresetChangesNothing(): string {
@@ -222,6 +249,10 @@ node presetCommandLists(): string {
 
 node presetCommandSwitches(): string {
   return presetCommand("/preset glm")
+}
+
+node presetCommandLeaves(): string {
+  return presetCommand("/preset off")
 }
 
 node presetCommandSavesToTheActive(): string {

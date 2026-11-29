@@ -507,11 +507,12 @@ export def applyEffortAnswer(effort: string): Result<boolean> {
 }
 
 /** Switch the session to a saved preset: its models, options, effort and
-  tool limits, with the session's own choices started again. A preset that
-  is unknown or cannot be used is a failure, and nothing changes. Returns
-  what the switch produced, for a caller that shows it. */
+  tool limits, with the session's own choices started again. A name of ""
+  leaves the preset instead (clearPreset). A preset that is unknown or
+  cannot be used is a failure, and nothing changes. Returns what the
+  switch produced, for a caller that shows it. */
 export def applyPresetAnswer(name: string): Result<PresetSwitch> {
-  const switched = switchPreset(name)
+  const switched = if name == "" then clearPreset() else switchPreset(name)
   if (isFailure(switched)) {
     return switched
   }
@@ -765,11 +766,11 @@ def followLocality(isLocal: boolean) {
   }
 }
 
-/** A `/preset` command line: list the presets, switch to one, or save
-  the session to one. `name` is "" for a list, and for a save to the
-  active preset. */
+/** A `/preset` command line: list the presets, switch to one, leave the
+  active one (`/preset off`), or save the session to one. `name` is "" for
+  a list, for off, and for a save to the active preset. */
 export type PresetCommand = {
-  kind: "list" | "switch" | "save";
+  kind: "list" | "switch" | "off" | "save";
   name: string
 }
 
@@ -778,6 +779,9 @@ export def parsePresetCommand(cmd: string): PresetCommand {
   const rest = if cmd.startsWith(prefix) then cmd.substring(prefix.length).trim() else ""
   if (rest == "") {
     return { kind: "list", name: "" }
+  }
+  if (rest == "off") {
+    return { kind: "off", name: "" }
   }
   if (rest == "save") {
     return { kind: "save", name: "" }
@@ -967,10 +971,25 @@ export def switchPreset(name: string): Result<PresetSwitch> {
   if (isFailure(preset)) {
     return preset
   }
+  return takePreset(name, preset.value)
+}
+
+export def clearPreset(): Result<PresetSwitch> {
+  """
+  Take this session off its preset, with no /model choices: back to the
+  startup flags and settings.json alone, so a provider the preset fixed is
+  free again. Takes effect on the next turn. Changes nothing, and returns
+  the reason, when those models do not resolve.
+  """
+  return takePreset("", null)
+}
+
+// Apply a preset, or none, with no /model choices. `name` is "" for none.
+def takePreset(name: string, preset: Preset | null): Result<PresetSwitch> {
   const before = getResolvedSlots()
   const request: ModelRequest = {
     flags: _startupFlags,
-    preset: preset.value,
+    preset: preset,
     choices: noModelChoices()
   }
   const applied = applyModelRequest(request, _startupModelSettings)
@@ -981,11 +1000,11 @@ export def switchPreset(name: string): Result<PresetSwitch> {
   setActivePreset(name)
   const after = getResolvedSlots()
   // The slots now hold the preset alone, so they make its snapshot.
-  _presetBaseline = sessionSnapshot(noModelChoices(), after)
+  _presetBaseline = if preset == null then null else sessionSnapshot(noModelChoices(), after)
   return success({
     session: noModelChoices(),
     resolved: after,
     changes: diffResolved(before, after),
-    limits: applyToolLimits(preset.value, false)
+    limits: applyToolLimits(preset, false)
   })
 }

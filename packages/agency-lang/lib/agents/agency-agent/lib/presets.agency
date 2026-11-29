@@ -301,7 +301,7 @@ export def presetListLines(table: PresetTable, active: string): string[] {
   }
   const rows = ["  ${name}${presetMarks(name == active)}" for name in names]
   const broken = ["  ${name} (not valid: ${table.problems[name]})" for name in invalid]
-  return ["Presets:", ...rows, ...broken, "Switch with /preset <name>."]
+  return ["Presets:", ...rows, ...broken, "Switch with /preset <name>, or leave the preset with /preset off."]
 }
 
 def savedPresets(settings: Settings): Record<string, any> {

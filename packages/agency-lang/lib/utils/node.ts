@@ -221,40 +221,35 @@ export function expressionToString(expr: Expression): string {
   }
 }
 
+/**
+ * Every name a body declares or reads, with the node it is on. `walkNodes`
+ * reaches every node, so this only names what each node holds and never
+ * descends itself. It used to recurse into each node's children as well,
+ * which the walk then visited again: a node at depth d was reached about
+ * 2^d times, and each arm of a lowered `match` (a nested if/else) doubled
+ * the compile time of the function holding it.
+ */
 export function* getAllVariablesInBody(
   body: AgencyNode[],
 ): Generator<{ name: string; node: AgencyNode }> {
   for (const { node } of walkNodes(body)) {
     if (node.type === "assignment") {
       yield { name: node.variableName, node };
-      yield* getAllVariablesInBody([node.value as AgencyNode]);
     } else if (node.type === "function") {
       yield { name: declaredName(node.functionName), node };
       for (const param of node.parameters) {
         yield { name: param.name, node };
       }
-      yield* getAllVariablesInBody(node.body);
     } else if (node.type === "graphNode") {
       yield { name: declaredName(node.nodeName), node };
       for (const param of node.parameters) {
         yield { name: param.name, node };
       }
-      yield* getAllVariablesInBody(node.body);
-    } else if (node.type === "ifElse") {
-      yield* getAllVariablesInBody([node.condition]);
-      yield* getAllVariablesInBody(node.thenBody);
-      if (node.elseBody) {
-        yield* getAllVariablesInBody(node.elseBody);
-      }
     } else if (node.type === "functionCall") {
-      for (const arg of node.arguments) {
-        yield* getAllVariablesInBody([unwrapCallArg(arg)]);
-      }
       if (node.block) {
         for (const param of node.block.params) {
           yield { name: param.name, node };
         }
-        yield* getAllVariablesInBody(node.block.body);
       }
       yield { name: node.functionName, node };
     } else if (node.type === "importStatement") {
@@ -267,77 +262,8 @@ export function* getAllVariablesInBody(
       for (const name of node.importedNodes) {
         yield { name, node };
       }
-    } else if (node.type === "matchBlock") {
-      for (const caseItem of node.cases) {
-        if (caseItem.type === "comment") continue;
-        if (caseItem.type === "newLine") continue;
-        if (caseItem.caseValue === "_") continue;
-        yield* getAllVariablesInBody([caseItem.caseValue as AgencyNode]);
-      }
     } else if (node.type === "variableName") {
       yield { name: node.value, node };
-    } else if (node.type === "valueAccess") {
-      yield* getAllVariablesInBody([node.base]);
-      for (const element of node.chain) {
-        if (element.kind === "index") {
-          yield* getAllVariablesInBody([element.index]);
-        } else if (element.kind === "slice") {
-          if (element.start) yield* getAllVariablesInBody([element.start]);
-          if (element.end) yield* getAllVariablesInBody([element.end]);
-        } else if (element.kind === "methodCall") {
-          for (const arg of element.functionCall.arguments) {
-            yield* getAllVariablesInBody([unwrapCallArg(arg)]);
-          }
-        }
-      }
-    } else if (node.type === "agencyArray") {
-      for (const item of node.items) {
-        if (item.type === "splat") {
-          yield* getAllVariablesInBody([item.value]);
-        } else {
-          yield* getAllVariablesInBody([item]);
-        }
-      }
-    } else if (node.type === "agencyObject") {
-      for (const entry of node.entries) {
-        if ("type" in entry && entry.type === "splat") {
-          yield* getAllVariablesInBody([entry.value]);
-        } else {
-          const kv = entry as { computedKey?: any; value: any };
-          if (kv.computedKey) {
-            yield* getAllVariablesInBody([kv.computedKey]);
-          }
-          yield* getAllVariablesInBody([kv.value]);
-        }
-      }
-    } else if (node.type === "string" || node.type === "multiLineString") {
-      for (const seg of node.segments) {
-        if (seg.type === "interpolation") {
-          yield* getAllVariablesInBody([seg.expression as AgencyNode]);
-        }
-      }
-    } else if (node.type === "returnStatement" || node.type === "matchYield") {
-      if (node.value) yield* getAllVariablesInBody([node.value]);
-    } else if (node.type === "gotoStatement") {
-      yield* getAllVariablesInBody([node.nodeCall]);
-    } else if (node.type === "forLoop") {
-      yield* getAllVariablesInBody([node.iterable]);
-      yield* getAllVariablesInBody(node.body);
-    } else if (node.type === "whileLoop") {
-      yield* getAllVariablesInBody(node.body);
-    } else if (node.type === "messageThread") {
-      yield* getAllVariablesInBody(node.body);
-    } else if (node.type === "finalizeBlock") {
-      yield* getAllVariablesInBody(node.body);
-    } else if (node.type === "handleBlock") {
-      yield* getAllVariablesInBody(node.body);
-      if (node.handler.kind === "inline") {
-        yield* getAllVariablesInBody(node.handler.body);
-      }
-    } else if (node.type === "withModifier") {
-      yield* getAllVariablesInBody([node.statement]);
-    } else if (node.type === "tryExpression") {
-      yield* getAllVariablesInBody([node.call as AgencyNode]);
     }
   }
 }

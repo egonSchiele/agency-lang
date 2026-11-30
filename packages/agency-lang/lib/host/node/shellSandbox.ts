@@ -253,17 +253,19 @@ function mainWorkTree(commonDir: string): string {
   return path.basename(commonDir) === ".git" ? path.dirname(commonDir) : commonDir;
 }
 
-/** With no answer from git: the nearest `.git` at or above `folder`. */
+/** With no answer from git: the nearest `.git` at or above `folder`. It is
+ *  only pinned and protected, to stop hooks being planted. Nothing is made
+ *  writable or readable, because git itself said nothing. */
 function gitFactsFromDisk(folder: string): GitPaths {
   for (let dir = folder; ; dir = path.dirname(dir)) {
     const dotGit = path.join(dir, ".git");
     try {
       const isDirectory = lstatSync(dotGit).isDirectory();
       return {
-        writable: isDirectory && !isInside(dotGit, folder) ? [dotGit] : [],
+        writable: [],
         protected: isDirectory ? [path.join(dotGit, "hooks"), path.join(dotGit, "config")] : [],
         pinned: [dotGit],
-        readable: [dir],
+        readable: [],
       };
     } catch {
       if (path.dirname(dir) === dir) return NO_GIT;

@@ -11,6 +11,7 @@ import {
 import os from "os";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ShellSandbox } from "../host.js";
 import { shellSandboxFor, type SandboxPlace } from "./shellSandbox.js";
 
 // A global core.hooksPath or identity on the developer's machine must not
@@ -297,22 +298,46 @@ describe("shellSandboxFor", () => {
     }
   });
 
-  it(
-    "with git unavailable, a .git above the folder is still pinned",
-    () => {
+  describe("with git unavailable", () => {
+    function aboveFolder(): { place: SandboxPlace; sandbox: ShellSandbox; dotGit: string } {
       const { place } = fixture();
       repo(place.folder);
-      const sub = path.join(place.folder, "a");
-      mkdirSync(sub);
+      const sub = path.join(place.folder, "a", "b");
+      mkdirSync(sub, { recursive: true });
+      const hidden = { ...place, folder: sub, gitProgram: "git-does-not-exist" };
       const dotGit = path.join(real(place.folder), ".git");
-      const sandbox = sandboxOf({ ...place, folder: sub, gitProgram: "git-does-not-exist" });
-      expect(sandbox.pinned).toContain(dotGit);
-      expect(sandbox.protected).toContain(path.join(dotGit, "hooks"));
-      expect(sandbox.protected).toContain(path.join(dotGit, "config"));
-      expect(sandbox.writable).toContain(dotGit);
-    },
-    GIT_TIMEOUT,
-  );
+      return { place: hidden, sandbox: sandboxOf(hidden), dotGit };
+    }
+
+    it(
+      "a .git two levels above is pinned and its hooks and config protected",
+      { timeout: GIT_TIMEOUT },
+      () => {
+        const { sandbox, dotGit } = aboveFolder();
+        expect(sandbox.pinned).toContain(dotGit);
+        expect(sandbox.protected).toContain(path.join(dotGit, "hooks"));
+        expect(sandbox.protected).toContain(path.join(dotGit, "config"));
+      },
+    );
+
+    it("writable is what a plain folder gets", { timeout: GIT_TIMEOUT }, () => {
+      const { place, sandbox } = aboveFolder();
+      expect(sandbox.writable).toEqual([
+        real(place.folder),
+        "/private/tmp",
+        real(place.tempDir),
+        real(place.cacheDir as string),
+      ]);
+    });
+
+    it("readable has no folder above the chat's folder", { timeout: GIT_TIMEOUT }, () => {
+      const { place, sandbox } = aboveFolder();
+      const folder = real(place.folder);
+      for (const entry of sandbox.readable) {
+        expect(folder.startsWith(entry + path.sep)).toBe(false);
+      }
+    });
+  });
 
   it("a PATH entry in a secrets folder is not readable", () => {
     const { place } = fixture();

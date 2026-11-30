@@ -13,7 +13,7 @@ import {
 import { SETTINGS_PATH } from "../lib/config.agency"
 
 static const SAVED = {
-  opus: { default: true, provider: "anthropic", pin: "claude-opus-4-8" },
+  opus: { default: true, provider: "anthropic", slots: { main: "claude-opus-4-8" } },
   cheap: { provider: "openrouter", maxToolCallRounds: 30 },
   broken: { maxToolCallRounds: 0 }
 }

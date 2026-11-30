@@ -30,12 +30,12 @@ node main() {
   setEnv("OPENROUTER_API_KEY", "test-key") with approve
   setStartupLimitFlags({ maxToolCallRounds: null, maxToolResultChars: null })
   setPresetTable(readPresetTable({
-    slow: { provider: "openrouter", pin: GLM, effort: "low" },
-    plain: { provider: "openrouter", pin: GLM },
-    maxed: { provider: "openrouter", pin: GLM, effort: "default" }
+    slow: { provider: "openrouter", slots: { main: GLM }, effort: "low" },
+    plain: { provider: "openrouter", slots: { main: GLM } },
+    maxed: { provider: "openrouter", slots: { main: GLM }, effort: "default" }
   }))
 
-  setStartupModelFlags({ ...noModelFlags(), provider: "openrouter", pin: GLM }, {})
+  setStartupModelFlags({ ...noModelFlags(), provider: "openrouter", slots: { main: GLM } }, {})
   applyModelRequest(currentModelRequest(noModelChoices()), {})
   ask("startup on GLM")
   switchModel(noModelChoices(), "anthropic/claude-opus-4-8", CTX, {})

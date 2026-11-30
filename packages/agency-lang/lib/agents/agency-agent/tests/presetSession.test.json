@@ -4,7 +4,7 @@
     {
       "nodeName": "modelKeepsTheStartupFlag",
       "input": "",
-      "expectedOutput": "\"claude-sonnet-4-6 (cli:global-pin)\"",
+      "expectedOutput": "\"claude-sonnet-4-6 (cli:per-slot)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -14,7 +14,7 @@
     {
       "nodeName": "switchAppliesModelsAndLimits",
       "input": "",
-      "expectedOutput": "\"big claude-opus-4-8 (preset:global-pin) 20000\"",
+      "expectedOutput": "\"big claude-opus-4-8 (preset:per-slot) 20000\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -34,7 +34,7 @@
     {
       "nodeName": "startupFlagStillWins",
       "input": "",
-      "expectedOutput": "\"claude-haiku-4-5 (cli:global-pin)\"",
+      "expectedOutput": "\"claude-haiku-4-5 (cli:per-slot)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -64,7 +64,7 @@
     {
       "nodeName": "clearDropsTheChoices",
       "input": "",
-      "expectedOutput": "\"{\\\"pin\\\":\\\"\\\",\\\"slots\\\":{}}\"",
+      "expectedOutput": "\"{\\\"slots\\\":{}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -74,7 +74,7 @@
     {
       "nodeName": "clearWithNoPresetKeepsTheChoices",
       "input": "",
-      "expectedOutput": "\"this session has no preset to leave. {\\\"pin\\\":\\\"\\\",\\\"slots\\\":{\\\"main\\\":\\\"claude-sonnet-4-6\\\"},\\\"effort\\\":\\\"low\\\"}\"",
+      "expectedOutput": "\"this session has no preset to leave. {\\\"slots\\\":{\\\"main\\\":\\\"claude-sonnet-4-6\\\"},\\\"effort\\\":\\\"low\\\"}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -134,7 +134,7 @@
     {
       "nodeName": "modelSwitchDropsTheSessionOptions",
       "input": "",
-      "expectedOutput": "\"{\\\"pin\\\":\\\"claude-opus-4-8\\\",\\\"slots\\\":{}}\"",
+      "expectedOutput": "\"{\\\"slots\\\":{\\\"main\\\":\\\"claude-opus-4-8\\\"}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -144,7 +144,7 @@
     {
       "nodeName": "sameModelKeepsTheSessionOptions",
       "input": "",
-      "expectedOutput": "\"{\\\"pin\\\":\\\"claude-opus-4-8\\\",\\\"slots\\\":{},\\\"llmOptions\\\":{\\\"temperature\\\":0.7}}\"",
+      "expectedOutput": "\"{\\\"slots\\\":{\\\"main\\\":\\\"claude-opus-4-8\\\"},\\\"llmOptions\\\":{\\\"temperature\\\":0.7}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -154,7 +154,7 @@
     {
       "nodeName": "anEmptyBlockFallsBackToThePreset",
       "input": "",
-      "expectedOutput": "\"{\\\"pin\\\":\\\"\\\",\\\"slots\\\":{}} {\\\"openRouter\\\":{\\\"provider\\\":{\\\"only\\\":[\\\"fireworks\\\"]}}}\"",
+      "expectedOutput": "\"{\\\"slots\\\":{}} {\\\"openRouter\\\":{\\\"provider\\\":{\\\"only\\\":[\\\"fireworks\\\"]}}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -284,7 +284,7 @@
     {
       "nodeName": "saveAddsTheRouterToTheActivePreset",
       "input": "",
-      "expectedOutput": "\"Saved the 'small' preset: |   slots.router: (none) → openrouter/jev-1.14 || {\\\"router\\\":\\\"openrouter/jev-1.14\\\"} || {\\\"provider\\\":\\\"anthropic\\\",\\\"pin\\\":\\\"claude-opus-4-8\\\",\\\"maxToolResultChars\\\":20000}\"",
+      "expectedOutput": "\"Saved the 'small' preset: |   slots.router: (none) → openrouter/jev-1.14 || {\\\"router\\\":\\\"openrouter/jev-1.14\\\",\\\"main\\\":\\\"claude-sonnet-4-6\\\"} || {\\\"provider\\\":\\\"anthropic\\\",\\\"slots\\\":{\\\"main\\\":\\\"claude-opus-4-8\\\"},\\\"maxToolResultChars\\\":20000}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -444,7 +444,7 @@
     {
       "nodeName": "startSnapshotLeavesOutChoices",
       "input": "",
-      "expectedOutput": "\"[\\\"pin: claude-sonnet-4-6 → claude-opus-4-8\\\"]\"",
+      "expectedOutput": "\"[\\\"slots.main: claude-sonnet-4-6 → claude-opus-4-8\\\"]\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -455,6 +455,26 @@
       "nodeName": "saveRefusesAPresetDeletedElsewhere",
       "input": "",
       "expectedOutput": "\"The 'small' preset was deleted, so there is nothing to save to. | recreated: false\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "pickAfterRememberedStartTakes",
+      "input": "",
+      "expectedOutput": "\"anthropic/claude-opus-4-8|{\\\"main\\\":\\\"anthropic/claude-opus-4-8\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "fixedProviderReadsSlashModelWhole",
+      "input": "",
+      "expectedOutput": "\"openrouter/z-ai/glm-5.3-flash\"",
       "evaluationCriteria": [
         {
           "type": "exact"

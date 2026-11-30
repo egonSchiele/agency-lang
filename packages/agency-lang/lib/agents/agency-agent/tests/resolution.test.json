@@ -2,9 +2,9 @@
   "sourceFile": "resolution.agency",
   "tests": [
     {
-      "nodeName": "cliPinBeatsSettingsSlot",
+      "nodeName": "cliChatModelBeatsSettings",
       "input": "",
-      "expectedOutput": "{\"model\":\"gpt-5.5\",\"provider\":\"anthropic\",\"via\":\"cli:global-pin\"}",
+      "expectedOutput": "{\"model\":\"gpt-5.5\",\"provider\":\"anthropic\",\"via\":\"cli:per-slot\"}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -15,26 +15,6 @@
       "nodeName": "inSessionPerSlotBeatsCli",
       "input": "",
       "expectedOutput": "{\"model\":\"a-model\",\"provider\":\"anthropic\",\"via\":\"in-session:per-slot\"}",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "inSessionPinBeatsCliPin",
-      "input": "",
-      "expectedOutput": "{\"model\":\"a-model\",\"provider\":\"anthropic\",\"via\":\"in-session:global-pin\"}",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "settingsPerSlotBeatsSettingsPin",
-      "input": "",
-      "expectedOutput": "{\"model\":\"slot-model\",\"provider\":\"anthropic\",\"via\":\"settings:per-slot\"}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -74,7 +54,7 @@
     {
       "nodeName": "buildLayersImmediacyOuter",
       "input": "",
-      "expectedOutput": "{\"model\":\"gpt-5.5\",\"provider\":\"openai\",\"via\":\"cli:global-pin\"}",
+      "expectedOutput": "{\"model\":\"gpt-5.5\",\"provider\":\"openai\",\"via\":\"cli:per-slot\"}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -102,7 +82,7 @@
       ]
     },
     {
-      "nodeName": "pinSkipsDerivedSlot",
+      "nodeName": "chatModelSkipsDerivedSlot",
       "input": "",
       "expectedOutput": "\"claude-opus-4-8/|built-in:embedding(derived)\"",
       "evaluationCriteria": [
@@ -170,7 +150,7 @@
       ]
     },
     {
-      "nodeName": "flatKeepsAPinOverALowerSlot",
+      "nodeName": "flatKeepsTheUpperChatModel",
       "input": "",
       "expectedOutput": "true",
       "evaluationCriteria": [
@@ -180,27 +160,7 @@
       ]
     },
     {
-      "nodeName": "flatKeepsASlotOverALowerPin",
-      "input": "",
-      "expectedOutput": "true",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "flatKeepsALowerRouterUnderAPin",
-      "input": "",
-      "expectedOutput": "true",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "flatKeepsTheFirstPin",
+      "nodeName": "flatKeepsALowerRouterUnderAChatModel",
       "input": "",
       "expectedOutput": "true",
       "evaluationCriteria": [

@@ -194,7 +194,7 @@
     {
       "nodeName": "dropsABadLlmOptionsBlock",
       "input": "",
-      "expectedOutput": "{\"pin\":\"gpt-5.5\"}",
+      "expectedOutput": "{\"provider\":\"openai\"}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -204,7 +204,17 @@
     {
       "nodeName": "keepsAGoodLlmOptionsBlock",
       "input": "",
-      "expectedOutput": "{\"llmOptions\":{\"temperature\":0.2},\"pin\":\"gpt-5.5\"}",
+      "expectedOutput": "{\"llmOptions\":{\"temperature\":0.2},\"provider\":\"openai\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "dropsAnOldPin",
+      "input": "",
+      "expectedOutput": "{\"provider\":\"openai\"}",
       "evaluationCriteria": [
         {
           "type": "exact"

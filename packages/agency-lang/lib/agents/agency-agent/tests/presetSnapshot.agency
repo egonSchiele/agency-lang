@@ -20,7 +20,9 @@ import { resolveHostedModels } from "../shared.agency"
 
 static const GLM: Preset = {
   provider: "openrouter",
-  pin: "z-ai/glm-5.3-flash",
+  slots: {
+    main: "z-ai/glm-5.3-flash"
+  },
   effort: "low",
   llmOptions: {
     openRouter: {
@@ -58,13 +60,6 @@ def req(
     flags: flags,
     preset: preset,
     choices: choices
-  }
-}
-
-def withPinChoice(pin: string): ModelChoices {
-  return {
-    ...noModelChoices(),
-    pin: pin
   }
 }
 
@@ -127,6 +122,7 @@ node changeLinesForAnImage(): string[] {
   const after: Preset = {
     ...GLM,
     slots: {
+      ...GLM.slots,
       image: "google/gemini-3.1-flash-image"
     }
   }
@@ -135,23 +131,7 @@ node changeLinesForAnImage(): string[] {
 
 node sameAfterAChatModelChoice(): string {
   onlyKey("OPENROUTER_API_KEY")
-  return sameSession(req(noModelFlags(), GLM, withPinChoice("z-ai/glm-5.3")))
-}
-
-node sameAfterAPinOverAPresetSlot(): string {
-  onlyKey("OPENROUTER_API_KEY")
-  const preset: Preset = {
-    provider: "openrouter",
-    slots: {
-      main: "z-ai/glm-5.3-flash"
-    }
-  }
-  return sameSession(req(noModelFlags(), preset, withPinChoice("z-ai/glm-5.3")))
-}
-
-node sameAfterABarePinWithADetectedProvider(): string {
-  onlyKey("ANTHROPIC_API_KEY")
-  return sameSession(req(noModelFlags(), null, withPinChoice("claude-opus-4-8")))
+  return sameSession(req(noModelFlags(), GLM, withSlotChoice("main", "z-ai/glm-5.3")))
 }
 
 node sameAfterAOneSlotChoiceWithADetectedProvider(): string {
@@ -167,7 +147,9 @@ node sameAfterAModelFlag(): string {
     req(
       {
         ...noModelFlags(),
-        pin: "claude-opus-4-8"
+        slots: {
+          main: "claude-opus-4-8"
+        }
       },
       GLM,
       noModelChoices(),
@@ -178,10 +160,10 @@ node sameAfterAModelFlag(): string {
 // settings.model.provider fixes the provider, so "z-ai/glm-5.3" is read
 // whole. A save that wrote "openrouter/z-ai/glm-5.3" would load as a
 // model of that name.
-node sameAfterAPinWithAProviderFromSettings(): string {
+node sameAfterAChoiceWithAProviderFromSettings(): string {
   onlyKey("OPENROUTER_API_KEY")
   return sameSession(
-    req(noModelFlags(), null, withPinChoice("z-ai/glm-5.3")),
+    req(noModelFlags(), null, withSlotChoice("main", "z-ai/glm-5.3")),
     { provider: "openrouter" },
   )
 }
@@ -204,7 +186,7 @@ node routerOffIsSaved(): string {
 
 node chatModelChoiceDropsTheEffort(): boolean {
   const saved = sessionPreset(
-    req(noModelFlags(), GLM, withPinChoice("z-ai/glm-5.3")),
+    req(noModelFlags(), GLM, withSlotChoice("main", "z-ai/glm-5.3")),
     NO_LIMITS,
     NONE,
   )
@@ -215,12 +197,14 @@ node modelFlagDropsThePresetsModelFields(): string {
   const opus: Resolved = {
     model: "claude-opus-4-8",
     provider: "anthropic",
-    via: "cli:global-pin"
+    via: "cli:per-slot"
   }
   const request = req(
     {
       ...noModelFlags(),
-      pin: "claude-opus-4-8"
+      slots: {
+        main: "claude-opus-4-8"
+      }
     },
     GLM,
     noModelChoices(),
@@ -293,6 +277,7 @@ node changeLinesForARouter(): string[] {
   const after: Preset = {
     ...GLM,
     slots: {
+      ...GLM.slots,
       router: "openrouter/jev-1.14"
     }
   }
@@ -302,7 +287,7 @@ node changeLinesForARouter(): string[] {
 node changeLinesForADroppedEffort(): string[] {
   const after: Preset = {
     provider: GLM.provider,
-    pin: GLM.pin,
+    slots: GLM.slots,
     llmOptions: GLM.llmOptions
   }
   return presetChangeLines(GLM, after)

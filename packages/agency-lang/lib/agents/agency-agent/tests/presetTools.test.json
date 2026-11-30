@@ -24,7 +24,7 @@
     {
       "nodeName": "replaceKeepsTheDefault",
       "input": "",
-      "expectedOutput": "\"Replaced the 'opus' preset. To use it now, the user runs /preset opus. To start with it, agency agent --preset opus.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"main\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{\\\"opus\\\":{\\\"provider\\\":\\\"anthropic\\\",\\\"pin\\\":\\\"claude-opus-4-8\\\",\\\"default\\\":true}}}\"",
+      "expectedOutput": "\"Replaced the 'opus' preset. To use it now, the user runs /preset opus. To start with it, agency agent --preset opus.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"main\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{\\\"opus\\\":{\\\"provider\\\":\\\"anthropic\\\",\\\"slots\\\":{\\\"main\\\":\\\"claude-opus-4-8\\\"},\\\"default\\\":true}}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"

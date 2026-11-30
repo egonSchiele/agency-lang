@@ -27,7 +27,7 @@ import {
   LOCAL_PROVIDERS,
   Resolved,
  } from "./lib/models.agency"
-import { ModelRequest, detectionInputs, requestLayers, requestProvider } from "./lib/modelRequest.agency"
+import { ModelRequest, detectionModel, requestLayers, requestProvider } from "./lib/modelRequest.agency"
 import { resolveAll, buildLayers, Ctx } from "./lib/resolution.agency"
 import { resolveAgentHome } from "./lib/config.agency"
 import { ModelSettings, getCapabilitySettings, loadSettings } from "./lib/settings.agency"
@@ -462,7 +462,7 @@ export def resolveRequestAgainst(
   // The default layer comes last, so every way to set a slot wins over it.
   const raw = [
     ...requestLayers(request, settings),
-    { name: "default", pin: "", slots: defaults }
+    { name: "default", slots: defaults }
   ]
   const layers = buildLayers(raw, knownProviders(), providerEstablished)
   const all = resolveAll(layers, ctx)
@@ -487,9 +487,7 @@ export def resolveHostedModels(
   @param defaults - The default slots startup kept, from defaultSlots()
   """
   const provider = requestProvider(request, settings)
-  const inputs = detectionInputs(request)
-  const chatModel = if inputs.pin != "" then inputs.pin else inputs.main
-  const detected = resolveDetected(chatModel, provider)
+  const detected = resolveDetected(detectionModel(request), provider)
   if (isFailure(detected)) {
     return detected
   }

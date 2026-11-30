@@ -61,7 +61,7 @@ node replaceKeepsTheDefault(): string {
   }
   let reply = ""
   handle {
-    reply = savePreset("opus", { provider: "anthropic", pin: "claude-opus-4-8" })
+    reply = savePreset("opus", { provider: "anthropic", slots: { main: "claude-opus-4-8" } })
   } with approve
   return "${reply}\n${fileText()}"
 }

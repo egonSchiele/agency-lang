@@ -308,7 +308,7 @@ def withoutOptions(session: Session): Session {
 
 // The session's own block was written for the models it was set beside.
 def withoutStaleOptions(prior: Session, next: Session): Session {
-  if (next.pin == prior.pin && JSON.stringify(next.slots) == JSON.stringify(prior.slots)) {
+  if (JSON.stringify(next.slots) == JSON.stringify(prior.slots)) {
     return next
   }
   return withoutOptions(next)
@@ -394,7 +394,7 @@ export def trySwitchModel(
   }
   let next: Session = JSON.parse(JSON.stringify(prior))
   const parsed = parseModelFlag(spec)
-  if (parsed.slot != "" && !SLOTS.includes(parsed.slot)) {
+  if (!SLOTS.includes(parsed.slot)) {
     return failure("Unknown model slot '${parsed.slot}'. Valid slots: ${SLOTS.join(", ")}.")
   }
   if (lacksProviderForm(parsed.slot, parsed.model)) {
@@ -402,11 +402,9 @@ export def trySwitchModel(
     // provider can never be inferred. Require the explicit form.
     return failure(providerFormMessage(parsed.slot, parsed.model, "${parsed.slot}=${providerFormExample(parsed.slot)}"))
   }
-  if (parsed.slot == "") {
-    next.pin = parsed.model
-  } else {
-    next.slots[parsed.slot] = parsed.model
-  }
+  // A bare spec is the main slot, so a pick of the chat model always
+  // replaces the one the session had.
+  next.slots[parsed.slot] = parsed.model
   next = withoutStaleOptions(prior, next)
 
   const request = currentModelRequest(next)
@@ -860,8 +858,8 @@ def sessionSnapshot(choices: ModelChoices, resolved: Record<string, Resolved>): 
 // flags and the preset, with no /model choices. Taken at start
 // (`notePresetBaseline`), at each switch, and after a save to the active
 // preset. `presetChanges` compares with it, not with the preset as saved:
-// a saved preset's form (a bare `pin`) can differ from a snapshot's while
-// meaning the same models. Null with no preset, and in a session resumed
+// a saved preset's form (a bare model name) can differ from a snapshot's
+// (`provider/model`) while meaning the same models. Null with no preset, and in a session resumed
 // from before this was kept.
 let _presetBaseline: Preset | null = null
 

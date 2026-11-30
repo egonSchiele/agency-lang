@@ -90,7 +90,6 @@ static const SWITCH_BEFORE: Record<string, Resolved> = {
 
 def freshSession(): Session {
   return {
-    pin: "",
     slots: {}
   }
 }
@@ -140,7 +139,7 @@ node switchReportsChanges(): number {
 node switchDoesNotMutatePrior(): string {
   const prior = freshSession()
   switchModel(prior, "gpt-5.5", SWITCH_CTX, SWITCH_BEFORE)
-  return prior.pin
+  return JSON.stringify(prior.slots)
 }
 
 // An unknown slot (e.g. a typo) is rejected: the assignment is unchanged and
@@ -349,8 +348,8 @@ node switchRejectsBareEmbedding(): string {
   return "${model}|${out.changes.length}"
 }
 
-// A global pin must not splash into the embedding slot.
-node pinDoesNotReachEmbedding(): string {
+// The chat model must not splash into the embedding slot.
+node chatModelDoesNotReachEmbedding(): string {
   saveSettings({}) with approve
   const out = switchModel(freshSession(), "claude-opus-4-8", SWITCH_CTX, SWITCH_BEFORE)
   const resolved = out.resolved["embedding"]
@@ -445,11 +444,11 @@ node mainProviderChangeStillPausesWhenOverrideFellBack(): boolean {
   return reactToSlotChange(MAIN_PROVIDER_CHANGE)
 }
 
-// Regression: a bare pin on an openai session. currentProvider() hands
-// switchModel the PROMOTED name, pins skip the embedding slot, and the
-// slot falls through to priceDefault, which used to fail with
+// Regression: a bare model on an openai session. currentProvider() hands
+// switchModel the PROMOTED name, the embedding slot is unset, and it
+// falls through to priceDefault, which used to fail with
 // "openai-responses has no built-in defaults" and revert the switch.
-node switchPinFromPromotedOpenaiSession(): string {
+node switchChatModelFromPromotedOpenaiSession(): string {
   saveSettings({}) with approve
   const promotedCtx: Ctx = {
     provider: "openai-responses",

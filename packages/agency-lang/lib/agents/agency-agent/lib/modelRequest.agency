@@ -14,11 +14,11 @@ import { RawLayer } from "./resolution.agency"
 import { ModelSettings } from "./settings.agency"
 import { chatSlots, isChatSlot, providerFormExample, SLOTS } from "./slots.agency"
 
-/** The startup model flags. `pin` is a bare --model. `slots` holds
-  --model slot=. `local` is null when --local was not given, and
-  `effort` is null when --effort was not. */
+/** The startup model flags. `slots` holds --model: a bare model is
+  `main`, the chat model, and `slot=model` names another slot. `local` is
+  null when --local was not given, and `effort` is null when --effort was
+  not. */
 export type ModelFlags = {
-  pin: string;
   slots: Record<string, string>;
   provider: string;
   local: string | null;
@@ -29,7 +29,6 @@ export type ModelFlags = {
   chat, and the effort it chose. The effort outlasts a model switch, as
   `--effort` does. A preset switch starts the choices again. */
 export type ModelChoices = {
-  pin: string;
   slots: Record<string, string>;
   llmOptions?: LlmOptions;
   effort?: EffortChoice
@@ -48,15 +47,8 @@ export type LocalModel = {
   image: string
 }
 
-/** The models provider detection should know about. */
-export type DetectionInputs = {
-  pin: string;
-  main: string
-}
-
 export def noModelFlags(): ModelFlags {
   return {
-    pin: "",
     slots: {},
     provider: "",
     local: null,
@@ -66,26 +58,25 @@ export def noModelFlags(): ModelFlags {
 
 export def noModelChoices(): ModelChoices {
   return {
-    pin: "",
     slots: {}
   }
 }
 
-/** What parseModelFlag returns: a slot ("" for a bare model) and a model. */
+/** What parseModelFlag returns: a slot (`main` for a bare model) and a model. */
 type ParsedModelFlag = {
   slot: string;
   model: string
 }
 
 def modelFlagSlot(parsed: ParsedModelFlag): Record<string, string> {
-  if (parsed.slot == "") {
+  if (parsed.model == "") {
     return {}
   }
   return Object.fromEntries([[parsed.slot, parsed.model]])
 }
 
 def modelFlagProblem(parsed: ParsedModelFlag, hasChatModel: boolean, local: string | null): string {
-  if (parsed.slot != "" && !SLOTS.includes(parsed.slot)) {
+  if (!SLOTS.includes(parsed.slot)) {
     return "Unknown model slot '${parsed.slot}' in --model. Valid slots: ${SLOTS.join(", ")}."
   }
   if (lacksProviderForm(parsed.slot, parsed.model)) {
@@ -117,9 +108,7 @@ export def modelFlagsFromArgs(args: Record<string, any>): Result<ModelFlags> {
   if (effort.error != "") {
     return failure(effort.error)
   }
-  const pin = if parsed.slot == "" then parsed.model else ""
   return success({
-    pin: pin,
     slots: modelFlagSlot(parsed),
     provider: args.flags.provider ?? "",
     local: local,
@@ -130,7 +119,7 @@ export def modelFlagsFromArgs(args: Record<string, any>): Result<ModelFlags> {
 // --effort is not a model flag: it names no model, so it leaves the
 // preset's models in place.
 export def hasModelFlags(flags: ModelFlags): boolean {
-  const namesAModel = flags.pin != "" || Object.keys(flags.slots).length > 0
+  const namesAModel = Object.keys(flags.slots).length > 0
   return namesAModel || flags.provider != "" || flags.local != null
 }
 
@@ -157,7 +146,6 @@ export def presetModelSettings(request: ModelRequest): ModelSettings {
   }
   return {
     provider: preset.provider ?? "",
-    pin: preset.pin ?? "",
     slots: slotMap(preset.slots ?? {})
   }
 }
@@ -220,7 +208,7 @@ export def requestLlmOptions(request: ModelRequest, settings: ModelSettings): Ll
 }
 
 def choosesAChatModel(choices: ModelChoices): boolean {
-  return choices.pin != "" || chatSlots(Object.keys(choices.slots)).length > 0
+  return chatSlots(Object.keys(choices.slots)).length > 0
 }
 
 // A preset's effort was chosen for its models, so a model flag or a
@@ -253,29 +241,26 @@ export def requestProvider(request: ModelRequest, settings: ModelSettings): stri
   return firstSet([request.flags.provider, preset.provider ?? "", settings.provider ?? ""])
 }
 
-export def detectionInputs(request: ModelRequest): DetectionInputs {
+export def detectionModel(request: ModelRequest): string {
   """
-  For each of pin and main, the first model the choices, the flags or
-  the preset give. Provider detection only accepts a provider
-  with no built-in defaults when the models come with it. The choices
-  come first because a run can start from remembered ones
-  (lastSettings.agency), and detection is where a missing key fails the
-  start; a /model switch builds its own request.
+  The first chat model the choices, the flags or the preset give, or "".
+  Provider detection only accepts a provider with no built-in defaults
+  when the model comes with it. The choices come first because a run can
+  start from remembered ones (lastSettings.agency), and detection is where
+  a missing key fails the start; a /model switch builds its own request.
   """
   const preset = presetModelSettings(request)
   const presetSlots = preset.slots ?? {}
-  const flagSlots = request.flags.slots
-  const chosenSlots = request.choices.slots
-  return {
-    pin: firstSet([request.choices.pin, request.flags.pin, preset.pin ?? ""]),
-    main: firstSet([chosenSlots["main"] ?? "", flagSlots["main"] ?? "", presetSlots["main"] ?? ""])
-  }
+  return firstSet([
+    request.choices.slots["main"] ?? "",
+    request.flags.slots["main"] ?? "",
+    presetSlots["main"] ?? "",
+  ])
 }
 
 def rawLayer(name: string, settings: ModelSettings): RawLayer {
   return {
     name: name,
-    pin: settings.pin ?? "",
     slots: settings.slots ?? {}
   }
 }
@@ -288,12 +273,10 @@ export def requestLayers(request: ModelRequest, settings: ModelSettings): RawLay
   return [
     {
       name: "in-session",
-      pin: request.choices.pin,
       slots: request.choices.slots
     },
     {
       name: "cli",
-      pin: request.flags.pin,
       slots: request.flags.slots
     },
     rawLayer("preset", presetModelSettings(request)),

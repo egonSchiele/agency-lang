@@ -19,7 +19,7 @@ import { isPlainObject } from "../utils/isPlainObject.js";
 /** The stored part of a session's model choices (`ModelChoices` in
  *  `lib/agents/agency-agent/lib/modelRequest.agency`). Never its
  *  `llmOptions`: they can name a server. */
-export type LastChoices = { pin: string; slots: Record<string, string>; effort?: string };
+export type LastChoices = { slots: Record<string, string>; effort?: string };
 
 /** What a new session starts with. `preset` is a saved preset's name, or
  *  "" for none. */
@@ -31,16 +31,23 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   return isPlainObject(value) && Object.values(value).every((entry) => typeof entry === "string");
 }
 
+/** Whether `value` holds a model in `pin`, the field older agents kept the
+ *  chat model in. An empty one, which every older file holds, means
+ *  nothing. */
+function holdsAPin(value: Record<string, unknown>): boolean {
+  return value.pin !== undefined && value.pin !== "";
+}
+
 /** The choices in `value`, rebuilt from the known fields only, or null
- *  when a field has the wrong type. */
+ *  when a field has the wrong type or an old `pin` names a model. */
 function choicesIn(value: unknown): LastChoices | null {
-  if (!isPlainObject(value) || typeof value.pin !== "string" || !isStringRecord(value.slots)) {
+  if (!isPlainObject(value) || !isStringRecord(value.slots) || holdsAPin(value)) {
     return null;
   }
   if (value.effort !== undefined && typeof value.effort !== "string") {
     return null;
   }
-  const choices: LastChoices = { pin: value.pin, slots: { ...value.slots } };
+  const choices: LastChoices = { slots: { ...value.slots } };
   return value.effort === undefined ? choices : { ...choices, effort: value.effort };
 }
 

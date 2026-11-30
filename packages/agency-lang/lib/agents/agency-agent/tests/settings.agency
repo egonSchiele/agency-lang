@@ -314,16 +314,23 @@ node oldModelKeysStillLoad(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, """{"model":{"price":"cheap","allowedProviders":["openai"],"pin":"gpt-5.5"}}""", POLICY_DIR) with approve
+  write(SETTINGS_FILE, """{"model":{"price":"cheap","allowedProviders":["openai"],"slots":{"main":"gpt-5.5"}}}""", POLICY_DIR) with approve
   const loaded = loadSettings() with approve
   const model = getModelSettings(loaded)
-  return model.pin ?? ""
+  return (model.slots ?? {})["main"] ?? ""
 }
 
 node dropsABadLlmOptionsBlock(): ModelSettings {
-  return sanitizeModelSettings({ pin: "gpt-5.5", llmOptions: { model: "x" } })
+  return sanitizeModelSettings({ provider: "openai", llmOptions: { model: "x" } })
 }
 
 node keepsAGoodLlmOptionsBlock(): ModelSettings {
-  return sanitizeModelSettings({ pin: "gpt-5.5", llmOptions: { temperature: 0.2, retries: null } })
+  return sanitizeModelSettings({ provider: "openai", llmOptions: { temperature: 0.2, retries: null } })
+}
+
+// `pin` held the chat model before `slots.main` did. A file that still has
+// one gets a warning, and the pin is dropped.
+node dropsAnOldPin(): ModelSettings {
+  const old: any = { provider: "openai", pin: "gpt-5.5" }
+  return sanitizeModelSettings(old)
 }

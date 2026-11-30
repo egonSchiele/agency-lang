@@ -1,9 +1,9 @@
-/** @module Resolution matrix. Immutable layers (most-immediate first) times
-  specificity (per-slot then global-pin), first non-empty cell wins; built-in
-  falls to `priceDefault`. Pure: layers are read-only inputs. See spec 3.2/3.3. */
+/** @module Resolution matrix. Immutable layers (most-immediate first), one
+  value per slot; the first layer that sets a slot wins, and a slot no layer
+  sets falls to `priceDefault`. Pure: layers are read-only inputs. */
 import { keys } from "std::object"
 import { Resolved, catalogProvider, priceDefault, parseModelSpec } from "./models.agency"
-import { isChatSlot, providersFor, slotCanBeOff, slotKind, SLOT_OFF, SLOTS } from "./slots.agency"
+import { providersFor, slotCanBeOff, slotKind, SLOT_OFF, SLOTS } from "./slots.agency"
 
 export type SlotValue = {
   model: string;
@@ -12,8 +12,7 @@ export type SlotValue = {
 
 export type Layer = {
   name: string;
-  perSlot: Record<string, SlotValue>;
-  pin?: SlotValue
+  perSlot: Record<string, SlotValue>
 }
 
 export type Ctx = {
@@ -63,18 +62,6 @@ export def resolveSlot(
         model: perSlotValue.model,
         provider: finalProvider(slot, perSlotValue, ctx),
         via: "${layer.name}:per-slot"
-      },
-      )
-    }
-    // A global pin names a chat model, so it must not splash into a
-    // derived slot. Without this guard, --model claude-opus-4-8 would
-    // become the memory embedding model.
-    if (layer.pin != null && slotKind(slot) != "derived") {
-      return success(
-        {
-        model: layer.pin.model,
-        provider: finalProvider(slot, layer.pin, ctx),
-        via: "${layer.name}:global-pin"
       },
       )
     }
@@ -154,26 +141,16 @@ def slotMapToValues(
   return output
 }
 
-/** A layer before its values are parsed: a name, a global pin ("" for
-  none), and a model per slot. */
+/** A layer before its values are parsed: a name and a model per slot. */
 export type RawLayer = {
   name: string;
-  pin: string;
   slots: Record<string, string>
-}
-
-def pinValue(pin: string, providers: string[], providerEstablished: boolean): SlotValue | null {
-  if (pin == "") {
-    return null
-  }
-  return parseSlotValue(pin, providers, providerEstablished, true)
 }
 
 def parseLayer(raw: RawLayer, providers: string[], providerEstablished: boolean): Layer {
   return {
     name: raw.name,
-    perSlot: slotMapToValues(raw.slots, providers, providerEstablished),
-    pin: pinValue(raw.pin, providers, providerEstablished)
+    perSlot: slotMapToValues(raw.slots, providers, providerEstablished)
   }
 }
 
@@ -189,26 +166,18 @@ export def buildLayers(
 }
 
 /** Fold several raw layers, most immediate first, into one that resolves
-  every slot the same way. A layer's named slots are read before its pin
-  is recorded, because within one layer a named slot beats the pin. */
+  every slot the same way: each slot keeps the first value set for it. */
 export def flattenLayers(layers: RawLayer[]): RawLayer {
-  let pin = ""
   let slots: Record<string, string> = {}
   for (layer in layers) {
     for (slot in Object.keys(layer.slots)) {
-      // A pin in a more immediate layer hides every chat slot below it.
-      const hidden = pin != "" && isChatSlot(slot)
-      if (slots[slot] == null && !hidden) {
+      if (slots[slot] == null) {
         slots[slot] = layer.slots[slot]
       }
-    }
-    if (pin == "") {
-      pin = layer.pin
     }
   }
   return {
     name: "flat",
-    pin: pin,
     slots: slots
   }
 }

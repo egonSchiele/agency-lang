@@ -64,7 +64,7 @@
     {
       "nodeName": "detectionSeesThePresetModels",
       "input": "",
-      "expectedOutput": "\"|preset-main\"",
+      "expectedOutput": "\"preset-main\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -74,7 +74,7 @@
     {
       "nodeName": "choicesComeFirstInDetection",
       "input": "",
-      "expectedOutput": "\"openrouter/moonshotai/kimi-k3|choice-main claude-opus-4-8\"",
+      "expectedOutput": "\"openrouter/moonshotai/kimi-k3 preset-main\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -104,7 +104,7 @@
     {
       "nodeName": "flagsFromArgs",
       "input": "",
-      "expectedOutput": "{\"pin\":\"\",\"slots\":{\"main\":\"opus\"},\"provider\":\"anthropic\",\"local\":null,\"effort\":null}",
+      "expectedOutput": "{\"slots\":{\"main\":\"opus\"},\"provider\":\"anthropic\",\"local\":null,\"effort\":null}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -134,7 +134,7 @@
     {
       "nodeName": "localWithEmbeddingFlagIsFine",
       "input": "",
-      "expectedOutput": "{\"pin\":\"\",\"slots\":{\"embedding\":\"mlx/nomic-embed\"},\"provider\":\"\",\"local\":\"qwen3.5-2b\",\"effort\":null}",
+      "expectedOutput": "{\"slots\":{\"embedding\":\"mlx/nomic-embed\"},\"provider\":\"\",\"local\":\"qwen3.5-2b\",\"effort\":null}",
       "evaluationCriteria": [
         {
           "type": "exact"

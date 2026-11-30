@@ -36,7 +36,6 @@ export type SearchSettings = {
 export type ModelSettings = {
   provider?: string;
   slots?: Record<string, string>;
-  pin?: string;
   llmOptions?: LlmOptions
 }
 
@@ -49,11 +48,22 @@ export type Settings = {
   presets?: Record<string, any>
 }
 
-/** Return a NEW ModelSettings with unknown slot keys and a bad llmOptions
-  block dropped (warned). Does NOT mutate the input. Pure except the
-  warning print. */
+/** Return a NEW ModelSettings with unknown slot keys, a bad llmOptions
+  block and an old `pin` dropped (warned). Does NOT mutate the input. Pure
+  except the warning print. */
 export def sanitizeModelSettings(settings: ModelSettings): ModelSettings {
-  return sanitizeSlots(sanitizeLlmOptions(settings))
+  return sanitizeSlots(sanitizeLlmOptions(sanitizePin(settings)))
+}
+
+// `pin` named the chat model before the main slot did. A file that still
+// has one gets a warning, so the model it names isn't dropped silently.
+def sanitizePin(settings: ModelSettings): ModelSettings {
+  const raw: any = settings
+  if (raw.pin == null) {
+    return settings
+  }
+  print("Warning: settings.json model.pin is no longer read; set model.slots.main instead.")
+  return filterEntries(settings, \(value, field) -> field != "pin")
 }
 
 def sanitizeLlmOptions(settings: ModelSettings): ModelSettings {

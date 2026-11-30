@@ -49,8 +49,14 @@ Every model decision goes through a `ModelRequest`:
 `resolveRequestAgainst` adds a fifth, `default`, which holds the default
 router when its key is set (`docs/dev/agents/agent-router.md`, "The
 default router"). The resolver takes the first layer that sets a slot. `/model` prints the layer
-name, so a slot a preset set shows `(preset:per-slot)` or
-`(preset:global-pin)`.
+name, so a slot a preset set shows `(preset:per-slot)`.
+
+There is one way to name the chat model: the `main` slot. A bare model
+(`--model x`, `/model x`, a front-end's model pick) is `main=x`. There
+used to be a separate "pin" for one model across the chat slots, and a
+named slot beat it within a layer; remembered settings wrote named slots,
+so a later pick that set the pin changed nothing. With the pin gone, a
+pick always replaces the session's chat model.
 
 What a run starts with, first to last: the flags, then the last settings
 (their preset, and their choices as the `in-session` layer), then
@@ -434,9 +440,9 @@ The model fields depend on where the session's provider came from:
 | Provider | Model fields written |
 |---|---|
 | None: a local request | `local`, and `slots.embedding` and `slots.router` from the request. |
-| `--provider` or the preset | `provider`, and the `pin` and `slots` of the flattened layers. |
-| `settings.model.provider` | The `pin` and `slots` of the flattened layers. No `provider`: it stays in settings. |
-| Detected from API keys | The derived slots of the flattened layers. If those layers name a chat model, `slots.main` as `provider/model`, from the resolved slot. No `provider` and no `pin`. |
+| `--provider` or the preset | `provider`, and the `slots` of the flattened layers. |
+| `settings.model.provider` | The `slots` of the flattened layers. No `provider`: it stays in settings. |
+| Detected from API keys | The derived slots of the flattened layers. If those layers name a chat model, `slots.main` as `provider/model`, from the resolved slot. No `provider`. |
 
 The last two rows differ because of how a value is read at the next
 start. Under a fixed provider, `parseModelSpec` reads the whole value as
@@ -444,18 +450,14 @@ the model name, so `openrouter/z-ai/glm-5.3` would name a model that does
 not exist. With a detected provider, a bare name is resolved again at
 the next start. A name the model catalog lists gets the same provider
 again, but a name it does not list takes whichever provider the API keys
-select then. So those slots carry their provider. Both chat slots are
-written, so neither falls back to a built-in default that depends on
+select then. So those slots carry their provider. The chat slot is
+written, so it never falls back to a built-in default that depends on
 which keys are set.
 
 `flattenLayers` in `lib/resolution.agency` folds the `in-session`,
 `cli`, and `preset` layers into one layer that resolves every slot the
-same way. Merging the layers field by field gets one case wrong. If the
-preset has `slots.main` and the user types `/model x`, the session runs
-`x`, because a pin beats a named slot in a less immediate layer. A merge
-would write `pin: x` beside `slots.main`, and within one layer the named
-slot wins, so the saved preset would run the old model. `flattenLayers`
-drops a chat slot that sits below a pin.
+same way: each slot keeps the value of the most immediate layer that sets
+it.
 
 These are not copied: values from `settings.model`, which still apply at
 the next start; the default router, which is not in `requestLayers`; and
@@ -486,15 +488,23 @@ tool does not list a skill it should.
 
 ## Known limits
 
-- A `pin` with no `provider`, naming a model the catalog does not list,
-  resolves to `openai`, as `--model` does.
+- A `slots.main` with no `provider`, naming a model the catalog does not
+  list, resolves to `openai`, as `--model` does.
+- A preset or `last-settings.json` from before the one chat slot is not
+  migrated. A preset with `pin` or `slots.reasoning` is refused with a
+  problem line, and the `pin` one says to use `slots.main`. Remembered
+  settings with a `reasoning` slot give the "could not be used" warning,
+  and the run starts without them. A `last-settings.json` whose `pin`
+  names a model (written only when `settings.json` fixed the provider)
+  reads as no last settings. `settings.json`'s `model.pin` is dropped
+  with a warning.
 - A preset named `save` cannot be reached with `/preset save`, which
   saves to the active preset. It still loads with `--preset save`. In
   the same way, one named `off` cannot be reached with `/preset off`,
   which leaves the preset.
 - The first save of a preset with no `provider` and a detected provider
-  reports changes even when the session changed nothing: a bare `pin`
-  is rewritten as two `provider/model` slots. Later saves are stable.
+  reports changes even when the session changed nothing: a bare
+  `slots.main` is rewritten as `provider/model`. Later saves are stable.
 - `/preset save` compares against the presets read at startup. If another
   agent session saved the same preset since this one started, the printed
   lines describe the wrong change, and "Nothing to save" can skip a write

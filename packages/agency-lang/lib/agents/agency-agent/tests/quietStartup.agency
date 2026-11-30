@@ -20,7 +20,7 @@ import { getResolvedSlots } from "../shared.agency"
 // The models as a session has them after startup, with no real key.
 def startOnSonnet(): boolean {
   setEnv("ANTHROPIC_API_KEY", "test-key") with approve
-  setStartupModelFlags({ ...noModelFlags(), pin: "claude-sonnet-4-6" }, {})
+  setStartupModelFlags({ ...noModelFlags(), slots: { main: "claude-sonnet-4-6" } }, {})
   return isSuccess(applyModelRequest(currentModelRequest(noModelChoices()), {}))
 }
 
@@ -44,7 +44,7 @@ node mainSlotIsSetAfterStartup(): string {
 node specChangesTheMainSlot(): string {
   startOnSonnet()
   const switched = applyModelSpec("claude-opus-4-8")
-  return "${isSuccess(switched)}|${mainModel()}|${modelChoices().pin}"
+  return "${isSuccess(switched)}|${mainModel()}|${modelChoices().slots["main"]}"
 }
 
 node badSpecChangesNothing(): string {

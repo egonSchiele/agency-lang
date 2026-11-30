@@ -2,7 +2,7 @@ import { Resolved } from "../lib/models.agency"
 import {
   ModelFlags,
   ModelRequest,
-  detectionInputs,
+  detectionModel,
   localModelOf,
   modelFlagsFromArgs,
   noModelChoices,
@@ -30,10 +30,10 @@ def request(flags: ModelFlags, preset: any, choices: any): ModelRequest {
   }
 }
 
-def withPin(pin: string): ModelFlags {
+def withChatModel(model: string): ModelFlags {
   return {
     ...noModelFlags(),
-    pin: pin
+    slots: { main: model }
   }
 }
 
@@ -75,7 +75,6 @@ node sessionChoiceBeatsAll(): string {
     slots: { main: "flag-main" }
   }
   const choices = {
-    pin: "",
     slots: { main: "session-main" }
   }
   return resolvedSlot(request(flags, PRESET, choices), SETTINGS, "main")
@@ -106,21 +105,18 @@ node providerOrder(): string {
 }
 
 node detectionSeesThePresetModels(): string {
-  const inputs = detectionInputs(request(noModelFlags(), PRESET, noModelChoices()))
-  return "${inputs.pin}|${inputs.main}"
+  return detectionModel(request(noModelFlags(), PRESET, noModelChoices()))
 }
 
 // A new run can start from remembered choices, so detection, which is
 // where a missing key fails the start, reads them first, as it reads a flag.
 node choicesComeFirstInDetection(): string {
-  const preset = { ...PRESET, pin: "claude-opus-4-8" }
   const choices = {
-    pin: "openrouter/moonshotai/kimi-k3",
-    slots: { main: "choice-main" }
+    slots: { main: "openrouter/moonshotai/kimi-k3" }
   }
-  const chosen = detectionInputs(request(noModelFlags(), preset, choices))
-  const none = detectionInputs(request(noModelFlags(), preset, noModelChoices()))
-  return "${chosen.pin}|${chosen.main} ${none.pin}"
+  const chosen = detectionModel(request(noModelFlags(), PRESET, choices))
+  const none = detectionModel(request(noModelFlags(), PRESET, noModelChoices()))
+  return "${chosen} ${none}"
 }
 
 node localPresetRunsLocal(): string {
@@ -136,7 +132,7 @@ node localPresetRunsLocal(): string {
 }
 
 node modelFlagOverridesALocalPreset(): string {
-  const local = localModelOf(request(withPin("claude-opus-4-8"), { local: "qwen3.5-2b" }, noModelChoices()))
+  const local = localModelOf(request(withChatModel("claude-opus-4-8"), { local: "qwen3.5-2b" }, noModelChoices()))
   if (local == null) {
     return "hosted"
   }
@@ -190,15 +186,15 @@ def optionsFor(flags: ModelFlags, preset: any, choices: any, settings: ModelSett
 
 node sessionOptionsBeatThePreset(): string {
   const choices = { ...noModelChoices(), llmOptions: WARM }
-  return optionsFor(noModelFlags(), { pin: "p", llmOptions: FIREWORKS }, choices, { llmOptions: AVOID })
+  return optionsFor(noModelFlags(), { slots: { main: "p" }, llmOptions: FIREWORKS }, choices, { llmOptions: AVOID })
 }
 
 node presetOptionsBeatSettings(): string {
-  return optionsFor(noModelFlags(), { pin: "p", llmOptions: FIREWORKS }, noModelChoices(), { llmOptions: AVOID })
+  return optionsFor(noModelFlags(), { slots: { main: "p" }, llmOptions: FIREWORKS }, noModelChoices(), { llmOptions: AVOID })
 }
 
 node settingsOptionsWhenThePresetHasNone(): string {
-  return optionsFor(noModelFlags(), { pin: "p" }, noModelChoices(), { llmOptions: AVOID })
+  return optionsFor(noModelFlags(), { slots: { main: "p" } }, noModelChoices(), { llmOptions: AVOID })
 }
 
 node noOptionsAnywhere(): string {
@@ -206,7 +202,7 @@ node noOptionsAnywhere(): string {
 }
 
 node aModelFlagDropsThePresetOptions(): string {
-  return optionsFor(withPin("flag-model"), { pin: "p", llmOptions: FIREWORKS }, noModelChoices(), {})
+  return optionsFor(withChatModel("flag-model"), { slots: { main: "p" }, llmOptions: FIREWORKS }, noModelChoices(), {})
 }
 
 node aLocalPresetKeepsItsOptions(): string {
@@ -325,20 +321,20 @@ def effortFor(flags: ModelFlags, preset: any): string {
 }
 
 node effortFlagBeatsThePreset(): string {
-  return effortFor({ ...noModelFlags(), effort: "low" }, { pin: "p", effort: "high" })
+  return effortFor({ ...noModelFlags(), effort: "low" }, { slots: { main: "p" }, effort: "high" })
 }
 
 node presetEffortWhenThereIsNoFlag(): string {
-  return effortFor(noModelFlags(), { pin: "p", effort: "high" })
+  return effortFor(noModelFlags(), { slots: { main: "p" }, effort: "high" })
 }
 
 // The preset's effort was chosen for its models, so it goes with them.
 node aModelFlagDropsThePresetEffort(): string {
-  return effortFor(withPin("claude-opus-4-8"), { pin: "p", effort: "high" })
+  return effortFor(withChatModel("claude-opus-4-8"), { slots: { main: "p" }, effort: "high" })
 }
 
 node noEffortAnywhere(): string {
-  return effortFor(noModelFlags(), { pin: "p" })
+  return effortFor(noModelFlags(), { slots: { main: "p" } })
 }
 
 node effortFromArgs(): string {
@@ -354,12 +350,12 @@ node badEffortIsAnError(): boolean {
 }
 
 def effortWithChoices(choices: any): string {
-  return "${requestEffort(request(noModelFlags(), { pin: "p", effort: "high" }, choices))}"
+  return "${requestEffort(request(noModelFlags(), { slots: { main: "p" }, effort: "high" }, choices))}"
 }
 
 // /model changes the models the preset's effort was chosen for.
 node aModelChoiceDropsThePresetEffort(): string {
-  const pinned = effortWithChoices({ ...noModelChoices(), pin: "claude-opus-4-8" })
+  const pinned = effortWithChoices({ ...noModelChoices(), slots: { main: "claude-opus-4-8" } })
   const slotted = effortWithChoices({ ...noModelChoices(), slots: { main: "claude-opus-4-8" } })
   return "${pinned}|${slotted}"
 }
@@ -370,7 +366,7 @@ node anEmbeddingChoiceKeepsThePresetEffort(): string {
 
 node aModelChoiceKeepsTheFlagEffort(): string {
   const flags = { ...noModelFlags(), effort: "low" }
-  return "${requestEffort(request(flags, null, { ...noModelChoices(), pin: "claude-opus-4-8" }))}"
+  return "${requestEffort(request(flags, null, { ...noModelChoices(), slots: { main: "claude-opus-4-8" } }))}"
 }
 
 node routerOffFlagIsAccepted(): string {

@@ -44,26 +44,6 @@
       ]
     },
     {
-      "nodeName": "sameAfterAPinOverAPresetSlot",
-      "input": "",
-      "expectedOutput": "\"same\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "sameAfterABarePinWithADetectedProvider",
-      "input": "",
-      "expectedOutput": "\"same\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
       "nodeName": "sameAfterAOneSlotChoiceWithADetectedProvider",
       "input": "",
       "expectedOutput": "\"same\"",
@@ -84,7 +64,7 @@
       ]
     },
     {
-      "nodeName": "sameAfterAPinWithAProviderFromSettings",
+      "nodeName": "sameAfterAChoiceWithAProviderFromSettings",
       "input": "",
       "expectedOutput": "\"same\"",
       "evaluationCriteria": [
@@ -96,7 +76,7 @@
     {
       "nodeName": "unchangedSessionGivesThePresetBack",
       "input": "",
-      "expectedOutput": "\"{\\\"provider\\\":\\\"openrouter\\\",\\\"pin\\\":\\\"z-ai/glm-5.3-flash\\\",\\\"effort\\\":\\\"low\\\",\\\"llmOptions\\\":{\\\"openRouter\\\":{\\\"provider\\\":{\\\"only\\\":[\\\"baseten/fp8\\\"]}}}}\"",
+      "expectedOutput": "\"{\\\"provider\\\":\\\"openrouter\\\",\\\"slots\\\":{\\\"main\\\":\\\"z-ai/glm-5.3-flash\\\"},\\\"effort\\\":\\\"low\\\",\\\"llmOptions\\\":{\\\"openRouter\\\":{\\\"provider\\\":{\\\"only\\\":[\\\"baseten/fp8\\\"]}}}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"

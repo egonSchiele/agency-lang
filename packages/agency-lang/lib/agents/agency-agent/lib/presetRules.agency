@@ -24,7 +24,6 @@ export type PresetSlots = {
   nothing sets it now. */
 export type PresetInput = {
   provider?: string;
-  pin?: string;
   slots?: PresetSlots;
   local?: string;
   maxToolCallRounds?: number;
@@ -37,7 +36,6 @@ export type PresetInput = {
 export type Preset = {
   default?: boolean;
   provider?: string;
-  pin?: string;
   slots?: PresetSlots;
   local?: string;
   maxToolCallRounds?: number;
@@ -51,7 +49,6 @@ type FieldKind = "flag" | "text" | "slots" | "positiveWholeNumber" | "wholeNumbe
 static const PRESET_FIELD_KINDS: Record<string, FieldKind> = {
   default: "flag",
   provider: "text",
-  pin: "text",
   local: "text",
   slots: "slots",
   maxToolCallRounds: "positiveWholeNumber",
@@ -70,8 +67,14 @@ static const KIND_RULES: Record<string, string> = {
   llmOptions: "must be an object of llm() options"
 }
 
-// `local` sets the provider and every chat slot itself.
-static const REPLACED_BY_LOCAL = ["provider", "pin"]
+// `local` sets the provider and the chat slot itself. `slots.main` with
+// `local` is refused by the chat-slot check in localProblems.
+static const REPLACED_BY_LOCAL = ["provider"]
+
+// What an unknown field that once meant something should be instead.
+static const REPLACED_FIELDS: Record<string, string> = {
+  pin: "name the model in slots.main instead"
+}
 
 def kindHolds(kind: FieldKind, value: any): boolean {
   return match(kind) {
@@ -114,9 +117,17 @@ def nameProblems(name: string): string[] {
   return ["its name must use lowercase letters, digits, and hyphens, and start with a letter"]
 }
 
+def unknownFieldProblem(field: string): string {
+  const instead = REPLACED_FIELDS[field]
+  if (instead == null) {
+    return "has an unknown field '${field}'"
+  }
+  return "has an unknown field '${field}': ${instead}"
+}
+
 def fieldProblems(value: any, allowed: string[]): string[] {
   const fields = setKeys(value)
-  const unknown = ["has an unknown field '${field}'" for field in fields if !allowed.includes(field)]
+  const unknown = [unknownFieldProblem(field) for field in fields if !allowed.includes(field)]
   const known = [field for field in fields if allowed.includes(field)]
   const wrongKind = [
     "${field} ${KIND_RULES[PRESET_FIELD_KINDS[field]]}"

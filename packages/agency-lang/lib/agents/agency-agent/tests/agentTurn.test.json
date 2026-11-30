@@ -63,7 +63,7 @@
     {
       "nodeName": "switchDoesNotMutatePrior",
       "input": "",
-      "expectedOutput": "\"\"",
+      "expectedOutput": "\"{}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -201,7 +201,7 @@
       ]
     },
     {
-      "nodeName": "pinDoesNotReachEmbedding",
+      "nodeName": "chatModelDoesNotReachEmbedding",
       "input": "",
       "expectedOutput": "\"empty\"",
       "evaluationCriteria": [
@@ -241,7 +241,7 @@
       ]
     },
     {
-      "nodeName": "switchPinFromPromotedOpenaiSession",
+      "nodeName": "switchChatModelFromPromotedOpenaiSession",
       "input": "",
       "expectedOutput": "\"claude-sonnet-4-6/|built-in:embedding(derived)\"",
       "evaluationCriteria": [

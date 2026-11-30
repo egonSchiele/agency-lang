@@ -23,8 +23,14 @@ node badName(): string[] {
   return presetProblems("Cheap Preset", { provider: "openai" }, true)
 }
 
-node localWithPin(): string[] {
-  return presetProblems("x", { local: "qwen3.5-2b", pin: "gpt-5.5" }, true)
+// `pin` held the chat model before `slots.main` did. An old preset that
+// still has one is refused, with what to write instead.
+node oldPinIsRefused(): string[] {
+  return presetProblems("x", { pin: "gpt-5.5" }, true)
+}
+
+node oldReasoningSlotIsRefused(): string[] {
+  return presetProblems("x", { slots: { reasoning: "gpt-5.5" } }, true)
 }
 
 node localWithProvider(): string[] {
@@ -60,7 +66,7 @@ node unknownSlot(): string[] {
 }
 
 node wrongTypes(): string[] {
-  return presetProblems("x", { pin: 5, default: "yes" }, true)
+  return presetProblems("x", { provider: 5, default: "yes" }, true)
 }
 
 node defaultNotAllowedFromTheTool(): string[] {
@@ -73,7 +79,7 @@ node notAnObject(): string[] {
 
 // Null fields are what a tool call sends for a field it leaves out.
 node checkDropsNulls(): string {
-  const checked = checkPreset("x", { provider: "openai", pin: null, slots: { main: "gpt-5.5" } }, false)
+  const checked = checkPreset("x", { provider: "openai", local: null, slots: { main: "gpt-5.5" } }, false)
   if (isFailure(checked)) {
     return "failed: ${checked.error}"
   }
@@ -104,7 +110,7 @@ node checkNamesThePreset(): string {
 node presetWithLlmOptions(): string[] {
   return presetProblems("glm-fw", {
     provider: "openrouter",
-    pin: "z-ai/glm-5.3-flash",
+    slots: { main: "z-ai/glm-5.3-flash" },
     llmOptions: { openRouter: { provider: { only: ["fireworks"] } } }
   }, false)
 }
@@ -127,9 +133,9 @@ node localWithRouter(): string[] {
 }
 
 node presetWithEffort(): string[] {
-  return presetProblems("glm", { provider: "openrouter", pin: "z-ai/glm-5.3-flash", effort: "default" }, true)
+  return presetProblems("glm", { provider: "openrouter", slots: { main: "z-ai/glm-5.3-flash" }, effort: "default" }, true)
 }
 
 node presetWithUnknownEffort(): string[] {
-  return presetProblems("glm", { pin: "z-ai/glm-5.3-flash", effort: "max" }, true)
+  return presetProblems("glm", { slots: { main: "z-ai/glm-5.3-flash" }, effort: "max" }, true)
 }

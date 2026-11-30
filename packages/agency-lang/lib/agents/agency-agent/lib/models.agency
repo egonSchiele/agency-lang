@@ -53,6 +53,12 @@ static const BASE_URL_PROVIDERS: Record<string, string> = {
  *  llama-cpp/<model>. */
 export static const LOCAL_PROVIDERS: string[] = ["mlx", "llama-cpp"]
 
+/** Whether a spec such as `mlx/nomic-embed` names a model on a local
+  provider. A local chat model embeds only with one of these. */
+export def isLocalModelSpec(spec: string): boolean {
+  return LOCAL_PROVIDERS.includes(parseModelSpec(spec, false, knownProviders()).provider)
+}
+
 /** The first env var the provider requires that the environment leaves
  *  unset or empty, or "" when the provider is fully configured. Checks the
  *  API-key var, then the base-URL var for proxy providers. A truly-custom

@@ -42,8 +42,8 @@ import {
   knownProviders,
   parseModelFlag,
   lacksProviderForm,
+  isLocalModelSpec,
   missingProviderEnvVar,
-  parseModelSpec,
   providerFormMessage,
   Resolved,
   takesSlashModelNames,
@@ -435,6 +435,7 @@ export def trySwitchModel(
 }
 
 static const NO_LOCAL_JUDGE = "Could not switch model: a session on a local model has no judge. Switch to a hosted chat model with /model first."
+static const NO_HOSTED_EMBEDDING = "Could not switch model: a session on a local model embeds only with a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>."
 
 /** What a pick on a session that runs a local model needs: the new
   choices, the slot picked, and the slots before. */
@@ -446,12 +447,16 @@ type LocalSlotPick = {
 
 // A router, image or embedding pick on a session that runs a local model.
 // The chat model stays local: resolving the request as a hosted one would
-// put a hosted model in its place. A local model has no judge
+// put a hosted model in its place. A pick a local model would keep and
+// never run is refused: the judge, which a local model doesn't have
 // (`configureLocalModel` sets only the chat, embedding, router and image
-// slots), so a judge pick is refused rather than kept and never run.
+// slots), and a hosted embedding model, which `localModelOf` leaves out.
 def switchLocalSlot(pick: LocalSlotPick): Result<ModelSwitch> {
   if (pick.slot == "judge") {
     return failure(NO_LOCAL_JUDGE)
+  }
+  if (pick.slot == "embedding" && !isLocalModelSpec(pick.next.slots["embedding"] ?? "")) {
+    return failure(NO_HOSTED_EMBEDDING)
   }
   applyLocalRequest(currentModelRequest(pick.next))?
   const resolved = getResolvedSlots()
@@ -487,7 +492,10 @@ def withoutLocal(session: Session): Session {
   model, and the options set for that model are dropped. A hosted
   embedding model is dropped too, since a local model can only embed with
   a local one. The router, the image model, the judge and the effort
-  stay. */
+  stay. A local model doesn't run the judge, but it is kept on purpose:
+  a later `/model <chat model>` brings it back. A judge picked *on* a
+  local session is refused instead (`switchLocalSlot`), since nothing
+  would ever have run it. */
 export def withLocalChoice(choices: ModelChoices, model: string): ModelChoices {
   const kept = filterEntries(choices.slots, \(spec, slot) -> keptByLocal(slot, spec))
   return {
@@ -501,10 +509,7 @@ def keptByLocal(slot: string, spec: string): boolean {
   if (isChatSlot(slot)) {
     return false
   }
-  if (slot != "embedding") {
-    return true
-  }
-  return LOCAL_PROVIDERS.includes(parseModelSpec(spec, false, knownProviders()).provider)
+  return slot != "embedding" || isLocalModelSpec(spec)
 }
 
 // The session's own model choices: what /model and the useLlmOptions tool

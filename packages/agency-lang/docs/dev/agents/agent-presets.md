@@ -128,10 +128,12 @@ preset's changes all see it. The two replace each other:
 
 `localModelOf` reads the choices first: `choices.local` runs local, and a
 chat model in `choices.slots` runs hosted, whatever `--local` or a local
-preset says. The router and image model come from the choices, the flags
-or the preset. The embedding model comes from the choices, the flags or a
-*local* preset, never from a hosted preset, whose embedding model was
-chosen for its hosted model.
+preset says. The router, image and embedding models come from the
+choices, the flags or the preset, but a hosted embedding model is left
+out wherever it comes from: it was chosen for a hosted chat model. So a
+session started with `--model embedding=openai/…` can still use `/local`.
+`--local` with a hosted `--model embedding=` is refused at startup
+(`modelFlagProblem`), with a message about the flag.
 
 `/local`, a pick on a local session and the next start set up the same
 models from the same request (`applyLocalRequest`, and `applyModelRequest`
@@ -141,11 +143,12 @@ as `/local` always has.
 
 - A router, image or embedding pick on a local session keeps the chat
   model local (`switchLocalSlot`), where resolving it as a hosted request
-  would replace it. A hosted embedding pick is refused, by
-  `configureLocalModel`.
-- A judge pick on a local session is refused. A local model has no judge:
+  would replace it.
+- A pick that would be kept and never run is refused: a judge, since
   `configureLocalModel` sets only the chat, embedding, router and image
-  slots, so the pick would be kept and never run.
+  slots, and a hosted embedding model, which `localModelOf` leaves out. A
+  judge chosen *before* `/local` stays in the choices, so a later
+  `/model <chat model>` brings it back.
 
 A session saved by an agent from before this kept the pick nowhere, so
 its request still says hosted while it runs local. `movedByLocalCommand`

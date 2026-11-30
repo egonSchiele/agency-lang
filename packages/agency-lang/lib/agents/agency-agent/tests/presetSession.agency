@@ -449,6 +449,39 @@ node aLocalSaveOnAHostedPresetLeavesItsEmbedding(): string {
   return JSON.stringify(JSON.parse(settingsText()).presets.small)
 }
 
+// A session started hosted with a hosted embedding flag can still move
+// to a local model: the local model leaves the embedding out.
+node aHostedEmbeddingFlagAllowsLocal(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setEnv("OPENAI_API_KEY", "test-key") with approve
+  setStartupModelFlags({ ...noModelFlags(), slots: { embedding: "openai/text-embedding-3-small" } }, {})
+  setModelChoices(noModelChoices())
+  applyModelRequest(currentModelRequest(noModelChoices()), {})
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "local failed: ${reason}"
+  }
+  const main = getResolvedSlots()["main"]
+  return main.provider
+}
+
+// A local model leaves a hosted embedding model out, so a pick of one is
+// refused rather than kept and never run. A local one is taken.
+node aHostedEmbeddingPickOnALocalSessionIsRefused(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setStartupModelFlags(noModelFlags(), {})
+  setModelChoices(noModelChoices())
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "local failed: ${reason}"
+  }
+  const hosted = applyModelSpec("embedding=openai/text-embedding-3-small")
+  const local = applyModelSpec("embedding=mlx/mlx-community/nomic-embed-text")
+  const refused = if hosted is failure(reason) then reason else "accepted"
+  const taken = if local is failure(reason) then reason else "taken"
+  return "${refused}|${taken}|${JSON.stringify(modelChoices().slots)}"
+}
+
 // A local model has no judge, so a judge pick is refused, not kept and
 // never run.
 node aJudgePickOnALocalSessionIsRefused(): string {

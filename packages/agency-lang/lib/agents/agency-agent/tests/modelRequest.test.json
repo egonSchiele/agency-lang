@@ -172,6 +172,26 @@
       ]
     },
     {
+      "nodeName": "localWithHostedEmbeddingFlagIsRefused",
+      "input": "",
+      "expectedOutput": "\"With --local, the embedding slot must name a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>.\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aHostedEmbeddingIsLeftOut",
+      "input": "",
+      "expectedOutput": "\"qwen3.5-2b||| qwen3.5-2b|||\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "localWithEmbeddingFlagIsFine",
       "input": "",
       "expectedOutput": "{\"slots\":{\"embedding\":\"mlx/nomic-embed\"},\"provider\":\"\",\"local\":\"qwen3.5-2b\",\"effort\":null}",

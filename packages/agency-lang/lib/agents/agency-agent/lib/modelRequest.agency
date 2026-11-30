@@ -8,7 +8,7 @@ import { filterEntries } from "std::object"
 
 import { EffortChoice, parseEffort } from "./effort.agency"
 import { LlmOptions } from "./llmOptions.agency"
-import { lacksProviderForm, parseModelFlag, providerFormMessage } from "./models.agency"
+import { isLocalModelSpec, lacksProviderForm, parseModelFlag, providerFormMessage } from "./models.agency"
 import { Preset, PresetSlots } from "./presetRules.agency"
 import { RawLayer } from "./resolution.agency"
 import { ModelSettings } from "./settings.agency"
@@ -89,6 +89,11 @@ def modelFlagProblem(parsed: ParsedModelFlag, hasChatModel: boolean, local: stri
   if (local != null && hasChatModel) {
     return "Pass either --model (hosted) or --local (local), not both. The exceptions are --model embedding=<provider>/<model>, --model router=<provider>/<model>, and --model image=<provider>/<model>."
   }
+  // A local model leaves a hosted embedding model out (localModelOf), so
+  // it is refused here, where the message can name the flag.
+  if (local != null && parsed.slot == "embedding" && parsed.model != "" && !isLocalModelSpec(parsed.model)) {
+    return "With --local, the embedding slot must name a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>."
+  }
   return ""
 }
 
@@ -162,9 +167,9 @@ export def localModelOf(request: ModelRequest): LocalModel | null {
   preset, which counts only when no model flag was given.
 
   The router and image model come from the session's choices, then the
-  flags, then the preset, as they do for a hosted run. The embedding
-  model must be a local one, so a hosted preset's is left out: it was
-  chosen for the preset's hosted model.
+  flags, then the preset, as they do for a hosted run. So does the
+  embedding model, but only a local one: a local chat model can't embed
+  with a hosted one, which was chosen for a hosted chat model.
 
   @param request - The model request
   """
@@ -175,11 +180,10 @@ export def localModelOf(request: ModelRequest): LocalModel | null {
   const preset = request.preset
   const presetSlots: Record<string, string> = if preset == null || hasModelFlags(request.flags) then {} else slotMap(preset.slots ?? {})
   const layers: Record<string, string>[] = [request.choices.slots, request.flags.slots, presetSlots]
-  const localPresetSlots: Record<string, string> = if preset != null && preset.local != null then presetSlots else {}
-  const embeddingLayers: Record<string, string>[] = [request.choices.slots, request.flags.slots, localPresetSlots]
+  const embeddings = [layer["embedding"] ?? "" for layer in layers]
   return {
     model: model,
-    embedding: firstSet([layer["embedding"] ?? "" for layer in embeddingLayers]),
+    embedding: firstSet([spec for spec in embeddings if isLocalModelSpec(spec)]),
     router: firstSet([layer["router"] ?? "" for layer in layers]),
     image: firstSet([layer["image"] ?? "" for layer in layers])
   }

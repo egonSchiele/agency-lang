@@ -1,3 +1,7 @@
+## Nov 29 2026 — v0.48.3
+
+Agent: one chat model; drop the reasoning slot and the model pin.
+
 ## Nov 29 2026 — v0.48.2
 
 Allow users a way to go back to no-preset.

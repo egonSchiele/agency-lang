@@ -342,6 +342,36 @@
       ]
     },
     {
+      "nodeName": "aHostedEmbeddingStaysOutOfALocalSession",
+      "input": "",
+      "expectedOutput": "\"{\\\"slots\\\":{\\\"router\\\":\\\"openrouter/jev-1.14\\\"},\\\"local\\\":\\\"mlx:mlx-community/Qwen3-4B-4bit\\\"}|mlx\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aLocalSaveOnAHostedPresetLeavesItsEmbedding",
+      "input": "",
+      "expectedOutput": "\"{\\\"slots\\\":{\\\"router\\\":\\\"openrouter/jev-1.14\\\"},\\\"local\\\":\\\"mlx:mlx-community/Qwen3-4B-4bit\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aJudgePickOnALocalSessionIsRefused",
+      "input": "",
+      "expectedOutput": "\"Could not switch model: a session on a local model has no judge. Switch to a hosted chat model with /model first.|{}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "saveAfterLocalSwitchIsRefused",
       "input": "",
       "expectedOutput": "true",

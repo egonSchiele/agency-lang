@@ -134,13 +134,15 @@ export async function downloadGgufModel(
     folder,
     progress === null ? {} : { onProgress: progress.onProgress },
   );
+  // Every event names the download by its URI, as an MLX download names a
+  // file by the same path in each, so a listener can match them up.
   const report = progress !== null && progress.started() ? onEvent : undefined;
-  report?.({ kind: "file-done", path: resolved });
+  report?.({ kind: "file-done", path: uri });
   // A folder with a record returned above, so this file is either new or was
   // never verified, such as one a run interrupted during its hash check.
   if (sha256 !== undefined) {
     await verifyModelFile(resolved, sha256, label);
-    report?.({ kind: "verify", path: resolved, ok: true });
+    report?.({ kind: "verify", path: uri, ok: true });
   }
   // Record-after-verify: a file that fails its hash check throws above, and
   // a folder with no record is not a model.

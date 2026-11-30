@@ -385,15 +385,16 @@ describe("provider register + download (fake plugin module)", () => {
   });
 
   // The same events an MLX download sends, so one listener shows both.
+  // Each names the download by the same path, here its URI.
   it("reports a GGUF download's progress to onEvent, and nothing for a model on disk", async () => {
     process.env.AGENCY_LLAMA_PROVIDER_MODULE = fakeModule();
     const events: DownloadEvent[] = [];
-    const out = await _downloadModel("hf:org/repo:Q4", dir, { onEvent: (e) => events.push(e) });
+    await _downloadModel("hf:org/repo:Q4", dir, { onEvent: (e) => events.push(e) });
     expect(events).toEqual([
       { kind: "file-start", path: "hf:org/repo:Q4", size: 8, resumedBytes: 0 },
       { kind: "bytes", done: 2, total: 8 },
       { kind: "bytes", done: 8, total: 8 },
-      { kind: "file-done", path: out },
+      { kind: "file-done", path: "hf:org/repo:Q4" },
     ]);
     events.length = 0;
     await _downloadModel("hf:org/repo:Q4", dir, { onEvent: (e) => events.push(e) });

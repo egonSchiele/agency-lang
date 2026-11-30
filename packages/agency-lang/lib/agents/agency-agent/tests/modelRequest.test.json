@@ -104,7 +104,17 @@
     {
       "nodeName": "aLocalChoiceRunsLocal",
       "input": "",
-      "expectedOutput": "\"qwen3.5-2b|openrouter/jev-1.14|openai/gpt-image-2\"",
+      "expectedOutput": "\"qwen3.5-2b||openrouter/jev-1.14|openai/gpt-image-2\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aLocalChoiceKeepsALocalEmbedding",
+      "input": "",
+      "expectedOutput": "\"qwen3.5-2b|mlx/nomic-embed|| qwen3.5-2b|mlx/preset-embed||\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -114,7 +124,7 @@
     {
       "nodeName": "aChatModelChoiceLeavesALocalPreset",
       "input": "",
-      "expectedOutput": "\"hosted qwen3.5-2b|openrouter/jev-1.14|\"",
+      "expectedOutput": "\"hosted qwen3.5-2b||openrouter/jev-1.14|\"",
       "evaluationCriteria": [
         {
           "type": "exact"

@@ -120,15 +120,32 @@ a pick in `choices.slots`. So the last settings, `/preset save` and the
 preset's changes all see it. The two replace each other:
 
 - `/local` drops the chat model from `choices.slots`, and the options set
-  for it (`withLocalChoice`). The router, the image model and the effort
-  stay.
+  for it (`withLocalChoice`). It drops a hosted embedding model too: a
+  local model embeds only with a local one, and `configureLocalModel`
+  refuses any other. The router, the image model, the judge and the
+  effort stay.
 - `/model <chat model>` drops `choices.local`.
 
 `localModelOf` reads the choices first: `choices.local` runs local, and a
 chat model in `choices.slots` runs hosted, whatever `--local` or a local
-preset says. A router, image or embedding pick on a local session keeps
-the chat model local (`switchLocalSlot`), where resolving it as a hosted
-request would replace it.
+preset says. The router and image model come from the choices, the flags
+or the preset. The embedding model comes from the choices, the flags or a
+*local* preset, never from a hosted preset, whose embedding model was
+chosen for its hosted model.
+
+`/local`, a pick on a local session and the next start set up the same
+models from the same request (`applyLocalRequest`, and `applyModelRequest`
+at start), then apply the request's options and effort. A router or
+image model the request leaves empty keeps the one the session runs now,
+as `/local` always has.
+
+- A router, image or embedding pick on a local session keeps the chat
+  model local (`switchLocalSlot`), where resolving it as a hosted request
+  would replace it. A hosted embedding pick is refused, by
+  `configureLocalModel`.
+- A judge pick on a local session is refused. A local model has no judge:
+  `configureLocalModel` sets only the chat, embedding, router and image
+  slots, so the pick would be kept and never run.
 
 A session saved by an agent from before this kept the pick nowhere, so
 its request still says hosted while it runs local. `movedByLocalCommand`
@@ -178,7 +195,7 @@ one concept answers "what does a new chat start with".
   writes nothing, and nor does one started with a model flag or
   `--effort`: those flags aren't `ModelChoices`, so a write would keep
   part of what it ran. A `/local` pick is remembered like a `/model`
-  one, as `choices.local` (see "A /local pick" below). There is no tool
+  one, as `choices.local` (see "A /local pick" above). There is no tool
   to set a default preset any more.
 - **When it is read:** at every start that names no preset, model flag
   or effort flag, `-p` included

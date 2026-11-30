@@ -203,8 +203,12 @@ disk.
 A GGUF download reports to `_downloadModel`'s `onEvent` with the events an
 MLX download sends (`DownloadEvent` in `hubDownload.ts`): `file-start`,
 `bytes` as it goes, `file-done`, and `verify` when the model has a pinned
-hash. `ggufProgressEvents` turns smoltalk-llama-cpp's `onProgress` into
-them. So `agency local download` prints one kind of progress for both
+hash. Each event names the download by its URI, as an MLX download names
+a file by the same path in each. `ggufProgressEvents` turns
+smoltalk-llama-cpp's `onProgress` into them. `resumedBytes` is always 0:
+`onProgress` gives only the bytes so far and the total, so it can't say
+whether a download picked up a partial file. So `agency local download`
+prints one kind of progress for both
 backends, and an app can show a GGUF download in its own window. A model
 already on disk sends nothing.
 

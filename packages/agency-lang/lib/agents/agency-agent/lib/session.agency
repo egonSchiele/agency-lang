@@ -24,7 +24,6 @@ import {
   ModelFilters,
  } from "./modelFilters.agency"
 import {
-  LocalModel,
   ModelChoices,
   ModelFlags,
   ModelRequest,
@@ -44,6 +43,7 @@ import {
   parseModelFlag,
   lacksProviderForm,
   missingProviderEnvVar,
+  parseModelSpec,
   providerFormMessage,
   Resolved,
   takesSlashModelNames,
@@ -413,9 +413,8 @@ export def trySwitchModel(
 
   const request = currentModelRequest(next)
   const settings = _startupModelSettings
-  const local = localModelOf(request)
-  if (local != null) {
-    return switchLocalSlot(next, local, before)
+  if (requestIsLocal(request)) {
+    return switchLocalSlot({ next: next, slot: parsed.slot, before: before })
   }
   const established = requestProvider(request, settings) != ""
   const all = resolveRequestAgainst(request, settings, ctx2, established, startupDefaultSlots())
@@ -435,24 +434,49 @@ export def trySwitchModel(
   })
 }
 
+static const NO_LOCAL_JUDGE = "Could not switch model: a session on a local model has no judge. Switch to a hosted chat model with /model first."
+
+/** What a pick on a session that runs a local model needs: the new
+  choices, the slot picked, and the slots before. */
+type LocalSlotPick = {
+  next: Session;
+  slot: string;
+  before: Record<string, Resolved>
+}
+
 // A router, image or embedding pick on a session that runs a local model.
 // The chat model stays local: resolving the request as a hosted one would
-// put a hosted model in its place. A router or image model the request
-// leaves empty keeps the one the session runs now, as /local keeps it.
-def switchLocalSlot(
-  next: Session,
-  local: LocalModel,
-  before: Record<string, Resolved>,
-): Result<ModelSwitch> {
+// put a hosted model in its place. A local model has no judge
+// (`configureLocalModel` sets only the chat, embedding, router and image
+// slots), so a judge pick is refused rather than kept and never run.
+def switchLocalSlot(pick: LocalSlotPick): Result<ModelSwitch> {
+  if (pick.slot == "judge") {
+    return failure(NO_LOCAL_JUDGE)
+  }
+  applyLocalRequest(currentModelRequest(pick.next))?
+  const resolved = getResolvedSlots()
+  return success({
+    session: pick.next,
+    resolved: resolved,
+    changes: diffResolved(pick.before, resolved)
+  })
+}
+
+/** Set up the local model a request runs, then its options and effort.
+  `/local`, a pick on a local session and the next start all set up the
+  same models from the same request this way. A router or image model the
+  request leaves empty keeps the one the session runs now, as `/local`
+  always has. A request that runs a hosted model changes nothing. */
+def applyLocalRequest(request: ModelRequest): Result<boolean> {
+  const local = localModelOf(request)
+  if (local == null) {
+    return success(false)
+  }
   const router = if local.router != "" then local.router else explicitRouterSpec()
   const image = if local.image != "" then local.image else imageSpec()
   configureLocalModel(local.model, local.embedding, router, image)?
-  const resolved = getResolvedSlots()
-  return success({
-    session: next,
-    resolved: resolved,
-    changes: diffResolved(before, resolved)
-  })
+  applyRequestOptions(request, _startupModelSettings)
+  return success(true)
 }
 
 def withoutLocal(session: Session): Session {
@@ -460,15 +484,27 @@ def withoutLocal(session: Session): Session {
 }
 
 /** The choices after a /local pick of `model`: the pick replaces the chat
-  model, and the options set for that model are dropped. The other slots
-  and the effort stay. */
+  model, and the options set for that model are dropped. A hosted
+  embedding model is dropped too, since a local model can only embed with
+  a local one. The router, the image model, the judge and the effort
+  stay. */
 export def withLocalChoice(choices: ModelChoices, model: string): ModelChoices {
-  const others = filterEntries(choices.slots, \(value, slot) -> !isChatSlot(slot))
+  const kept = filterEntries(choices.slots, \(spec, slot) -> keptByLocal(slot, spec))
   return {
     ...withoutOptions(choices),
-    slots: others,
+    slots: kept,
     local: model
   }
+}
+
+def keptByLocal(slot: string, spec: string): boolean {
+  if (isChatSlot(slot)) {
+    return false
+  }
+  if (slot != "embedding") {
+    return true
+  }
+  return LOCAL_PROVIDERS.includes(parseModelSpec(spec, false, knownProviders()).provider)
 }
 
 // The session's own model choices: what /model and the useLlmOptions tool
@@ -636,12 +672,11 @@ export def useLocalModel(model: string): Result<boolean> {
     return failure(LOCAL_MODELS_OFF)
   }
   const before = getResolvedSlots()
-  const router = explicitRouterSpec()
-  configureLocalModel(model, "", router, imageSpec())?
   // Kept in the choices, so the last settings, `/preset save` and the
   // preset's changes all see the pick, as they see a /model pick.
-  _choices = withLocalChoice(_choices, model)
-  applySharedMaxTokens()
+  const next = withLocalChoice(_choices, model)
+  applyLocalRequest(currentModelRequest(next))?
+  _choices = next
   configureSearch(true)
   for (change in diffResolved(before, getResolvedSlots())) {
     reactToSlotChange(change)

@@ -161,8 +161,10 @@ export def localModelOf(request: ModelRequest): LocalModel | null {
   /model pick of a chat model runs hosted. Then --local, then a local
   preset, which counts only when no model flag was given.
 
-  The other slots come from the session's choices, then the flags, then
-  the preset, as they do for a hosted run.
+  The router and image model come from the session's choices, then the
+  flags, then the preset, as they do for a hosted run. The embedding
+  model must be a local one, so a hosted preset's is left out: it was
+  chosen for the preset's hosted model.
 
   @param request - The model request
   """
@@ -173,9 +175,11 @@ export def localModelOf(request: ModelRequest): LocalModel | null {
   const preset = request.preset
   const presetSlots: Record<string, string> = if preset == null || hasModelFlags(request.flags) then {} else slotMap(preset.slots ?? {})
   const layers: Record<string, string>[] = [request.choices.slots, request.flags.slots, presetSlots]
+  const localPresetSlots: Record<string, string> = if preset != null && preset.local != null then presetSlots else {}
+  const embeddingLayers: Record<string, string>[] = [request.choices.slots, request.flags.slots, localPresetSlots]
   return {
     model: model,
-    embedding: firstSet([layer["embedding"] ?? "" for layer in layers]),
+    embedding: firstSet([layer["embedding"] ?? "" for layer in embeddingLayers]),
     router: firstSet([layer["router"] ?? "" for layer in layers]),
     image: firstSet([layer["image"] ?? "" for layer in layers])
   }

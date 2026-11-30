@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import type { ShellSandbox } from "../host.js";
+import { SANDBOX_EXEC, allowedServices, sandboxedTarget, seatbeltProfile } from "./seatbelt.js";
+
+const sandbox: ShellSandbox = {
+  writable: ['/work/my "proj")', "/private/tmp"],
+  protected: ['/work/my "proj")/.git/hooks'],
+  pinned: ['/work/my "proj")/.git'],
+  unreadable: ["/Users/me"],
+  readable: ['/work/my "proj")', "/Users/me/.nvm/versions/node/v25.1.0"],
+  hidden: ["/Users/me/.cargo/credentials.toml"],
+};
+
+describe("seatbelt profile", () => {
+  it("puts no path in the profile text", () => {
+    const { profile, params } = seatbeltProfile(sandbox);
+    for (const value of Object.values(params)) expect(profile).not.toContain(value);
+    expect(Object.values(params)).toContain('/work/my "proj")');
+  });
+  it("names every path as a parameter", () => {
+    const { profile, params } = seatbeltProfile(sandbox);
+    for (const name of Object.keys(params)) expect(profile).toContain(`(param "${name}")`);
+    expect(Object.keys(params)).toHaveLength(8);
+  });
+  it("starts from deny default and never allows the network", () => {
+    const { profile } = seatbeltProfile(sandbox);
+    expect(profile).toContain("(deny default)");
+    expect(profile).not.toMatch(/\(allow[^)]*network/);
+  });
+  it("lets a command signal only processes in its own sandbox", () => {
+    const { profile } = seatbeltProfile(sandbox);
+    expect(profile).toContain("(allow signal (target same-sandbox))");
+    expect(profile).not.toMatch(/\(allow[^)]*\bsignal\b(?! \(target same-sandbox\))/);
+  });
+  it("orders the rules so the later one wins", () => {
+    const { profile } = seatbeltProfile(sandbox);
+    const at = (text: string) => profile.indexOf(text);
+    expect(at("(deny file-read*")).toBeLessThan(
+      at('(allow file-read* (subpath (param "READABLE_0")'),
+    );
+    expect(at("(allow file-write*")).toBeLessThan(at("(deny file-write*"));
+    expect(at('(allow file-read* (subpath (param "READABLE_0")')).toBeLessThan(
+      at('(deny file-read* (subpath (param "HIDDEN_0")'),
+    );
+  });
+  it("pins a path without protecting what it holds", () => {
+    const { profile } = seatbeltProfile(sandbox);
+    expect(profile).toContain('(literal (param "PINNED_0"))');
+    expect(profile).not.toContain('(subpath (param "PINNED_0"))');
+    expect(profile).toContain('(subpath (param "PROTECTED_0"))');
+  });
+  it("denies writes to what git runs, by name, after every allow", () => {
+    const { profile } = seatbeltProfile(sandbox);
+    const rule = profile.lastIndexOf('(regex #"/\\.git$")');
+    expect(rule).toBeGreaterThan(profile.indexOf("(allow file-write*"));
+    expect(profile.slice(rule)).not.toContain("(allow");
+  });
+  it("wraps a command", () => {
+    const wrapped = sandboxedTarget({ file: "/bin/bash", args: ["-c", "echo hi"] }, sandbox);
+    expect(wrapped.file).toBe(SANDBOX_EXEC);
+    expect(wrapped.args.slice(-3)).toEqual(["/bin/bash", "-c", "echo hi"]);
+    expect(wrapped.args).toContain('WRITABLE_0=/work/my "proj")');
+  });
+  it("pins the list of system services", () => {
+    expect(allowedServices()).toMatchInlineSnapshot(`
+      [
+        "com.apple.PowerManagement.control",
+        "com.apple.system.opendirectoryd.libinfo",
+      ]
+    `);
+  });
+});

@@ -1,0 +1,439 @@
+import { execFileSync } from "child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
+import os from "os";
+import path from "path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ShellSandbox } from "../host.js";
+import { shellSandboxFor, type SandboxPlace } from "./shellSandbox.js";
+
+// A global core.hooksPath or identity on the developer's machine must not
+// reach these tests. The implementation removes GIT_CONFIG* from the
+// environment it gives git (as the sandboxed shell does), so GIT_CONFIG_GLOBAL
+// cannot isolate it; HOME and XDG_CONFIG_HOME pointing at an empty folder do,
+// for the git commands the tests run and the ones the implementation runs.
+const emptyHome = mkdtempSync(path.join(os.tmpdir(), "shell-sandbox-git-home-"));
+const ISOLATION: Record<string, string> = { HOME: emptyHome, XDG_CONFIG_HOME: emptyHome };
+const savedEnv: Record<string, string | undefined> = {};
+const tempFolders: string[] = [emptyHome];
+
+beforeAll(() => {
+  for (const [name, value] of Object.entries(ISOLATION)) {
+    savedEnv[name] = process.env[name];
+    process.env[name] = value;
+  }
+});
+afterAll(() => {
+  for (const name of Object.keys(ISOLATION)) {
+    if (savedEnv[name] === undefined) delete process.env[name];
+    else process.env[name] = savedEnv[name];
+  }
+  for (const folder of tempFolders) rmSync(folder, { recursive: true, force: true });
+});
+
+const GIT_TIMEOUT = 15_000;
+
+function git(cwd: string, ...args: string[]): void {
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+    cwd,
+    stdio: "ignore",
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+  });
+}
+
+function real(target: string): string {
+  return realpathSync(target);
+}
+
+function tempFolder(): string {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "shell-sandbox-"));
+  tempFolders.push(folder);
+  return folder;
+}
+
+type Fixture = { root: string; place: SandboxPlace & { cacheDir: string } };
+
+/** A fresh `root` holding `home/proj`, a temp folder and a cache folder. */
+function fixture(): Fixture {
+  const root = real(tempFolder());
+  const home = path.join(root, "home");
+  const folder = path.join(root, "home", "proj");
+  const tempDir = path.join(root, "T");
+  const cacheDir = path.join(root, "C");
+  for (const dir of [folder, tempDir, cacheDir, path.join(home, ".agency-agent")]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  const place: Fixture["place"] = {
+    folder,
+    home,
+    agentHome: path.join(home, ".agency-agent"),
+    tempDir,
+    cacheDir,
+    searchPath: "",
+  };
+  return { root, place };
+}
+
+function sandboxOf(place: SandboxPlace) {
+  const sandbox = shellSandboxFor(place);
+  if (sandbox === null) throw new Error("expected a sandbox");
+  return sandbox;
+}
+
+function repo(folder: string): void {
+  git(folder, "init", "-q");
+}
+
+describe("shellSandboxFor", () => {
+  it("a plain folder", () => {
+    const { place } = fixture();
+    const sandbox = sandboxOf(place);
+    expect(sandbox.writable).toEqual([
+      real(place.folder),
+      "/private/tmp",
+      real(place.tempDir),
+      real(place.cacheDir),
+    ]);
+    expect(sandbox.unreadable).toEqual([real(place.home)]);
+    expect(sandbox.readable[0]).toBe(real(place.folder));
+  });
+
+  it("the home folder", () => {
+    const { place } = fixture();
+    expect(shellSandboxFor({ ...place, folder: place.home })).toBeNull();
+  });
+
+  it("a folder that holds the home folder", () => {
+    const { place, root } = fixture();
+    expect(shellSandboxFor({ ...place, folder: root })).toBeNull();
+  });
+
+  it("the agent's home", () => {
+    const { place } = fixture();
+    expect(shellSandboxFor({ ...place, folder: place.agentHome })).toBeNull();
+  });
+
+  it("a folder that holds the agent's home", () => {
+    const { place } = fixture();
+    const agentHome = path.join(place.folder, ".agent");
+    mkdirSync(agentHome);
+    expect(shellSandboxFor({ ...place, agentHome })).toBeNull();
+  });
+
+  it("a folder below the agent's home", () => {
+    const { place } = fixture();
+    const folder = path.join(place.agentHome, "perry-scratch", "abc");
+    mkdirSync(folder, { recursive: true });
+    expect(sandboxOf({ ...place, folder }).writable[0]).toBe(real(folder));
+  });
+
+  it("a folder that does not exist", () => {
+    const { place } = fixture();
+    expect(shellSandboxFor({ ...place, folder: path.join(place.home, "nope") })).toBeNull();
+  });
+
+  it("a symlinked folder", () => {
+    const { place } = fixture();
+    const link = path.join(place.home, "link");
+    symlinkSync(place.folder, link);
+    expect(sandboxOf({ ...place, folder: link }).writable[0]).toBe(real(place.folder));
+  });
+
+  it("the agent's scratch folder", () => {
+    const { place } = fixture();
+    const scratch = path.join(place.agentHome, "scratch");
+    mkdirSync(scratch);
+    const sandbox = sandboxOf(place);
+    expect(sandbox.readable).toContain(real(scratch));
+    expect(sandbox.writable).not.toContain(real(scratch));
+  });
+
+  it("a git repo", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const dotGit = path.join(real(place.folder), ".git");
+    const sandbox = sandboxOf(place);
+    expect(sandbox.pinned).toContain(dotGit);
+    expect(sandbox.protected).toContain(path.join(dotGit, "hooks"));
+    expect(sandbox.protected).toContain(path.join(dotGit, "config"));
+  });
+
+  it("a repo with no hooks folder yet", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    rmSync(path.join(place.folder, ".git", "hooks"), { recursive: true });
+    expect(sandboxOf(place).protected).toContain(
+      path.join(real(path.join(place.folder, ".git")), "hooks"),
+    );
+  });
+
+  it("a repo that sets core.hooksPath", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    git(place.folder, "config", "core.hooksPath", ".githooks");
+    expect(sandboxOf(place).protected).toContain(path.join(real(place.folder), ".githooks"));
+  });
+
+  it("a subfolder of a repo", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const sub = path.join(place.folder, "packages", "a");
+    mkdirSync(sub, { recursive: true });
+    const dotGit = path.join(real(place.folder), ".git");
+    const sandbox = sandboxOf({ ...place, folder: sub });
+    expect(sandbox.writable).toContain(dotGit);
+    expect(sandbox.pinned).toContain(dotGit);
+    expect(sandbox.protected).toContain(path.join(dotGit, "hooks"));
+    expect(sandbox.protected).toContain(path.join(dotGit, "config"));
+    expect(sandbox.readable).toContain(real(place.folder));
+  });
+
+  it("a worktree", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    git(place.folder, "commit", "-q", "--allow-empty", "-m", "one");
+    const worktree = path.join(place.home, "wt");
+    git(place.folder, "worktree", "add", "-q", worktree);
+    const mainDotGit = path.join(real(place.folder), ".git");
+    const sandbox = sandboxOf({ ...place, folder: worktree });
+    expect(sandbox.writable).toContain(mainDotGit);
+    expect(sandbox.pinned).toContain(mainDotGit);
+    expect(sandbox.pinned).toContain(path.join(real(worktree), ".git"));
+    expect(sandbox.protected).toContain(path.join(mainDotGit, "hooks"));
+    expect(sandbox.protected).toContain(path.join(mainDotGit, "config"));
+    expect(sandbox.protected).toContain(
+      path.join(mainDotGit, "worktrees", "wt", "config.worktree"),
+    );
+    expect(sandbox.readable).toContain(real(place.folder));
+  });
+
+  it("PATH under home, a bin beside a lib", () => {
+    const { place } = fixture();
+    const version = path.join(place.home, ".nvm", "versions", "node", "v1");
+    mkdirSync(path.join(version, "bin"), { recursive: true });
+    mkdirSync(path.join(version, "lib"));
+    const searchPath = path.join(version, "bin");
+    expect(sandboxOf({ ...place, searchPath }).readable).toContain(real(version));
+  });
+
+  it("PATH under home, a bin with no lib beside it", () => {
+    const { place } = fixture();
+    const docker = path.join(place.home, ".docker");
+    mkdirSync(path.join(docker, "bin"), { recursive: true });
+    writeFileSync(path.join(docker, "config.json"), "{}");
+    const { readable } = sandboxOf({ ...place, searchPath: path.join(docker, "bin") });
+    expect(readable).toContain(real(path.join(docker, "bin")));
+    expect(readable).not.toContain(real(docker));
+  });
+
+  it("PATH entry that is home/bin", () => {
+    const { place } = fixture();
+    mkdirSync(path.join(place.home, "bin"));
+    mkdirSync(path.join(place.home, "lib"));
+    const { readable } = sandboxOf({ ...place, searchPath: path.join(place.home, "bin") });
+    expect(readable).toContain(real(path.join(place.home, "bin")));
+    expect(readable).not.toContain(real(place.home));
+  });
+
+  it("odd PATH entries", () => {
+    const { place } = fixture();
+    const before = sandboxOf(place).readable;
+    const { readable } = sandboxOf({ ...place, searchPath: ":relative:/nope/missing:" });
+    expect(readable).toEqual(before);
+    expect(readable).not.toContain(real(place.home));
+  });
+
+  it("the fixed tool list", () => {
+    const { place } = fixture();
+    writeFileSync(path.join(place.home, ".gitconfig"), "");
+    mkdirSync(path.join(place.home, ".cargo"));
+    writeFileSync(path.join(place.home, ".npmrc"), "");
+    mkdirSync(path.join(place.home, ".ssh"));
+    const { readable } = sandboxOf(place);
+    expect(readable).toContain(real(path.join(place.home, ".gitconfig")));
+    expect(readable).toContain(real(path.join(place.home, ".cargo")));
+    expect(readable).not.toContain(real(path.join(place.home, ".npmrc")));
+    expect(readable).not.toContain(real(path.join(place.home, ".ssh")));
+    expect(existsSync(path.join(place.home, ".ssh"))).toBe(true);
+  });
+
+  it("a repo at home/.git does not make home readable", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.home);
+    const { readable, writable } = sandboxOf(place);
+    expect(readable).not.toContain(real(place.home));
+    expect(writable).not.toContain(real(place.home));
+  });
+
+  it("a separate git dir does not make its parent readable", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    const gitdirs = path.join(place.home, "gitdirs");
+    mkdirSync(gitdirs);
+    git(place.folder, "init", "-q", `--separate-git-dir=${path.join(gitdirs, "x.git")}`);
+    const sandbox = sandboxOf(place);
+    expect(sandbox.readable).not.toContain(real(gitdirs));
+    expect(sandbox.pinned).toContain(path.join(real(place.folder), ".git"));
+  });
+
+  it("GIT_DIR in the environment does not change the answer", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const other = path.join(real(tempFolder()), "other");
+    mkdirSync(other);
+    git(other, "init", "-q");
+    const expected = sandboxOf(place);
+    process.env.GIT_DIR = path.join(other, ".git");
+    try {
+      expect(sandboxOf(place)).toEqual(expected);
+    } finally {
+      delete process.env.GIT_DIR;
+    }
+  });
+
+  describe("with git unavailable", () => {
+    function aboveFolder(): { place: SandboxPlace; sandbox: ShellSandbox; dotGit: string } {
+      const { place } = fixture();
+      repo(place.folder);
+      const sub = path.join(place.folder, "a", "b");
+      mkdirSync(sub, { recursive: true });
+      const hidden = { ...place, folder: sub, gitProgram: "git-does-not-exist" };
+      const dotGit = path.join(real(place.folder), ".git");
+      return { place: hidden, sandbox: sandboxOf(hidden), dotGit };
+    }
+
+    it(
+      "a .git two levels above is pinned and its hooks and config protected",
+      { timeout: GIT_TIMEOUT },
+      () => {
+        const { sandbox, dotGit } = aboveFolder();
+        expect(sandbox.pinned).toContain(dotGit);
+        expect(sandbox.protected).toContain(path.join(dotGit, "hooks"));
+        expect(sandbox.protected).toContain(path.join(dotGit, "config"));
+      },
+    );
+
+    it("writable is what a plain folder gets", { timeout: GIT_TIMEOUT }, () => {
+      const { place, sandbox } = aboveFolder();
+      expect(sandbox.writable).toEqual([
+        real(place.folder),
+        "/private/tmp",
+        real(place.tempDir),
+        ...(place.cacheDir === null ? [] : [real(place.cacheDir)]),
+      ]);
+    });
+
+    it("readable has no folder above the chat's folder", { timeout: GIT_TIMEOUT }, () => {
+      const { place, sandbox } = aboveFolder();
+      const folder = real(place.folder);
+      for (const entry of sandbox.readable) {
+        expect(folder.startsWith(entry + path.sep)).toBe(false);
+      }
+    });
+  });
+
+  it("a PATH entry in a secrets folder is not readable", () => {
+    const { place } = fixture();
+    const ssh = path.join(place.home, ".ssh");
+    mkdirSync(path.join(ssh, "bin"), { recursive: true });
+    mkdirSync(path.join(ssh, "lib"));
+    const { readable } = sandboxOf({ ...place, searchPath: path.join(ssh, "bin") });
+    expect(readable).not.toContain(real(ssh));
+    expect(readable).not.toContain(real(path.join(ssh, "bin")));
+  });
+
+  it(
+    "a hooksPath symlinked outside the folder is still protected",
+    { timeout: GIT_TIMEOUT },
+    () => {
+      const { place, root } = fixture();
+      repo(place.folder);
+      const outside = path.join(root, "outside-hooks");
+      mkdirSync(outside);
+      symlinkSync(outside, path.join(place.folder, "hooks-link"));
+      git(place.folder, "config", "core.hooksPath", "hooks-link");
+      expect(sandboxOf(place).protected).toContain(path.join(real(place.folder), "hooks-link"));
+    },
+  );
+
+  it("no cache folder leaves it out of writable", () => {
+    const { place } = fixture();
+    expect(sandboxOf({ ...place, cacheDir: null }).writable).toHaveLength(3);
+  });
+
+  it("protects every file that points git at another config", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const dotGit = path.join(real(place.folder), ".git");
+    const { protected: kept } = sandboxOf(place);
+    for (const name of ["commondir", "config.worktree", "modules", "worktrees"]) {
+      expect(kept).toContain(path.join(dotGit, name));
+    }
+  });
+
+  it("a worktree protects the others whole and its own pointers", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    git(place.folder, "commit", "-q", "--allow-empty", "-m", "one");
+    git(place.folder, "worktree", "add", "-q", path.join(place.home, "wt"));
+    git(place.folder, "worktree", "add", "-q", "-b", "other", path.join(place.home, "other"));
+    const worktrees = path.join(real(place.folder), ".git", "worktrees");
+    const { protected: kept } = sandboxOf({ ...place, folder: path.join(place.home, "wt") });
+    expect(kept).toContain(path.join(worktrees, "other"));
+    expect(kept).toContain(path.join(worktrees, "wt", "commondir"));
+    expect(kept).not.toContain(path.join(worktrees, "wt"));
+  });
+
+  it("a subfolder of a repo pins its own .git", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const sub = path.join(place.folder, "sub");
+    mkdirSync(sub);
+    expect(sandboxOf({ ...place, folder: sub }).pinned).toContain(path.join(real(sub), ".git"));
+  });
+
+  it("a hooksPath outside the folder is protected", { timeout: GIT_TIMEOUT }, () => {
+    const { place, root } = fixture();
+    repo(place.folder);
+    const hooks = path.join(root, "T", "hooks");
+    git(place.folder, "config", "core.hooksPath", hooks);
+    expect(sandboxOf(place).protected).toContain(hooks);
+  });
+
+  it("~/.local/bin does not make all of ~/.local readable", () => {
+    const { place } = fixture();
+    const local = path.join(place.home, ".local");
+    mkdirSync(path.join(local, "bin"), { recursive: true });
+    mkdirSync(path.join(local, "lib"));
+    const { readable } = sandboxOf({ ...place, searchPath: path.join(local, "bin") });
+    expect(readable).toContain(real(path.join(local, "bin")));
+    expect(readable).not.toContain(real(local));
+  });
+
+  it("an agent home outside home is unreadable", () => {
+    const { place, root } = fixture();
+    const agentHome = path.join(root, "agent");
+    mkdirSync(agentHome);
+    expect(sandboxOf({ ...place, agentHome }).unreadable).toContain(real(agentHome));
+  });
+
+  it("an agent home in a writable folder means no sandbox", () => {
+    const { place } = fixture();
+    const agentHome = path.join(place.tempDir, "agent");
+    mkdirSync(agentHome);
+    expect(shellSandboxFor({ ...place, agentHome })).toBeNull();
+  });
+
+  it("hides the secrets tools keep in their folders", () => {
+    const { place } = fixture();
+    expect(sandboxOf(place).hidden).toContain(
+      path.join(real(place.home), ".cargo", "credentials.toml"),
+    );
+  });
+});

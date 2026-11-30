@@ -266,6 +266,26 @@ esbuild app.js --bundle --platform=browser --format=esm \
 
 The two externals are for `@anthropic-ai/sdk`, which imports them dynamically on a path that never runs when a key is passed. The ollama alias sends one import in smoltalk to ollama's browser build. The two shims are copies of `tests/browser/shims/process.mjs`, a `process` with an empty environment, and `tests/browser/shims/child_process.mjs`, an `execSync` that throws; tarsec and typestache read `process` when they load, and tarsec imports `execSync` for tracing it never does in a page. `scripts/bundle-browser-smoke.mjs` says why each flag is there, and is the place to check when a dependency changes.
 
+## The shell sandbox
+
+A shell command can run inside a macOS Seatbelt sandbox. `ShellSandbox` in `host.ts` says what it may touch, as lists of paths. `lib/host/node/shellSandbox.ts` builds one for a chat's folder, and `lib/host/node/seatbelt.ts` turns one into a `sandbox-exec` command; `seatbeltBase.ts` is the part that names no path, adapted from Codex's. There is no sandbox for a folder that is, or holds, the home folder or the agent home, nor when the agent home is inside a writable folder: a command could rewrite its policy.
+
+**The profile's order matters.** Seatbelt lets the last matching rule win. Reads are allowed, then `unreadable` is denied, `readable` allowed inside it, and `hidden` denied inside that. Writes to `writable` are allowed, then `protected` and `pinned` denied last, so no allow can reopen them. An unreadable folder keeps `file-read-metadata`, so a tool that `stat`s its way up from the folder does not fail.
+
+**Paths are parameters.** Every path goes in as `-D NAME=value` and the profile names it with `(param "NAME")`, so a folder named with a quote or a bracket cannot change the profile.
+
+**What git would run is read-only, in every repo.** The command may write a repo, so it may write `.git`, but not the files that decide what git runs: `config`, `hooks`, `config.worktree`, `modules`, `commondir` (read in every repo, not only a worktree, so a planted one would point git at a copied config), and each worktree's `commondir` and `config.worktree`. And no path named `.git` can be created, renamed or rewritten, so a command cannot plant a `.git` file that points git at a folder elsewhere. These rules match by name (`GIT_CODE_PATTERNS` in `seatbelt.ts`), so they cover repos nested in the folder and worktrees added after the sandbox was built, with no path passed in. The cost: `git init` and `git worktree add` fail in the sandbox and are rerun outside it. `shellSandboxFor` also protects the chat's own repo by path, which covers what the names miss: a git folder not named `.git` (`--separate-git-dir`), and the `core.hooksPath` folder.
+
+**Home is unreadable, with exceptions:** the folder, the agent home's `scratch`, `PATH` entries under home, and the tool folders in `TOOL_PATHS`. A `bin` with a `lib` beside it on `PATH` makes the whole install readable, except `~/.local`, which also holds shell history. Secrets that tools keep in those folders, such as `~/.cargo/credentials.toml`, are `hidden`. An agent home outside home is unreadable too.
+
+**Running it by hand.** `node dist/scripts/sandboxRun.js <folder> -- <command...>` (after `make`) runs a command in the sandbox for a folder. `lib/host/node/seatbelt.mac.test.ts` runs the real `sandbox-exec` against commands that must work and escapes that must fail. It skips off a Mac, so CI never runs it. Run it by hand after changing the profile or the base:
+
+```sh
+pnpm test:run lib/host/node/seatbelt.mac.test.ts
+```
+
+`sandbox-exec` cannot run inside another sandbox. Inside an agent's own sandboxed shell, every row fails for the wrong reason; run the test and the script outside it.
+
 ## Adding a function to the host
 
 1. Add it to the part's type in `host.ts`.

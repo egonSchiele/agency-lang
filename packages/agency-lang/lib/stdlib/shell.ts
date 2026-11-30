@@ -3,7 +3,7 @@ import path from "#path";
 import { anyChar, capture, char, many, map, noneOf, or, Parser, sepBy, seqC, str } from "tarsec";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
-import { UnsupportedOnHostError, type Host, type Root, type Entry } from "../host/host.js";
+import { shellSandboxOf, type Host, type Root, type Entry } from "../host/host.js";
 import { rootPath } from "../host/roots.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
 import type { StateStack } from "../runtime/state/stateStack.js";
@@ -142,12 +142,13 @@ async function execImpl(
   // "no override" sentinel — the child inherits the parent's cwd.
   const cwdResolved = await resolveSpawnCwd(ctx.host, cwd, options?.allowedPaths ?? []);
   const signal = ctx.getAbortSignal(stack);
-  return abortableSpawn(
-    ctx.host,
-    command,
-    args,
-    buildSpawnOptions(cwdResolved, timeout, stdin, signal),
-  );
+  // A program the model starts runs in the host's sandbox whenever there
+  // is one. Its question does not change; only Safe Bash can leave the
+  // sandbox (docs/dev/stdlib/safe-bash.md, "The sandbox").
+  return abortableSpawn(ctx.host, command, args, {
+    ...buildSpawnOptions(cwdResolved, timeout, stdin, signal),
+    sandboxed: shellSandboxOf(ctx.host) !== null,
+  });
 }
 
 /** Deprecated context-injected wrapper kept during the ALS migration;
@@ -208,19 +209,13 @@ export type BashOptions = {
 /** Whether the current run's host has a shell sandbox. A host without
  *  subprocesses has none. */
 export function _hasShellSandbox(): boolean {
-  try {
-    return currentHost().subprocess.sandbox() !== null;
-  } catch (error) {
-    if (error instanceof UnsupportedOnHostError) return false;
-    throw error;
-  }
+  return shellSandboxOf(currentHost()) !== null;
 }
 
 /** The folder a sandboxed command may write in, the first writable one of
  *  the host's sandbox, for the note a failed command gets. "" with none. */
 export function _shellSandboxFolder(): string {
-  if (!_hasShellSandbox()) return "";
-  return currentHost().subprocess.sandbox()?.writable[0] ?? "";
+  return shellSandboxOf(currentHost())?.writable[0] ?? "";
 }
 
 /**

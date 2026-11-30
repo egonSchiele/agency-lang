@@ -1,0 +1,46 @@
+{
+  "withSandbox": {
+    "tools": [
+      {
+        "program": "node",
+        "sandboxed": true
+      },
+      {
+        "program": "git",
+        "sandboxed": true
+      },
+      {
+        "program": "git",
+        "sandboxed": true
+      }
+    ],
+    "push": [
+      {
+        "program": "git",
+        "sandboxed": false
+      }
+    ]
+  },
+  "without": {
+    "tools": [
+      {
+        "program": "node",
+        "sandboxed": false
+      },
+      {
+        "program": "git",
+        "sandboxed": false
+      },
+      {
+        "program": "git",
+        "sandboxed": false
+      }
+    ],
+    "push": [
+      {
+        "program": "git",
+        "sandboxed": false
+      }
+    ]
+  }
+}

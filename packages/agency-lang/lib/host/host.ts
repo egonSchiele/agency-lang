@@ -622,6 +622,17 @@ function wrapPart(
   return wrapped;
 }
 
+/** The host's shell sandbox, or null when it has none, including a host
+ *  that refuses subprocesses. */
+export function shellSandboxOf(host: Host): ShellSandbox | null {
+  try {
+    return host.subprocess.sandbox();
+  } catch (error) {
+    if (error instanceof UnsupportedOnHostError) return null;
+    throw error;
+  }
+}
+
 /** Throw `UnsupportedOnHostError` for the first capability in `needed` that
  *  `host` lacks. The one function that reads `host.capabilities`. `what`
  *  names the caller in the message. */

@@ -1,0 +1,13 @@
+import { exec } from "std::shell"
+import { gitStatus, gitCommit } from "std::git"
+
+// The exec tool and the local git tools, each approved. test.js passes a
+// host that records whether each run was sandboxed and runs nothing.
+node main(args: { cwd: string }): any {
+  handle {
+    exec("node", ["-v"], args.cwd)
+    gitStatus(args.cwd)
+    gitCommit("a message", args.cwd)
+  } with approve
+  return "done"
+}

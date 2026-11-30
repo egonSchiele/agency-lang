@@ -58,10 +58,10 @@ function tempFolder(): string {
   return folder;
 }
 
-type Fixture = { root: string; place: SandboxPlace };
+type Fixture = { root: string; place: SandboxPlace & { cacheDir: string } };
 
 /** A fresh `root` holding `home/proj`, a temp folder and a cache folder. */
-function fixture(overrides: Partial<SandboxPlace> = {}): Fixture {
+function fixture(): Fixture {
   const root = real(tempFolder());
   const home = path.join(root, "home");
   const folder = path.join(root, "home", "proj");
@@ -70,14 +70,13 @@ function fixture(overrides: Partial<SandboxPlace> = {}): Fixture {
   for (const dir of [folder, tempDir, cacheDir, path.join(home, ".agency-agent")]) {
     mkdirSync(dir, { recursive: true });
   }
-  const place: SandboxPlace = {
+  const place: Fixture["place"] = {
     folder,
     home,
     agentHome: path.join(home, ".agency-agent"),
     tempDir,
     cacheDir,
     searchPath: "",
-    ...overrides,
   };
   return { root, place };
 }
@@ -326,7 +325,7 @@ describe("shellSandboxFor", () => {
         real(place.folder),
         "/private/tmp",
         real(place.tempDir),
-        real(place.cacheDir as string),
+        real(place.cacheDir),
       ]);
     });
 

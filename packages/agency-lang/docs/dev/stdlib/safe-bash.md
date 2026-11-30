@@ -2859,16 +2859,15 @@ with no sandbox. The `recommended` policy approves it, so leaving costs no
 extra question there. `modelSafeBash` binds `outsideSandbox` to "" when the
 host has no sandbox, so the model sees it only when there is one.
 
-**The gap that is left.** The sandbox keeps the chat's own repo from
-running a planted program: what git reads to decide what it runs is
-read-only (`docs/dev/runtime/host.md`, "The shell sandbox"). It does not
-cover a repo the agent makes inside the folder with `git init`, whose
-config it can write, with a `core.fsmonitor` that names a script. Any git
-command run in that repo outside the sandbox runs the script: one the model
-reruns with `outsideSandbox`, which `recommended` approves with its usual
-questions, or one the person types in their own terminal. Removing the
-`recommended` rule makes the first ask; the second is the same as code the
-agent writes and the person runs later.
+**What leaving still allows.** A sandboxed command cannot plant a program
+for git to run later: in every repo, what git reads to decide that is
+read-only, and no `.git` can be made (`docs/dev/runtime/host.md`, "The
+shell sandbox"). So `git init` fails in the sandbox and is rerun with
+`outsideSandbox`. Under `recommended` that rerun asks nothing, and nor do
+the commands after it that a rule approves. A command outside the sandbox
+is the agent acting with no sandbox at all, so what it does then is the
+same as code the agent writes and the person runs later. Removing the
+`recommended` rule makes every leave ask.
 
 **A failed sandboxed command says where it ran.** Safe Bash puts the note
 before the exit line (`exitNote`), which the agents' traces read last; the

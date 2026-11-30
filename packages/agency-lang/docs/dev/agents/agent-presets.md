@@ -52,11 +52,8 @@ default router"). The resolver takes the first layer that sets a slot. `/model` 
 name, so a slot a preset set shows `(preset:per-slot)`.
 
 There is one way to name the chat model: the `main` slot. A bare model
-(`--model x`, `/model x`, a front-end's model pick) is `main=x`. There
-used to be a separate "pin" for one model across the chat slots, and a
-named slot beat it within a layer; remembered settings wrote named slots,
-so a later pick that set the pin changed nothing. With the pin gone, a
-pick always replaces the session's chat model.
+(`--model x`, `/model x`, a front-end's model pick) is `main=x`, so a pick
+always replaces the session's chat model.
 
 What a run starts with, first to last: the flags, then the last settings
 (their preset, and their choices as the `in-session` layer), then

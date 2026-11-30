@@ -51,8 +51,11 @@ export def lastSettingsOf(preset: string, choices: ModelChoices): LastSettings {
       choices: noModelChoices()
     }
   }
+  // A session resumed from before the one chat slot may still hold an old
+  // slot such as `reasoning`. Kept, it would make the next start drop the
+  // whole file.
   let kept: ModelChoices = {
-    slots: choices.slots
+    slots: filterEntries(choices.slots, \(model, slot) -> isKnownSlot(slot))
   }
   if (choices.effort != null) {
     kept = { ...kept, effort: choices.effort }

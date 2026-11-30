@@ -44,6 +44,16 @@ node keepsNoOptions(): string {
   return JSON.stringify(kept)
 }
 
+// A session resumed from before the one chat slot can still hold an old
+// `reasoning` slot. Keeping it would make the next start drop the whole
+// file, the new pick with it, so only known slots are kept.
+node keepsOnlyKnownSlots(): string {
+  const kept = lastSettingsOf("", {
+    slots: { main: "gpt-5.5", reasoning: "gpt-5.6-sol", router: "openrouter/jev-1.14" }
+  })
+  return JSON.stringify(kept.choices.slots)
+}
+
 // Changes made under a preset are not kept: new chats get the preset.
 node presetKeepsOnlyItsName(): string {
   const kept = lastSettingsOf("big", {

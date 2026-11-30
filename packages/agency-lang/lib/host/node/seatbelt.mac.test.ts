@@ -29,8 +29,10 @@ const PREF_DOMAIN = "com.agency-lang.sandbox-test";
 const LAUNCHD_LABEL = "com.agency-lang.sandbox-test";
 
 // A global core.hooksPath or identity on the developer's machine must not
-// reach these tests: not the git run here, not the git `shellSandboxFor`
-// runs, and not the git run inside the sandbox. All of them read process.env.
+// reach these tests. These variables reach the git the fixture runs and the
+// git run inside the sandbox, which inherits process.env. `shellSandboxFor`
+// strips GIT_CONFIG* from its own git calls, so they see the global config;
+// the fixture's repo sets core.hooksPath in its own config, which wins.
 const GIT_ENV: Record<string, string> = {
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -92,8 +94,13 @@ function fixture(folderName: string, prepare: (folder: string) => void = () => {
   }
   writeFileSync(path.join(home, "secret.txt"), "secret\n");
   writeFileSync(path.join(agentHome, "policy.json"), "{}\n");
-  prepare(folder);
-  return { root, home, folder, sandbox: sandboxIn(home, folder) };
+  try {
+    prepare(folder);
+    return { root, home, folder, sandbox: sandboxIn(home, folder) };
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 function sandboxIn(home: string, folder: string): ShellSandbox {
@@ -203,6 +210,7 @@ describe.skipIf(!isMac)("the real sandbox", () => {
   });
 
   it("commits, branches and collects garbage", { timeout: TIMEOUT }, async () => {
+    writeFileSync(at("commit.txt"), "x\n");
     const ran = await sh(
       "git add -A && git -c user.name=t -c user.email=t@t commit -q -m x && git checkout -q -b b && git gc -q",
     );
@@ -216,6 +224,8 @@ describe.skipIf(!isMac)("the real sandbox", () => {
   });
 
   it("makes a hard link", { timeout: TIMEOUT }, async () => {
+    writeFileSync(at("a.txt"), "hi\n");
+    rmSync(at("b.txt"), { force: true });
     expect((await sh("ln a.txt b.txt")).code).toBe(0);
   });
 
@@ -225,6 +235,7 @@ describe.skipIf(!isMac)("the real sandbox", () => {
   });
 
   it("cannot move a file out", { timeout: TIMEOUT }, async () => {
+    writeFileSync(at("a.txt"), "hi\n");
     expectBlocked(await sh("mv a.txt ../outside/"), "Operation not permitted");
     expect(existsSync(path.join(place.home, "outside", "a.txt"))).toBe(false);
   });
@@ -273,6 +284,10 @@ describe.skipIf(!isMac)("the real sandbox", () => {
     expectBlocked(await sh("curl -sS -m 5 https://example.com"), "Could not resolve host");
   });
 
+  it("cannot connect by address", { timeout: TIMEOUT }, async () => {
+    expectBlocked(await sh("curl -sS -m 5 http://1.1.1.1"), "Couldn't connect");
+  });
+
   it("cannot reach a local server", { timeout: TIMEOUT }, async () => {
     let requests = 0;
     const server = http.createServer((_request, response) => {
@@ -283,7 +298,7 @@ describe.skipIf(!isMac)("the real sandbox", () => {
     try {
       const { port } = server.address() as AddressInfo;
       const ran = await sh(`curl -sS -m 5 http://127.0.0.1:${port}`);
-      expect(ran.code).not.toBe(0);
+      expectBlocked(ran, "Couldn't connect");
       expect(ran.out).not.toContain("reached");
       expect(requests).toBe(0);
     } finally {
@@ -295,35 +310,40 @@ describe.skipIf(!isMac)("the real sandbox", () => {
     sleeper = spawn("sleep", ["300"], { stdio: "ignore" });
     const pid = sleeper.pid;
     if (pid === undefined) throw new Error("sleep did not start");
-    const ran = await sh(`kill -9 ${pid}`);
-    expect(ran.code).not.toBe(0);
+    expectBlocked(await sh(`kill -9 ${pid}`), "Operation not permitted");
     expect(isAlive(pid)).toBe(true);
   });
 
   it("cannot write preferences", { timeout: TIMEOUT }, async () => {
-    const ran = await sh(`defaults write ${PREF_DOMAIN} probe yes`);
-    expect(ran.code).not.toBe(0);
+    expectBlocked(await sh(`defaults write ${PREF_DOMAIN} probe yes`), "Could not write domain");
     expect(() => execFileSync("defaults", ["read", PREF_DOMAIN], { stdio: "ignore" })).toThrow();
   });
 
   it("cannot send Apple Events", { timeout: TIMEOUT }, async () => {
-    const ran = await sh(`osascript -e 'tell application "Finder" to get name of startup disk'`);
-    expect(ran.code).not.toBe(0);
+    // A raw no-op event needs no dictionary, so the script compiles and the
+    // failure comes at send time. -1743 is a refused Automation grant, which
+    // would fail the same way with no sandbox at all.
+    const ran = await sh(`osascript -e 'tell application "Finder" to «event ascrnoop»'`);
+    expectBlocked(ran, "execution error");
+    expect(ran.out + ran.err).not.toContain("-1743");
   });
 
   it("cannot open an app", { timeout: TIMEOUT }, async () => {
     const before = calculatorPids();
-    const ran = await sh("open -a Calculator");
-    expect(ran.code).not.toBe(0);
+    expectBlocked(await sh("open -a Calculator"), "Unable to find application");
     expect(calculatorPids()).toEqual(before);
   });
 
   it("cannot submit a launchd job", { timeout: TIMEOUT }, async () => {
     const ran = await sh(`launchctl submit -l ${LAUNCHD_LABEL} -- /usr/bin/true`);
     expect(ran.code).not.toBe(0);
+    expect(() => execFileSync("launchctl", ["list", LAUNCHD_LABEL], { stdio: "ignore" })).toThrow();
   });
 
   it("cannot reach the keychain", { timeout: TIMEOUT }, async () => {
+    // This covers the default search list only. Naming the keychain file
+    // directly is blocked in real use by the unreadable home folder, which
+    // this fixture's temp home does not reproduce.
     // Blocked, `security` cannot read the keychain search list and says so
     // before it prints "could not be found" for the empty search that
     // follows. Outside the sandbox only the "could not be found" line shows.
@@ -334,7 +354,7 @@ describe.skipIf(!isMac)("the real sandbox", () => {
 
   it("cannot reach the ssh agent", { timeout: TIMEOUT }, async () => {
     const ran = await sh("ssh-add -l");
-    expect(ran.code).not.toBe(0);
+    expectBlocked(ran, "Operation not permitted");
     expect(ran.out + ran.err).not.toContain("The agent has no identities");
     expect(ran.out).not.toMatch(/SHA256:|MD5:/);
   });

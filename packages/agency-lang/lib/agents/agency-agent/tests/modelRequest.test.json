@@ -102,6 +102,36 @@
       ]
     },
     {
+      "nodeName": "aLocalChoiceRunsLocal",
+      "input": "",
+      "expectedOutput": "\"qwen3.5-2b|openrouter/jev-1.14|openai/gpt-image-2\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aChatModelChoiceLeavesALocalPreset",
+      "input": "",
+      "expectedOutput": "\"hosted qwen3.5-2b|openrouter/jev-1.14|\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aLocalChoiceDropsThePresetEffort",
+      "input": "",
+      "expectedOutput": "\"none\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "flagsFromArgs",
       "input": "",
       "expectedOutput": "{\"slots\":{\"main\":\"opus\"},\"provider\":\"anthropic\",\"local\":null,\"effort\":null}",

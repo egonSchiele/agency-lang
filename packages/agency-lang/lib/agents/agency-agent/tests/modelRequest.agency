@@ -139,6 +139,41 @@ node modelFlagOverridesALocalPreset(): string {
   return local.model
 }
 
+def describeLocal(req: ModelRequest): string {
+  const local = localModelOf(req)
+  if (local == null) {
+    return "hosted"
+  }
+  return "${local.model}|${local.router}|${local.image}"
+}
+
+// A /local pick runs local on a hosted preset, and keeps the preset's
+// image model. The session's router choice beats the preset's.
+node aLocalChoiceRunsLocal(): string {
+  const preset = {
+    ...PRESET,
+    slots: { main: "preset-main", router: "openrouter/preset-router", image: "openai/gpt-image-2" }
+  }
+  const choices = { slots: { router: "openrouter/jev-1.14" }, local: "qwen3.5-2b" }
+  return describeLocal(request(noModelFlags(), preset, choices))
+}
+
+// A /model pick of a chat model leaves a local preset; a router pick
+// keeps it, with the router it names.
+node aChatModelChoiceLeavesALocalPreset(): string {
+  const preset = { local: "qwen3.5-2b" }
+  const chat = describeLocal(request(noModelFlags(), preset, { slots: { main: "claude-opus-4-8" } }))
+  const router = describeLocal(request(noModelFlags(), preset, { slots: { router: "openrouter/jev-1.14" } }))
+  return "${chat} ${router}"
+}
+
+// The preset's effort was chosen for its models, not the one /local picked.
+node aLocalChoiceDropsThePresetEffort(): string {
+  const preset = { ...PRESET, effort: "high" }
+  const effort = requestEffort(request(noModelFlags(), preset, { slots: {}, local: "qwen3.5-2b" }))
+  return effort ?? "none"
+}
+
 node flagsFromArgs(): ModelFlags {
   const args = {
     flags: { model: "main=opus", provider: "anthropic" },

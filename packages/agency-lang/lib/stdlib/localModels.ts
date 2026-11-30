@@ -1442,7 +1442,8 @@ export type ModelDownloadOptions = DownloadOptions & { kind?: ModelKind };
 
 /** Download a model and return where it is: the `.gguf` path, or the MLX
  *  model directory. `hubOptions` lets the CLI watch progress and lets tests
- *  point at a fake hub. */
+ *  point at a fake hub. A GGUF download reads only its `onEvent`, and
+ *  sends the same events an MLX download does. */
 export async function _downloadModel(
   value: string,
   cacheDir: string = "",
@@ -1483,7 +1484,7 @@ export async function _downloadModel(
     const mod = await loadLocalProvider();
     return await mod.resolveModel(target, dir);
   }
-  return await downloadGgufModel(dir, target, pinnedSha256(value), value);
+  return await downloadGgufModel(dir, target, pinnedSha256(value), value, hubOptions.onEvent);
 }
 
 /** `--kind` is written into the record an mlx: or diffusers: download

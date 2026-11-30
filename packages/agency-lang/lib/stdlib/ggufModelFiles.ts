@@ -4,6 +4,7 @@ import { root, stat, list, remove } from "../host/node/nodeFiles.js";
 import { loadLocalProvider } from "../runtime/localProvider.js";
 import { readDownloadManifest } from "./localModelManifest.js";
 import { verifyModelFile } from "./modelVerify.js";
+import type { DownloadEvent } from "./hubDownload.js";
 import {
   ggufModelDir,
   ggufModelSizeBytes,
@@ -75,14 +76,50 @@ export function removeGgufFolder(dir: string, uri: string): boolean {
   return true;
 }
 
+/** How far a GGUF download has got, as smoltalk-llama-cpp reports it. */
+type GgufProgress = { downloadedSize: number; totalSize: number };
+
+/** smoltalk-llama-cpp's `resolveModel`, with the `onProgress` it reads from
+ *  0.10.0. The `LlamaCppModule` type of the smoltalk this package pins
+ *  doesn't list the third argument yet. An older plugin ignores it and
+ *  draws its own progress bar. */
+type ResolveGgufModel = (
+  uri: string,
+  folder: string,
+  options?: { onProgress?: (progress: GgufProgress) => void },
+) => Promise<string>;
+
+/** A GGUF download's progress as the events an MLX download sends
+ *  (`DownloadEvent`): `file-start` with the size at the first report, then
+ *  `bytes` at every report. `started` says whether a download happened, so
+ *  the caller sends `file-done` and `verify` only then: a file the plugin
+ *  finds on disk reports nothing. */
+export function ggufProgressEvents(
+  uri: string,
+  emit: (event: DownloadEvent) => void,
+): { onProgress: (progress: GgufProgress) => void; started: () => boolean } {
+  let started = false;
+  const onProgress = (progress: GgufProgress): void => {
+    if (!started) {
+      started = true;
+      emit({ kind: "file-start", path: uri, size: progress.totalSize, resumedBytes: 0 });
+    }
+    emit({ kind: "bytes", done: progress.downloadedSize, total: progress.totalSize });
+  };
+  return { onProgress, started: () => started };
+}
+
 /** Download `uri` into its folder under `dir` unless it is already on disk,
  *  and return the file to load. The file is checked against `sha256` when
- *  there is one; `label` names the model in that error. */
+ *  there is one; `label` names the model in that error. With `onEvent`,
+ *  the download reports its progress there and draws no progress bar of
+ *  its own. */
 export async function downloadGgufModel(
   dir: string,
   uri: string,
   sha256: string | undefined,
   label: string,
+  onEvent?: (event: DownloadEvent) => void,
 ): Promise<string> {
   const onDisk = downloadedGgufFile(dir, uri);
   if (onDisk !== null) {
@@ -90,11 +127,20 @@ export async function downloadGgufModel(
   }
   const folder = ggufModelDir(dir, uri);
   const mod = await loadLocalProvider();
-  const resolved = await mod.resolveModel(uri, folder);
+  const resolveModel: ResolveGgufModel = mod.resolveModel;
+  const progress = onEvent === undefined ? null : ggufProgressEvents(uri, onEvent);
+  const resolved = await resolveModel(
+    uri,
+    folder,
+    progress === null ? {} : { onProgress: progress.onProgress },
+  );
+  const report = progress !== null && progress.started() ? onEvent : undefined;
+  report?.({ kind: "file-done", path: resolved });
   // A folder with a record returned above, so this file is either new or was
   // never verified, such as one a run interrupted during its hash check.
   if (sha256 !== undefined) {
     await verifyModelFile(resolved, sha256, label);
+    report?.({ kind: "verify", path: resolved, ok: true });
   }
   // Record-after-verify: a file that fails its hash check throws above, and
   // a folder with no record is not a model.

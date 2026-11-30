@@ -24,6 +24,7 @@ import {
   ModelFilters,
  } from "./modelFilters.agency"
 import {
+  LocalModel,
   ModelChoices,
   ModelFlags,
   ModelRequest,
@@ -69,7 +70,7 @@ import {
   loadSettings,
  } from "./settings.agency"
 import { notice } from "./notice.agency"
-import { providerFormExample, SLOTS } from "./slots.agency"
+import { isChatSlot, providerFormExample, SLOTS } from "./slots.agency"
 import { ToolLimits, applyToolLimits, startupLimitFlags } from "./toolLimits.agency"
 import {
   demoteProvider,
@@ -403,12 +404,19 @@ export def trySwitchModel(
     return failure(providerFormMessage(parsed.slot, parsed.model, "${parsed.slot}=${providerFormExample(parsed.slot)}"))
   }
   // A bare spec is the main slot, so a pick of the chat model always
-  // replaces the one the session had.
+  // replaces the one the session had, a /local pick included.
   next.slots[parsed.slot] = parsed.model
+  if (isChatSlot(parsed.slot)) {
+    next = withoutLocal(next)
+  }
   next = withoutStaleOptions(prior, next)
 
   const request = currentModelRequest(next)
   const settings = _startupModelSettings
+  const local = localModelOf(request)
+  if (local != null) {
+    return switchLocalSlot(next, local, before)
+  }
   const established = requestProvider(request, settings) != ""
   const all = resolveRequestAgainst(request, settings, ctx2, established, startupDefaultSlots())
   if (all is failure(reason)) {
@@ -425,6 +433,42 @@ export def trySwitchModel(
     resolved: resolved,
     changes: diffResolved(before, resolved)
   })
+}
+
+// A router, image or embedding pick on a session that runs a local model.
+// The chat model stays local: resolving the request as a hosted one would
+// put a hosted model in its place. A router or image model the request
+// leaves empty keeps the one the session runs now, as /local keeps it.
+def switchLocalSlot(
+  next: Session,
+  local: LocalModel,
+  before: Record<string, Resolved>,
+): Result<ModelSwitch> {
+  const router = if local.router != "" then local.router else explicitRouterSpec()
+  const image = if local.image != "" then local.image else imageSpec()
+  configureLocalModel(local.model, local.embedding, router, image)?
+  const resolved = getResolvedSlots()
+  return success({
+    session: next,
+    resolved: resolved,
+    changes: diffResolved(before, resolved)
+  })
+}
+
+def withoutLocal(session: Session): Session {
+  return filterEntries(session, \(value, field) -> field != "local")
+}
+
+/** The choices after a /local pick of `model`: the pick replaces the chat
+  model, and the options set for that model are dropped. The other slots
+  and the effort stay. */
+export def withLocalChoice(choices: ModelChoices, model: string): ModelChoices {
+  const others = filterEntries(choices.slots, \(value, slot) -> !isChatSlot(slot))
+  return {
+    ...withoutOptions(choices),
+    slots: others,
+    local: model
+  }
 }
 
 // The session's own model choices: what /model and the useLlmOptions tool
@@ -594,6 +638,9 @@ export def useLocalModel(model: string): Result<boolean> {
   const before = getResolvedSlots()
   const router = explicitRouterSpec()
   configureLocalModel(model, "", router, imageSpec())?
+  // Kept in the choices, so the last settings, `/preset save` and the
+  // preset's changes all see the pick, as they see a /model pick.
+  _choices = withLocalChoice(_choices, model)
   applySharedMaxTokens()
   configureSearch(true)
   for (change in diffResolved(before, getResolvedSlots())) {
@@ -813,10 +860,12 @@ export def parsePresetCommand(cmd: string): PresetCommand {
   return { kind: "switch", name: rest }
 }
 
-/** /local moves the session to a local model without changing its
-  request, so the request no longer describes the models the session runs.
+/** Whether the session runs a local model and its request says hosted,
+  or the other way round. /local keeps its pick in the choices, so this is
+  a session an older agent saved after a /local, which it kept nowhere.
+  The request no longer describes the models the session runs, so
   `/preset save` and the last settings (lastSettings.agency) both refuse
-  to copy such a session. */
+  to copy it. */
 export def movedByLocalCommand(request: ModelRequest): boolean {
   const main = getResolvedSlots()["main"]
   const runsLocal = main != null && main.via == "local"
@@ -894,7 +943,7 @@ export def notePresetBaseline() {
 def compareWithPreset(target: string, choices: ModelChoices): Result<PresetComparison> {
   const request = currentModelRequest(choices)
   if (movedByLocalCommand(request)) {
-    return failure("Not saved: this session moved to or from a local model with /local, which a save cannot copy. Start with --local or a local preset, then save.")
+    return failure("Not saved: this session switched to a local model with /local in an older version of the agent, which a save cannot copy. Use /local again, then save.")
   }
   const preset = sessionSnapshot(choices, getResolvedSlots())
   const checked = checkPreset(target, preset, false)
@@ -917,7 +966,7 @@ def compareWithPreset(target: string, choices: ModelChoices): Result<PresetCompa
 /** What this session changed from its active preset as it took it: one
   line a field, in `/preset save`'s words, such as `effort: (none) → low`.
   Empty with no active preset (a deleted one is no longer active), and
-  after `/local`, which a save can't copy. Reads only memory, so the pause
+  after a /local an older agent made, which a save can't copy. Reads only memory, so the pause
   can call it. */
 export def presetChanges(choices: ModelChoices): string[] {
   const baseline = _presetBaseline

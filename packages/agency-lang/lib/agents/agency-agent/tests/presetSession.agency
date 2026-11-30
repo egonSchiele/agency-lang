@@ -25,6 +25,7 @@ import {
   sharedMaxTokens,
   switchModel,
   switchPreset,
+  useLocalModel,
  } from "../lib/session.agency"
 import { setStartupLimitFlags } from "../lib/toolLimits.agency"
 import { applyResolved, configureLocalModel, explicitRouterSpec, getResolvedSlots } from "../shared.agency"
@@ -388,6 +389,25 @@ node savedPresetIsUsableAtOnce(): boolean {
   return isSuccess(switched)
 }
 
+// On a local preset, another /local pick shows as a change, and a save
+// writes it to the preset.
+node localPickOnALocalPresetIsSaved(): string {
+  if (!useSavedPresets({ small: { local: "mlx:mlx-community/Qwen3-4B-4bit" } })) {
+    return "not sandboxed"
+  }
+  setModelChoices(noModelChoices())
+  notePresetBaseline()
+  const used = useLocalModel("mlx:mlx-community/Qwen3-8B-4bit")
+  if (used is failure(reason)) {
+    return "failed: ${reason}"
+  }
+  const changes = presetChanges(modelChoices())
+  saveSessionPreset("", modelChoices())
+  const saved = JSON.parse(settingsText()).presets.small
+  return "${JSON.stringify(changes)} || ${JSON.stringify(saved)}"
+}
+
+// A session an older agent moved with /local kept the pick nowhere.
 node saveAfterLocalSwitchIsRefused(): boolean {
   if (!useSavedPresets(SAVED_PRESETS)) {
     return false
@@ -395,7 +415,7 @@ node saveAfterLocalSwitchIsRefused(): boolean {
   applyResolved({
     main: { model: "qwen", provider: "mlx", via: "local" }
   })
-  return saveSessionPreset("", noModelChoices())[0].startsWith("Not saved: this session moved")
+  return saveSessionPreset("", noModelChoices())[0].startsWith("Not saved: this session switched to a local model")
 }
 
 node saveLeavesABrokenFileAlone(): string {

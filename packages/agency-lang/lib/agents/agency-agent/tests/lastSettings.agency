@@ -21,6 +21,7 @@ import {
   modelChoices,
   setModelChoices,
   setStartupModelFlags,
+  useLocalModel,
  } from "../lib/session.agency"
 import { configureLocalModel, getResolvedSlots } from "../shared.agency"
 
@@ -111,10 +112,41 @@ node portableChoicesKeepTheProvider(): string {
   return "${JSON.stringify(detected)} ${JSON.stringify(fixed)} ${JSON.stringify(effortOnly)}"
 }
 
-// `/local` moves the session to a local model without changing its
-// choices, so its resolved slots no longer match them. A change after it
-// is not remembered: the local slots would be kept as hosted specs. The
-// file keeps what the last hosted change wrote.
+// With no preset, a /local pick is kept with the other choices.
+node keepsALocalPick(): string {
+  return JSON.stringify(lastSettingsOf("", { slots: {}, local: "qwen3.5-2b", effort: "low" }))
+}
+
+// A /local pick is remembered, and the next start reads it back from the
+// file and runs local. An MLX model needs no download and no server to
+// start.
+node localPickIsRememberedThroughTheFile(): string {
+  if (usingDefaultAgentHome()) {
+    return "not sandboxed"
+  }
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setStartupModelFlags(noModelFlags(), {})
+  setCurrentRecord({ id: "s1", cwd: "/work", brain: "", created: 1, lastActive: 1, turns: 0, title: "" })
+  setModelChoices({ slots: { main: "anthropic/claude-opus-4-8" } })
+  applyModelRequest(currentModelRequest(modelChoices()), {})
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "failed: ${reason}"
+  }
+  rememberSettings("", modelChoices())
+  const saved = readLastSettings()
+  const started = startWith(saved, PLAIN_START)
+  if (started is failure(reason)) {
+    return "failed: ${reason}"
+  }
+  const main = getResolvedSlots()["main"]
+  return "${JSON.stringify(saved)}|${main.provider}/${main.model}|${started.value.length}"
+}
+
+// An older agent's `/local` moved the session to a local model without
+// changing its choices, so its resolved slots no longer match them. A
+// change after it is not remembered: the local slots would be kept as
+// hosted specs. The file keeps what the last hosted change wrote.
 node changeAfterLocalIsNotRemembered(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"

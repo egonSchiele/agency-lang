@@ -332,6 +332,16 @@
       ]
     },
     {
+      "nodeName": "localPickOnALocalPresetIsSaved",
+      "input": "",
+      "expectedOutput": "\"[\\\"local: mlx:mlx-community/Qwen3-4B-4bit → mlx:mlx-community/Qwen3-8B-4bit\\\"] || {\\\"local\\\":\\\"mlx:mlx-community/Qwen3-8B-4bit\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "saveAfterLocalSwitchIsRefused",
       "input": "",
       "expectedOutput": "true",

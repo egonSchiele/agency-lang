@@ -112,6 +112,29 @@ A preset with `local` runs `configureLocalModel`, the same call `--local`
 makes. A local model that fails to load ends the process, from startup or
 from `/preset`.
 
+### A /local pick
+
+`/local qwen3.5-2b` (and the `local` answer a front-end sends) keeps the
+pick in the session's choices, as `choices.local`, the way `/model` keeps
+a pick in `choices.slots`. So the last settings, `/preset save` and the
+preset's changes all see it. The two replace each other:
+
+- `/local` drops the chat model from `choices.slots`, and the options set
+  for it (`withLocalChoice`). The router, the image model and the effort
+  stay.
+- `/model <chat model>` drops `choices.local`.
+
+`localModelOf` reads the choices first: `choices.local` runs local, and a
+chat model in `choices.slots` runs hosted, whatever `--local` or a local
+preset says. A router, image or embedding pick on a local session keeps
+the chat model local (`switchLocalSlot`), where resolving it as a hosted
+request would replace it.
+
+A session saved by an agent from before this kept the pick nowhere, so
+its request still says hosted while it runs local. `movedByLocalCommand`
+finds it, and the last settings and `/preset save` refuse to copy it. A
+second `/local` fixes it.
+
 `applyModelRequest` does not set up web search. Startup runs
 `configureSearch` once. `/preset` runs it only when the switch moves
 between a local and a hosted model, because `configureSearch` reads and
@@ -154,8 +177,9 @@ one concept answers "what does a new chat start with".
   `/preset` that worked. A person types those; the model can't. A session with no record (incognito, one-shot)
   writes nothing, and nor does one started with a model flag or
   `--effort`: those flags aren't `ModelChoices`, so a write would keep
-  part of what it ran. `/local` isn't remembered. There is no tool to set
-  a default preset any more.
+  part of what it ran. A `/local` pick is remembered like a `/model`
+  one, as `choices.local` (see "A /local pick" below). There is no tool
+  to set a default preset any more.
 - **When it is read:** at every start that names no preset, model flag
   or effort flag, `-p` included
   (`startPresetAndModels`).
@@ -460,10 +484,11 @@ These are not copied: values from `settings.model`, which still apply at
 the next start; the default router, which is not in `requestLayers`; and
 the `default` flag, which `applyPresetEdit` keeps on the saved entry.
 
-A session that `/local` moved is refused. `/local` calls
-`configureLocalModel` without changing the `ModelRequest`, so the request
-no longer describes the models the session runs. The check compares the
-`main` slot's `via` (`"local"`) with `requestIsLocal`.
+A `/local` pick is saved as the preset's `local`, since it is in the
+request (`choices.local`). A session an older agent moved with `/local`
+is refused: that agent kept the pick nowhere, so the request no longer
+describes the models the session runs. The check compares the `main`
+slot's `via` (`"local"`) with `requestIsLocal`.
 
 The write uses `with approve`, as `saveSettings` does for a preference
 the user just changed, and the policy in the chain still decides. The

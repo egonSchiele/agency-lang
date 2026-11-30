@@ -277,6 +277,20 @@ export type HostRandom = {
 export type Command =
   { kind: "program"; program: string; args: string[] } | { kind: "shell"; script: string };
 
+/** What a shell command may touch, as absolute folder paths. */
+export type ShellSandbox = {
+  /** Folders the command may write in. */
+  writable: string[];
+  /** Folders inside a writable one that stay read-only, with all they hold. */
+  protected: string[];
+  /** Paths that cannot be replaced, renamed or removed. What is inside one stays writable. */
+  pinned: string[];
+  /** Folders the command may not read. */
+  unreadable: string[];
+  /** Folders inside an unreadable one that it may read. */
+  readable: string[];
+};
+
 export type RunOptions = {
   /** The working directory; the host's own when left out. */
   cwd?: string;

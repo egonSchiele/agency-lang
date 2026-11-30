@@ -198,6 +198,25 @@ file, or split into parts, as described below. Every load goes through
 `_downloadModel` too, and it downloads nothing when the model is already on
 disk.
 
+### Progress
+
+A GGUF download reports to `_downloadModel`'s `onEvent` with the events an
+MLX download sends (`DownloadEvent` in `hubDownload.ts`): `file-start`,
+`bytes` as it goes, `file-done`, and `verify` when the model has a pinned
+hash. Each event names the download by its URI, as an MLX download names
+a file by the same path in each. `ggufProgressEvents` turns
+smoltalk-llama-cpp's `onProgress` into them. So `agency local download`
+prints one kind of progress for both backends, and an app can show a GGUF
+download in its own window. A model already on disk sends nothing.
+`resumedBytes` is always 0: `onProgress` gives only the bytes so far and
+the total, so it can't say whether a download picked up a partial file.
+
+With an `onEvent`, node-llama-cpp draws no bar. With none, as for a model
+downloaded when a session starts, smoltalk-llama-cpp draws its bar only
+when stdout is a terminal, because the bar is written to stdout.
+smoltalk-llama-cpp reads `onProgress` from 0.10.0. An older one ignores it
+and draws its bar, so the events don't come, but the download still works.
+
 ### A tag or a file
 
 A catalog URI usually names a quant tag, `hf:unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M`,

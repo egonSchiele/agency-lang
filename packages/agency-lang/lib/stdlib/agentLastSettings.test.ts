@@ -46,6 +46,14 @@ describe("the last settings file", () => {
     });
   });
 
+  it("reads back a /local pick", async () => {
+    await withHome(async (home) => {
+      const local = { preset: "", choices: { slots: {}, local: "qwen3.5-2b", effort: "low" } };
+      await _writeLastSettings(home, local);
+      expect(await _readLastSettings(home)).toEqual(local);
+    });
+  });
+
   it("reads a missing file as null", async () => {
     await withHome(async (home) => {
       expect(await _readLastSettings(home)).toBeNull();
@@ -64,6 +72,7 @@ describe("the last settings file", () => {
       { ...VALID, choices: { ...VALID.choices, slots: [] } },
       { ...VALID, choices: { ...VALID.choices, slots: { main: 3 } } },
       { ...VALID, choices: { ...VALID.choices, effort: 4 } },
+      { ...VALID, choices: { ...VALID.choices, local: 4 } },
       { ...VALID, preset: null },
       { preset: "big" },
     ];

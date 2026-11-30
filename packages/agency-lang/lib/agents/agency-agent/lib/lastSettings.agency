@@ -41,9 +41,9 @@ export type LastSettings = {
 
 /** The settings to keep for new chats. A preset is kept by its name
   alone: changes made on top of it are this session's, and `/preset save`
-  is how they reach the preset. With no preset, the choices are kept, but
-  not the options: they can name a server, and the coordinator's
-  useLlmOptions tool can set them. */
+  is how they reach the preset. With no preset, the choices are kept, a
+  /local pick with them, but not the options: they can name a server, and
+  the coordinator's useLlmOptions tool can set them. */
 export def lastSettingsOf(preset: string, choices: ModelChoices): LastSettings {
   if (preset != "") {
     return {
@@ -56,6 +56,9 @@ export def lastSettingsOf(preset: string, choices: ModelChoices): LastSettings {
   // whole file.
   let kept: ModelChoices = {
     slots: filterEntries(choices.slots, \(model, slot) -> isKnownSlot(slot))
+  }
+  if (choices.local != null) {
+    kept = { ...kept, local: choices.local }
   }
   if (choices.effort != null) {
     kept = { ...kept, effort: choices.effort }
@@ -98,8 +101,11 @@ export def checkedChoices(last: LastSettings): Result<ModelChoices> {
   if (unknown.length > 0) {
     return failure("they name the model slot ${unknown.join(", ")}, which no longer exists")
   }
-  const choices: ModelChoices = {
+  let choices: ModelChoices = {
     slots: last.choices.slots
+  }
+  if (last.choices.local != null) {
+    choices = { ...choices, local: last.choices.local }
   }
   const effort = last.choices.effort
   if (effort != null && EFFORT_CHOICES.includes(effort)) {
@@ -212,9 +218,9 @@ def startWithout(start: StartRequest, warning: string): Result<string[]> {
 /** Keep this session's preset, or with no preset its choices, for new
   chats (`lastSettingsOf`). Only a session that is saved, and that started
   with no model or effort flag, writes them. An incognito session has no
-  record, so it writes nothing. Nor does one `/local` moved: its choices
-  no longer describe the models it runs, and its resolved slots are local
-  (`/preset save` refuses it the same way). A write that fails is a
+  record, so it writes nothing. Nor does one an older agent moved with
+  `/local`, which kept the pick nowhere: its choices no longer describe
+  the models it runs (`/preset save` refuses it the same way). A write that fails is a
   warning: the change it follows still counts. */
 export def rememberSettings(preset: string, choices: ModelChoices) {
   if (currentRecord() == null || startedWithModelFlags()) {

@@ -4,7 +4,7 @@
   for by hand. Each function makes one change. What it could not do is a
   notice at level `error`, which the terminal's trace prints.
 
-  A model or preset change that works is kept for new sessions
+  A model, /local or preset change that works is kept for new sessions
   (lastSettings.agency). Only a person's command reaches these functions,
   so the model can't change what new sessions start with.
 */
@@ -88,6 +88,7 @@ export def useLocal(model: string) {
     return
   }
   notice("Switched to local model: ${model}")
+  rememberSettings(activePresetName(), modelChoices())
 }
 
 /** `/settings`: save one capability override and apply it. */

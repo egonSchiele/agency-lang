@@ -139,6 +139,60 @@ node modelFlagOverridesALocalPreset(): string {
   return local.model
 }
 
+def describeLocal(req: ModelRequest): string {
+  const local = localModelOf(req)
+  if (local == null) {
+    return "hosted"
+  }
+  return "${local.model}|${local.embedding}|${local.router}|${local.image}"
+}
+
+// A /local pick runs local on a hosted preset, and keeps the preset's
+// image model. The session's router choice beats the preset's. The
+// preset's hosted embedding model is left out: a local model can't embed
+// with it.
+node aLocalChoiceRunsLocal(): string {
+  const preset = {
+    ...PRESET,
+    slots: {
+      main: "preset-main",
+      embedding: "openai/text-embedding-3-small",
+      router: "openrouter/preset-router",
+      image: "openai/gpt-image-2"
+    }
+  }
+  const choices = { slots: { router: "openrouter/jev-1.14" }, local: "qwen3.5-2b" }
+  return describeLocal(request(noModelFlags(), preset, choices))
+}
+
+// A local embedding model the session chose is kept, over a local
+// preset's.
+node aLocalChoiceKeepsALocalEmbedding(): string {
+  const preset = {
+    local: "qwen3.5-2b",
+    slots: { embedding: "mlx/preset-embed" }
+  }
+  const chosen = describeLocal(request(noModelFlags(), preset, { slots: { embedding: "mlx/nomic-embed" } }))
+  const presets = describeLocal(request(noModelFlags(), preset, noModelChoices()))
+  return "${chosen} ${presets}"
+}
+
+// A /model pick of a chat model leaves a local preset; a router pick
+// keeps it, with the router it names.
+node aChatModelChoiceLeavesALocalPreset(): string {
+  const preset = { local: "qwen3.5-2b" }
+  const chat = describeLocal(request(noModelFlags(), preset, { slots: { main: "claude-opus-4-8" } }))
+  const router = describeLocal(request(noModelFlags(), preset, { slots: { router: "openrouter/jev-1.14" } }))
+  return "${chat} ${router}"
+}
+
+// The preset's effort was chosen for its models, not the one /local picked.
+node aLocalChoiceDropsThePresetEffort(): string {
+  const preset = { ...PRESET, effort: "high" }
+  const effort = requestEffort(request(noModelFlags(), preset, { slots: {}, local: "qwen3.5-2b" }))
+  return effort ?? "none"
+}
+
 node flagsFromArgs(): ModelFlags {
   const args = {
     flags: { model: "main=opus", provider: "anthropic" },
@@ -162,6 +216,33 @@ node localWithChatFlagIsAnError(): boolean {
     positionals: []
   }
   return isFailure(modelFlagsFromArgs(args))
+}
+
+// A local model can't embed with a hosted model, so --local refuses one
+// at startup, with a message about the flag.
+node localWithHostedEmbeddingFlagIsRefused(): string {
+  const args = {
+    flags: { local: "qwen3.5-2b", model: "embedding=openai/text-embedding-3-small" },
+    positionals: []
+  }
+  const parsed = modelFlagsFromArgs(args)
+  if (parsed is failure(reason)) {
+    return reason
+  }
+  return "accepted"
+}
+
+// A hosted embedding model is left out of a local model wherever it comes
+// from: a flag on a hosted start that /local moved, or a local preset.
+node aHostedEmbeddingIsLeftOut(): string {
+  const flags = { ...noModelFlags(), slots: { embedding: "openai/text-embedding-3-small" } }
+  const fromFlag = describeLocal(request(flags, null, { slots: {}, local: "qwen3.5-2b" }))
+  const preset = {
+    local: "qwen3.5-2b",
+    slots: { embedding: "openai/text-embedding-3-small" }
+  }
+  const fromPreset = describeLocal(request(noModelFlags(), preset, noModelChoices()))
+  return "${fromFlag} ${fromPreset}"
 }
 
 node localWithEmbeddingFlagIsFine(): ModelFlags {

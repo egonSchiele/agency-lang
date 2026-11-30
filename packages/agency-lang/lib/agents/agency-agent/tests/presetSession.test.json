@@ -332,6 +332,66 @@
       ]
     },
     {
+      "nodeName": "localPickOnALocalPresetIsSaved",
+      "input": "",
+      "expectedOutput": "\"[\\\"local: mlx:mlx-community/Qwen3-4B-4bit → mlx:mlx-community/Qwen3-8B-4bit\\\"] || {\\\"local\\\":\\\"mlx:mlx-community/Qwen3-8B-4bit\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aHostedEmbeddingStaysOutOfALocalSession",
+      "input": "",
+      "expectedOutput": "\"{\\\"slots\\\":{\\\"router\\\":\\\"openrouter/jev-1.14\\\"},\\\"local\\\":\\\"mlx:mlx-community/Qwen3-4B-4bit\\\"}|mlx\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aLocalSaveOnAHostedPresetLeavesItsEmbedding",
+      "input": "",
+      "expectedOutput": "\"{\\\"slots\\\":{\\\"router\\\":\\\"openrouter/jev-1.14\\\"},\\\"local\\\":\\\"mlx:mlx-community/Qwen3-4B-4bit\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aHostedEmbeddingFlagAllowsLocal",
+      "input": "",
+      "expectedOutput": "\"mlx\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aHostedEmbeddingPickOnALocalSessionIsRefused",
+      "input": "",
+      "expectedOutput": "\"Could not switch model: a session on a local model embeds only with a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>.|taken|{\\\"embedding\\\":\\\"mlx/mlx-community/nomic-embed-text\\\"}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aJudgePickOnALocalSessionIsRefused",
+      "input": "",
+      "expectedOutput": "\"Could not switch model: a session on a local model has no judge. Switch to a hosted chat model with /model first.|{}\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "saveAfterLocalSwitchIsRefused",
       "input": "",
       "expectedOutput": "true",

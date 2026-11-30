@@ -25,6 +25,7 @@ import {
   sharedMaxTokens,
   switchModel,
   switchPreset,
+  useLocalModel,
  } from "../lib/session.agency"
 import { setStartupLimitFlags } from "../lib/toolLimits.agency"
 import { applyResolved, configureLocalModel, explicitRouterSpec, getResolvedSlots } from "../shared.agency"
@@ -388,6 +389,117 @@ node savedPresetIsUsableAtOnce(): boolean {
   return isSuccess(switched)
 }
 
+// On a local preset, another /local pick shows as a change, and a save
+// writes it to the preset.
+node localPickOnALocalPresetIsSaved(): string {
+  if (!useSavedPresets({ small: { local: "mlx:mlx-community/Qwen3-4B-4bit" } })) {
+    return "not sandboxed"
+  }
+  setModelChoices(noModelChoices())
+  notePresetBaseline()
+  const used = useLocalModel("mlx:mlx-community/Qwen3-8B-4bit")
+  if (used is failure(reason)) {
+    return "failed: ${reason}"
+  }
+  const changes = presetChanges(modelChoices())
+  saveSessionPreset("", modelChoices())
+  const saved = JSON.parse(settingsText()).presets.small
+  return "${JSON.stringify(changes)} || ${JSON.stringify(saved)}"
+}
+
+// A hosted embedding model chosen before /local is dropped with the chat
+// model, so a router pick after it keeps the session local. A local model
+// can't embed with a hosted one, and configureLocalModel refuses it.
+node aHostedEmbeddingStaysOutOfALocalSession(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setEnv("OPENAI_API_KEY", "test-key") with approve
+  setStartupModelFlags(noModelFlags(), {})
+  setModelChoices({ slots: { main: "anthropic/claude-opus-4-8", embedding: "openai/text-embedding-3-small" } })
+  applyModelRequest(currentModelRequest(modelChoices()), {})
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "local failed: ${reason}"
+  }
+  const routed = applyModelSpec(ROUTER_CHOICE)
+  if (routed is failure(reason)) {
+    return "router failed: ${reason}"
+  }
+  const main = getResolvedSlots()["main"]
+  return "${JSON.stringify(modelChoices())}|${main.provider}"
+}
+
+// A hosted preset's embedding model was chosen for its hosted model. After
+// /local, a router pick works and a save writes a preset that loads.
+node aLocalSaveOnAHostedPresetLeavesItsEmbedding(): string {
+  const small = { provider: "anthropic", slots: { main: "claude-sonnet-4-6", embedding: "openai/text-embedding-3-small" } }
+  if (!useSavedPresets({ small: small })) {
+    return "not sandboxed"
+  }
+  setEnv("OPENAI_API_KEY", "test-key") with approve
+  setModelChoices(noModelChoices())
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "local failed: ${reason}"
+  }
+  const routed = applyModelSpec(ROUTER_CHOICE)
+  if (routed is failure(reason)) {
+    return "router failed: ${reason}"
+  }
+  saveSessionPreset("", modelChoices())
+  return JSON.stringify(JSON.parse(settingsText()).presets.small)
+}
+
+// A session started hosted with a hosted embedding flag can still move
+// to a local model: the local model leaves the embedding out.
+node aHostedEmbeddingFlagAllowsLocal(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setEnv("OPENAI_API_KEY", "test-key") with approve
+  setStartupModelFlags({ ...noModelFlags(), slots: { embedding: "openai/text-embedding-3-small" } }, {})
+  setModelChoices(noModelChoices())
+  applyModelRequest(currentModelRequest(noModelChoices()), {})
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "local failed: ${reason}"
+  }
+  const main = getResolvedSlots()["main"]
+  return main.provider
+}
+
+// A local model leaves a hosted embedding model out, so a pick of one is
+// refused rather than kept and never run. A local one is taken.
+node aHostedEmbeddingPickOnALocalSessionIsRefused(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setStartupModelFlags(noModelFlags(), {})
+  setModelChoices(noModelChoices())
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "local failed: ${reason}"
+  }
+  const hosted = applyModelSpec("embedding=openai/text-embedding-3-small")
+  const local = applyModelSpec("embedding=mlx/mlx-community/nomic-embed-text")
+  const refused = if hosted is failure(reason) then reason else "accepted"
+  const taken = if local is failure(reason) then reason else "taken"
+  return "${refused}|${taken}|${JSON.stringify(modelChoices().slots)}"
+}
+
+// A local model has no judge, so a judge pick is refused, not kept and
+// never run.
+node aJudgePickOnALocalSessionIsRefused(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setStartupModelFlags(noModelFlags(), {})
+  setModelChoices(noModelChoices())
+  const used = useLocalModel("mlx:mlx-community/Qwen3-4B-4bit")
+  if (used is failure(reason)) {
+    return "local failed: ${reason}"
+  }
+  const judged = applyModelSpec("judge=openai/gpt-5.5")
+  if (judged is failure(reason)) {
+    return "${reason}|${JSON.stringify(modelChoices().slots)}"
+  }
+  return "applied"
+}
+
+// A session an older agent moved with /local kept the pick nowhere.
 node saveAfterLocalSwitchIsRefused(): boolean {
   if (!useSavedPresets(SAVED_PRESETS)) {
     return false
@@ -395,7 +507,7 @@ node saveAfterLocalSwitchIsRefused(): boolean {
   applyResolved({
     main: { model: "qwen", provider: "mlx", via: "local" }
   })
-  return saveSessionPreset("", noModelChoices())[0].startsWith("Not saved: this session moved")
+  return saveSessionPreset("", noModelChoices())[0].startsWith("Not saved: this session switched to a local model")
 }
 
 node saveLeavesABrokenFileAlone(): string {

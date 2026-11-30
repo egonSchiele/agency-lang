@@ -102,6 +102,46 @@
       ]
     },
     {
+      "nodeName": "aLocalChoiceRunsLocal",
+      "input": "",
+      "expectedOutput": "\"qwen3.5-2b||openrouter/jev-1.14|openai/gpt-image-2\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aLocalChoiceKeepsALocalEmbedding",
+      "input": "",
+      "expectedOutput": "\"qwen3.5-2b|mlx/nomic-embed|| qwen3.5-2b|mlx/preset-embed||\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aChatModelChoiceLeavesALocalPreset",
+      "input": "",
+      "expectedOutput": "\"hosted qwen3.5-2b||openrouter/jev-1.14|\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aLocalChoiceDropsThePresetEffort",
+      "input": "",
+      "expectedOutput": "\"none\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "flagsFromArgs",
       "input": "",
       "expectedOutput": "{\"slots\":{\"main\":\"opus\"},\"provider\":\"anthropic\",\"local\":null,\"effort\":null}",
@@ -125,6 +165,26 @@
       "nodeName": "localWithChatFlagIsAnError",
       "input": "",
       "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "localWithHostedEmbeddingFlagIsRefused",
+      "input": "",
+      "expectedOutput": "\"With --local, the embedding slot must name a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>.\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aHostedEmbeddingIsLeftOut",
+      "input": "",
+      "expectedOutput": "\"qwen3.5-2b||| qwen3.5-2b|||\"",
       "evaluationCriteria": [
         {
           "type": "exact"

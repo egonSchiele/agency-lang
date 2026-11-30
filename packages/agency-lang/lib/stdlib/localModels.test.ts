@@ -5,6 +5,7 @@ import * as os from "os";
 import * as path from "path";
 import { createHash } from "node:crypto";
 import { startFakeHub } from "./__tests__/fakeHub.js";
+import type { DownloadEvent } from "./hubDownload.js";
 import { readMlxModelRecord, writeMlxModelRecord, isMlxModelComplete } from "./mlxModelRecord.js";
 import {
   CURATED_LOCAL_MODELS,
@@ -339,9 +340,11 @@ describe("provider register + download (fake plugin module)", () => {
       import * as fs from "node:fs";
       import * as path from "node:path";
       export class LlamaCPP extends BaseClient { async textSync() { return { success: true, value: { output: "x", toolCalls: [] } }; } }
-      export async function resolveModel(target, dir) {
+      export async function resolveModel(target, dir, options) {
         fs.mkdirSync(dir, { recursive: true });
         const file = path.join(dir, "model.gguf");
+        options?.onProgress?.({ downloadedSize: 2, totalSize: 8 });
+        options?.onProgress?.({ downloadedSize: 8, totalSize: 8 });
         fs.writeFileSync(file, "FAKE:" + target);
         return file;
       }`,
@@ -379,6 +382,23 @@ describe("provider register + download (fake plugin module)", () => {
       files: { "model.gguf": fs.statSync(out).size },
     });
     expect(readDownloadManifest(dir)).toEqual({});
+  });
+
+  // The same events an MLX download sends, so one listener shows both.
+  // Each names the download by the same path, here its URI.
+  it("reports a GGUF download's progress to onEvent, and nothing for a model on disk", async () => {
+    process.env.AGENCY_LLAMA_PROVIDER_MODULE = fakeModule();
+    const events: DownloadEvent[] = [];
+    await _downloadModel("hf:org/repo:Q4", dir, { onEvent: (e) => events.push(e) });
+    expect(events).toEqual([
+      { kind: "file-start", path: "hf:org/repo:Q4", size: 8, resumedBytes: 0 },
+      { kind: "bytes", done: 2, total: 8 },
+      { kind: "bytes", done: 8, total: 8 },
+      { kind: "file-done", path: "hf:org/repo:Q4" },
+    ]);
+    events.length = 0;
+    await _downloadModel("hf:org/repo:Q4", dir, { onEvent: (e) => events.push(e) });
+    expect(events).toEqual([]);
   });
 
   it("a second call loads the recorded file without downloading it again", async () => {

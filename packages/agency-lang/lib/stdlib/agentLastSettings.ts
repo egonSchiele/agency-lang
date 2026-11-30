@@ -17,9 +17,9 @@ import { isPlainObject } from "../utils/isPlainObject.js";
  */
 
 /** The stored part of a session's model choices (`ModelChoices` in
- *  `lib/agents/agency-agent/lib/modelRequest.agency`). Never its
- *  `llmOptions`: they can name a server. */
-export type LastChoices = { slots: Record<string, string>; effort?: string };
+ *  `lib/agents/agency-agent/lib/modelRequest.agency`). `local` is a
+ *  /local pick. Never its `llmOptions`: they can name a server. */
+export type LastChoices = { slots: Record<string, string>; local?: string; effort?: string };
 
 /** What a new session starts with. `preset` is a saved preset's name, or
  *  "" for none. */
@@ -44,11 +44,19 @@ function choicesIn(value: unknown): LastChoices | null {
   if (!isPlainObject(value) || !isStringRecord(value.slots) || holdsAPin(value)) {
     return null;
   }
-  if (value.effort !== undefined && typeof value.effort !== "string") {
+  const { local, effort } = value;
+  if (!isOptionalString(local) || !isOptionalString(effort)) {
     return null;
   }
-  const choices: LastChoices = { slots: { ...value.slots } };
-  return value.effort === undefined ? choices : { ...choices, effort: value.effort };
+  return {
+    slots: { ...value.slots },
+    ...(local === undefined ? {} : { local }),
+    ...(effort === undefined ? {} : { effort }),
+  };
+}
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === "string";
 }
 
 function lastSettingsIn(value: unknown): LastSettings | null {

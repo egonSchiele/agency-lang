@@ -1,7 +1,24 @@
+import { spawnSync } from "child_process";
+import { existsSync } from "fs";
 import type { ShellSandbox } from "../host.js";
 import { SEATBELT_BASE, SEATBELT_SERVICES } from "./seatbeltBase.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+
+let probed: boolean | null = null;
+
+/** Whether this process can put a command in a sandbox: macOS, with
+ *  `sandbox-exec`, and not already inside a sandbox of its own, where
+ *  `sandbox-exec` fails on every profile. Asked once for the process. */
+export function canApplyProfile(): boolean {
+  if (probed === null) {
+    probed =
+      process.platform === "darwin" &&
+      existsSync(SANDBOX_EXEC) &&
+      spawnSync(SANDBOX_EXEC, ["-p", "(version 1)(allow default)", "/usr/bin/true"]).status === 0;
+  }
+  return probed;
+}
 
 export type SpawnTarget = { file: string; args: string[] };
 

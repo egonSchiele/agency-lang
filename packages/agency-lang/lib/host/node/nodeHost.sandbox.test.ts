@@ -1,0 +1,119 @@
+// A host's shell sandbox: when it has one, and what a sandboxed run does.
+// The rows that run the real `sandbox-exec` skip off a Mac, and fail inside
+// another sandbox (an agent's own shell), where `sandbox-exec` cannot nest.
+
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "fs";
+import os from "os";
+import path from "path";
+import { afterAll, describe, expect, it } from "vitest";
+import type { ShellSandbox } from "../host.js";
+import { browserHost } from "../browserHost.js";
+import { memoryHost } from "../memoryHost.js";
+import { nodeHost } from "./nodeHost.js";
+import { sandboxedEnvironment } from "./nodeSubprocess.js";
+import { SANDBOX_EXEC } from "./seatbelt.js";
+
+const mac = process.platform === "darwin" && existsSync(SANDBOX_EXEC);
+const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sandbox-host-")));
+// Another temp folder: the test's sandbox lets a command write only `dir`.
+const outside = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sandbox-host-outside-")));
+const sandbox: ShellSandbox = {
+  writable: [dir],
+  protected: [],
+  pinned: [],
+  unreadable: [],
+  readable: [],
+};
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
+});
+
+describe("a host's shell sandbox", () => {
+  it("a host given no sandbox has none", () => {
+    expect(nodeHost({ cwd: dir }).subprocess.sandbox()).toBeNull();
+  });
+
+  it("a host given null has none", () => {
+    expect(nodeHost({ cwd: dir, sandbox: null }).subprocess.sandbox()).toBeNull();
+  });
+
+  it("has none when sandbox-exec cannot apply a profile", () => {
+    const host = nodeHost({ cwd: dir, sandbox, sandboxProbe: () => false });
+    expect(host.subprocess.sandbox()).toBeNull();
+  });
+
+  it("has the one it was given when the probe passes", () => {
+    const host = nodeHost({ cwd: dir, sandbox, sandboxProbe: () => true });
+    expect(host.subprocess.sandbox()).toEqual(sandbox);
+  });
+
+  it.skipIf(mac)("a host off the Mac has none, whatever it was given", () => {
+    expect(nodeHost({ cwd: dir, sandbox }).subprocess.sandbox()).toBeNull();
+  });
+
+  it("refuses a sandboxed run when it has no sandbox", async () => {
+    const host = nodeHost({ cwd: dir });
+    const refusal = "This host has no shell sandbox, so the command was not run.";
+    await expect(
+      host.subprocess.run({ kind: "shell", script: "echo hi" }, { sandboxed: true }),
+    ).rejects.toThrow(refusal);
+    await expect(
+      host.subprocess.start({ kind: "shell", script: "echo hi" }, { sandboxed: true }),
+    ).rejects.toThrow(refusal);
+  });
+
+  it.skipIf(!mac)("runs a sandboxed command in the sandbox, and others outside", async () => {
+    const host = nodeHost({ cwd: dir, sandbox });
+    const blocked = await host.subprocess.run(
+      { kind: "shell", script: `echo hi > ${outside}/b.txt` },
+      { sandboxed: true },
+    );
+    expect(blocked.stderr).toContain("Operation not permitted");
+    const inside = await host.subprocess.run(
+      { kind: "shell", script: `echo hi > ${dir}/a.txt` },
+      { sandboxed: true },
+    );
+    expect(inside.exitCode).toBe(0);
+    const free = await host.subprocess.run({
+      kind: "shell",
+      script: `echo hi > ${outside}/c.txt`,
+    });
+    expect(free.exitCode).toBe(0);
+  });
+
+  it.skipIf(!mac)("a sandboxed program runs in the sandbox too", async () => {
+    const host = nodeHost({ cwd: dir, sandbox });
+    const blocked = await host.subprocess.run(
+      { kind: "program", program: "/usr/bin/touch", args: [`${outside}/d.txt`] },
+      { sandboxed: true },
+    );
+    expect(blocked.exitCode).not.toBe(0);
+    expect(existsSync(`${outside}/d.txt`)).toBe(false);
+  });
+
+  it("a sandboxed command does not get secrets from the environment", () => {
+    const env = sandboxedEnvironment({
+      PATH: "/bin",
+      HOME: "/h",
+      OPENAI_API_KEY: "a",
+      GITHUB_TOKEN: "b",
+      aws_secret_access_key: "c",
+      DB_PASSWORD: "d",
+      KEYBOARD: "us",
+      GOOGLE_APPLICATION_CREDENTIALS: "e",
+    });
+    expect(Object.keys(env).sort()).toEqual(["HOME", "KEYBOARD", "PATH"]);
+  });
+
+  it("memoryHost has none unless its subprocess has one", () => {
+    expect(memoryHost().subprocess.sandbox()).toBeNull();
+    const withOne = nodeHost({ cwd: dir, sandbox, sandboxProbe: () => true });
+    expect(memoryHost({ subprocess: withOne.subprocess }).subprocess.sandbox()).toEqual(sandbox);
+  });
+
+  it("browserHost refuses subprocesses, sandbox included", () => {
+    expect(() => browserHost({}).subprocess.sandbox()).toThrow();
+  });
+});

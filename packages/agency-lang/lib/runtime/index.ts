@@ -7,6 +7,9 @@ export * from "./portable.js";
 
 export { nodeHost } from "../host/node/nodeHost.js";
 export type { NodeHostOptions } from "../host/node/nodeHost.js";
+export { shellSandboxFor, shellSandboxHere } from "../host/node/shellSandbox.js";
+export type { SandboxPlace } from "../host/node/shellSandbox.js";
+export type { ShellSandbox } from "../host/host.js";
 // Agency code may call `path.join` and `os.homedir()` as free names; the
 // generated header imports them from here, so it imports no Node module.
 // On Node they are Node's own modules.

@@ -45,6 +45,8 @@ export type AbortableSpawnOptions = {
    *  and a note in stderr. 0/undefined = unbounded. Keeps auto-approved
    *  reads (e.g. a huge `git diff`) from buffering unbounded memory. */
   maxOutputBytes?: number;
+  /** Run in the host's shell sandbox (`RunOptions.sandboxed`). */
+  sandboxed?: boolean;
 };
 
 /** `command` as the host takes it: a program with its arguments. */
@@ -103,6 +105,7 @@ export async function abortableSpawn(
         timeoutMs: options.timeout,
         signal: options.signal,
         maxOutputBytes: options.maxOutputBytes,
+        sandboxed: options.sandboxed,
       },
       command,
     ),
@@ -128,6 +131,7 @@ export async function abortableShell(
         timeoutMs: options.timeout,
         signal: options.signal,
         maxOutputBytes: options.maxOutputBytes,
+        sandboxed: options.sandboxed,
       },
       "bash",
     ),

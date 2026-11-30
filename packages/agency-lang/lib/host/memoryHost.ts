@@ -546,6 +546,7 @@ function memorySubprocess(options: MemoryHostOptions): HostSubprocess {
       }
       return options.subprocess.start(command, runOptions);
     },
+    sandbox: () => options.subprocess?.sandbox() ?? null,
     locate: async (program) => {
       if (options.subprocess === undefined) {
         return null;

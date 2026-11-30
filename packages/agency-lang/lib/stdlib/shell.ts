@@ -3,7 +3,7 @@ import path from "#path";
 import { anyChar, capture, char, many, map, noneOf, or, Parser, sepBy, seqC, str } from "tarsec";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
-import type { Host, Root, Entry } from "../host/host.js";
+import { UnsupportedOnHostError, type Host, type Root, type Entry } from "../host/host.js";
 import { rootPath } from "../host/roots.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
 import type { StateStack } from "../runtime/state/stateStack.js";
@@ -201,7 +201,20 @@ export type BashOptions = {
    * restriction.
    */
   allowedPaths?: string[];
+  /** Run in the host's shell sandbox; a host with none refuses the run. */
+  sandboxed?: boolean;
 };
+
+/** Whether the current run's host has a shell sandbox. A host without
+ *  subprocesses has none. */
+export function _hasShellSandbox(): boolean {
+  try {
+    return currentHost().subprocess.sandbox() !== null;
+  } catch (error) {
+    if (error instanceof UnsupportedOnHostError) return false;
+    throw error;
+  }
+}
 
 /**
  * Like {@link execImpl} but routes the command through `bash -c`. Pipes
@@ -228,7 +241,10 @@ async function bashImpl(
   // See `execImpl` for the cwd-resolution rationale.
   const cwdResolved = await resolveSpawnCwd(ctx.host, cwd, options?.allowedPaths ?? []);
   const signal = ctx.getAbortSignal(stack);
-  return abortableShell(ctx.host, command, buildSpawnOptions(cwdResolved, timeout, stdin, signal));
+  return abortableShell(ctx.host, command, {
+    ...buildSpawnOptions(cwdResolved, timeout, stdin, signal),
+    sandboxed: options?.sandboxed,
+  });
 }
 
 /** Deprecated context-injected wrapper kept during the ALS migration;

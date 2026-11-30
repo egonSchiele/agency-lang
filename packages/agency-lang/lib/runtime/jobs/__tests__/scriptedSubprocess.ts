@@ -62,6 +62,7 @@ export function scriptedSubprocess(): ScriptedSubprocess {
         throw new Error("The scripted subprocess only starts commands.");
       },
       locate: async () => null,
+      sandbox: () => null,
       start: async (command, options = {}) => {
         if (scripted.startError !== null) {
           throw scripted.startError;

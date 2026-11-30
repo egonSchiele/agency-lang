@@ -312,6 +312,9 @@ export type RunOptions = {
   collect?: { stdout: boolean; stderr: boolean };
   /** The signal a kill sends. SIGTERM when left out. */
   killSignal?: "SIGTERM" | "SIGKILL";
+  /** Run the command in the host's shell sandbox. A host with none
+   *  refuses the run rather than run it outside. */
+  sandboxed?: boolean;
 };
 
 /** How a child ended. The caller decides what each case means. */
@@ -355,6 +358,9 @@ export type HostSubprocess = {
   run(command: Command, options?: RunOptions): Promise<RunResult>;
   start(command: Command, options?: RunOptions): Promise<RunningProcess>;
   locate(program: string): Promise<string | null>;
+  /** The sandbox a `sandboxed` run goes in, or null when this host has
+   *  none. */
+  sandbox(): ShellSandbox | null;
   /** Starts the command in its own process group with its three standard
    *  streams ignored, and resolves once it has started. This process does
    *  not wait for it, and its end does not stop it. Background jobs use

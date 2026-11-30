@@ -18,7 +18,9 @@ import type {
   RunOptions,
   RunResult,
   RunningProcess,
+  ShellSandbox,
 } from "../host.js";
+import { sandboxedTarget } from "./seatbelt.js";
 import { processState } from "../../runDirectory/lock.js";
 import {
   OWN_GROUP,
@@ -151,13 +153,30 @@ export function locateProgramSync(program: string, searchPath: string): string |
   return null;
 }
 
+/** A part of a variable's name, split on `_`, that marks it as a secret. */
+const SECRET_NAME_PARTS = ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIALS"];
+
+/** `env` without the variables a sandboxed command must not see: those
+ *  whose name, split on `_`, has a part in `SECRET_NAME_PARTS`, in any
+ *  case. The sandbox keeps a command from reading a secret on disk; this
+ *  keeps the common ones in the environment out too. */
+export function sandboxedEnvironment(env: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    const parts = key.toUpperCase().split("_");
+    if (!parts.some((part) => SECRET_NAME_PARTS.includes(part))) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+type SpawnTarget = { file: string; args: string[]; env: Record<string, string> | undefined };
+
 /** The program, arguments, and environment a command spawns with. A shell
  *  script runs under the bash found on the search path, with the
  *  variables `shellEnvironment` removes taken out. */
-function spawnTarget(
-  command: Command,
-  env: Record<string, string> | undefined,
-): { file: string; args: string[]; env: Record<string, string> | undefined } {
+function spawnTarget(command: Command, env: Record<string, string> | undefined): SpawnTarget {
   if (command.kind === "program") {
     return { file: command.program, args: command.args, env };
   }
@@ -171,14 +190,36 @@ function spawnTarget(
   return { file: bash, args: ["-c", command.script], env: shellEnvironment(variables) };
 }
 
-function spawnCommand(command: Command, options: RunOptions): ChildProcess {
+/** `spawnTarget`, inside `sandbox` when the run asked for it. A run that
+ *  asked for a sandbox on a host with none is refused, never run outside. */
+function spawnTargetFor(args: {
+  command: Command;
+  options: { env?: Record<string, string>; sandboxed?: boolean };
+  sandbox: ShellSandbox | null;
+}): SpawnTarget {
+  const { command, options, sandbox } = args;
+  const target = spawnTarget(command, options.env);
+  if (options.sandboxed !== true) return target;
+  if (sandbox === null) {
+    throw new Error("This host has no shell sandbox, so the command was not run.");
+  }
+  const inside = sandboxedTarget({ file: target.file, args: target.args }, sandbox);
+  const env = target.env ?? definedVariables(process.env);
+  return { ...inside, env: sandboxedEnvironment(env) };
+}
+
+function spawnCommand(
+  command: Command,
+  options: RunOptions,
+  sandbox: ShellSandbox | null,
+): ChildProcess {
   const collect = options.collect ?? { stdout: true, stderr: true };
   const stdio = [
     "pipe",
     collect.stdout ? "pipe" : "ignore",
     collect.stderr ? "pipe" : "ignore",
   ] as ("pipe" | "ignore")[];
-  const target = spawnTarget(command, options.env);
+  const target = spawnTargetFor({ command, options, sandbox });
   return spawn(target.file, target.args, {
     cwd: options.cwd,
     env: target.env,
@@ -317,13 +358,14 @@ function collector(
 function startChild(
   command: Command,
   options: RunOptions,
+  sandbox: ShellSandbox | null,
 ): {
   child: ChildProcess;
   ended: Promise<RunResult>;
   kill: RunningProcess["kill"];
   output: RunningProcess["output"];
 } {
-  const child = spawnCommand(command, options);
+  const child = spawnCommand(command, options, sandbox);
   trackChild(child);
   let truncated: "stdout" | "stderr" | null = null;
   let timedOut = false;
@@ -450,19 +492,27 @@ function startChild(
   return { child, ended, kill, output };
 }
 
-export const nodeSubprocess: HostSubprocess = {
-  // `async`, so a throw from `spawnCommand` (no bash) is a rejection.
-  run: async (command, options = {}) => startChild(command, options).ended,
-  locate: async (program) => locateProgramSync(program, process.env.PATH ?? ""),
-  start: async (command, options = {}) => {
-    const { child, ended, kill, output } = startChild(command, options);
-    // A rejection with nobody waiting yet must not be unhandled; `wait`
-    // hands it to the caller.
-    ended.catch(() => undefined);
-    return { pid: child.pid ?? null, kill, wait: () => ended, output };
-  },
-  startDetached,
-  processState,
-  processStartedAt,
-  stopGroup,
-};
+/** The subprocess part, with `sandbox` for the runs that ask for one.
+ *  `startDetached` takes no `sandboxed` option, so a detached command
+ *  never goes in it. */
+export function subprocessWithSandbox(sandbox: ShellSandbox | null): HostSubprocess {
+  return {
+    // `async`, so a throw from `spawnCommand` (no bash, no sandbox) is a rejection.
+    run: async (command, options = {}) => startChild(command, options, sandbox).ended,
+    locate: async (program) => locateProgramSync(program, process.env.PATH ?? ""),
+    sandbox: () => sandbox,
+    start: async (command, options = {}) => {
+      const { child, ended, kill, output } = startChild(command, options, sandbox);
+      // A rejection with nobody waiting yet must not be unhandled; `wait`
+      // hands it to the caller.
+      ended.catch(() => undefined);
+      return { pid: child.pid ?? null, kill, wait: () => ended, output };
+    },
+    startDetached,
+    processState,
+    processStartedAt,
+    stopGroup,
+  };
+}
+
+export const nodeSubprocess: HostSubprocess = subprocessWithSandbox(null);

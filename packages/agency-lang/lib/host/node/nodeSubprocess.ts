@@ -153,20 +153,35 @@ export function locateProgramSync(program: string, searchPath: string): string |
   return null;
 }
 
-/** A part of a variable's name, split on `_`, that marks it as a secret. */
-const SECRET_NAME_PARTS = ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIALS"];
+/** Text anywhere in a variable's name that marks it as a secret
+ *  (`OPENAI_APIKEY`, `PGPASSWORD`, `NPM_CONFIG__AUTH`). It also takes a
+ *  few harmless ones such as `SSH_AUTH_SOCK`, which a command with no
+ *  network does not need. */
+const SECRET_NAME_TEXT = ["KEY", "TOKEN", "SECRET", "PASS", "AUTH", "CRED"];
 
-/** `env` without the variables a sandboxed command must not see: those
- *  whose name, split on `_`, has a part in `SECRET_NAME_PARTS`, in any
- *  case. The sandbox keeps a command from reading a secret on disk; this
- *  keeps the common ones in the environment out too. */
+/** A whole `_`-separated part of a name that marks it as a secret. Not
+ *  matched anywhere, or `PATH` would go. */
+const SECRET_NAME_PARTS = ["PAT"];
+
+/** A URL with a password in it, as in `DATABASE_URL`. */
+const URL_WITH_PASSWORD = /:\/\/[^/\s:@]+:[^/\s@]+@/;
+
+function looksSecret(name: string, value: string): boolean {
+  const upper = name.toUpperCase();
+  return (
+    SECRET_NAME_TEXT.some((text) => upper.includes(text)) ||
+    upper.split("_").some((part) => SECRET_NAME_PARTS.includes(part)) ||
+    URL_WITH_PASSWORD.test(value)
+  );
+}
+
+/** `env` without the variables a sandboxed command must not see. The
+ *  sandbox keeps a command from reading a secret on disk, and its output
+ *  reaches the model; this keeps the common ones in the environment out. */
 export function sandboxedEnvironment(env: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
-    const parts = key.toUpperCase().split("_");
-    if (!parts.some((part) => SECRET_NAME_PARTS.includes(part))) {
-      out[key] = value;
-    }
+    if (!looksSecret(key, value)) out[key] = value;
   }
   return out;
 }

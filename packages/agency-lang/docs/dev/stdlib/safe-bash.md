@@ -2856,19 +2856,27 @@ line outside the sandbox. For a line that starts a shell it raises
 `std::bash::outsideSandbox` (`command`, `cwd`, `reason`) before the
 line's own questions, which then say `sandboxed: false` and are answered as
 with no sandbox. The `recommended` policy approves it, so leaving costs no
-extra question there. That opens a known gap: a sandboxed command can plant
-a `.git/config` (an `fsmonitor` that names a script) in a repo it made, and
-a later `git status` that leaves the sandbox and is approved by a rule runs
-the script. Removing the rule closes it, at one question per leave.
-`modelSafeBash` binds `outsideSandbox` to "" when the host has no sandbox,
-so the model sees it only when there is one.
+extra question there. `modelSafeBash` binds `outsideSandbox` to "" when the
+host has no sandbox, so the model sees it only when there is one.
 
-**A failed sandboxed command says where it ran.** Its exit note
-(`exitNote`, before the exit line, which the agents' traces read last)
-says the command ran in a sandbox, what the sandbox allows, and to rerun
-with `outsideSandbox`. Every failure gets it: a block is not detectable
-from the output (pnpm's signature check fails with "error sending request
-for url", like any network error), so the model decides.
+**The gap that is left.** The sandbox keeps the chat's own repo from
+running a planted program: what git reads to decide what it runs is
+read-only (`docs/dev/runtime/host.md`, "The shell sandbox"). It does not
+cover a repo the agent makes inside the folder with `git init`, whose
+config it can write, with a `core.fsmonitor` that names a script. Any git
+command run in that repo outside the sandbox runs the script: one the model
+reruns with `outsideSandbox`, which `recommended` approves with its usual
+questions, or one the person types in their own terminal. Removing the
+`recommended` rule makes the first ask; the second is the same as code the
+agent writes and the person runs later.
+
+**A failed sandboxed command says where it ran.** Safe Bash puts the note
+before the exit line (`exitNote`), which the agents' traces read last; the
+`exec` tool adds it to stderr and points at `safeBash` to leave, since it
+has no way out itself. Both come from `sandboxNote` in `lib/stdlib/shell.ts`.
+Every failure gets it: a block often cannot be told from the output (pnpm's
+signature check fails with "error sending request for url", like any
+network error), so the model decides.
 
 ## Files and tests
 

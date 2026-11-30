@@ -57,7 +57,14 @@ async function oneRun(cwd, sandbox) {
 const cwd = realpathSync(mkdtempSync(join(tmpdir(), "sb-sandboxed-")));
 try {
   writeFileSync(join(cwd, "a.txt"), "a\n");
-  const sandbox = { writable: [cwd], protected: [], pinned: [], unreadable: [], readable: [] };
+  const sandbox = {
+    writable: [cwd],
+    protected: [],
+    pinned: [],
+    unreadable: [],
+    readable: [],
+    hidden: [],
+  };
   const withSandbox = await oneRun(cwd, sandbox);
   const without = await oneRun(cwd, null);
 

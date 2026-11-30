@@ -3,7 +3,13 @@ import path from "#path";
 import { anyChar, capture, char, many, map, noneOf, or, Parser, sepBy, seqC, str } from "tarsec";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
-import { shellSandboxOf, type Host, type Root, type Entry } from "../host/host.js";
+import {
+  shellSandboxOf,
+  type Entry,
+  type Host,
+  type Root,
+  type ShellSandbox,
+} from "../host/host.js";
 import { rootPath } from "../host/roots.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
 import type { StateStack } from "../runtime/state/stateStack.js";
@@ -145,10 +151,26 @@ async function execImpl(
   // A program the model starts runs in the host's sandbox whenever there
   // is one. Its question does not change; only Safe Bash can leave the
   // sandbox (docs/dev/stdlib/safe-bash.md, "The sandbox").
-  return abortableSpawn(ctx.host, command, args, {
+  const sandbox = shellSandboxOf(ctx.host);
+  const result = await abortableSpawn(ctx.host, command, args, {
     ...buildSpawnOptions(cwdResolved, timeout, stdin, signal),
-    sandboxed: shellSandboxOf(ctx.host) !== null,
+    sandboxed: sandbox !== null,
   });
+  if (sandbox === null || result.exitCode === 0) return result;
+  const note = sandboxNote(sandbox, "run it with safeBash, with outsideSandbox set to the reason");
+  const before = result.stderr === "" || result.stderr.endsWith("\n") ? "" : "\n";
+  return { ...result, stderr: `${result.stderr}${before}${note}\n` };
+}
+
+/** What a failed sandboxed command is told. Every failure gets it: a
+ *  block often cannot be told from the output (a network failure reads
+ *  like any other), so the model decides. `rerun` says how to leave. */
+function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
+  return (
+    `This command ran in a sandbox. It can write only in ${sandbox.writable[0] ?? ""} and temp folders, ` +
+    "it cannot read the rest of the home folder, and it has no network or local ports. " +
+    `If that is why it failed, ${rerun}.`
+  );
 }
 
 /** Deprecated context-injected wrapper kept during the ALS migration;
@@ -212,10 +234,11 @@ export function _hasShellSandbox(): boolean {
   return shellSandboxOf(currentHost()) !== null;
 }
 
-/** The folder a sandboxed command may write in, the first writable one of
- *  the host's sandbox, for the note a failed command gets. "" with none. */
-export function _shellSandboxFolder(): string {
-  return shellSandboxOf(currentHost())?.writable[0] ?? "";
+/** The note a failed sandboxed Safe Bash line gets, or "" with no sandbox. */
+export function _shellSandboxNote(): string {
+  const sandbox = shellSandboxOf(currentHost());
+  if (sandbox === null) return "";
+  return sandboxNote(sandbox, "run it again with outsideSandbox set to the reason");
 }
 
 /**

@@ -56,7 +56,10 @@ export async function gitRunImpl(
     signal: opts?.signal,
     timeout: opts?.timeoutMs ?? DEFAULT_GIT_TIMEOUT_MS,
     maxOutputBytes: opts?.maxBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
-    sandboxed: runsSandboxed(host, args),
+    // Every git tool is local, so each runs in the host's sandbox when it
+    // has one: a repo the agent made in the sandbox can have a config that
+    // runs a program, and a git read outside it would run it.
+    sandboxed: shellSandboxOf(host) !== null,
   });
   if (res.exitCode !== 0) {
     const stderr = res.stderr.trim();
@@ -70,19 +73,6 @@ export async function gitRunImpl(
     throw new Error(stderr || `git exited with code ${res.exitCode}`);
   }
   return res.stdout;
-}
-
-/** git subcommands that need the network, so they cannot run in the
- *  host's shell sandbox. They ask their own questions, as with no sandbox. */
-const NETWORK_GIT_SUBCOMMANDS = ["push", "pull", "fetch", "clone", "ls-remote"];
-
-/** Whether a git command runs in the host's sandbox: always when the host
- *  has one, unless it needs the network. A sandboxed command can write a
- *  `.git/config` that names a program, and an approved `git status`
- *  outside the sandbox would run it (docs/dev/stdlib/safe-bash.md, "The
- *  sandbox"). */
-function runsSandboxed(host: Host, args: string[]): boolean {
-  return shellSandboxOf(host) !== null && !NETWORK_GIT_SUBCOMMANDS.includes(args[0] ?? "");
 }
 
 /** The flags every git command starts with. safeBash puts the same list on

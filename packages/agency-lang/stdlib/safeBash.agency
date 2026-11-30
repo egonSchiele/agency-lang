@@ -110,7 +110,7 @@ import { GITHUB_MAX_PER_PAGE } from "agency-lang/stdlib-lib/github/args.js"
 import { _addLine, _write, _read } from "agency-lang/stdlib-lib/builtins.js"
 import { _debug } from "agency-lang/stdlib-lib/statelog.js"
 import { _resolveRedirectTarget, _missingTarget } from "agency-lang/stdlib-lib/fs.js"
-import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd, _hasShellSandbox, _shellSandboxFolder } from "agency-lang/stdlib-lib/shell.js"
+import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd, _hasShellSandbox, _shellSandboxNote } from "agency-lang/stdlib-lib/shell.js"
 import { _launchJob, _jobStartRefusal } from "agency-lang/stdlib-lib/jobs.js"
 import { basename as lastSegment, dirname as parentOf, join as joinPath } from "std::path"
 import { now } from "std::date"
@@ -7327,17 +7327,11 @@ def isGhLoginFailure(verbs: string[], exitCode: number, stderr: string): boolean
   return exitCode == GH_LOGIN_EXIT && verbs.includes("gh") && stderr.includes(GH_LOGIN_MARK)
 }
 
-// A failed sandboxed command always says it ran in the sandbox. Reading
-// the output for a block would miss most: a network failure looks like
-// any other one ("error sending request for url"), so the model decides.
-def sandboxNote(): string {
-  return "This command ran in a sandbox. It can write only in ${_shellSandboxFolder()} and temp folders, it cannot read the rest of the home folder, and it has no network or local ports. If that is why it failed, run it again with outsideSandbox set to the reason."
-}
-
-/* The notes a failed line's text gets before its exit line. */
+/* The notes a failed line's text gets before its exit line. A sandboxed
+ line always says it ran in the sandbox (`_shellSandboxNote`). */
 def exitNote(verbs: string[], exitCode: number, stderr: string, sandboxed: boolean): string {
   const login = if (isGhLoginFailure(verbs, exitCode, stderr)) then GH_LOGIN_NOTE else ""
-  const sandbox = if (sandboxed) then sandboxNote() else ""
+  const sandbox = if (sandboxed) then _shellSandboxNote() else ""
   return [note for note in [login, sandbox] if note != ""].join("\n")
 }
 

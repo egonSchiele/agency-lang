@@ -1,6 +1,6 @@
 {
   "withSandbox": {
-    "tools": [
+    "runs": [
       {
         "program": "node",
         "sandboxed": true
@@ -12,17 +12,16 @@
       {
         "program": "git",
         "sandboxed": true
+      },
+      {
+        "program": "false",
+        "sandboxed": true
       }
     ],
-    "push": [
-      {
-        "program": "git",
-        "sandboxed": false
-      }
-    ]
+    "failedNote": true
   },
   "without": {
-    "tools": [
+    "runs": [
       {
         "program": "node",
         "sandboxed": false
@@ -34,13 +33,12 @@
       {
         "program": "git",
         "sandboxed": false
-      }
-    ],
-    "push": [
+      },
       {
-        "program": "git",
+        "program": "false",
         "sandboxed": false
       }
-    ]
+    ],
+    "failedNote": false
   }
 }

@@ -1,8 +1,29 @@
-## Unreleased
+## Nov 30 2026 — v0.49.0
 
-- A shell sandbox (macOS): `nodeHost({ sandbox: shellSandboxFor(folder) })` runs Safe Bash's shells, the `exec` tool and the local git tools inside a Seatbelt profile that can write only in the folder and temp folders, and has no network. Safe Bash's questions for a sandboxed step carry `sandboxed: true`, and `withSandboxRule(policy)` adds the rule that approves them.
-- `safeBash` takes `outsideSandbox`, the model's reason to run a line outside the sandbox. It raises `std::bash::outsideSandbox` first, which the `recommended` policy approves.
+### Highlights:
+
+- A shell sandbox on macOS: Safe Bash, `exec` and the local git tools can run inside a Seatbelt profile that writes only to one folder and has no network.
+- Deeply nested `match` expressions no longer take exponential time to compile.
+
+### Breaking
+
 - **Every Safe Bash question but `std::env`'s now has a `sandboxed` field**, false with no sandbox. A program that compares a question's whole `data` sees it.
+- **A `/local` pick in `agency agent` is now remembered,** so new sessions start with it, as they do with a `/model` pick.
+
+### Shell sandbox
+
+- `nodeHost({ sandbox: shellSandboxFor(folder) })` runs Safe Bash's shells, the `exec` tool and the local git tools inside a Seatbelt profile that can write only in the folder and temp folders, and has no network. Safe Bash's questions for a sandboxed step carry `sandboxed: true`, and `withSandboxRule(policy)` adds the rule that approves them.
+- `safeBash` takes `outsideSandbox`, the model's reason to run a line outside the sandbox. It raises `std::bash::outsideSandbox` first, which the `recommended` policy approves.
+
+### Local models
+
+- A GGUF download now reports its progress through `onEvent` with the same events as an MLX download, so an app can show it. `agency local download` prints one kind of progress for both backends. This needs smoltalk-llama-cpp 0.10.0.
+- `/local` is now kept in the session's model choices, so `/preset save` saves it and the last settings keep it. `/model <chat model>` switches back to hosted.
+
+### Fixes
+
+- **Collecting a body's variables now takes one walk,** instead of one per nesting level. Before, a `match` nested `d` levels deep took about `2^d` time to compile.
+- `/model router=…` (or `image=`, `embedding=`) on a local session no longer swaps the local chat model for a hosted one.
 
 ## Nov 29 2026 — v0.48.3
 

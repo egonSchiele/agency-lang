@@ -589,6 +589,11 @@ function refusedPart(part: string, capability: Capability, hostName: string): ob
   );
 }
 
+/** Functions that describe the host and do nothing: asking one uses no
+ *  capability, so it is not refused and not reported to `onUse`. A host
+ *  that refuses the whole part still refuses them (`refusedPart`). */
+const DESCRIBING_FUNCTIONS: string[] = ["subprocess.sandbox"];
+
 /** The part with each function wrapped: a function whose own capability
  *  (`fileWrite`, for a write on the files part) is not granted refuses,
  *  and the rest call `onUse` first when there is one. */
@@ -601,7 +606,7 @@ function wrapPart(
 ): object {
   const wrapped: Record<string, unknown> = {};
   for (const [fn, value] of Object.entries(implementation)) {
-    if (typeof value !== "function") {
+    if (typeof value !== "function" || DESCRIBING_FUNCTIONS.includes(`${part}.${fn}`)) {
       wrapped[fn] = value;
       continue;
     }

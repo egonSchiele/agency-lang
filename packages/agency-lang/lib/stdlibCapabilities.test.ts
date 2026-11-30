@@ -248,6 +248,13 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
   ],
   "MCP server state kept in the @agency-lang/mcp package's memory, and fixed messages about the package":
     ["mcpPackageProblem", "mcpNotInstalled", "configureMcpServers", "mcpServerStates"],
+  "tool lists that ask the host whether it has a shell sandbox, which runs nothing": [
+    "agents/lib/toolkits.agency: shellTools",
+    "agents/lib/toolkits.agency: codingFileAndShellTools",
+    "agents/coding.agency: buildTools",
+    "agents/verifier.agency: buildTools",
+    "agents/agency/verifier.agency: buildTools",
+  ],
   "terminal drawing that returns text and prints nothing": [
     "setSlashPalette",
     "clearHistory",

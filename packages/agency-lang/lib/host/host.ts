@@ -289,6 +289,9 @@ export type ShellSandbox = {
   unreadable: string[];
   /** Folders inside an unreadable one that it may read. */
   readable: string[];
+  /** Files and folders inside a readable one that it still may not read,
+   *  such as a token a tool keeps in its own folder. */
+  hidden: string[];
 };
 
 export type RunOptions = {

@@ -49,6 +49,12 @@ describe("seatbelt profile", () => {
     expect(profile).not.toContain('(subpath (param "PINNED_0"))');
     expect(profile).toContain('(subpath (param "PROTECTED_0"))');
   });
+  it("denies writes to what git runs, by name, after every allow", () => {
+    const { profile } = seatbeltProfile(sandbox);
+    const rule = profile.lastIndexOf('(regex #"/\\.git$")');
+    expect(rule).toBeGreaterThan(profile.indexOf("(allow file-write*"));
+    expect(profile.slice(rule)).not.toContain("(allow");
+  });
   it("wraps a command", () => {
     const wrapped = sandboxedTarget({ file: "/bin/bash", args: ["-c", "echo hi"] }, sandbox);
     expect(wrapped.file).toBe(SANDBOX_EXEC);

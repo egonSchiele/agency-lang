@@ -1,3 +1,9 @@
+## Unreleased
+
+- A shell sandbox (macOS): `nodeHost({ sandbox: shellSandboxFor(folder) })` runs Safe Bash's shells, the `exec` tool and the local git tools inside a Seatbelt profile that can write only in the folder and temp folders, and has no network. Safe Bash's questions for a sandboxed step carry `sandboxed: true`, and `withSandboxRule(policy)` adds the rule that approves them.
+- `safeBash` takes `outsideSandbox`, the model's reason to run a line outside the sandbox. It raises `std::bash::outsideSandbox` first, which the `recommended` policy approves.
+- **Every Safe Bash question but `std::env`'s now has a `sandboxed` field**, false with no sandbox. A program that compares a question's whole `data` sees it.
+
 ## Nov 29 2026 — v0.48.3
 
 Agent: one chat model; drop the reasoning slot and the model pin.

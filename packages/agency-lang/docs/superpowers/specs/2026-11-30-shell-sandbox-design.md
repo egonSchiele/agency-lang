@@ -2,10 +2,11 @@
 
 Written 2026-11-30. Revised the same day after the review in
 `/Users/adityabhargava/perry/docs/superpowers/specs/2026-11-30-bash-sandbox-design-review.md`.
-"What the review changed" at the end lists the differences.
+"What the review changed" at the end lists the differences. Revised
+again after the measurement; see "What the measurement changed".
 
-Nothing is built. The section "Not checked yet" lists what this design
-assumes and nobody has tried.
+Slice 1 is built (agency-lang #1596). The section "Not checked yet"
+lists what this design assumes and nobody has tried.
 
 This spec covers two repos. Most of the code is in agency-lang. The
 switch is in Perry.
@@ -59,7 +60,7 @@ and change anything inside the chat's folder.
 | `pnpm test:run`, `make`, a heredoc script, a loop | Runs sandboxed. No question. |
 | `rm -rf ~/Documents` | Runs sandboxed and fails. Nothing is deleted. |
 | `cat ~/Documents/notes.txt \| head` | Runs sandboxed and fails. Nothing is read. |
-| `npm install`, `git push`, `curl` | Fails: no network. The agent asks to run it outside the sandbox, and the person is asked. |
+| `npm install`, `git push`, `curl` | Fails: no network. The agent reruns it outside the sandbox, with a reason. The `recommended` policy approves leaving, and the command's usual questions follow. |
 | A command a policy rule rejects | Rejected, as today. |
 
 ## Decisions
@@ -80,10 +81,13 @@ and change anything inside the chat's folder.
    `read`, `write` and `edit` tools follow the chat's policy. A person
    who wants them approved in the folder picks the `with-writes` policy.
 6. **The agent asks to leave the sandbox, and leaving is its own
-   question.** The question is `std::safeBash::unsandboxed`, and no
-   built-in policy approves it. We do not detect a sandbox failure and
-   rerun: a blocked command looks like any other failure, and a line may
-   have half run before it was blocked.
+   effect.** The effect is `std::bash::outsideSandbox`, and it carries
+   the model's reason. The `recommended` policy approves it, so leaving
+   costs no extra question there; the command's usual questions follow.
+   A person who wants to be asked removes that rule. We do not detect a
+   sandbox failure and rerun: a blocked command looks like any other
+   failure, and a line may have half run before it was blocked. Every
+   failed sandboxed command tells the model it ran in a sandbox.
    **Everything the model starts on this machine runs in the sandbox,**
    including the `exec` tool and the local git tools. See "Why leaving
    is its own question".
@@ -115,12 +119,12 @@ safeBash("pnpm test:run")
    run: bash inside the sandbox
 
 
-safeBash("npm install", unsandboxed: true)
+safeBash("npm install", outsideSandbox: "needs the npm registry")
    │
    plan the line (unchanged)
    │
-   raise  std::safeBash::unsandboxed  "Run this command outside the sandbox?"
-   │        no built-in policy approves it, so the person is asked
+   raise  std::bash::outsideSandbox  "Run this command outside the sandbox?"
+   │        `recommended` approves it; with no rule, the person is asked
    │
    raise each question, with  sandboxed: false, answered as today
    │
@@ -150,12 +154,20 @@ repo anywhere in the folder. So the rule is about leaving, not about
 paths:
 
 **A program the model starts runs outside the sandbox only after a
-person approved `std::safeBash::unsandboxed`, or saved a rule for it.**
+`std::bash::outsideSandbox` question was approved.**
+
+The `recommended` policy approves that question, because the measurement
+showed leaving is common (every `pnpm` command in agency-lang) and two
+questions for one command is worse than today. So under `recommended`
+the chain above works: a planted config runs when a later command leaves
+the sandbox and its usual questions are approved by rules. The owner
+chose this on 2026-11-30. A person who wants the protection removes the
+rule, and every leave asks. "Known gaps" lists it.
 
 Two things follow.
 
-- `safeBash(..., unsandboxed: true)` raises that question first. The
-  narrow questions follow as today.
+- `safeBash(..., outsideSandbox: reason)` raises that question first.
+  The narrow questions follow as today.
 - The `exec` tool and the local git tools (`status`, `diff`, `commit`
   and the rest) run in the sandbox whenever the host has one. Their
   questions do not change. A sandbox does not hurt a git read.
@@ -320,7 +332,10 @@ above now.
 `stdlib/shell.agency` do not change: neither agent gives them to the
 model.
 
-**1. A new parameter, `unsandboxed`, default false.**
+**1. A new parameter, `outsideSandbox`, default empty.** It is the
+model's reason for running the command outside the sandbox. Empty runs
+it inside. One parameter means the model cannot leave without saying
+why.
 
 ```agency
 export def safeBash(
@@ -329,7 +344,7 @@ export def safeBash(
   timeout: number = 120,
   exitIsFailure: boolean = true,
   commandJudge: CommandJudge | null = null,
-  unsandboxed: boolean = false,
+  outsideSandbox: string = "",
 ): Result<string> raises <SafeBashEffects>
 ```
 
@@ -350,7 +365,7 @@ raise std::exec("Are you sure you want to run this command?", {
 `sandboxed` is true when all four hold:
 
 - the host has a sandbox,
-- the call did not pass `unsandboxed: true`,
+- the call's `outsideSandbox` is empty,
 - bash runs the step,
 - the line is not starting as a background job.
 
@@ -375,33 +390,43 @@ A question without the field is answered as it is today. Those questions
 name exact files, and the chat's policy has rules for them.
 
 **No message changes.** A call that leaves the sandbox raises one
-question first, when the host has a sandbox, the call passed
-`unsandboxed: true`, and the line starts a shell:
+question first, when the host has a sandbox, the call's
+`outsideSandbox` is not empty, and the line starts a shell:
 
 ```agency
-raise std::safeBash::unsandboxed("Run this command outside the sandbox?", {
+raise std::bash::outsideSandbox("Run this command outside the sandbox?", {
   command: fullCommand,
-  cwd: cwd
+  cwd: cwd,
+  reason: outsideSandbox
 })
 ```
 
-**The model sees `unsandboxed` only when the host has a sandbox.** The
-agents get the tool from `stdlib/agents/lib/toolkits.agency`, which binds
-the parameter to false otherwise.
+The `recommended` policy approves it:
+
+```json
+{ "std::bash::outsideSandbox": [{ "action": "approve" }] }
+```
+
+**The model sees `outsideSandbox` only when the host has a sandbox.**
+The agents get the tool from `stdlib/agents/lib/toolkits.agency`, which
+binds the parameter to empty otherwise.
 
 **3. The run passes `sandboxed` to the host**, with the same value the
 questions carried.
 
-**A failed sandboxed command gets one extra line** when its output looks
-like a block ("Operation not permitted", "Could not resolve host"):
+**Every failed sandboxed command gets one extra line:**
 
 ```text
 This command ran in a sandbox. It can write only in /Users/me/project
 and temp folders, it cannot read the rest of the home folder, and it has
-no network. If that is why it failed, run it again with unsandboxed: true.
+no network or local ports. If that is why it failed, run it again with
+outsideSandbox set to the reason.
 ```
 
-A wrong guess costs one line of text. Nothing is rerun.
+The measurement showed why this is not a match on the output: pnpm's
+failure said "error sending request for url", which looks like any
+network error. The line costs a few tokens on a failure that had nothing
+to do with the sandbox. Nothing is rerun.
 
 ## Agency: the rule
 
@@ -420,7 +445,8 @@ One rule, under the wildcard effect:
 - **To keep one policy asking,** give it an Ask rule for `std::bash` and
   `std::exec`. A rule for the effect is read before the wildcard.
 - **It does not approve leaving the sandbox.** That question has no
-  `sandboxed` field.
+  `sandboxed` field. The `recommended` policy's own rule for
+  `std::bash::outsideSandbox` does.
 - **The origin cannot be faked.** The compiler sets it from the module's
   path (`lib/runtime/origin.ts`). A tool the agent wrote has an origin
   like `./tool.agency`, so it cannot raise a question that this rule
@@ -522,12 +548,13 @@ chat's folder comes later in the profile.
   sandbox is on. A sandboxed shell command is approved unless a rule
   here says otherwise."
 - **The caption under the switch:** "Commands can change files only in
-  the chat's folder, and have no network. Leaving the sandbox asks
-  first. Rules about files in the folder do not apply to sandboxed
-  commands."
+  the chat's folder, and have no network. Rules about files in the
+  folder do not apply to sandboxed commands."
 - **Off means today.** No sandbox and no added rule.
 - **The approval for leaving** is the question
-  `std::safeBash::unsandboxed`: "Run this command outside the sandbox?"
+  `std::bash::outsideSandbox`: "Run this command outside the sandbox?",
+  with the model's reason in its details. `recommended` approves it; the
+  policy editor shows it like any other effect.
 - **`core.agency` does not change.**
 
 ## Scope
@@ -568,6 +595,21 @@ sandbox. Each failure is a question again, so this number is the real
 payoff. It also fills in the tool list and shows which cache folders
 need to be writable.
 
+Done 2026-11-30, twelve commands. 7 of 12 failed:
+
+| Command | Result |
+| --- | --- |
+| Perry: build, typecheck, lint, scratch test, `git commit` | Works |
+| Perry: `http.test.ts` | Local port (`listen EPERM 127.0.0.1`) |
+| Perry: `swift build` | Denied write, `~/.cache/clang/ModuleCache` |
+| agency-lang: `make`, three `pnpm` scripts, `make > /tmp/…` | Network |
+
+The five agency-lang failures have one cause: the repo pins
+`pnpm@12.4.2`, and pnpm checks that version's signature against
+registry.npmjs.org on every run. Making pnpm's folders readable did not
+help. No failure was a denied read, so the tool list did not change.
+This is what led to "What the measurement changed".
+
 ## Tests
 
 - The profile builder is pure: a `ShellSandbox` in, text and parameters
@@ -579,6 +621,10 @@ need to be writable.
   questions carry false.
 - `withSandboxRule`: the four rows of the result table, and that it does
   not approve leaving the sandbox.
+- Leaving: `outsideSandbox` raises `std::bash::outsideSandbox` with the
+  reason, `recommended` approves it, and a policy without the rule asks.
+- A failed sandboxed command's output ends with the sandbox line; a
+  failed unsandboxed one's does not.
 - The `exec` tool and the local git tools reach the host with
   `sandboxed: true`; the network git tools do not.
 - Every line of the Safe Bash corpus: if a question said
@@ -621,14 +667,19 @@ need to be writable.
 - **A person's approve rule for a network git tool runs git outside the
   sandbox**, where a planted config can run a program. The built-in
   policies approve none of these tools.
+- **Under `recommended`, a planted config can run outside the sandbox.**
+  `recommended` approves `std::bash::outsideSandbox`, so a command that
+  leaves the sandbox and whose usual questions a rule approves (`git
+  status`) runs with no question, and can run a config the agent wrote
+  from inside. Removing the rule closes it, at one question per leave.
 - **The `exec` tool has no way out of the sandbox.** The model uses
-  `safeBash` with `unsandboxed: true` instead.
+  `safeBash` with `outsideSandbox` instead.
 - **`sandbox-exec` is marked deprecated by Apple.** Claude Code and Codex
   both depend on it.
 - **Some programs fail in a sandbox.** `swift build` needs
   `--disable-sandbox`. `xcodebuild` writes in `~/Library/Developer`.
   Docker does not work. A tool that writes a cache in the home folder
-  fails. These go through `unsandboxed: true` and ask. Lists of extra
+  fails. These leave through `outsideSandbox`. Lists of extra
   writable and readable folders are a later addition.
 - **Two meanings of "sandboxed" in Agency.** Code in a `run()` child is
   already called sandboxed (Node's permission flags). That limits Agency
@@ -659,7 +710,7 @@ need to be writable.
   command to see that files in the home folder exist, so that paths
   through it resolve. Whether tools need more than that, and whether
   file names alone are acceptable to show.
-- **How well models use `unsandboxed`.** A model may pass it on every
+- **How well models use `outsideSandbox`.** A model may pass it on every
   call, which only brings back today's questions, or never pass it and
   give up on `npm install`.
 
@@ -697,3 +748,16 @@ Review: `/Users/adityabhargava/perry/docs/superpowers/plans/2026-11-30-bash-sand
 - Two things the review left open were decided the cheap way and
   written down as known: rules about files in the folder do not bind a
   whole-line command, and the temp folders stay shared.
+
+## What the measurement changed
+
+The owner chose these on 2026-11-30, after the measurement.
+
+- The leave effect is `std::bash::outsideSandbox`, not
+  `std::safeBash::unsandboxed`.
+- `safeBash`'s `unsandboxed: boolean` became `outsideSandbox: string`,
+  the model's reason, shown in the question.
+- The `recommended` policy approves leaving. The planted-config chain is
+  a known gap under it.
+- Every failed sandboxed command gets the sandbox line, not only one
+  whose output matches a list of words.

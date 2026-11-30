@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Agency, macOS Seatbelt (`/usr/bin/sandbox-exec`), vitest, SwiftUI.
 
-**Spec:** `docs/superpowers/specs/2026-11-30-shell-sandbox-design.md (in this package)`. Read it first. Reviews: `/Users/adityabhargava/perry/docs/superpowers/specs/2026-11-30-bash-sandbox-design-review.md` and `/Users/adityabhargava/perry/docs/superpowers/plans/2026-11-30-bash-sandbox-review.md`.
+**Spec:** `/Users/adityabhargava/perry/docs/superpowers/specs/2026-11-30-bash-sandbox-design.md`. Read it first. Reviews: `/Users/adityabhargava/perry/docs/superpowers/specs/2026-11-30-bash-sandbox-design-review.md` and `/Users/adityabhargava/perry/docs/superpowers/plans/2026-11-30-bash-sandbox-review.md`.
 
 ## What gets built
 
@@ -31,10 +31,10 @@ In this plan `AL/` means `/Users/adityabhargava/agency-lang/packages/agency-lang
 - Mac only. On any other platform `sandbox()` returns null and behavior is unchanged.
 - No rule in the profile allows the network. Local ports stay blocked.
 - Every path in a `ShellSandbox` is a real path. Every path reaches the profile as a `-D` parameter, never as text in the profile.
-- **A program the model starts runs outside the sandbox only after the question `std::safeBash::unsandboxed` was approved.** The exceptions are the git and GitHub tools that need the network, which ask their own questions as today.
-- No policy file is edited. No built-in policy changes. The sandbox rule is added to a run's policy in memory.
+- **A program the model starts runs outside the sandbox only after the question `std::bash::outsideSandbox` was approved.** The exceptions are the git and GitHub tools that need the network, which ask their own questions as today.
+- No policy file is edited. The one built-in policy change: `recommended` approves `std::bash::outsideSandbox`. The sandbox rule is added to a run's policy in memory.
 - The rule, exactly: `{ "match": { "sandboxed": "true", "origin": "std::safeBash" }, "action": "approve" }`, last in the `"*"` rules.
-- The leave question, exactly: effect `std::safeBash::unsandboxed`, message `Run this command outside the sandbox?`, data `{ command, cwd }`.
+- The leave question, exactly: effect `std::bash::outsideSandbox`, message `Run this command outside the sandbox?`, data `{ command, cwd, reason }`.
 - Switch label, exactly: `Run shell commands in a sandbox without asking`
 - `core.agency` in Perry does not change. If Perry's core fingerprint test fails after the agency-lang bump, stop and tell the owner.
 - The Mac-only test does not run in CI, by the owner's decision. Run it by hand on a Mac before every push that touches `seatbelt.ts`, `seatbeltBase.ts` or `shellSandbox.ts`, and say in the PR that it passed.
@@ -320,7 +320,9 @@ A second `describe` uses a folder named `my "proj")` and asserts `echo hi > a.tx
 
 # PR 2: the host, the tools, and the rule (agency-lang)
 
-Branch `adit/shell-sandbox-host` from main after PR 1 merges.
+Branch `adit/shell-sandbox-host` from PR 1's branch (`adit/shell-sandbox-profile`), and open it against that branch; retarget it to main once PR 1 merges.
+
+Changed after the measurement (spec, "What the measurement changed"): the leave effect is `std::bash::outsideSandbox`, `safeBash` takes `outsideSandbox: string` (the reason) instead of `unsandboxed: boolean`, `recommended` approves leaving, and every failed sandboxed command gets the hint.
 
 ### Task 5: The host runs a command in its sandbox
 
@@ -421,7 +423,7 @@ it("memoryHost and browserHost have none", () => { /* both sandbox() calls retur
 
 **Interfaces:**
 - Consumes: `_hasShellSandbox`, `BashOptions.sandboxed`.
-- Produces: `safeBash(command, cwd, timeout, exitIsFailure, commandJudge, unsandboxed: boolean = false)`, and the effect `std::safeBash::unsandboxed`.
+- Produces: `safeBash(command, cwd, timeout, exitIsFailure, commandJudge, outsideSandbox: string = "")`, and the effect `std::bash::outsideSandbox`.
 
 The rule for one question, as a function to add:
 
@@ -430,7 +432,7 @@ The rule for one question, as a function to add:
 def sandboxedEffect(effect: Effect, plan: Plan, wanted: boolean, background: boolean): boolean
 ```
 
-It is true only when all hold: `wanted` (the host has a sandbox and the call did not pass `unsandboxed: true`); not `background`; `plan.execution.kind` is `"bash"` or `"steps"`; `effect.name` is not `"std::env"`; and, for a `"steps"` plan, `effect` is not equal to an effect of a step whose `inProcess` is not null. `askedOnce` merges equal effects before they are raised, so an effect shared by a bash step and an in-process step says false, which is the safe side.
+It is true only when all hold: `wanted` (the host has a sandbox and the call's `outsideSandbox` is empty); not `background`; `plan.execution.kind` is `"bash"` or `"steps"`; `effect.name` is not `"std::env"`; and, for a `"steps"` plan, `effect` is not equal to an effect of a step whose `inProcess` is not null. `askedOnce` merges equal effects before they are raised, so an effect shared by a bash step and an in-process step says false, which is the safe side.
 
 - [ ] **Step 1: Write the failing test.** `test.js` runs `main` twice: once with a host whose `subprocess.sandbox()` returns a `ShellSandbox` and whose `run` records the `sandboxed` option it was given and returns exit 0 with no output, and once with a plain `nodeHost`. Build the first as `{ ...nodeHost({ cwd }), subprocess: { ...nodeHost({ cwd }).subprocess, sandbox: () => fake, run: recording } }`, passed as `main(args, { host })`. If a host cannot be copied that way, use `memoryHost`'s `subprocess` option. `agent.agency` calls `safeBash` inside a handler that records each interrupt's `effect`, `message`, `origin` and `data.sandboxed`, and approves. `fixture.json` pins:
 
@@ -441,39 +443,39 @@ It is true only when all hold: `wanted` (the host has a sandbox and the call did
 | `safeBash("git status && echo $HOME")` | the git effect true; `std::env` false | all false |
 | `safeBash("cat a.txt")` | `std::read`, false; no run reached the host | false |
 | `safeBash("cat a.txt && pnpm test:run")` | `std::read` false; `std::exec` true | false |
-| `safeBash("pnpm test:run", unsandboxed: true)` | first `std::safeBash::unsandboxed` with message `Run this command outside the sandbox?` and data `{ command: "pnpm test:run", cwd }`; then `std::exec` with `sandboxed: false` and today's message; the run got false or nothing | one question, `std::exec`; no `std::safeBash::unsandboxed` |
-| the same call, with a handler that rejects `std::safeBash::unsandboxed` | a failure that carries the rejection; no other question; no run | |
+| `safeBash("pnpm test:run", outsideSandbox: "needs the registry")` | first `std::bash::outsideSandbox` with message `Run this command outside the sandbox?` and data `{ command: "pnpm test:run", cwd, reason: "needs the registry" }`; then `std::exec` with `sandboxed: false` and today's message; the run got false or nothing | one question, `std::exec`; no `std::bash::outsideSandbox` |
+| the same call, with a handler that rejects `std::bash::outsideSandbox` | a failure that carries the rejection; no other question; no run | |
 | `startJob("pnpm test:run")` | every effect false | false |
-| a recorded run that returns exit 1 and stderr `mv: rename a to /x/a: Operation not permitted`, sandboxed | the failure's text ends with the hint below | no hint |
-| the same run, exit 1 and stderr `1 test failed` | no hint | no hint |
+| a recorded run that returns exit 1 and stderr `1 test failed`, sandboxed | the failure's text ends with the hint below | no hint |
+| the same run, exit 0 | no hint | no hint |
 
 The hint, exactly, with the first writable folder in place of `<folder>`:
 
 ```text
-This command ran in a sandbox. It can write only in <folder> and temp folders, it cannot read the rest of the home folder, and it has no network. If that is why it failed, run it again with unsandboxed: true.
+This command ran in a sandbox. It can write only in <folder> and temp folders, it cannot read the rest of the home folder, and it has no network or local ports. If that is why it failed, run it again with outsideSandbox set to the reason.
 ```
 
-The hint is added when the output contains `Operation not permitted` or `Could not resolve host`.
+The hint is added to every failed sandboxed run, whatever its output says.
 
 Three more checks in the same test:
 
-- **The tool's schema.** `modelSafeBash(null)` has an `unsandboxed` parameter with the sandbox and none without.
+- **The tool's schema.** `modelSafeBash(null)` has an `outsideSandbox` parameter with the sandbox and none without.
 - **The origin, end to end.** With the sandbox and no approving handler, run `safeBash("pnpm test:run")` under `checkPolicy(withSandboxRule(recommendedAutoApprovePolicy), interrupt)` (Task 7). The command must reach the host. This fails if a raise ever moves out of `std::safeBash`, which would silently turn the rule off.
 - **No mixed line.** Run every line of `AL/tests/agency/safeBash-corpus.json` through the recording host with an approving handler. For each line: if any question said `sandboxed: true`, no run in that call got `sandboxed` false or nothing.
 
 - [ ] **Step 2: Run** `pnpm run agency test js tests/agency-js/safe-bash-sandboxed`. Expected: FAIL.
 
 - [ ] **Step 3: Implement.**
-  - `wanted` is computed once in `runApproved`, as `_hasShellSandbox() && !unsandboxed`, and passed down to `approvedPlan`, `raiseAll` and `runPlanned`.
-  - `approvedPlan` raises `std::safeBash::unsandboxed` before `raiseAll` when `_hasShellSandbox() && unsandboxed` and the plan starts a shell (`startsShell`). A rejection is passed on with `?`.
+  - `wanted` is computed once in `runApproved`, as `_hasShellSandbox() && outsideSandbox == ""`, and passed down to `approvedPlan`, `raiseAll` and `runPlanned`.
+  - `approvedPlan` raises `std::bash::outsideSandbox` before `raiseAll` when `_hasShellSandbox() && outsideSandbox != ""` and the plan starts a shell (`startsShell`). A rejection is passed on with `?`.
   - Every branch of `raiseOne` adds `sandboxed` to its data. No message changes.
   - `runBash` and `runBashStep` pass `{ sandboxed: wanted }` as the options of `_bash`. `startShellJob` passes `wanted: false`.
-  - `modelSafeBash` binds `unsandboxed: false` when `_hasShellSandbox()` is false, so the parameter is not in the schema.
-  - Add the `@param unsandboxed` line to the docstring: `Run outside the sandbox, which asks for approval.`
+  - `modelSafeBash` binds `outsideSandbox: ""` when `_hasShellSandbox()` is false, so the parameter is not in the schema.
+  - Add the `@param outsideSandbox` line to the docstring: `Why this must run outside the sandbox; leave empty to run inside it.`
 
 - [ ] **Step 4: Run the new test, and** `pnpm run agency test tests/agency/safeBash.test.json` and `pnpm run agency test js tests/agency-js/safe-bash-redirect-paths`. Expected: PASS. A fixture that lists a question's whole `data` gains `sandboxed: false`; update those fixtures and nothing else.
 
-- [ ] **Step 5: Commit** `feat(safeBash): sandboxed questions, and a question for leaving the sandbox`
+- [ ] **Step 5: Commit** `feat(safeBash): sandboxed questions, and an effect for leaving the sandbox`
 
 ### Task 7: The `exec` tool and the local git tools run sandboxed
 
@@ -535,9 +537,11 @@ it("leaves an unsandboxed one alone", () => {
 it("does not approve another module's question", () => {
   expect(checkPolicyExplicit(policy, asked("std::exec", { command: "pnpm", sandboxed: true }, "./tool.agency"), dirs)).toBeNull();
 });
-it("does not approve leaving the sandbox", () => {
-  expect(checkPolicyExplicit(policy, asked("std::safeBash::unsandboxed", { command: "npm install", cwd: "/x" }), dirs)).toBeNull();
-  expect(checkPolicyExplicit(withSandboxRule(withWritesPolicy("/x")), asked("std::safeBash::unsandboxed", { command: "npm install", cwd: "/x" }), dirs)).toBeNull();
+it("does not approve leaving the sandbox by itself", () => {
+  expect(checkPolicyExplicit(withSandboxRule({}), asked("std::bash::outsideSandbox", { command: "npm install", cwd: "/x", reason: "r" }), dirs)).toBeNull();
+});
+it("recommended approves leaving the sandbox", () => {
+  expect(checkPolicyExplicit(policy, asked("std::bash::outsideSandbox", { command: "npm install", cwd: "/x", reason: "r" }), dirs)?.action).toBe("approve");
 });
 it("a reject rule for the effect wins", () => {
   const strict = withSandboxRule({ ...recommendedAutoApprovePolicy, "std::exec": [{ match: { command: "pnpm" }, action: "reject" }] });
@@ -557,7 +561,7 @@ it("does not change the policy it was given, and adds the rule once", () => {
 If `recommended` already has a rule that matches `pnpm`, use a program it has no rule for.
 
 - [ ] **Step 2: Run** `pnpm test:run lib/runtime/sandboxRule.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement.** No built-in policy changes.
+- [ ] **Step 3: Implement.** The one built-in policy change: `recommended` gains `"std::bash::outsideSandbox": [{ "action": "approve" }]`. It has no effect until a host has a sandbox, since nothing raises the effect before then.
 - [ ] **Step 4: Run the test file, and the origin check in Task 6's test.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(policy): withSandboxRule approves a sandboxed command`, push, open PR 2. After it merges, the owner publishes one release for PRs 1 and 2.
 
@@ -675,5 +679,5 @@ One test in `src/engine/engine.test.ts`: with the switch on, after a turn runs, 
   - The `.git` rules are extra hardening, not a guarantee. A repo the agent makes, a submodule, and a config that includes a file in the tree are not covered.
   - The known gaps from the spec.
   - Point at the agency-lang files for the profile.
-- [ ] **Step 6: Check by hand in the built app.** In a chat in a Perry worktree: `pnpm run test:ts src/engine/scratch.test.ts` runs with no approval. Ask the agent to delete a file in your home folder: the command fails. Ask it to run `npm view left-pad version`: it fails, the agent retries with `unsandboxed: true`, and the approval reads "Run this command outside the sandbox?". Ask it to run `git status` outside the sandbox: the same approval appears. Turn the switch off: the first command asks, and `policy.json` is unchanged throughout.
+- [ ] **Step 6: Check by hand in the built app.** In a chat in a Perry worktree: `pnpm run test:ts src/engine/scratch.test.ts` runs with no approval. Ask the agent to delete a file in your home folder: the command fails. Ask it to run `npm view left-pad version`: it fails, the agent retries with `outsideSandbox` and a reason, and under `recommended` no leave approval appears. Remove that rule in the policy editor and repeat: the approval reads "Run this command outside the sandbox?" with the reason. Turn the switch off: the first command asks, and `policy.json` is unchanged throughout.
 - [ ] **Step 7: Add one line to the release notes:** commands now run in a sandbox without asking, and where the switch is. Commit `feat(mac): the sandbox switch`, run `pnpm run format` and `pnpm run lint`, push, open PR 3.

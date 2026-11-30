@@ -325,7 +325,7 @@ describe("shellSandboxFor", () => {
         real(place.folder),
         "/private/tmp",
         real(place.tempDir),
-        real(place.cacheDir),
+        ...(place.cacheDir === null ? [] : [real(place.cacheDir)]),
       ]);
     });
 

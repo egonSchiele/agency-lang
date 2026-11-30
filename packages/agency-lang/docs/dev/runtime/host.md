@@ -266,6 +266,30 @@ esbuild app.js --bundle --platform=browser --format=esm \
 
 The two externals are for `@anthropic-ai/sdk`, which imports them dynamically on a path that never runs when a key is passed. The ollama alias sends one import in smoltalk to ollama's browser build. The two shims are copies of `tests/browser/shims/process.mjs`, a `process` with an empty environment, and `tests/browser/shims/child_process.mjs`, an `execSync` that throws; tarsec and typestache read `process` when they load, and tarsec imports `execSync` for tracing it never does in a page. `scripts/bundle-browser-smoke.mjs` says why each flag is there, and is the place to check when a dependency changes.
 
+## The shell sandbox
+
+A shell command can run inside a macOS Seatbelt sandbox. Three files make it:
+
+- `ShellSandbox` in `host.ts` says what a command may touch, as five lists of paths: `writable`, `protected` (read-only inside a writable folder), `pinned` (cannot be replaced, renamed or removed, though what is inside stays writable), `unreadable`, and `readable` (exceptions inside an unreadable folder).
+- `lib/host/node/shellSandbox.ts` builds one for a chat's folder. `shellSandboxFor` takes every place as an argument and is what the tests call; `shellSandboxHere` reads the places from the Node host. Both return null for a folder that does not exist or that is, or holds, the home folder or the agent home: there is nothing useful to sandbox there.
+- `lib/host/node/seatbelt.ts` turns one into a profile and a `sandbox-exec` command. `seatbeltBase.ts` holds the base profile, adapted from Codex's.
+
+**The profile's order matters.** Seatbelt lets the last matching rule win. The profile allows every read, then denies `unreadable`, allows `readable` inside it, allows writes to `writable` and the device files, and denies writes to `protected` and `pinned` last, so no allow can reopen them. An unreadable folder keeps `file-read-metadata`, so tools that `stat` their way up from the folder do not fail.
+
+**Paths are parameters.** Every path goes in as a `-D NAME=value` and the profile names it with `(param "NAME")`. A path is never written into the profile text, so a folder named with a quote or a bracket cannot change the profile.
+
+**Why `.git` is pinned.** The command may write the repo, so it may write `.git`. It may not swap `.git` for a folder of its own, and it may not change `hooks`, `config` or a worktree's `config.worktree`, the files that make git run a program. For a worktree the shared git folder is outside the folder; it goes on the writable list (unless it is under home) and the main work tree on the readable list. When git gives no answer, the code walks up for a `.git`, pins it and protects its `hooks` and `config`, and adds nothing else. These rules are extra hardening, not a guarantee: git has other ways to run a program, such as an attribute's filter, and the sandbox does not try to close them all.
+
+**Home is unreadable, with exceptions.** The folder, the agent home's `scratch`, `PATH` entries under home, and the tool folders in `TOOL_PATHS` (`.npm`, `Library/pnpm`, `.cargo` and so on) stay readable. A tool that fails on a denied read under home goes on that list, with a row in `shellSandbox.test.ts`.
+
+**Running it by hand.** `node dist/scripts/sandboxRun.js <folder> -- <command...>` (after `make`) runs a command in the sandbox for a folder, and exits with its code. `lib/host/node/seatbelt.mac.test.ts` runs the real `sandbox-exec` against commands that must work and escapes that must fail. It skips off a Mac, so CI never runs it. Run it by hand after changing the profile or the base:
+
+```sh
+pnpm test:run lib/host/node/seatbelt.mac.test.ts
+```
+
+`sandbox-exec` cannot run inside another sandbox. Inside an agent's own sandboxed shell, every row fails for the wrong reason; run the test and the script outside it.
+
 ## Adding a function to the host
 
 1. Add it to the part's type in `host.ts`.

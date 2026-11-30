@@ -16,12 +16,13 @@
  *   - `expressionChildren` (node.ts) — the derived read view
  *   - `hoistCalls` (preprocessors) — rewrites via each slot's `write`
  *
- * NOT yet on this table (each threads ancestor/scope state a plain slot
- * list does not model; migrating them is a recorded follow-up, not an
- * oversight): the `walkNodes` generator's own expression descent and
- * `getAllVariablesInBody`, both in node.ts. Until then, a new node kind
- * registers expression positions HERE and, if it needs symbol-table or
- * variable-collection coverage, in those two as well.
+ * NOT yet on this table (it threads ancestor/scope state a plain slot
+ * list does not model; migrating it is a recorded follow-up, not an
+ * oversight): the `walkNodes` generator's own expression descent in
+ * node.ts. Until then, a new node kind registers expression positions
+ * HERE and, if it needs symbol-table or variable-collection coverage, in
+ * `walkNodes` as well (`getAllVariablesInBody` reads names off the nodes
+ * the walk reaches, and does not descend on its own).
  *
  * The expression/statement seam: some expressions also own statement
  * bodies (a thread block in value position; a call with a block

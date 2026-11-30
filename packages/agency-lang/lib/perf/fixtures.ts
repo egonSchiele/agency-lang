@@ -63,6 +63,20 @@ export function deepNesting(n: number): string {
   return `${lines.join("\n")}\n`;
 }
 
+/** One function holding an n-arm `match` on object patterns. Short in the
+ *  source, but lowering turns it into an if/else chain n levels deep, so a
+ *  pass that re-walks each level's children goes exponential here (each arm
+ *  once doubled a compile). */
+export function manyMatchArms(n: number): string {
+  const lines: string[] = [`export def pick(next: any, seed: number): number {`, `  let total = 0`];
+  lines.push(`  match(next) {`);
+  for (let i = 0; i < n; i++) {
+    lines.push(`    { kind: "k${i}", value } => { total = value + seed + ${i} }`);
+  }
+  lines.push(`  }`, `  return total`, `}`);
+  return `${lines.join("\n")}\n`;
+}
+
 /** An n-arm string-literal union used by a function. Type checkers commonly go
  *  quadratic on union handling, so this is the typecheck-specific stressor. */
 export function wideUnion(n: number): string {

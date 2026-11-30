@@ -6,6 +6,7 @@ import {
   manyUnusedImports,
   manyRedundantPreludeImports,
   deepNesting,
+  manyMatchArms,
   wideUnion,
   oneHugeFunction,
   multiFileProject,
@@ -22,6 +23,7 @@ describe("perf fixtures parse and scale", () => {
     ["manyUnusedImports", manyUnusedImports],
     ["manyRedundantPreludeImports", manyRedundantPreludeImports],
     ["deepNesting", deepNesting],
+    ["manyMatchArms", manyMatchArms],
     ["wideUnion", wideUnion],
     ["oneHugeFunction", oneHugeFunction],
   ];

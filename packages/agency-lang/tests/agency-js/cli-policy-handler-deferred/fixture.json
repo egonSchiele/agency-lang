@@ -4,5 +4,7 @@
   "ruleDecides": "approved: granted",
   "childWentOn": true,
   "childWasAskedOnce": true,
-  "givenPolicyRejects": true
+  "givenPolicyRejects": true,
+  "innerApprovalStands": "approved: granted",
+  "rejectRuleBeatsInnerApproval": true
 }

@@ -1,4 +1,11 @@
-import { childIsAsked, deferred, ruleDecides, takesGivenPolicy } from "./agent.js";
+import {
+  childIsAsked,
+  deferred,
+  innerApprovalStands,
+  rejectRuleBeatsInnerApproval,
+  ruleDecides,
+  takesGivenPolicy,
+} from "./agent.js";
 import { writeFileSync, mkdtempSync, rmSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -25,6 +32,8 @@ try {
   const decided = await ruleDecides({ policyFile }, { inputOverride });
   const child = await childIsAsked({ policyFile }, { inputOverride: answerOnce });
   const given = await takesGivenPolicy({ policyFile }, { inputOverride });
+  const inner = await innerApprovalStands({ policyFile }, { inputOverride });
+  const rejected = await rejectRuleBeatsInnerApproval({ policyFile }, { inputOverride });
   writeFileSync(
     "__result.json",
     JSON.stringify(
@@ -35,6 +44,8 @@ try {
         childWentOn: String(child.data).includes("the child went on"),
         childWasAskedOnce: answers.length === 0,
         givenPolicyRejects: String(given.data).startsWith("failure:"),
+        innerApprovalStands: String(inner.data),
+        rejectRuleBeatsInnerApproval: String(rejected.data).startsWith("failure:"),
       },
       null,
       2,

@@ -743,12 +743,19 @@ checkpoint: closing the terminal then loses the turn. Two functions in
 `std::policy` let a program save one. `agency agent` uses both
 (`docs/dev/agents/agent-sessions.md`).
 
-- **`deferUndecided(true)`** makes the handler return `propagate()` for an
-  interrupt no rule decides, where it would ask. The interrupt leaves the
-  run with a checkpoint, which the program saves. It then calls
-  `deferUndecided(false)` and restores that checkpoint: the interrupt is
-  raised again, and the handler asks. A rule still decides while this is
-  on, and a handler made with `interactive: false` still rejects.
+- **`deferUndecided(true)`** makes the handler pass on an interrupt no
+  rule decides, where it would ask. With no other handler deciding, the
+  interrupt leaves the run with a checkpoint, which the program saves. It
+  then calls `deferUndecided(false)` and restores that checkpoint: the
+  interrupt is raised again, and the handler asks. A rule still decides
+  while this is on, and a handler made with `interactive: false` still
+  rejects.
+  - **It passes, not propagates.** A `propagate` outranks an approval, so
+    it would also override a program's own decision: a `handle` block in
+    the program that approves the interrupt, or `with approve`. Passing
+    lets that approval stand, as it does under a run's policy, and leaves
+    the interrupt to the person when nothing else decides. A reject rule
+    still wins over the program's approval.
   - **An interrupt a subprocess raised is never deferred.** The parent
     answers a child's interrupt with its own handler chain. If that
     handler left it unanswered, the child would pause, and the parent's

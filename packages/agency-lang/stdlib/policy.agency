@@ -1447,8 +1447,12 @@ def answerByPolicy(intr: any, policy: Policy, mayDefer: boolean = false): any {
   // Left unanswered, so it leaves the run with a checkpoint
   // (`deferUndecided`). Only the handler may: `askAbout` answers an
   // interrupt it was handed as data, which has left its run already.
+  // It passes rather than propagating: when no other handler decides, an
+  // interrupt every handler passed on leaves the run all the same, but a
+  // program's own approval (a `handle` block, `with approve`) stands, as
+  // it does under a run's policy. `propagate` would outrank it.
   if (mayDefer && _defersUndecided()) {
-    return propagate()
+    return pass()
   }
 
   return askPerson(intr)

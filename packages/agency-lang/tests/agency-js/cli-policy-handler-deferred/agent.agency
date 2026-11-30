@@ -28,6 +28,43 @@ node deferred(args: { policyFile: string }): string {
   return outcome
 }
 
+// A program's own approval inside the deferring handler stands: the
+// handler leaves an interrupt no rule decides to the rest of the chain.
+node innerApprovalStands(args: { policyFile: string }): string {
+  const handler = cliPolicyHandler(file: args.policyFile, policy: {}, interactive: true)
+  deferUndecided(true)
+  let outcome = ""
+  handle {
+    handle {
+      outcome = outcomeOf(try readSecret())
+    } with (intr) {
+      return approve()
+    }
+  } with handler
+  deferUndecided(false)
+  return outcome
+}
+
+// A reject rule still beats a program's own approval.
+node rejectRuleBeatsInnerApproval(args: { policyFile: string }): string {
+  const handler = cliPolicyHandler(
+    file: args.policyFile,
+    policy: { "myapp::secret": [{ action: "reject" }] },
+    interactive: true,
+  )
+  deferUndecided(true)
+  let outcome = ""
+  handle {
+    handle {
+      outcome = outcomeOf(try readSecret())
+    } with (intr) {
+      return approve()
+    }
+  } with handler
+  deferUndecided(false)
+  return outcome
+}
+
 // A rule still decides while undecided interrupts are deferred.
 node ruleDecides(args: { policyFile: string }): string {
   const handler = cliPolicyHandler(

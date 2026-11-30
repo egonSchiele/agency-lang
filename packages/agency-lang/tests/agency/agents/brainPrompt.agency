@@ -19,8 +19,6 @@ def settingsWithPrompt(systemPrompt: string): AgentSettings {
     context: "",
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

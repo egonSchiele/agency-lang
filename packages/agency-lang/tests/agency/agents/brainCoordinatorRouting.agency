@@ -56,8 +56,6 @@ def settingsWith(routerModel: string): AgentSettings {
     context: "",
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: routerModel,
     routerProvider: "openrouter",
     judgeModel: "",

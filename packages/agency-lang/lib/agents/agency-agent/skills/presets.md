@@ -20,9 +20,8 @@ with a preset, the user switches to it with `/preset <name>`, and
 Set only the fields the user asked for.
 
 - `provider`: the provider, such as `anthropic`, `openai`, `google`, `openrouter`.
-- `pin`: one model for normal work and deep reasoning.
-- `slots`: a model per purpose. `main` is normal work, `reasoning` is deep
-  reasoning, `embedding` is memory embeddings and must be written
+- `slots`: a model per purpose. `main` is the chat model, which every
+  part of the agent runs on. `embedding` is memory embeddings and must be written
   `provider/model`, such as `openai/text-embedding-3-small`. `router` is a
   decision model that sends a turn straight to the researcher or the
   coder, and must be written `provider/model`, such as
@@ -32,8 +31,8 @@ Set only the fields the user asked for.
   `openai`, `google`, `litellm`, or `openai-compat`. `off` clears it, so
   images use the default model.
 - `local`: a local model name, `hf:` URI, `.gguf` path, `mlx:` URI, or
-  model directory. With `local`, do not set `provider`, `pin`,
-  `slots.main`, or `slots.reasoning`. `slots.embedding`, `slots.router`,
+  model directory. With `local`, do not set `provider` or `slots.main`.
+  `slots.embedding`, `slots.router`,
   `slots.image`, the tool limits, and `llmOptions` may be set with it.
 - `maxToolCallRounds`: the most tool-call rounds in one turn, a whole number above zero.
 - `maxToolResultChars`: the most characters of one tool result you see.
@@ -76,7 +75,7 @@ Every preset change asks the user to approve reading and writing settings.json.
 
 ## Example
 
-User: make me a preset called cheap that uses openrouter with deepseek r1 for normal work
+User: make me a preset called cheap that uses openrouter with deepseek r1
 
 ```
 savePreset("cheap", { provider: "openrouter", slots: { main: "deepseek/deepseek-r1" } })
@@ -92,7 +91,7 @@ User: use fireworks only for glm, and save that as a preset called glm-fw
 
 ```
 useLlmOptions({ openRouter: { provider: { only: ["fireworks"], allowFallbacks: false } } })
-savePreset("glm-fw", { provider: "openrouter", pin: "z-ai/glm-5.3-flash", llmOptions: { openRouter: { provider: { only: ["fireworks"], allowFallbacks: false } } } })
+savePreset("glm-fw", { provider: "openrouter", slots: { main: "z-ai/glm-5.3-flash" }, llmOptions: { openRouter: { provider: { only: ["fireworks"], allowFallbacks: false } } } })
 ```
 
 User: save a preset called studio that uses qwen3 coder on my mac studio at https://my-mac.tailnet.ts.net:8090/v1

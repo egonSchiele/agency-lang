@@ -26,7 +26,7 @@ import { SETTINGS_PATH, POLICY_DIR, SETTINGS_FILE } from "./config.agency"
 import { CapabilitySettings, sanitizeCapabilitySettings } from "./capabilities.agency"
 import { LlmOptions, checkLlmOptions } from "./llmOptions.agency"
 import { lacksProviderForm } from "./models.agency"
-import { isKnownSlot, canonicalSlot, providerFormExample } from "./slots.agency"
+import { isKnownSlot, providerFormExample } from "./slots.agency"
 
 
 export type SearchSettings = {
@@ -36,7 +36,6 @@ export type SearchSettings = {
 export type ModelSettings = {
   provider?: string;
   slots?: Record<string, string>;
-  pin?: string;
   llmOptions?: LlmOptions
 }
 
@@ -49,11 +48,22 @@ export type Settings = {
   presets?: Record<string, any>
 }
 
-/** Return a NEW ModelSettings with unknown slot keys and a bad llmOptions
-  block dropped (warned). Does NOT mutate the input. Pure except the
-  warning print. */
+/** Return a NEW ModelSettings with unknown slot keys, a bad llmOptions
+  block and an old `pin` dropped (warned). Does NOT mutate the input. Pure
+  except the warning print. */
 export def sanitizeModelSettings(settings: ModelSettings): ModelSettings {
-  return sanitizeSlots(sanitizeLlmOptions(settings))
+  return sanitizeSlots(sanitizeLlmOptions(sanitizePin(settings)))
+}
+
+// `pin` named the chat model before the main slot did. A file that still
+// has one gets a warning, so the model it names isn't dropped silently.
+def sanitizePin(settings: ModelSettings): ModelSettings {
+  const raw: any = settings
+  if (raw.pin == null) {
+    return settings
+  }
+  print("Warning: settings.json model.pin is no longer read; set model.slots.main instead.")
+  return filterEntries(settings, \(value, field) -> field != "pin")
 }
 
 def sanitizeLlmOptions(settings: ModelSettings): ModelSettings {
@@ -88,16 +98,15 @@ def sanitizeSlots(settings: ModelSettings): ModelSettings {
       )
       continue
     }
-    const canonical = canonicalSlot(key)
-    if (lacksProviderForm(canonical, slots[key])) {
+    if (lacksProviderForm(key, slots[key])) {
       // A derived slot points away from the chat provider, so its
       // provider can never be inferred. Require the explicit form.
       print(
-        "Warning: settings.json model.slots.${canonical} needs the provider/model form, e.g. ${providerFormExample(canonical)}; ignoring it.",
+        "Warning: settings.json model.slots.${key} needs the provider/model form, e.g. ${providerFormExample(key)}; ignoring it.",
       )
       continue
     }
-    kept[canonical] = slots[key]
+    kept[key] = slots[key]
   }
   return {
     ...settings,

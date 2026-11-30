@@ -28,8 +28,6 @@ export def agencyAgent(
   maxTime: number = 30m,
   model: string = "",
   provider: string = "",
-  reasoningModel: string = "",
-  reasoningProvider: string = "",
   routerModel: string = "",
   routerProvider: string = "",
   judgeModel: string = "",
@@ -66,11 +64,11 @@ export def agencyAgent(
   value means no limit, because `guard` pushes no guard for a negative
   limit (`pushGuardImpl` in `lib/stdlib/thread.ts`). `null` is not
   accepted: `guard` throws when both limits are `null`.
-- `model` and `provider` pick the main model, which the coder, the
-  researchers, and the reviewers run on. Empty means the ambient model.
-- `reasoningModel` and `reasoningProvider` pick the model for the
-  coordinator's own calls, the oracle, and the explorer. Empty means the
-  main model.
+- `model` and `provider` pick the chat model, which every brain and
+  subagent runs on: the coordinator, the oracle and the explorer as much as
+  the coder, the researchers and the reviewers. Empty means the ambient
+  model. There is no second chat model: the agent has one chat slot,
+  `main`, so a model pick always reaches the model that answers.
 - `routerModel` and `routerProvider` pick the decision model that can send
   a plain message straight to the coder or the researcher
   (`docs/dev/agents/agent-router.md`). Empty means no routing.
@@ -167,7 +165,7 @@ Paths in this section are relative to `lib/agents/agency-agent/`.
   stdlib brains say nothing about how a reply is displayed, because a
   caller such as a web back end shows it some other way.
 - The main model is left empty: `pickModelsForAgent` already set the
-  ambient one. The reasoning and router models come from the resolved
+  ambient one. The router, judge and image models come from the resolved
   slots. `routerModelFor()` passes no router model when the harness
   rewrote the message, such as a slash command that became its skill's
   text.

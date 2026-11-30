@@ -23,8 +23,6 @@ import {
   getResolvedSlots,
   getRouterModel,
   getRouterProvider,
-  getSlowModel,
-  getSlowProvider,
 } from "../shared.agency"
 
 // A negative budget is no limit. A whole-agent limit comes from --max-cost
@@ -76,8 +74,6 @@ export def cliSettings(): AgentSettings {
     context: globalInstructionsText(),
     model: "",
     provider: "",
-    reasoningModel: getSlowModel(),
-    reasoningProvider: getSlowProvider(),
     routerModel: routerModelFor(),
     routerProvider: getRouterProvider(),
     judgeModel: getJudgeModel(),
@@ -167,8 +163,6 @@ export def answerTurnResult(
     maxTime: _turnMaxTime,
     model: main.model,
     provider: main.provider,
-    reasoningModel: settings.reasoningModel,
-    reasoningProvider: settings.reasoningProvider,
     routerModel: settings.routerModel,
     routerProvider: settings.routerProvider,
     judgeModel: settings.judgeModel,

@@ -13,8 +13,6 @@ def settingsWith(context: string): AgentSettings {
     context: context,
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

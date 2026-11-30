@@ -43,7 +43,7 @@ agency run --local qwen3.5-2b my.agency   # download (if needed) + run a program
 agency run --local coder my.agency        # an MLX model: needs `agency local serve coder` running
 ```
 
-The agent's `--local` runs the local model as both the fast and slow model, so the deep subagents stay local too; it ignores `--model`/`--fastmodel`/`--slowmodel`. On `agency run`, `--local` and `--model` are mutually exclusive. See the [local models guide](/guide/using-local-models) for a walkthrough.
+The agent's `--local` runs the local model as the chat model, so every subagent stays local too; it ignores `--model`. On `agency run`, `--local` and `--model` are mutually exclusive. See the [local models guide](/guide/using-local-models) for a walkthrough.
 
 ### Running an MLX model
 

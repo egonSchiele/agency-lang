@@ -27,7 +27,7 @@ import {
   LOCAL_PROVIDERS,
   Resolved,
  } from "./lib/models.agency"
-import { ModelRequest, detectionInputs, requestLayers, requestProvider } from "./lib/modelRequest.agency"
+import { ModelRequest, detectionModel, requestLayers, requestProvider } from "./lib/modelRequest.agency"
 import { resolveAll, buildLayers, Ctx } from "./lib/resolution.agency"
 import { resolveAgentHome } from "./lib/config.agency"
 import { ModelSettings, getCapabilitySettings, loadSettings } from "./lib/settings.agency"
@@ -105,21 +105,6 @@ export static const AGENCY_AGENT_DIR = computeAgentDir()
 // embeddings run on that model and provider instead.
 export def enableAgentMemory(embeddings: (EmbeddingsOverride | null) = null) {
   enableMemory(memoryConfigFor(embeddings)) with approve
-}
-
-// The slow ("deep reasoning") model + its provider, set by
-// `applyResolved()`. The deep subagents (oracle, explorer) read these.
-// An empty slowProvider means "let smoltalk resolve the provider from
-// the model name".
-let slowModel: string = "gpt-5.6-sol"
-let slowProvider: string = "openai-responses"
-
-export def getSlowModel(): string {
-  return slowModel
-}
-
-export def getSlowProvider(): string {
-  return slowProvider
 }
 
 /** The router slot's model, or "" when it is unset. A derived slot has no
@@ -208,11 +193,6 @@ export def defaultSlots(): Record<string, string> {
 // Cache of the last applied assignment, for getResolvedSlots() (the explain
 // view + tests) and the cross-provider switch diff.
 let _resolved: Record<string, Resolved> = {}
-
-export def setSlowModel(name: string, provider: string) {
-  slowModel = name
-  slowProvider = provider
-}
 
 // The agent always uses the OpenAI Responses API (for hosted web_search), so
 // any resolved `openai` provider is promoted to `openai-responses`. The built-in
@@ -438,31 +418,20 @@ export def promoteAll(
   return promoted
 }
 
-/** Apply a resolved assignment. Dispatch on SLOT_KIND so adding a slot is a
-  data edit, not another branch. `derived` (embedding) is a deliberate no-op —
-  memory derives its own embed model from the active provider. Caches the
-  applied slots for getResolvedSlots(). */
+/** Apply a resolved assignment: the main slot becomes the ambient chat
+  model. The derived slots are read from the cache when they are used
+  (memory derives its own embed model from the active provider). Caches
+  the applied slots for getResolvedSlots(). */
 export def applyResolved(slots: Record<string, Resolved>) {
   _resolved = slots
-  for (slot in Object.keys(slots)) {
-    const resolved = slots[slot]
-    if (resolved == null) {
-      continue
-    }
-    const kind = slotKind(slot)
-    if (kind == "fast") {
-      setLlmOptions(
-        {
-        model: resolved.model,
-        provider: resolved.provider
-      },
-      )
-    } else if (kind == "slow") {
-      setSlowModel(resolved.model, resolved.provider)
-    }
-  }
   const mainSlot = slots["main"]
   if (mainSlot != null) {
+    setLlmOptions(
+      {
+      model: mainSlot.model,
+      provider: mainSlot.provider
+    },
+    )
     refreshCapabilities(mainSlot.model, mainSlot.provider)
   }
 }
@@ -471,12 +440,13 @@ export def getResolvedSlots(): Record<string, Resolved> {
   return _resolved
 }
 
+/** The chat model's provider, or "" before any model is applied. */
 export def currentProvider(): string {
   const main = _resolved["main"]
   if (main != null) {
     return main.provider
   }
-  return slowProvider
+  return ""
 }
 
 /** Resolve a request against a known provider context. /model calls this
@@ -492,7 +462,7 @@ export def resolveRequestAgainst(
   // The default layer comes last, so every way to set a slot wins over it.
   const raw = [
     ...requestLayers(request, settings),
-    { name: "default", pin: "", slots: defaults }
+    { name: "default", slots: defaults }
   ]
   const layers = buildLayers(raw, knownProviders(), providerEstablished)
   const all = resolveAll(layers, ctx)
@@ -517,8 +487,7 @@ export def resolveHostedModels(
   @param defaults - The default slots startup kept, from defaultSlots()
   """
   const provider = requestProvider(request, settings)
-  const inputs = detectionInputs(request)
-  const detected = resolveDetected(inputs.pin, inputs.main, inputs.reasoning, provider)
+  const detected = resolveDetected(detectionModel(request), provider)
   if (isFailure(detected)) {
     return detected
   }
@@ -607,10 +576,10 @@ export def resolveLocalEmbeddingSlot(
   })
 }
 
-/** Apply a local model (from `--local`) as BOTH the fast and slow model,
- *  so a fully-local run needs no hosted-provider key. A GGUF model: register
- *  the llama-cpp provider and download if needed. An MLX model: point every
- *  slot at the mlx_lm.server the user started. `embeddingSpec` is the
+/** Apply a local model (from `--local`) as the chat model, so a
+ *  fully-local run needs no hosted-provider key. A GGUF model: register
+ *  the llama-cpp provider and download if needed. An MLX model: point the
+ *  chat slot at the mlx_lm.server the user started. `embeddingSpec` is the
  *  `--model embedding=` value, `routerSpec` the `--model router=` value,
  *  and `imageModelSpec` the `--model image=` value, or "" for none. The router
  *  and the image slot keep the provider they name: a local session may
@@ -640,7 +609,7 @@ export def configureLocalModel(
     embedding = resolvedEmbedding.value
   }
   // An MLX model runs in a server the user started. Nothing to download or
-  // register: point every slot at the name the server knows it by.
+  // register: point the chat slot at the name the server knows it by.
   const backendResult = try localModelBackend(value)
   if (isFailure(backendResult)) {
     return backendResult
@@ -654,7 +623,6 @@ export def configureLocalModel(
     applyResolved(
       {
       main: m,
-      reasoning: m,
       embedding: embedding,
       router: router,
       image: image
@@ -676,7 +644,7 @@ export def configureLocalModel(
     return result
   }
   const modelPath = result.value
-  // Local pins every slot to the one llama-cpp model. Route through
+  // Local puts the chat slot on the one llama-cpp model. Route through
   // applyResolved so getResolvedSlots() reflects it (the explain view + the
   // /local recall diff). With no embedding spec the slot is empty:
   // llama-cpp has no embed endpoint of its own.
@@ -691,7 +659,6 @@ export def configureLocalModel(
   applyResolved(
     {
     main: r,
-    reasoning: r,
     embedding: embedding,
     router: router,
     image: image

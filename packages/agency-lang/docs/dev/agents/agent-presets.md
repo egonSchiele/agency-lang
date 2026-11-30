@@ -49,30 +49,32 @@ Every model decision goes through a `ModelRequest`:
 `resolveRequestAgainst` adds a fifth, `default`, which holds the default
 router when its key is set (`docs/dev/agents/agent-router.md`, "The
 default router"). The resolver takes the first layer that sets a slot. `/model` prints the layer
-name, so a slot a preset set shows `(preset:per-slot)` or
-`(preset:global-pin)`.
+name, so a slot a preset set shows `(preset:per-slot)`.
+
+There is one way to name the chat model: the `main` slot. A bare model
+(`--model x`, `/model x`, a front-end's model pick) is `main=x`, so a pick
+always replaces the session's chat model.
 
 What a run starts with, first to last: the flags, then the last settings
 (their preset, and their choices as the `in-session` layer), then
-`settings.model`, then the provider's defaults. `detectionInputs` reads
+`settings.model`, then the provider's defaults. `detectionModel` reads
 the choices before the flags and the preset, so a remembered model is
 checked the way a flag is: a missing key fails the start, and the start
 falls back.
 
-Any model flag (`--model`, `--fastmodel`, `--slowmodel`, `--provider`,
-`--local`, including `--model embedding=...`) empties the preset layer.
+Any model flag (`--model`, `--provider`, `--local`, including
+`--model embedding=...`) empties the preset layer.
 The preset's model fields are dropped as a group, so a provider from one
 source is never paired with a model from another.
 
 A chat model named without a `provider/` prefix takes the provider the
 model catalog lists for it, unless `--provider`, the preset, or
 `settings.model.provider` fixed one (`parseSlotValue` in
-`lib/resolution.agency`). So
-`--fastmodel claude-opus-4-8 --slowmodel gpt-5.5` sends each model to its
-own provider. A model the catalog does not list takes the
-session's provider, which `resolveDetected` picks. When every model came
-from a flag, that is the provider of the pinned or main model, or
-`openai` when the catalog does not list that model either.
+`lib/resolution.agency`). So `--model gpt-5.5` with an Anthropic key set
+runs on OpenAI. A model the catalog does not list takes the session's
+provider, which `resolveDetected` picks. When the chat model came from a
+flag, that is the model's own provider, or `openai` when the catalog does
+not list it either.
 
 The `router` slot (`docs/dev/agents/agent-router.md`) is set the way the
 embedding slot is: `--model router=<provider>/<model>`, `slots.router` in a
@@ -255,26 +257,16 @@ The default `maxTokens` is resolved in `resolveCapabilities`
 
 The user's `capabilities` settings come after all four.
 
-The cap is one LLM default shared by every call, so it is the lowest any
-chat model takes (`sharedMaxTokens` in `lib/session.agency`).
-`applySharedMaxTokens` sets it again whenever the models change: at
-startup, in `applyRequestOptions` after `/model`, a preset switch or
-`/preset off`, after `/local`, and after a `/settings` change. The main
-model's cap alone is not enough: with the main model on GLM and
-reasoning on Claude, GLM's 131,072 would reach Claude, and the Anthropic
-client refuses it. The price is that GLM is held to Claude's 20,000 in
-that mix, and `/settings` says so when it saves a higher cap.
+The cap is one LLM default shared by every call: the chat model's
+(`sharedMaxTokens` in `lib/session.agency`). `applySharedMaxTokens` sets
+it again whenever the models change: at startup, in
+`applyRequestOptions` after `/model`, a preset switch or `/preset off`,
+after `/local`, and after a `/settings` change.
 
-The main model's cap comes from its cached profile, and a slot on the
-same model shares it. For a local model that profile was resolved from
-the short curated name, such as `qwen3.5-27b-mlx`, which is where a
-`/settings` override is saved. Looking up the slot's served name instead
-would miss the override.
-
-Each slot can't send its own cap yet, because the agent hands the
-reasoning model to the stdlib agent (`reasoningModel` in
-`stdlib/agents/brains/settings.agency`), which makes those calls. A cap
-per slot would need a matching option there.
+The cap comes from the chat model's cached profile. For a local model
+that profile was resolved from the short curated name, such as
+`qwen3.5-27b-mlx`, which is where a `/settings` override is saved.
+Looking up the slot's served name instead would miss the override.
 
 A model the catalog does not know has no known window, so the agent never
 compacts its conversation and cannot check that the cap fits. OpenRouter
@@ -420,8 +412,8 @@ A preset may be named `constructor`, so every lookup by name goes through
 `savedEntry`, which reads a key only when the record has it.
 
 `savePreset` takes `PresetInput`, which has no `default` field, and whose
-`slots` is an object with named fields: `main`, `reasoning`, `embedding`,
-`router`, and `image`. A `Record` in a tool
+`slots` is an object with named fields: `main`, `embedding`, `router`,
+and `image`. A `Record` in a tool
 parameter becomes a JSON schema that OpenAI and Anthropic reject.
 Replacing a preset marked `default` keeps the mark (`keepDefaultFlag`):
 the mark still seeds the last settings for someone upgrading.
@@ -445,9 +437,9 @@ The model fields depend on where the session's provider came from:
 | Provider | Model fields written |
 |---|---|
 | None: a local request | `local`, and `slots.embedding` and `slots.router` from the request. |
-| `--provider` or the preset | `provider`, and the `pin` and `slots` of the flattened layers. |
-| `settings.model.provider` | The `pin` and `slots` of the flattened layers. No `provider`: it stays in settings. |
-| Detected from API keys | The derived slots of the flattened layers. If those layers name a chat model, `slots.main` and `slots.reasoning` as `provider/model`, from the resolved slots. No `provider` and no `pin`. |
+| `--provider` or the preset | `provider`, and the `slots` of the flattened layers. |
+| `settings.model.provider` | The `slots` of the flattened layers. No `provider`: it stays in settings. |
+| Detected from API keys | The derived slots of the flattened layers. If those layers name a chat model, `slots.main` as `provider/model`, from the resolved slot. No `provider`. |
 
 The last two rows differ because of how a value is read at the next
 start. Under a fixed provider, `parseModelSpec` reads the whole value as
@@ -455,18 +447,14 @@ the model name, so `openrouter/z-ai/glm-5.3` would name a model that does
 not exist. With a detected provider, a bare name is resolved again at
 the next start. A name the model catalog lists gets the same provider
 again, but a name it does not list takes whichever provider the API keys
-select then. So those slots carry their provider. Both chat slots are
-written, so neither falls back to a built-in default that depends on
+select then. So those slots carry their provider. The chat slot is
+written, so it never falls back to a built-in default that depends on
 which keys are set.
 
 `flattenLayers` in `lib/resolution.agency` folds the `in-session`,
 `cli`, and `preset` layers into one layer that resolves every slot the
-same way. Merging the layers field by field gets one case wrong. If the
-preset has `slots.main` and the user types `/model x`, the session runs
-`x`, because a pin beats a named slot in a less immediate layer. A merge
-would write `pin: x` beside `slots.main`, and within one layer the named
-slot wins, so the saved preset would run the old model. `flattenLayers`
-drops a chat slot that sits below a pin.
+same way: each slot keeps the value of the most immediate layer that sets
+it.
 
 These are not copied: values from `settings.model`, which still apply at
 the next start; the default router, which is not in `requestLayers`; and
@@ -497,15 +485,23 @@ tool does not list a skill it should.
 
 ## Known limits
 
-- A `pin` with no `provider`, naming a model the catalog does not list,
-  resolves to `openai`, as `--model` does.
+- A `slots.main` with no `provider`, naming a model the catalog does not
+  list, resolves to `openai`, as `--model` does.
+- A preset or `last-settings.json` from before the one chat slot is not
+  migrated. A preset with `pin` or `slots.reasoning` is refused with a
+  problem line, and the `pin` one says to use `slots.main`. Remembered
+  settings with a `reasoning` slot give the "could not be used" warning,
+  and the run starts without them. A `last-settings.json` whose `pin`
+  names a model (written only when `settings.json` fixed the provider)
+  reads as no last settings. `settings.json`'s `model.pin` is dropped
+  with a warning.
 - A preset named `save` cannot be reached with `/preset save`, which
   saves to the active preset. It still loads with `--preset save`. In
   the same way, one named `off` cannot be reached with `/preset off`,
   which leaves the preset.
 - The first save of a preset with no `provider` and a detected provider
-  reports changes even when the session changed nothing: a bare `pin`
-  is rewritten as two `provider/model` slots. Later saves are stable.
+  reports changes even when the session changed nothing: a bare
+  `slots.main` is rewritten as `provider/model`. Later saves are stable.
 - `/preset save` compares against the presets read at startup. If another
   agent session saved the same preset since this one started, the printed
   lines describe the wrong change, and "Nothing to save" can skip a write

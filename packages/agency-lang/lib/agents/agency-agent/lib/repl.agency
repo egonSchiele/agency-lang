@@ -176,7 +176,7 @@ def modelSlashCommand(command: string): boolean {
     }
     const choice = chooseOption(
       "Model",
-      "Pick a model, or type one (or slot=model, e.g. reasoning=claude-opus-4-8). Empty to cancel.",
+      "Pick a model, or type one (or slot=model, e.g. router=openrouter/jev-1.14). Empty to cancel.",
       items,
       allowFreeText: true,
       allowCancel: true,

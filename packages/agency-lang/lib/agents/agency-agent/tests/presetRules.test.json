@@ -32,9 +32,19 @@
       ]
     },
     {
-      "nodeName": "localWithPin",
+      "nodeName": "oldPinIsRefused",
       "input": "",
-      "expectedOutput": "[\"local cannot be combined with pin\"]",
+      "expectedOutput": "[\"has an unknown field 'pin': name the model in slots.main instead\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "oldReasoningSlotIsRefused",
+      "input": "",
+      "expectedOutput": "[\"has an unknown slot 'reasoning'\"]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -54,7 +64,7 @@
     {
       "nodeName": "localWithChatSlot",
       "input": "",
-      "expectedOutput": "[\"local cannot be combined with slots.fast\"]",
+      "expectedOutput": "[\"local cannot be combined with slots.main\"]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -124,7 +134,7 @@
     {
       "nodeName": "wrongTypes",
       "input": "",
-      "expectedOutput": "[\"pin must be a non-empty string\",\"default must be true or false\"]",
+      "expectedOutput": "[\"provider must be a non-empty string\",\"default must be true or false\"]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -152,7 +162,7 @@
       ]
     },
     {
-      "nodeName": "checkDropsNullsAndRenamesAliases",
+      "nodeName": "checkDropsNulls",
       "input": "",
       "expectedOutput": "\"{\\\"provider\\\":\\\"openai\\\",\\\"slots\\\":{\\\"main\\\":\\\"gpt-5.5\\\"}}\"",
       "evaluationCriteria": [

@@ -63,15 +63,13 @@ import {
   Ctx,
   SlotChange,
  } from "./resolution.agency"
-import { resolveCapabilities } from "./capabilities.agency"
 import {
   ModelSettings,
-  getCapabilitySettings,
   getModelSettings,
   loadSettings,
  } from "./settings.agency"
 import { notice } from "./notice.agency"
-import { chatSlots, providerFormExample, SLOTS } from "./slots.agency"
+import { providerFormExample, SLOTS } from "./slots.agency"
 import { ToolLimits, applyToolLimits, startupLimitFlags } from "./toolLimits.agency"
 import {
   demoteProvider,
@@ -198,44 +196,20 @@ export def applyModelRequest(request: ModelRequest, settings: ModelSettings): Re
 }
 
 def chatModels(): EffortModel[] {
-  const slots = getResolvedSlots()
-  return [
-    { provider: slotProvider(slots[slot]), model: slots[slot].model }
-    for slot in chatSlots(Object.keys(slots))
-    if slots[slot] != null
-  ]
-}
-
-def sameModel(slot: Resolved, main: Resolved | null): boolean {
-  return main != null && slot.model == main.model && slot.provider == main.provider
-}
-
-/** The output cap for every LLM call: the lowest cap of any chat model,
-  or null when none has one. It is one shared default, so the main
-  model's cap alone could reach another chat model that refuses it, as
-  Anthropic refuses GLM's 131,072. Read after the models are applied.
-
-  The main model's cap is its cached profile (getCapabilities), not a
-  fresh lookup: for a local model, configureLocalModel resolved that
-  profile from the short curated name, which is where a /settings
-  override for it is saved. A slot on the same model as main shares that
-  profile, so only the other chat models are looked up. */
-export def sharedMaxTokens(): number | null {
-  const slots = getResolvedSlots()
-  const main = slots["main"]
-  const user = getCapabilitySettings(loadSettings())
-  const others = [
-    resolveCapabilities(slots[slot].model, demoteProvider(slotProvider(slots[slot])), user).values.maxTokens
-    for slot in chatSlots(Object.keys(slots))
-    if slots[slot] != null && !sameModel(slots[slot], main)
-  ]
-  let lowest: number | null = null
-  for (cap in [getCapabilities().maxTokens, ...others]) {
-    if (cap != null && (lowest == null || cap < lowest)) {
-      lowest = cap
-    }
+  const main = getResolvedSlots()["main"]
+  if (main == null) {
+    return []
   }
-  return lowest
+  return [{ provider: slotProvider(main), model: main.model }]
+}
+
+/** The output cap for every LLM call: the chat model's, or null when it
+  has none. Read after the models are applied. It is the cached profile
+  (getCapabilities), not a fresh lookup: for a local model,
+  configureLocalModel resolved that profile from the short curated name,
+  which is where a /settings override for it is saved. */
+export def sharedMaxTokens(): number | null {
+  return getCapabilities().maxTokens ?? null
 }
 
 /** Send sharedMaxTokens as the cap of every later LLM call. Call it after
@@ -334,7 +308,7 @@ def withoutOptions(session: Session): Session {
 
 // The session's own block was written for the models it was set beside.
 def withoutStaleOptions(prior: Session, next: Session): Session {
-  if (next.pin == prior.pin && JSON.stringify(next.slots) == JSON.stringify(prior.slots)) {
+  if (JSON.stringify(next.slots) == JSON.stringify(prior.slots)) {
     return next
   }
   return withoutOptions(next)
@@ -420,7 +394,7 @@ export def trySwitchModel(
   }
   let next: Session = JSON.parse(JSON.stringify(prior))
   const parsed = parseModelFlag(spec)
-  if (parsed.slot != "" && !SLOTS.includes(parsed.slot)) {
+  if (!SLOTS.includes(parsed.slot)) {
     return failure("Unknown model slot '${parsed.slot}'. Valid slots: ${SLOTS.join(", ")}.")
   }
   if (lacksProviderForm(parsed.slot, parsed.model)) {
@@ -428,11 +402,9 @@ export def trySwitchModel(
     // provider can never be inferred. Require the explicit form.
     return failure(providerFormMessage(parsed.slot, parsed.model, "${parsed.slot}=${providerFormExample(parsed.slot)}"))
   }
-  if (parsed.slot == "") {
-    next.pin = parsed.model
-  } else {
-    next.slots[parsed.slot] = parsed.model
-  }
+  // A bare spec is the main slot, so a pick of the chat model always
+  // replaces the one the session had.
+  next.slots[parsed.slot] = parsed.model
   next = withoutStaleOptions(prior, next)
 
   const request = currentModelRequest(next)
@@ -474,8 +446,8 @@ export def setModelChoices(choices: ModelChoices) {
   agent knows and the spec is no model of the session's provider, else "".
   With a provider fixed, the spec is read whole, as its model. So it is
   under a provider whose model names hold a `/`: on an OpenRouter session
-  `z-ai/glm-5.2` is one of its models. `reasoning=openai/gpt-4o` names its
-  provider after the slot. A spec with no `/` names no provider. */
+  `z-ai/glm-5.3` is one of its models. `router=openrouter/jev-1.14` names
+  its provider after the slot. A spec with no `/` names no provider. */
 def unknownProvider(spec: string): string {
   if (fixedProvider() != "") {
     return ""
@@ -495,7 +467,7 @@ def unknownProvider(spec: string): string {
   return prefix
 }
 
-/** Switch models from a spec such as `opus` or `reasoning=claude-opus-4-8`,
+/** Switch models from a spec such as `opus` or `router=openrouter/jev-1.14`,
   for the session's own choices. Returns every resolved slot. A switch
   that cannot be made is a failure, and nothing changes. */
 export def applyModelSpec(spec: string): Result<Record<string, Resolved>> {
@@ -886,8 +858,8 @@ def sessionSnapshot(choices: ModelChoices, resolved: Record<string, Resolved>): 
 // flags and the preset, with no /model choices. Taken at start
 // (`notePresetBaseline`), at each switch, and after a save to the active
 // preset. `presetChanges` compares with it, not with the preset as saved:
-// a saved preset's form (a bare `pin`) can differ from a snapshot's while
-// meaning the same models. Null with no preset, and in a session resumed
+// a saved preset's form (a bare model name) can differ from a snapshot's
+// (`provider/model`) while meaning the same models. Null with no preset, and in a session resumed
 // from before this was kept.
 let _presetBaseline: Preset | null = null
 

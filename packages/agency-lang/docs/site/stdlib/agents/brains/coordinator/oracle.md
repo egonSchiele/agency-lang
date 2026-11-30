@@ -5,7 +5,7 @@ description: "The oracle of the Agency agent's coordinator brain. The agent is"
 
 # oracle
 
-`std::agents/oracle`; this file adds the reasoning model and the start
+`std::agents/oracle`; this file adds the chat model and the start
   event. It is a handoff: it continues the coordinator's conversation. The
   docstring is written for routing, not for the agent's own behaviour.
 

@@ -53,8 +53,8 @@ route with a hosted decision model. `getRouterModel()` and
 `getRouterProvider()` in `shared.agency` read the resolved slot.
 `docs/dev/agents/agent-presets.md` covers the layers.
 
-The startup header prints a `Router` line under the main and reasoning
-models when the slot is set, so the user can see where their messages go.
+The startup header prints a `Router` line under the main model when the
+slot is set, so the user can see where their messages go.
 
 ## The default router
 

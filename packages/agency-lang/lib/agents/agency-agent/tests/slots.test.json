@@ -1,13 +1,14 @@
 {
   "sourceFile": "slots.agency",
   "tests": [
-    { "nodeName": "aliasFastToMain", "input": "", "expectedOutput": "\"main\"", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "theSlots", "input": "", "expectedOutput": "\"main,embedding,router,judge,image\"", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "fastIsNotASlot", "input": "", "expectedOutput": "false", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "unknownStaysUnknown", "input": "", "expectedOutput": "false", "evaluationCriteria": [{ "type": "exact" }] },
-    { "nodeName": "knownAfterAlias", "input": "", "expectedOutput": "true", "evaluationCriteria": [{ "type": "exact" }] },
-    { "nodeName": "kindOfReasoning", "input": "", "expectedOutput": "\"slow\"", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "reasoningIsNotASlot", "input": "", "expectedOutput": "false", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "kindOfMain", "input": "", "expectedOutput": "\"chat\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "kindOfEmbedding", "input": "", "expectedOutput": "\"derived\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "routerTakesTheDecisionProviders", "input": "", "expectedOutput": "\"typesafe,laya,openai,openrouter,llama-cpp|anthropic\"", "evaluationCriteria": [{ "type": "exact" }] },
-    { "nodeName": "optionsReachTheChatSlots", "input": "", "expectedOutput": "\"main,reasoning\"", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "optionsReachTheChatSlots", "input": "", "expectedOutput": "\"main\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "routerCanBeOff", "input": "", "expectedOutput": "true", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "embeddingCannotBeOff", "input": "", "expectedOutput": "false", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "mainCannotBeOff", "input": "", "expectedOutput": "false", "evaluationCriteria": [{ "type": "exact" }] }

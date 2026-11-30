@@ -19,37 +19,29 @@ agency agent --model claude-opus-4-8
 
 ## Model slots
 
-The agent uses different models for different jobs:
+The agent has one chat model, in the **main** slot. Every brain and subagent runs on it. The other slots point away from it:
 
-- **main** — fast and cheap model for ordinary work
-- **reasoning** — slower and more capable model for deep thinking
-- **embedding** — computes vector embeddings, needed for [memory](/agent/memory).
+- **embedding** — computes vector embeddings, needed for [memory](/agent/memory)
+- **router** — a small model that sends a plain message straight to the coder or the researcher
+- **judge** — a decision model that may refuse a shell command too complex to review
+- **image** — the model the agent makes images with
 
-You can set models for specific slots:
-
-```bash
-# a fast model for ordinary work, a stronger one for deep reasoning
-agency agent --fastmodel claude-haiku-4-5 --slowmodel claude-opus-4-8
-```
-
-If you set a provider, Agency will use its preset models for that provider:
+If you set a provider, Agency will use its default model for that provider:
 
 ```bash
-# use google's fast and slow models
 agency agent --provider google
 ```
 
-If you set a model using the `--model` flag, it will use that model for everything:
+`--model` sets the chat model:
 
 ```bash
-# one model for everything
 agency agent --model claude-opus-4-8
 ```
 
 You can also target a slot through `--model` using `slot=model`:
 
 ```bash
-agency agent --model reasoning=claude-opus-4-8
+agency agent --model router=openrouter/jev-1.14
 ```
 
 Agency will print the models its going to use at startup. You can also run `/model` to see the models it's currently using.
@@ -61,8 +53,8 @@ and pick from the catalog, or set a slot directly:
 
 ```
 /model                                    # show current, then pick
-/model claude-opus-4-8                    # set every slot
-/model reasoning=claude-opus-4-8          # set one slot
+/model claude-opus-4-8                    # set the chat model
+/model router=openrouter/jev-1.14         # set another slot
 ```
 
 You can use `/models` to list the hosted catalog with prices and context sizes. Pass a provider
@@ -86,7 +78,7 @@ agency agent --local ./model.gguf    # a local .gguf file
 
 You can also just start to agency agent with `agency agent --local`, and it will guide you through the entire process. If you pick a model that you haven't downloaded, Agency will download it for you from hugging face.
 
-`--local` pins every slot to the local model and downloads it on first use. It is mutually exclusive with `--model`, `--fastmodel`, and `--slowmodel`. Local models have no embedding endpoint, so memory falls back to its default behavior.
+`--local` runs the chat model locally and downloads it on first use. It is mutually exclusive with a `--model` chat model. Local models have no embedding endpoint, so memory falls back to its default behavior.
 
 The ability to use local models is an important feature of Agency, and it's only possible because of important contributions by a few people:
 

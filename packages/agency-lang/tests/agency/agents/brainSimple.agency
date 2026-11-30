@@ -15,8 +15,6 @@ def settingsWith(context: string, model: string): AgentSettings {
     context: context,
     model: model,
     provider: "openai",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

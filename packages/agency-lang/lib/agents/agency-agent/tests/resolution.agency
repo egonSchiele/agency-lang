@@ -17,8 +17,7 @@ static const CTX: Ctx = {
 def emptyLayer(name: string): Layer {
   return {
     name: name,
-    perSlot: {},
-    pin: null
+    perSlot: {}
   }
 }
 
@@ -35,23 +34,25 @@ def unwrapResolved(result: Result<Resolved>): Resolved {
   return result.value
 }
 
-// immediacy-outer: CLI global-pin beats settings per-slot (the flipped item-1 case).
-node cliPinBeatsSettingsSlot(): Resolved {
+// A more immediate layer wins: the CLI's chat model beats settings'.
+node cliChatModelBeatsSettings(): Resolved {
   let cliLayer = emptyLayer("cli")
-  cliLayer.pin = {
-    model: "gpt-5.5",
-    provider: ""
+  cliLayer.perSlot = {
+    main: {
+      model: "gpt-5.5",
+      provider: ""
+    }
   }
   let settingsLayer = emptyLayer("settings")
   settingsLayer.perSlot = {
-    reasoning: {
+    main: {
       model: "opus",
       provider: ""
     }
   }
   return unwrapResolved(
     resolveSlot(
-    "reasoning",
+    "main",
     [emptyLayer("in-session"), cliLayer, settingsLayer],
     CTX,
   ),
@@ -75,43 +76,6 @@ node inSessionPerSlotBeatsCli(): Resolved {
     }
   }
   return unwrapResolved(resolveSlot("main", [inSessionLayer, cliLayer], CTX))
-}
-
-// in-session pin beats CLI pin.
-node inSessionPinBeatsCliPin(): Resolved {
-  let inSessionLayer = emptyLayer("in-session")
-  inSessionLayer.pin = {
-    model: "a-model",
-    provider: "anthropic"
-  }
-  let cliLayer = emptyLayer("cli")
-  cliLayer.pin = {
-    model: "b-model",
-    provider: "anthropic"
-  }
-  return unwrapResolved(resolveSlot("main", [inSessionLayer, cliLayer], CTX))
-}
-
-// within settings: per-slot beats pin.
-node settingsPerSlotBeatsSettingsPin(): Resolved {
-  let settingsLayer = emptyLayer("settings")
-  settingsLayer.pin = {
-    model: "pin-model",
-    provider: "anthropic"
-  }
-  settingsLayer.perSlot = {
-    main: {
-      model: "slot-model",
-      provider: "anthropic"
-    }
-  }
-  return unwrapResolved(
-    resolveSlot(
-    "main",
-    [emptyLayer("in-session"), emptyLayer("cli"), settingsLayer],
-    CTX,
-  ),
-  )
 }
 
 // no layer set: built-in default; empty provider inherits ctx.
@@ -150,13 +114,13 @@ node parityMainAnthropic(): Resolved {
   )
 }
 
-// buildLayers: CLI --model gpt-5.5 over settings slots.reasoning=opus gives gpt-5.5.
+// buildLayers: CLI --model gpt-5.5 over settings slots.main=opus gives gpt-5.5.
 node buildLayersImmediacyOuter(): Resolved {
   const layers = buildLayers(
     [
-      { name: "in-session", pin: "", slots: {} },
-      { name: "cli", pin: "gpt-5.5", slots: {} },
-      { name: "settings", pin: "", slots: { reasoning: "opus" } },
+      { name: "in-session", slots: {} },
+      { name: "cli", slots: { main: "gpt-5.5" } },
+      { name: "settings", slots: { main: "opus" } },
     ],
     ["anthropic", "openai"],
     false,
@@ -169,15 +133,15 @@ node buildLayersImmediacyOuter(): Resolved {
       via: "ERR"
     }
   }
-  const reasoning = all.value["reasoning"]
-  if (reasoning == null) {
+  const main = all.value["main"]
+  if (main == null) {
     return {
       model: "ERR",
       provider: "ERR",
       via: "ERR"
     }
   }
-  return reasoning
+  return main
 }
 
 
@@ -187,9 +151,9 @@ node buildLayersImmediacyOuter(): Resolved {
 node derivedSlotAlwaysParsesPrefix(): Resolved {
   const layers = buildLayers(
     [
-      { name: "in-session", pin: "", slots: {} },
-      { name: "cli", pin: "", slots: {} },
-      { name: "settings", pin: "", slots: { embedding: "openai/text-embedding-3-small" } },
+      { name: "in-session", slots: {} },
+      { name: "cli", slots: {} },
+      { name: "settings", slots: { embedding: "openai/text-embedding-3-small" } },
     ],
     ["anthropic", "openai", "google"],
     true,
@@ -202,9 +166,9 @@ node derivedSlotAlwaysParsesPrefix(): Resolved {
 node derivedSlotNeverInheritsProvider(): Resolved {
   const layers = buildLayers(
     [
-      { name: "in-session", pin: "", slots: {} },
-      { name: "cli", pin: "", slots: {} },
-      { name: "settings", pin: "", slots: { embedding: "text-embedding-3-small" } },
+      { name: "in-session", slots: {} },
+      { name: "cli", slots: {} },
+      { name: "settings", slots: { embedding: "text-embedding-3-small" } },
     ],
     ["anthropic", "openai", "google"],
     false,
@@ -212,13 +176,15 @@ node derivedSlotNeverInheritsProvider(): Resolved {
   return unwrapResolved(resolveSlot("embedding", layers, CTX))
 }
 
-// Rule 3: a global pin resolves the chat slots but never the embedding
-// slot, which falls through to the built-in empty derived value.
-node pinSkipsDerivedSlot(): string {
+// Rule 3: the chat model never reaches the embedding slot, which falls
+// through to the built-in empty derived value.
+node chatModelSkipsDerivedSlot(): string {
   let cliLayer = emptyLayer("cli")
-  cliLayer.pin = {
-    model: "claude-opus-4-8",
-    provider: ""
+  cliLayer.perSlot = {
+    main: {
+      model: "claude-opus-4-8",
+      provider: ""
+    }
   }
   const main = unwrapResolved(resolveSlot("main", [cliLayer], CTX))
   const embedding = unwrapResolved(resolveSlot("embedding", [cliLayer], CTX))
@@ -232,15 +198,15 @@ def resolveFrom(slot: string, raw: RawLayer[]): Resolved {
 }
 
 node defaultLayerSetsTheRouter(): Resolved {
-  return resolveFrom("router", [{ name: "default", pin: "", slots: { router: "openrouter/jev-1.14" } }])
+  return resolveFrom("router", [{ name: "default", slots: { router: "openrouter/jev-1.14" } }])
 }
 
 node aPresetBeatsTheDefault(): Resolved {
   return resolveFrom(
     "router",
     [
-      { name: "preset", pin: "", slots: { router: "openrouter/jev-1.13" } },
-      { name: "default", pin: "", slots: { router: "openrouter/jev-1.14" } },
+      { name: "preset", slots: { router: "openrouter/jev-1.13" } },
+      { name: "default", slots: { router: "openrouter/jev-1.14" } },
     ],
   )
 }
@@ -249,21 +215,21 @@ node offBeatsTheDefault(): Resolved {
   return resolveFrom(
     "router",
     [
-      { name: "preset", pin: "", slots: { router: "off" } },
-      { name: "default", pin: "", slots: { router: "openrouter/jev-1.14" } },
+      { name: "preset", slots: { router: "off" } },
+      { name: "default", slots: { router: "openrouter/jev-1.14" } },
     ],
   )
 }
 
 // `off` means something only in a slot with a default.
 node offInTheMainSlotIsAModelName(): Resolved {
-  return resolveFrom("main", [{ name: "preset", pin: "", slots: { main: "off" } }])
+  return resolveFrom("main", [{ name: "preset", slots: { main: "off" } }])
 }
 
 // flattenLayers must resolve every slot the way the layers it folds do.
 def sameAfterFlatten(raw: RawLayer[]): boolean {
   const flat = [flattenLayers(raw)]
-  for (slot in ["main", "reasoning", "router"]) {
+  for (slot in ["main", "router"]) {
     const layered = resolveFrom(slot, raw)
     const flattened = resolveFrom(slot, flat)
     if (layered.model != flattened.model || layered.provider != flattened.provider) {
@@ -273,62 +239,40 @@ def sameAfterFlatten(raw: RawLayer[]): boolean {
   return true
 }
 
-node flatKeepsAPinOverALowerSlot(): boolean {
+node flatKeepsTheUpperChatModel(): boolean {
   return sameAfterFlatten(
     [
-      { name: "in-session", pin: "model-x", slots: {} },
-      { name: "preset", pin: "", slots: { main: "model-y" } },
+      { name: "in-session", slots: { main: "model-x" } },
+      { name: "preset", slots: { main: "model-y" } },
     ],
   )
 }
 
-node flatKeepsASlotOverALowerPin(): boolean {
+node flatKeepsALowerRouterUnderAChatModel(): boolean {
   return sameAfterFlatten(
     [
-      { name: "in-session", pin: "", slots: { reasoning: "model-x" } },
-      { name: "preset", pin: "model-y", slots: {} },
+      { name: "in-session", slots: { main: "model-x" } },
+      { name: "preset", slots: { router: "openrouter/jev-1.14" } },
     ],
   )
 }
 
-node flatKeepsALowerRouterUnderAPin(): boolean {
-  return sameAfterFlatten(
-    [
-      { name: "in-session", pin: "model-x", slots: {} },
-      { name: "preset", pin: "", slots: { router: "openrouter/jev-1.14" } },
-    ],
-  )
-}
-
-// Each bare chat model goes to the provider that serves it, not to the
+// A bare chat model goes to the provider that serves it, not to the
 // session's provider (CTX is anthropic).
 def providersOf(raw: RawLayer[], providerEstablished: boolean): string {
   const layers = buildLayers(raw, PROVIDERS, providerEstablished)
   const main = unwrapResolved(resolveSlot("main", layers, CTX))
-  const reasoning = unwrapResolved(resolveSlot("reasoning", layers, CTX))
-  return "${main.model}=${main.provider} ${reasoning.model}=${reasoning.provider}"
+  return "${main.model}=${main.provider}"
 }
 
-node mixedProviderSlotsEachGetTheirOwn(): string {
-  return providersOf(
-    [{ name: "cli", pin: "", slots: { main: "claude-opus-4-8", reasoning: "gpt-5.5" } }],
-    false,
-  )
+node chatModelGetsItsOwnProvider(): string {
+  return providersOf([{ name: "cli", slots: { main: "gpt-5.5" } }], false)
 }
 
 node uncatalogedModelTakesTheSessionProvider(): string {
-  return providersOf([{ name: "cli", pin: "my-private-finetune", slots: {} }], false)
+  return providersOf([{ name: "cli", slots: { main: "my-private-finetune" } }], false)
 }
 
 node establishedProviderIsNotReplaced(): string {
-  return providersOf([{ name: "cli", pin: "gpt-5.5", slots: {} }], true)
-}
-
-node flatKeepsTheFirstPin(): boolean {
-  return sameAfterFlatten(
-    [
-      { name: "cli", pin: "model-x", slots: {} },
-      { name: "preset", pin: "model-y", slots: {} },
-    ],
-  )
+  return providersOf([{ name: "cli", slots: { main: "gpt-5.5" } }], true)
 }

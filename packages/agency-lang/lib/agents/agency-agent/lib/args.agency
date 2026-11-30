@@ -36,14 +36,6 @@ export def parseAgentArgs() {
           type: "string",
           description: "Model for all LLM calls (overrides provider auto-detection)"
         },
-        fastmodel: {
-          type: "string",
-          description: "Model for ordinary work (default: per detected provider)"
-        },
-        slowmodel: {
-          type: "string",
-          description: "Model for deep reasoning, e.g. the oracle/explorer subagents"
-        },
         provider: {
           type: "string",
           description: "Force the LLM provider. Given alone (openai/anthropic/google/openrouter) it selects that provider's default models and skips env auto-detection; pair it with --model for any other provider (e.g. litellm, openai-compat, or a custom/local model)"
@@ -102,7 +94,7 @@ export def parseAgentArgs() {
         local: {
           type: "string",
           optional: true,
-          description: "Run a local model: a curated short name, an alias, an hf: URI, a .gguf path, an mlx: URI, or a model directory. GGUF models download if needed and need: npm i -g smoltalk-llama-cpp. MLX models need a running mlx_lm.server on http://127.0.0.1:8080 (or MLX_BASE_URL, or a preset's llmOptions.baseUrl.mlx). Run without a value for guided setup. Pins all slots to the local model; mutually exclusive with --model/--fastmodel/--slowmodel."
+          description: "Run a local model: a curated short name, an alias, an hf: URI, a .gguf path, an mlx: URI, or a model directory. GGUF models download if needed and need: npm i -g smoltalk-llama-cpp. MLX models need a running mlx_lm.server on http://127.0.0.1:8080 (or MLX_BASE_URL, or a preset's llmOptions.baseUrl.mlx). Run without a value for guided setup. Runs the chat model locally; mutually exclusive with a --model chat model."
         },
         "local-model": {
           type: "string",

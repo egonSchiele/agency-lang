@@ -9,12 +9,11 @@ import { filterEntries } from "std::object"
 import { EFFORT_CHOICES, EffortChoice } from "./effort.agency"
 import { checkLlmOptions, LlmOptions } from "./llmOptions.agency"
 import { lacksProviderForm, providerFormMessage } from "./models.agency"
-import { canonicalSlot, isKnownSlot, providerFormExample, slotKind } from "./slots.agency"
+import { isKnownSlot, providerFormExample, slotKind } from "./slots.agency"
 import { isPlainObject } from "./utils.agency"
 
 export type PresetSlots = {
   main?: string;
-  reasoning?: string;
   embedding?: string;
   router?: string;
   image?: string
@@ -25,7 +24,6 @@ export type PresetSlots = {
   nothing sets it now. */
 export type PresetInput = {
   provider?: string;
-  pin?: string;
   slots?: PresetSlots;
   local?: string;
   maxToolCallRounds?: number;
@@ -38,7 +36,6 @@ export type PresetInput = {
 export type Preset = {
   default?: boolean;
   provider?: string;
-  pin?: string;
   slots?: PresetSlots;
   local?: string;
   maxToolCallRounds?: number;
@@ -52,7 +49,6 @@ type FieldKind = "flag" | "text" | "slots" | "positiveWholeNumber" | "wholeNumbe
 static const PRESET_FIELD_KINDS: Record<string, FieldKind> = {
   default: "flag",
   provider: "text",
-  pin: "text",
   local: "text",
   slots: "slots",
   maxToolCallRounds: "positiveWholeNumber",
@@ -71,8 +67,14 @@ static const KIND_RULES: Record<string, string> = {
   llmOptions: "must be an object of llm() options"
 }
 
-// `local` sets the provider and every chat slot itself.
-static const REPLACED_BY_LOCAL = ["provider", "pin"]
+// `local` sets the provider and the chat slot itself. `slots.main` with
+// `local` is refused by the chat-slot check in localProblems.
+static const REPLACED_BY_LOCAL = ["provider"]
+
+// What an unknown field that once meant something should be instead.
+static const REPLACED_FIELDS: Record<string, string> = {
+  pin: "name the model in slots.main instead"
+}
 
 def kindHolds(kind: FieldKind, value: any): boolean {
   return match(kind) {
@@ -115,9 +117,17 @@ def nameProblems(name: string): string[] {
   return ["its name must use lowercase letters, digits, and hyphens, and start with a letter"]
 }
 
+def unknownFieldProblem(field: string): string {
+  const instead = REPLACED_FIELDS[field]
+  if (instead == null) {
+    return "has an unknown field '${field}'"
+  }
+  return "has an unknown field '${field}': ${instead}"
+}
+
 def fieldProblems(value: any, allowed: string[]): string[] {
   const fields = setKeys(value)
-  const unknown = ["has an unknown field '${field}'" for field in fields if !allowed.includes(field)]
+  const unknown = [unknownFieldProblem(field) for field in fields if !allowed.includes(field)]
   const known = [field for field in fields if allowed.includes(field)]
   const wrongKind = [
     "${field} ${KIND_RULES[PRESET_FIELD_KINDS[field]]}"
@@ -134,7 +144,7 @@ def slotProblems(slots: Record<string, any>): string[] {
   const notText = ["slots.${slot} must be a non-empty string" for slot in known if !kindHolds("text", slots[slot])]
   const textSlots = [slot for slot in known if kindHolds("text", slots[slot])]
   const noProvider = [
-    "slots.${canonicalSlot(slot)}: ${providerFormMessage(slot, slots[slot], providerFormExample(slot))}"
+    "slots.${slot}: ${providerFormMessage(slot, slots[slot], providerFormExample(slot))}"
     for slot in textSlots
     if lacksProviderForm(slot, slots[slot])
   ]
@@ -181,31 +191,20 @@ export def presetProblems(name: string, value: any, allowDefault: boolean): stri
   ]
 }
 
-def cleanSlots(slots: Record<string, any>): PresetSlots {
-  return Object.fromEntries([[canonicalSlot(slot), slots[slot]] for slot in setKeys(slots)])
-}
-
-// Null fields dropped, slot aliases renamed, and llmOptions cut down to
-// the block checkLlmOptions returns.
+// Null fields dropped, and llmOptions cut down to the block
+// checkLlmOptions returns.
 def cleanPreset(value: any): Preset {
   const kept: Preset = filterEntries(value, \(fieldValue, field) -> fieldValue != null)
-  let cleaned: Preset = kept
-  if (kept.slots != null) {
-    cleaned = {
-      ...cleaned,
-      slots: cleanSlots(kept.slots)
-    }
-  }
   if (kept.llmOptions == null) {
-    return cleaned
+    return kept
   }
   // checkPreset calls this only after llmOptionProblems found none.
   const options = checkLlmOptions(kept.llmOptions)
   if (options is failure(reason)) {
-    return cleaned
+    return kept
   }
   return {
-    ...cleaned,
+    ...kept,
     llmOptions: options.value
   }
 }

@@ -138,8 +138,6 @@ agencyAgent(
   maxTime: number = 30m,
   model: string = "",
   provider: string = "",
-  reasoningModel: string = "",
-  reasoningProvider: string = "",
   routerModel: string = "",
   routerProvider: string = "",
   judgeModel: string = "",
@@ -172,10 +170,8 @@ A negative `maxCost` or `maxTime` means no limit. A model that is given
 | brain | [AgencyAgentBrain](#agencyagentbrain) | "coordinator" | Which brain answers: "coordinator", "minimal", "simple", "spawntest", "scripttest", or "learntest" |
 | maxCost | `number` | $50.00 | Cost budget in USD |
 | maxTime | `number` | 30m | Time budget in milliseconds |
-| model | `string` | "" | The main model, or "" for the ambient model |
-| provider | `string` | "" | The main model's provider |
-| reasoningModel | `string` | "" | The model for the coordinator, the oracle, and the explorer, or "" for the main model |
-| reasoningProvider | `string` | "" | The reasoning model's provider |
+| model | `string` | "" | The chat model every brain runs on, or "" for the ambient model |
+| provider | `string` | "" | The chat model's provider |
 | routerModel | `string` | "" | A small model that sends a plain message straight to the coder or the researcher, or "" for no routing |
 | routerProvider | `string` | "" | The router model's provider |
 | judgeModel | `string` | "" | A decision model that may refuse a shell command too complex to review, or "" for none |

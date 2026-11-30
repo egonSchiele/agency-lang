@@ -1,12 +1,11 @@
 /*
  * Tests for planModels' provider-routing rule: OpenAI is always promoted to
- * the Responses API (both fast and slow) so hosted web_search works on the
- * agent's default models. Other providers are unchanged.
+ * the Responses API so hosted web_search works on the agent's default
+ * model. Other providers are unchanged.
  */
 import {
   planModels,
   resolveDetected,
-  ModelPlan,
   parseModelSpec,
   ModelSpec,
   priceDefault,
@@ -30,29 +29,29 @@ def unwrapResolved(result: Result<Resolved>): Resolved {
   return result.value
 }
 
-node openaiDetectedRoutesBothToResponses(): ModelPlan {
-  return planModels("", "", "", "", "openai")
+node openaiDetectedRoutesToResponses(): ModelSpec {
+  return planModels("", "", "openai")
 }
 
-node anthropicDetectedKeepsNative(): ModelPlan {
-  return planModels("", "", "", "", "anthropic")
+node anthropicDetectedKeepsNative(): ModelSpec {
+  return planModels("", "", "anthropic")
 }
 
-node explicitOpenaiModelStillRoutedThroughResponses(): ModelPlan {
-  return planModels("gpt-4o", "", "", "openai", "openai")
+node explicitOpenaiModelStillRoutedThroughResponses(): ModelSpec {
+  return planModels("gpt-4o", "openai", "openai")
 }
 
-// `--provider openrouter` alone resolves to the baked open-model defaults,
-// both routed through the openrouter provider (no Responses promotion).
-node openrouterDetectedUsesDefaults(): ModelPlan {
-  return planModels("", "", "", "openrouter", "openrouter")
+// `--provider openrouter` alone resolves to the baked open-model default,
+// routed through the openrouter provider (no Responses promotion).
+node openrouterDetectedUsesDefaults(): ModelSpec {
+  return planModels("", "openrouter", "openrouter")
 }
 
 // litellm has no built-in defaults (deployment-specific model names), so
 // `--provider litellm` with no model is an error — caught before any env
 // read, so this is deterministic regardless of LITELLM_* env vars.
 node litellmWithoutModelIsError(): boolean {
-  const r = resolveDetected("", "", "", "litellm")
+  const r = resolveDetected("", "litellm")
   if (r is failure(f)) {
     return true
   }
@@ -83,8 +82,9 @@ node priceMainAnthropic(): Resolved {
   return unwrapResolved(priceDefault("anthropic", "main", "standard"))
 }
 
-node priceReasoningAnthropic(): Resolved {
-  return unwrapResolved(priceDefault("anthropic", "reasoning", "standard"))
+// There is one chat slot, so `reasoning` is no slot at all.
+node priceReasoningIsUnknown(): boolean {
+  return isFailure(priceDefault("anthropic", "reasoning", "standard"))
 }
 
 node priceMainOpenaiPromoted(): Resolved {
@@ -100,14 +100,14 @@ node priceUnknownProviderFails(): boolean {
 }
 
 node modelFlagPerSlot(): { slot: string; model: string } {
-  return parseModelFlag("reasoning=claude-opus-4-8")
+  return parseModelFlag("main=claude-opus-4-8")
 }
 
 node modelFlagGlobal(): { slot: string; model: string } {
   return parseModelFlag("gpt-5.5")
 }
 
-node modelFlagAliasFast(): { slot: string; model: string } {
+node modelFlagFastIsNoAlias(): { slot: string; model: string } {
   return parseModelFlag("fast=gpt-4o")
 }
 
@@ -152,7 +152,7 @@ node uncatalogedModelHasNoProvider(): string {
 
 // The fallback reads no key, so this does not depend on the environment.
 node uncatalogedModelFallsBackToOpenai(): string {
-  const r = resolveDetected("my-private-finetune", "", "", "")
+  const r = resolveDetected("my-private-finetune", "")
   if (r is failure(f)) {
     return "ERR"
   }

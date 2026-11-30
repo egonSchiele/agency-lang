@@ -20,7 +20,7 @@ async function withHome(fn: (home: string) => Promise<void>): Promise<void> {
 
 const VALID: LastSettings = {
   preset: "big",
-  choices: { pin: "claude-opus-4-8", slots: { reasoning: "openai/o5" }, effort: "low" },
+  choices: { slots: { main: "anthropic/claude-opus-4-8" }, effort: "low" },
 };
 
 function writeRaw(home: string, value: unknown): void {
@@ -85,6 +85,22 @@ describe("the last settings file", () => {
         choices: { ...VALID.choices, llmOptions: { baseUrl: { mlx: "https://x" } } },
       });
       expect(await _readLastSettings(home)).toEqual(VALID);
+    });
+  });
+
+  // Every file an older agent wrote holds `pin`, almost always empty.
+  it("reads an old file with an empty pin", async () => {
+    await withHome(async (home) => {
+      writeRaw(home, { ...VALID, choices: { ...VALID.choices, pin: "" } });
+      expect(await _readLastSettings(home)).toEqual(VALID);
+    });
+  });
+
+  // A pin that names a model is a chat model this agent no longer reads.
+  it("reads an old file whose pin names a model as null", async () => {
+    await withHome(async (home) => {
+      writeRaw(home, { ...VALID, choices: { ...VALID.choices, pin: "x" } });
+      expect(await _readLastSettings(home)).toBeNull();
     });
   });
 

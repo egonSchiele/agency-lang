@@ -16,8 +16,6 @@ def emptySettings(): AgentSettings {
     context: "",
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

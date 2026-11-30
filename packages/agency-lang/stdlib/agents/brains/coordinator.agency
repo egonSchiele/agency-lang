@@ -5,7 +5,8 @@
   plain message straight to the coder or the researcher. See
   docs/dev/agents/agent-brains.md.
 */
-import { AgentSettings, reasoningOptions } from "std::agents/brains/settings"
+import { AgentSettings } from "std::agents/brains/settings"
+import { modelOptions } from "std::llm"
 import { getGeneratedTools } from "std::agents/lib/learning"
 import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
 import { agencyCodeAgent, codeAgent } from "std::agents/brains/coordinator/code"
@@ -139,8 +140,8 @@ def routeFor(
 
 export def coordinatorOptions(turnStart: any, settings: AgentSettings, extraTools: any[]): any {
   """
-  Return the `llm` options of the coordinator's own call: the reasoning
-  model, its tools, `learn` when it is on, `extraTools`, and the tools
+  Return the `llm` options of the coordinator's own call: the chat model,
+  its tools, `learn` when it is on, `extraTools`, and the tools
   learned in this run. `learn` gets this function with `turnStart` bound,
   so the call it makes after learning keeps the same clock.
 
@@ -149,7 +150,7 @@ export def coordinatorOptions(turnStart: any, settings: AgentSettings, extraTool
   @param extraTools - Tools added to the coordinator's own
   """
   return {
-    ...reasoningOptions(settings),
+    ...modelOptions(settings.model, settings.provider),
     memory: true,
     tools: [
       ...coordinatorTools(settings, turnStart),
@@ -199,8 +200,8 @@ export def coordinatorBrain(
   } else if (routed.route == "code") {
     result = codeAgent(settings, routed.text)
   } else {
-    // The coordinator runs on the reasoning model: it holds the whole
-    // conversation and makes every routing decision.
+    // The coordinator holds the whole conversation and makes every
+    // routing decision.
     addLearnPrimer(settings)
     const reply: string = llm(prompt, coordinatorOptions(turnStart, settings, extraTools))
     result = success(reply)

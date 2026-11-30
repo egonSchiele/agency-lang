@@ -73,8 +73,8 @@ node dropsUnknownSlotKey(): ModelSettings {
   return sanitizeModelSettings(
     {
     slots: {
-      reasoning: "opus",
-      resoning: "typo"
+      main: "opus",
+      reasoning: "opus"
     }
   },
   )
@@ -83,7 +83,7 @@ node dropsUnknownSlotKey(): ModelSettings {
 node doesNotMutateInput(): string {
   const input: ModelSettings = {
     slots: {
-      reasoning: "opus",
+      main: "opus",
       resoning: "typo"
     }
   }
@@ -102,13 +102,13 @@ node roundTripsModelSlots(): string {
     {
     model: {
       slots: {
-        reasoning: "claude-opus-4-8"
+        main: "claude-opus-4-8"
       }
     }
   },
   ) with approve
   const loaded = loadSettings() with approve
-  return getModelSettings(loaded).slots["reasoning"]
+  return getModelSettings(loaded).slots["main"]
 }
 
 
@@ -206,7 +206,7 @@ node dropsBareEmbeddingSlotValue(): string {
     {
     slots: {
       embedding: "text-embedding-3-small",
-      reasoning: "opus"
+      main: "opus"
     }
   },
   )
@@ -214,7 +214,7 @@ node dropsBareEmbeddingSlotValue(): string {
   if (slots == null) {
     return "no-slots"
   }
-  return "${slots["embedding"]}/${slots["reasoning"]}"
+  return "${slots["embedding"]}/${slots["main"]}"
 }
 
 node keepsPrefixedEmbeddingSlotValue(): string {
@@ -274,7 +274,7 @@ node readTreatsAMissingFileAsEmpty(): string {
   return JSON.stringify(loaded.value)
 }
 
-// loadSettings would turn `fast` into `main`. A raw read and write must not.
+// loadSettings would drop the unknown slots. A raw read and write must not.
 node rawRoundTripKeepsWhatItRead(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
@@ -314,16 +314,23 @@ node oldModelKeysStillLoad(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, """{"model":{"price":"cheap","allowedProviders":["openai"],"pin":"gpt-5.5"}}""", POLICY_DIR) with approve
+  write(SETTINGS_FILE, """{"model":{"price":"cheap","allowedProviders":["openai"],"slots":{"main":"gpt-5.5"}}}""", POLICY_DIR) with approve
   const loaded = loadSettings() with approve
   const model = getModelSettings(loaded)
-  return model.pin ?? ""
+  return (model.slots ?? {})["main"] ?? ""
 }
 
 node dropsABadLlmOptionsBlock(): ModelSettings {
-  return sanitizeModelSettings({ pin: "gpt-5.5", llmOptions: { model: "x" } })
+  return sanitizeModelSettings({ provider: "openai", llmOptions: { model: "x" } })
 }
 
 node keepsAGoodLlmOptionsBlock(): ModelSettings {
-  return sanitizeModelSettings({ pin: "gpt-5.5", llmOptions: { temperature: 0.2, retries: null } })
+  return sanitizeModelSettings({ provider: "openai", llmOptions: { temperature: 0.2, retries: null } })
+}
+
+// `pin` held the chat model before `slots.main` did. A file that still has
+// one gets a warning, and the pin is dropped.
+node dropsAnOldPin(): ModelSettings {
+  const old: any = { provider: "openai", pin: "gpt-5.5" }
+  return sanitizeModelSettings(old)
 }

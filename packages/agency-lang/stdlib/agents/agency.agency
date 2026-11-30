@@ -132,8 +132,6 @@ export def agencyAgent(
   maxTime: number = 30m,
   model: string = "",
   provider: string = "",
-  reasoningModel: string = "",
-  reasoningProvider: string = "",
   routerModel: string = "",
   routerProvider: string = "",
   judgeModel: string = "",
@@ -156,10 +154,8 @@ export def agencyAgent(
   @param brain - Which brain answers: "coordinator", "minimal", "simple", "spawntest", "scripttest", or "learntest"
   @param maxCost - Cost budget in USD
   @param maxTime - Time budget in milliseconds
-  @param model - The main model, or "" for the ambient model
-  @param provider - The main model's provider
-  @param reasoningModel - The model for the coordinator, the oracle, and the explorer, or "" for the main model
-  @param reasoningProvider - The reasoning model's provider
+  @param model - The chat model every brain runs on, or "" for the ambient model
+  @param provider - The chat model's provider
   @param routerModel - A small model that sends a plain message straight to the coder or the researcher, or "" for no routing
   @param routerProvider - The router model's provider
   @param judgeModel - A decision model that may refuse a shell command too complex to review, or "" for none
@@ -175,8 +171,6 @@ export def agencyAgent(
     context: context,
     model: model,
     provider: provider,
-    reasoningModel: reasoningModel,
-    reasoningProvider: reasoningProvider,
     routerModel: routerModel,
     routerProvider: routerProvider,
     judgeModel: judgeModel,

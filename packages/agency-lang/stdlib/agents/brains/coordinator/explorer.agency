@@ -1,11 +1,11 @@
 /** @module
   @summary The explorer of the Agency agent's coordinator brain. The agent
-  is `std::agents/explorer`; this file adds the reasoning model and the
-  start event. It is a handoff: it continues the coordinator's
+  is `std::agents/explorer`; this file adds the chat model and the start
+  event. It is a handoff: it continues the coordinator's
   conversation. The docstring is written for routing, not for the agent's
   own behaviour.
 */
-import { AgentSettings, reasoningChoice } from "std::agents/brains/settings"
+import { AgentSettings } from "std::agents/brains/settings"
 import { timeBudget } from "std::agents/brains/coordinator/budgets"
 import { explorerAgent as stdExplorerAgent } from "std::agents/explorer"
 import { emit } from "std::statelog"
@@ -38,13 +38,12 @@ export handoff def explorerAgent(
     for the default ($20).
   """
   emit({ type: "agencyAgent.subagentStart", agent: "explorerAgent", message: userMsg })
-  const reasoning = reasoningChoice(settings)
   return stdExplorerAgent(
     question: userMsg,
     context: settings.context,
     maxCost: maxDollars ?? $20.00,
     maxTime: timeBudget(maxSeconds, 15m),
-    model: reasoning.model,
-    provider: reasoning.provider,
+    model: settings.model,
+    provider: settings.provider,
   )
 }

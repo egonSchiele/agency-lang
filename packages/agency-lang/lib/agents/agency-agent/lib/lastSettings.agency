@@ -29,7 +29,7 @@ import {
   startedWithModelFlags,
  } from "./session.agency"
 import { Settings } from "./settings.agency"
-import { isChatSlot } from "./slots.agency"
+import { isChatSlot, isKnownSlot } from "./slots.agency"
 
 /** What a new session starts with. `preset` is a saved preset's name, or
   "" for none. `choices` never holds `llmOptions`. The file's own type is
@@ -51,9 +51,11 @@ export def lastSettingsOf(preset: string, choices: ModelChoices): LastSettings {
       choices: noModelChoices()
     }
   }
+  // A session resumed from before the one chat slot may still hold an old
+  // slot such as `reasoning`. Kept, it would make the next start drop the
+  // whole file.
   let kept: ModelChoices = {
-    pin: choices.pin,
-    slots: choices.slots
+    slots: filterEntries(choices.slots, \(model, slot) -> isKnownSlot(slot))
   }
   if (choices.effort != null) {
     kept = { ...kept, effort: choices.effort }
@@ -67,8 +69,8 @@ export def lastSettingsOf(preset: string, choices: ModelChoices): LastSettings {
 /** The choices as a fresh start reads them back to the same models. With
   no provider fixed, the session's provider came from the keys, and a
   bare model name could be read against another provider at the next
-  start (one the catalog doesn't list goes to openai). So the chat models
-  are kept with the provider they ran on, as `/preset save` keeps them
+  start (one the catalog doesn't list goes to openai). So the chat model
+  is kept with the provider it ran on, as `/preset save` keeps it
   (`detectedProviderFields` in presetSnapshot.agency). Other slots and
   the effort stay as chosen. */
 export def portableChoices(
@@ -76,34 +78,34 @@ export def portableChoices(
   resolved: Record<string, Resolved>,
   providerFixed: boolean,
 ): ModelChoices {
-  const namesAChatModel = choices.pin != "" || choices.slots["main"] != null || choices.slots["reasoning"] != null
-  if (providerFixed || !namesAChatModel) {
+  if (providerFixed || choices.slots["main"] == null) {
     return choices
   }
   const others = filterEntries(choices.slots, \(model, slot) -> !isChatSlot(slot))
-  const chat = filterEntries({
-    main: qualified(resolved["main"]),
-    reasoning: qualified(resolved["reasoning"])
-  }, \(model, slot) -> model != "")
+  const chat = filterEntries({ main: qualified(resolved["main"]) }, \(model, slot) -> model != "")
   return {
     ...choices,
-    pin: "",
     slots: { ...others, ...chat }
   }
 }
 
-/** The kept choices, with an effort the start can't use dropped. The file
-  may have been edited by hand. */
-export def checkedChoices(last: LastSettings): ModelChoices {
+/** The kept choices, with an effort the start can't use dropped. A slot
+  that no longer exists, such as an old `reasoning`, is a failure: the
+  file may have been written by an older agent or edited by hand, and its
+  chat model should not be dropped silently. */
+export def checkedChoices(last: LastSettings): Result<ModelChoices> {
+  const unknown = [slot for slot in Object.keys(last.choices.slots) if !isKnownSlot(slot)]
+  if (unknown.length > 0) {
+    return failure("they name the model slot ${unknown.join(", ")}, which no longer exists")
+  }
   const choices: ModelChoices = {
-    pin: last.choices.pin,
     slots: last.choices.slots
   }
   const effort = last.choices.effort
   if (effort != null && EFFORT_CHOICES.includes(effort)) {
-    return { ...choices, effort: effort as EffortChoice }
+    return success({ ...choices, effort: effort as EffortChoice })
   }
-  return choices
+  return success(choices)
 }
 
 /** Whether a run starts from the last settings: it names no preset, no
@@ -163,16 +165,26 @@ export def startWith(last: LastSettings | null, start: StartRequest): Result<str
   if (isFailure(preset)) {
     return startWithout(start, "The preset '${last.preset}' your last chat used is gone or not valid; starting without it.")
   }
-  const models = startModels(start.flags, start.saveSearchChoice, checkedChoices(last))
+  // A failure here is a warning and a start without them, not a failed
+  // start, so it is not passed on with `?`.
+  const choices = checkedChoices(last)
+  if (choices is failure(reason)) {
+    return startWithout(start, unusableWarning("${reason}"))
+  }
+  const models = startModels(start.flags, start.saveSearchChoice, choices.value)
   if (models is failure(reason)) {
-    // The reason is a sentence; the warning gives it its own full stop.
-    let said = "${reason}"
-    if (said.endsWith(".")) {
-      said = said.slice(0, said.length - 1)
-    }
-    return startWithout(start, "Your last settings could not be used: ${said}. Starting without them.")
+    return startWithout(start, unusableWarning("${reason}"))
   }
   return preset
+}
+
+// The reason may be a sentence; the warning gives it its own full stop.
+def unusableWarning(reason: string): string {
+  let said = reason
+  if (said.endsWith(".")) {
+    said = said.slice(0, said.length - 1)
+  }
+  return "Your last settings could not be used: ${said}. Starting without them."
 }
 
 def startAsRequested(start: StartRequest): Result<string[]> {

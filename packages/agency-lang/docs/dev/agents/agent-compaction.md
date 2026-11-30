@@ -49,9 +49,9 @@ which smoltalk sends back to the model that made it (`reasoningChars` in
 `lib/runtime/reasoningSize.ts`). The same estimate decides how much of the
 thread is kept, so a turn heavy with reasoning is not kept whole by mistake.
 
-The window is the smaller of the context windows of the `main` and
-`reasoning` slots (`conversationWindow` in `lib/compaction.agency`), since
-a brain's conversation runs on one of the two. A model that is not in the
+The window is the chat model's context window (`conversationWindow` in
+`lib/compaction.agency`), since every brain's conversation runs on the
+`main` slot. A model that is not in the
 catalog, such as a local model, has no known window. Then the footer shows
 nothing and compaction never starts by itself. `/compact` still works.
 

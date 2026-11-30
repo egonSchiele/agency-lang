@@ -1,7 +1,7 @@
 /*
  * Tests for sessionFactsText: the identity block names the agent and its
- * brain, lists the resolved models with the internal openai-responses
- * provider demoted to the public name, and skips slots that did not
+ * brain, lists the resolved chat model with the internal openai-responses
+ * provider demoted to the public name, and skips it when it did not
  * resolve.
  */
 import { sessionFactsText } from "../lib/grounding.agency"
@@ -9,11 +9,6 @@ import { Resolved } from "../lib/models.agency"
 
 static const SLOTS: Record<string, Resolved> = {
   main: {
-    model: "claude-sonnet-5",
-    provider: "anthropic",
-    via: "x"
-  },
-  reasoning: {
     model: "gpt-5.6-sol",
     provider: "openai-responses",
     via: "x"
@@ -31,21 +26,10 @@ node namesTheAgentAndBrain(): boolean {
 
 node listsModelsWithDemotedProvider(): boolean {
   const text = sessionFactsText("coordinator", SLOTS, NO_ARGS)
-  const hasMain = text.includes("main model: claude-sonnet-5 (provider: anthropic)")
-  const hasReasoning = text.includes("reasoning model: gpt-5.6-sol (provider: openai)")
-  return hasMain && hasReasoning
+  return text.includes("main model: gpt-5.6-sol (provider: openai)")
 }
 
 node skipsUnresolvedSlots(): boolean {
-  const onlyMain: Record<string, Resolved> = {
-    main: {
-      model: "z-ai/glm-5.3",
-      provider: "openrouter",
-      via: "x"
-    }
-  }
-  const text = sessionFactsText("simple", onlyMain, NO_ARGS)
-  const hasMain = text.includes("main model: z-ai/glm-5.3 (provider: openrouter)")
-  const noReasoning = !text.includes("reasoning model:")
-  return hasMain && noReasoning
+  const text = sessionFactsText("simple", {}, NO_ARGS)
+  return !text.includes("main model:")
 }

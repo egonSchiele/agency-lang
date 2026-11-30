@@ -46,11 +46,10 @@ node applyResolvedSetsSlots(): string {
   applyResolved(promoteAll(all.value))
   const slots = getResolvedSlots()
   const main = slots["main"]
-  const reasoning = slots["reasoning"]
-  if (main == null || reasoning == null) {
+  if (main == null) {
     return "MISSING"
   }
-  return "${main.model}|${reasoning.model}|${reasoning.provider}"
+  return "${main.model}|${Object.keys(slots).includes("reasoning")}"
 }
 
 // The agent promotes openai to openai-responses on the override path too.
@@ -80,11 +79,6 @@ static const SWITCH_BEFORE: Record<string, Resolved> = {
     provider: "anthropic",
     via: "x"
   },
-  reasoning: {
-    model: "claude-opus-4-8",
-    provider: "anthropic",
-    via: "x"
-  },
   embedding: {
     // Derived slots never inherit the ctx provider under the resolution
     // rules, so the resolved shape carries an empty provider.
@@ -96,7 +90,6 @@ static const SWITCH_BEFORE: Record<string, Resolved> = {
 
 def freshSession(): Session {
   return {
-    pin: "",
     slots: {}
   }
 }
@@ -109,11 +102,11 @@ def slotModel(slots: Record<string, Resolved>, slot: string): string {
   return value.model
 }
 
-// A bare /model spec sets the in-session global pin, so all slots become gpt-5.5
-// (pin wins over any on-disk settings, so no clear needed).
-node switchPinsAllSlots(): string {
+// A bare /model spec sets the chat model to gpt-5.5 (it wins over any
+// on-disk settings, so no clear needed).
+node switchSetsTheChatModel(): string {
   const out = switchModel(freshSession(), "gpt-5.5", SWITCH_CTX, SWITCH_BEFORE)
-  return "${slotModel(out.resolved, "main")}|${slotModel(out.resolved, "reasoning")}"
+  return slotModel(out.resolved, "main")
 }
 // The key the /model picker hands over names its provider, so picking a
 // model of another provider moves the session to that provider.
@@ -130,11 +123,11 @@ node switchPerSlotOnly(): string {
   saveSettings({}) with approve
   const out = switchModel(
     freshSession(),
-    "reasoning=claude-sonnet-5",
+    "router=openrouter/jev-1.14",
     SWITCH_CTX,
     SWITCH_BEFORE,
   )
-  return "${slotModel(out.resolved, "reasoning")}|${slotModel(out.resolved, "main")}"
+  return "${slotModel(out.resolved, "router")}|${slotModel(out.resolved, "main")}"
 }
 // Only the changed slot is reported in `changes`.
 node switchReportsChanges(): number {
@@ -146,7 +139,7 @@ node switchReportsChanges(): number {
 node switchDoesNotMutatePrior(): string {
   const prior = freshSession()
   switchModel(prior, "gpt-5.5", SWITCH_CTX, SWITCH_BEFORE)
-  return prior.pin
+  return JSON.stringify(prior.slots)
 }
 
 // An unknown slot (e.g. a typo) is rejected: the assignment is unchanged and
@@ -197,12 +190,11 @@ import { getHeader } from "../lib/header.agency"
 import test { headerModelLines } from "../lib/header.agency"
 import { hostedModelInfo } from "std::llm"
 
-// The splash header lists the resolved main + reasoning models. The internal
+// The splash header lists the resolved chat model. The internal
 // `openai-responses` promotion is demoted to the public `openai` for display.
 node headerLinesDemoteAndFormat(): string {
   const lines = headerModelLines({
-    main: { model: "gpt-5.5", provider: "openai-responses", via: "x" },
-    reasoning: { model: "o3", provider: "openai-responses", via: "y" }
+    main: { model: "gpt-5.5", provider: "openai-responses", via: "x" }
   })
   return lines.join(" | ")
 }
@@ -223,8 +215,7 @@ node headerLinesSkipsMissing(): number {
 }
 
 static const HEADER_CHAT_SLOTS: Record<string, Resolved> = {
-  main: { model: "claude-sonnet-4-6", provider: "anthropic", via: "x" },
-  reasoning: { model: "claude-opus-4-8", provider: "anthropic", via: "x" }
+  main: { model: "claude-sonnet-4-6", provider: "anthropic", via: "x" }
 }
 
 node headerShowsTheRouter(): string {
@@ -232,7 +223,7 @@ node headerShowsTheRouter(): string {
     ...HEADER_CHAT_SLOTS,
     router: { model: "jev-1.14", provider: "openrouter", via: "default:per-slot" }
   })
-  return lines[2] ?? "missing"
+  return lines[1] ?? "missing"
 }
 
 node headerOmitsAnUnsetRouter(): number {
@@ -357,8 +348,8 @@ node switchRejectsBareEmbedding(): string {
   return "${model}|${out.changes.length}"
 }
 
-// A global pin must not splash into the embedding slot.
-node pinDoesNotReachEmbedding(): string {
+// The chat model must not splash into the embedding slot.
+node chatModelDoesNotReachEmbedding(): string {
   saveSettings({}) with approve
   const out = switchModel(freshSession(), "claude-opus-4-8", SWITCH_CTX, SWITCH_BEFORE)
   const resolved = out.resolved["embedding"]
@@ -453,11 +444,11 @@ node mainProviderChangeStillPausesWhenOverrideFellBack(): boolean {
   return reactToSlotChange(MAIN_PROVIDER_CHANGE)
 }
 
-// Regression: a bare pin on an openai session. currentProvider() hands
-// switchModel the PROMOTED name, pins skip the embedding slot, and the
-// slot falls through to priceDefault, which used to fail with
+// Regression: a bare model on an openai session. currentProvider() hands
+// switchModel the PROMOTED name, the embedding slot is unset, and it
+// falls through to priceDefault, which used to fail with
 // "openai-responses has no built-in defaults" and revert the switch.
-node switchPinFromPromotedOpenaiSession(): string {
+node switchChatModelFromPromotedOpenaiSession(): string {
   saveSettings({}) with approve
   const promotedCtx: Ctx = {
     provider: "openai-responses",
@@ -472,22 +463,22 @@ node switchPinFromPromotedOpenaiSession(): string {
   return "${main.model}/${embedding.model}|${embedding.via}"
 }
 
-// Regression: a per-slot switch on an openai session lets the OTHER chat
-// slot fall through to priceDefault. The demoted ctx must resolve it to
-// the openai built-ins instead of failing.
+// Regression: a per-slot switch on an openai session lets the chat slot
+// fall through to priceDefault. The demoted ctx must resolve it to the
+// openai built-in instead of failing.
 node switchPerSlotFromPromotedOpenaiSession(): string {
   saveSettings({}) with approve
   const promotedCtx: Ctx = {
     provider: "openai-responses",
     price: "standard"
   }
-  const out = switchModel(freshSession(), "reasoning=claude-opus-4-8", promotedCtx, SWITCH_BEFORE)
+  const out = switchModel(freshSession(), "router=openrouter/jev-1.14", promotedCtx, SWITCH_BEFORE)
   const main = out.resolved["main"]
-  const reasoning = out.resolved["reasoning"]
-  if (main == null || reasoning == null) {
+  const router = out.resolved["router"]
+  if (main == null || router == null) {
     return "unresolved"
   }
-  return "${main.model}/${reasoning.model}"
+  return "${main.model}/${router.model}"
 }
 
 // A model's price is two numbers, and the output one is usually the

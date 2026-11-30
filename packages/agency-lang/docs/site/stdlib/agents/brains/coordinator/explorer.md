@@ -5,8 +5,8 @@ description: "The explorer of the Agency agent's coordinator brain. The agent"
 
 # explorer
 
-is `std::agents/explorer`; this file adds the reasoning model and the
-  start event. It is a handoff: it continues the coordinator's
+is `std::agents/explorer`; this file adds the chat model and the start
+  event. It is a handoff: it continues the coordinator's
   conversation. The docstring is written for routing, not for the agent's
   own behaviour.
 

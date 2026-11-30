@@ -20,6 +20,7 @@ import {
   presetChanges,
   refreshAndSavePreset,
   saveSessionPreset,
+  setModelChoices,
   setStartupModelFlags,
   sharedMaxTokens,
   switchModel,
@@ -33,11 +34,11 @@ static const CTX: Ctx = {
   price: "standard"
 }
 
-// /model reasoning=... after a startup --model keeps the flag in main.
+// /model router=... after a startup --model keeps the flag in main.
 node modelKeepsTheStartupFlag(): string {
   setEnv("ANTHROPIC_API_KEY", "test-key") with approve
-  setStartupModelFlags({ ...noModelFlags(), pin: "claude-sonnet-4-6" }, {})
-  const out = switchModel(noModelChoices(), "reasoning=claude-opus-4-8", CTX, {})
+  setStartupModelFlags({ ...noModelFlags(), slots: { main: "claude-sonnet-4-6" } }, {})
+  const out = switchModel(noModelChoices(), "router=openrouter/jev-1.14", CTX, {})
   const main: Resolved = out.resolved["main"]
   return "${main.model} (${main.via})"
 }
@@ -47,8 +48,8 @@ def usePresets() {
   setStartupModelFlags(noModelFlags(), {})
   setStartupLimitFlags({ maxToolCallRounds: null, maxToolResultChars: null })
   setPresetTable(readPresetTable({
-    big: { provider: "anthropic", pin: "claude-opus-4-8", maxToolResultChars: 20000 },
-    small: { provider: "anthropic", pin: "claude-sonnet-4-6" },
+    big: { provider: "anthropic", slots: { main: "claude-opus-4-8" }, maxToolResultChars: 20000 },
+    small: { provider: "anthropic", slots: { main: "claude-sonnet-4-6" } },
     typo: { provider: "no-such-provider" }
   }))
 }
@@ -76,7 +77,7 @@ node switchResetsAnUnsetLimit(): number {
 
 node startupFlagStillWins(): string {
   usePresets()
-  setStartupModelFlags({ ...noModelFlags(), pin: "claude-haiku-4-5" }, {})
+  setStartupModelFlags({ ...noModelFlags(), slots: { main: "claude-haiku-4-5" } }, {})
   const switched = switchPreset("big")
   if (isFailure(switched)) {
     return "failed: ${switched.error}"
@@ -114,7 +115,7 @@ node clearFreesTheProvider(): string {
 node clearDropsTheChoices(): string {
   usePresets()
   applyPresetAnswer("big")
-  applyModelSpec("reasoning=claude-sonnet-4-6")
+  applyModelSpec("main=claude-sonnet-4-6")
   applyEffortAnswer("low")
   const cleared = applyPresetAnswer("")
   if (isFailure(cleared)) {
@@ -127,7 +128,7 @@ node clearDropsTheChoices(): string {
 // the slot and the effort picked with /model, so it is refused instead.
 node clearWithNoPresetKeepsTheChoices(): string {
   usePresets()
-  applyModelSpec("reasoning=claude-sonnet-4-6")
+  applyModelSpec("main=claude-sonnet-4-6")
   applyEffortAnswer("low")
   const cleared = applyPresetAnswer("")
   if (isFailure(cleared)) {
@@ -136,32 +137,10 @@ node clearWithNoPresetKeepsTheChoices(): string {
   return "cleared"
 }
 
-// The output cap is one default for every call. A session all on GLM gets
-// GLM's; with the main model on GLM and reasoning left on Claude, it is
-// held to Claude's, which Anthropic would otherwise refuse.
-node mixedProvidersShareTheLowerCap(): string {
-  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
-  // The preset's provider must have a key, or the switch fails.
-  setEnv("OPENROUTER_API_KEY", "test-key") with approve
-  setStartupModelFlags(noModelFlags(), {})
-  setPresetTable(readPresetTable({
-    glm: { provider: "openrouter", pin: "z-ai/glm-5.3" }
-  }))
-  const switched = applyPresetAnswer("glm")
-  if (isFailure(switched)) {
-    return "failed: ${switched.error}"
-  }
-  const allGlm = sharedMaxTokens()
-  applyPresetAnswer("")
-  applyModelSpec("main=openrouter/z-ai/glm-5.3")
-  const main: Resolved = getResolvedSlots()["main"]
-  return "${allGlm} ${main.provider}/${main.model} ${sharedMaxTokens()}"
-}
-
 // A local model's /settings override is saved under its short curated
-// name, but every chat slot holds its served name. The slots on the main
-// model share its profile, so the override is not undercut by the
-// generic MLX cap that a lookup of the served name finds.
+// name, but the chat slot holds its served name. The cap comes from the
+// model's own profile, so the override is not undercut by the generic MLX
+// cap that a lookup of the served name finds.
 node sameLocalModelKeepsItsOverride(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
@@ -195,10 +174,10 @@ def useOptionPresets() {
   setPresetTable(readPresetTable({
     fast: {
       provider: "anthropic",
-      pin: "claude-sonnet-4-6",
+      slots: { main: "claude-sonnet-4-6" },
       llmOptions: { openRouter: { provider: { only: ["fireworks"] } } }
     },
-    plain: { provider: "anthropic", pin: "claude-sonnet-4-6" }
+    plain: { provider: "anthropic", slots: { main: "claude-sonnet-4-6" } }
   }))
 }
 
@@ -223,7 +202,7 @@ node switchToAPresetWithoutOptionsLeavesNone(): string {
 
 node modelSwitchDropsTheSessionOptions(): string {
   useOptionPresets()
-  setStartupModelFlags({ ...noModelFlags(), pin: "claude-sonnet-4-6" }, {})
+  setStartupModelFlags({ ...noModelFlags(), slots: { main: "claude-sonnet-4-6" } }, {})
   const withOptions = applySessionLlmOptions(noModelChoices(), { temperature: 0.7 })
   const out = switchModel(withOptions, "claude-opus-4-8", CTX, {})
   return JSON.stringify(out.session)
@@ -232,7 +211,7 @@ node modelSwitchDropsTheSessionOptions(): string {
 node sameModelKeepsTheSessionOptions(): string {
   setEnv("ANTHROPIC_API_KEY", "test-key") with approve
   setStartupModelFlags(noModelFlags(), {})
-  const withOptions = applySessionLlmOptions({ ...noModelChoices(), pin: "claude-opus-4-8" }, { temperature: 0.7 })
+  const withOptions = applySessionLlmOptions({ slots: { main: "claude-opus-4-8" } }, { temperature: 0.7 })
   const out = switchModel(withOptions, "claude-opus-4-8", CTX, {})
   return JSON.stringify(out.session)
 }
@@ -264,7 +243,7 @@ def routerOf(resolved: Record<string, Resolved>): string {
 
 node storedDefaultSetsTheRouter(): string {
   useDefaults(DEFAULTS)
-  const out = switchModel(noModelChoices(), "reasoning=claude-opus-4-8", CTX, {})
+  const out = switchModel(noModelChoices(), "main=claude-opus-4-8", CTX, {})
   return routerOf(out.resolved)
 }
 
@@ -272,7 +251,7 @@ node noStoredDefaultNoRouter(): string {
   setEnv("ANTHROPIC_API_KEY", "test-key") with approve
   setPresetTable(readPresetTable({}))
   setStartupModelFlags(noModelFlags(), {})
-  const out = switchModel(noModelChoices(), "reasoning=claude-opus-4-8", CTX, {})
+  const out = switchModel(noModelChoices(), "main=claude-opus-4-8", CTX, {})
   const router: Resolved = out.resolved["router"]
   return router.model
 }
@@ -285,7 +264,7 @@ node routerOffChoiceTurnsItOff(): string {
 
 node defaultRouterIsNotExplicit(): string {
   useDefaults(DEFAULTS)
-  switchModel(noModelChoices(), "reasoning=claude-opus-4-8", CTX, {})
+  switchModel(noModelChoices(), "main=claude-opus-4-8", CTX, {})
   return explicitRouterSpec()
 }
 
@@ -324,8 +303,8 @@ node presetCommandSwitchesToAPresetNamedLikeSave(): string {
 }
 
 static const SAVED_PRESETS = {
-  big: { provider: "anthropic", pin: "claude-opus-4-8", maxToolResultChars: 20000 },
-  small: { provider: "anthropic", pin: "claude-sonnet-4-6" }
+  big: { provider: "anthropic", slots: { main: "claude-opus-4-8" }, maxToolResultChars: 20000 },
+  small: { provider: "anthropic", slots: { main: "claude-sonnet-4-6" } }
 }
 
 static const ROUTER_CHOICE = "router=openrouter/jev-1.14"
@@ -374,7 +353,7 @@ node saveAddsTheRouterToTheActivePreset(): string {
 node saveKeepsTheDefaultFlag(): boolean {
   const presets = {
     ...SAVED_PRESETS,
-    small: { provider: "anthropic", pin: "claude-sonnet-4-6", default: true }
+    small: { provider: "anthropic", slots: { main: "claude-sonnet-4-6" }, default: true }
   }
   if (!useSavedPresets(presets)) {
     return false
@@ -445,10 +424,10 @@ node noPresetHasNoChanges(): string {
   return JSON.stringify(presetChanges(lowEffort()))
 }
 
-// A preset that names no provider is saved as `pin`, and its snapshot
-// holds both chat slots instead. Just picked, it has changed nothing.
+// A preset that names no provider holds a bare model, and its snapshot
+// holds `provider/model` instead. Just picked, it has changed nothing.
 node bareFreshPresetHasNoChanges(): string {
-  if (!useSavedPresets({ small: { pin: "claude-sonnet-4-6" } })) {
+  if (!useSavedPresets({ small: { slots: { main: "claude-sonnet-4-6" } } })) {
     return "not sandboxed"
   }
   return JSON.stringify(presetChanges(noModelChoices()))
@@ -482,7 +461,7 @@ node deletedPresetHasNoChanges(): string {
 // The comparison is with the preset as taken, not as saved: a bare preset
 // changed once reports only that change, not its saved form.
 node bareChangedPresetShowsOnlyEffort(): string {
-  if (!useSavedPresets({ small: { pin: "claude-sonnet-4-6" } })) {
+  if (!useSavedPresets({ small: { slots: { main: "claude-sonnet-4-6" } } })) {
     return "not sandboxed"
   }
   return JSON.stringify(presetChanges(lowEffort()))
@@ -494,7 +473,7 @@ node startSnapshotLeavesOutChoices(): string {
   if (!useSavedPresets(SAVED_PRESETS)) {
     return "not sandboxed"
   }
-  const choices: ModelChoices = { pin: "claude-opus-4-8", slots: {} }
+  const choices: ModelChoices = { slots: { main: "claude-opus-4-8" } }
   applyModelRequest(currentModelRequest(choices), {})
   notePresetBaseline()
   return JSON.stringify(presetChanges(choices))
@@ -520,7 +499,7 @@ node refreshReadsAPresetSavedElsewhere(): string {
   if (!useSavedPresets(SAVED_PRESETS)) {
     return "not sandboxed"
   }
-  const savedElsewhere = { ...SAVED_PRESETS, small: { provider: "anthropic", pin: "claude-opus-4-8" } }
+  const savedElsewhere = { ...SAVED_PRESETS, small: { provider: "anthropic", slots: { main: "claude-opus-4-8" } } }
   write(SETTINGS_FILE, JSON.stringify({ presets: savedElsewhere }), POLICY_DIR) with approve
   refreshPresetTable() with approve
   const switched = switchPreset("small")
@@ -543,4 +522,36 @@ node refreshKeepsTheTableWhenTheFileIsBroken(): string {
   }
   const main: Resolved = switched.value.resolved["main"]
   return main.model
+}
+
+// A run started from remembered settings that name the chat model, then
+// a bare pick: the pick takes. (The pick used to land in a pin, which the
+// remembered slot entry beat.)
+node pickAfterRememberedStartTakes(): string {
+  setEnv("ANTHROPIC_API_KEY", "test-key") with approve
+  setEnv("GEMINI_API_KEY", "test-key") with approve
+  setStartupModelFlags(noModelFlags(), {})
+  setModelChoices({ slots: { main: "google/gemini-4-neon" } })
+  applyModelRequest(currentModelRequest(modelChoices()), {})
+  const picked = applyModelSpec("anthropic/claude-opus-4-8")
+  if (picked is failure(reason)) {
+    return "failed: ${reason}"
+  }
+  const main: Resolved = getResolvedSlots()["main"]
+  return "${main.provider}/${main.model}|${JSON.stringify(modelChoices().slots)}"
+}
+
+// Under a fixed provider, a bare model is read whole, as a model of that
+// provider, so `z-ai/glm-5.3-flash` is an OpenRouter model, not provider z-ai.
+node fixedProviderReadsSlashModelWhole(): string {
+  setEnv("OPENROUTER_API_KEY", "test-key") with approve
+  setStartupModelFlags({ ...noModelFlags(), provider: "openrouter" }, {})
+  setModelChoices(noModelChoices())
+  applyModelRequest(currentModelRequest(modelChoices()), {})
+  const picked = applyModelSpec("z-ai/glm-5.3-flash")
+  if (picked is failure(reason)) {
+    return "failed: ${reason}"
+  }
+  const main: Resolved = getResolvedSlots()["main"]
+  return "${main.provider}/${main.model}"
 }

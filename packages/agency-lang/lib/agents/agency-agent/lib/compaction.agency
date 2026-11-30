@@ -46,12 +46,14 @@ export def smallestWindow(models: string[]): number {
   return Math.min(...windows)
 }
 
-/** The context window to plan against. A brain's conversation runs on the
-  main or the reasoning slot, so the smaller of the two is the safe one. */
+/** The context window to plan against: the chat model's, which every
+  brain's conversation runs on. */
 export def conversationWindow(): number {
-  const slots = getResolvedSlots()
-  const models = [slots[name].model for name in ["main", "reasoning"] if slots[name] != null]
-  return smallestWindow(models)
+  const main = getResolvedSlots()["main"]
+  if (main == null) {
+    return 0
+  }
+  return smallestWindow([main.model])
 }
 
 export def keepTokensFor(window: number): number {

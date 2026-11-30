@@ -50,8 +50,6 @@ def turn(grounding: string, message: string) {
     context: globalInstructionsText(),
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

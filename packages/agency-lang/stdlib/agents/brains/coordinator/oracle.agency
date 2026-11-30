@@ -1,10 +1,10 @@
 /** @module
   @summary The oracle of the Agency agent's coordinator brain. The agent is
-  `std::agents/oracle`; this file adds the reasoning model and the start
+  `std::agents/oracle`; this file adds the chat model and the start
   event. It is a handoff: it continues the coordinator's conversation. The
   docstring is written for routing, not for the agent's own behaviour.
 */
-import { AgentSettings, reasoningChoice } from "std::agents/brains/settings"
+import { AgentSettings } from "std::agents/brains/settings"
 import { timeBudget } from "std::agents/brains/coordinator/budgets"
 import { oracleAgent as stdOracleAgent } from "std::agents/oracle"
 import { emit } from "std::statelog"
@@ -41,13 +41,12 @@ export handoff def oracleAgent(
     for the default ($20).
   """
   emit({ type: "agencyAgent.subagentStart", agent: "oracleAgent", message: userMsg })
-  const reasoning = reasoningChoice(settings)
   return stdOracleAgent(
     question: userMsg,
     context: settings.context,
     maxCost: maxDollars ?? $20.00,
     maxTime: timeBudget(maxSeconds, 15m),
-    model: reasoning.model,
-    provider: reasoning.provider,
+    model: settings.model,
+    provider: settings.provider,
   )
 }

@@ -3,8 +3,9 @@
 // Node-only: it reads the disk and runs `git`.
 
 import { execFileSync } from "child_process";
-import { existsSync, realpathSync } from "fs";
+import { existsSync, lstatSync, realpathSync } from "fs";
 import path from "path";
+import { GIT_CODE_ENV, GIT_RETARGET_ENV, namedBy } from "../gitEnvironment.js";
 import { agentHomeDir } from "../../runtime/agentHome.js";
 import type { ShellSandbox } from "../host.js";
 import { nodeHost } from "./nodeHost.js";
@@ -17,11 +18,16 @@ export type SandboxPlace = {
   agentHome: string;
   /** The user's temp folder. */
   tempDir: string;
-  /** The user's cache folder, beside the temp folder. */
-  cacheDir: string;
+  /** The user's cache folder, beside the temp folder; null when there is none. */
+  cacheDir: string | null;
   /** The value of PATH. */
   searchPath: string;
+  /** The git program; `git` when left out. A test names one that does not exist. */
+  gitProgram?: string;
 };
+
+/** How long `git` and `getconf` get before they are given up on. */
+const COMMAND_TIMEOUT_MS = 5000;
 
 /** Tools that keep their settings and caches under home, relative to it. */
 const TOOL_PATHS = [
@@ -47,13 +53,15 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   const home = spell(place.home);
   const agentHome = spell(place.agentHome);
   if (isTooWide({ folder, home, agentHome })) return null;
-  const repo = gitFacts(folder);
+  const repo = gitFacts({ folder, gitProgram: place.gitProgram ?? "git" });
+  const holdsHome = (target: string): boolean =>
+    isInside(home, target) || isInside(agentHome, target);
   const writable = [
     folder,
     "/private/tmp",
     spell(place.tempDir),
-    spell(place.cacheDir),
-    ...repo.writable,
+    ...(place.cacheDir === null ? [] : [spell(place.cacheDir)]),
+    ...repo.writable.filter((target) => !holdsHome(target)),
   ];
   return {
     writable,
@@ -62,9 +70,9 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
     unreadable: [home],
     readable: unique([
       folder,
-      ...repo.readable,
+      ...repo.readable.filter((target) => !holdsHome(target)),
       ...existing([path.join(agentHome, "scratch")]),
-      ...pathEntriesUnder(home, place.searchPath),
+      ...pathEntriesUnder({ home, agentHome, searchPath: place.searchPath }),
       ...existing(TOOL_PATHS.map((tool) => path.join(home, tool))),
     ]),
   };
@@ -87,18 +95,19 @@ export function shellSandboxHere(folder: string): ShellSandbox | null {
 }
 
 /** The macOS user cache folder, which `getconf` prints. Where it does not
- *  say, the sibling of the temp folder (`.../T` and `.../C`). */
-function userCacheDir(tempDir: string): string {
+ *  say, the sibling of the temp folder (`.../T` and `.../C`) if that exists. */
+function userCacheDir(tempDir: string): string | null {
   try {
     const printed = execFileSync("getconf", ["DARWIN_USER_CACHE_DIR"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      timeout: COMMAND_TIMEOUT_MS,
     }).trim();
     if (printed !== "") return printed;
   } catch {
     // fall through to the sibling
   }
-  return path.join(path.dirname(spell(tempDir)), "C");
+  return realOrNull(path.join(path.dirname(spell(tempDir)), "C"));
 }
 
 function realOrNull(target: string): string | null {
@@ -143,13 +152,18 @@ function unique(paths: string[]): string[] {
 }
 
 /** The `PATH` entries that are absolute, exist and sit under `home`. A
- *  `bin` with a `lib` beside it stands for the whole install. */
-function pathEntriesUnder(home: string, searchPath: string): string[] {
+ *  `bin` with a `lib` beside it stands for the whole install. Nothing that
+ *  is, holds or sits inside `home`, a secrets folder or the agent's home. */
+function pathEntriesUnder(args: { home: string; agentHome: string; searchPath: string }): string[] {
+  const { home, agentHome, searchPath } = args;
+  const secrets = [".ssh", ".aws", ".gnupg"].map((name) => path.join(home, name));
+  const touchesSecret = (target: string): boolean =>
+    [...secrets, agentHome].some((secret) => isInside(target, secret) || isInside(secret, target));
   const entries = searchPath.split(path.delimiter).filter((entry) => path.isAbsolute(entry));
-  return existing(entries).flatMap((entry) => {
-    if (entry === home || !isInside(entry, home)) return [];
-    return [installOf(home, entry)];
-  });
+  return existing(entries)
+    .filter((entry) => entry !== home && isInside(entry, home))
+    .map((entry) => installOf(home, entry))
+    .filter((target) => target !== home && !touchesSecret(target));
 }
 
 function installOf(home: string, binFolder: string): string {
@@ -168,11 +182,25 @@ type GitPaths = {
 
 const NO_GIT: GitPaths = { writable: [], protected: [], pinned: [], readable: [] };
 
-function runGit(folder: string, args: string[]): string[] | null {
+/** The caller's environment without what retargets git or names code it
+ *  runs: the sandboxed shell loses the same variables, so git here sees
+ *  the repo that git there will see. */
+function gitEnvironment(): Record<string, string> {
+  const removed = [...GIT_RETARGET_ENV, ...GIT_CODE_ENV];
+  const kept: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !namedBy(removed, key)) kept[key] = value;
+  }
+  return kept;
+}
+
+function runGit(args: { folder: string; gitProgram: string; git: string[] }): string[] | null {
   try {
-    const output = execFileSync("git", ["-C", folder, ...args], {
+    const output = execFileSync(args.gitProgram, ["-C", args.folder, ...args.git], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      env: gitEnvironment(),
+      timeout: COMMAND_TIMEOUT_MS,
     });
     return output.split("\n").filter((line) => line !== "");
   } catch {
@@ -182,39 +210,77 @@ function runGit(folder: string, args: string[]): string[] | null {
 
 /** What git adds when `folder` is in a repo: the repo's `.git` writable,
  *  pinned so it cannot be swapped out, and its hooks and config read-only.
- *  A folder in no repo, or a machine with no git, adds nothing. */
-function gitFacts(folder: string): GitPaths {
-  const lines = runGit(folder, [
-    "rev-parse",
-    "--show-toplevel",
-    "--absolute-git-dir",
-    "--git-common-dir",
-  ]);
-  if (lines === null || lines.length < 3) return NO_GIT;
+ *  When git gives no answer, a `.git` found by walking up stands in. */
+function gitFacts(args: { folder: string; gitProgram: string }): GitPaths {
+  const { folder, gitProgram } = args;
+  const lines = runGit({
+    folder,
+    gitProgram,
+    git: ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+  });
+  if (lines === null || lines.length < 3) return gitFactsFromDisk(folder);
   const toplevel = spell(lines[0]);
   const gitDir = spell(lines[1]);
   const commonDir = spell(path.resolve(folder, lines[2]));
   const isWorktree = gitDir !== commonDir;
-  const pinned = isWorktree ? [commonDir, path.join(toplevel, ".git")] : [commonDir];
   const protectedPaths = [
     path.join(commonDir, "hooks"),
     path.join(commonDir, "config"),
     ...(isWorktree ? [path.join(gitDir, "config.worktree")] : []),
-    ...hooksPathIn(folder, toplevel),
+    ...hooksPathIn({ folder, gitProgram, toplevel }),
   ];
   return {
     writable: isInside(commonDir, folder) ? [] : [commonDir],
     protected: protectedPaths,
-    pinned,
-    readable: [path.dirname(commonDir)],
+    pinned: unique([commonDir, ...gitFileIn(toplevel)]),
+    readable: [isWorktree ? mainWorkTree(commonDir) : toplevel],
   };
 }
 
-/** The `core.hooksPath` folder, when it is inside `folder`. One outside it
- *  is not writable anyway. */
-function hooksPathIn(folder: string, toplevel: string): string[] {
-  const configured = runGit(folder, ["config", "--get", "core.hooksPath"]);
+/** `dir/.git` when it is a file that points at a git folder, as in a
+ *  worktree, a submodule, or a repo with a separate git dir. */
+function gitFileIn(dir: string): string[] {
+  const dotGit = path.join(dir, ".git");
+  try {
+    return lstatSync(dotGit).isFile() ? [dotGit] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The main work tree of a worktree, when its git folder is a `.git`. */
+function mainWorkTree(commonDir: string): string {
+  return path.basename(commonDir) === ".git" ? path.dirname(commonDir) : commonDir;
+}
+
+/** With no answer from git: the nearest `.git` at or above `folder`. */
+function gitFactsFromDisk(folder: string): GitPaths {
+  for (let dir = folder; ; dir = path.dirname(dir)) {
+    const dotGit = path.join(dir, ".git");
+    try {
+      const isDirectory = lstatSync(dotGit).isDirectory();
+      return {
+        writable: isDirectory && !isInside(dotGit, folder) ? [dotGit] : [],
+        protected: isDirectory ? [path.join(dotGit, "hooks"), path.join(dotGit, "config")] : [],
+        pinned: [dotGit],
+        readable: [dir],
+      };
+    } catch {
+      if (path.dirname(dir) === dir) return NO_GIT;
+    }
+  }
+}
+
+/** The `core.hooksPath` folder, when it is inside `folder`: as written, and
+ *  as it resolves. One outside it is not writable anyway. */
+function hooksPathIn(args: { folder: string; gitProgram: string; toplevel: string }): string[] {
+  const { folder, gitProgram, toplevel } = args;
+  const configured = runGit({
+    folder,
+    gitProgram,
+    git: ["config", "--type=path", "--get", "core.hooksPath"],
+  });
   if (configured === null || configured.length === 0) return [];
-  const hooks = spell(path.resolve(toplevel, configured[0]));
-  return isInside(hooks, folder) ? [hooks] : [];
+  const written = path.resolve(toplevel, configured[0]);
+  return unique([written, spell(written)]).filter((hooks) => isInside(hooks, folder));
 }

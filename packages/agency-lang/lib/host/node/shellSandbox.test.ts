@@ -14,25 +14,27 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { shellSandboxFor, type SandboxPlace } from "./shellSandbox.js";
 
 // A global core.hooksPath or identity on the developer's machine must not
-// reach these tests, neither through the git commands they run nor through
-// the ones the implementation runs. Both read process.env.
-const GIT_ENV: Record<string, string> = {
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-};
+// reach these tests. The implementation removes GIT_CONFIG* from the
+// environment it gives git (as the sandboxed shell does), so GIT_CONFIG_GLOBAL
+// cannot isolate it; HOME and XDG_CONFIG_HOME pointing at an empty folder do,
+// for the git commands the tests run and the ones the implementation runs.
+const emptyHome = mkdtempSync(path.join(os.tmpdir(), "shell-sandbox-git-home-"));
+const ISOLATION: Record<string, string> = { HOME: emptyHome, XDG_CONFIG_HOME: emptyHome };
 const savedEnv: Record<string, string | undefined> = {};
+const tempFolders: string[] = [emptyHome];
 
 beforeAll(() => {
-  for (const [name, value] of Object.entries(GIT_ENV)) {
+  for (const [name, value] of Object.entries(ISOLATION)) {
     savedEnv[name] = process.env[name];
     process.env[name] = value;
   }
 });
 afterAll(() => {
-  for (const name of Object.keys(GIT_ENV)) {
+  for (const name of Object.keys(ISOLATION)) {
     if (savedEnv[name] === undefined) delete process.env[name];
     else process.env[name] = savedEnv[name];
   }
+  for (const folder of tempFolders) rmSync(folder, { recursive: true, force: true });
 });
 
 const GIT_TIMEOUT = 15_000;
@@ -41,6 +43,7 @@ function git(cwd: string, ...args: string[]): void {
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
     cwd,
     stdio: "ignore",
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
   });
 }
 
@@ -49,7 +52,9 @@ function real(target: string): string {
 }
 
 function tempFolder(): string {
-  return mkdtempSync(path.join(os.tmpdir(), "shell-sandbox-"));
+  const folder = mkdtempSync(path.join(os.tmpdir(), "shell-sandbox-"));
+  tempFolders.push(folder);
+  return folder;
 }
 
 type Fixture = { root: string; place: SandboxPlace };
@@ -257,5 +262,84 @@ describe("shellSandboxFor", () => {
     expect(readable).not.toContain(real(path.join(place.home, ".npmrc")));
     expect(readable).not.toContain(real(path.join(place.home, ".ssh")));
     expect(existsSync(path.join(place.home, ".ssh"))).toBe(true);
+  });
+
+  it("a repo at home/.git does not make home readable", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.home);
+    const { readable, writable } = sandboxOf(place);
+    expect(readable).not.toContain(real(place.home));
+    expect(writable).not.toContain(real(place.home));
+  });
+
+  it("a separate git dir does not make its parent readable", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    const gitdirs = path.join(place.home, "gitdirs");
+    mkdirSync(gitdirs);
+    git(place.folder, "init", "-q", `--separate-git-dir=${path.join(gitdirs, "x.git")}`);
+    const sandbox = sandboxOf(place);
+    expect(sandbox.readable).not.toContain(real(gitdirs));
+    expect(sandbox.pinned).toContain(path.join(real(place.folder), ".git"));
+  });
+
+  it("GIT_DIR in the environment does not change the answer", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const other = path.join(real(tempFolder()), "other");
+    mkdirSync(other);
+    git(other, "init", "-q");
+    const expected = sandboxOf(place);
+    process.env.GIT_DIR = path.join(other, ".git");
+    try {
+      expect(sandboxOf(place)).toEqual(expected);
+    } finally {
+      delete process.env.GIT_DIR;
+    }
+  });
+
+  it(
+    "with git unavailable, a .git above the folder is still pinned",
+    () => {
+      const { place } = fixture();
+      repo(place.folder);
+      const sub = path.join(place.folder, "a");
+      mkdirSync(sub);
+      const dotGit = path.join(real(place.folder), ".git");
+      const sandbox = sandboxOf({ ...place, folder: sub, gitProgram: "git-does-not-exist" });
+      expect(sandbox.pinned).toContain(dotGit);
+      expect(sandbox.protected).toContain(path.join(dotGit, "hooks"));
+      expect(sandbox.protected).toContain(path.join(dotGit, "config"));
+      expect(sandbox.writable).toContain(dotGit);
+    },
+    GIT_TIMEOUT,
+  );
+
+  it("a PATH entry in a secrets folder is not readable", () => {
+    const { place } = fixture();
+    const ssh = path.join(place.home, ".ssh");
+    mkdirSync(path.join(ssh, "bin"), { recursive: true });
+    mkdirSync(path.join(ssh, "lib"));
+    const { readable } = sandboxOf({ ...place, searchPath: path.join(ssh, "bin") });
+    expect(readable).not.toContain(real(ssh));
+    expect(readable).not.toContain(real(path.join(ssh, "bin")));
+  });
+
+  it(
+    "a hooksPath symlinked outside the folder is still protected",
+    { timeout: GIT_TIMEOUT },
+    () => {
+      const { place, root } = fixture();
+      repo(place.folder);
+      const outside = path.join(root, "outside-hooks");
+      mkdirSync(outside);
+      symlinkSync(outside, path.join(place.folder, "hooks-link"));
+      git(place.folder, "config", "core.hooksPath", "hooks-link");
+      expect(sandboxOf(place).protected).toContain(path.join(real(place.folder), "hooks-link"));
+    },
+  );
+
+  it("no cache folder leaves it out of writable", () => {
+    const { place } = fixture();
+    expect(sandboxOf({ ...place, cacheDir: null }).writable).toHaveLength(3);
   });
 });

@@ -7,6 +7,7 @@ const dirs: PolicyDirs = {
   cwd: "/work",
   agentHome: "/home/me/.agency-agent",
   home: "/home/me",
+  agencyInstallDir: null,
 };
 
 const asked = (effect: string, data: object, origin = "std::safeBash") => ({

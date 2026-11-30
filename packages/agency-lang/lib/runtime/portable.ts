@@ -151,6 +151,7 @@ export {
 export type { ResumeCliFromCheckpointArgs, ResumeFromCheckpointArgs } from "./interrupts.js";
 
 export { checkPolicy, checkPolicyExplicit, validatePolicy, escapeGlob } from "./policy.js";
+export { SANDBOX_RULE, withSandboxRule } from "./sandboxRule.js";
 
 // For a program that shows an interrupt to a person on its own screen:
 // what to show, and what a pick means. These do not respond to an

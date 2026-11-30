@@ -54,7 +54,7 @@
     {
       "nodeName": "localWithChatSlot",
       "input": "",
-      "expectedOutput": "[\"local cannot be combined with slots.fast\"]",
+      "expectedOutput": "[\"local cannot be combined with slots.main\"]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -152,7 +152,7 @@
       ]
     },
     {
-      "nodeName": "checkDropsNullsAndRenamesAliases",
+      "nodeName": "checkDropsNulls",
       "input": "",
       "expectedOutput": "\"{\\\"provider\\\":\\\"openai\\\",\\\"slots\\\":{\\\"main\\\":\\\"gpt-5.5\\\"}}\"",
       "evaluationCriteria": [

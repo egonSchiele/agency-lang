@@ -33,8 +33,6 @@ def settingsWith(context: string, routerModel: string, coderTools: any[]): Agent
     context: context,
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: routerModel,
     routerProvider: "openrouter",
     judgeModel: "",

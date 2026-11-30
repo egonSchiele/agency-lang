@@ -26,7 +26,7 @@ import { SETTINGS_PATH, POLICY_DIR, SETTINGS_FILE } from "./config.agency"
 import { CapabilitySettings, sanitizeCapabilitySettings } from "./capabilities.agency"
 import { LlmOptions, checkLlmOptions } from "./llmOptions.agency"
 import { lacksProviderForm } from "./models.agency"
-import { isKnownSlot, canonicalSlot, providerFormExample } from "./slots.agency"
+import { isKnownSlot, providerFormExample } from "./slots.agency"
 
 
 export type SearchSettings = {
@@ -88,16 +88,15 @@ def sanitizeSlots(settings: ModelSettings): ModelSettings {
       )
       continue
     }
-    const canonical = canonicalSlot(key)
-    if (lacksProviderForm(canonical, slots[key])) {
+    if (lacksProviderForm(key, slots[key])) {
       // A derived slot points away from the chat provider, so its
       // provider can never be inferred. Require the explicit form.
       print(
-        "Warning: settings.json model.slots.${canonical} needs the provider/model form, e.g. ${providerFormExample(canonical)}; ignoring it.",
+        "Warning: settings.json model.slots.${key} needs the provider/model form, e.g. ${providerFormExample(key)}; ignoring it.",
       )
       continue
     }
-    kept[canonical] = slots[key]
+    kept[key] = slots[key]
   }
   return {
     ...settings,

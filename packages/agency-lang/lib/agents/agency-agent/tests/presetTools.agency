@@ -14,7 +14,7 @@ import {
 import { presetTable } from "../lib/presets.agency"
 import { deletePreset, savePreset } from "../lib/presetTools.agency"
 
-static const START = """{"search":{"backend":"tavily"},"model":{"slots":{"fast":"gpt-5.5"}},"presets":{"opus":{"default":true,"provider":"anthropic"}}}"""
+static const START = """{"search":{"backend":"tavily"},"model":{"slots":{"main":"gpt-5.5"}},"presets":{"opus":{"default":true,"provider":"anthropic"}}}"""
 
 def startFrom(text: string): boolean {
   if (usingDefaultAgentHome()) {

@@ -35,10 +35,6 @@ def headerModelLines(slots: Record<string, Resolved>): string[] {
   if (mainLabel != "") {
     lines.push("Main       ${mainLabel}")
   }
-  const reasoningLabel = slotModelLabel(slots["reasoning"])
-  if (reasoningLabel != "") {
-    lines.push("Reasoning  ${reasoningLabel}")
-  }
   const routerLabel = slotModelLabel(slots["router"])
   if (routerLabel != "") {
     lines.push("Router     ${routerLabel}")
@@ -111,7 +107,6 @@ def extendedInfo(left, brainName: string, pause: any) {
   }
  */
   const mainModel = slotModelLabel(slots["main"])
-  const reasoningModel = slotModelLabel(slots["reasoning"])
   const presetName = reported.preset ?? ""
 
   const argsTable = table(
@@ -128,9 +123,6 @@ def extendedInfo(left, brainName: string, pause: any) {
     }
     if (mainModel != "") {
       t.row(color.cyan("Main Model"), mainModel)
-    }
-    if (reasoningModel != "") {
-      t.row(color.cyan("Reasoning Model"), reasoningModel)
     }
     if (args.flags["max-cost"] != null) {
       t.row(color.cyan("Max Cost"), "$${args.flags["max-cost"]}")
@@ -149,8 +141,6 @@ def extendedInfo(left, brainName: string, pause: any) {
       t.row(color.cyan("Debug"), boolToString(args.flags.debug ?? false))
       t.row(color.cyan("Verbose"), boolToString(args.flags.verbose ?? false))
       t.row(color.cyan("Model"), args.flags.model ?? "")
-      t.row(color.cyan("Fast Model"), args.flags.fastmodel ?? "")
-      t.row(color.cyan("Slow Model"), args.flags.slowmodel ?? "")
       t.row(color.cyan("Provider"), args.flags.provider ?? "")
       t.row(color.cyan("Local Model"), args.flags.local ?? "")
       t.row(color.cyan("Continue"), boolToString(args.flags.continue ?? false))

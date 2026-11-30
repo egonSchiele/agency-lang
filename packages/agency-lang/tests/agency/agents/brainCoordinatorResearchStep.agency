@@ -17,8 +17,6 @@ def plainSettings(): AgentSettings {
     context: "",
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

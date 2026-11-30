@@ -2,27 +2,21 @@
   "providerOpenai": "openai",
   "providerGoogleNoKey": "FAIL:No API key for provider 'google'. Set GEMINI_API_KEY.",
   "autoDetect": "anthropic",
-  "customNoModel": "FAIL:--provider ollama has no built-in defaults; also pass --model (or --fastmodel/--slowmodel). Providers with defaults: openai, anthropic, google, openrouter.",
+  "customNoModel": "FAIL:--provider ollama has no built-in defaults; also pass --model. Providers with defaults: openai, anthropic, google, openrouter.",
   "customWithModel": "ollama",
   "inferredWithKey": "anthropic",
   "inferredNoKey": "FAIL:No API key for provider 'google'. Set GEMINI_API_KEY.",
   "inferredResponses": "openai",
   "planOpenai": {
-    "fastModel": "gpt-5.6-sol",
-    "fastProvider": "openai-responses",
-    "slowModel": "gpt-5.6-sol",
-    "slowProvider": "openai-responses"
+    "model": "gpt-5.6-sol",
+    "provider": "openai-responses"
   },
   "planAnthropic": {
-    "fastModel": "claude-opus-4-8",
-    "fastProvider": "",
-    "slowModel": "claude-opus-4-8",
-    "slowProvider": "anthropic"
+    "model": "claude-opus-4-8",
+    "provider": ""
   },
   "planCustom": {
-    "fastModel": "my-model",
-    "fastProvider": "ollama",
-    "slowModel": "my-model",
-    "slowProvider": "ollama"
+    "model": "my-model",
+    "provider": "ollama"
   }
 }

@@ -16,8 +16,6 @@ def settingsWith(model: string, provider: string, context: string = ""): AgentSe
     context: context,
     model: model,
     provider: provider,
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

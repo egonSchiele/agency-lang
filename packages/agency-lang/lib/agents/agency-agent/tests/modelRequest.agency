@@ -49,45 +49,45 @@ def resolvedSlot(req: ModelRequest, settings: ModelSettings, slot: string): stri
 }
 
 static const SETTINGS: ModelSettings = {
-  slots: { reasoning: "settings-reasoning" }
+  slots: { main: "settings-main" }
 }
 
 static const PRESET = {
   provider: "anthropic",
-  slots: { reasoning: "preset-reasoning", main: "preset-main" }
+  slots: { main: "preset-main" }
 }
 
 node presetSlotBeatsSettings(): string {
-  return resolvedSlot(request(noModelFlags(), PRESET, noModelChoices()), SETTINGS, "reasoning")
+  return resolvedSlot(request(noModelFlags(), PRESET, noModelChoices()), SETTINGS, "main")
 }
 
 node flagBeatsPreset(): string {
   const flags = {
     ...noModelFlags(),
-    slots: { reasoning: "flag-reasoning" }
+    slots: { main: "flag-main" }
   }
-  return resolvedSlot(request(flags, { slots: { reasoning: "preset-reasoning" } }, noModelChoices()), SETTINGS, "reasoning")
+  return resolvedSlot(request(flags, PRESET, noModelChoices()), SETTINGS, "main")
 }
 
 node sessionChoiceBeatsAll(): string {
   const flags = {
     ...noModelFlags(),
-    slots: { reasoning: "flag-reasoning" }
+    slots: { main: "flag-main" }
   }
   const choices = {
     pin: "",
-    slots: { reasoning: "session-reasoning" }
+    slots: { main: "session-main" }
   }
-  return resolvedSlot(request(flags, PRESET, choices), SETTINGS, "reasoning")
+  return resolvedSlot(request(flags, PRESET, choices), SETTINGS, "main")
 }
 
 // A flag for a different slot still drops every model field of the preset.
 node anyModelFlagDropsThePresetModels(): string {
   const flags = {
     ...noModelFlags(),
-    slots: { main: "flag-main" }
+    slots: { router: "openrouter/jev-1.14" }
   }
-  return resolvedSlot(request(flags, PRESET, noModelChoices()), SETTINGS, "reasoning")
+  return resolvedSlot(request(flags, PRESET, noModelChoices()), SETTINGS, "main")
 }
 
 node providerOnlyCountsAsAModelFlag(): ModelSettings {
@@ -107,7 +107,7 @@ node providerOrder(): string {
 
 node detectionSeesThePresetModels(): string {
   const inputs = detectionInputs(request(noModelFlags(), PRESET, noModelChoices()))
-  return "${inputs.pin}|${inputs.main}|${inputs.reasoning}"
+  return "${inputs.pin}|${inputs.main}"
 }
 
 // A new run can start from remembered choices, so detection, which is
@@ -120,7 +120,7 @@ node choicesComeFirstInDetection(): string {
   }
   const chosen = detectionInputs(request(noModelFlags(), preset, choices))
   const none = detectionInputs(request(noModelFlags(), preset, noModelChoices()))
-  return "${chosen.pin}|${chosen.main}|${chosen.reasoning} ${none.pin}"
+  return "${chosen.pin}|${chosen.main} ${none.pin}"
 }
 
 node localPresetRunsLocal(): string {
@@ -145,7 +145,7 @@ node modelFlagOverridesALocalPreset(): string {
 
 node flagsFromArgs(): ModelFlags {
   const args = {
-    flags: { model: "reasoning=opus", fastmodel: "sonnet", provider: "anthropic" },
+    flags: { model: "main=opus", provider: "anthropic" },
     positionals: []
   }
   const parsed = modelFlagsFromArgs(args)
@@ -155,16 +155,9 @@ node flagsFromArgs(): ModelFlags {
   return parsed.value
 }
 
-node fastmodelBeatsModelMainFlag(): ModelFlags {
-  const args = {
-    flags: { model: "main=opus", fastmodel: "sonnet" },
-    positionals: []
-  }
-  const parsed = modelFlagsFromArgs(args)
-  if (isFailure(parsed)) {
-    return noModelFlags()
-  }
-  return parsed.value
+// There is one chat slot, so `--model reasoning=` names no slot.
+node reasoningFlagIsAnError(): boolean {
+  return isFailure(modelFlagsFromArgs({ flags: { model: "reasoning=opus" }, positionals: [] }))
 }
 
 node localWithChatFlagIsAnError(): boolean {
@@ -367,7 +360,7 @@ def effortWithChoices(choices: any): string {
 // /model changes the models the preset's effort was chosen for.
 node aModelChoiceDropsThePresetEffort(): string {
   const pinned = effortWithChoices({ ...noModelChoices(), pin: "claude-opus-4-8" })
-  const slotted = effortWithChoices({ ...noModelChoices(), slots: { reasoning: "claude-opus-4-8" } })
+  const slotted = effortWithChoices({ ...noModelChoices(), slots: { main: "claude-opus-4-8" } })
   return "${pinned}|${slotted}"
 }
 

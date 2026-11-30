@@ -31,7 +31,6 @@ static const CHANGE_FIELDS = [
   "pin",
   "local",
   "slots.main",
-  "slots.reasoning",
   "slots.embedding",
   "slots.router",
   "slots.judge",
@@ -64,13 +63,13 @@ export def qualified(resolved: Resolved | null): string {
 }
 
 def namesAChatModel(flat: RawLayer): boolean {
-  return flat.pin != "" || flat.slots["main"] != null || flat.slots["reasoning"] != null
+  return flat.pin != "" || flat.slots["main"] != null
 }
 
 // With no provider fixed, the session's provider came from API keys, and
 // a bare model name in a saved preset could be resolved on another
-// provider at the next start. So the chat slots are written with their
-// provider, both of them, so neither falls back to a key-dependent default.
+// provider at the next start. So the chat model is written with its
+// provider, so it never falls back to a key-dependent default.
 def detectedProviderFields(
   flat: RawLayer,
   resolved: Record<string, Resolved>,
@@ -79,8 +78,7 @@ def detectedProviderFields(
   if (namesAChatModel(flat)) {
     slots = {
       ...slots,
-      main: qualified(resolved["main"]),
-      reasoning: qualified(resolved["reasoning"])
+      main: qualified(resolved["main"])
     }
   }
   return {

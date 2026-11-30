@@ -9,12 +9,11 @@ import { filterEntries } from "std::object"
 import { EFFORT_CHOICES, EffortChoice } from "./effort.agency"
 import { checkLlmOptions, LlmOptions } from "./llmOptions.agency"
 import { lacksProviderForm, providerFormMessage } from "./models.agency"
-import { canonicalSlot, isKnownSlot, providerFormExample, slotKind } from "./slots.agency"
+import { isKnownSlot, providerFormExample, slotKind } from "./slots.agency"
 import { isPlainObject } from "./utils.agency"
 
 export type PresetSlots = {
   main?: string;
-  reasoning?: string;
   embedding?: string;
   router?: string;
   image?: string
@@ -134,7 +133,7 @@ def slotProblems(slots: Record<string, any>): string[] {
   const notText = ["slots.${slot} must be a non-empty string" for slot in known if !kindHolds("text", slots[slot])]
   const textSlots = [slot for slot in known if kindHolds("text", slots[slot])]
   const noProvider = [
-    "slots.${canonicalSlot(slot)}: ${providerFormMessage(slot, slots[slot], providerFormExample(slot))}"
+    "slots.${slot}: ${providerFormMessage(slot, slots[slot], providerFormExample(slot))}"
     for slot in textSlots
     if lacksProviderForm(slot, slots[slot])
   ]
@@ -181,31 +180,20 @@ export def presetProblems(name: string, value: any, allowDefault: boolean): stri
   ]
 }
 
-def cleanSlots(slots: Record<string, any>): PresetSlots {
-  return Object.fromEntries([[canonicalSlot(slot), slots[slot]] for slot in setKeys(slots)])
-}
-
-// Null fields dropped, slot aliases renamed, and llmOptions cut down to
-// the block checkLlmOptions returns.
+// Null fields dropped, and llmOptions cut down to the block
+// checkLlmOptions returns.
 def cleanPreset(value: any): Preset {
   const kept: Preset = filterEntries(value, \(fieldValue, field) -> fieldValue != null)
-  let cleaned: Preset = kept
-  if (kept.slots != null) {
-    cleaned = {
-      ...cleaned,
-      slots: cleanSlots(kept.slots)
-    }
-  }
   if (kept.llmOptions == null) {
-    return cleaned
+    return kept
   }
   // checkPreset calls this only after llmOptionProblems found none.
   const options = checkLlmOptions(kept.llmOptions)
   if (options is failure(reason)) {
-    return cleaned
+    return kept
   }
   return {
-    ...cleaned,
+    ...kept,
     llmOptions: options.value
   }
 }

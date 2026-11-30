@@ -72,13 +72,12 @@ node seedNeedsOneDefault(): string {
 
 // With no provider fixed, the session's provider came from the keys, and
 // a fresh start could read a bare model name against another one. So the
-// chat models are kept with the provider they ran on; other slots and the
+// chat model is kept with the provider it ran on; other slots and the
 // effort stay as chosen. A fixed provider reads the names the same way at
 // every start, so they are kept as typed.
 node portableChoicesKeepTheProvider(): string {
   const resolved = {
-    main: { model: "claude-future-9", provider: "anthropic", via: "" },
-    reasoning: { model: "claude-future-9", provider: "anthropic", via: "" }
+    main: { model: "claude-future-9", provider: "anthropic", via: "" }
   }
   const choices = { pin: "claude-future-9", slots: { embedding: "openai/text-embedding-3-small" } }
   const detected = portableChoices(choices, resolved, false)

@@ -1,9 +1,8 @@
 /** @module
   @summary The settings the Agency agent's brains and subagent wrappers
-  share, and the model options built from them. `agencyAgent` in
-  `std::agents/agency` builds the record from its parameters.
+  share. `agencyAgent` in `std::agents/agency` builds the record from its
+  parameters.
 */
-import { modelOptions } from "std::llm"
 
 /** What a brain and its subagent wrappers need to know about one call. An
   empty model or provider means the ambient one, which `setModel` or
@@ -12,13 +11,9 @@ export type AgentSettings = {
   // Extra text for every model the call runs, such as the user's own
   // instructions. "" for none.
   context: string;
-  // The main model. The coder, the researcher, and the reviewers run on it.
+  // The chat model. Every brain and subagent runs on it.
   model: string;
   provider: string;
-  // The coordinator's own calls, the oracle, and the explorer run on this
-  // one. "" means the main model.
-  reasoningModel: string;
-  reasoningProvider: string;
   // The small model that sends a plain message straight to the coder or
   // the researcher. "" means no routing.
   routerModel: string;
@@ -64,25 +59,6 @@ export type ModelChoice = {
 }
 
 
-export def reasoningChoice(settings: AgentSettings): ModelChoice {
-  """
-  Return the reasoning model and its provider, or the main model when no
-  reasoning model is set.
-
-  @param settings - The call's settings
-  """
-  if (settings.reasoningModel == "") {
-    return {
-      model: settings.model,
-      provider: settings.provider
-    }
-  }
-  return {
-    model: settings.reasoningModel,
-    provider: settings.reasoningProvider
-  }
-}
-
 export def commandJudgeFor(model: string, provider: string): ModelChoice | null {
   """
   Return the judge for broad shell lines, or null when no judge model is
@@ -107,15 +83,4 @@ export def commandJudgeOf(settings: AgentSettings): ModelChoice | null {
   @param settings - The call's settings
   """
   return commandJudgeFor(settings.judgeModel, settings.judgeProvider)
-}
-
-export def reasoningOptions(settings: AgentSettings): any {
-  """
-  Return the `llm()` options that pick the reasoning model, or the main
-  model when no reasoning model is set.
-
-  @param settings - The call's settings
-  """
-  const choice = reasoningChoice(settings)
-  return modelOptions(choice.model, choice.provider)
 }

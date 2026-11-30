@@ -44,14 +44,14 @@ node cliPinBeatsSettingsSlot(): Resolved {
   }
   let settingsLayer = emptyLayer("settings")
   settingsLayer.perSlot = {
-    reasoning: {
+    main: {
       model: "opus",
       provider: ""
     }
   }
   return unwrapResolved(
     resolveSlot(
-    "reasoning",
+    "main",
     [emptyLayer("in-session"), cliLayer, settingsLayer],
     CTX,
   ),
@@ -150,13 +150,13 @@ node parityMainAnthropic(): Resolved {
   )
 }
 
-// buildLayers: CLI --model gpt-5.5 over settings slots.reasoning=opus gives gpt-5.5.
+// buildLayers: CLI --model gpt-5.5 over settings slots.main=opus gives gpt-5.5.
 node buildLayersImmediacyOuter(): Resolved {
   const layers = buildLayers(
     [
       { name: "in-session", pin: "", slots: {} },
       { name: "cli", pin: "gpt-5.5", slots: {} },
-      { name: "settings", pin: "", slots: { reasoning: "opus" } },
+      { name: "settings", pin: "", slots: { main: "opus" } },
     ],
     ["anthropic", "openai"],
     false,
@@ -169,15 +169,15 @@ node buildLayersImmediacyOuter(): Resolved {
       via: "ERR"
     }
   }
-  const reasoning = all.value["reasoning"]
-  if (reasoning == null) {
+  const main = all.value["main"]
+  if (main == null) {
     return {
       model: "ERR",
       provider: "ERR",
       via: "ERR"
     }
   }
-  return reasoning
+  return main
 }
 
 
@@ -263,7 +263,7 @@ node offInTheMainSlotIsAModelName(): Resolved {
 // flattenLayers must resolve every slot the way the layers it folds do.
 def sameAfterFlatten(raw: RawLayer[]): boolean {
   const flat = [flattenLayers(raw)]
-  for (slot in ["main", "reasoning", "router"]) {
+  for (slot in ["main", "router"]) {
     const layered = resolveFrom(slot, raw)
     const flattened = resolveFrom(slot, flat)
     if (layered.model != flattened.model || layered.provider != flattened.provider) {
@@ -285,7 +285,7 @@ node flatKeepsAPinOverALowerSlot(): boolean {
 node flatKeepsASlotOverALowerPin(): boolean {
   return sameAfterFlatten(
     [
-      { name: "in-session", pin: "", slots: { reasoning: "model-x" } },
+      { name: "in-session", pin: "", slots: { main: "model-x" } },
       { name: "preset", pin: "model-y", slots: {} },
     ],
   )
@@ -300,20 +300,16 @@ node flatKeepsALowerRouterUnderAPin(): boolean {
   )
 }
 
-// Each bare chat model goes to the provider that serves it, not to the
+// A bare chat model goes to the provider that serves it, not to the
 // session's provider (CTX is anthropic).
 def providersOf(raw: RawLayer[], providerEstablished: boolean): string {
   const layers = buildLayers(raw, PROVIDERS, providerEstablished)
   const main = unwrapResolved(resolveSlot("main", layers, CTX))
-  const reasoning = unwrapResolved(resolveSlot("reasoning", layers, CTX))
-  return "${main.model}=${main.provider} ${reasoning.model}=${reasoning.provider}"
+  return "${main.model}=${main.provider}"
 }
 
-node mixedProviderSlotsEachGetTheirOwn(): string {
-  return providersOf(
-    [{ name: "cli", pin: "", slots: { main: "claude-opus-4-8", reasoning: "gpt-5.5" } }],
-    false,
-  )
+node chatModelGetsItsOwnProvider(): string {
+  return providersOf([{ name: "cli", pin: "", slots: { main: "gpt-5.5" } }], false)
 }
 
 node uncatalogedModelTakesTheSessionProvider(): string {

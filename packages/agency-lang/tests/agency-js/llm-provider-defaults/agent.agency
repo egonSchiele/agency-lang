@@ -22,21 +22,21 @@ def describe(r: Result<string>): string {
 //                         key: fail at startup, not on the first call.
 //   inferredResponses   — a model the catalog lists under
 //                         openai-responses: checked as openai.
-//   planOpenai          — forced-provider defaults; slow uses the Responses API.
-//   planAnthropic       — auto-detected defaults; empty fastProvider.
+//   planOpenai          — forced-provider default on the Responses API.
+//   planAnthropic       — auto-detected default; empty provider.
 //   planCustom          — a custom model forced onto a custom provider.
 node main(): any {
   return {
-    providerOpenai: describe(resolveDetected("", "", "", "openai")),
-    providerGoogleNoKey: describe(resolveDetected("", "", "", "google")),
-    autoDetect: describe(resolveDetected("", "", "", "")),
-    customNoModel: describe(resolveDetected("", "", "", "ollama")),
-    customWithModel: describe(resolveDetected("my-model", "", "", "ollama")),
-    inferredWithKey: describe(resolveDetected("claude-sonnet-5-5", "", "", "")),
-    inferredNoKey: describe(resolveDetected("gemini-3.8-flash", "", "", "")),
-    inferredResponses: describe(resolveDetected("gpt-5.5-pro", "", "", "")),
-    planOpenai: planModels("", "", "", "openai", "openai"),
-    planAnthropic: planModels("", "", "", "", "anthropic"),
-    planCustom: planModels("my-model", "", "", "ollama", "ollama")
+    providerOpenai: describe(resolveDetected("", "openai")),
+    providerGoogleNoKey: describe(resolveDetected("", "google")),
+    autoDetect: describe(resolveDetected("", "")),
+    customNoModel: describe(resolveDetected("", "ollama")),
+    customWithModel: describe(resolveDetected("my-model", "ollama")),
+    inferredWithKey: describe(resolveDetected("claude-sonnet-5-5", "")),
+    inferredNoKey: describe(resolveDetected("gemini-3.8-flash", "")),
+    inferredResponses: describe(resolveDetected("gpt-5.5-pro", "")),
+    planOpenai: planModels("", "openai", "openai"),
+    planAnthropic: planModels("", "", "anthropic"),
+    planCustom: planModels("my-model", "ollama", "ollama")
   }
 }

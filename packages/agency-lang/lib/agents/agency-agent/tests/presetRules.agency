@@ -6,7 +6,7 @@ import { checkPreset, presetProblems } from "../lib/presetRules.agency"
 node goodHostedPreset(): string[] {
   return presetProblems("cheap", {
     provider: "openrouter",
-    slots: { main: "deepseek/deepseek-r1", reasoning: "z-ai/glm-5.2" },
+    slots: { main: "z-ai/glm-5.3" },
     maxToolCallRounds: 30
   }, true)
 }
@@ -32,7 +32,7 @@ node localWithProvider(): string[] {
 }
 
 node localWithChatSlot(): string[] {
-  return presetProblems("x", { local: "qwen3.5-2b", slots: { fast: "gpt-5.5" } }, true)
+  return presetProblems("x", { local: "qwen3.5-2b", slots: { main: "gpt-5.5" } }, true)
 }
 
 node embeddingWithoutProvider(): string[] {
@@ -72,8 +72,8 @@ node notAnObject(): string[] {
 }
 
 // Null fields are what a tool call sends for a field it leaves out.
-node checkDropsNullsAndRenamesAliases(): string {
-  const checked = checkPreset("x", { provider: "openai", pin: null, slots: { fast: "gpt-5.5", slow: null } }, false)
+node checkDropsNulls(): string {
+  const checked = checkPreset("x", { provider: "openai", pin: null, slots: { main: "gpt-5.5" } }, false)
   if (isFailure(checked)) {
     return "failed: ${checked.error}"
   }

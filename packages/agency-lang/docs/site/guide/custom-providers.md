@@ -61,8 +61,7 @@ The agent recognizes these via the existing `--provider` / `--model` flags:
 ```bash
 # OpenRouter has built-in default models, so the provider name is enough.
 # (Auto-detected too: if OPENROUTER_API_KEY is the only LLM key set, a bare
-# `agency agent` selects it. Override the models with --model / --fastmodel /
-# --slowmodel.)
+# `agency agent` selects it. Override the model with --model.)
 export OPENROUTER_API_KEY=sk-or-...
 agency agent --provider openrouter
 
@@ -94,9 +93,8 @@ agency local remove qwen3.5-2b
 agency agent --local-model qwen3.5-2b     # download (if needed) + run locally
 ```
 
-`--local-model` runs the local model as both the fast and slow model, so the
-deep subagents stay local too; it ignores `--model`/`--provider`/`--fastmodel`/
-`--slowmodel`. Downloads cache under `~/.agency-agent/models` (override with
+`--local-model` runs the local model as the chat model, so every subagent
+stays local too; it ignores `--model`/`--provider`. Downloads cache under `~/.agency-agent/models` (override with
 `AGENCY_MODELS_DIR`).
 
 Programmatically, `std::agency/local` exposes the same operations

@@ -112,21 +112,21 @@
       ]
     },
     {
-      "nodeName": "mixedProviderSlotsEachGetTheirOwn",
+      "nodeName": "chatModelGetsItsOwnProvider",
       "input": "",
-      "expectedOutput": "\"claude-opus-4-8=anthropic gpt-5.5=openai\"",
+      "expectedOutput": "\"gpt-5.5=openai\"",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
       "nodeName": "uncatalogedModelTakesTheSessionProvider",
       "input": "",
-      "expectedOutput": "\"my-private-finetune=anthropic my-private-finetune=anthropic\"",
+      "expectedOutput": "\"my-private-finetune=anthropic\"",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
       "nodeName": "establishedProviderIsNotReplaced",
       "input": "",
-      "expectedOutput": "\"gpt-5.5=anthropic gpt-5.5=anthropic\"",
+      "expectedOutput": "\"gpt-5.5=anthropic\"",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {

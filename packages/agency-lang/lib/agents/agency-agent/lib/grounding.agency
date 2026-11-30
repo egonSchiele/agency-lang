@@ -24,13 +24,9 @@ export def sessionFactsText(
   front-end with no flags passes null, which leaves the block out.
   """
   let modelLines = []
-  for (slot in ["main", "reasoning"]) {
-    const resolved = slots[slot]
-    if (resolved != null && resolved.model != "") {
-      modelLines.push(
-        "${slot} model: ${resolved.model} (provider: ${demoteProvider(resolved.provider)})",
-      )
-    }
+  const main = slots["main"]
+  if (main != null && main.model != "") {
+    modelLines.push("main model: ${main.model} (provider: ${demoteProvider(main.provider)})")
   }
   if (flags == null) {
     return """

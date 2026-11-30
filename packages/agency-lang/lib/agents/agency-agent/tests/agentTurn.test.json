@@ -3,7 +3,7 @@
     {
       "nodeName": "applyResolvedSetsSlots",
       "input": "",
-      "expectedOutput": "\"claude-opus-4-8|claude-opus-4-8|anthropic\"",
+      "expectedOutput": "\"claude-opus-4-8|false\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -21,9 +21,9 @@
       ]
     },
     {
-      "nodeName": "switchPinsAllSlots",
+      "nodeName": "switchSetsTheChatModel",
       "input": "",
-      "expectedOutput": "\"gpt-5.5|gpt-5.5\"",
+      "expectedOutput": "\"gpt-5.5\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -43,7 +43,7 @@
     {
       "nodeName": "switchPerSlotOnly",
       "input": "",
-      "expectedOutput": "\"claude-sonnet-5|claude-opus-4-8\"",
+      "expectedOutput": "\"jev-1.14|claude-opus-4-8\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -253,7 +253,7 @@
     {
       "nodeName": "switchPerSlotFromPromotedOpenaiSession",
       "input": "",
-      "expectedOutput": "\"gpt-5.6-sol/claude-opus-4-8\"",
+      "expectedOutput": "\"gpt-5.6-sol/jev-1.14\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -273,7 +273,7 @@
     {
       "nodeName": "headerLinesDemoteAndFormat",
       "input": "",
-      "expectedOutput": "\"Main       gpt-5.5 (openai) | Reasoning  o3 (openai)\"",
+      "expectedOutput": "\"Main       gpt-5.5 (openai)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -343,7 +343,7 @@
     {
       "nodeName": "headerOmitsAnUnsetRouter",
       "input": "",
-      "expectedOutput": "2",
+      "expectedOutput": "1",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -353,7 +353,7 @@
     {
       "nodeName": "headerOmitsARouterTurnedOff",
       "input": "",
-      "expectedOutput": "2",
+      "expectedOutput": "1",
       "evaluationCriteria": [
         {
           "type": "exact"

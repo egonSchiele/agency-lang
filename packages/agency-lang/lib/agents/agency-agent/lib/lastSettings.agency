@@ -67,8 +67,8 @@ export def lastSettingsOf(preset: string, choices: ModelChoices): LastSettings {
 /** The choices as a fresh start reads them back to the same models. With
   no provider fixed, the session's provider came from the keys, and a
   bare model name could be read against another provider at the next
-  start (one the catalog doesn't list goes to openai). So the chat models
-  are kept with the provider they ran on, as `/preset save` keeps them
+  start (one the catalog doesn't list goes to openai). So the chat model
+  is kept with the provider it ran on, as `/preset save` keeps it
   (`detectedProviderFields` in presetSnapshot.agency). Other slots and
   the effort stay as chosen. */
 export def portableChoices(
@@ -76,15 +76,12 @@ export def portableChoices(
   resolved: Record<string, Resolved>,
   providerFixed: boolean,
 ): ModelChoices {
-  const namesAChatModel = choices.pin != "" || choices.slots["main"] != null || choices.slots["reasoning"] != null
+  const namesAChatModel = choices.pin != "" || choices.slots["main"] != null
   if (providerFixed || !namesAChatModel) {
     return choices
   }
   const others = filterEntries(choices.slots, \(model, slot) -> !isChatSlot(slot))
-  const chat = filterEntries({
-    main: qualified(resolved["main"]),
-    reasoning: qualified(resolved["reasoning"])
-  }, \(model, slot) -> model != "")
+  const chat = filterEntries({ main: qualified(resolved["main"]) }, \(model, slot) -> model != "")
   return {
     ...choices,
     pin: "",

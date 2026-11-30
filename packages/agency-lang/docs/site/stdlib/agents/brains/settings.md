@@ -5,8 +5,8 @@ description: "The settings the Agency agent's brains and subagent wrappers"
 
 # settings
 
-share, and the model options built from them. `agencyAgent` in
-  `std::agents/agency` builds the record from its parameters.
+share. `agencyAgent` in `std::agents/agency` builds the record from its
+  parameters.
 
 ## Types
 
@@ -24,13 +24,9 @@ export type AgentSettings = {
   // Extra text for every model the call runs, such as the user's own
   // instructions. "" for none.
   context: string;
-  // The main model. The coder, the researcher, and the reviewers run on it.
+  // The chat model. Every brain and subagent runs on it.
   model: string;
   provider: string;
-  // The coordinator's own calls, the oracle, and the explorer run on this
-  // one. "" means the main model.
-  reasoningModel: string;
-  reasoningProvider: string;
   // The small model that sends a plain message straight to the coder or
   // the researcher. "" means no routing.
   routerModel: string;
@@ -55,7 +51,7 @@ export type AgentSettings = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L11))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L10))
 
 ### ModelChoice
 
@@ -69,7 +65,7 @@ export type ModelChoice = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L61))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L56))
 
 ## Functions
 
@@ -91,26 +87,7 @@ Return the prompt a brain puts on the thread: the call's `systemPrompt`
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L45))
-
-### reasoningChoice
-
-```ts
-reasoningChoice(settings: AgentSettings): ModelChoice
-```
-
-Return the reasoning model and its provider, or the main model when no
-  reasoning model is set.
-
-**Parameters:**
-
-| Name | Type | Default | Description |
-|---|---|---|---|
-| settings | [AgentSettings](#agentsettings) |  | The call's settings |
-
-**Returns:** [ModelChoice](#modelchoice)
-
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L67))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L40))
 
 ### commandJudgeFor
 
@@ -130,7 +107,7 @@ Return the judge for broad shell lines, or null when no judge model is
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L86))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L62))
 
 ### commandJudgeOf
 
@@ -148,23 +125,4 @@ Return the call's judge for broad shell lines, or null when it has none.
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L103))
-
-### reasoningOptions
-
-```ts
-reasoningOptions(settings: AgentSettings): any
-```
-
-Return the `llm()` options that pick the reasoning model, or the main
-  model when no reasoning model is set.
-
-**Parameters:**
-
-| Name | Type | Default | Description |
-|---|---|---|---|
-| settings | [AgentSettings](#agentsettings) |  | The call's settings |
-
-**Returns:** `any`
-
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L112))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L79))

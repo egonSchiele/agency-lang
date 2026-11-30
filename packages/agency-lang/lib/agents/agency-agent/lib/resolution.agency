@@ -3,7 +3,7 @@
   falls to `priceDefault`. Pure: layers are read-only inputs. See spec 3.2/3.3. */
 import { keys } from "std::object"
 import { Resolved, catalogProvider, priceDefault, parseModelSpec } from "./models.agency"
-import { canonicalSlot, isChatSlot, providersFor, slotCanBeOff, slotKind, SLOT_OFF, SLOTS } from "./slots.agency"
+import { isChatSlot, providersFor, slotCanBeOff, slotKind, SLOT_OFF, SLOTS } from "./slots.agency"
 
 export type SlotValue = {
   model: string;
@@ -114,9 +114,9 @@ export def resolveAll(
 }
 
 // A chat model with no provider/ prefix, under no fixed provider, takes
-// the provider the catalog lists for it, so `main=claude-opus-4-8` and
-// `reasoning=gpt-5.5` each go to their own provider. A model the catalog
-// does not list keeps "", and finalProvider gives it the session's.
+// the provider the catalog lists for it, so `main=gpt-5.5` goes to OpenAI
+// on an Anthropic session. A model the catalog does not list keeps "", and
+// finalProvider gives it the session's.
 // A derived slot must name its provider, so it never infers one.
 def parseSlotValue(
   raw: string,
@@ -144,13 +144,12 @@ def slotMapToValues(
 ): Record<string, SlotValue> {
   let output: Record<string, SlotValue> = {}
   for (key in Object.keys(slots)) {
-    const canonical = canonicalSlot(key)
     // A derived slot's value always parses its provider prefix. An
     // established provider describes the CHAT session, and the whole
     // point of a derived slot is to point somewhere else.
-    const isChat = slotKind(canonical) != "derived"
+    const isChat = slotKind(key) != "derived"
     const established = providerEstablished && isChat
-    output[canonical] = parseSlotValue(slots[key], providersFor(canonical, providers), established, isChat)
+    output[key] = parseSlotValue(slots[key], providersFor(key, providers), established, isChat)
   }
   return output
 }
@@ -196,12 +195,11 @@ export def flattenLayers(layers: RawLayer[]): RawLayer {
   let pin = ""
   let slots: Record<string, string> = {}
   for (layer in layers) {
-    for (key in Object.keys(layer.slots)) {
-      const slot = canonicalSlot(key)
+    for (slot in Object.keys(layer.slots)) {
       // A pin in a more immediate layer hides every chat slot below it.
       const hidden = pin != "" && isChatSlot(slot)
       if (slots[slot] == null && !hidden) {
-        slots[slot] = layer.slots[key]
+        slots[slot] = layer.slots[slot]
       }
     }
     if (pin == "") {

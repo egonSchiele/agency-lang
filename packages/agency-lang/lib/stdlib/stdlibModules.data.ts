@@ -144,10 +144,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   ],
   "std::agents/brains/settings": [
     "promptFor",
-    "reasoningChoice",
     "commandJudgeFor",
-    "commandJudgeOf",
-    "reasoningOptions"
+    "commandJudgeOf"
   ],
   "std::agents/brains/simple": [
     "simpleBrain",

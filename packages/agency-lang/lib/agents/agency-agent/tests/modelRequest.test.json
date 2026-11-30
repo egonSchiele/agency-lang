@@ -4,7 +4,7 @@
     {
       "nodeName": "presetSlotBeatsSettings",
       "input": "",
-      "expectedOutput": "\"preset-reasoning (preset:per-slot)\"",
+      "expectedOutput": "\"preset-main (preset:per-slot)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -14,7 +14,7 @@
     {
       "nodeName": "flagBeatsPreset",
       "input": "",
-      "expectedOutput": "\"flag-reasoning (cli:per-slot)\"",
+      "expectedOutput": "\"flag-main (cli:per-slot)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -24,7 +24,7 @@
     {
       "nodeName": "sessionChoiceBeatsAll",
       "input": "",
-      "expectedOutput": "\"session-reasoning (in-session:per-slot)\"",
+      "expectedOutput": "\"session-main (in-session:per-slot)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -34,7 +34,7 @@
     {
       "nodeName": "anyModelFlagDropsThePresetModels",
       "input": "",
-      "expectedOutput": "\"settings-reasoning (settings:per-slot)\"",
+      "expectedOutput": "\"settings-main (settings:per-slot)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -64,7 +64,7 @@
     {
       "nodeName": "detectionSeesThePresetModels",
       "input": "",
-      "expectedOutput": "\"|preset-main|preset-reasoning\"",
+      "expectedOutput": "\"|preset-main\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -74,7 +74,7 @@
     {
       "nodeName": "choicesComeFirstInDetection",
       "input": "",
-      "expectedOutput": "\"openrouter/moonshotai/kimi-k3|choice-main|preset-reasoning claude-opus-4-8\"",
+      "expectedOutput": "\"openrouter/moonshotai/kimi-k3|choice-main claude-opus-4-8\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -104,7 +104,7 @@
     {
       "nodeName": "flagsFromArgs",
       "input": "",
-      "expectedOutput": "{\"pin\":\"\",\"slots\":{\"reasoning\":\"opus\",\"main\":\"sonnet\"},\"provider\":\"anthropic\",\"local\":null,\"effort\":null}",
+      "expectedOutput": "{\"pin\":\"\",\"slots\":{\"main\":\"opus\"},\"provider\":\"anthropic\",\"local\":null,\"effort\":null}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -112,9 +112,9 @@
       ]
     },
     {
-      "nodeName": "fastmodelBeatsModelMainFlag",
+      "nodeName": "reasoningFlagIsAnError",
       "input": "",
-      "expectedOutput": "{\"pin\":\"\",\"slots\":{\"main\":\"sonnet\"},\"provider\":\"\",\"local\":null,\"effort\":null}",
+      "expectedOutput": "true",
       "evaluationCriteria": [
         {
           "type": "exact"

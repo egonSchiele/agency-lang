@@ -21,8 +21,6 @@ def settingsWithLearn(learn: boolean): AgentSettings {
     context: "",
     model: "",
     provider: "",
-    reasoningModel: "",
-    reasoningProvider: "",
     routerModel: "",
     routerProvider: "",
     judgeModel: "",

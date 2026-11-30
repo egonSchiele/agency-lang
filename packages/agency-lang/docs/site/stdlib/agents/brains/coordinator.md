@@ -23,7 +23,7 @@ Return the coordinator's own prompt, coordinator.md, or a failure that
 
 **Returns:** `Result<string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L53))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L54))
 
 ### coordinatorTools
 
@@ -43,7 +43,7 @@ Return the coordinator's own tools. The subagents get `settings` bound,
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L61))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L62))
 
 ### coordinatorOptions
 
@@ -55,8 +55,8 @@ coordinatorOptions(
 ): any
 ```
 
-Return the `llm` options of the coordinator's own call: the reasoning
-  model, its tools, `learn` when it is on, `extraTools`, and the tools
+Return the `llm` options of the coordinator's own call: the chat model,
+  its tools, `learn` when it is on, `extraTools`, and the tools
   learned in this run. `learn` gets this function with `turnStart` bound,
   so the call it makes after learning keeps the same clock.
 
@@ -70,7 +70,7 @@ Return the `llm` options of the coordinator's own call: the reasoning
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L140))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L141))
 
 ### coordinatorBrain
 
@@ -98,4 +98,4 @@ Answer one message as the coordinator: route it, or answer it with one
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L163))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L164))

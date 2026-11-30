@@ -34,7 +34,7 @@
     {
       "nodeName": "dropsUnknownSlotKey",
       "input": "",
-      "expectedOutput": "{\"slots\":{\"reasoning\":\"opus\"}}",
+      "expectedOutput": "{\"slots\":{\"main\":\"opus\"}}",
       "evaluationCriteria": [
         {
           "type": "exact"

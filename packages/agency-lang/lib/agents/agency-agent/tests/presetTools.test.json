@@ -4,7 +4,7 @@
     {
       "nodeName": "saveChangesOnlyPresets",
       "input": "",
-      "expectedOutput": "\"Created the 'cheap' preset. To use it now, the user runs /preset cheap. To start with it, agency agent --preset cheap.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"fast\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{\\\"opus\\\":{\\\"default\\\":true,\\\"provider\\\":\\\"anthropic\\\"},\\\"cheap\\\":{\\\"provider\\\":\\\"openrouter\\\",\\\"slots\\\":{\\\"main\\\":\\\"deepseek/deepseek-r1\\\"}}}}\"",
+      "expectedOutput": "\"Created the 'cheap' preset. To use it now, the user runs /preset cheap. To start with it, agency agent --preset cheap.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"main\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{\\\"opus\\\":{\\\"default\\\":true,\\\"provider\\\":\\\"anthropic\\\"},\\\"cheap\\\":{\\\"provider\\\":\\\"openrouter\\\",\\\"slots\\\":{\\\"main\\\":\\\"deepseek/deepseek-r1\\\"}}}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -24,7 +24,7 @@
     {
       "nodeName": "replaceKeepsTheDefault",
       "input": "",
-      "expectedOutput": "\"Replaced the 'opus' preset. To use it now, the user runs /preset opus. To start with it, agency agent --preset opus.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"fast\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{\\\"opus\\\":{\\\"provider\\\":\\\"anthropic\\\",\\\"pin\\\":\\\"claude-opus-4-8\\\",\\\"default\\\":true}}}\"",
+      "expectedOutput": "\"Replaced the 'opus' preset. To use it now, the user runs /preset opus. To start with it, agency agent --preset opus.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"main\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{\\\"opus\\\":{\\\"provider\\\":\\\"anthropic\\\",\\\"pin\\\":\\\"claude-opus-4-8\\\",\\\"default\\\":true}}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -34,7 +34,7 @@
     {
       "nodeName": "deleteTheDefault",
       "input": "",
-      "expectedOutput": "\"Deleted the 'opus' preset.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"fast\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{}}\"",
+      "expectedOutput": "\"Deleted the 'opus' preset.\\n{\\\"search\\\":{\\\"backend\\\":\\\"tavily\\\"},\\\"model\\\":{\\\"slots\\\":{\\\"main\\\":\\\"gpt-5.5\\\"}},\\\"presets\\\":{}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"

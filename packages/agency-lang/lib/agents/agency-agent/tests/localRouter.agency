@@ -10,6 +10,7 @@ import {
   configureLocalModel,
   defaultSlots,
   getRouterModel,
+  getResolvedSlots,
   getRouterProvider,
   imageSpec,
  } from "../shared.agency"
@@ -74,4 +75,11 @@ node localStartWithNoImageModelLeavesItEmpty(): string {
 node localRouterOffIsEmpty(): string {
   configureLocalModel(LOCAL_MODEL, "", "off")
   return getRouterModel()
+}
+
+// A local model fills the one chat slot; there is no second one.
+node localFillsOneChatSlot(): string {
+  configureLocalModel(LOCAL_MODEL)
+  const slots = getResolvedSlots()
+  return "${slots["main"].provider}|${Object.keys(slots).includes("reasoning")}"
 }

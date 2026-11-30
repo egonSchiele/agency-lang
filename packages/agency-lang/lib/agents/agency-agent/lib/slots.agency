@@ -3,17 +3,14 @@
   a CLOSED enum so consumers switch on the kind, not the raw name; adding a slot
   whose semantics match an existing kind is a one-line data edit. Pure. */
 
-export static const SLOTS = ["main", "reasoning", "embedding", "router", "judge", "image"]
-export static const SLOT_ALIASES: Record<string, string> = {
-  fast: "main",
-  slow: "reasoning"
-}
+// `main` is the chat model, the one every brain runs on. The others are
+// derived: each points away from the chat model.
+export static const SLOTS = ["main", "embedding", "router", "judge", "image"]
 
-export type SlotKind = "fast" | "slow" | "derived"
+export type SlotKind = "chat" | "derived"
 
 export static const SLOT_KIND: Record<string, SlotKind> = {
-  main: "fast",
-  reasoning: "slow",
+  main: "chat",
   embedding: "derived",
   router: "derived",
   judge: "derived",
@@ -41,8 +38,7 @@ static const OFF_WITHOUT_DEFAULT = ["judge", "image"]
 
 /** True when `off` means something in the slot. */
 export def slotCanBeOff(name: string): boolean {
-  const slot = canonicalSlot(name)
-  return SLOT_DEFAULTS[slot] != null || OFF_WITHOUT_DEFAULT.includes(slot)
+  return SLOT_DEFAULTS[name] != null || OFF_WITHOUT_DEFAULT.includes(name)
 }
 
 /** The providers smoltalk's decide() answers through. The router and
@@ -83,37 +79,30 @@ static const PROVIDER_FORM: Record<string, { title: string; example: string }> =
   }
 }
 
-export def canonicalSlot(name: string): string {
-  if (SLOT_ALIASES[name] != null) {
-    return SLOT_ALIASES[name]
-  }
-  return name
-}
-
 export def isKnownSlot(name: string): boolean {
-  return SLOTS.includes(canonicalSlot(name))
+  return SLOTS.includes(name)
 }
 
 export def slotKind(name: string): SlotKind {
-  return SLOT_KIND[canonicalSlot(name)]
+  return SLOT_KIND[name]
 }
 
 /** The providers a value in this slot may name. */
 export def providersFor(name: string, chatProviders: string[]): string[] {
-  return SLOT_PROVIDERS[canonicalSlot(name)] ?? chatProviders
+  return SLOT_PROVIDERS[name] ?? chatProviders
 }
 
 /** The providers this slot is limited to, or [] when it takes any chat
   provider. */
 export def onlyProvidersFor(name: string): string[] {
-  return SLOT_PROVIDERS[canonicalSlot(name)] ?? []
+  return SLOT_PROVIDERS[name] ?? []
 }
 
 /** True when the slot's value must be in the provider/model form. The
   PROVIDER_FORM table decides, so a slot that needs the form always has
   the message text for it. */
 export def needsProviderForm(name: string): boolean {
-  return PROVIDER_FORM[canonicalSlot(name)] != null
+  return PROVIDER_FORM[name] != null
 }
 
 /** True for a slot a chat model fills: not a derived slot. */
@@ -124,11 +113,11 @@ export def isChatSlot(name: string): boolean {
 /** How a message names the slot ("Embedding"), and an example value in
   the provider/model form. Only for a slot that needs the form. */
 export def providerFormTitle(name: string): string {
-  return PROVIDER_FORM[canonicalSlot(name)].title
+  return PROVIDER_FORM[name].title
 }
 
 export def providerFormExample(name: string): string {
-  return PROVIDER_FORM[canonicalSlot(name)].example
+  return PROVIDER_FORM[name].example
 }
 
 /** The slots an llmOptions block reaches: the chat slots. A derived slot

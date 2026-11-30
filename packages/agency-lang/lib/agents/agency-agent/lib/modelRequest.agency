@@ -15,8 +15,8 @@ import { ModelSettings } from "./settings.agency"
 import { chatSlots, isChatSlot, providerFormExample, SLOTS } from "./slots.agency"
 
 /** The startup model flags. `pin` is a bare --model. `slots` holds
-  --model slot=, --fastmodel, and --slowmodel. `local` is null when
-  --local was not given, and `effort` is null when --effort was not. */
+  --model slot=. `local` is null when --local was not given, and
+  `effort` is null when --effort was not. */
 export type ModelFlags = {
   pin: string;
   slots: Record<string, string>;
@@ -51,8 +51,7 @@ export type LocalModel = {
 /** The models provider detection should know about. */
 export type DetectionInputs = {
   pin: string;
-  main: string;
-  reasoning: string
+  main: string
 }
 
 export def noModelFlags(): ModelFlags {
@@ -85,16 +84,6 @@ def modelFlagSlot(parsed: ParsedModelFlag): Record<string, string> {
   return Object.fromEntries([[parsed.slot, parsed.model]])
 }
 
-// Later entries win, so an explicit --fastmodel/--slowmodel beats
-// --model main=/reasoning=.
-def flagSlots(parsed: ParsedModelFlag, fast: string, slow: string): Record<string, string> {
-  const explicit = filterEntries({ main: fast, reasoning: slow }, \(model, slot) -> model != "")
-  return {
-    ...modelFlagSlot(parsed),
-    ...explicit
-  }
-}
-
 def modelFlagProblem(parsed: ParsedModelFlag, hasChatModel: boolean, local: string | null): string {
   if (parsed.slot != "" && !SLOTS.includes(parsed.slot)) {
     return "Unknown model slot '${parsed.slot}' in --model. Valid slots: ${SLOTS.join(", ")}."
@@ -117,12 +106,9 @@ export def modelFlagsFromArgs(args: Record<string, any>): Result<ModelFlags> {
   @param args - The result of parseAgentArgs
   """
   const modelArg = args.flags.model ?? ""
-  const fast = args.flags.fastmodel ?? ""
-  const slow = args.flags.slowmodel ?? ""
   const local = args.flags["local"] ?? null
   const parsed = parseModelFlag(modelArg)
-  const modelNamesAChatSlot = modelArg != "" && isChatSlot(parsed.slot)
-  const hasChatModel = modelNamesAChatSlot || fast != "" || slow != ""
+  const hasChatModel = modelArg != "" && isChatSlot(parsed.slot)
   const problem = modelFlagProblem(parsed, hasChatModel, local)
   if (problem != "") {
     return failure(problem)
@@ -134,7 +120,7 @@ export def modelFlagsFromArgs(args: Record<string, any>): Result<ModelFlags> {
   const pin = if parsed.slot == "" then parsed.model else ""
   return success({
     pin: pin,
-    slots: flagSlots(parsed, fast, slow),
+    slots: modelFlagSlot(parsed),
     provider: args.flags.provider ?? "",
     local: local,
     effort: effort.level
@@ -269,8 +255,8 @@ export def requestProvider(request: ModelRequest, settings: ModelSettings): stri
 
 export def detectionInputs(request: ModelRequest): DetectionInputs {
   """
-  For each of pin, main, and reasoning, the first model the choices, the
-  flags or the preset give. Provider detection only accepts a provider
+  For each of pin and main, the first model the choices, the flags or
+  the preset give. Provider detection only accepts a provider
   with no built-in defaults when the models come with it. The choices
   come first because a run can start from remembered ones
   (lastSettings.agency), and detection is where a missing key fails the
@@ -282,12 +268,7 @@ export def detectionInputs(request: ModelRequest): DetectionInputs {
   const chosenSlots = request.choices.slots
   return {
     pin: firstSet([request.choices.pin, request.flags.pin, preset.pin ?? ""]),
-    main: firstSet([chosenSlots["main"] ?? "", flagSlots["main"] ?? "", presetSlots["main"] ?? ""]),
-    reasoning: firstSet([
-      chosenSlots["reasoning"] ?? "",
-      flagSlots["reasoning"] ?? "",
-      presetSlots["reasoning"] ?? "",
-    ])
+    main: firstSet([chosenSlots["main"] ?? "", flagSlots["main"] ?? "", presetSlots["main"] ?? ""])
   }
 }
 

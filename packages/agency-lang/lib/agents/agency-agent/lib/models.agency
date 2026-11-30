@@ -3,13 +3,13 @@
  *
  * Pure, side-effect-free helpers (no memory/LLM init on import) so they
  * can be unit-tested in isolation. `shared.agency` consumes these and
- * owns the actual side effects (setLlmOptions, slow-model state, exit).
+ * owns the actual side effects (setLlmOptions, exit).
  *
  * Two jobs:
  *   - `resolveDetected` — decide which provider's defaults to use,
  *     honoring an explicit `--provider` flag over env auto-detection.
- *   - `planModels` — given that provider, turn the four CLI flag values
- *     into the concrete fast/slow model + provider to apply.
+ *   - `planModels` — given that provider, turn the chat model flag into
+ *     the concrete chat model + provider to apply.
  */
 import { pickProvider, envVarFor, hostedModelInfo } from "std::llm"
 import { keys } from "std::object"
@@ -17,7 +17,6 @@ import { env } from "std::system"
 
 import {
   slotKind,
-  canonicalSlot,
   needsProviderForm,
   onlyProvidersFor,
   providerFormTitle,
@@ -26,45 +25,17 @@ import {
   SLOT_OFF,
  } from "./slots.agency"
 
-// Default models per provider. `slowProvider` pins the provider for the
-// deep-reasoning call: OpenAI needs the Responses API for reasoning /
-// extended thinking; native providers use their own. Used as fallbacks
-// when the user doesn't pass --model / --fastmodel / --slowmodel.
-//
-// OpenRouter fronts many open models; its defaults are a reasoning model
-// for the fast path and GLM for deep work (the model the custom-providers
-// doc uses). `slowProvider` stays "openrouter" — no Responses-style API.
-// Google's slow slot reuses gemini-3.5-flash: there is no 3.5-pro yet, and
-// 3.5-flash outperforms the older 3.1 Pro on coding and agentic work.
-// (Keep these notes out of the object literal below: comments inside an
-// object literal hit a parser bug.)
-type ProviderModels = {
-  fast: string;
-  slow: string;
-  slowProvider: string
-}
-
-export static const MODELS: Record<string, ProviderModels> = {
-  openai: {
-    fast: "gpt-5.6-sol",
-    slow: "gpt-5.6-sol",
-    slowProvider: "openai-responses"
-  },
-  anthropic: {
-    fast: "claude-opus-4-8",
-    slow: "claude-opus-4-8",
-    slowProvider: "anthropic"
-  },
-  google: {
-    fast: "gemini-3.5-flash",
-    slow: "gemini-3.5-flash",
-    slowProvider: "google"
-  },
-  openrouter: {
-    fast: "deepseek/deepseek-r1",
-    slow: "z-ai/glm-5.2",
-    slowProvider: "openrouter"
-  }
+// The default chat model per provider, used when nothing names one.
+// OpenRouter fronts many open models; its default is GLM. Google's is
+// gemini-3.5-flash: there is no 3.5-pro yet, and 3.5-flash outperforms the
+// older 3.1 Pro on coding and agentic work. (Keep these notes out of the
+// object literal below: comments inside an object literal hit a parser
+// bug.)
+export static const MODELS: Record<string, string> = {
+  openai: "gpt-5.6-sol",
+  anthropic: "claude-opus-4-8",
+  google: "gemini-3.5-flash",
+  openrouter: "z-ai/glm-5.3"
 }
 
 // Hosted providers smoltalk reaches through a user-supplied base URL (a
@@ -156,18 +127,8 @@ def agentProvider(detected: string, fallback: string): string {
   return fallback
 }
 
-// The concrete models + providers to apply, produced by `planModels`.
-// `fastProvider` is what `setLlmOptions` receives ("" lets smoltalk
-// resolve the provider from the model name).
-export type ModelPlan = {
-  fastModel: string;
-  fastProvider: string;
-  slowModel: string;
-  slowProvider: string
-}
-
-/** Decide which provider's default models to use, given the four
- *  (already-normalized-to-"") CLI flag values.
+/** Decide which provider's default model to use, given the chat model
+ *  and provider flag values (each "" when not given).
  *
  *  - An explicit `--provider` for a provider with defaults (a key in
  *    MODELS: openai/anthropic/google/openrouter) wins outright: we use
@@ -183,29 +144,23 @@ export type ModelPlan = {
  *  - With no `--provider`, fall back to env auto-detection
  *    (`pickProvider`, with openrouter as a last resort) whenever defaults
  *    are actually needed.
- *  - With no `--provider` and every model named by a flag, use the
- *    provider that serves the pinned (or main) model, and check its key.
- *    A model the catalog does not list gets "openai", unchecked.
+ *  - With no `--provider` and the chat model named, use the provider
+ *    that serves it, and check its key. A model the catalog does not
+ *    list gets "openai", unchecked.
  *
- *  Returns the provider name whose MODELS bucket should supply defaults,
- *  or a failure whose message is ready to print. */
-export def resolveDetected(
-  model: string,
-  fast: string,
-  slow: string,
-  provider: string,
-): Result<string> {
-  const needFast = fast == "" && model == ""
-  const needSlow = slow == "" && model == ""
+ *  Returns the provider name whose MODELS entry should supply the
+ *  default, or a failure whose message is ready to print. */
+export def resolveDetected(model: string, provider: string): Result<string> {
+  const needDefault = model == ""
 
   if (provider != "") {
-    // A provider with no built-in defaults (a custom/local one, or a proxy
+    // A provider with no built-in default (a custom/local one, or a proxy
     // like litellm whose model names are deployment-specific) can't supply
-    // fast/slow models, so it's only usable alongside an explicit model.
-    if (MODELS[provider] == undefined && (needFast || needSlow)) {
+    // a chat model, so it's only usable alongside an explicit model.
+    if (MODELS[provider] == undefined && needDefault) {
       const known = Object.keys(MODELS)
       return failure(
-        "--provider ${provider} has no built-in defaults; also pass --model (or --fastmodel/--slowmodel). Providers with defaults: ${known.join(", ")}.",
+        "--provider ${provider} has no built-in defaults; also pass --model. Providers with defaults: ${known.join(", ")}.",
       )
     }
     // Recognized provider (a forced one with defaults, or a proxy with an
@@ -214,19 +169,17 @@ export def resolveDetected(
     return checkProviderEnv(provider)
   }
 
-  if (needFast || needSlow) {
+  if (needDefault) {
     // Env auto-detection. openrouter is last so an explicit big-three key
     // still wins; it's only picked when it's the only key present.
     return pickProvider(["anthropic", "google", "openai", "openrouter"])
   }
-  // Everything came from --model, so the defaults bucket is never read.
-  // A bare chat-slot model takes its own provider from the catalog (see
-  // parseSlotValue), so this provider only reaches a model the catalog
-  // does not list. Its key is checked unless it is the "openai"
-  // fallback, which may be served by something the catalog does not
-  // describe.
-  const named = if model != "" then model else fast
-  const inferred = providerForModel(named)
+  // The chat model was named, so the default is never read. A bare chat
+  // model takes its own provider from the catalog (see parseSlotValue),
+  // so this provider only reaches a model the catalog does not list. Its
+  // key is checked unless it is the "openai" fallback, which may be served
+  // by something the catalog does not describe.
+  const inferred = providerForModel(model)
   if (inferred == "") {
     return success("openai")
   }
@@ -258,57 +211,20 @@ export def providerForModel(spec: string): string {
   return catalogProvider(parsed.model)
 }
 
-/** Turn the four CLI flag values plus the resolved `detected` provider
- *  into the concrete models/providers to apply. Pure. Precedence:
- *  --fastmodel/--slowmodel win over --model, which wins over the
- *  `detected` provider's defaults.
+/** Turn the chat model flag value and the resolved `detected` provider
+ *  into the chat model and provider to apply. Pure. A named model wins
+ *  over the `detected` provider's default. The provider is what
+ *  `setLlmOptions` receives ("" lets smoltalk resolve it from the model
+ *  name), promoted to "openai-responses" when OpenAI was detected.
  *
- *  The `detected` bucket (MODELS[detected]) is only read when a default
- *  is actually needed — i.e. when the corresponding model flag is
- *  absent. For a custom/local provider (no bucket) `resolveDetected`
- *  guarantees an explicit model was supplied, so the defaults are never
- *  dereferenced. */
-export def planModels(
-  model: string,
-  fast: string,
-  slow: string,
-  provider: string,
-  detected: string,
-): ModelPlan {
-  let fastModel = fast
-  if (fastModel == "") {
-    if (model != "") {
-      fastModel = model
-    } else {
-      fastModel = MODELS[detected].fast
-    }
-  }
-
-  let slowModel = ""
-  let slowProvider = ""
-  if (slow != "") {
-    slowModel = slow
-    slowProvider = provider
-  } else if (model != "") {
-    slowModel = model
-    slowProvider = provider
-  } else {
-    slowModel = MODELS[detected].slow
-    slowProvider = MODELS[detected].slowProvider
-  }
-
-  // The fast wrap is the one that matters in the common case: when env
-  // auto-detection picks OpenAI, `provider` is "" and agentProvider promotes
-  // it to "openai-responses". The slow wrap is a no-op on the default branch
-  // (MODELS.openai.slowProvider is already "openai-responses") but is needed
-  // when --slow / --model passes an OpenAI model with a non-responses
-  // `provider` flag — the local `slowProvider` here is the locally-computed
-  // value above, not the function parameter.
+ *  MODELS[detected] is only read when no model was named. For a
+ *  custom/local provider (no entry) `resolveDetected` guarantees an
+ *  explicit model was supplied, so the default is never dereferenced. */
+export def planModels(model: string, provider: string, detected: string): ModelSpec {
+  const chosen = if model != "" then model else MODELS[detected]
   return {
-    fastModel: fastModel,
-    fastProvider: agentProvider(detected, provider),
-    slowModel: slowModel,
-    slowProvider: agentProvider(detected, slowProvider)
+    model: chosen,
+    provider: agentProvider(detected, provider)
   }
 }
 
@@ -361,11 +277,11 @@ export type Resolved = {
 }
 
 /** Built-in default for (provider, slot, price). Phase 1 honors only "standard",
-  deriving fast/slow from `planModels` along the DETECTED-provider path (provider
-  arg empty, detected = provider) so the values are byte-identical to today's env
-  auto-detection. `derived` slots (embedding) return empty; memory derives the
-  embed model from the active provider. Providers without baked defaults return
-  failure. Dispatch on SLOT_KIND so the mapping lives in one table. */
+  deriving the chat model from `planModels` along the DETECTED-provider path
+  (provider arg empty, detected = provider) so the values are byte-identical to
+  env auto-detection. `derived` slots (embedding) return empty; memory derives
+  the embed model from the active provider. Providers without baked defaults
+  return failure. Dispatch on SLOT_KIND so the mapping lives in one table. */
 export def priceDefault(
   provider: string,
   slot: string,
@@ -381,45 +297,26 @@ export def priceDefault(
       {
       model: "",
       provider: "",
-      via: "built-in:${canonicalSlot(slot)}(derived)"
+      via: "built-in:${slot}(derived)"
     },
     )
+  }
+  if (slotKind(slot) != "chat") {
+    return failure("Unknown slot '${slot}'.")
   }
   if (MODELS[provider] == null) {
     return failure(
       "Provider '${provider}' has no built-in defaults; pass an explicit model.",
     )
   }
-  const plan = planModels("", "", "", "", provider)
-  const kind = slotKind(slot)
-  if (kind == "fast") {
-    return success(
-      {
-      model: plan.fastModel,
-      provider: plan.fastProvider,
-      via: "built-in:price=${price}"
-    },
-    )
-  }
-  if (kind == "slow") {
-    return success(
-      {
-      model: plan.slowModel,
-      provider: plan.slowProvider,
-      via: "built-in:price=${price}"
-    },
-    )
-  }
-  if (kind == "derived") {
-    return success(
-      {
-      model: "",
-      provider: "",
-      via: "built-in:${canonicalSlot(slot)}(derived)"
-    },
-    )
-  }
-  return failure("Unknown slot '${slot}'.")
+  const plan = planModels("", "", provider)
+  return success(
+    {
+    model: plan.model,
+    provider: plan.provider,
+    via: "built-in:price=${price}"
+  },
+  )
 }
 
 /** Providers Agency can actually configure: those with baked defaults plus the
@@ -430,21 +327,21 @@ export def knownProviders(): string[] {
 }
 
 /** True when the provider's own model names can hold a `/`, so a spec
-  such as `z-ai/glm-5.2` is a model of it and not a provider prefix.
-  OpenRouter's defaults hold one. A provider with no built-in defaults
+  such as `z-ai/glm-5.3` is a model of it and not a provider prefix.
+  OpenRouter's default holds one. A provider with no built-in default
   (litellm's `azure/gpt-4o`, a local `mlx-community/...` model, a custom
-  one) may. Only a provider whose defaults hold none, such as anthropic,
+  one) may. Only a provider whose default holds none, such as anthropic,
   is known not to. */
 export def takesSlashModelNames(provider: string): boolean {
-  const defaults = MODELS[provider]
-  if (defaults == null) {
+  const model = MODELS[provider]
+  if (model == null) {
     return true
   }
-  return defaults.fast.includes("/") || defaults.slow.includes("/")
+  return model.includes("/")
 }
 
-/** Split a --model value: `slot=model` becomes per-slot (alias-resolved); a bare
-  `model` becomes a global pin ({slot:""}). The "=" must precede any "/" so a
+/** Split a --model value: `slot=model` becomes per-slot; a bare `model`
+  becomes a global pin ({slot:""}). The "=" must precede any "/" so a
   unified provider/model value (anthropic/claude) is NOT misread as a slot key.
   Returns {slot, model} (distinct shape from parseModelSpec's {model, provider}). */
 export def parseModelFlag(value: string): { slot: string; model: string } {
@@ -452,7 +349,7 @@ export def parseModelFlag(value: string): { slot: string; model: string } {
   const slash = value.indexOf("/")
   if (eq > 0 && (slash == -1 || eq < slash)) {
     return {
-      slot: canonicalSlot(value.substring(0, eq)),
+      slot: value.substring(0, eq),
       model: value.substring(eq + 1)
     }
   }

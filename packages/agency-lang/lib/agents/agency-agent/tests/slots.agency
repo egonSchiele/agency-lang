@@ -1,19 +1,25 @@
-import { canonicalSlot, chatSlots, isKnownSlot, providersFor, slotCanBeOff, slotKind } from "../lib/slots.agency"
+import { chatSlots, isKnownSlot, providersFor, slotCanBeOff, slotKind, SLOTS } from "../lib/slots.agency"
 
-node aliasFastToMain(): string {
-  return canonicalSlot("fast")
+// One chat slot: the chat model is main, and nothing else is a chat slot.
+node theSlots(): string {
+  return SLOTS.join(",")
+}
+
+// `fast` used to name main. No slot has another name now.
+node fastIsNotASlot(): boolean {
+  return isKnownSlot("fast")
 }
 
 node unknownStaysUnknown(): boolean {
   return isKnownSlot("resoning")
 }
 
-node knownAfterAlias(): boolean {
-  return isKnownSlot("slow")
+node reasoningIsNotASlot(): boolean {
+  return isKnownSlot("reasoning")
 }
 
-node kindOfReasoning(): string {
-  return slotKind("slow")
+node kindOfMain(): string {
+  return slotKind("main")
 }
 
 node kindOfEmbedding(): string {
@@ -30,7 +36,7 @@ node routerTakesTheDecisionProviders(): string {
 
 // An llmOptions block reaches the chat slots only.
 node optionsReachTheChatSlots(): string {
-  return chatSlots(["main", "reasoning", "embedding", "router"]).join(",")
+  return chatSlots(["main", "embedding", "router"]).join(",")
 }
 
 // Only a slot with a default can be turned off.

@@ -126,7 +126,7 @@
     {
       "nodeName": "modelFlagDropsThePresetsModelFields",
       "input": "",
-      "expectedOutput": "\"{\\\"slots\\\":{\\\"main\\\":\\\"anthropic/claude-opus-4-8\\\",\\\"reasoning\\\":\\\"anthropic/claude-opus-4-8\\\"}}\"",
+      "expectedOutput": "\"{\\\"slots\\\":{\\\"main\\\":\\\"anthropic/claude-opus-4-8\\\"}}\"",
       "evaluationCriteria": [
         {
           "type": "exact"

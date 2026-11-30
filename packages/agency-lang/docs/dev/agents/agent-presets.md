@@ -59,20 +59,19 @@ the choices before the flags and the preset, so a remembered model is
 checked the way a flag is: a missing key fails the start, and the start
 falls back.
 
-Any model flag (`--model`, `--fastmodel`, `--slowmodel`, `--provider`,
-`--local`, including `--model embedding=...`) empties the preset layer.
+Any model flag (`--model`, `--provider`, `--local`, including
+`--model embedding=...`) empties the preset layer.
 The preset's model fields are dropped as a group, so a provider from one
 source is never paired with a model from another.
 
 A chat model named without a `provider/` prefix takes the provider the
 model catalog lists for it, unless `--provider`, the preset, or
 `settings.model.provider` fixed one (`parseSlotValue` in
-`lib/resolution.agency`). So
-`--fastmodel claude-opus-4-8 --slowmodel gpt-5.5` sends each model to its
-own provider. A model the catalog does not list takes the
-session's provider, which `resolveDetected` picks. When every model came
-from a flag, that is the provider of the pinned or main model, or
-`openai` when the catalog does not list that model either.
+`lib/resolution.agency`). So `--model gpt-5.5` with an Anthropic key set
+runs on OpenAI. A model the catalog does not list takes the session's
+provider, which `resolveDetected` picks. When the chat model came from a
+flag, that is the model's own provider, or `openai` when the catalog does
+not list it either.
 
 The `router` slot (`docs/dev/agents/agent-router.md`) is set the way the
 embedding slot is: `--model router=<provider>/<model>`, `slots.router` in a
@@ -255,26 +254,16 @@ The default `maxTokens` is resolved in `resolveCapabilities`
 
 The user's `capabilities` settings come after all four.
 
-The cap is one LLM default shared by every call, so it is the lowest any
-chat model takes (`sharedMaxTokens` in `lib/session.agency`).
-`applySharedMaxTokens` sets it again whenever the models change: at
-startup, in `applyRequestOptions` after `/model`, a preset switch or
-`/preset off`, after `/local`, and after a `/settings` change. The main
-model's cap alone is not enough: with the main model on GLM and
-reasoning on Claude, GLM's 131,072 would reach Claude, and the Anthropic
-client refuses it. The price is that GLM is held to Claude's 20,000 in
-that mix, and `/settings` says so when it saves a higher cap.
+The cap is one LLM default shared by every call: the chat model's
+(`sharedMaxTokens` in `lib/session.agency`). `applySharedMaxTokens` sets
+it again whenever the models change: at startup, in
+`applyRequestOptions` after `/model`, a preset switch or `/preset off`,
+after `/local`, and after a `/settings` change.
 
-The main model's cap comes from its cached profile, and a slot on the
-same model shares it. For a local model that profile was resolved from
-the short curated name, such as `qwen3.5-27b-mlx`, which is where a
-`/settings` override is saved. Looking up the slot's served name instead
-would miss the override.
-
-Each slot can't send its own cap yet, because the agent hands the
-reasoning model to the stdlib agent (`reasoningModel` in
-`stdlib/agents/brains/settings.agency`), which makes those calls. A cap
-per slot would need a matching option there.
+The cap comes from the chat model's cached profile. For a local model
+that profile was resolved from the short curated name, such as
+`qwen3.5-27b-mlx`, which is where a `/settings` override is saved.
+Looking up the slot's served name instead would miss the override.
 
 A model the catalog does not know has no known window, so the agent never
 compacts its conversation and cannot check that the cap fits. OpenRouter
@@ -420,8 +409,8 @@ A preset may be named `constructor`, so every lookup by name goes through
 `savedEntry`, which reads a key only when the record has it.
 
 `savePreset` takes `PresetInput`, which has no `default` field, and whose
-`slots` is an object with named fields: `main`, `reasoning`, `embedding`,
-`router`, and `image`. A `Record` in a tool
+`slots` is an object with named fields: `main`, `embedding`, `router`,
+and `image`. A `Record` in a tool
 parameter becomes a JSON schema that OpenAI and Anthropic reject.
 Replacing a preset marked `default` keeps the mark (`keepDefaultFlag`):
 the mark still seeds the last settings for someone upgrading.
@@ -447,7 +436,7 @@ The model fields depend on where the session's provider came from:
 | None: a local request | `local`, and `slots.embedding` and `slots.router` from the request. |
 | `--provider` or the preset | `provider`, and the `pin` and `slots` of the flattened layers. |
 | `settings.model.provider` | The `pin` and `slots` of the flattened layers. No `provider`: it stays in settings. |
-| Detected from API keys | The derived slots of the flattened layers. If those layers name a chat model, `slots.main` and `slots.reasoning` as `provider/model`, from the resolved slots. No `provider` and no `pin`. |
+| Detected from API keys | The derived slots of the flattened layers. If those layers name a chat model, `slots.main` as `provider/model`, from the resolved slot. No `provider` and no `pin`. |
 
 The last two rows differ because of how a value is read at the next
 start. Under a fixed provider, `parseModelSpec` reads the whole value as

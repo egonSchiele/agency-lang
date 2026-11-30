@@ -45,6 +45,7 @@ import { remember, recall } from "std::memory"
 import { safeBash, startJob, CommandJudge } from "std::safeBash"
 import { jobOutput, stopJob } from "std::jobs"
 import { ls, glob, grep, exec } from "std::shell"
+import { _hasShellSandbox } from "agency-lang/stdlib-lib/shell.js"
 import { readSpill, grepSpill } from "std::spill"
 import { docsEntries, docsToolFromEntries } from "std::skills"
 import {
@@ -165,8 +166,14 @@ export def shellTools(): any[] {
 // either argument: a command that exits non-zero is a result to read (a
 // failing test run, a grep with no match), not a tool call that failed.
 // `commandJudge` is bound even when null, so the model cannot pick a judge.
+// `outsideSandbox` is bound to "" when the host has no shell sandbox, so
+// the model sees it only when there is a sandbox to leave.
 def modelSafeBash(commandJudge: CommandJudge | null): any {
-  return safeBash.partial(exitIsFailure: false, commandJudge: commandJudge)
+  const bound = safeBash.partial(exitIsFailure: false, commandJudge: commandJudge)
+  if (_hasShellSandbox()) {
+    return bound
+  }
+  return bound.partial(outsideSandbox: "")
 }
 
 // Measured against longer prompts in docs/dev/agents/coding-agent.md.

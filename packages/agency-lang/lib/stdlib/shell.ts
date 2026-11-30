@@ -216,6 +216,13 @@ export function _hasShellSandbox(): boolean {
   }
 }
 
+/** The folder a sandboxed command may write in, the first writable one of
+ *  the host's sandbox, for the note a failed command gets. "" with none. */
+export function _shellSandboxFolder(): string {
+  if (!_hasShellSandbox()) return "";
+  return currentHost().subprocess.sandbox()?.writable[0] ?? "";
+}
+
 /**
  * Like {@link execImpl} but routes the command through `bash -c`. Pipes
  * and subshells get torn down when SIGTERM hits the parent shell,

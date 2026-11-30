@@ -110,7 +110,7 @@ import { GITHUB_MAX_PER_PAGE } from "agency-lang/stdlib-lib/github/args.js"
 import { _addLine, _write, _read } from "agency-lang/stdlib-lib/builtins.js"
 import { _debug } from "agency-lang/stdlib-lib/statelog.js"
 import { _resolveRedirectTarget, _missingTarget } from "agency-lang/stdlib-lib/fs.js"
-import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd } from "agency-lang/stdlib-lib/shell.js"
+import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd, _hasShellSandbox, _shellSandboxFolder } from "agency-lang/stdlib-lib/shell.js"
 import { _launchJob, _jobStartRefusal } from "agency-lang/stdlib-lib/jobs.js"
 import { basename as lastSegment, dirname as parentOf, join as joinPath } from "std::path"
 import { now } from "std::date"
@@ -6143,7 +6143,7 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -6151,6 +6151,7 @@ export def safeBash(
   timeout: number = 120,
   exitIsFailure: boolean = true,
   commandJudge: CommandJudge | null = null,
+  outsideSandbox: string = "",
 ): Result<string> raises <SafeBashEffects> {
   """
   Run Bash commands after approval of the actions they perform.
@@ -6168,33 +6169,49 @@ export def safeBash(
   @param timeout - Seconds the command may run. Pass more for a command known to be slow, such as a full test suite.
   @param exitIsFailure - Whether a nonzero exit is a failure. When false, it is a successful result holding the same text.
   @param commandJudge - A decision model that may refuse a command too complex to review, or null for none.
+  @param outsideSandbox - Why this must run outside the sandbox; leave empty to run inside it.
   """
-  const outcome = runApproved(command, cwd, timeout, commandJudge)
+  const outcome = runApproved(command, cwd, timeout, commandJudge, outsideSandbox)
   if (!exitIsFailure && isFailure(outcome) && outcome.data.type == EXIT_FAILURE) {
     return success(outcome.error)
   }
   return outcome
 }
 
-def runApproved(command: string, cwd: string, timeout: number, commandJudge: CommandJudge | null): Result<string> {
+// With a shell sandbox on the host, a line's shell runs in it unless the
+// call gave a reason to leave it. Leaving asks `std::bash::outsideSandbox`
+// first (`approvedPlan`). A job never runs in it yet: its runner is
+// another process, with a host of its own.
+def runApproved(command: string, cwd: string, timeout: number, commandJudge: CommandJudge | null, outsideSandbox: string): Result<string> {
   """
   Plan a command, raise its approvals, and run it.
   """
   const dir = resolveCwd(cwd)
-  const approved = approvedPlan(command, dir, timeout * 1000, null, commandJudge)
+  const hasSandbox = _hasShellSandbox()
+  const wanted = hasSandbox && outsideSandbox == ""
+  const leaving = if (hasSandbox) then outsideSandbox else ""
+  const approved = approvedPlan(command, dir, timeout * 1000, null, commandJudge, sandboxed: wanted, leaveReason: leaving)
   // The rejection is passed on as it came, with its `rejected` flag.
   if (isFailure(approved)) {
     return approved
   }
-  return runPlanned(approved.value, dir, command, timeout)
+  const inSandbox = wanted && startsShell(approved.value.execution)
+  return runPlanned(approved.value, dir, command, timeout, inSandbox)
 }
+
+// What the leave question says. The reason is the model's, so a person
+// can see why it wants out.
+static const LEAVE_MESSAGE = "Run this command outside the sandbox?"
 
 // Plan, refuse, and raise: everything safeBash and startJob do before a
 // command runs. Nothing runs until this returns success. `jobMs` is the
 // job's limit when the caller is startJob, and null for safeBash.
 // `commandJudge` is the decision model that may refuse a broad line, or
 // null for none.
-def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number | null, commandJudge: CommandJudge | null): Result<Plan> {
+// `sandboxed` is whether a shell the line starts will run in the host's
+// sandbox, and `leaveReason` is the model's reason to run it outside one,
+// or "" when it gave none or the host has no sandbox.
+def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number | null, commandJudge: CommandJudge | null, sandboxed: boolean = false, leaveReason: string = ""): Result<Plan> {
   """
   Plan a command and raise every approval its plan needs. Return the plan once all are approved.
   """
@@ -6235,6 +6252,19 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
     limitMs = jobMs
   }
   const toRaise = if (asJob) then asJobPlan(plan, command) else plan
+  const inSandbox = sandboxed && !asJob && startsShell(toRaise.execution)
+
+  // Leaving the sandbox is asked first, and only for a line that starts a
+  // shell: a line Safe Bash runs itself never runs in a sandbox. The
+  // command's own questions follow, answered as they would be with no
+  // sandbox. A rejection is passed on with its `rejected` flag.
+  if (leaveReason != "" && startsShell(toRaise.execution)) {
+    raise std::bash::outsideSandbox(LEAVE_MESSAGE, {
+      command: command,
+      cwd: dir,
+      reason: leaveReason
+    })
+  }
 
   // A broad line is exactly one with a broadReason: outcomeOf calls it
   // "broad" by the same test. A judge refusal returns before anything is
@@ -6242,14 +6272,14 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   // outcome goes on to raiseAll below.
   const broadReason = toRaise.broadReason
   if (commandJudge != null && broadReason != null) {
-    const gate = judgeGate(command, broadReason, dir, limitMs, asJob, commandJudge)
+    const gate = judgeGate(command, broadReason, dir, limitMs, asJob, commandJudge, sandboxed: inSandbox)
     _debug("safeBash judge", { command: command, outcome: gate.outcome, verdict: gate.verdict })
     if (gate.outcome == "rejected") {
       return failure(judgeRejection(gate.verdict))
     }
   }
 
-  const raised = raiseAll(toRaise.effects, command, dir, limitMs, asJob)
+  const raised = raiseAll(toRaise.effects, command, dir, limitMs, asJob, sandboxed: inSandbox, ranInProcess: inProcessEffects(toRaise.execution))
   // The rejection is passed on as it came, not rebuilt with `failure()`,
   // which would drop its `rejected` flag. Without the flag the tool loop
   // shows the user's reason as a tool error and says to call again.
@@ -6267,7 +6297,7 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
 }
 
 // Runs a plan approvedPlan returned, in the foreground.
-def runPlanned(plan: Plan, dir: string, command: string, timeout: number): Result<string> {
+def runPlanned(plan: Plan, dir: string, command: string, timeout: number, sandboxed: boolean = false): Result<string> {
   """
   Run an approved plan and return its output.
   """
@@ -6276,12 +6306,42 @@ def runPlanned(plan: Plan, dir: string, command: string, timeout: number): Resul
   // approval. Every executor applies the same long-output handling.
   return match(exec) {
     { kind: "agency", args } => runAgency(args, dir, command)
-    { kind: "steps" } => runSteps(exec, dir, command, timeout, plan)
-    { kind: "bash", command as text } => runBash(text, dir, command, timeout, plan.verbs, plan.savedPaths)
+    { kind: "steps" } => runSteps(exec, dir, command, timeout, plan, sandboxed)
+    { kind: "bash", command as text } => runBash(text, dir, command, timeout, plan.verbs, plan.savedPaths, sandboxed)
     // Unreachable — approvedPlan already returned a refusal. The arm
     // exists only to keep the match exhaustive over Execution.
     { kind: "refuse", reason } => failure(reason)
   }
+}
+
+/* The effects of the steps Safe Bash runs itself, as `comparable` writes
+ them, looking inside groups. A line can mix such steps with bash steps
+ (`cat a.txt && pnpm test`), and a question for one of them must not say
+ sandboxed: nothing sandboxes the read Safe Bash does itself. */
+def inProcessEffects(exec: Execution): string[] {
+  if (exec is { kind: "steps" }) {
+    return inProcessEffectsIn(exec.steps)
+  }
+  return []
+}
+
+def inProcessEffectsIn(steps: LineStep[]): string[] {
+  let found: string[] = []
+  for (step in steps) {
+    if (step is { kind: "run" }) {
+      if (step.inProcess != null) {
+        for (effect in step.effects) {
+          found.push(JSON.stringify(comparable(effect)))
+        }
+      }
+    }
+    if (step is { kind: "group" }) {
+      for (inner in inProcessEffectsIn(step.steps)) {
+        found.push(inner)
+      }
+    }
+  }
+  return found
 }
 
 /* Whether a plan starts a shell, which is what a job can run. */
@@ -6554,7 +6614,8 @@ type BashQuestionData = {
   command: string;
   cwd: string;
   timeout: number;
-  stdin: string
+  stdin: string;
+  sandboxed: boolean
 }
 
 /** One `std::bash` question as a policy reads it. */
@@ -6575,7 +6636,7 @@ static const SAFEBASH_ORIGIN = "std::safeBash"
 // about the same question, so the two must be built in one place: a rule
 // can match the message, the origin, or any data field, a job's timeout
 // included.
-def bashQuestion(command: string, cwd: string, timeoutMs: number, background: boolean): BashQuestion {
+def bashQuestion(command: string, cwd: string, timeoutMs: number, background: boolean, sandboxed: boolean): BashQuestion {
   // A job's question says so, so a person can tell it from a foreground run.
   const where = if (background) then " in the background" else ""
   return {
@@ -6585,7 +6646,8 @@ def bashQuestion(command: string, cwd: string, timeoutMs: number, background: bo
       command: command,
       cwd: cwd,
       timeout: timeoutMs,
-      stdin: ""
+      stdin: "",
+      sandboxed: sandboxed
     },
     origin: SAFEBASH_ORIGIN
   }
@@ -6663,14 +6725,14 @@ def askJudge(command: string, reason: BroadReason, judge: CommandJudge): JudgeCa
 // refuses. A rule that decides the question, a doubtful answer, and a
 // failed call all go on to the question. A cancel is not a failure: `try`
 // passes it through.
-def judgeGate(command: string, reason: BroadReason, dir: string, limitMs: number, background: boolean, judge: CommandJudge): GateResult {
+def judgeGate(command: string, reason: BroadReason, dir: string, limitMs: number, background: boolean, judge: CommandJudge, sandboxed: boolean = false): GateResult {
   // A rule that approves or rejects the question means nobody will be
   // asked, so there is nothing to judge. A run can be answered by two
   // policies, and either one decides: runPolicy() is the run's root policy
   // (`agency run --policy`, or the `policy` option a host passes), and
   // currentPolicy() is the policy of a cliPolicyHandler the program
   // installed.
-  const question = bashQuestion(command, dir, limitMs, background)
+  const question = bashQuestion(command, dir, limitMs, background, sandboxed)
   const byRun = checkPolicy(runPolicy(), question)
   const byHandler = checkPolicy(currentPolicy(), question)
   if (byRun.type != "propagate" || byHandler.type != "propagate") {
@@ -6748,12 +6810,19 @@ def cliOutcome(result: ExecResult, source: string): Result<string> {
   return success(keepOutput(result.stdout, 0, source))
 }
 
-def raiseAll(effects: Effect[], fullCommand: string, cwd: string, timeoutMs: number, background: boolean): Result {
+// `sandboxed` is whether the plan's shell will run in the host's sandbox.
+// Every question but `std::env` says so, except one for a step Safe Bash
+// runs itself (`ranInProcess`, from `inProcessEffects`). An effect asked
+// for both kinds of step is merged into one question, which says false.
+// A sandboxed command still gets the variables it names, so a variable
+// keeps its own question.
+def raiseAll(effects: Effect[], fullCommand: string, cwd: string, timeoutMs: number, background: boolean, sandboxed: boolean = false, ranInProcess: string[] = []): Result {
   """
   Request every planned approval before executing any command.
   """
   for (effect in effects) {
-    const answered = raiseOne(effect, fullCommand, cwd, timeoutMs, background)
+    const inSandbox = sandboxed && !ranInProcess.includes(JSON.stringify(comparable(effect)))
+    const answered = raiseOne(effect, fullCommand, cwd, timeoutMs, background, inSandbox)
     if (isFailure(answered)) {
       return answered
     }
@@ -6774,17 +6843,18 @@ def raiseAll(effects: Effect[], fullCommand: string, cwd: string, timeoutMs: num
 // catch-all, so a new Effect variant without a raise site is a type error
 // here, not a runtime failure.
 @capabilities(fileRead, fileWrite, subprocess, env)
-def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number, background: boolean): Result {
+def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number, background: boolean, inSandbox: boolean): Result {
   """
   Raise a planned effect with its typed payload and the original command text.
   A payload that has a `timeout` carries the limit the line will run under,
-  in milliseconds as the bash and exec tools give it.
+  in milliseconds as the bash and exec tools give it. `inSandbox` is the
+  `sandboxed` field of every payload but `std::env`'s.
   """
   // A job's questions say so, so a person can tell it from a foreground run.
   const where = if (background) then " in the background" else ""
   return match(effect.name) {
     "std::bash" => {
-      const question = bashQuestion(fullCommand, cwd, timeoutMs, background)
+      const question = bashQuestion(fullCommand, cwd, timeoutMs, background, inSandbox)
       raise std::bash(question.message, question.data)
       return success(null)
     }
@@ -6793,7 +6863,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::bash::readonly("Run this line, which reads and changes no file${quietWhere}?", {
         command: fullCommand,
         cwd: cwd,
-        timeout: timeoutMs
+        timeout: timeoutMs,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6803,7 +6874,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         filename: effect.payload.filename,
         content: effect.payload.content,
         mode: effect.payload.mode,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6818,7 +6890,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         wholeWord: effect.payload.wholeWord,
         filesOnly: effect.payload.filesOnly,
         invert: effect.payload.invert,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6826,7 +6899,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::read("Are you sure you want to read this file?", {
         dir: effect.payload.dir,
         filename: effect.payload.filename,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6835,7 +6909,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         dir: effect.payload.dir,
         recursive: effect.payload.recursive,
         maxResults: effect.payload.maxResults,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6844,7 +6919,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         pattern: effect.payload.pattern,
         dir: effect.payload.dir,
         maxResults: effect.payload.maxResults,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6857,21 +6933,24 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         cwd: effect.payload.cwd,
         timeout: timeoutMs,
         stdin: effect.payload.stdin,
-        line: fullCommand
+        line: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
     "std::remove" => {
       raise std::remove("Are you sure you want to delete this file or directory? This cannot be undone.", {
         target: effect.payload.target,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
     "std::mkdir" => {
       raise std::mkdir("Are you sure you want to create this directory?", {
         dir: effect.payload.dir,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6886,7 +6965,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
     "std::git::status" => {
       raise std::git::status("Show git status", {
         cwd: effect.payload.cwd,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6895,7 +6975,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         cwd: effect.payload.cwd,
         ref: effect.payload.ref,
         path: effect.payload.path,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6906,7 +6987,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         ref2: effect.payload.ref2,
         staged: effect.payload.staged,
         path: effect.payload.path,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6914,7 +6996,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::git::show("Show a commit", {
         cwd: effect.payload.cwd,
         ref: effect.payload.ref,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6922,28 +7005,32 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::git::blame("Show who last changed each line of a file", {
         cwd: effect.payload.cwd,
         path: effect.payload.path,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
     "std::git::branchList" => {
       raise std::git::branchList("List branches", {
         cwd: effect.payload.cwd,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
     "std::git::remoteList" => {
       raise std::git::remoteList("List remotes", {
         cwd: effect.payload.cwd,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
     "std::git::stashList" => {
       raise std::git::stashList("List stashes", {
         cwd: effect.payload.cwd,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6952,7 +7039,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         cwd: effect.payload.cwd,
         paths: effect.payload.paths,
         all: effect.payload.all,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6960,7 +7048,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::git::commit("Commit the staged changes", {
         cwd: effect.payload.cwd,
         message: effect.payload.message,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6969,7 +7058,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         cwd: effect.payload.cwd,
         target: effect.payload.target,
         force: effect.payload.force,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6978,7 +7068,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         cwd: effect.payload.cwd,
         branch: effect.payload.branch,
         create: effect.payload.create,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6986,7 +7077,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::git::branchCreate("Create a branch", {
         cwd: effect.payload.cwd,
         branch: effect.payload.branch,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -6995,7 +7087,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         cwd: effect.payload.cwd,
         branch: effect.payload.branch,
         force: effect.payload.force,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7003,14 +7096,16 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::git::stashPush("Stash the uncommitted changes", {
         cwd: effect.payload.cwd,
         message: effect.payload.message,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
     "std::git::stashPop" => {
       raise std::git::stashPop("Apply and drop the newest stash", {
         cwd: effect.payload.cwd,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7019,7 +7114,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         cwd: effect.payload.cwd,
         paths: effect.payload.paths,
         staged: effect.payload.staged,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7030,7 +7126,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         owner: effect.payload.owner,
         repo: effect.payload.repo,
         number: effect.payload.number,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7039,7 +7136,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         owner: effect.payload.owner,
         repo: effect.payload.repo,
         number: effect.payload.number,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7048,7 +7146,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         owner: effect.payload.owner,
         repo: effect.payload.repo,
         number: effect.payload.number,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7059,7 +7158,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         number: effect.payload.number,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7070,7 +7170,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         number: effect.payload.number,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7081,7 +7182,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         number: effect.payload.number,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7092,7 +7194,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         number: effect.payload.number,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7103,7 +7206,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         number: effect.payload.number,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7115,7 +7219,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         base: effect.payload.base,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7127,7 +7232,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         labels: effect.payload.labels,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7138,7 +7244,8 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         query: effect.payload.query,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
-        command: fullCommand
+        command: fullCommand,
+        sandboxed: inSandbox
       })
       return success(null)
     }
@@ -7158,7 +7265,7 @@ result. Nonzero exits return failures, including grep's "no match" and
 diff's "files differ" statuses. Long output is saved with a preview.
 */
 @capabilities(fileRead, fileWrite, subprocess)
-def runBash(command: string, cwd: string, source: string = "", timeout: number = 120, verbs: string[] = [], savedPaths: SavedPath[] = []): Result<string> {
+def runBash(command: string, cwd: string, source: string = "", timeout: number = 120, verbs: string[] = [], savedPaths: SavedPath[] = [], sandboxed: boolean = false): Result<string> {
   """
   Execute a Bash command after its planned effects have been approved.
   Return stdout on success, or an exit failure with output on nonzero exit.
@@ -7191,7 +7298,7 @@ def runBash(command: string, cwd: string, source: string = "", timeout: number =
   if (copied is failure(why)) {
     return failure("`${label}` was not run: ${why}")
   }
-  const attempt = try _bash(command, cwd, timeout * 1000, "", {})
+  const attempt = try _bash(command, cwd, timeout * 1000, "", { sandboxed: sandboxed })
   if (attempt is failure(why)) {
     return failure("`${label}` was not run: ${why}")
   }
@@ -7201,7 +7308,7 @@ def runBash(command: string, cwd: string, source: string = "", timeout: number =
     return timeoutFailure(label, timeout, result.stdout, result.stderr)
   }
   if (result.exitCode != 0) {
-    const note = if (isGhLoginFailure(verbs, result.exitCode, result.stderr)) then GH_LOGIN_NOTE else ""
+    const note = exitNote(verbs, result.exitCode, result.stderr, sandboxed)
     return exitFailure(result.exitCode, result.stdout, result.stderr, label, note)
   }
   return success(keepOutput(result.stdout, result.exitCode, label))
@@ -7218,6 +7325,20 @@ static const GH_LOGIN_NOTE = "GitHub CLI is not logged in. Tell the user to run 
 // could come from `other`; gh's own message in stderr settles it.
 def isGhLoginFailure(verbs: string[], exitCode: number, stderr: string): boolean {
   return exitCode == GH_LOGIN_EXIT && verbs.includes("gh") && stderr.includes(GH_LOGIN_MARK)
+}
+
+// A failed sandboxed command always says it ran in the sandbox. Reading
+// the output for a block would miss most: a network failure looks like
+// any other one ("error sending request for url"), so the model decides.
+def sandboxNote(): string {
+  return "This command ran in a sandbox. It can write only in ${_shellSandboxFolder()} and temp folders, it cannot read the rest of the home folder, and it has no network or local ports. If that is why it failed, run it again with outsideSandbox set to the reason."
+}
+
+/* The notes a failed line's text gets before its exit line. */
+def exitNote(verbs: string[], exitCode: number, stderr: string, sandboxed: boolean): string {
+  const login = if (isGhLoginFailure(verbs, exitCode, stderr)) then GH_LOGIN_NOTE else ""
+  const sandbox = if (sandboxed) then sandboxNote() else ""
+  return [note for note in [login, sandbox] if note != ""].join("\n")
 }
 
 // A failed command's text: both streams as a terminal would show them,
@@ -7399,14 +7520,16 @@ type StepsState = {
   timedOut: boolean;
   /** Whether an in-process write started, so a failure after it says that
     destructive work ran. */
-  wrote: boolean
+  wrote: boolean;
+  /** Whether each bash step runs in the host's shell sandbox. */
+  sandboxed: boolean
 }
 
 // Runs an approved steps plan, a step at a time, with bash's rule for
 // each join. Every question was raised in approvedPlan before this runs,
 // and nothing here raises one.
 @capabilities(fileRead, fileWrite, subprocess)
-def runSteps(exec: StepsExec, dir: string, source: string, timeout: number, plan: Plan): Result<string> {
+def runSteps(exec: StepsExec, dir: string, source: string, timeout: number, plan: Plan, sandboxed: boolean = false): Result<string> {
   // The copies first, right before the first shell starts, for the reason
   // runBash gives. A line that starts no shell reads the store by name and
   // needs no copy.
@@ -7429,7 +7552,8 @@ def runSteps(exec: StepsExec, dir: string, source: string, timeout: number, plan
     planChanged: false,
     ran: [],
     timedOut: false,
-    wrote: false
+    wrote: false,
+    sandboxed: sandboxed
   }
   const done = runStepList(exec.steps, start, exec.origin)
   const outcome = stepsResult(done, timeout, plan.verbs)
@@ -7459,7 +7583,7 @@ def stepsResult(state: StepsState, timeout: number, verbs: string[]): Result<str
     return failure(failedOutput(state.stdout, state.stderr, state.label, [state.stopped]))
   }
   if (state.status != 0) {
-    const note = if (isGhLoginFailure(verbs, state.status, state.stderr)) then GH_LOGIN_NOTE else ""
+    const note = exitNote(verbs, state.status, state.stderr, state.sandboxed)
     return exitFailure(state.status, state.stdout, state.stderr, state.label, note)
   }
   return success(keepOutput(state.stdout, 0, state.label))
@@ -7582,7 +7706,7 @@ def runBashStep(step: RunStep, state: StepsState, origin: GhRepo | null): StepsS
   const text = if (step.readsStatus) then "(exit ${state.status}); ${planned.value}" else planned.value
   const limit = if (state.limited) then state.leftMs else 0
   const started = now()
-  const attempt = try _bash(text, state.cwd, limit, "", {})
+  const attempt = try _bash(text, state.cwd, limit, "", { sandboxed: state.sandboxed })
   const spent = now() - started
   if (attempt is failure(why)) {
     // The folder is gone, or the shell did not start.

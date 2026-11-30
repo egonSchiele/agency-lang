@@ -29,7 +29,8 @@ describe("getAllVariablesInBody", () => {
     const references = entries
       .map((entry) => entry.node)
       .filter((node) => node.type === "variableName");
-    expect(new Set(references).size).toBe(references.length);
+    const repeats = references.filter((node, index) => references.indexOf(node) !== index);
+    expect(repeats).toEqual([]);
     expect(entries.filter((entry) => entry.name === "seed").length).toBe(ARMS);
   });
 
@@ -51,9 +52,9 @@ describe("getAllVariablesInBody", () => {
         "",
       ].join("\n"),
     );
-    const names = new Set(getAllVariablesInBodyArray(body).map((entry) => entry.name));
+    const names = getAllVariablesInBodyArray(body).map((entry) => entry.name);
     for (const name of ["label", "items", "item", "entry", "map"]) {
-      expect(names.has(name), name).toBe(true);
+      expect(names.includes(name), name).toBe(true);
     }
   });
 });

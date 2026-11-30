@@ -223,11 +223,9 @@ export function expressionToString(expr: Expression): string {
 
 /**
  * Every name a body declares or reads, with the node it is on. `walkNodes`
- * reaches every node, so this only names what each node holds and never
- * descends itself. It used to recurse into each node's children as well,
- * which the walk then visited again: a node at depth d was reached about
- * 2^d times, and each arm of a lowered `match` (a nested if/else) doubled
- * the compile time of the function holding it.
+ * already reaches every nested node, so this only reads names off each node
+ * and must never descend itself. Descending here makes each nesting level
+ * double the work: a lowered `match` nests one if/else per arm.
  */
 export function* getAllVariablesInBody(
   body: AgencyNode[],

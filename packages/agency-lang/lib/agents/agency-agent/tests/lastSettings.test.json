@@ -9,7 +9,7 @@
     { "nodeName": "portableChoicesKeepTheProvider", "input": "", "expectedOutput": "\"{\\\"slots\\\":{\\\"embedding\\\":\\\"openai/text-embedding-3-small\\\",\\\"main\\\":\\\"anthropic/claude-future-9\\\"}} {\\\"slots\\\":{\\\"main\\\":\\\"claude-future-9\\\",\\\"embedding\\\":\\\"openai/text-embedding-3-small\\\"}} {\\\"slots\\\":{},\\\"effort\\\":\\\"low\\\"}\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "changeAfterLocalIsNotRemembered", "input": "", "expectedOutput": "\"anthropic/claude-opus-4-8|true\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "startFallsBackOnGonePreset", "input": "", "expectedOutput": "\"The preset 'deleted' your last chat used is gone or not valid; starting without it.|[]\"", "evaluationCriteria": [{ "type": "exact" }] },
-    { "nodeName": "pickIsRememberedThroughTheFile", "input": "", "expectedOutput": "\"anthropic/claude-opus-4-8\"", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "pickIsRememberedThroughTheFile", "input": "", "expectedOutput": "\"google/gemini-4-neon|0\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "oldRememberedReasoningIsDropped", "input": "", "expectedOutput": "\"Your last settings could not be used: they name the model slot reasoning, which no longer exists. Starting without them.\"", "evaluationCriteria": [{ "type": "exact" }] }
   ]
 }

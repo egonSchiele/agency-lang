@@ -60,7 +60,7 @@ pick always replaces the session's chat model.
 
 What a run starts with, first to last: the flags, then the last settings
 (their preset, and their choices as the `in-session` layer), then
-`settings.model`, then the provider's defaults. `detectionInputs` reads
+`settings.model`, then the provider's defaults. `detectionModel` reads
 the choices before the flags and the preset, so a remembered model is
 checked the way a flag is: a missing key fails the start, and the start
 falls back.

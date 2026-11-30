@@ -156,15 +156,16 @@ jobs:
     - name: Generated data files are committed
       run: git diff --exit-code -- packages/agency-lang/lib/runtime/effectSets.data.ts packages/agency-lang/lib/stdlib/stdlibModules.data.ts packages/agency-lang/lib/stdlib/version.ts
 
-  # Performance regression suite, INFORMATIONAL ONLY: PERF_ENFORCE is unset (a
-  # breach records but does not throw) and continue-on-error means nothing here
-  # blocks a merge while thresholds are calibrated. Flip to gating by setting
-  # PERF_ENFORCE=1 and dropping continue-on-error. Single node (numbers from one
-  # machine class); no `make` (these tests run from source via vitest).
+  # Performance regression suite. PERF_ENFORCE=1 makes a breach fail the job.
+  # The bounds were calibrated from this job's uploaded results (Sep–Nov 2026,
+  # ~1,800 runs per measurement; see GROWTH_BOUND in lib/perf/harness.ts).
+  # Single node (numbers from one machine class); no `make` (these tests run
+  # from source via vitest).
   perf:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
+    env:
+      PERF_ENFORCE: "1"
 
     steps:
     - name: Checkout repository
@@ -186,17 +187,17 @@ jobs:
     - name: Perf summary header
       run: |
         {
-          echo "### Performance measurements (informational)"
+          echo "### Performance measurements"
           echo ""
           echo "| test | growth factor / ms | bound | status |"
           echo "| --- | --- | --- | --- |"
         } >> "$GITHUB_STEP_SUMMARY"
-    - name: Run performance suite (informational)
+    - name: Run performance suite
       working-directory: packages/agency-lang
       run: pnpm test:perf
 
-    # Upload the per-measurement records so a p95 can be aggregated across many
-    # runs during the informational period — step summaries alone can't do that.
+    # Upload the per-measurement records so the bounds can be re-checked
+    # across many runs — step summaries alone can't do that.
     - name: Upload perf results
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

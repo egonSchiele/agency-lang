@@ -9,7 +9,10 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-/** Normalized: 1.0 = linear, ~step = quadratic. Start loose, calibrate from data. */
+/** Normalized: 1.0 = linear, ~step = quadratic. Calibrated from the CI
+ *  artifacts of Sep–Nov 2026: across ~29,000 growth measurements (1,800+ runs
+ *  of each), none passed 2.0 and the worst was 1.66, while the suite's 8×
+ *  size steps make a quadratic regression read ~8. */
 export const GROWTH_BOUND = 2.0;
 export const WARMUP = 2;
 export const RUNS = 7;

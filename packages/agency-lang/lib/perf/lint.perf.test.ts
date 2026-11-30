@@ -57,8 +57,15 @@ describe("lint rule scaling (per rule)", () => {
   }
 });
 
+// The stdlib keeps growing, so the smoke check bounds the time per MB of
+// source, not the time: a fixed 5000ms ceiling was crossed by half of
+// November 2026's runs as the stdlib went from 0.86 to 1.16 MB, while the
+// rate held at a median of ~4,700 ms/MB (worst of 1,676 CI runs, Sep–Nov
+// 2026: 7,362). The bound is about twice the median.
+const STDLIB_SMOKE_MS_PER_MB = 10_000;
+
 describe("lint stdlib smoke (Layer 2, coarse)", () => {
-  it("lints the whole stdlib under a generous ceiling", () => {
+  it("lints the whole stdlib under a generous ceiling per MB", () => {
     const stdlibDir = path.resolve(__dirname, "../../stdlib");
     const files: string[] = [];
     const walk = (dir: string): void => {
@@ -78,7 +85,9 @@ describe("lint stdlib smoke (Layer 2, coarse)", () => {
       },
       { warmup: 1, runs: 3 },
     );
+    const megabytes =
+      sources.reduce((total, [, src]) => total + Buffer.byteLength(src, "utf-8"), 0) / 1e6;
     // Loose on purpose: a smoke alarm for catastrophic breakage, not precise.
-    expectPerf("lint:stdlib-smoke-ms", ms, 5000);
+    expectPerf("lint:stdlib-smoke-ms-per-mb", ms / megabytes, STDLIB_SMOKE_MS_PER_MB);
   });
 });

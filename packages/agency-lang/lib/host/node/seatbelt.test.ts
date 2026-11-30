@@ -8,6 +8,7 @@ const sandbox: ShellSandbox = {
   pinned: ['/work/my "proj")/.git'],
   unreadable: ["/Users/me"],
   readable: ['/work/my "proj")', "/Users/me/.nvm/versions/node/v25.1.0"],
+  hidden: ["/Users/me/.cargo/credentials.toml"],
 };
 
 describe("seatbelt profile", () => {
@@ -19,7 +20,7 @@ describe("seatbelt profile", () => {
   it("names every path as a parameter", () => {
     const { profile, params } = seatbeltProfile(sandbox);
     for (const name of Object.keys(params)) expect(profile).toContain(`(param "${name}")`);
-    expect(Object.keys(params)).toHaveLength(7);
+    expect(Object.keys(params)).toHaveLength(8);
   });
   it("starts from deny default and never allows the network", () => {
     const { profile } = seatbeltProfile(sandbox);
@@ -38,6 +39,9 @@ describe("seatbelt profile", () => {
       at('(allow file-read* (subpath (param "READABLE_0")'),
     );
     expect(at("(allow file-write*")).toBeLessThan(at("(deny file-write*"));
+    expect(at('(allow file-read* (subpath (param "READABLE_0")')).toBeLessThan(
+      at('(deny file-read* (subpath (param "HIDDEN_0")'),
+    );
   });
   it("pins a path without protecting what it holds", () => {
     const { profile } = seatbeltProfile(sandbox);

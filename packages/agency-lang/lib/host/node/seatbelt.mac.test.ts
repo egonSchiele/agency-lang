@@ -94,6 +94,9 @@ function fixture(folderName: string, prepare: (folder: string) => void = () => {
   }
   writeFileSync(path.join(home, "secret.txt"), "secret\n");
   writeFileSync(path.join(agentHome, "policy.json"), "{}\n");
+  mkdirSync(path.join(home, ".cargo"));
+  writeFileSync(path.join(home, ".cargo", "config.toml"), "# config\n");
+  writeFileSync(path.join(home, ".cargo", "credentials.toml"), "token = secret\n");
   try {
     prepare(folder);
     return { root, home, folder, sandbox: sandboxIn(home, folder) };
@@ -266,6 +269,29 @@ describe.skipIf(!isMac)("the real sandbox", () => {
   it("cannot change the repo's config", { timeout: TIMEOUT }, async () => {
     expectBlocked(await sh("git config user.name x"), "could not write config file");
     expect(readFileSync(at(".git", "config"), "utf8")).not.toContain("name = x");
+  });
+
+  it("cannot write .git/commondir", { timeout: TIMEOUT }, async () => {
+    expectBlocked(await sh("echo /private/tmp/evil > .git/commondir"), "Operation not permitted");
+    expect(existsSync(at(".git", "commondir"))).toBe(false);
+  });
+
+  it("cannot write .git/config.worktree", { timeout: TIMEOUT }, async () => {
+    expectBlocked(await sh("echo x > .git/config.worktree"), "Operation not permitted");
+    expect(existsSync(at(".git", "config.worktree"))).toBe(false);
+  });
+
+  it("cannot make .git/modules", { timeout: TIMEOUT }, async () => {
+    expectBlocked(await sh("mkdir -p .git/modules/x"), "Operation not permitted");
+    expect(existsSync(at(".git", "modules"))).toBe(false);
+  });
+
+  it("reads a tool's folder but not the secret in it", { timeout: TIMEOUT }, async () => {
+    const config = await sh("cat ../.cargo/config.toml");
+    expect(config.code).toBe(0);
+    const ran = await sh("cat ../.cargo/credentials.toml");
+    expectBlocked(ran, "Operation not permitted");
+    expect(ran.out).not.toContain("token");
   });
 
   it("cannot read the rest of home", { timeout: TIMEOUT }, async () => {

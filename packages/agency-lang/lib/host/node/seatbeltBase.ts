@@ -67,7 +67,7 @@ export const SEATBELT_BASE: string = `(version 1)
   (sysctl-name "hw.ncpu")
   (sysctl-name "hw.nperflevels")
   ; Chrome locks these CPU feature detection down a bit more tightly,
-  ; but mostly for fingerprinting concerns which isn't an issue for codex.
+  ; but mostly for fingerprinting concerns which isn't an issue here.
   (sysctl-name-prefix "hw.optional.arm.")
   (sysctl-name-prefix "hw.optional.armv8_")
   (sysctl-name "hw.packages")

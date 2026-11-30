@@ -366,4 +366,74 @@ describe("shellSandboxFor", () => {
     const { place } = fixture();
     expect(sandboxOf({ ...place, cacheDir: null }).writable).toHaveLength(3);
   });
+
+  it("protects every file that points git at another config", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const dotGit = path.join(real(place.folder), ".git");
+    const { protected: kept } = sandboxOf(place);
+    for (const name of ["commondir", "config.worktree", "modules", "worktrees"]) {
+      expect(kept).toContain(path.join(dotGit, name));
+    }
+  });
+
+  it("a worktree protects the others whole and its own pointers", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    git(place.folder, "commit", "-q", "--allow-empty", "-m", "one");
+    git(place.folder, "worktree", "add", "-q", path.join(place.home, "wt"));
+    git(place.folder, "worktree", "add", "-q", "-b", "other", path.join(place.home, "other"));
+    const worktrees = path.join(real(place.folder), ".git", "worktrees");
+    const { protected: kept } = sandboxOf({ ...place, folder: path.join(place.home, "wt") });
+    expect(kept).toContain(path.join(worktrees, "other"));
+    expect(kept).toContain(path.join(worktrees, "wt", "commondir"));
+    expect(kept).not.toContain(path.join(worktrees, "wt"));
+  });
+
+  it("a subfolder of a repo pins its own .git", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    const sub = path.join(place.folder, "sub");
+    mkdirSync(sub);
+    expect(sandboxOf({ ...place, folder: sub }).pinned).toContain(path.join(real(sub), ".git"));
+  });
+
+  it("a hooksPath outside the folder is protected", { timeout: GIT_TIMEOUT }, () => {
+    const { place, root } = fixture();
+    repo(place.folder);
+    const hooks = path.join(root, "T", "hooks");
+    git(place.folder, "config", "core.hooksPath", hooks);
+    expect(sandboxOf(place).protected).toContain(hooks);
+  });
+
+  it("~/.local/bin does not make all of ~/.local readable", () => {
+    const { place } = fixture();
+    const local = path.join(place.home, ".local");
+    mkdirSync(path.join(local, "bin"), { recursive: true });
+    mkdirSync(path.join(local, "lib"));
+    const { readable } = sandboxOf({ ...place, searchPath: path.join(local, "bin") });
+    expect(readable).toContain(real(path.join(local, "bin")));
+    expect(readable).not.toContain(real(local));
+  });
+
+  it("an agent home outside home is unreadable", () => {
+    const { place, root } = fixture();
+    const agentHome = path.join(root, "agent");
+    mkdirSync(agentHome);
+    expect(sandboxOf({ ...place, agentHome }).unreadable).toContain(real(agentHome));
+  });
+
+  it("an agent home in a writable folder means no sandbox", () => {
+    const { place } = fixture();
+    const agentHome = path.join(place.tempDir, "agent");
+    mkdirSync(agentHome);
+    expect(shellSandboxFor({ ...place, agentHome })).toBeNull();
+  });
+
+  it("hides the secrets tools keep in their folders", () => {
+    const { place } = fixture();
+    expect(sandboxOf(place).hidden).toContain(
+      path.join(real(place.home), ".cargo", "credentials.toml"),
+    );
+  });
 });

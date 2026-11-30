@@ -3,7 +3,7 @@
 // Node-only: it reads the disk and runs `git`.
 
 import { execFileSync } from "child_process";
-import { existsSync, lstatSync, realpathSync } from "fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "fs";
 import path from "path";
 import { GIT_CODE_ENV, GIT_RETARGET_ENV, namedBy } from "../gitEnvironment.js";
 import { agentHomeDir } from "../../runtime/agentHome.js";
@@ -45,6 +45,16 @@ const TOOL_PATHS = [
   ".swiftpm",
 ];
 
+/** Secrets that tools keep inside a folder on `TOOL_PATHS`, relative to
+ *  home. A command's output reaches the model, and a later command
+ *  outside the sandbox could send it on. */
+const TOOL_SECRETS = [
+  ".cargo/credentials.toml",
+  ".cargo/credentials",
+  ".cache/huggingface/token",
+  ".config/git/credentials",
+];
+
 /** What a command may touch when `place.folder` is its chat's folder, or
  *  null when the folder is too wide to sandbox. */
 export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
@@ -63,11 +73,14 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
     ...(place.cacheDir === null ? [] : [spell(place.cacheDir)]),
     ...repo.writable.filter((target) => !holdsHome(target)),
   ];
+  // An agent home in a temp folder would let a command rewrite its policy.
+  if (writable.some((target) => isInside(agentHome, target))) return null;
   return {
     writable,
     protected: repo.protected,
     pinned: repo.pinned,
-    unreadable: [home],
+    unreadable: isInside(agentHome, home) ? [home] : [home, agentHome],
+    hidden: TOOL_SECRETS.map((secret) => path.join(home, secret)),
     readable: unique([
       folder,
       ...repo.readable.filter((target) => !holdsHome(target)),
@@ -152,8 +165,10 @@ function unique(paths: string[]): string[] {
 }
 
 /** The `PATH` entries that are absolute, exist and sit under `home`. A
- *  `bin` with a `lib` beside it stands for the whole install. Nothing that
- *  is, holds or sits inside `home`, a secrets folder or the agent's home. */
+ *  `bin` with a `lib` beside it stands for the whole install, except
+ *  `~/.local/bin`: `~/.local` also holds `share` and `state`, where shells
+ *  keep their history. Nothing that is, holds or sits inside `home`, a
+ *  secrets folder or the agent's home. */
 function pathEntriesUnder(args: { home: string; agentHome: string; searchPath: string }): string[] {
   const { home, agentHome, searchPath } = args;
   const secrets = [".ssh", ".aws", ".gnupg"].map((name) => path.join(home, name));
@@ -169,7 +184,10 @@ function pathEntriesUnder(args: { home: string; agentHome: string; searchPath: s
 function installOf(home: string, binFolder: string): string {
   const parent = path.dirname(binFolder);
   const isInstall =
-    path.basename(binFolder) === "bin" && parent !== home && existsSync(path.join(parent, "lib"));
+    path.basename(binFolder) === "bin" &&
+    parent !== home &&
+    parent !== path.join(home, ".local") &&
+    existsSync(path.join(parent, "lib"));
   return isInstall ? parent : binFolder;
 }
 
@@ -208,9 +226,48 @@ function runGit(args: { folder: string; gitProgram: string; git: string[] }): st
   }
 }
 
+/** The files in a git folder that decide what git runs: its config and
+ *  hooks, and every file that points git at another config. `commondir`
+ *  is read in any repo, not only a worktree, so a planted one would hand
+ *  git a copied config. Submodules keep their own config and hooks under
+ *  `modules`. A missing one is protected too, so it cannot be created. */
+function gitCodePaths(gitFolder: string): string[] {
+  return ["hooks", "config", "commondir", "config.worktree", "modules"].map((name) =>
+    path.join(gitFolder, name),
+  );
+}
+
+/** The worktree folders under `commonDir/worktrees`, each with its own
+ *  `commondir` and `config.worktree`. A chat in one of them writes its own
+ *  index and HEAD, so only that one's two files are protected; the rest
+ *  are protected whole. */
+function worktreePaths(commonDir: string, gitDir: string): string[] {
+  const worktrees = path.join(commonDir, "worktrees");
+  if (gitDir === commonDir) return [worktrees];
+  const others = existing(
+    readdirOrEmpty(worktrees).map((name) => path.join(worktrees, name)),
+  ).filter((folder) => folder !== gitDir);
+  return [...others, path.join(gitDir, "commondir"), path.join(gitDir, "config.worktree")];
+}
+
+function readdirOrEmpty(folder: string): string[] {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return [];
+  }
+}
+
+/** `folder/.git` when the folder is below the repo's top: git run in the
+ *  folder would find a `.git` planted there before the real one. */
+function plantedGitIn(folder: string, toplevel: string): string[] {
+  return folder === toplevel ? [] : [path.join(folder, ".git")];
+}
+
 /** What git adds when `folder` is in a repo: the repo's `.git` writable,
- *  pinned so it cannot be swapped out, and its hooks and config read-only.
- *  When git gives no answer, a `.git` found by walking up stands in. */
+ *  pinned so it cannot be swapped out, and what decides what git runs
+ *  read-only. When git gives no answer, a `.git` found by walking up
+ *  stands in. */
 function gitFacts(args: { folder: string; gitProgram: string }): GitPaths {
   const { folder, gitProgram } = args;
   const lines = runGit({
@@ -224,15 +281,14 @@ function gitFacts(args: { folder: string; gitProgram: string }): GitPaths {
   const commonDir = spell(path.resolve(folder, lines[2]));
   const isWorktree = gitDir !== commonDir;
   const protectedPaths = [
-    path.join(commonDir, "hooks"),
-    path.join(commonDir, "config"),
-    ...(isWorktree ? [path.join(gitDir, "config.worktree")] : []),
-    ...hooksPathIn({ folder, gitProgram, toplevel }),
+    ...gitCodePaths(commonDir),
+    ...worktreePaths(commonDir, gitDir),
+    ...hooksPathOf({ folder, gitProgram, toplevel }),
   ];
   return {
     writable: isInside(commonDir, folder) ? [] : [commonDir],
-    protected: protectedPaths,
-    pinned: unique([commonDir, ...gitFileIn(toplevel)]),
+    protected: unique(protectedPaths),
+    pinned: unique([commonDir, ...gitFileIn(toplevel), ...plantedGitIn(folder, toplevel)]),
     readable: [isWorktree ? mainWorkTree(commonDir) : toplevel],
   };
 }
@@ -263,8 +319,8 @@ function gitFactsFromDisk(folder: string): GitPaths {
       const isDirectory = lstatSync(dotGit).isDirectory();
       return {
         writable: [],
-        protected: isDirectory ? [path.join(dotGit, "hooks"), path.join(dotGit, "config")] : [],
-        pinned: [dotGit],
+        protected: isDirectory ? [...gitCodePaths(dotGit), path.join(dotGit, "worktrees")] : [],
+        pinned: [dotGit, ...plantedGitIn(folder, dir)],
         readable: [],
       };
     } catch {
@@ -273,9 +329,9 @@ function gitFactsFromDisk(folder: string): GitPaths {
   }
 }
 
-/** The `core.hooksPath` folder, when it is inside `folder`: as written, and
- *  as it resolves. One outside it is not writable anyway. */
-function hooksPathIn(args: { folder: string; gitProgram: string; toplevel: string }): string[] {
+/** The `core.hooksPath` folder, as written and as it resolves, wherever it
+ *  is: the folder is not the only writable place. */
+function hooksPathOf(args: { folder: string; gitProgram: string; toplevel: string }): string[] {
   const { folder, gitProgram, toplevel } = args;
   const configured = runGit({
     folder,
@@ -284,5 +340,5 @@ function hooksPathIn(args: { folder: string; gitProgram: string; toplevel: strin
   });
   if (configured === null || configured.length === 0) return [];
   const written = path.resolve(toplevel, configured[0]);
-  return unique([written, spell(written)]).filter((hooks) => isInside(hooks, folder));
+  return unique([written, spell(written)]);
 }

@@ -41,6 +41,7 @@ export function seatbeltProfile(sandbox: ShellSandbox): Profile {
   const pinned = nameAll("PINNED", sandbox.pinned);
   const unreadable = nameAll("UNREADABLE", sandbox.unreadable);
   const readable = nameAll("READABLE", sandbox.readable);
+  const hidden = nameAll("HIDDEN", sandbox.hidden);
 
   const rules: string[] = ["(allow file-read*)"];
   if (unreadable.names.length > 0) {
@@ -50,9 +51,10 @@ export function seatbeltProfile(sandbox: ShellSandbox): Profile {
   if (readable.names.length > 0) {
     rules.push(`(allow file-read* ${subpaths(readable.names)})`);
   }
-  rules.push(
-    `(allow file-write* ${[subpaths(writable.names), DEVICE_FILES].filter(Boolean).join(" ")})`,
-  );
+  if (hidden.names.length > 0) {
+    rules.push(`(deny file-read* ${subpaths(hidden.names)})`);
+  }
+  rules.push(`(allow file-write* ${subpaths(writable.names)} ${DEVICE_FILES})`);
   const denied: string[] = [
     ...protectedPaths.names.map(
       (name) => `(literal (param "${name}")) (subpath (param "${name}"))`,
@@ -71,6 +73,7 @@ export function seatbeltProfile(sandbox: ShellSandbox): Profile {
       ...pinned.params,
       ...unreadable.params,
       ...readable.params,
+      ...hidden.params,
     },
   };
 }

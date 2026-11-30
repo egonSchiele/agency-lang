@@ -315,6 +315,9 @@ export type RunOptions = {
   collect?: { stdout: boolean; stderr: boolean };
   /** The signal a kill sends. SIGTERM when left out. */
   killSignal?: "SIGTERM" | "SIGKILL";
+  /** Run the command in the host's shell sandbox. A host with none
+   *  refuses the run rather than run it outside. */
+  sandboxed?: boolean;
 };
 
 /** How a child ended. The caller decides what each case means. */
@@ -358,6 +361,9 @@ export type HostSubprocess = {
   run(command: Command, options?: RunOptions): Promise<RunResult>;
   start(command: Command, options?: RunOptions): Promise<RunningProcess>;
   locate(program: string): Promise<string | null>;
+  /** The sandbox a `sandboxed` run goes in, or null when this host has
+   *  none. */
+  sandbox(): ShellSandbox | null;
   /** Starts the command in its own process group with its three standard
    *  streams ignored, and resolves once it has started. This process does
    *  not wait for it, and its end does not stop it. Background jobs use
@@ -583,6 +589,11 @@ function refusedPart(part: string, capability: Capability, hostName: string): ob
   );
 }
 
+/** Functions that describe the host and do nothing: asking one uses no
+ *  capability, so it is not refused and not reported to `onUse`. A host
+ *  that refuses the whole part still refuses them (`refusedPart`). */
+const DESCRIBING_FUNCTIONS: string[] = ["subprocess.sandbox"];
+
 /** The part with each function wrapped: a function whose own capability
  *  (`fileWrite`, for a write on the files part) is not granted refuses,
  *  and the rest call `onUse` first when there is one. */
@@ -595,7 +606,7 @@ function wrapPart(
 ): object {
   const wrapped: Record<string, unknown> = {};
   for (const [fn, value] of Object.entries(implementation)) {
-    if (typeof value !== "function") {
+    if (typeof value !== "function" || DESCRIBING_FUNCTIONS.includes(`${part}.${fn}`)) {
       wrapped[fn] = value;
       continue;
     }
@@ -617,6 +628,17 @@ function wrapPart(
     };
   }
   return wrapped;
+}
+
+/** The host's shell sandbox, or null when it has none, including a host
+ *  that refuses subprocesses. */
+export function shellSandboxOf(host: Host): ShellSandbox | null {
+  try {
+    return host.subprocess.sandbox();
+  } catch (error) {
+    if (error instanceof UnsupportedOnHostError) return null;
+    throw error;
+  }
 }
 
 /** Throw `UnsupportedOnHostError` for the first capability in `needed` that

@@ -1,0 +1,44 @@
+{
+  "withSandbox": {
+    "runs": [
+      {
+        "program": "node",
+        "sandboxed": true
+      },
+      {
+        "program": "git",
+        "sandboxed": true
+      },
+      {
+        "program": "git",
+        "sandboxed": true
+      },
+      {
+        "program": "false",
+        "sandboxed": true
+      }
+    ],
+    "failedNote": true
+  },
+  "without": {
+    "runs": [
+      {
+        "program": "node",
+        "sandboxed": false
+      },
+      {
+        "program": "git",
+        "sandboxed": false
+      },
+      {
+        "program": "git",
+        "sandboxed": false
+      },
+      {
+        "program": "false",
+        "sandboxed": false
+      }
+    ],
+    "failedNote": false
+  }
+}

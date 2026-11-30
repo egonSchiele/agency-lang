@@ -2826,6 +2826,57 @@ shell plan ends with no effects only when a read of saved output was
 dropped. A program with no rule, such as `sed -n`, asks `std::exec` and
 nothing more, as it does for a file on disk.
 
+## The sandbox
+
+When the host has a shell sandbox (`subprocess.sandbox()`, built by
+`shellSandboxFor`; `docs/dev/runtime/host.md`, "The shell sandbox"), a
+line's shell runs in it. Nothing in a call turns it on: the host has one
+or it does not, so the questions and the run cannot disagree.
+
+**The questions say so.** Every question for a step bash runs carries
+`sandboxed: true`. `std::env` never carries it: a sandboxed command still
+gets the variable it names. A step Safe Bash runs itself (`inProcess`) is
+not sandboxed, and a line can mix the two (`cat a.txt && pnpm test`), so
+`raiseAll` checks each effect against `inProcessEffects`; an effect both
+kinds of step ask is one question, which says false. A job's questions say
+false: its runner is another process, with its own host.
+
+**The rule approves them.** A program that runs with a sandbox adds
+`SANDBOX_RULE` to its run's policy with `withSandboxRule`
+(`lib/runtime/sandboxRule.ts`). It matches `sandboxed: "true"` and the
+origin `std::safeBash`, which the compiler sets from the module's path, so
+a tool the agent wrote cannot raise a question it approves. It is last in
+the `"*"` rules, so a rule for the effect is read first: a reject still
+rejects, and an Ask rule with no match turns the sandbox's yes off for that
+effect. A rule that names a file in the folder does not bind a whole-line
+command, whose `std::bash` question names no file.
+
+**Leaving.** `safeBash`'s `outsideSandbox` is the model's reason to run a
+line outside the sandbox. For a line that starts a shell it raises
+`std::bash::outsideSandbox` (`command`, `cwd`, `reason`) before the
+line's own questions, which then say `sandboxed: false` and are answered as
+with no sandbox. The `recommended` policy approves it, so leaving costs no
+extra question there. `modelSafeBash` binds `outsideSandbox` to "" when the
+host has no sandbox, so the model sees it only when there is one.
+
+**What leaving still allows.** A sandboxed command cannot plant a program
+for git to run later: in every repo, what git reads to decide that is
+read-only, and no `.git` can be made (`docs/dev/runtime/host.md`, "The
+shell sandbox"). So `git init` fails in the sandbox and is rerun with
+`outsideSandbox`. Under `recommended` that rerun asks nothing, and nor do
+the commands after it that a rule approves. A command outside the sandbox
+is the agent acting with no sandbox at all, so what it does then is the
+same as code the agent writes and the person runs later. Removing the
+`recommended` rule makes every leave ask.
+
+**A failed sandboxed command says where it ran.** Safe Bash puts the note
+before the exit line (`exitNote`), which the agents' traces read last; the
+`exec` tool adds it to stderr and points at `safeBash` to leave, since it
+has no way out itself. Both come from `sandboxNote` in `lib/stdlib/shell.ts`.
+Every failure gets it: a block often cannot be told from the output (pnpm's
+signature check fails with "error sending request for url", like any
+network error), so the model decides.
+
 ## Files and tests
 
 - `stdlib/safeBash.agency`: the classifier, `planFor`, `safeBash`, and

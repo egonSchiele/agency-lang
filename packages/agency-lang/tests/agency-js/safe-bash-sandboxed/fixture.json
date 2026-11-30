@@ -1,0 +1,334 @@
+{
+  "withSandbox": {
+    "exec": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "loop": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "gitAndEnv": {
+      "questions": [
+        {
+          "effect": "std::git::status",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::env",
+          "sandboxed": "absent",
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "read": {
+      "questions": [
+        {
+          "effect": "std::read",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "readThenExec": {
+      "questions": [
+        {
+          "effect": "std::read",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "groupedRead": {
+      "questions": [
+        {
+          "effect": "std::read",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "leave": {
+      "questions": [
+        {
+          "effect": "std::bash::outsideSandbox",
+          "message": "Run this command outside the sandbox?",
+          "reason": "needs the registry",
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "leaveRejected": {
+      "questions": [
+        {
+          "effect": "std::bash::outsideSandbox",
+          "message": "Run this command outside the sandbox?",
+          "reason": "needs the registry",
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": true,
+      "hint": false
+    },
+    "failing": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": true,
+      "hint": true
+    },
+    "job": [
+      {
+        "effect": "std::exec",
+        "sandboxed": false
+      }
+    ]
+  },
+  "runsWithSandbox": [
+    {
+      "text": "pnpm test:run",
+      "sandboxed": true
+    },
+    {
+      "text": "for f in a b; do echo $f; done",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "sandboxed": true
+    },
+    {
+      "text": "echo $HOME",
+      "sandboxed": true
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": true
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": true
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "fail-me",
+      "sandboxed": true
+    }
+  ],
+  "without": {
+    "exec": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "loop": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "gitAndEnv": {
+      "questions": [
+        {
+          "effect": "std::git::status",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::env",
+          "sandboxed": "absent",
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "read": {
+      "questions": [
+        {
+          "effect": "std::read",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "readThenExec": {
+      "questions": [
+        {
+          "effect": "std::read",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "groupedRead": {
+      "questions": [
+        {
+          "effect": "std::read",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "leave": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "leaveRejected": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "failing": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": true,
+      "hint": false
+    },
+    "job": [
+      {
+        "effect": "std::exec",
+        "sandboxed": false
+      }
+    ]
+  },
+  "runsWithout": [
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "for f in a b; do echo $f; done",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "sandboxed": false
+    },
+    {
+      "text": "echo $HOME",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "fail-me",
+      "sandboxed": false
+    }
+  ],
+  "underSandboxRule": {
+    "result": "ran",
+    "runs": [
+      {
+        "text": "pnpm test:run",
+        "sandboxed": true
+      }
+    ]
+  }
+}

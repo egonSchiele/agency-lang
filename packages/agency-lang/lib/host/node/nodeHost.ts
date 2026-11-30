@@ -14,7 +14,8 @@ import { getPackageRoot } from "../../importPaths.js";
 import { rootPath } from "../roots.js";
 import { root } from "./nodeFiles.js";
 import { nodeFilesPart, type NodeFilesOptions } from "./nodeFilesPart.js";
-import { definedVariables, nodeSubprocess } from "./nodeSubprocess.js";
+import { definedVariables, nodeSubprocess, subprocessWithSandbox } from "./nodeSubprocess.js";
+import { canApplyProfile } from "./seatbelt.js";
 import { realClock, type Clock } from "../../runtime/clock.js";
 import {
   makeHost,
@@ -30,6 +31,7 @@ import {
   type HostTerminal,
   type MakeHostArgs,
   type OperatingSystem,
+  type ShellSandbox,
 } from "../host.js";
 
 export type NodeHostOptions = {
@@ -53,6 +55,12 @@ export type NodeHostOptions = {
   cwd?: string;
   onUse?: MakeHostArgs["onUse"];
   onCallable?: MakeHostArgs["onCallable"];
+  /** The shell sandbox a `sandboxed` run goes in. The host has none when
+   *  this is left out or null, or when this process cannot apply one
+   *  (not macOS, or already in a sandbox). */
+  sandbox?: ShellSandbox | null;
+  /** Test-only: stands in for `canApplyProfile`. */
+  sandboxProbe?: () => boolean;
 };
 
 export function nodeHost(options: NodeHostOptions = {}): Host {
@@ -68,7 +76,7 @@ export function nodeHost(options: NodeHostOptions = {}): Host {
     parts: {
       files: nodeFilesPart(options.files, cwd),
       network: options.network ?? nodeNetwork,
-      subprocess: cwd === undefined ? nodeSubprocess : subprocessIn(cwd),
+      subprocess: subprocessFor(options),
       env: nodeEnv,
       terminal: nodeTerminal,
       system: cwd === undefined ? nodeSystem : systemIn(cwd),
@@ -297,18 +305,25 @@ function systemIn(cwd: string): HostSystem {
   };
 }
 
-/** `nodeSubprocess` for a host whose working folder is `cwd`: a command
- *  given no folder runs there, where it would otherwise run in the
- *  process's folder. */
-function subprocessIn(cwd: string): HostSubprocess {
+/** The subprocess part for these options: with the sandbox when one was
+ *  given and this process can apply it, and in the host's folder. */
+function subprocessFor(options: NodeHostOptions): HostSubprocess {
+  const probe = options.sandboxProbe ?? canApplyProfile;
+  const sandbox = options.sandbox != null && probe() ? options.sandbox : null;
+  const base = sandbox === null ? nodeSubprocess : subprocessWithSandbox(sandbox);
+  return options.cwd === undefined ? base : subprocessIn(base, options.cwd);
+}
+
+/** `base` for a host whose working folder is `cwd`: a command given no
+ *  folder runs there, where it would otherwise run in the process's
+ *  folder. */
+function subprocessIn(base: HostSubprocess, cwd: string): HostSubprocess {
   return {
-    ...nodeSubprocess,
+    ...base,
     // `??` and not a spread: the stdlib passes `cwd: undefined` when the
     // caller named no folder, and a spread would let that key win.
-    run: (command, options = {}) =>
-      nodeSubprocess.run(command, { ...options, cwd: options.cwd ?? cwd }),
-    start: (command, options = {}) =>
-      nodeSubprocess.start(command, { ...options, cwd: options.cwd ?? cwd }),
+    run: (command, options = {}) => base.run(command, { ...options, cwd: options.cwd ?? cwd }),
+    start: (command, options = {}) => base.start(command, { ...options, cwd: options.cwd ?? cwd }),
   };
 }
 

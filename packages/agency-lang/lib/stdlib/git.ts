@@ -1,5 +1,5 @@
 import path from "#path";
-import type { Host } from "../host/host.js";
+import { shellSandboxOf, type Host } from "../host/host.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { abortableSpawn } from "./abortable.js";
@@ -56,6 +56,10 @@ export async function gitRunImpl(
     signal: opts?.signal,
     timeout: opts?.timeoutMs ?? DEFAULT_GIT_TIMEOUT_MS,
     maxOutputBytes: opts?.maxBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
+    // Every git tool is local, so each runs in the host's sandbox when it
+    // has one: a repo the agent made in the sandbox can have a config that
+    // runs a program, and a git read outside it would run it.
+    sandboxed: shellSandboxOf(host) !== null,
   });
   if (res.exitCode !== 0) {
     const stderr = res.stderr.trim();

@@ -286,6 +286,43 @@ describe.skipIf(!isMac)("the real sandbox", () => {
     expect(existsSync(at(".git", "modules"))).toBe(false);
   });
 
+  it("cannot change a repo made after the sandbox was built", { timeout: TIMEOUT }, async () => {
+    mkdirSync(at("nested"));
+    git(at("nested"), "init", "-q");
+    expectBlocked(await sh("echo x >> nested/.git/config"), "Operation not permitted");
+    expectBlocked(await sh("echo x > nested/.git/hooks/pre-commit"), "Operation not permitted");
+    expect(readFileSync(at("nested", ".git", "config"), "utf8")).not.toContain("\nx\n");
+  });
+
+  it("cannot git init", { timeout: TIMEOUT }, async () => {
+    const ran = await sh("git init -q fresh");
+    expect(ran.code).not.toBe(0);
+    expect(existsSync(at("fresh", ".git"))).toBe(false);
+  });
+
+  it("cannot plant a .git file", { timeout: TIMEOUT }, async () => {
+    expectBlocked(
+      await sh("mkdir -p sub && echo 'gitdir: /private/tmp/evil' > sub/.git"),
+      "Operation not permitted",
+    );
+    expect(existsSync(at("sub", ".git"))).toBe(false);
+  });
+
+  it(
+    "cannot repoint a worktree added after the sandbox was built",
+    { timeout: TIMEOUT },
+    async () => {
+      git(place.folder, "worktree", "add", "-q", "-b", "later", path.join(place.home, "later"));
+      expectBlocked(
+        await sh("echo /private/tmp/evil > .git/worktrees/later/commondir"),
+        "Operation not permitted",
+      );
+      expect(readFileSync(at(".git", "worktrees", "later", "commondir"), "utf8")).not.toContain(
+        "evil",
+      );
+    },
+  );
+
   it("reads a tool's folder but not the secret in it", { timeout: TIMEOUT }, async () => {
     const config = await sh("cat ../.cargo/config.toml");
     expect(config.code).toBe(0);

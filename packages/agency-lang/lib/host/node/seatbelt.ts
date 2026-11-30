@@ -48,6 +48,20 @@ function nameAll(
   return { names, params };
 }
 
+/** What decides the program git runs, matched by name wherever it is: a
+ *  repo inside the chat's folder, or a worktree added after the sandbox
+ *  was built, is covered without being named. No `.git` can be made,
+ *  renamed or rewritten, so `git init` fails in the sandbox and a repo
+ *  cannot be pointed at a git folder elsewhere. */
+const GIT_CODE_PATTERNS = [
+  String.raw`/\.git$`,
+  String.raw`/\.git/(config|commondir|config\.worktree)$`,
+  String.raw`/\.git/(hooks|modules)(/|$)`,
+  String.raw`/\.git/worktrees/[^/]+/(commondir|config\.worktree)$`,
+];
+
+const GIT_CODE_RULE = `(deny file-write* ${GIT_CODE_PATTERNS.map((pattern) => `(regex #"${pattern}")`).join(" ")})`;
+
 const subpaths = (names: string[]): string =>
   names.map((name) => `(subpath (param "${name}"))`).join(" ");
 
@@ -81,6 +95,7 @@ export function seatbeltProfile(sandbox: ShellSandbox): Profile {
   if (denied.length > 0) {
     rules.push(`(deny file-write* ${denied.join(" ")})`);
   }
+  rules.push(GIT_CODE_RULE);
 
   return {
     profile: `${SEATBELT_BASE}\n${rules.join("\n")}\n`,

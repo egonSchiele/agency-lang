@@ -49,12 +49,19 @@ of what a shared server needs is there:
 2. **GGUF models can't be served.** `serve` refuses them
    (`localServe.ts`, "is a GGUF model"). An app that uses a GGUF model
    always loads its own copy.
-3. **Cancelling is undocumented.** Nothing says that closing a request is
+3. **The command line can't say it clearly.** Per-model options are flags
+   whose meaning depends on where they sit, and the engine a model runs on
+   is implied by its name. Adding GGUF and load-time options as more flags
+   would make that worse.
+4. **Cancelling is undocumented.** Nothing says that closing a request is
    how to cancel it. The one route named "cancel" ends every request on a
    model, other apps' requests included.
 
 ## Goals
 
+- Replace the per-model flags of `agency local serve` with a JSON config
+  file checked by a zod schema. The same model entry is used by the file,
+  by `serve()`, and by the load route.
 - Load a model into a running server, and stop one, over HTTP and from
   `serve()`'s handle.
 - Serve GGUF chat models next to MLX ones, behind the same port.
@@ -120,9 +127,140 @@ provider would touch smoltalk and the `agency.json` key that `agency agent`
 shares, which costs more than the odd name. The docs say plainly that the
 `mlx` provider reaches any model on the server.
 
+### How a person says what to serve
+
+- **(i) Keep flags for everything,** and add `--engine` and the GGUF
+  options. `serveArgv.ts` is already 234 lines of rules about which flag
+  belongs to which model: `--draft` applies to the model before it,
+  `--lazy` names a model itself, `--vlm a --lazy a` gets merged. You can't
+  see any of that by reading the command, and each new option makes it
+  worse.
+- **(ii) Names on the command line, everything else in a JSON file.**
+
+**Chosen: (ii).** The person who decided it is the only user, so this
+breaking change is acceptable. Agreed on 2026-12-01: a top-level object
+(server settings plus `models`) rather than a bare array, and an optional
+`engine`.
+
 ## Design
 
-### 1. Loading a model
+### 1. The serve config
+
+**The command:**
+
+```
+agency local serve gemma-4 qwen3.5-2b      # serve these, all loaded at startup
+agency local serve --config serve.json     # anything more
+agency local serve                         # the picker, as today
+```
+
+The command line keeps only these:
+- the model names;
+- `--config <path>`;
+- `--port`, which overrides the file's `port`;
+- `--log-prompts` and the CLI's `--verbose`.
+
+Names and `--config` together are refused (my call): one place says what
+is served.
+
+**Removed from the command line:** `--lazy`, `--draft`, `--draft-tokens`,
+`--vlm`, `--embedding`, `--speech`, `--image`, `--max-tokens`,
+`--reasoning-budget`, `--hedge-limit`, `--repeat-limit`,
+`--limit-answers`, `--prefill-step`, `--python`. `serveArgv.ts`'s grouping
+(`groupServeArgv`, `optionsByModel`, `NAMING_FLAGS`, `valueFlagsOf`,
+`argvAfterServe`) goes away with them. A name on the command line is a
+model entry with nothing but `model`.
+
+**The file:**
+
+```json
+{
+  "port": 8080,
+  "maxTokens": 16384,
+  "python": "~/.agency-agent/mlx-env/bin/python",
+  "llamaServer": "/opt/homebrew/bin/llama-server",
+  "models": [
+    "qwen3.5-2b",
+    { "model": "qwen3-coder-30b-a3b-mlx", "reasoningBudget": 8000 },
+    { "model": "unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M", "engine": "llama-cpp", "lazy": true },
+    { "model": "some-vision-chat-mlx", "engine": "mlx-vlm" },
+    { "model": "mlx:org/embedder", "kind": "embedding" },
+    { "model": "big-model-mlx", "draft": "small-model-mlx", "draftTokens": 3 }
+  ]
+}
+```
+
+**The schema** (zod 4, in its own file under `lib/local/`; `.strict()`, so
+a misspelt key is an error, not ignored):
+
+| Server field | Type | Default |
+|---|---|---|
+| `port` | int 0–65535 | 8080 |
+| `maxTokens` | int > 0 | 16384 |
+| `python` | string | as today: `client.mlx.python`, `AGENCY_MLX_PYTHON`, `~/.agency-agent/mlx-env/bin/python` |
+| `llamaServer` | string | `client.llamaCpp.server`, `AGENCY_LLAMA_SERVER`, `llama-server` on `PATH` |
+| `logPrompts` | bool | false |
+| `models` | array of a name or a model entry, at least one | — |
+
+| Model field | Type | Means |
+|---|---|---|
+| `model` | string | any name `agency local` takes |
+| `kind` | `chat` `embedding` `speech` `image` `vision` | only when the files don't say |
+| `engine` | `mlx` `mlx-vlm` `llama-cpp` | a chat model's program; see below |
+| `lazy` | bool | load on first request, stop when idle and memory is short |
+| `draft`, `draftTokens` | string, int > 0 | as `--draft` and `--draft-tokens` were |
+| `reasoningBudget`, `hedgeLimit`, `repeatLimit` | int ≥ 0 | as the flags were, now per model |
+| `limitAnswers` | bool | as the flag was, now per model |
+| `prefillStep` | int > 0 | as the flag was, now per model |
+
+The field is `model`, not `name` as in the first sketch (my call). It's the
+word the OpenAI request, `/v1/models`, the status list and every route use.
+
+The settings that were server-wide (the reply limits, `prefillStep`) are
+now per model. They only ever applied to mlx-lm chat models, and they go
+to each model's own process (`ChatServerSettings`).
+
+**`engine`** names the program that runs a chat model: `mlx` (mlx_lm),
+`mlx-vlm`, or `llama-cpp` (`llama-server`). It's optional, and filled in
+from the model: GGUF files give `llama-cpp`, MLX files give `mlx`. An
+engine the files can't run (`llama-cpp` for an MLX repo, `mlx` for a
+`.gguf`) is refused, naming the engine the files need. `mlx-vlm` is the one
+real choice. A model of another kind takes no `engine`; its kind decides
+the program. The startup banner and `agency local list` show each chat
+model's engine, so it's always visible. Catalog names stay one set of files
+each. A name that means "this model on whichever engine" is a bigger
+catalog change and out of scope.
+
+**Checks beyond the schema**, each with a message naming the model:
+- a field the model's engine or kind doesn't take (`draft` on a GGUF or
+  non-chat model, reply limits on anything but `mlx`);
+- the same model twice;
+- `draftTokens` without `draft`.
+
+Today's `flagsNobodyTakes` and `joinLazyPairs` go away: the first because
+a setting now sits on the model it's for, the second because a model is
+named once.
+
+**Errors** print the zod path: `models[2].engine: Invalid option: expected
+one of "mlx"|"mlx-vlm"|"llama-cpp"`. A relative path in the file (a model
+directory, `python`, `llamaServer`) is taken from the file's folder, as
+`adaptersDir` is from `agency.json`'s.
+
+**Messages that print a command.** About ten messages in `lib/` tell the
+person to run `agency local serve --embedding X` and the like, and the 404
+prints `Start it with: agency local serve …`. Each one changes:
+- to a plain `agency local serve X`, now that the kind is read from the
+  model; or
+- to the config entry that does it, such as `{"model": "X", "kind":
+  "embedding"}`, when a plain name can't.
+
+**`serve()`** takes the same thing: `serve(config: ServeConfig)`, the
+parsed file's type, with `log` beside it in the options. `ServedModel`
+becomes the model entry's type, inferred from the schema. The
+`ServeTarget` list that `serveTargets` takes is built from the entries,
+so there's still one way into the server.
+
+### 2. Loading a model
 
 **Route.** `POST /v1/agency/load`, admin rules (local host,
 `content-type: application/json`).
@@ -130,11 +268,13 @@ shares, which costs more than the odd name. The docs say plainly that the
 ```json
 { "model": "qwen3-coder-30b-a3b-mlx" }
 { "model": "mlx:org/repo", "kind": "embedding" }
-{ "model": "some-vision-chat", "vlm": true }
+{ "model": "some-vision-chat-mlx", "engine": "mlx-vlm", "reasoningBudget": 4000 }
 ```
 
-The body takes the fields of `ServedModel` that make sense for one model:
-`model`, `kind`, `vlm`. Not `draft`, and not `lazy` (see below).
+The body is one model entry of the config file, checked by the same
+schema. The route refuses `"lazy": false` and `draft` with a 400 (my
+call: nothing is silently ignored). A model loaded over HTTP is always
+lazy, and a draft is only for the app that owns the server.
 
 **Names.** Every route and handle method that takes a model (load,
 unload, cancel) takes either of two names (my call):
@@ -154,10 +294,10 @@ name where the served name appears.
 1. Look the name up (see Names). A name `serve` would refuse gets a 400
    with `serve`'s message.
 2. If it is served already, load it (`pool.load`). A model that is ready
-   answers at once. If it is served with another runtime or kind than the
-   body asks for (say `vlm: true` for a model served on mlx-lm), answer 409
-   naming how it is served (my call). Load never changes how a model is
-   served.
+   answers at once. If the body asks for another engine or kind than it is
+   served with (say `"engine": "mlx-vlm"` for a model served on mlx), or
+   for other settings, answer 409 naming how it is served (my call). Load
+   never changes how a model is served.
 3. Otherwise add it: plan it, add the plan to the pool and to the front
    door's list, then load it.
 4. Answer when the load ends: `200 {"model": "<served name>", "state":
@@ -199,15 +339,15 @@ and the model goes back off the list.
 **The 404 for a model that isn't served** keeps the `serve` command and
 adds the load route as a second way.
 
-**The handle.** `ServeHandle.load` takes `string | ServedModel`, adds a
+**The handle.** `ServeHandle.load` takes a name or a model entry, adds a
 model it doesn't serve through the same code as the route, and resolves
-with the served name. It honours every field of `ServedModel`, `lazy`,
-`draft` and `draftTokens` included (my call). The app that owns the server
+with the served name. It honours every field of the entry, `lazy`, `draft`
+and `draftTokens` included (my call). The app that owns the server
 may pin a model, so Perry's own server can keep the model it loaded. A
 model added with no `lazy` is pinned, as at startup. `models` becomes a
 getter, so it is always current and no caller changes.
 
-### 2. Unloading a model
+### 3. Unloading a model
 
 **Route.** `POST /v1/agency/unload`, admin rules.
 
@@ -236,7 +376,7 @@ load.
 `ServeHandle.unload` keeps its behaviour, with no busy check. The app that
 owns the server decides.
 
-### 3. Cancelling one request
+### 4. Cancelling one request
 
 No new code. Closing a request already cancels it alone (see "What already
 works").
@@ -253,22 +393,21 @@ works").
   streamed keeps generating after its client leaves ("A reply you gave up
   on keeps running" in `docs/dev/llm/mlx-local-models.md`).
 
-### 4. GGUF models on the server
+### 5. GGUF models on the server
 
 **What is accepted.** A GGUF chat model, named any way `agency local`
 names one: a catalog name, an alias, an `hf:` URI, or a `.gguf` path. It
-can be named on the command line (plain or `--lazy`), in `serve()`, or to
-the load route. The picker (`serveChoices`) offers downloaded GGUF chat
-models too. `serve` never downloads: a GGUF model that isn't downloaded is
-refused with the download command. Watch for `_registerLocalModel`, which
-downloads. Resolving for `serve` must use a lookup that doesn't.
+can be named on the command line, in the config file, in `serve()`, or to
+the load route. Its engine is `llama-cpp`. The picker (`serveChoices`)
+offers downloaded GGUF chat models too. `serve` never downloads: a GGUF
+model that isn't downloaded is refused with the download command. Watch
+for `_registerLocalModel`, which downloads. Resolving for `serve` must use
+a lookup that doesn't.
 
-**What is refused**, each with a message: a GGUF model of another kind,
-`--draft` on a GGUF model, `--vlm` on a GGUF model. The mlx_lm-only
-settings (`--reasoning-budget`, `--hedge-limit`, `--repeat-limit`,
-`--limit-answers`, `--prefill-step`) aren't taken by a GGUF model.
-`flagsNobodyTakes` already refuses a setting that no model in the command
-takes. `--max-tokens` applies, because the front door enforces it.
+**What is refused** (the checks in part 1), each with a message: a GGUF
+model of another kind, and `draft`, `engine: "mlx"`/`"mlx-vlm"`, the reply
+limits or `prefillStep` on a GGUF entry. `maxTokens` applies, because the
+front door enforces it.
 
 **The process.** A third chat runtime beside `mlx-lm` and `mlx-vlm`: the
 program `llama-server`, started as
@@ -282,8 +421,8 @@ model's own chat template, which tool calls need. `ChatRuntimeSpec`
 assumes Python (`modules`). Generalise that to a check of the runtime's
 program, so `llama-server` fits.
 
-**Finding `llama-server`.** In the same order as Python: `--llama-server
-<path>`, then `client.llamaCpp.server` in `agency.json`, then
+**Finding `llama-server`.** In the same order as Python: the config's
+`llamaServer`, then `client.llamaCpp.server` in `agency.json`, then
 `AGENCY_LLAMA_SERVER`, then `llama-server` on `PATH`. If none is found,
 the message says `brew install llama.cpp`. Agency doesn't install it.
 Record the version it was tested with in the dev doc, as for mlx-lm.
@@ -335,7 +474,7 @@ estimate it.
 node-llama-cpp settings and don't apply. The served model uses its own
 template.
 
-### 5. Apps calling the server
+### 6. Apps calling the server
 
 Nothing changes in smoltalk or in `resolveLocalRunFlag`. An app calls a
 served model, MLX or GGUF, with provider `mlx`, the server's address, and
@@ -344,8 +483,13 @@ GGUF model and explains the name.
 
 ## Docs to update
 
-- `docs/site/cli/local.md`: the load and unload routes, GGUF in `serve`,
-  `--llama-server`, how to cancel one request.
+- `docs/site/cli/local.md`: the new command line, the config file and
+  its fields, the load and unload routes, GGUF in `serve`, how to cancel
+  one request. Every example that uses a removed flag moves to a config
+  file.
+- Every other page that shows `agency local serve` with a removed flag:
+  `guide/image-generation.md`, `packages/lora/index.md`,
+  `stdlib/image.md`, `stdlib/vision.md`, `stdlib/agency/local.md`.
 - `docs/site/guide/using-local-models.md`: sharing one server between apps,
   and a served GGUF model.
 - `docs/dev/llm/mlx-local-models.md`: a section on adding a model at run
@@ -357,6 +501,13 @@ GGUF model and explains the name.
 ## Tests
 
 Unit tests with the existing fakes (`PoolDeps`, `ServeDeps`):
+
+- Config: a good file parses; a misspelt key, a wrong type and an unknown
+  engine each fail with their path; a string in `models` is an entry; a
+  relative path is taken from the file's folder; `--port` overrides;
+  names with `--config` are refused; the checks beyond the schema; the
+  engine is filled in from the files, and a contradicting one is refused.
+  The tests of `serveArgv.ts` go with it.
 
 - Load: a new model is added and served; an already-served one loads; a
   ready one answers at once; a served name and a catalog name both work; a
@@ -403,8 +554,9 @@ The builder checks these against `llama-server` before relying on them:
   existing `STATUS_FOR_REFUSAL` table.
 - The context size and slot count passed to `llama-server`.
 - The wrapper's file name and where it lives.
-- Splitting this into PRs. A natural order: load/unload (with the cancel
-  test and docs), then GGUF.
+- Splitting this into PRs. The order: the config (it defines the model
+  entry the rest reuses), then load/unload with the cancel test and
+  docs, then GGUF.
 
 ## For Perry, later
 
@@ -416,4 +568,5 @@ Not part of this work, recorded so the Perry spec can build on it:
   the way an MLX repo id does.
 - Load and Unload buttons are possible for This Mac only.
 - Perry starting its own server (ADI-393) can use `serve()` and its
-  handle's `load`.
+  handle's `load`. Perry's engine doesn't call `serve()` today, so the
+  breaking change to `serve()` costs Perry nothing.

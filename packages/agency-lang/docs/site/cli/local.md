@@ -189,7 +189,25 @@ A field the model's program does not take is refused, naming the model: `draft` 
 
 The decision whether a model fits is an estimate: its size on disk, plus 4 GB for an image model or 1 GB for any other kind, against the memory available now less a small reserve. `AGENCY_ALLOW_MEMORY_OVERCOMMIT=1` loads a lazy model even when the estimate says no, for a machine where it is too cautious.
 
-Three routes under `/v1/agency/` are about the server itself. `GET /v1/agency/status` lists each model's state. `POST /v1/agency/cancel` with `{"model": "..."}` ends every request running on that model. `POST /v1/agency/shutdown` stops the server, which then exits as it does on Ctrl-C. The two POST routes take `content-type: application/json`, and all three answer requests made to `127.0.0.1` or `localhost` only.
+Five routes under `/v1/agency/` are about the server itself. Each POST takes `content-type: application/json`, and all five answer requests made to `127.0.0.1` or `localhost` only, so an app on another machine can use the models but not manage them. A route that takes a model takes the name the server lists it under or any name `serve` takes, such as a catalog name.
+
+| Route | What it does |
+|---|---|
+| `GET /v1/agency/status` | each model's state, error, requests in progress, and when it was last used |
+| `POST /v1/agency/load` | loads a model, adding it when it is not served, and answers `{"model": "<served name>", "state": "ready"}` once it is ready |
+| `POST /v1/agency/unload` | stops a model's process to free its memory, and answers `{"model": ..., "state": "stopped"}` |
+| `POST /v1/agency/cancel` | ends every request running on a model, other apps' requests included |
+| `POST /v1/agency/shutdown` | stops the server, which then exits as it does on Ctrl-C |
+
+The body of a load is one model entry of the serve config, with only `model`, `kind`, `backend`, `vlm`, the reply limits, and `prefillStep`; `lazy` and `draft` are refused. A model loaded this way is lazy, so when memory runs short and it is idle, another lazy model can stop it, and its next request loads it again. A load of a model the server already serves answers once it is ready, and a load that asks for it another way than it is served (`"vlm": true` for a model on mlx_lm, another reasoning budget) gets a 409. A model whose first load fails is not listed. The load goes on if the caller hangs up. Loading takes from seconds to minutes, so give the request a long timeout.
+
+An unload never ends a request. While the server has a request for the model, even one waiting for another model to load, or while the model loads, it answers 409 and the caller tries again later. The model stays listed: a lazy one loads again on its next request, and one named at startup is refused (503) until something loads it.
+
+Every load and unload runs one at a time, so an unload, or another app's lazy load, waits behind a large model that is loading.
+
+**Cancelling one request.** Close it. A request whose client goes away is stopped at its next token, and the others on the same model carry on. An Agency run does this when it is cancelled. The one exception is a vision chat (`vlm`) request that is not streamed, which runs to the end. `POST /v1/agency/cancel` is for the person running the server: it ends every request on the model.
+
+**`default_model`** names the one served model while exactly one is served. On a server several apps share, loading a second model ends it, so a client of a shared server names its model.
 
 Image models run on diffusers rather than MLX. Any diffusers model is served as an image model:
 

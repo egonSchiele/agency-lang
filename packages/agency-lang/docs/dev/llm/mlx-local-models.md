@@ -398,6 +398,51 @@ its doc comment has the table by kind. When a cancelled request had
 reached a process that keeps running, the model is unloaded and, unless
 lazy, loaded again.
 
+**Cancelling one request** needs nothing of the door's own. An Agency
+run that is cancelled aborts its HTTP request (`llm` passes the run's
+abort signal, and smoltalk's `mlx` client honours it). The door sees the
+client close and destroys its own request to the process, which stops
+that request alone. `POST /v1/agency/cancel` ends every request on a
+model, other apps' too, and is for the person running the server. The
+gap is mlx-vlm without streaming (see "A reply you gave up on keeps
+running").
+
+**Adding a model at run time.** The pool's model list is no longer fixed
+at startup. `pool.add(plan)` puts the record straight into `loading`,
+with the `loaded` promise requests wait on, and queues its load in the
+same call. So a request, or a second load, that arrives before the queued
+load runs waits for it instead of being refused as stopped (a pinned
+model) or starting a load of its own (a lazy one). If that first load
+fails, the same queued job drops the record, before any other job can see
+it, and `loadRecord` refuses a record that is no longer in the pool, so a
+load queued behind the failed add starts nothing. The front door reads
+`pool.models()` on every request and makes a model's `inProgress` list on
+its first request.
+
+`createLoader` in `loadModel.ts` is what the load route and the handle's
+`load` share. It looks the name up with `servedNameOf` (a listed name, or
+what a catalog name resolves to; requests themselves keep using
+`servedModelFor`), loads a served model with `pool.load`, and adds a new
+one with `pool.add` after planning it as `serve` would and checking its
+kind's Python modules. It keeps how each model is served (`ServedAs`: the
+entry, and the kind, backend and runtime as planned). A load that sets a
+field the served model has another way is a `conflict` (409); a field it
+leaves out matches, and the kind, backend and `vlm` are compared with the
+plan because the entry may have left them to the files. Every failure is a
+`PoolRefusal`; `invalid` (400) and `conflict` (409) joined the reasons for
+this. The route takes `checkLoadEntry`'s subset of the entry and forces
+`lazy`; the handle honours every field, so the app that owns the server
+can pin a model. `loaderFor` in `localServe.ts` records a new plan in
+`plannedByName`, which the pool's `spawn` reads, but never replaces the
+plan of a model that is served.
+
+**Unloading over HTTP.** The unload route refuses (409) while the door has
+a request for the model in `inProgress` or the model is `loading`.
+`inProgress` counts a request from the moment it arrives, including one
+queued behind another model's load; the pool's `requestsInProgress` counts
+it only once it holds the model, so it cannot be the test. The handle's
+`unload` keeps no such check: the app that owns the server decides.
+
 **Shutting down.** `close` refuses new requests, signals every process at
 once, waits `STOP_GRACE_MS`, sends SIGKILL to the rest and waits for
 their exits, then closes the port. The signal goes out before the wait is
@@ -408,8 +453,9 @@ called. `POST /v1/agency/shutdown` resolves `shutdownRequested`, which is
 chained to `close`; `localServe` waits on it beside `failure` and exits 0.
 
 **Routes the door answers itself** are rows of `adminRoutes`:
-`GET /v1/models`, `GET /v1/agency/status`, `POST /v1/agency/cancel`, and
-`POST /v1/agency/shutdown`. `adminRefusal` holds the two rules for the
+`GET /v1/models`, `GET /v1/agency/status`, `POST /v1/agency/load` (when
+the door is given a loader), `POST /v1/agency/unload`,
+`POST /v1/agency/cancel`, and `POST /v1/agency/shutdown`. `adminRefusal` holds the two rules for the
 `/v1/agency/` routes. The `Host` header must be `127.0.0.1:<port>` or
 `localhost:<port>`: a web page can reach 127.0.0.1 under a hostname of
 its own, and then the browser treats the page and the server as one

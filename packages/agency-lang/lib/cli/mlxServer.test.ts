@@ -1,5 +1,5 @@
 import { MLX_VLM_RULES } from "./vlmChat.js";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import * as http from "node:http";
 import { servedModelFor, startFrontDoor, type DoorLogging, type FrontDoor } from "./mlxServer.js";
 import { createModelPool, type ModelPlan, type ModelPool } from "./modelPool.js";
@@ -947,6 +947,140 @@ describe("the load route", () => {
     await expect
       .poll(() => pool.status().find((row) => row.model === "org/slow")?.state)
       .toBe("ready");
+  });
+});
+
+describe("the unload route", () => {
+  let fake: Fake;
+  let pool: ModelPool;
+  let door: FrontDoor;
+  /** Opens the load of "org/gated" when called. */
+  let openGate: () => void;
+
+  function planOf(model: string, lazy: boolean): ModelPlan {
+    return {
+      model,
+      upstreamModel: `/models/${model}`,
+      label: `the server for ${model}`,
+      kind: "chat",
+      rules: null,
+      lazy,
+      needBytes: 0,
+      stopsOnClose: () => true,
+    };
+  }
+
+  beforeEach(async () => {
+    fake = await fakeServer("any");
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    pool = createModelPool(
+      [planOf("org/gated", true), planOf("org/lazy", true), planOf("org/pinned", false)],
+      {
+        now: Date.now,
+        spawn: async () => ({ child: exitsWhenKilled(), port: fake.port }),
+        waitReady: async (plan) => {
+          if (plan.model === "org/gated") {
+            await gate;
+          }
+        },
+        availableMemory: async () => ({ available: 1e12, total: 1e12 }),
+        allowOvercommit: false,
+        log: () => {},
+        wait: async () => {},
+      },
+    );
+    await pool.load("org/pinned");
+    door = await startFrontDoor(0, pool);
+  });
+
+  afterEach(async () => {
+    openGate();
+    await door.close();
+    fake.server.close();
+  });
+
+  const url = (path: string) => `http://127.0.0.1:${door.port}${path}`;
+  const chat = (model: string, headers: Record<string, string> = {}, signal?: AbortSignal) =>
+    fetch(url("/v1/chat/completions"), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ model, messages: [] }),
+      signal,
+    });
+  const unload = (model: string) =>
+    fetch(url("/v1/agency/unload"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model }),
+    });
+  const stateOf = (model: string) => pool.status().find((row) => row.model === model)?.state;
+
+  it("answers 404 for a model it does not serve", async () => {
+    expect((await unload("org/nope")).status).toBe(404);
+  });
+
+  it("answers 409 while a request runs, and the request finishes", async () => {
+    const running = chat("org/pinned", { "x-slow": "1" });
+    await expect
+      .poll(() => pool.status().find((row) => row.model === "org/pinned")?.requestsInProgress)
+      .toBe(1);
+    const res = await unload("org/pinned");
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("1");
+    const finished = await running;
+    expect(finished.status).toBe(200);
+    expect(await finished.text()).toContain("data: one");
+    expect(stateOf("org/pinned")).toBe("ready");
+  });
+
+  it("answers 409 while a request waits in the queue behind another model's load", async () => {
+    const gatedLoad = pool.load("org/gated");
+    const waiting = chat("org/lazy");
+    // The request is in the door and queued behind the gated load.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await unload("org/lazy")).status).toBe(409);
+    openGate();
+    await gatedLoad;
+    expect((await waiting).status).toBe(200);
+  });
+
+  it("answers 409 while the model loads, and the load finishes", async () => {
+    const gatedLoad = pool.load("org/gated");
+    await expect.poll(() => stateOf("org/gated")).toBe("loading");
+    expect((await unload("org/gated")).status).toBe(409);
+    openGate();
+    await gatedLoad;
+    expect(stateOf("org/gated")).toBe("ready");
+  });
+
+  it("stops an idle model, and a lazy one loads again on its next request", async () => {
+    expect((await chat("org/lazy")).status).toBe(200);
+    const res = await unload("org/lazy");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ model: "org/lazy", state: "stopped" });
+    expect((await chat("org/lazy")).status).toBe(200);
+    expect(stateOf("org/lazy")).toBe("ready");
+  });
+
+  it("refuses a request for an unloaded startup model until it is loaded", async () => {
+    expect((await unload("org/pinned")).status).toBe(200);
+    expect((await chat("org/pinned")).status).toBe(503);
+    await pool.load("org/pinned");
+    expect((await chat("org/pinned")).status).toBe(200);
+  });
+
+  it("leaves another request on the same model running when one client closes", async () => {
+    const first = new AbortController();
+    const closed = chat("org/pinned", { "x-slow": "1" }, first.signal);
+    const kept = chat("org/pinned", { "x-slow": "1" });
+    const firstRes = await closed;
+    first.abort();
+    await firstRes.text().catch(() => "");
+    const keptRes = await kept;
+    expect(keptRes.status).toBe(200);
+    expect(await keptRes.text()).toBe("data: one\n\n");
   });
 });
 

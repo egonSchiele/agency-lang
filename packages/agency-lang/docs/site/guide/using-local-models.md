@@ -236,7 +236,20 @@ Each entry in `models` is a name, or an object that says how to serve that model
 
 You can serve several models at once. Agency starts one `mlx_lm.server` for each of them and puts a single port in front. Each model stays in memory for as long as the command runs, so watch the total against the memory your Mac has. Agency warns you when the models add up to more than that, and starts them anyway.
 
-A server uses memory beyond its weights while it works, and it cuts short a reply that goes in circles. Both are covered under [What is different about a local model](#what-is-different-about-a-local-model) below, along with the flags that tune them.
+A server uses memory beyond its weights while it works, and it cuts short a reply that goes in circles. Both are covered under [What is different about a local model](#what-is-different-about-a-local-model) below, along with the settings that tune them.
+
+### Share one server between apps
+
+Several programs that each load their own copy of a large model run out of memory. Instead, run one `agency local serve` and point every program at it. Requests to one model from several programs share its one copy: the server batches them, and a program that cancels a call stops only its own request.
+
+A program can add a model to the running server, and free one, without a restart:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/agency/load -H 'content-type: application/json' -d '{"model": "qwen3.5-9b-mlx"}'
+curl -s http://127.0.0.1:8080/v1/agency/unload -H 'content-type: application/json' -d '{"model": "qwen3.5-9b-mlx"}'
+```
+
+A model loaded this way is lazy, so it gives way to another when memory runs short and it is idle. An unload never ends another program's request: while the model is in use, it answers 409. These routes answer only on the server's own machine. The [command reference](/cli/local#serving-models) has the details.
 
 ### Run against the server
 

@@ -77,7 +77,7 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   if (writable.some((target) => isInside(agentHome, target))) return null;
   return {
     writable,
-    protected: repo.protected,
+    protected: [...repo.protected, ...sharedCaches(place.cacheDir)],
     pinned: repo.pinned,
     unreadable: isInside(agentHome, home) ? [home] : [home, agentHome],
     hidden: TOOL_SECRETS.map((secret) => path.join(home, secret)),
@@ -92,6 +92,13 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   };
 }
 
+/** Folders in the writable cache folder that builds outside the sandbox
+ *  load compiled code from: clang's module cache. A command that wrote one
+ *  could plant a module that such a build then runs. */
+function sharedCaches(cacheDir: string | null): string[] {
+  return cacheDir === null ? [] : [path.join(spell(cacheDir), "clang")];
+}
+
 /** Variables that let common tools run in the sandbox. `cacheFolder` is
  *  one the sandbox can write. */
 function toolVariables(cacheFolder: string): Record<string, string> {
@@ -100,9 +107,12 @@ function toolVariables(cacheFolder: string): Record<string, string> {
     // version's signature online. The installed pnpm runs instead.
     pnpm_config_manage_package_manager_versions: "false",
     // swiftc and clang write their module cache in ~/.cache/clang otherwise.
-    // Not clang's own folder in the cache folder: builds outside the sandbox
-    // name it by another spelling (/var for /private/var), and clang refuses
-    // a module built under another path.
+    // The sandbox gets a folder of its own, for two reasons. Builds outside
+    // the sandbox load modules from clang's own folder, so a module the agent
+    // planted there would run outside; `sharedCaches` keeps that folder
+    // read-only. And those builds spell its path /var/..., where the
+    // sandbox spells it /private/var/..., and clang refuses a module built
+    // under the other spelling.
     CLANG_MODULE_CACHE_PATH: path.join(cacheFolder, "agency-sandbox", "ModuleCache"),
   };
 }

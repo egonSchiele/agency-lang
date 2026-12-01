@@ -220,6 +220,19 @@ describe.skipIf(!isMac)("the real sandbox", () => {
     expect(ran).toMatchObject({ code: 0 });
   });
 
+  it("cannot write clang's module cache, and writes its own", { timeout: TIMEOUT }, async () => {
+    const clang = path.join(realpathSync(printed("getconf", ["DARWIN_USER_CACHE_DIR"])), "clang");
+    const planted = path.join(clang, "ModuleCache", "agency-sandbox-probe.pcm");
+    expectBlocked(
+      await sh(`mkdir -p '${path.dirname(planted)}' && touch '${planted}'`),
+      "Operation not permitted",
+    );
+    expect(existsSync(planted)).toBe(false);
+    const own = place.sandbox.environment.CLANG_MODULE_CACHE_PATH;
+    const probe = path.join(own, "agency-sandbox-probe");
+    expect((await sh(`mkdir -p '${own}' && touch '${probe}' && rm '${probe}'`)).code).toBe(0);
+  });
+
   it("runs node", { timeout: TIMEOUT }, async () => {
     const ran = await sh("node -e 'console.log(1+1)'");
     expect(ran.code).toBe(0);

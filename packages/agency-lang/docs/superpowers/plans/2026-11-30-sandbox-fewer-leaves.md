@@ -13,7 +13,9 @@ Perry's review of the sandbox (egonSchiele/perry#119) measured both failures wit
 - `pnpm --version` in agency-lang hung until it was killed. agency-lang pins `pnpm@12.4.2`, the installed pnpm is 12.6.0, and pnpm switches to the pinned version. The switch checks the version's signature against the npm registry, which the sandbox cannot reach. With `pnpm_config_manage_package_manager_versions=false`, pnpm answers in under a second. With it, `pnpm run lint:structure` in agency-lang and a vitest file and `pnpm run typecheck:ts` in Perry passed in the sandbox. npm ignores the `pnpm_config_` name, so it prints no warning.
 - `swift build` failed twice. `swiftc` writes its module cache to `~/.cache/clang/ModuleCache`, which the sandbox cannot write. `CLANG_MODULE_CACHE_PATH` pointed at the user cache folder fixes that. And SwiftPM builds `Package.swift` inside its own `sandbox-exec`, which cannot run inside ours. `swift build --disable-sandbox` fixes that, and no environment variable does. With both, a new package built and ran.
 
-An earlier version of this plan also protected git history in the sandbox. The owner dropped it: it was the most complex part, and it protected against an accident that rarely happens. The review of that version is `2026-11-30-sandbox-fewer-leaves-review.md`.
+An earlier version of this plan also protected git history in the sandbox. The owner dropped it: it was the most complex part, and it protected against an accident that rarely happens.
+
+The PR's review added one change: clang's own module cache, `clang` in the user cache folder, is `protected`. Builds outside the sandbox load compiled modules from it, and since 0.49.0 a sandboxed command could write it.
 
 ## What changes
 

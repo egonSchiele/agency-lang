@@ -181,7 +181,7 @@ function looksSecret(name: string, value: string): boolean {
  *  the common ones in the environment out. */
 export function sandboxedEnvironment(
   env: Record<string, string>,
-  variables: Record<string, string> = {},
+  variables: Record<string, string>,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {

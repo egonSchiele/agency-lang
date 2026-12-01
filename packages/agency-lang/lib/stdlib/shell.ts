@@ -170,7 +170,7 @@ function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
     `This command ran in a sandbox. It can write only in ${sandbox.writable[0] ?? ""} and temp folders, ` +
     "it cannot read the rest of the home folder, and it has no network or local ports. " +
     `If that is why it failed, ${rerun}. ` +
-    "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here; pass it `--disable-sandbox`."
+    "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`."
   );
 }
 

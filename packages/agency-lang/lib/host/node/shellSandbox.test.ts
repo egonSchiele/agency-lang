@@ -374,6 +374,13 @@ describe("shellSandboxFor", () => {
     );
   });
 
+  it("keeps clang's own module cache read-only", () => {
+    const { place } = fixture();
+    const clang = path.join(real(place.cacheDir), "clang");
+    expect(sandboxOf(place).protected).toContain(clang);
+    expect(sandboxOf({ ...place, cacheDir: null }).protected).not.toContain(clang);
+  });
+
   it("no cache folder leaves it out of writable", () => {
     const { place } = fixture();
     expect(sandboxOf({ ...place, cacheDir: null }).writable).toHaveLength(3);

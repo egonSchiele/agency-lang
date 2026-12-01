@@ -96,23 +96,26 @@ describe("a host's shell sandbox", () => {
   });
 
   it("a sandboxed command does not get secrets from the environment", () => {
-    const env = sandboxedEnvironment({
-      PATH: "/bin",
-      HOME: "/h",
-      OPENAI_API_KEY: "a",
-      GITHUB_TOKEN: "b",
-      aws_secret_access_key: "c",
-      DB_PASSWORD: "d",
-      GOOGLE_APPLICATION_CREDENTIALS: "e",
-      OPENAI_APIKEY: "f",
-      GITHUB_PAT: "g",
-      NPM_CONFIG__AUTH: "h",
-      PGPASSWORD: "i",
-      DATABASE_URL: "postgres://me:hunter2@db/app",
-      PLAIN_URL: "https://example.com/a",
-      PATH_EXTRA: "/x",
-      LANG: "en_US.UTF-8",
-    });
+    const env = sandboxedEnvironment(
+      {
+        PATH: "/bin",
+        HOME: "/h",
+        OPENAI_API_KEY: "a",
+        GITHUB_TOKEN: "b",
+        aws_secret_access_key: "c",
+        DB_PASSWORD: "d",
+        GOOGLE_APPLICATION_CREDENTIALS: "e",
+        OPENAI_APIKEY: "f",
+        GITHUB_PAT: "g",
+        NPM_CONFIG__AUTH: "h",
+        PGPASSWORD: "i",
+        DATABASE_URL: "postgres://me:hunter2@db/app",
+        PLAIN_URL: "https://example.com/a",
+        PATH_EXTRA: "/x",
+        LANG: "en_US.UTF-8",
+      },
+      {},
+    );
     expect(Object.keys(env).sort()).toEqual(["HOME", "LANG", "PATH", "PATH_EXTRA", "PLAIN_URL"]);
   });
 

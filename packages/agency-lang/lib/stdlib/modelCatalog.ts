@@ -1051,7 +1051,8 @@ function servesAs(uri: string, model: string): boolean {
   if (!uri.startsWith("hf:")) {
     return false;
   }
-  if (isInGgufModelDir(model, uri)) {
+  // A GGUF model on `agency local serve` is named by its URI without `hf:`.
+  if (uri.slice("hf:".length) === model || isInGgufModelDir(model, uri)) {
     return true;
   }
   const gguf = /^hf:([^/]+)\/([^:]+):([^:]+)$/.exec(uri);

@@ -47,6 +47,7 @@ import {
 import type { ModelKind } from "../stdlib/modelKind.js";
 import { startFrontDoor, servedModelFor, type FrontDoor } from "./mlxServer.js";
 import { createLoader, type ServedAs } from "./loadModel.js";
+import { LLAMA_SERVER_RULES } from "./llamaServerRules.js";
 import {
   ggufFileOf,
   llamaServerArgs,
@@ -1602,7 +1603,7 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
     flags: [],
     bannerNote: "",
     example: servedGgufExample,
-    rules: null,
+    rules: LLAMA_SERVER_RULES,
     stopsOnClose: () => true,
     readiness: LLAMA_SERVER_READINESS,
     llamaServer: true,

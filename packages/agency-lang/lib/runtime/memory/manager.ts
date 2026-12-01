@@ -529,7 +529,7 @@ export class MemoryManager {
     if (MemoryManager.LOCAL_PROVIDERS.includes(provider)) {
       const get =
         provider === "mlx"
-          ? "Serve one with: agency local serve --embedding <model>."
+          ? "Serve one with: agency local serve <embedding model>."
           : "Download one with: agency local download nomic-embed-text.";
       return (
         `[memory] semantic recall (Tier-2) disabled: provider "${provider}" needs an ` +

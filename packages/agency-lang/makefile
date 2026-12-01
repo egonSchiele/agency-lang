@@ -99,6 +99,7 @@ build:
 	cp lib/cli/runShim/*.mjs dist/lib/cli/runShim/
 	$(TSC_ALIAS)
 	cp lib/cli/mlxChatServer.py dist/lib/cli/mlxChatServer.py
+	cp lib/cli/llamaServerWrapper.mjs dist/lib/cli/llamaServerWrapper.mjs
 	cp lib/cli/mlxEmbedServer.py dist/lib/cli/mlxEmbedServer.py
 	cp lib/cli/localServerCommon.py dist/lib/cli/localServerCommon.py
 	cp lib/cli/mlxSpeechServer.py dist/lib/cli/mlxSpeechServer.py

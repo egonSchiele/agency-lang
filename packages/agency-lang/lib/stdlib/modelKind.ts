@@ -119,5 +119,5 @@ export function kindOfFacts(facts: DirFacts): ModelKind | null {
   return KIND_RULES.find((rule) => rule.matches(facts))?.kind ?? null;
 }
 
-/** Architectures validated for chat with images through serve --vlm. */
+/** Architectures validated for chat with images: a serve entry with `vlm`. */
 export const VLM_ARCHITECTURES = ["Qwen3_5ForConditionalGeneration"];

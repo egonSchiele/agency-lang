@@ -260,7 +260,7 @@ export function checkLocalImageArgs(
     return {
       error:
         `"${model}" is ${what}. Local image models are diffusers models served by ` +
-        "agency local serve --image, such as z-image-turbo.",
+        "agency local serve, such as z-image-turbo.",
     };
   }
   return { servedName: _mlxServedName(resolved) };

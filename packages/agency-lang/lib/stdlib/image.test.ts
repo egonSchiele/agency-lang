@@ -294,7 +294,7 @@ describe("_generateImageLocal", () => {
   // The runtime registers the provider when it loads provider modules; the
   // tests call the stdlib function directly, so they register it here.
   beforeAll(() => registerMlxImageProvider());
-  // A stand-in for `agency local serve --image`: records each request body
+  // A stand-in for `agency local serve` with an image model: records each request body
   // and answers with whatever the test sets.
   let server: http.Server;
   let baseUrl = "";
@@ -445,7 +445,7 @@ describe("_generateImageLocal", () => {
         NO_INPUTS,
       );
       expect(r.success === false && r.error).toBe(
-        "generateImageLocal failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve --image z-image-turbo",
+        "generateImageLocal failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve z-image-turbo",
       );
     });
   });
@@ -762,7 +762,7 @@ describe("_generateImageLocal", () => {
 
 describe("generateImage from agency-lang/local, beside generateImageLocal", () => {
   beforeAll(() => registerMlxImageProvider());
-  // A stand-in for `agency local serve --image` that records each body.
+  // A stand-in for `agency local serve` with an image model that records each body.
   let server: http.Server;
   let baseUrl = "";
   let requests: Record<string, unknown>[] = [];
@@ -914,7 +914,7 @@ describe("generateImage from agency-lang/local, beside generateImageLocal", () =
     expect(made).toEqual({
       success: false,
       error:
-        "generateImage failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve --image z-image-turbo",
+        "generateImage failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve z-image-turbo",
     });
   });
 });

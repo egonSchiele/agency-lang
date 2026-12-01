@@ -9,6 +9,9 @@ export type RequestRules = {
   parts: Record<string, PartCheck>;
   moved: FieldMove[];
   refused: string[];
+  /** Top-level fields removed without a word: settings another runtime
+   *  reads that this one has no use for, sent by clients that serve both. */
+  dropped?: string[];
 };
 
 export function anyPart(): null {
@@ -120,13 +123,17 @@ function fieldRefusal(rules: RequestRules, body: Record<string, unknown>): Refus
       };
 }
 
-/** Validate the route and message parts, move fields, then reject unsupported fields. */
+/** Validate the route and message parts, drop and move fields, then reject
+ *  unsupported fields. */
 export function applyRequestRules(rules: RequestRules, request: DoorRequest): Prepared {
   const refusal = routeRefusal(rules, request) ?? partsRefusal(rules, request.body);
   if (refusal !== null) {
     return { refusal };
   }
-  const moved = moveFields(request.body, rules.moved);
+  const kept = Object.fromEntries(
+    Object.entries(request.body).filter(([key]) => !(rules.dropped ?? []).includes(key)),
+  );
+  const moved = moveFields(kept, rules.moved);
   if ("refusal" in moved) {
     return moved;
   }

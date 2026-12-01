@@ -9,7 +9,8 @@ export function defaultMlxEnv(home: string): string {
   return path.join(home, ".agency-agent", "mlx-env");
 }
 
-/** `--python`, then `client.mlx.python`, then `AGENCY_MLX_PYTHON`, then the
+/** The caller's own choice (`serve()`'s `python` option), then
+ *  `client.mlx.python`, then `AGENCY_MLX_PYTHON`, then the
  *  default environment under the home directory. The one order every
  *  caller uses: `serve`, the one-shot image tools, and packages that run
  *  Python of their own. */

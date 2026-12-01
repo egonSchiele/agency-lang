@@ -1152,7 +1152,7 @@ describe("MemoryManager embeddings for local providers", () => {
     const msg = String(info.mock.calls[0][0]);
     expect(msg).toContain('provider "mlx"');
     expect(msg).toContain("memory.embeddings");
-    expect(msg).toContain("agency local serve --embedding");
+    expect(msg).toContain("agency local serve <embedding model>");
   });
 
   it("tells a llama-cpp user what to download and what to set", async () => {

@@ -2,9 +2,9 @@
 
 This command starts a speech server on this Mac:
 
-    agency local serve --speech qwen3-tts-mlx
+    agency local serve qwen3-tts-mlx
 
-Each `--speech` model gets its own process running
+Each speech model gets its own process running
 `lib/cli/mlxSpeechServer.py`. The process sits behind the same front door
 as chat and embedding processes. It answers `POST /v1/audio/speech` in the
 OpenAI shape:
@@ -110,7 +110,7 @@ Each family is one row in the `FAMILIES` table in the rules module.
 Orpheus is an English model that performs emotion from tags in the text:
 
     agency local download orpheus-3b-mlx
-    agency local serve --speech orpheus-3b-mlx
+    agency local serve orpheus-3b-mlx
 
 Its tags are `<laugh>`, `<chuckle>`, `<sigh>`, `<cough>`, `<sniffle>`,
 `<groan>`, `<yawn>`, and `<gasp>`. It takes no `instructions`, so a request
@@ -276,7 +276,7 @@ reaches the same server `agency run --local` does, and the message names the
 address it actually tried:
 
     speakLocal failed: no MLX server answered at http://127.0.0.1:8080/v1. Start one with:
-      agency local serve --speech qwen3-tts-mlx
+      agency local serve qwen3-tts-mlx
 
 `_resolveModel` and `_mlxServedName` turn a catalog name, an `mlx:` URI or a
 repo id into the string the front door routes on, so all three spellings

@@ -189,7 +189,7 @@ python3.12 -m venv ~/.agency-agent/mlx-env
 ~/.agency-agent/mlx-env/bin/pip install mlx-lm==0.31.3 llguidance==1.8.0
 ```
 
-Agency looks for that environment by default. Agency never installs Python for you. To use a different Python, pass `--python`, or set `client.mlx.python` in `agency.json`.
+Agency looks for that environment by default. Agency never installs Python for you. To use a different Python, set `client.mlx.python` in `agency.json`, or `AGENCY_MLX_PYTHON`.
 
 ### Download a model
 
@@ -213,11 +213,51 @@ With no model named, this shows you the MLX and diffusers models you have downlo
 agency local serve mlx:mlx-community/Qwen3.8-27B-4bit
 ```
 
-The command runs in the foreground and prints the address it is listening on. Leave it running in its own terminal. Ctrl-C stops it and every model it loaded.
+The command runs in the foreground and prints the address it is listening on, and the backend of each model it serves. Leave it running in its own terminal. Ctrl-C stops it and every model it loaded.
+
+Anything more than a list of models goes in a serve config, a JSON file you pass with `--file`:
+
+```bash
+agency local serve --file serve.json
+```
+
+```json
+{
+  "port": 8080,
+  "models": [
+    "qwen3.5-27b-mlx",
+    { "model": "qwen3-coder-30b-a3b-mlx", "reasoningBudget": 8000 },
+    { "model": "z-image-turbo", "lazy": true }
+  ]
+}
+```
+
+Each entry in `models` is a name, or an object that says how to serve that model: its `kind`, its `backend`, `vlm`, `lazy`, a `draft`, and its own reply limits. The [command reference](/cli/local#the-serve-config) lists every field.
 
 You can serve several models at once. Agency starts one `mlx_lm.server` for each of them and puts a single port in front. Each model stays in memory for as long as the command runs, so watch the total against the memory your Mac has. Agency warns you when the models add up to more than that, and starts them anyway.
 
-A server uses memory beyond its weights while it works, and it cuts short a reply that goes in circles. Both are covered under [What is different about a local model](#what-is-different-about-a-local-model) below, along with the flags that tune them.
+A server uses memory beyond its weights while it works, and it cuts short a reply that goes in circles. Both are covered under [What is different about a local model](#what-is-different-about-a-local-model) below, along with the settings that tune them.
+
+### Share one server between apps
+
+Several programs that each load their own copy of a large model run out of memory. Instead, run one `agency local serve` and point every program at it. Requests to one model from several programs share its one copy: the server batches them, and a program that cancels a call stops only its own request.
+
+A program can add a model to the running server, and free one, without a restart:
+
+```bash
+curl -s http://127.0.0.1:8080/v1/agency/load -H 'content-type: application/json' -d '{"model": "qwen3.5-9b-mlx"}'
+curl -s http://127.0.0.1:8080/v1/agency/unload -H 'content-type: application/json' -d '{"model": "qwen3.5-9b-mlx"}'
+```
+
+A model loaded this way is lazy, so it gives way to another when memory runs short and it is idle. An unload never ends another program's request: while the model is in use, it answers 409. These routes answer only on the server's own machine. The [command reference](/cli/local#serving-models) has the details.
+
+The server can share a GGUF chat model too. Install llama.cpp once (`brew install llama.cpp`), and name the GGUF model like any other: `agency local serve smollm2-135m`. It is served under its Hugging Face name without `hf:`, such as `unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M`, and a program reaches it as it reaches an MLX model on the server, with provider `mlx`. In Agency, `mlx` is the provider for "the local server", whatever runs behind it:
+
+```agency
+node main() {
+  return llm("Say hi.", { provider: "mlx", model: "unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M" })
+}
+```
 
 ### Run against the server
 
@@ -528,10 +568,14 @@ How well this works has been measured on one photo so far. Two cats scored 0.55 
 
 ```bash
 ~/.agency-agent/mlx-env/bin/python -m pip install mlx-vlm==0.7.0 mlx-audio==0.5.4
-agency local serve --vlm qwen3.5-9b-mlx
+agency local serve --file vision.json
 ```
 
-Use `--vlm` to ask a chat model questions about pictures. The initial
+```json
+{ "models": [{ "model": "qwen3.5-9b-mlx", "vlm": true }] }
+```
+
+Use `"vlm": true` to ask a chat model questions about pictures. The initial
 supported architecture is `Qwen3_5ForConditionalGeneration`, tested with
 `mlx-community/Qwen3.5-9B-4bit`. Download the model first with
 `agency local download qwen3.5-9b-mlx`.
@@ -569,15 +613,15 @@ node main() {
 This is a chat model you ask questions in words. `std::vision` runs
 fixed tasks such as tagging, captioning, and detection.
 
-The flag is required because these same weights also work as text models.
+`vlm` is required because these same weights also work as text models.
 Without it, Agency keeps using its existing text server. A model served
-with `--vlm` has no hedge or repeat limits, `limitAnswers`, or `--draft`.
+with `vlm` has no hedge or repeat limits, `limitAnswers`, or `draft`.
 Thinking is off unless the call turns it on. Temperature and `maxTokens`
 still apply. Requests for unsupported reply limits fail with an error.
 
-Both runtimes can share one serve command. Pinning `mlx-audio` in the
+Both runtimes can share one serve config. Pinning `mlx-audio` in the
 install command preserves the version Agency's speech server requires.
-Use `--python /path/to/env/bin/python` if you keep a separate environment.
+Set `client.mlx.python` in `agency.json` if you keep a separate environment.
 
 An alias keeps its resolved model identity: an `mlx:` URI uses the repo
 ID, and a directory uses its absolute path. `GET /v1/models` lists these
@@ -650,14 +694,15 @@ const imageModels = listModels().filter((model) => model.kind === "image" && mod
 
 ### Start the server from your program
 
-`serve` starts the same server `agency local serve` does, and resolves once every model has loaded:
+`serve` starts the same server `agency local serve` does. It takes a serve config, the same shape as the file `--file` reads, and resolves once every model has loaded:
 
 ```ts
 import { serve, generateImage } from "agency-lang/local";
 
-const server = await serve(["z-image-turbo", "wd14-tagger"], {
-  log: (line) => console.log(line),
-});
+const server = await serve(
+  { models: ["z-image-turbo", "wd14-tagger"] },
+  { log: (line) => console.log(line) },
+);
 const generated = await generateImage({
   baseUrl: server.url,
   model: "z-image-turbo",
@@ -666,27 +711,29 @@ const generated = await generateImage({
 await server.close();
 ```
 
-With no `port`, the server takes any free port, and `server.url` is its address. Pass it as `baseUrl` to each call. `log` receives what the command would print and what the model processes write. Without it, that output is discarded.
+With no `port`, the server takes any free port, and `server.url` is its address. Pass it as `baseUrl` to each call. `log` receives what the command would print and what the model processes write. Without it, that output is discarded. The options also take `python`, for a program with no `agency.json`.
 
-A model can be an object when it needs a setting the command gives with a flag:
+A model is an object when it needs a setting, as in the file:
 
 ```ts
-await serve([
-  { model: "qwen3.5-9b-mlx", vlm: true },                   // --vlm
-  { model: "/models/my-embedder", kind: "embedding" },      // --embedding
-  { model: "qwen3.5-9b-mlx", draft: "qwen3.5-0.8b-mlx" },   // --draft
-]);
+await serve({
+  models: [
+    { model: "qwen3.5-9b-mlx", vlm: true },
+    { model: "/models/my-embedder", kind: "embedding" },
+    { model: "qwen3-coder-30b-a3b-mlx", draft: "qwen3-0.6b-mlx" },
+  ],
+});
 ```
 
 The server it returns can stop and start one model while the others keep running:
 
 ```ts
 await server.unload("z-image-turbo");   // frees its memory
-server.status();                         // [{ model: "z-image-turbo", state: "stopped", ... }, ...]
+server.status();                         // [{ model: "Tongyi-MAI/Z-Image-Turbo", state: "stopped", ... }, ...]
 await server.load("z-image-turbo");     // resolves when it is ready again
 ```
 
-A request for an unloaded model fails with a message that says to load it. `server.failure` is a promise that resolves with a message if a model process dies.
+`load`, `unload` and `cancel` take the name you served a model by, such as a catalog name, or the name the server lists it under. A request for an unloaded model fails with a message that says to load it. `server.failure` is a promise that resolves with a message if a model process dies.
 
 Any client can read the same status at `GET /v1/agency/status` on the server's address.
 
@@ -695,14 +742,16 @@ Any client can read the same status at `GET /v1/agency/status` on the server's a
 Mark a model `lazy` to load it on its first request, and to let the server stop it when another lazy model needs the memory:
 
 ```ts
-const server = await serve([
-  "florence-2",                              // loads now, stays loaded
-  { model: "z-image-turbo", lazy: true },    // loads on its first request
-  { model: "flux2-klein-9b", lazy: true },
-]);
+const server = await serve({
+  models: [
+    "florence-2", // loads now, stays loaded
+    { model: "z-image-turbo", lazy: true }, // loads on its first request
+    { model: "flux2-klein-9b", lazy: true },
+  ],
+});
 ```
 
-On the command line this is `agency local serve florence-2 --lazy z-image-turbo --lazy flux2-klein-9b`.
+A serve file with the same `models` does it from the command line.
 
 The first request for a lazy model waits for the load, and that wait counts against the caller's timeout. An image request with eight steps is given about three minutes, and a cold load of a large image model can take a good part of that. When a request has a deadline, warm the model first with `server.load(model)`, which resolves when it is ready.
 
@@ -805,14 +854,14 @@ The MLX server watches every reply for three signs of this:
 2. Twelve second thoughts in the last two thousand tokens. "But wait," "Wait," "Hmm," "Hold on," "Let me reconsider," and phrases like them. A loop says these every few lines; an honest long reply says them a dozen times over thousands of tokens, which is why the count runs over a window rather than the whole reply.
 3. The same sentence of six or more words, written three times in that window.
 
-The last two watch the thinking only, unless you ask. An answer repeats itself for honest reasons: a refrain, a table with a repeated row, three similar functions in a file. Thinking rarely does. `--limit-answers` on `agency local serve`, or `limit_answers: true` on a request, watches answers too.
+The last two watch the thinking only, unless you ask. An answer repeats itself for honest reasons: a refrain, a table with a repeated row, three similar functions in a file. Thinking rarely does. `"limitAnswers": true` on a model in the serve config, or `limit_answers: true` on a request, watches answers too.
 
 When the server sees a sign, it cuts the reply short in the way that leaves the most usable result. A thinking block is closed, so the answer can follow. A reply that must fit a type has the text field it is writing closed, so the rest of the type can still be filled in. A plain reply ends where it is. An answer cut short is reported to the client with a stop reason of `length`, the same as one that hit `maxTokens`; closing the thinking is not a cut, because the answer still comes. An Agency program does not see the stop reason, so a cut typed reply that still fits its type succeeds like any other. The server's log is where to look: it prints a line saying which limit tripped and what it did.
 
-You can change the limits when you start the server. `0` turns one off:
+You can change the limits for each model in the serve config. `0` turns one off:
 
-```bash
-agency local serve mlx:mlx-community/Qwen3.5-2B-4bit --hedge-limit 20 --repeat-limit 0
+```json
+{ "models": [{ "model": "mlx:mlx-community/Qwen3.5-2B-4bit", "hedgeLimit": 20, "repeatLimit": 0 }] }
 ```
 
 A program can change them for its own calls, which matters when an answer repeats itself on purpose. `replyLimits` takes the same three settings; a field left out keeps the server's:
@@ -832,7 +881,7 @@ llama.cpp has no watcher. There, a reply that goes in circles runs to `maxTokens
 
 ### Every call has a cap and a clock
 
-Two limits bound every call, and a local model hits both more often than a hosted one. The cap is `maxTokens`. llama.cpp caps a call at 16,384 tokens when you set none. The MLX server caps it at its `--max-tokens`, also 16,384 by default, and a call that asks for more gets that much. The clock is the runtime's per-call timeout of ten minutes. A call that hits it fails with "Request was aborted".
+Two limits bound every call, and a local model hits both more often than a hosted one. The cap is `maxTokens`. llama.cpp caps a call at 16,384 tokens when you set none. The MLX server caps it at the serve config's `maxTokens`, also 16,384 by default, and a call that asks for more gets that much. The clock is the runtime's per-call timeout of ten minutes. A call that hits it fails with "Request was aborted".
 
 Set both lower for a local model, because a reply that goes in circles costs the whole cap and the whole clock:
 
@@ -897,12 +946,22 @@ The MLX server also keeps the attention state of its recent prompts and matches 
 
 Since writing a reply is bound by reading the weights, a smaller model can help a larger one. The small model, the draft, guesses the next few tokens cheaply. The large model then checks the whole guess in one pass, which costs it about the same as writing one token, and keeps every token it agrees with. The reply is exactly what the large model would have written alone, only sooner. On prose the gain is usually 1.5x to 2x. On a typed reply it is less, because the grammar makes the draft's guesses wrong more often.
 
+```json
+{
+  "models": [
+    {
+      "model": "mlx:mlx-community/Qwen3-235B-A22B-Instruct-2507-4bit",
+      "draft": "mlx:mlx-community/Qwen3-0.6B-4bit"
+    }
+  ]
+}
+```
+
 ```bash
-agency local serve mlx:mlx-community/Qwen3-235B-A22B-Instruct-2507-4bit --draft mlx:mlx-community/Qwen3-0.6B-4bit
 agency run --local qwen3.5-4b --draft qwen3.5-2b hello.agency
 ```
 
-The first line drafts for an MLX model, the second for a GGUF one. On the server, `--draft` is written after the model it drafts for, and with several models each can have its own. The draft has to share the main model's tokenizer, which in practice means the smallest member of the same family, and both backends check the pair when the draft loads and refuse one that does not match. `--draft-tokens` on the server sets how many tokens the draft guesses at a time, four by default. A draft turns off batching on the MLX server, so calls run one at a time there while it is in use. The MLX server also refuses a draft for a model whose attention cache cannot give tokens back, which is every Qwen3.5 and Qwen3-Next model; Qwen3, gpt-oss, and Gemma 4 can take one.
+The serve config drafts for an MLX model, the command for a GGUF one. On the server, `draft` sits on the entry of the model it drafts for, and with several models each can have its own. The draft has to share the main model's tokenizer, which in practice means the smallest member of the same family, and both backends check the pair when the draft loads and refuse one that does not match. `draftTokens` on the entry sets how many tokens the draft guesses at a time, four by default. A draft turns off batching on the MLX server, so calls run one at a time there while it is in use. The MLX server also refuses a draft for a model whose attention cache cannot give tokens back, which is every Qwen3.5 and Qwen3-Next model; Qwen3, gpt-oss, and Gemma 4 can take one.
 
 On llama.cpp a drafted model runs greedy unless the call names a temperature. That is the one setting every pair takes: with node-llama-cpp 3.21.1, a Qwen3.5 model that samples on a draft never returns from the call, so the plugin refuses a sampled call on a drafted Qwen3.5 model, and warns once for other families, where a Qwen3 0.6B drafting for the Qwen3 8B returned as usual. `llamaCppDraftOptions.allowSampling` in the call's metadata turns that check off. The same Qwen3 pair reported no predictions used at any temperature, and ran slower than the 8B alone, so on llama.cpp a draft is not a speed-up today. The draft on the MLX server is the one that can pay.
 
@@ -910,7 +969,7 @@ Whether a draft pays off depends on the pair and the machine, so measure it: run
 
 ### Long prompts and the machine's memory
 
-The MLX server reads a long prompt in chunks. A bigger chunk keeps the GPU busier, so the prompt is read sooner, but the attention scores of one chunk against the whole prompt have to fit in memory at once. Agency sizes the chunk from the machine's memory: 2048 tokens under 64GB, 4096 up to 128GB, and 8192 above. `--prefill-step` on `agency local serve` overrides that. Raise it if you have memory to spare and long prompts to read; lower it if the server runs out of memory on a long prompt.
+The MLX server reads a long prompt in chunks. A bigger chunk keeps the GPU busier, so the prompt is read sooner, but the attention scores of one chunk against the whole prompt have to fit in memory at once. Agency sizes the chunk from the machine's memory: 2048 tokens under 64GB, 4096 up to 128GB, and 8192 above. `prefillStep` on a model in the serve config overrides that. Raise it if you have memory to spare and long prompts to read; lower it if the server runs out of memory on a long prompt.
 
 ### Several calls at once
 
@@ -936,8 +995,8 @@ The prompt, the thinking, and the answer all share one context window. llama.cpp
 | Abandoned reply        | stopped at once              | stopped at its next token              |
 | Thinking on, off, budget | yes, where the model's wrapper has a switch | yes                     |
 | Watches for loops      | no                           | yes                                    |
-| Speculative decoding   | `agency run --draft`, greedy only | `agency local serve --draft`      |
-| Output cap             | 16,384 unless the call says  | the server's `--max-tokens`            |
+| Speculative decoding   | `agency run --draft`, greedy only | `draft` in the serve config       |
+| Output cap             | 16,384 unless the call says  | the serve config's `maxTokens`         |
 | Context window         | 32,768 tokens                | the model's own                        |
 | Where it runs          | any machine                  | Apple Silicon only                     |
 

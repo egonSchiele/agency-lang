@@ -229,7 +229,7 @@ the required packages into the Python environment used by
 
 These are the package versions used by the server. It requires diffusers
 0.40.0 and refuses to start with another version. If you use a different
-Python environment, pass its Python path with `--python` when serving a model.
+Python environment, set its Python path as `client.mlx.python` in `agency.json`.
 See [using local models](/guide/using-local-models) for environment setup.
 
 ### Download and serve a model

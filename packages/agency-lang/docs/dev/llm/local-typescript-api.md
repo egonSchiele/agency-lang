@@ -8,7 +8,7 @@ the machine, starts the server `agency local serve` runs, and calls it:
 import { listModels, serve, generateImage, tagImage } from "agency-lang/local";
 
 const models = listModels();
-const server = await serve(["z-image-turbo", "wd14-tagger"]);
+const server = await serve({ models: ["z-image-turbo", "wd14-tagger"] });
 const generated = await generateImage({
   baseUrl: server.url,
   model: "z-image-turbo",
@@ -151,19 +151,16 @@ the `name` of every other entry.
 
 ## `serve`
 
-`serve(models, options)` is `serveTargets` from `lib/cli/localServe.ts`,
-the function behind `agency local serve`. It turns each `ServedModel`
-into a `ServeTarget` and adds nothing of its own, so the command and the
-function cannot serve a model differently. `docs/dev/llm/mlx-local-models.md`
-covers what `serveTargets` does.
+`serve(config, options)` takes a serve config, the same shape as the file
+`agency local serve --file` reads (`lib/local/serveConfig.ts`). It checks
+it with `parseServeConfig` and hands the entries to `serveTargets` from
+`lib/cli/localServe.ts`, the function behind the command, so the command
+and the function cannot serve a model differently.
+`docs/dev/llm/mlx-local-models.md` covers what `serveTargets` does.
 
-| `ServedModel` field | Command line |
-|---|---|
-| `model` | a plain argument |
-| `kind: "embedding"`, `"speech"`, `"image"` | `--embedding`, `--speech`, `--image` |
-| `vlm: true` | `--vlm` |
-| `draft`, `draftTokens` | `--draft`, `--draft-tokens` |
-| `lazy: true` | `--lazy` |
+Two things differ from the command. With no `port`, `serve` listens on a
+free port, not 8080. And its options take `python`, which the file
+leaves to `client.mlx.python`, since an app may have no `agency.json`.
 
 The handle it resolves with is the command's own `ServeHandle`: `url`,
 `port`, `models`, `failure`, `status()`, `load(model)`, `unload(model)`,

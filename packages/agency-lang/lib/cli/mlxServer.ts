@@ -2,8 +2,10 @@ import { applyRequestRules, type RequestRules, type Prepared } from "./requestRu
 import * as http from "node:http";
 import { parseJsonBody } from "../serve/util.js";
 import { notServedMessage } from "./localServe.js";
+import { servedNameOf } from "./loadModel.js";
 import { PoolRefusal, type Held, type ModelPool, type RefusalReason } from "./modelPool.js";
 import { localBodyBytes } from "../stdlib/localImageInputs.js";
+import { checkLoadEntry, type ServedModel } from "../local/serveConfig.js";
 import { visionBodyBytes } from "../stdlib/vision.js";
 import {
   createCapture,
@@ -289,6 +291,8 @@ const STATUS_FOR_REFUSAL: Record<RefusalReason, number> = {
   "load-failed": 502,
   "not-enough-memory": 503,
   stopping: 503,
+  invalid: 400,
+  conflict: 409,
 };
 
 const FORBIDDEN_HOST = 403;
@@ -373,14 +377,50 @@ async function cancelOn(
   return entries.length;
 }
 
+/** An error body with `status`. */
+function errorReply(status: number, message: string): { status: number; body: unknown } {
+  return { status, body: { error: { message } } };
+}
+
+/** `POST /v1/agency/load`: loads a model into the running server, adding it
+ *  when it is not served, and answers once it is ready. The body is the
+ *  subset of a model entry `checkLoadEntry` takes. A model loaded here is
+ *  always lazy, so no caller can pin memory other callers need. The load
+ *  goes on if the caller hangs up. */
+function loadRoute(load: (entry: ServedModel) => Promise<string>): AdminRoute {
+  return {
+    method: "POST",
+    path: "/v1/agency/load",
+    handle: async (body) => {
+      let entry: ServedModel;
+      try {
+        entry = checkLoadEntry(body);
+      } catch (err) {
+        return errorReply(400, (err as Error).message);
+      }
+      try {
+        const model = await load({ ...entry, lazy: true });
+        return { status: 200, body: { model, state: "ready" } };
+      } catch (err) {
+        if (err instanceof PoolRefusal) {
+          return errorReply(STATUS_FOR_REFUSAL[err.reason], err.message);
+        }
+        throw err;
+      }
+    },
+  };
+}
+
 /** The routes the door answers itself. */
 function adminRoutesFor(
   pool: ModelPool,
-  served: string[],
   cancel: (model: string) => Promise<number>,
   onShutdown: () => void,
+  load: ((entry: ServedModel) => Promise<string>) | undefined,
+  inProgress: Record<string, InProgress[]>,
 ): AdminRoute[] {
   return [
+    ...(load === undefined ? [] : [loadRoute(load)]),
     {
       method: "POST",
       path: "/v1/agency/shutdown",
@@ -395,7 +435,7 @@ function adminRoutesFor(
       path: "/v1/models",
       handle: async () => ({
         status: 200,
-        body: { object: "list", data: served.map((id) => ({ id, object: "model" })) },
+        body: { object: "list", data: pool.models().map((id) => ({ id, object: "model" })) },
       }),
     },
     {
@@ -407,35 +447,63 @@ function adminRoutesFor(
       method: "POST",
       path: "/v1/agency/cancel",
       handle: async (body) => {
-        const model = typeof body.model === "string" ? body.model : "";
-        if (pool.plan(model) === undefined) {
-          return { status: 404, body: { error: { message: notServedMessage(served, model, "") } } };
+        const named = typeof body.model === "string" ? body.model : "";
+        const model = servedNameOf(pool.models(), named);
+        if (model === undefined) {
+          return errorReply(404, notServedMessage(pool.models(), named, ""));
         }
         return { status: 200, body: { cancelled: await cancel(model) } };
       },
     },
+    unloadRoute(pool, inProgress),
   ];
+}
+
+/** `POST /v1/agency/unload`: stops a model's process to free its memory.
+ *  It never ends a request: a model is busy, and the answer a 409, while
+ *  the door has a request for it, including one waiting in the pool's
+ *  queue behind another model's load, which the pool's own count does
+ *  not see yet, or while the model loads. The model stays listed. */
+function unloadRoute(pool: ModelPool, inProgress: Record<string, InProgress[]>): AdminRoute {
+  return {
+    method: "POST",
+    path: "/v1/agency/unload",
+    handle: async (body) => {
+      const named = typeof body.model === "string" ? body.model : "";
+      const model = servedNameOf(pool.models(), named);
+      if (model === undefined) {
+        return errorReply(404, notServedMessage(pool.models(), named, ""));
+      }
+      const requests = (inProgress[model] ?? []).length;
+      const loading = pool.status().find((row) => row.model === model)?.state === "loading";
+      if (requests > 0 || loading) {
+        const why = loading ? "it is loading" : `${requests} request(s) are using it`;
+        return errorReply(409, `${model} is busy: ${why}. Try again when it is idle.`);
+      }
+      await pool.unload(model);
+      return { status: 200, body: { model, state: "stopped" } };
+    },
+  };
 }
 
 /** Listen on `port` (0 for any) and forward each request to the process of
  *  the model its body names. A request for a model that is not served gets
  *  a 404 and reaches no process. With `logging`, every request is printed
  *  as it ends. With `maxTokens`, a request asking for a longer reply is
- *  held to it. */
+ *  held to it. With `load`, the door answers `POST /v1/agency/load`. */
 export function startFrontDoor(
   port: number,
   pool: ModelPool,
   logging?: DoorLogging,
   maxTokens?: number,
   onShutdown: () => void = () => {},
+  load?: (entry: ServedModel) => Promise<string>,
 ): Promise<FrontDoor> {
-  const served = pool.models();
-  /** The requests in progress, by model. */
-  const inProgress: Record<string, InProgress[]> = Object.fromEntries(
-    served.map((model) => [model, []]),
-  );
+  /** The requests in progress, by model. A model's list is made on its
+   *  first request, since models can be added while the door is open. */
+  const inProgress: Record<string, InProgress[]> = {};
   const cancel = (model: string) => cancelOn(pool, inProgress, model);
-  const adminRoutes = adminRoutesFor(pool, served, cancel, onShutdown);
+  const adminRoutes = adminRoutesFor(pool, cancel, onShutdown, load, inProgress);
   let refusingNew = false;
   const server = http.createServer(async (req, res) => {
     const record = recorder(req, logging);
@@ -479,6 +547,8 @@ export function startFrontDoor(
     }
     const parsed = read.body;
     record.describe(parsed);
+    // Read on every request: the pool can serve models it was not started with.
+    const served = pool.models();
     if (typeof parsed.model !== "string") {
       refuse(
         400,
@@ -518,9 +588,9 @@ export function startFrontDoor(
       stopsOnClose: plan.stopsOnClose(prepared.body),
       cancelled: false,
     };
-    inProgress[plan.model].push(entry);
+    inProgress[plan.model] = [...(inProgress[plan.model] ?? []), entry];
     const done = (): void => {
-      inProgress[plan.model] = inProgress[plan.model].filter((other) => other !== entry);
+      inProgress[plan.model] = (inProgress[plan.model] ?? []).filter((other) => other !== entry);
     };
     let held: Held;
     try {

@@ -67,7 +67,7 @@ describe("resolveLocalRunFlag", () => {
 
   it("refuses a draft for an MLX model, naming the serve command that takes one", async () => {
     await expect(resolveLocalRunFlag("mlx:org/big", "mlx:org/small")).rejects.toThrow(
-      "agency local serve mlx:org/big --draft mlx:org/small",
+      '{"model": "mlx:org/big", "draft": "mlx:org/small"}',
     );
   });
 
@@ -119,7 +119,7 @@ describe("resolveLocalRunFlag for diffusers", () => {
 
   it("refuses an image model and says how to serve it", async () => {
     await expect(resolveLocalRunFlag("diffusers:Tongyi-MAI/Z-Image-Turbo")).rejects.toThrow(
-      "diffusers:Tongyi-MAI/Z-Image-Turbo is an image model. Serve it with agency local serve --image diffusers:Tongyi-MAI/Z-Image-Turbo and call generateImageLocal.",
+      "diffusers:Tongyi-MAI/Z-Image-Turbo is an image model. Serve it with agency local serve diffusers:Tongyi-MAI/Z-Image-Turbo and call generateImageLocal.",
     );
   });
 });

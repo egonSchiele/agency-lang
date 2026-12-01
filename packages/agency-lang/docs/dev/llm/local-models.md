@@ -132,11 +132,11 @@ A record whose `kind` names a kind this build does not know is read as
 if it had none.
 
 `serve` plans every model with its kind and starts the script for it; no
-flag is needed. `--embedding`, `--speech`, and `--image` still work, and
-give the kind for the models named with them. A flag outranks the record
-and the files, because the file rules can be wrong: an embedding model
-whose `config.json` names a `ForCausalLM` class reads as chat. Only the
-catalog outranks a flag, and a flag the catalog disagrees with is
+setting is needed. A serve config entry's `kind` gives the kind for its
+model. It outranks the record and the files, because the file rules can be
+wrong: an embedding model whose `config.json` names a `ForCausalLM` class
+reads as chat. Only the catalog outranks it, and a kind the catalog
+disagrees with is
 refused, naming the command that works. When nothing gives a kind and no
 flag was passed, `serve` refuses and lists the flags.
 

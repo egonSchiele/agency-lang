@@ -1,11 +1,13 @@
 import { MLX_VLM_RULES } from "./vlmChat.js";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import * as http from "node:http";
 import { servedModelFor, startFrontDoor, type DoorLogging, type FrontDoor } from "./mlxServer.js";
 import { createModelPool, type ModelPlan, type ModelPool } from "./modelPool.js";
 import type { RequestRules } from "./requestRules.js";
 import type { Child } from "./localServe.js";
 import { plainColor } from "../utils/termcolors.js";
+import { createLoader, type ServedAs } from "./loadModel.js";
+import type { ServedModel } from "../local/serveConfig.js";
 import { localBodyBytes } from "../stdlib/localImageInputs.js";
 import { visionBodyBytes } from "../stdlib/vision.js";
 
@@ -297,7 +299,8 @@ describe("front door", () => {
     expect(res.status).toBe(404);
     const body = await res.json();
     expect(body.error.message).toBe(
-      "This server is serving org/a and org/b. It is not serving org/c. Start it with: agency local serve mlx:org/c",
+      "This server is serving org/a and org/b. It is not serving org/c. Start it with: agency local serve mlx:org/c, " +
+        'or load it into this server with POST /v1/agency/load {"model": "mlx:org/c"}',
     );
     expect(a.hits.length + b.hits.length).toBe(before);
   });
@@ -756,11 +759,329 @@ describe("front door over a pool", () => {
     const res = await chat("org/dead");
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: { message: string } }).error.message).toBe(
-      'org/dead was unloaded. Load it again with server.load("org/dead"), or restart the server.',
+      'org/dead was unloaded. Load it again with server.load("org/dead"), ' +
+        'or POST {"model": "org/dead"} to /v1/agency/load, or restart the server.',
     );
     // It is still listed: a caller asks /v1/models what it may request.
     const listed = (await (await fetch(url("/v1/models"))).json()) as { data: { id: string }[] };
     expect(listed.data.map((row) => row.id)).toEqual(["org/a", "org/dead"]);
+  });
+});
+
+describe("front door over a pool that grows", () => {
+  let a: Fake;
+  let b: Fake;
+  let pool: ModelPool;
+  let door: FrontDoor;
+
+  /** A plan for a model whose process is a fake on `port`. */
+  function planOf(model: string): ModelPlan {
+    return {
+      model,
+      upstreamModel: `/models/${model}`,
+      label: `the server for ${model}`,
+      kind: "chat",
+      rules: null,
+      lazy: true,
+      needBytes: 0,
+      stopsOnClose: () => true,
+    };
+  }
+
+  beforeAll(async () => {
+    a = await fakeServer("org/a");
+    b = await fakeServer("org/b");
+    const ports: Record<string, number> = { "org/a": a.port, "org/b": b.port, "org/bad": 1 };
+    pool = createModelPool([planOf("org/a")], {
+      now: Date.now,
+      spawn: async (plan) => ({ child: exitsWhenKilled(), port: ports[plan.model] }),
+      waitReady: async (plan) => {
+        if (plan.model === "org/bad") {
+          throw new Error("org/bad has no weights");
+        }
+      },
+      availableMemory: async () => ({ available: 1e12, total: 1e12 }),
+      allowOvercommit: false,
+      log: () => {},
+      wait: async () => {},
+    });
+    door = await startFrontDoor(0, pool);
+  });
+
+  afterAll(async () => {
+    await door.close();
+    a.server.close();
+    b.server.close();
+  });
+
+  const url = (path: string) => `http://127.0.0.1:${door.port}${path}`;
+  const chat = (model: string) =>
+    fetch(url("/v1/chat/completions"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model, messages: [] }),
+    });
+
+  it("serves a model added after the door opened, and lists it", async () => {
+    await pool.add(planOf("org/b"));
+    const res = await chat("org/b");
+    expect(res.status).toBe(200);
+    expect(b.hits.map((hit) => hit.model)).toEqual(["/models/org/b"]);
+    const listed = (await (await fetch(url("/v1/models"))).json()) as { data: { id: string }[] };
+    expect(listed.data.map((row) => row.id)).toEqual(["org/a", "org/b"]);
+  });
+
+  it("gives a 404 for a model whose first load failed", async () => {
+    await expect(pool.add(planOf("org/bad"))).rejects.toThrow("org/bad has no weights");
+    const res = await chat("org/bad");
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("the load route", () => {
+  let b: Fake;
+  let pool: ModelPool;
+  let door: FrontDoor;
+  /** Opens the load of "org/slow" when called. */
+  let openSlow: () => void;
+
+  function planEntry(entry: ServedModel): { plan: ModelPlan; servedAs: ServedAs } {
+    return {
+      plan: {
+        model: entry.model,
+        upstreamModel: `/models/${entry.model}`,
+        label: `the server for ${entry.model}`,
+        kind: "chat",
+        rules: null,
+        lazy: entry.lazy === true,
+        needBytes: 0,
+        stopsOnClose: () => true,
+      },
+      servedAs: { entry, kind: "chat", backend: "mlx", runtime: "mlx-lm" },
+    };
+  }
+
+  beforeAll(async () => {
+    b = await fakeServer("org/b");
+    const slowGate = new Promise<void>((resolve) => {
+      openSlow = resolve;
+    });
+    pool = createModelPool([planEntry({ model: "org/a" }).plan], {
+      now: Date.now,
+      spawn: async () => ({ child: exitsWhenKilled(), port: b.port }),
+      waitReady: async (plan) => {
+        if (plan.model === "org/slow") {
+          await slowGate;
+        }
+      },
+      availableMemory: async () => ({ available: 1e12, total: 1e12 }),
+      allowOvercommit: false,
+      log: () => {},
+      wait: async () => {},
+    });
+    await pool.load("org/a");
+    const servedAs: Record<string, ServedAs> = { "org/a": planEntry({ model: "org/a" }).servedAs };
+    const load = createLoader({ pool, plan: planEntry, checkRuntime: () => null, servedAs });
+    door = await startFrontDoor(0, pool, undefined, undefined, undefined, load);
+  });
+
+  afterAll(async () => {
+    await door.close();
+    b.server.close();
+  });
+
+  function postLoad(body: unknown, init: RequestInit = {}) {
+    return fetch(`http://127.0.0.1:${door.port}/v1/agency/load`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      ...init,
+    });
+  }
+
+  it("loads a model, answers its served name, and serves it lazily", async () => {
+    const res = await postLoad({ model: "org/b" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ model: "org/b", state: "ready" });
+    expect(pool.plan("org/b")?.lazy).toBe(true);
+  });
+
+  it("refuses lazy or draft in the body with a 400", async () => {
+    expect((await postLoad({ model: "org/c", lazy: false })).status).toBe(400);
+    expect((await postLoad({ model: "org/c", draft: "org/a" })).status).toBe(400);
+    expect(pool.plan("org/c")).toBeUndefined();
+  });
+
+  it("answers 409 for a served model asked for another way", async () => {
+    expect((await postLoad({ model: "org/a", vlm: true })).status).toBe(409);
+  });
+
+  it("refuses a load made under another hostname", async () => {
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: door.port,
+          method: "POST",
+          path: "/v1/agency/load",
+          headers: { host: "evil.example", "content-type": "application/json" },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on("error", reject);
+      req.end(JSON.stringify({ model: "org/d" }));
+    });
+    expect(status).toBe(403);
+    expect(pool.plan("org/d")).toBeUndefined();
+  });
+
+  it("finishes a load whose caller hangs up", async () => {
+    const caller = new AbortController();
+    const request = postLoad({ model: "org/slow" }, { signal: caller.signal }).catch(() => null);
+    await expect.poll(() => pool.plan("org/slow")).toBeDefined();
+    caller.abort();
+    await request;
+    openSlow();
+    await expect
+      .poll(() => pool.status().find((row) => row.model === "org/slow")?.state)
+      .toBe("ready");
+  });
+});
+
+describe("the unload route", () => {
+  let fake: Fake;
+  let pool: ModelPool;
+  let door: FrontDoor;
+  /** Opens the load of "org/gated" when called. */
+  let openGate: () => void;
+
+  function planOf(model: string, lazy: boolean): ModelPlan {
+    return {
+      model,
+      upstreamModel: `/models/${model}`,
+      label: `the server for ${model}`,
+      kind: "chat",
+      rules: null,
+      lazy,
+      needBytes: 0,
+      stopsOnClose: () => true,
+    };
+  }
+
+  beforeEach(async () => {
+    fake = await fakeServer("any");
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    pool = createModelPool(
+      [planOf("org/gated", true), planOf("org/lazy", true), planOf("org/pinned", false)],
+      {
+        now: Date.now,
+        spawn: async () => ({ child: exitsWhenKilled(), port: fake.port }),
+        waitReady: async (plan) => {
+          if (plan.model === "org/gated") {
+            await gate;
+          }
+        },
+        availableMemory: async () => ({ available: 1e12, total: 1e12 }),
+        allowOvercommit: false,
+        log: () => {},
+        wait: async () => {},
+      },
+    );
+    await pool.load("org/pinned");
+    door = await startFrontDoor(0, pool);
+  });
+
+  afterEach(async () => {
+    openGate();
+    await door.close();
+    fake.server.close();
+  });
+
+  const url = (path: string) => `http://127.0.0.1:${door.port}${path}`;
+  const chat = (model: string, headers: Record<string, string> = {}, signal?: AbortSignal) =>
+    fetch(url("/v1/chat/completions"), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ model, messages: [] }),
+      signal,
+    });
+  const unload = (model: string) =>
+    fetch(url("/v1/agency/unload"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model }),
+    });
+  const stateOf = (model: string) => pool.status().find((row) => row.model === model)?.state;
+
+  it("answers 404 for a model it does not serve", async () => {
+    expect((await unload("org/nope")).status).toBe(404);
+  });
+
+  it("answers 409 while a request runs, and the request finishes", async () => {
+    const running = chat("org/pinned", { "x-slow": "1" });
+    await expect
+      .poll(() => pool.status().find((row) => row.model === "org/pinned")?.requestsInProgress)
+      .toBe(1);
+    const res = await unload("org/pinned");
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toContain("1");
+    const finished = await running;
+    expect(finished.status).toBe(200);
+    expect(await finished.text()).toContain("data: one");
+    expect(stateOf("org/pinned")).toBe("ready");
+  });
+
+  it("answers 409 while a request waits in the queue behind another model's load", async () => {
+    const gatedLoad = pool.load("org/gated");
+    const waiting = chat("org/lazy");
+    // The request is in the door and queued behind the gated load.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await unload("org/lazy")).status).toBe(409);
+    openGate();
+    await gatedLoad;
+    expect((await waiting).status).toBe(200);
+  });
+
+  it("answers 409 while the model loads, and the load finishes", async () => {
+    const gatedLoad = pool.load("org/gated");
+    await expect.poll(() => stateOf("org/gated")).toBe("loading");
+    expect((await unload("org/gated")).status).toBe(409);
+    openGate();
+    await gatedLoad;
+    expect(stateOf("org/gated")).toBe("ready");
+  });
+
+  it("stops an idle model, and a lazy one loads again on its next request", async () => {
+    expect((await chat("org/lazy")).status).toBe(200);
+    const res = await unload("org/lazy");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ model: "org/lazy", state: "stopped" });
+    expect((await chat("org/lazy")).status).toBe(200);
+    expect(stateOf("org/lazy")).toBe("ready");
+  });
+
+  it("refuses a request for an unloaded startup model until it is loaded", async () => {
+    expect((await unload("org/pinned")).status).toBe(200);
+    expect((await chat("org/pinned")).status).toBe(503);
+    await pool.load("org/pinned");
+    expect((await chat("org/pinned")).status).toBe(200);
+  });
+
+  it("leaves another request on the same model running when one client closes", async () => {
+    const first = new AbortController();
+    const closed = chat("org/pinned", { "x-slow": "1" }, first.signal);
+    const kept = chat("org/pinned", { "x-slow": "1" });
+    const firstRes = await closed;
+    first.abort();
+    await firstRes.text().catch(() => "");
+    const keptRes = await kept;
+    expect(keptRes.status).toBe(200);
+    expect(await keptRes.text()).toBe("data: one\n\n");
   });
 });
 

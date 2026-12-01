@@ -184,7 +184,8 @@ describe("createModelPool", () => {
     expect(refused).toBeInstanceOf(PoolRefusal);
     expect((refused as PoolRefusal).reason).toBe("not-loaded");
     expect((refused as PoolRefusal).message).toBe(
-      'a was unloaded. Load it again with server.load("a"), or restart the server.',
+      'a was unloaded. Load it again with server.load("a"), ' +
+        'or POST {"model": "a"} to /v1/agency/load, or restart the server.',
     );
   });
 
@@ -328,6 +329,100 @@ describe("createModelPool", () => {
   it("refuses a model it was never given", async () => {
     await expect(pool.load("c")).rejects.toThrow("c is not served. Served: a, b.");
     await expect(pool.unload("c")).rejects.toThrow("c is not served. Served: a, b.");
+  });
+
+  describe("a request that arrives while an unload waits in the queue", () => {
+    it("is refused for a pinned model, so the stop cannot cut it off", async () => {
+      await loadReady("a");
+      const gated = pool.load("b");
+      await settle();
+      const unloading = pool.unload("a");
+      await expect(pool.acquire("a")).rejects.toMatchObject({ reason: "not-loaded" });
+      loads.b.finish();
+      await gated;
+      await unloading;
+      expect(stateOf("a")).toBe("stopped");
+    });
+
+    it("waits for the stop and a fresh load for a lazy model", async () => {
+      const lazyPool = createModelPool([planOf("c", { lazy: true }), planOf("d")], {
+        ...poolDeps(),
+        availableMemory: async () => ROOMY,
+      });
+      pool = lazyPool;
+      const first = pool.acquire("c");
+      await settle();
+      loads.c.finish();
+      (await first).release();
+      const gated = pool.load("d");
+      await settle();
+      const unloading = pool.unload("c");
+      const request = pool.acquire("c");
+      loads.d.finish();
+      await gated;
+      await unloading;
+      await settle();
+      loads.c.finish();
+      const held = await request;
+      expect(held.plan.model).toBe("c");
+      expect(children.filter((child) => child.kills === 0)).toHaveLength(2);
+    });
+  });
+
+  describe("add", () => {
+    it("adds a model, loading from the start, and resolves when it is ready", async () => {
+      const adding = pool.add(planOf("c"));
+      expect(pool.models()).toEqual(["a", "b", "c"]);
+      expect(stateOf("c")).toBe("loading");
+      await settle();
+      loads.c.finish();
+      await adding;
+      expect(stateOf("c")).toBe("ready");
+    });
+
+    it("refuses a model it serves already", async () => {
+      await expect(pool.add(planOf("a"))).rejects.toThrow("a is served already.");
+    });
+
+    it("refuses while the server shuts down", async () => {
+      await pool.stopAll();
+      await expect(pool.add(planOf("c"))).rejects.toMatchObject({ reason: "stopping" });
+    });
+
+    it("drops the model when its first load fails", async () => {
+      const adding = pool.add(planOf("c"));
+      await settle();
+      loads.c.fail("no such weights");
+      await expect(adding).rejects.toThrow("no such weights");
+      expect(pool.models()).toEqual(["a", "b"]);
+      expect(pool.plan("c")).toBeUndefined();
+    });
+
+    for (const lazy of [true, false]) {
+      it(`makes a request that arrives during the add wait for its load (lazy: ${lazy})`, async () => {
+        const adding = pool.add(planOf("c", { lazy }));
+        const request = pool.acquire("c");
+        await settle();
+        loads.c.finish();
+        await adding;
+        const held = await request;
+        expect(held.plan.model).toBe("c");
+        expect(children).toHaveLength(1);
+      });
+    }
+
+    it("starts no second load after the first one fails", async () => {
+      const adding = pool.add(planOf("c", { lazy: true }));
+      const request = pool.acquire("c");
+      const second = pool.load("c");
+      await settle();
+      loads.c.fail("no such weights");
+      await expect(adding).rejects.toThrow("no such weights");
+      await expect(request).rejects.toBeInstanceOf(PoolRefusal);
+      await expect(second).rejects.toThrow();
+      await settle();
+      expect(children).toHaveLength(1);
+    });
   });
 });
 

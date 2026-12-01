@@ -67,6 +67,7 @@ import {
   hubSnapshotRevision,
   isHubSnapshotPath,
   hubDirNameOfRepo,
+  hfGgufServedName,
 } from "./modelBackend.js";
 export {
   type Backend,
@@ -394,12 +395,15 @@ export function _resolveModelName(
 /** The model name to send to the server `agency local serve` runs. `serve`
  *  gives the server the same string, so a run against your own server never
  *  names a model it is not serving. A repo id for an `mlx:` or `diffusers:`
- *  URI; the absolute directory path for a model directory. */
+ *  URI; the absolute directory path for a model directory. A GGUF model
+ *  served by llama-server is named by its `hf:` URI without the prefix
+ *  (`org/repo:QUANT`, or `org/repo/file.gguf`), the same on every machine,
+ *  and a loose `.gguf` file by its absolute path. */
 export function _mlxServedName(resolved: ResolvedModel): string {
   if (isServedUri(resolved.target)) {
     return parseServedUri(resolved.target).repo;
   }
-  return path.resolve(resolved.target);
+  return hfGgufServedName(resolved.backend, resolved.target) ?? path.resolve(resolved.target);
 }
 
 type EntryMeta = Pick<
@@ -1499,7 +1503,8 @@ function refuseUnrecordableKind(value: string, model: ResolvedModel): void {
   if (isServedModelDir(model.target)) {
     throw new Error(
       `${value} is a directory, and --kind is only recorded for a download. ` +
-        `Name its kind when serving it instead, for example: agency local serve --embedding ${value}`,
+        `Name its kind when serving it instead, in a serve config entry such as ` +
+        `{"model": "${value}", "kind": "embedding"}`,
     );
   }
 }

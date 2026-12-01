@@ -8,26 +8,10 @@ import * as os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { realSpawn, pipedSpawn } from "./modelProcess.js";
-import {
-  NAMING_FLAGS,
-  argvAfterServe,
-  groupServeArgv,
-  optionsByModel,
-  targetsFromFlags,
-  type ServeTarget,
-  type ValueFlags,
-} from "./serveArgv.js";
-export {
-  argvAfterServe,
-  groupServeArgv,
-  optionsByModel,
-  targetsFromFlags,
-  valueFlagsOf,
-  type ServeTarget,
-  type ValueFlags,
-} from "./serveArgv.js";
+import { type ServeConfig, type ServedModel } from "../local/serveConfig.js";
+import type { Backend } from "../stdlib/modelBackend.js";
 export { spawnOptions, type ChildOutput } from "./modelProcess.js";
-import prompts from "prompts";
+import { loadedBytes, memoryWarning, warnIfPinnedDoesNotFit } from "./serveMemory.js";
 import {
   isServedUri,
   parseServedUri,
@@ -36,7 +20,7 @@ import {
   readModelJson,
   type ServedBackend,
 } from "../stdlib/modelBackend.js";
-import { IMAGES_PATH, VISION_PATHS } from "./serveLog.js";
+import { IMAGES_PATH } from "./serveLog.js";
 import { choosePython, defaultMlxEnv } from "../stdlib/localPython.js";
 export { choosePython, defaultMlxEnv } from "../stdlib/localPython.js";
 import { VISION_ONNX_FILES, type VisionFamily } from "../stdlib/modelKind.js";
@@ -57,7 +41,18 @@ import {
 } from "../stdlib/localModels.js";
 import type { ModelKind } from "../stdlib/modelKind.js";
 import { startFrontDoor, type FrontDoor } from "./mlxServer.js";
-import { createModelPool, type ModelPlan, type ModelStatus } from "./modelPool.js";
+import { createLoader, servedNameOf, type ServedAs } from "./loadModel.js";
+import { LLAMA_SERVER_RULES } from "./llamaServerRules.js";
+import {
+  ggufFileOf,
+  llamaServerArgs,
+  llamaServerLocator,
+  LLAMA_SERVER_READINESS,
+  LLAMA_SERVER_WRAPPER,
+  type LlamaServerLocator,
+  type ReadinessProbe,
+} from "./llamaServer.js";
+import { createModelPool, type ModelPlan, type ModelPool, type ModelStatus } from "./modelPool.js";
 import { availableMemory, estimatedNeed, type MemorySnapshot } from "./availableMemory.js";
 import { formatElapsed } from "../eval/run/statusBoard.js";
 import { color, plainColor, autoUseColor } from "../utils/termcolors.js";
@@ -437,16 +432,6 @@ function requirementsFor(modules: string[]): string[] {
     .filter((requirement, index, all) => all.indexOf(requirement) === index);
 }
 
-/** A line to print when the models add up to more than the machine has.
- *  Null when they fit. The caller prints it and continues. */
-export function memoryWarning(sizesBytes: number[], totalMemBytes: number): string | null {
-  const total = sizesBytes.reduce((sum, n) => sum + n, 0);
-  if (total <= totalMemBytes) {
-    return null;
-  }
-  return `Warning: these models total ${formatGB(total)} and this machine has ${formatGB(totalMemBytes)} of memory.`;
-}
-
 function joinNames(names: string[]): string {
   if (names.length <= 1) {
     return names.join("");
@@ -454,29 +439,24 @@ function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** How a model asked for on each path is served: the flag it needs and
- *  the URI prefix a bare repo id takes. A path not listed here is a chat
- *  request, which takes no flag. */
-const SERVE_FOR_PATH: Record<string, { flag: string; backend: ServedBackend }> = {
-  [IMAGES_PATH]: { flag: "--image", backend: "diffusers" },
-  "/v1/audio/speech": { flag: "--speech", backend: "mlx" },
-  "/v1/embeddings": { flag: "--embedding", backend: "mlx" },
-  ...Object.fromEntries(VISION_PATHS.map((p) => [p, { flag: "", backend: "mlx" }])),
+/** The URI prefix a bare repo id takes, by the path it was asked for on.
+ *  A path not listed here is a chat request, which is an MLX model. */
+const BACKEND_FOR_PATH: Record<string, ServedBackend> = {
+  [IMAGES_PATH]: "diffusers",
 };
 
 /** The 404 body for a request naming a model this server was not started
- *  with. The path the request came in on says which flag the model needs
- *  and, for a bare repo id, which URI prefix; a directory is named by its
- *  path. */
+ *  with. The path the request came in on says, for a bare repo id, which
+ *  URI prefix it takes; a directory is named by its path. The kind is
+ *  read from the model, so the command needs no more. */
 export function notServedMessage(served: string[], requested: string, requestPath: string): string {
-  const serve = SERVE_FOR_PATH[requestPath];
-  const backend = serve?.backend ?? "mlx";
+  const backend = BACKEND_FOR_PATH[requestPath] ?? "mlx";
   const target =
     path.isAbsolute(requested) || isServedUri(requested) ? requested : `${backend}:${requested}`;
-  const args = serve === undefined || serve.flag === "" ? target : `${serve.flag} ${target}`;
   return (
     `This server is serving ${joinNames(served)}. It is not serving ${requested}. ` +
-    `Start it with: agency local serve ${args}`
+    `Start it with: agency local serve ${target}, or load it into this server with ` +
+    `POST /v1/agency/load {"model": "${target}"}`
   );
 }
 
@@ -487,8 +467,9 @@ export type PythonProblem =
 
 /** What to print when the chosen Python is not there, or cannot import a
  *  module the planned kinds need. The venv commands create the default
- *  environment with every module in `modules`; a user who pointed --python
- *  at their own Python is told the flag is the other way out. */
+ *  environment with every module in `modules`; a user with their own Python
+ *  is told where to name it (`client.mlx.python`, `AGENCY_MLX_PYTHON`, or
+ *  `serve()`'s `python` option). */
 export function pythonMissingMessage(
   python: string,
   home: string,
@@ -517,7 +498,7 @@ export function pythonMissingMessage(
       "",
       `  ${pip} install ${requirement}`,
       "",
-      `Or point --python at a Python that has ${requirement} installed.`,
+      `Or, to use a Python that has ${requirement} installed, ${NAME_A_PYTHON}.`,
     ].join("\n");
   }
   const what =
@@ -529,10 +510,15 @@ export function pythonMissingMessage(
     `  python3.12 -m venv ${venv}`,
     `  ${pip} install ${requirementsFor(modules).join(" ")}`,
     "",
-    "Python 3.11 or newer is required. Or point --python at a Python that has",
-    `${requirementsFor(modules).join(" and ")} installed.`,
+    "Python 3.11 or newer is required. Or, to use a Python that has",
+    `${requirementsFor(modules).join(" and ")} installed, ${NAME_A_PYTHON}.`,
   ].join("\n");
 }
+
+/** Where a person names their own Python, now that `serve` has no flag. */
+const NAME_A_PYTHON =
+  "set client.mlx.python in agency.json, or AGENCY_MLX_PYTHON, to its path " +
+  "(serve() takes a python option)";
 
 export type ReadinessOptions = {
   fetch?: typeof fetch;
@@ -545,6 +531,9 @@ export type ReadinessOptions = {
    *  /health. Default chat. */
   kind?: ServeKind;
   label?: string;
+  /** The runtime's own probe, which outranks the kind's. Its
+   *  `retryStatuses` mean "still loading" (llama-server's 503). */
+  probe?: ReadinessProbe;
 };
 
 type Probe = { method: "GET" | "POST"; path: string; body?: string };
@@ -596,7 +585,8 @@ export async function waitUntilLoaded(
       : options.gone.then((why) => Promise.reject(new Error(`${why} before it was ready.`)));
   goneFails.catch(() => {});
   const kind = options.kind ?? "chat";
-  const probe = readinessRequest(kind, upstreamModel);
+  const probe = options.probe ?? readinessRequest(kind, upstreamModel);
+  const stillLoading = options.probe?.retryStatuses ?? [];
   const attempt = async (): Promise<"ready" | "retry"> => {
     let res: Response;
     try {
@@ -610,6 +600,10 @@ export async function waitUntilLoaded(
     }
     if (res.ok) {
       return "ready";
+    }
+    if (stillLoading.includes(res.status)) {
+      await res.body?.cancel();
+      return "retry";
     }
     const text = (await res.text()).slice(0, 500);
     throw new Error(
@@ -679,87 +673,19 @@ export function freePort(): Promise<number> {
   });
 }
 
-// ---------------------------------------------------------------------------
-// The picker: what `agency local serve` offers when it is given no model.
-// ---------------------------------------------------------------------------
-
-export type ServeChoice = { title: string; value: string };
-
-/** The models `serve` can start without downloading anything: every model
- *  under the models directory whose record says every file is there, of
- *  any kind. A GGUF model runs in the Agency process instead, so it is
- *  never a choice here. Nor is a model whose kind nothing says: the picker
- *  cannot pass the flag that `serve` would need for it. */
-export function serveChoices(downloaded: DownloadedModel[]): ServeChoice[] {
-  // One row per repo id. The same model can sit in both layouts, and two rows
-  // with the same value would let you pick it twice, which `runServe` refuses.
-  const byRepo: Record<string, DownloadedModel> = {};
-  for (const model of downloaded) {
-    if (
-      model.backend !== "llama-cpp" &&
-      model.complete &&
-      model.kind !== undefined &&
-      byRepo[model.name] === undefined
-    ) {
-      byRepo[model.name] = model;
-    }
-  }
-  return Object.values(byRepo)
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((m) => ({
-      title: `${m.name}  (${formatGB(m.sizeBytes)}, ${m.kind})`,
-      value: `${m.backend}:${m.name}`,
-    }));
-}
-
-export type PickDeps = {
-  downloaded: () => DownloadedModel[];
-  /** Both ends of the terminal are a TTY, so a prompt can be drawn and read. */
-  tty: boolean;
-  /** Asks which models to serve. Null when the prompt was cancelled. */
-  ask: (choices: ServeChoice[]) => Promise<string[] | null>;
-};
-
-/** The models to serve when the command line named none. An empty array
- *  means the user cancelled or ticked nothing, and the caller should exit
- *  without serving. Throws when there is nothing to offer, or when there is
- *  no terminal to ask on. */
-export async function pickModelsToServe(deps: PickDeps): Promise<string[]> {
-  const choices = serveChoices(deps.downloaded());
-  if (choices.length === 0) {
-    throw new Error("No models are downloaded. Run:\n  agency local download <name>");
-  }
-  if (!deps.tty) {
-    // A script asked for a server and named no model. Say what it could
-    // have named rather than waiting on a prompt nobody can answer.
-    const names = choices.map((c) => `  ${c.value}`).join("\n");
-    throw new Error(`Pass a model: agency local serve <name>\nDownloaded models:\n${names}`);
-  }
-  const picked = await deps.ask(choices);
-  return picked ?? [];
-}
-
-function realPickDeps(cacheDir: string): PickDeps {
-  return {
-    downloaded: () => _listDownloadedModels(cacheDir),
-    tty: process.stdin.isTTY === true && process.stdout.isTTY === true,
-    ask: async (choices) => {
-      const answer = await prompts({
-        type: "multiselect",
-        name: "models",
-        message: "Which models do you want to serve?",
-        hint: "space to select, enter to confirm",
-        instructions: false,
-        choices,
-      });
-      // Cancellation can surface as a missing key or as null.
-      return (answer.models as string[] | undefined) ?? null;
-    },
-  };
-}
+export {
+  configFromCommandLine,
+  localServe,
+  pickModelsToServe,
+  serveChoices,
+  DEFAULT_SERVE_PORT,
+  type PickDeps,
+  type ServeChoice,
+  type ServeCommandLine,
+} from "./serveCommand.js";
 
 // ---------------------------------------------------------------------------
-// runServe: resolve, check, start one process per model, open the door.
+// serveTargets: resolve, check, start one process per model, open the door.
 // ---------------------------------------------------------------------------
 
 export type Child = {
@@ -783,6 +709,10 @@ export type ServeDeps = {
   home: string;
   env: Record<string, string | undefined>;
   configuredPython: string | undefined;
+  /** `client.llamaCpp.server` in agency.json. */
+  configuredLlamaServer?: string;
+  /** Finds a program on PATH. Default `findOnPath`. */
+  findOnPath?: (name: string) => string | null;
   /** `client.adaptersDir`, absolute, or null when unset. */
   adaptersDir: string | null;
   /** `client.controlnetsDir`, absolute, or null when unset. */
@@ -795,14 +725,21 @@ export type ServeHandle = {
   port: number;
   /** The server's address, for a client's base URL: `http://127.0.0.1:<port>/v1`. */
   url: string;
-  models: string[];
+  /** The served names, as of now: a model loaded later is listed too. */
+  readonly models: string[];
   /** Resolves with a message when a process dies after it was ready. */
   failure: Promise<string>;
   /** Each model's state, the same list `GET /v1/agency/status` returns. */
   status: () => ModelStatus[];
-  /** Starts a model's process and resolves when the model is ready. */
-  load: (model: string) => Promise<void>;
-  /** Stops a model's process. It stays stopped until `load`. */
+  /** Starts a model's process and resolves with its served name when the
+   *  model is ready. A model it does not serve is added: every field of
+   *  the entry is honoured, and with no `lazy` the model is pinned. A model
+   *  it serves is loaded as it is served; an entry that asks for it another
+   *  way is refused. Takes a catalog name or a served name. Rejects with a
+   *  `PoolRefusal`. */
+  load: (model: string | ServedModel) => Promise<string>;
+  /** Stops a model's process. It stays stopped until `load`. Takes a
+   *  catalog name or a served name. */
   unload: (model: string) => Promise<void>;
   /** Ends every request running on a model, and restarts the model's
    *  process when that is the only way to stop its work. */
@@ -815,47 +752,21 @@ export type ServeHandle = {
   close: () => Promise<void>;
 };
 
-/** The options one served model takes for itself, written after it on the
- *  command line: `agency local serve <model> --draft <small> --draft-tokens 3`. */
-export type ModelOptions = {
-  /** A smaller model of the same family that drafts tokens for this one,
-   *  for speculative decoding. The same forms as a served model. */
-  draft?: string;
-  /** How many tokens the draft guesses at a time. Default DEFAULT_DRAFT_TOKENS. */
-  draftTokens?: number;
-};
-
 /** The settings of a server as a whole, as opposed to those of one model
- *  it serves. */
-export type ServeSettings = ReplyLimits & {
+ *  it serves. The reply limits and the prefill step are per model, on the
+ *  model's entry. */
+export type ServeSettings = {
   /** The port to listen on. 0 asks the operating system for a free one. */
   port?: number;
   maxTokens?: number;
-  /** Tokens of prompt read per pass. Default from the machine's memory,
-   *  see prefillStepSize. */
-  prefillStep?: number;
+  /** The Python to run the model servers with. `serve()` takes it; the
+   *  serve file does not, since it is a setting for the machine
+   *  (`client.mlx.python`). */
   python?: string;
   /** Print each request's prompt and reply under its summary line. The CLI
    *  spells this `--log-prompts`, since `--verbose` is already the whole
    *  CLI's own flag. */
   logPrompts?: boolean;
-};
-
-/** The `serve` command line as commander parsed it: the server's settings,
- *  and the models each naming flag listed. */
-export type ServeFlags = ServeSettings & {
-  /** Per-model options, keyed by the model as it was named on the command
-   *  line. `groupServeArgv` builds this from the argv order. */
-  options?: Record<string, ModelOptions>;
-  /** Models to serve with the embedding server rather than mlx_lm.server. */
-  embedding?: string[];
-  /** Models to serve with the speech server on /v1/audio/speech. */
-  speech?: string[];
-  /** Models to serve with the image server on /v1/images/generations. */
-  image?: string[];
-  vlm?: string[];
-  /** Models to load on their first request. */
-  lazy?: string[];
 };
 
 /** The dependencies of a server started from TypeScript: everything it
@@ -878,6 +789,7 @@ function realDeps(): ServeDeps {
     home: os.homedir(),
     env: process.env,
     configuredPython: readClientConfig().mlx?.python,
+    configuredLlamaServer: readClientConfig().llamaCpp?.server,
     adaptersDir: configuredAdaptersDir(),
     controlnetsDir: configuredControlnetsDir(),
     useColor: autoUseColor(),
@@ -890,44 +802,35 @@ type Planned = {
   sizeBytes: number;
   kind: ServeKind;
   runtime: ChatRuntime | null;
+  backend: Backend;
   lazy: boolean;
-  /** Whether a flag gave the kind, as against the model's own files. */
-  flagged: boolean;
+  /** The reply limits and prefill step its entry gives, for its own chat
+   *  server. */
+  limits: ReplyLimits;
+  prefillStep: number | undefined;
   /** The chat model that drafts for this one, planned the same way. */
   draft?: { name: string; dir: string; sizeBytes: number; tokens: number };
-};
-
-/** The flag a kind may be named with on the command line. Usually none is
- *  needed, because `serve` reads the kind from the model. A flag supplies
- *  the kind when nothing else says it, and overrides what the files say. */
-const FLAG_FOR_KIND: Record<ServeKind, string> = {
-  chat: "",
-  embedding: "--embedding",
-  speech: "--speech",
-  image: "--image",
-  vision: "",
-  controlnet: "",
 };
 
 function anArticle(word: string): string {
   return /^[aeiou]/.test(word) ? `an ${word}` : `a ${word}`;
 }
 
-/** The command that serves `value` as what it is. */
-function serveCommand(value: string, kind: ServeKind): string {
-  const flag = FLAG_FOR_KIND[kind];
-  return `agency local serve ${flag === "" ? "" : `${flag} `}${value}`;
+/** The serve config entry that serves `value` as `kind`, for a model whose
+ *  files do not say what it is. */
+export function kindEntry(value: string, kind: ServeKind): string {
+  return `{"model": "${value}", "kind": "${kind}"}`;
 }
 
 /** A model the catalog knows must be served as that kind. Serving an
  *  embedding model as a chat model, or the reverse, fails only after a long
- *  load, so a flag that disagrees is refused up front, naming the command
- *  that works. */
-function assertKind(value: string, actual: ServeKind, flagged: ServeKind): void {
-  if (actual !== flagged) {
+ *  load, so an entry whose kind disagrees is refused up front. The catalog
+ *  knows the kind, so the plain command works. */
+function assertKind(value: string, actual: ServeKind, given: ServeKind): void {
+  if (actual !== given) {
     throw new Error(
-      `${value} is ${anArticle(actual)} model, not ${anArticle(flagged)} model. ` +
-        `Serve it with: ${serveCommand(value, actual)}`,
+      `${value} is ${anArticle(actual)} model, not ${anArticle(given)} model. ` +
+        `Serve it with: agency local serve ${value}`,
     );
   }
 }
@@ -963,13 +866,19 @@ function servedModelLocation(
  *  the process on, its size for the memory warning, and its kind, which
  *  picks the program that serves it.
  *
- *  `flagged` is the kind the command line gave it, if any. The catalog
- *  outranks a flag, since it knows the models whose files mislead. A flag
- *  outranks the download's record and the files: it is the user saying
- *  what the model is, and the file rules can be wrong (an embedding model
- *  whose config names a `ForCausalLM` class). With no flag, the kind comes
- *  from the catalog, the record, or the files, in that order. */
-function planModel(value: string, cacheDir: string, flagged?: ServeKind): Planned {
+ *  `flagged` is the kind the entry gave it, if any. The catalog outranks
+ *  it, since it knows the models whose files mislead. It outranks the
+ *  download's record and the files: it is the user saying what the model
+ *  is, and the file rules can be wrong (an embedding model whose config
+ *  names a `ForCausalLM` class). With no kind given, the kind comes from
+ *  the catalog, the record, or the files, in that order. `backend`, when
+ *  the entry gives one, must be the backend the model's name resolves to. */
+function planModel(
+  value: string,
+  cacheDir: string,
+  flagged?: ServeKind,
+  backend?: Backend,
+): Planned {
   const listed = _catalogKind(value);
   if (listed === "controlnet" || flagged === "controlnet") {
     throw new Error(
@@ -982,11 +891,14 @@ function planModel(value: string, cacheDir: string, flagged?: ServeKind): Planne
     assertKind(value, listed, flagged);
   }
   const resolved = _resolveModel(value);
-  if (resolved.backend === "llama-cpp") {
+  if (backend !== undefined && backend !== resolved.backend) {
     throw new Error(
-      `"${value}" is a GGUF model. agency local serve is for MLX and diffusers models; ` +
-        `run it with agency run --local ${value} instead.`,
+      `${value} is ${anArticle(resolved.backend)} model: its backend is "${resolved.backend}", ` +
+        `not "${backend}". Leave backend out, or write "${resolved.backend}".`,
     );
+  }
+  if (resolved.backend === "llama-cpp") {
+    return planGguf(value, resolved, cacheDir, flagged ?? listed);
   }
   const name = _mlxServedName(resolved);
   const { dir, sizeBytes } = servedModelLocation(resolved, cacheDir);
@@ -1007,14 +919,58 @@ function planModel(value: string, cacheDir: string, flagged?: ServeKind): Planne
     sizeBytes,
     kind,
     runtime: kind === "chat" ? "mlx-lm" : null,
+    backend: resolved.backend,
     lazy: false,
-    flagged: flagged !== undefined,
+    limits: {},
+    prefillStep: undefined,
+  };
+}
+
+/** A GGUF chat model, served by llama-server. It is found where `agency
+ *  local download` put it and never downloaded. A URL is refused: it has
+ *  no name that would match on every machine. */
+function planGguf(
+  value: string,
+  resolved: ResolvedModel,
+  cacheDir: string,
+  kind: ServeKind | undefined,
+): Planned {
+  if (/^https?:/.test(resolved.target)) {
+    throw new Error(
+      `${value} is a URL. Download it with: agency local download ${value}, ` +
+        `then serve the file by its path.`,
+    );
+  }
+  if (kind !== undefined && kind !== "chat") {
+    throw new Error(
+      `${value} is a GGUF ${kind} model. agency local serve runs GGUF chat models only.`,
+    );
+  }
+  const file = ggufFileOf(resolved.target, cacheDir);
+  if (file === null) {
+    throw new Error(`${value} is not downloaded. Run:\n  agency local download ${value}`);
+  }
+  return {
+    name: _mlxServedName(resolved),
+    dir: file.path,
+    sizeBytes: file.sizeBytes,
+    kind: "chat",
+    runtime: "llama-server",
+    backend: "llama-cpp",
+    lazy: false,
+    limits: {},
+    prefillStep: undefined,
   };
 }
 
 /** A required kind cannot override what the installed files say. */
-function planRequired(value: string, cacheDir: string, kind: ServeKind): Planned {
-  const model = planModel(value, cacheDir, kind);
+function planRequired(
+  value: string,
+  cacheDir: string,
+  kind: ServeKind,
+  backend?: Backend,
+): Planned {
+  const model = planModel(value, cacheDir, kind, backend);
   const found = _modelKind(value, model.dir);
   if (found !== null) {
     assertKind(value, found, kind);
@@ -1022,117 +978,138 @@ function planRequired(value: string, cacheDir: string, kind: ServeKind): Planned
   return model;
 }
 
-/** The plan for one target: what kind of model it is, where its files
- *  are, and the draft model written after it. A target with no kind is
- *  served as whatever it is. One with a kind is served as that kind,
- *  unless the catalog says otherwise. One with a runtime must be a chat
- *  model that runtime has been tested with. */
-function planTarget(target: ServeTarget, cacheDir: string): Planned {
-  const planned = withDraft(target.model, planUndrafted(target, cacheDir), target, cacheDir);
-  return { ...planned, lazy: target.lazy === true };
+/** The plan for one entry: what kind of model it is, where its files are,
+ *  its draft, and the settings it gives its own process. An entry with no
+ *  kind is served as whatever it is. One with a kind is served as that
+ *  kind, unless the catalog says otherwise. One with `vlm` must be a chat
+ *  model mlx-vlm has been tested with. */
+export function planTarget(entry: ServedModel, cacheDir: string): Planned {
+  const undrafted = planUndrafted(entry, cacheDir);
+  checkEntryFields(undrafted, entry);
+  const planned = withDraft(undrafted, entry, cacheDir);
+  return {
+    ...planned,
+    lazy: entry.lazy === true,
+    limits: limitsOf(entry),
+    prefillStep: entry.prefillStep,
+  };
 }
 
-/** One plan per model. A model may be named twice when one mention is
- *  `--lazy` alone and the other gives its kind, as in `--vlm a --lazy a`;
- *  the two are joined into one lazy plan. Names are compared after
- *  planning, so the two mentions may spell the model differently. Any
- *  other repeat is an error. */
-function joinLazyPairs(planned: Planned[]): Planned[] {
-  const out: Planned[] = [];
-  for (const plan of planned) {
-    const seen = out.findIndex((other) => other.name === plan.name);
-    if (seen === -1) {
-      out.push(plan);
-      continue;
+/** The reply limits an entry gives, leaving out the ones it does not. */
+function limitsOf(entry: ServedModel): ReplyLimits {
+  const limits: ReplyLimits = {};
+  if (entry.reasoningBudget !== undefined) limits.reasoningBudget = entry.reasoningBudget;
+  if (entry.hedgeLimit !== undefined) limits.hedgeLimit = entry.hedgeLimit;
+  if (entry.repeatLimit !== undefined) limits.repeatLimit = entry.repeatLimit;
+  if (entry.limitAnswers !== undefined) limits.limitAnswers = entry.limitAnswers;
+  return limits;
+}
+
+/** The entry fields that only some chat runtimes take, by the name each
+ *  has in `CHAT_RUNTIMES[runtime].flags`. */
+const RUNTIME_FIELDS: ChatFlag[] = [
+  "reasoningBudget",
+  "hedgeLimit",
+  "repeatLimit",
+  "limitAnswers",
+  "prefillStep",
+  "draft",
+];
+
+/** Refuses a field the planned model's runtime does not take. Which
+ *  runtime takes which field is `CHAT_RUNTIMES[runtime].flags`, the table
+ *  `withDraft` reads too; a model that is not a chat model takes none. */
+function checkEntryFields(planned: Planned, entry: ServedModel): void {
+  const takes = chatSpecOf(planned)?.flags ?? [];
+  for (const field of RUNTIME_FIELDS) {
+    if (entry[field] !== undefined && !takes.includes(field)) {
+      throw new Error(`${field} is not taken by ${labelOf(planned)} (${entry.model}).`);
     }
-    const other = out[seen];
-    const [lazyOnly, kinded] = plan.lazy && !plan.flagged ? [plan, other] : [other, plan];
-    const isPair = lazyOnly.lazy && !lazyOnly.flagged && kinded.flagged && !kinded.lazy;
-    if (!isPair) {
+  }
+}
+
+/** Refuses a model named twice. Names are compared after planning, so two
+ *  spellings of one model are caught. */
+function refuseDuplicates(planned: Planned[]): void {
+  const seen: string[] = [];
+  for (const plan of planned) {
+    if (seen.includes(plan.name)) {
       throw new Error(`${plan.name} is named twice.`);
     }
-    // A draft written after either mention belongs to the model.
-    if (kinded.draft !== undefined && lazyOnly.draft !== undefined) {
-      throw new Error(`${plan.name} has --draft twice. Write it once, after either mention.`);
-    }
-    out[seen] = { ...kinded, lazy: true, draft: kinded.draft ?? lazyOnly.draft };
+    seen.push(plan.name);
   }
-  return out;
 }
 
-function planUndrafted(target: ServeTarget, cacheDir: string): Planned {
-  const { model: value, kind, runtime } = target;
-  if (kind === undefined) {
-    return planModel(value, cacheDir);
+function planUndrafted(entry: ServedModel, cacheDir: string): Planned {
+  const { model: value, kind, backend } = entry;
+  if (entry.vlm !== true) {
+    return planModel(value, cacheDir, kind, backend);
   }
-  if (runtime === undefined) {
-    return planModel(value, cacheDir, kind);
+  if (kind !== undefined && kind !== "chat") {
+    throw new Error(`vlm is for a chat model, and ${value} is given the kind "${kind}".`);
   }
-  const model = planRequired(value, cacheDir, kind);
+  if (_resolveModel(value).backend !== "mlx") {
+    throw new Error(`vlm is for an MLX chat model, and ${value} is not one.`);
+  }
+  const model = planRequired(value, cacheDir, "chat", backend);
   const architecture = architectureOfModelDir(model.dir);
   if (!VLM_ARCHITECTURES.includes(architecture)) {
     throw new Error(
       `${model.dir} has the architecture ${architecture || "(missing)"}.\n` +
-        `agency local serve ${target.flag ?? "--vlm"} has been tested with: ${VLM_ARCHITECTURES.join(", ")}.`,
+        `"vlm": true has been tested with: ${VLM_ARCHITECTURES.join(", ")}.`,
     );
   }
-  return { ...model, runtime };
+  return { ...model, runtime: "mlx-vlm" };
 }
 
-/** The planned model with its draft attached, when its options name one.
+/** The planned model with its draft attached, when its entry names one.
  *  The draft is planned like a served model, so it is found, checked, and
  *  sized the same way, but it gets no route: requests go to the model it
- *  drafts for. Only a chat model can take one. */
-function withDraft(
-  value: string,
-  model: Planned,
-  options: ModelOptions | undefined,
-  cacheDir: string,
-): Planned {
-  if (options?.draft === undefined) {
+ *  drafts for. `checkEntryFields` has already refused a draft for a model
+ *  whose runtime takes none. */
+function withDraft(model: Planned, entry: ServedModel, cacheDir: string): Planned {
+  if (entry.draft === undefined) {
     return model;
   }
-  if (!chatSpecOf(model)?.flags.includes("draft")) {
-    if (model.kind === "chat") {
-      throw new Error(`--draft is not supported by ${labelOf(model)}.`);
-    }
-    throw new Error(
-      `--draft goes after a chat model, and ${value} is ${anArticle(model.kind)} model. ` +
-        `Write it after the chat model it drafts for: agency local serve <model> --draft ${options.draft}`,
-    );
-  }
-  // Nobody named the draft's kind, so "chat" is a requirement here, not a
-  // flag: a draft the record or files say is something else is refused,
-  // and one whose kind nothing says is taken as chat.
-  const draft = planRequired(options.draft, cacheDir, "chat");
+  // Nobody named the draft's kind, so "chat" is a requirement here: a
+  // draft the record or files say is something else is refused, and one
+  // whose kind nothing says is taken as chat.
+  const draft = planRequired(entry.draft, cacheDir, "chat");
   return {
     ...model,
     draft: {
       name: draft.name,
       dir: draft.dir,
       sizeBytes: draft.sizeBytes,
-      tokens: options.draftTokens ?? DEFAULT_DRAFT_TOKENS,
+      tokens: entry.draftTokens ?? DEFAULT_DRAFT_TOKENS,
     },
   };
 }
 
-/** The chat server settings for one model: the shared ones plus its draft. */
+/** The chat server settings for one model: the machine's, with its own
+ *  reply limits, prefill step and draft. */
 function settingsFor(model: Planned, shared: ChatServerSettings): ChatServerSettings {
+  const own: ChatServerSettings = {
+    ...shared,
+    limits: model.limits,
+    prefillStepSize: model.prefillStep ?? shared.prefillStepSize,
+  };
   if (model.draft === undefined) {
-    return shared;
+    return own;
   }
-  return { ...shared, draft: { dir: model.draft.dir, tokens: model.draft.tokens } };
+  return { ...own, draft: { dir: model.draft.dir, tokens: model.draft.tokens } };
 }
 
-/** What to do about a model whose kind nothing says. The flags work for
- *  any model. A chat model has no flag, so it is told what the files need. */
+/** What to do about a model whose kind nothing says. A config entry can
+ *  name any kind. A chat model is told what the files need. */
 function unknownKindMessage(value: string): string {
   return [
     `agency cannot tell from its files what kind of model ${value} is.`,
-    `If it is an embedding, speech, or image model, name the kind with its flag:`,
-    `  ${serveCommand(value, "embedding")}`,
-    `  ${serveCommand(value, "speech")}`,
-    `  ${serveCommand(value, "image")}`,
+    `If it is an embedding, speech, or image model, name the kind in a serve config`,
+    `(agency local serve --file <file>), with one of these in "models":`,
+    `  ${kindEntry(value, "embedding")}`,
+    `  ${kindEntry(value, "speech")}`,
+    `  ${kindEntry(value, "image")}`,
     `A chat model needs a config.json whose "architectures" names a class ending in ` +
       `ForCausalLM or ForConditionalGeneration.`,
   ].join("\n");
@@ -1145,6 +1122,7 @@ export type BannerModel = {
   kind: ServeKind;
   dir?: string;
   runtime?: ChatRuntime | null;
+  backend?: Backend;
   lazy?: boolean;
 };
 
@@ -1190,7 +1168,8 @@ export function servingBanner(port: number, models: BannerModel[]): string[] {
   const lines = [`Serving ${count} model${count === 1 ? "" : "s"} on http://127.0.0.1:${port}/v1:`];
   for (const model of models) {
     const note = chatSpecOf(model)?.bannerNote ?? BANNER_SUFFIX[model.kind];
-    lines.push(`  ${model.name}${note}${model.lazy === true ? "  (on demand)" : ""}`);
+    const backend = model.backend === undefined ? "" : `  [${model.backend}]`;
+    lines.push(`  ${model.name}${backend}${note}${model.lazy === true ? "  (on demand)" : ""}`);
   }
   const first = (kind: ServeKind) => models.find((model) => model.kind === kind)?.name;
   for (const [runtime, spec] of Object.entries(CHAT_RUNTIMES)) {
@@ -1240,13 +1219,134 @@ export function servingBanner(port: number, models: BannerModel[]): string[] {
   return lines;
 }
 
-/** Serves the models a parsed `agency local serve` command line names. */
-export async function runServe(
-  values: string[],
-  flags: ServeFlags,
+/** Serves what a serve config names: its models and its settings. */
+export function serveConfig(
+  config: ServeConfig,
   deps: ServeDeps = realDeps(),
 ): Promise<ServeHandle> {
-  return serveTargets(targetsFromFlags(values, flags), flags, deps);
+  const settings: ServeSettings = {
+    port: config.port,
+    maxTokens: config.maxTokens,
+    logPrompts: config.logPrompts,
+  };
+  return serveTargets(config.models, settings, deps);
+}
+
+/** The loader behind the load route and the handle's `load`: it plans an
+ *  entry the way `serve` does, records the plan for the pool's spawn, and
+ *  checks the planned kind's Python modules before the model is added.
+ *  The check runs Python synchronously and stalls every other request on
+ *  the server while it does, so a module checked once (at startup, or by
+ *  an earlier load) is not checked again. */
+function loaderFor(args: {
+  pool: ModelPool;
+  servedAs: Record<string, ServedAs>;
+  plannedByName: Record<string, Planned>;
+  python: string;
+  checkedModules: string[];
+  llamaServer: LlamaServerLocator;
+  deps: ServeDeps;
+}): (entry: ServedModel) => Promise<string> {
+  const { pool, servedAs, plannedByName, python, checkedModules, llamaServer, deps } = args;
+  return createLoader({
+    pool,
+    servedAs,
+    plan: (entry) => {
+      const model = planTarget(entry, deps.cacheDir);
+      // A model served now keeps its plan; another spelling of it must not
+      // change how its next spawn starts.
+      if (pool.plan(model.name) === undefined) {
+        plannedByName[model.name] = model;
+        warnIfPinnedDoesNotFit({
+          model,
+          pool,
+          sizedByName: plannedByName,
+          totalMemBytes: deps.totalmem(),
+          log: deps.log,
+        });
+      }
+      return { plan: modelPlanOf(model), servedAs: servedAsOf(entry, model) };
+    },
+    checkRuntime: (plan) => {
+      const model = plannedByName[plan.model];
+      if (chatSpecOf(model)?.llamaServer === true) {
+        const located = llamaServer();
+        return "missing" in located ? located.missing : null;
+      }
+      const needs = modulesFor(model).filter((module) => !checkedModules.includes(module));
+      if (needs.length === 0) {
+        return null;
+      }
+      const missing = checkPython(python, deps.exec, needs);
+      if (missing !== "ok") {
+        return pythonMissingMessage(python, deps.home, missing, needs);
+      }
+      checkedModules.push(...needs);
+      return null;
+    },
+  });
+}
+
+/** The pool behind `serveTargets`: how it starts a planned model's process,
+ *  under Python or, for a GGUF model, as `llama-server` through its
+ *  wrapper, and how it waits for the model to load. */
+function poolFor(args: {
+  planned: Planned[];
+  plannedByName: Record<string, Planned>;
+  python: string;
+  llamaServer: LlamaServerLocator;
+  shared: ChatServerSettings;
+  deps: ServeDeps;
+}): ModelPool {
+  const { planned, plannedByName, python, llamaServer, shared, deps } = args;
+  const start = (model: Planned, processArgs: string[]): Child => {
+    if (chatSpecOf(model)?.llamaServer !== true) {
+      return deps.spawn(python, processArgs);
+    }
+    const located = llamaServer();
+    if ("missing" in located) {
+      throw new Error(located.missing);
+    }
+    return deps.spawn(process.execPath, [LLAMA_SERVER_WRAPPER, located.path, ...processArgs]);
+  };
+  return createModelPool(planned.map(modelPlanOf), {
+    now: Date.now,
+    availableMemory: deps.availableMemory,
+    allowOvercommit: deps.env.AGENCY_ALLOW_MEMORY_OVERCOMMIT === "1",
+    log: deps.log,
+    wait: deps.wait,
+    spawn: async (plan) => {
+      const model = plannedByName[plan.model];
+      const port = await deps.freePort();
+      if (model.draft !== undefined) {
+        deps.log(
+          `Drafting for ${model.name} with ${model.draft.name} (${formatGB(model.draft.sizeBytes)})`,
+        );
+      }
+      const processArgs = argsFor(
+        model,
+        port,
+        settingsFor(model, shared),
+        deps.cacheDir,
+        deps.adaptersDir,
+        deps.controlnetsDir,
+      );
+      return { child: start(model, processArgs), port };
+    },
+    waitReady: (plan, running, gone) =>
+      waitUntilLoaded(running.port, plan.upstreamModel, {
+        fetch: deps.fetch,
+        gone,
+        kind: plan.kind,
+        label: plan.label,
+        probe: plan.readiness ?? undefined,
+      }),
+  });
+}
+
+/** How a planned model is served, for a later load to compare with. */
+function servedAsOf(entry: ServedModel, model: Planned): ServedAs {
+  return { entry, kind: model.kind, backend: model.backend, runtime: model.runtime };
 }
 
 /** What the pool needs to know about a planned model. */
@@ -1260,35 +1360,27 @@ function modelPlanOf(model: Planned): ModelPlan {
     lazy: model.lazy,
     needBytes: estimatedNeed(model),
     stopsOnClose: chatSpecOf(model)?.stopsOnClose ?? (() => true),
+    readiness: chatSpecOf(model)?.readiness ?? null,
   };
 }
 
 /** Resolve, check, start one process per model, and open the door. */
 export async function serveTargets(
-  targets: ServeTarget[],
+  models: ServedModel[],
   settings: ServeSettings,
   deps: ServeDeps = realDeps(),
 ): Promise<ServeHandle> {
   const maxTokens = settings.maxTokens ?? 16384;
-  const planned = joinLazyPairs(targets.map((target) => planTarget(target, deps.cacheDir)));
-  const unused = flagsNobodyTakes(settings, planned);
-  if (unused.length > 0) {
-    const flag = unused[0].replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-    throw new Error(
-      `--${flag} is not taken by any model in this command. It is for a chat model served by mlx_lm.server.`,
-    );
-  }
+  const planned = models.map((entry) => planTarget(entry, deps.cacheDir));
+  refuseDuplicates(planned);
   if (planned.length === 0) {
     throw new Error("Name at least one model to serve.");
   }
-  const names = planned.map((p) => p.name);
   // A draft is loaded by the server of the model it drafts for, so the
   // memory warning counts it with that model. A lazy model is loaded on
   // demand, so it is not counted: the warning is about what loads together.
   const warning = memoryWarning(
-    planned
-      .filter((p) => !p.lazy)
-      .flatMap((p) => (p.draft === undefined ? [p.sizeBytes] : [p.sizeBytes, p.draft.sizeBytes])),
+    planned.filter((p) => !p.lazy).flatMap(loadedBytes),
     deps.totalmem(),
   );
   if (warning !== null) {
@@ -1308,51 +1400,30 @@ export async function serveTargets(
   if (problem !== "ok") {
     throw new Error(pythonMissingMessage(python, deps.home, problem, modules));
   }
+  const llamaServer = llamaServerLocator({
+    agencyJson: deps.configuredLlamaServer,
+    env: deps.env.AGENCY_LLAMA_SERVER,
+    which: deps.findOnPath,
+  });
+  const needsLlamaServer = planned.some((model) => chatSpecOf(model)?.llamaServer === true);
+  const located = needsLlamaServer ? llamaServer() : null;
+  if (located !== null && "missing" in located) {
+    throw new Error(located.missing);
+  }
 
   const shared: ChatServerSettings = {
     maxTokens,
     promptCacheBytes: promptCacheBudget(deps.totalmem()),
-    prefillStepSize: settings.prefillStep ?? prefillStepSize(deps.totalmem()),
-    limits: {
-      reasoningBudget: settings.reasoningBudget,
-      hedgeLimit: settings.hedgeLimit,
-      repeatLimit: settings.repeatLimit,
-      limitAnswers: settings.limitAnswers,
-    },
+    prefillStepSize: prefillStepSize(deps.totalmem()),
+    limits: {},
   };
-  const plannedByName = Object.fromEntries(planned.map((model) => [model.name, model]));
-  const pool = createModelPool(planned.map(modelPlanOf), {
-    now: Date.now,
-    availableMemory: deps.availableMemory,
-    allowOvercommit: deps.env.AGENCY_ALLOW_MEMORY_OVERCOMMIT === "1",
-    log: deps.log,
-    wait: deps.wait,
-    spawn: async (plan) => {
-      const model = plannedByName[plan.model];
-      const port = await deps.freePort();
-      if (model.draft !== undefined) {
-        deps.log(
-          `Drafting for ${model.name} with ${model.draft.name} (${formatGB(model.draft.sizeBytes)})`,
-        );
-      }
-      const args = argsFor(
-        model,
-        port,
-        settingsFor(model, shared),
-        deps.cacheDir,
-        deps.adaptersDir,
-        deps.controlnetsDir,
-      );
-      return { child: deps.spawn(python, args), port };
-    },
-    waitReady: (plan, running, gone) =>
-      waitUntilLoaded(running.port, plan.upstreamModel, {
-        fetch: deps.fetch,
-        gone,
-        kind: plan.kind,
-        label: plan.label,
-      }),
-  });
+  const plannedByName: Record<string, Planned> = Object.fromEntries(
+    planned.map((model) => [model.name, model]),
+  );
+  const servedAs: Record<string, ServedAs> = Object.fromEntries(
+    planned.map((model, index) => [model.name, servedAsOf(models[index], model)]),
+  );
+  const pool = poolFor({ planned, plannedByName, python, llamaServer, shared, deps });
   for (const model of planned.filter((p) => !p.lazy)) {
     deps.log(`Loading ${model.name} (${formatGB(model.sizeBytes)})…`);
     const started = Date.now();
@@ -1364,6 +1435,16 @@ export async function serveTargets(
     }
     deps.log(`  ready in ${formatElapsed(Date.now() - started)}`);
   }
+
+  const load = loaderFor({
+    pool,
+    servedAs,
+    plannedByName,
+    python,
+    checkedModules: [...modules],
+    llamaServer,
+    deps,
+  });
 
   let requestShutdown: () => void = () => {};
   const shutdownRequested = new Promise<void>((resolve) => {
@@ -1381,6 +1462,7 @@ export async function serveTargets(
       },
       maxTokens,
       () => requestShutdown(),
+      load,
     );
   } catch (err) {
     await pool.stopAll();
@@ -1403,64 +1485,35 @@ export async function serveTargets(
   for (const line of servingBanner(door.port, planned)) {
     deps.log(line);
   }
+  /** The served name `name` stands for, or the front door's 404 message. */
+  const served = (name: string): string => {
+    const found = servedNameOf(pool.models(), name);
+    if (found === undefined) {
+      throw new Error(notServedMessage(pool.models(), name, ""));
+    }
+    return found;
+  };
   return {
     port: door.port,
     url: `http://127.0.0.1:${door.port}/v1`,
-    models: names,
+    get models() {
+      return pool.models();
+    },
     failure: pool.failure,
     status: pool.status,
-    load: pool.load,
-    unload: pool.unload,
+    load: (model) => load(typeof model === "string" ? { model } : model),
+    unload: async (model) => pool.unload(served(model)),
     cancel: async (model) => {
-      await door.cancel(model);
+      await door.cancel(served(model));
     },
     shutdownRequested,
     close,
   };
 }
 
-/** The CLI entry: serve until Ctrl-C, or until a process dies. With no
- *  model named, ask which of the downloaded ones to serve. `valueFlags`
- *  says which of the command line's flags take a value, so the per-model
- *  options can be read from `argv` in order. */
-export async function localServe(
-  values: string[],
-  flags: ServeFlags,
-  valueFlags: ValueFlags,
-  argv: string[] = process.argv,
-): Promise<void> {
-  let handle: ServeHandle;
-  try {
-    flags.options = optionsByModel(groupServeArgv(argvAfterServe(argv, valueFlags), valueFlags));
-    const wantsPicker =
-      values.length === 0 && NAMING_FLAGS.every((flag) => (flags[flag.key] ?? []).length === 0);
-    const models = wantsPicker ? await pickModelsToServe(realPickDeps(defaultCacheDir())) : values;
-    if (wantsPicker && models.length === 0) {
-      // Cancelled, or nothing ticked: nothing to serve, and nothing wrong.
-      return;
-    }
-    handle = await runServe(models, flags);
-  } catch (err) {
-    console.error((err as Error).message);
-    process.exit(1);
-  }
-  const stop = () => {
-    void handle.close().then(() => process.exit(0));
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
-  const ended = await Promise.race([
-    handle.failure.then((why) => ({ why })),
-    handle.shutdownRequested.then(() => ({ why: null })),
-  ]);
-  if (ended.why !== null) {
-    console.error(ended.why);
-  }
-  await handle.close();
-  process.exit(ended.why === null ? 0 : 1);
-}
+export { servedNameOf };
 
-export type ChatRuntime = "mlx-lm" | "mlx-vlm";
+export type ChatRuntime = "mlx-lm" | "mlx-vlm" | "llama-server";
 export type ChatFlag =
   "reasoningBudget" | "hedgeLimit" | "repeatLimit" | "limitAnswers" | "prefillStep" | "draft";
 export type ChatLaunch = { modelDir: string; port: number; settings: ChatServerSettings };
@@ -1488,9 +1541,25 @@ export type ChatRuntimeSpec = {
    *  chat on mlx-vlm, not streamed  keeps generating until the reply is
    *                                 complete
    *
-   *  Only the last row is false, and `cancel` stops that process. */
+   *  chat on llama-server           stops (to be confirmed by the live
+   *                                 check)
+   *
+   *  Only the mlx-vlm row without streaming is false, and `cancel` stops
+   *  that process. */
   stopsOnClose: (body: Record<string, unknown>) => boolean;
+  /** How readiness asks this runtime's process whether its model has
+   *  loaded. Null: the chat probe, a one-token completion. */
+  readiness: ReadinessProbe | null;
+  /** Whether the process is started through `LLAMA_SERVER_WRAPPER` with
+   *  the `llama-server` program, rather than by Python. */
+  llamaServer: boolean;
 };
+
+/** The banner's hint for a GGUF model on the server: apps reach it through
+ *  the `mlx` provider, which means "the local server". */
+function servedGgufExample(name: string): string[] {
+  return ["", `  In Agency code: llm(prompt, { provider: "mlx", model: "${name}" })`];
+}
 
 function runLocalExample(name: string): string[] {
   const spelled = path.isAbsolute(name) ? name : `mlx:${name}`;
@@ -1507,6 +1576,8 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
     example: runLocalExample,
     rules: null,
     stopsOnClose: () => true,
+    readiness: null,
+    llamaServer: false,
   },
   "mlx-vlm": {
     program: "mlx_vlm.server",
@@ -1518,25 +1589,25 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
     example: imageChatExample,
     rules: MLX_VLM_RULES,
     stopsOnClose: (body) => body.stream === true,
+    readiness: null,
+    llamaServer: false,
+  },
+  "llama-server": {
+    program: "llama-server",
+    // Not Python: `llama-server` is looked for on its own, and only when a
+    // model uses it.
+    modules: [],
+    args: (launch) => llamaServerArgs({ file: launch.modelDir, port: launch.port }),
+    flags: [],
+    bannerNote: "",
+    example: servedGgufExample,
+    rules: LLAMA_SERVER_RULES,
+    stopsOnClose: () => true,
+    readiness: LLAMA_SERVER_READINESS,
+    llamaServer: true,
   },
 };
 
 function chatSpecOf(model: BannerModel): ChatRuntimeSpec | null {
   return model.kind === "chat" ? CHAT_RUNTIMES[model.runtime ?? "mlx-lm"] : null;
-}
-
-/** Explicit shared flags must have at least one consumer. Drafts are per model. */
-function flagsNobodyTakes(flags: ServeSettings, models: Planned[]): ChatFlag[] {
-  const explicit: ChatFlag[] = [
-    "reasoningBudget",
-    "hedgeLimit",
-    "repeatLimit",
-    "limitAnswers",
-    "prefillStep",
-  ];
-  return explicit.filter(
-    (flag) =>
-      flags[flag as keyof ServeSettings] !== undefined &&
-      !models.some((model) => chatSpecOf(model)?.flags.includes(flag)),
-  );
 }

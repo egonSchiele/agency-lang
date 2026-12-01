@@ -69,3 +69,14 @@ describe("localSamplingFor", () => {
     }
   });
 });
+
+describe("localSamplingFor a GGUF model on the server", () => {
+  it("finds the card by the served name, the hf: URI without its prefix", () => {
+    expect(localSamplingFor("unsloth/gemma-4-E4B-it-GGUF:Q4_K_M")).toEqual({
+      temperature: 1.0,
+      topP: 0.95,
+      topK: 64,
+    });
+    expect(localSamplingFor("unsloth/gemma-4-E4B-it-GGUF:Q8_0")).toBeUndefined();
+  });
+});

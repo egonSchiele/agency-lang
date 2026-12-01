@@ -278,8 +278,9 @@ export interface AgencyConfig {
     mlx?: Partial<{
       /** The Python `agency local serve` runs every model server with: it
        *  needs mlx-lm for chat and embedding models, mlx-audio for speech,
-       *  and torch and diffusers for images. Overridden by `--python` and
-       *  the `AGENCY_MLX_PYTHON` env var; defaults to
+       *  and torch and diffusers for images. Overridden by `serve()`'s
+       *  `python` option; `AGENCY_MLX_PYTHON` is used when it is unset;
+       *  defaults to
        *  `~/.agency-agent/mlx-env/bin/python`. */
       python: string;
       /** Parallel byte-range requests while downloading an MLX model. Default 8. */
@@ -301,6 +302,10 @@ export interface AgencyConfig {
        *  for a model whose template node-llama-cpp does not recognise.
        *  Baked into the program as smoltalk's `llamaCppChatWrapper`. */
       chatWrapper: string;
+      /** The `llama-server` program `agency local serve` runs a GGUF chat
+       *  model with. Default: `AGENCY_LLAMA_SERVER`, then `llama-server`
+       *  on PATH. */
+      server: string;
     }>;
     statelog?: Partial<{
       host: string;
@@ -734,6 +739,7 @@ export const AgencyConfigSchema = z
           .object({
             draftModel: z.string(),
             chatWrapper: z.string(),
+            server: z.string(),
           })
           .partial(),
         statelog: z

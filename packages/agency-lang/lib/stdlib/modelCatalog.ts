@@ -679,7 +679,7 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     contextWindow: 32768,
     license: "apache-2.0",
     description:
-      "Qwen3's smallest. The draft model for the Qwen3 family: pass it to agency local serve --draft for qwen3-235b-a22b-2507-mlx or qwen3-coder-30b-a3b-mlx.",
+      "Qwen3's smallest. The draft model for the Qwen3 family: name it as the draft of qwen3-235b-a22b-2507-mlx or qwen3-coder-30b-a3b-mlx in a serve config.",
     sampling: { temperature: 0.6, topP: 0.95, topK: 20 },
   },
   "qwen3.5-0.8b-mlx": {
@@ -1051,7 +1051,8 @@ function servesAs(uri: string, model: string): boolean {
   if (!uri.startsWith("hf:")) {
     return false;
   }
-  if (isInGgufModelDir(model, uri)) {
+  // A GGUF model on `agency local serve` is named by its URI without `hf:`.
+  if (uri.slice("hf:".length) === model || isInGgufModelDir(model, uri)) {
     return true;
   }
   const gguf = /^hf:([^/]+)\/([^:]+):([^:]+)$/.exec(uri);

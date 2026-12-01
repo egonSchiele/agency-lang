@@ -126,7 +126,7 @@ import {
   runAliasAdd as localAliasAdd,
   runAliasRemove as localAliasRemove,
 } from "@/cli/local.js";
-import { localServe, valueFlagsOf } from "@/cli/localServe.js";
+import { localServe } from "@/cli/localServe.js";
 import { modelsList, modelsRefresh } from "@/cli/hostedModels.js";
 import { doctor } from "@/cli/doctor.js";
 import { review } from "@/cli/review.js";
@@ -2466,111 +2466,24 @@ export function createProgram(deps: CliDependencies = {}): Command {
     .description(
       "Serve MLX and diffusers models in this terminal: one server process per model, behind one port",
     )
-    .argument("[models...]", "mlx: URIs, aliases, or model directories; none opens a picker")
-    .option(
-      "--embedding <model>",
-      "Also serve this embedding model on /v1/embeddings (repeatable)",
-      collectRepeats,
-      [],
+    .argument(
+      "[models...]",
+      "models to serve, each loaded at startup: names, URIs, or directories; none opens a picker",
     )
     .option(
-      "--speech <model>",
-      "Also serve this speech model on /v1/audio/speech (repeatable)",
-      collectRepeats,
-      [],
+      "--file <path>",
+      "A JSON serve config: the models, each with its own settings, and the server's settings",
     )
-    .option(
-      "--image <model>",
-      "Also serve this image model on /v1/images/generations (repeatable)",
-      collectRepeats,
-      [],
-    )
-    .option(
-      "--vlm <model>",
-      "Also serve this chat model with mlx-vlm, so it can read images (repeatable)",
-      collectRepeats,
-      [],
-    )
-    .option(
-      "--lazy <model>",
-      "Serve this model on demand: load it on its first request, and stop it when another lazy model needs the memory (repeatable)",
-      collectRepeats,
-      [],
-    )
-    .option("--port <n>", "Port to listen on", parsePositiveInt, 8080)
-    .option("--max-tokens <n>", "Longest reply the server allows", parsePositiveInt, 16384)
-    .option(
-      "--reasoning-budget <n>",
-      "Most tokens a reply may think for before it must answer (default: half its max_tokens; 0 for no limit)",
-      parseNonNegativeInt,
-    )
-    .option(
-      "--hedge-limit <n>",
-      'Second thoughts ("But wait", "Hmm") in a reply\'s thinking that cut it short when reached (default: 12; 0 for no limit)',
-      parseNonNegativeInt,
-    )
-    .option(
-      "--repeat-limit <n>",
-      "Times a reply may repeat a sentence before it is cut short (default: 3; 0 for no limit)",
-      parseNonNegativeInt,
-    )
-    .option(
-      "--limit-answers",
-      "Cut short an answer that hedges or repeats itself too, not only thinking (off by default: answers repeat for honest reasons)",
-    )
-    .option(
-      "--draft <model>",
-      "Written after a chat model: a smaller model of the same family that drafts tokens for it (speculative decoding)",
-    )
-    .option(
-      "--draft-tokens <n>",
-      "Written after a chat model: tokens its draft guesses at a time (default: 4)",
-      parsePositiveInt,
-    )
-    .option(
-      "--prefill-step <n>",
-      "Tokens of prompt read per pass (default: 2048, 4096, or 8192 by the machine's memory)",
-      parsePositiveInt,
-    )
-    .option(
-      "--python <path>",
-      "Python with mlx-lm installed (and mlx-vlm for --vlm, mlx-audio for --speech, torch and diffusers for --image)",
-    )
+    .option("--port <n>", "Port to listen on (default: the file's port, or 8080)", parsePositiveInt)
     .option("--log-prompts", "Log each request's full body and reply, not just a summary line")
-    .action(
-      (
-        models: string[],
-        opts: {
-          port: number;
-          maxTokens: number;
-          reasoningBudget?: number;
-          hedgeLimit?: number;
-          repeatLimit?: number;
-          limitAnswers?: boolean;
-          prefillStep?: number;
-          python?: string;
-          logPrompts?: boolean;
-          embedding: string[];
-          speech: string[];
-          image: string[];
-          draft?: string;
-          draftTokens?: number;
-        },
-        command: Command,
-      ) => {
-        // The per-model options, --draft and --draft-tokens, are read from
-        // the argv order inside localServe, since which model they follow is
-        // what decides what they mean. Commander's own values for them are
-        // dropped on purpose.
-        const { draft: _draft, draftTokens: _draftTokens, ...rest } = opts;
-        // `--verbose` is the whole CLI's own flag, so serve cannot declare it
-        // again; it means the same thing here, so honor it either way.
-        return localServe(
-          models,
-          { ...rest, logPrompts: opts.logPrompts === true || program.opts().verbose === true },
-          valueFlagsOf(command),
-        );
-      },
+    .action((models: string[], opts: { file?: string; port?: number; logPrompts?: boolean }) =>
+      // `--verbose` is the whole CLI's own flag, so serve cannot declare it
+      // again; it means the same thing here, so honor it either way.
+      localServe(models, {
+        file: opts.file,
+        port: opts.port,
+        logPrompts: opts.logPrompts === true || program.opts().verbose === true,
+      }),
     );
   localCmd
     .command("remove")

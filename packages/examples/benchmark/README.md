@@ -101,11 +101,13 @@ DRAFT=qwen3.5-0.8b BENCH_ARGS="--cases throughput,needle,reasoning" ./run-all.sh
 # A draft model for an MLX model: the server takes it, and DRAFT records it.
 # Qwen3.5 models cannot take one (their attention cache cannot be rewound);
 # Qwen3, gpt-oss, and Gemma 4 can. This pair is in the catalog and checked.
-agency local serve qwen3-235b-a22b-2507-mlx --draft qwen3-0.6b-mlx
+echo '{"models": [{"model": "qwen3-235b-a22b-2507-mlx", "draft": "qwen3-0.6b-mlx"}]}' > draft.json
+agency local serve --file draft.json
 DRAFT=qwen3-0.6b-mlx BENCH_ARGS="--cases throughput,needle,reasoning" ./run-all.sh local:qwen3-235b-a22b-2507-mlx
 
 # A bigger prompt chunk on the MLX server. PREFILL_STEP only records it.
-agency local serve qwen3.5-27b-mlx --prefill-step 8192
+echo '{"models": [{"model": "qwen3.5-27b-mlx", "prefillStep": 8192}]}' > prefill.json
+agency local serve --file prefill.json
 PREFILL_STEP=8192 BENCH_ARGS="--cases throughput,needle,reasoning" ./run-all.sh local:qwen3.5-27b-mlx
 ```
 

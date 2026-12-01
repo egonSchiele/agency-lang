@@ -8,7 +8,7 @@ description: "Generate, edit, crop, and combine images."
 Generate images from a text prompt. `generateImage` uses a hosted
 provider (OpenAI, Google, or an open-source model via LiteLLM / Together),
 and can also edit input images. `generateImageLocal` uses a model on this
-machine, served by `agency local serve --image`. Both return base64 you can
+machine, served by `agency local serve`. Both return base64 you can
 persist with `writeBinary()` or send onward with `std::thread`'s `image(...)`.
 
   ```ts
@@ -212,7 +212,7 @@ generateImageLocal(
 Generate or edit an image with a running local model. Returns image data
   for saving with writeBinary.
 
-Start the model with `agency local serve --image <model>`. Save the returned
+Start the model with `agency local serve <model>`. Save the returned
 base64 with `writeBinary`.
 
 For SDXL, a LoRA adapter changes the style or character. Put its

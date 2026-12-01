@@ -320,6 +320,7 @@ import {
   _downloadModel,
   _registerLocalModel,
   _resolveLocalEmbeddingModel,
+  _mlxServedName,
 } from "./localModels.js";
 import { readDownloadManifest } from "./localModelManifest.js";
 import { readGgufModelRecord, writeGgufModelRecord } from "./ggufModelRecord.js";
@@ -1898,7 +1899,8 @@ describe("model kinds", () => {
     fs.writeFileSync(path.join(model, "model.safetensors"), "");
     await expect(_downloadModel(model, dir, { kind: "embedding" })).rejects.toThrow(
       `${model} is a directory, and --kind is only recorded for a download. ` +
-        `Name its kind when serving it instead, for example: agency local serve --embedding ${model}`,
+        `Name its kind when serving it instead, in a serve config entry such as ` +
+        `{"model": "${model}", "kind": "embedding"}`,
     );
     await expect(_downloadModel("hf:o/tiny:Q4", dir, { kind: "chat" })).rejects.toThrow(
       "hf:o/tiny:Q4 is a GGUF model, which is always a chat model. Download it without --kind.",
@@ -2235,5 +2237,24 @@ describe("the diffusers backend", () => {
     expect(_removeServedModel("mlx", "org/repo", cache)).toBe(false);
     expect(_removeServedModel("diffusers", "org/repo", cache)).toBe(true);
     expect(fs.existsSync(path.join(cache, "diffusers", "org--repo"))).toBe(false);
+  });
+});
+
+describe("_mlxServedName for a GGUF model", () => {
+  it("serves an hf: model by its URI without the prefix", () => {
+    expect(
+      _mlxServedName({ backend: "llama-cpp", target: "hf:unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M" }),
+    ).toBe("unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M");
+  });
+
+  it("serves a file-form hf: URI as org/repo/file.gguf", () => {
+    const uri = "hf:prism-ml/Ternary-Bonsai-2.5-27B-GGUF/Ternary-Bonsai-2.5-27B-Q2_0.gguf";
+    expect(_mlxServedName({ backend: "llama-cpp", target: uri })).toBe(
+      "prism-ml/Ternary-Bonsai-2.5-27B-GGUF/Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+    );
+  });
+
+  it("serves a loose file by its absolute path", () => {
+    expect(_mlxServedName({ backend: "llama-cpp", target: "/m/model.gguf" })).toBe("/m/model.gguf");
   });
 });

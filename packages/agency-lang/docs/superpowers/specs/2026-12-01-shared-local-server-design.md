@@ -50,8 +50,8 @@ of what a shared server needs is there:
    (`localServe.ts`, "is a GGUF model"). An app that uses a GGUF model
    always loads its own copy.
 3. **The command line can't say it clearly.** Per-model options are flags
-   whose meaning depends on where they sit, and the engine a model runs on
-   is implied by its name. Adding GGUF and load-time options as more flags
+   whose meaning depends on where they sit, and the backend a model runs
+   on is implied by its name. Adding GGUF and load-time options as more flags
    would make that worse.
 4. **Cancelling is undocumented.** Nothing says that closing a request is
    how to cancel it. The one route named "cancel" ends every request on a
@@ -129,7 +129,7 @@ shares, which costs more than the odd name. The docs say plainly that the
 
 ### How a person says what to serve
 
-- **(i) Keep flags for everything,** and add `--engine` and the GGUF
+- **(i) Keep flags for everything,** and add `--backend` and the GGUF
   options. `serveArgv.ts` is already 234 lines of rules about which flag
   belongs to which model: `--draft` applies to the model before it,
   `--lazy` names a model itself, `--vlm a --lazy a` gets merged. You can't
@@ -139,8 +139,9 @@ shares, which costs more than the odd name. The docs say plainly that the
 
 **Chosen: (ii).** The person who decided it is the only user, so this
 breaking change is acceptable. Agreed on 2026-12-01: a top-level object
-(server settings plus `models`) rather than a bare array, and an optional
-`engine`.
+(server settings plus `models`) rather than a bare array. The entry says
+which backend runs a model with the existing words, `backend` and `vlm`,
+rather than a new `engine` (the architecture review, same day).
 
 ## Design
 
@@ -166,7 +167,9 @@ is served.
 **Removed from the command line:** `--lazy`, `--draft`, `--draft-tokens`,
 `--vlm`, `--embedding`, `--speech`, `--image`, `--max-tokens`,
 `--reasoning-budget`, `--hedge-limit`, `--repeat-limit`,
-`--limit-answers`, `--prefill-step`, `--python`. `serveArgv.ts`'s grouping
+`--limit-answers`, `--prefill-step`, `--python`. The Python to use is set
+where it already can be, `client.mlx.python` in `agency.json` or
+`AGENCY_MLX_PYTHON`, not in the serve file. `serveArgv.ts`'s grouping
 (`groupServeArgv`, `optionsByModel`, `NAMING_FLAGS`, `valueFlagsOf`,
 `argvAfterServe`) goes away with them. A name on the command line is a
 model entry with nothing but `model`.
@@ -177,13 +180,11 @@ model entry with nothing but `model`.
 {
   "port": 8080,
   "maxTokens": 16384,
-  "python": "~/.agency-agent/mlx-env/bin/python",
-  "llamaServer": "/opt/homebrew/bin/llama-server",
   "models": [
     "qwen3.5-2b",
     { "model": "qwen3-coder-30b-a3b-mlx", "reasoningBudget": 8000 },
-    { "model": "unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M", "engine": "llama-cpp", "lazy": true },
-    { "model": "some-vision-chat-mlx", "engine": "mlx-vlm" },
+    { "model": "unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M", "backend": "llama-cpp", "lazy": true },
+    { "model": "some-vision-chat-mlx", "vlm": true },
     { "model": "mlx:org/embedder", "kind": "embedding" },
     { "model": "big-model-mlx", "draft": "small-model-mlx", "draftTokens": 3 }
   ]
@@ -197,8 +198,6 @@ a misspelt key is an error, not ignored):
 |---|---|---|
 | `port` | int 0–65535 | 8080 |
 | `maxTokens` | int > 0 | 16384 |
-| `python` | string | as today: `client.mlx.python`, `AGENCY_MLX_PYTHON`, `~/.agency-agent/mlx-env/bin/python` |
-| `llamaServer` | string | `client.llamaCpp.server`, `AGENCY_LLAMA_SERVER`, `llama-server` on `PATH` |
 | `logPrompts` | bool | false |
 | `models` | array of a name or a model entry, at least one | — |
 
@@ -206,7 +205,8 @@ a misspelt key is an error, not ignored):
 |---|---|---|
 | `model` | string | any name `agency local` takes |
 | `kind` | `chat` `embedding` `speech` `image` `vision` | only when the files don't say |
-| `engine` | `mlx` `mlx-vlm` `llama-cpp` | a chat model's program; see below |
+| `backend` | `mlx` `llama-cpp` `diffusers` | optional; see below |
+| `vlm` | bool | a chat model on mlx-vlm, so it reads images, as `--vlm` was |
 | `lazy` | bool | load on first request, stop when idle and memory is short |
 | `draft`, `draftTokens` | string, int > 0 | as `--draft` and `--draft-tokens` were |
 | `reasoningBudget`, `hedgeLimit`, `repeatLimit` | int ≥ 0 | as the flags were, now per model |
@@ -220,20 +220,21 @@ The settings that were server-wide (the reply limits, `prefillStep`) are
 now per model. They only ever applied to mlx-lm chat models, and they go
 to each model's own process (`ChatServerSettings`).
 
-**`engine`** names the program that runs a chat model: `mlx` (mlx_lm),
-`mlx-vlm`, or `llama-cpp` (`llama-server`). It's optional, and filled in
-from the model: GGUF files give `llama-cpp`, MLX files give `mlx`. An
-engine the files can't run (`llama-cpp` for an MLX repo, `mlx` for a
-`.gguf`) is refused, naming the engine the files need. `mlx-vlm` is the one
-real choice. A model of another kind takes no `engine`; its kind decides
-the program. The startup banner and `agency local list` show each chat
-model's engine, so it's always visible. Catalog names stay one set of files
-each. A name that means "this model on whichever engine" is a bigger
-catalog change and out of scope.
+**`backend`** is the word `agency local list` already shows, with the
+existing `Backend` type's values (`lib/stdlib/modelBackend.ts`). It's
+optional and is read from the model when left out. Writing it says in the
+file which backend runs a model. A backend that contradicts the files
+(`llama-cpp` for an MLX repo, `mlx` for a `.gguf`) is refused, naming the
+backend the files need. With `vlm`, a chat model runs on mlx-vlm instead of
+mlx_lm, the one real choice; `vlm` needs backend `mlx`. The startup banner
+shows each model's backend, as `agency local list` already does. Catalog
+names stay one set of files each. A name that means "this model on
+whichever backend" is a bigger catalog change and out of scope.
 
 **Checks beyond the schema**, each with a message naming the model:
-- a field the model's engine or kind doesn't take (`draft` on a GGUF or
-  non-chat model, reply limits on anything but `mlx`);
+- a field the model's backend or kind doesn't take (`draft` on a GGUF or
+  non-chat model, `vlm` on anything but an MLX chat model, reply limits on
+  anything but an mlx_lm chat model);
 - the same model twice;
 - `draftTokens` without `draft`.
 
@@ -241,10 +242,10 @@ Today's `flagsNobodyTakes` and `joinLazyPairs` go away: the first because
 a setting now sits on the model it's for, the second because a model is
 named once.
 
-**Errors** print the zod path: `models[2].engine: Invalid option: expected
-one of "mlx"|"mlx-vlm"|"llama-cpp"`. A relative path in the file (a model
-directory, `python`, `llamaServer`) is taken from the file's folder, as
-`adaptersDir` is from `agency.json`'s.
+**Errors** print the zod path: `models[2].backend: Invalid option:
+expected one of "llama-cpp"|"mlx"|"diffusers"`. A model given as a relative
+path is taken from the file's folder, as `adaptersDir` is from
+`agency.json`'s.
 
 **Messages that print a command.** About ten messages in `lib/` tell the
 person to run `agency local serve --embedding X` and the like, and the 404
@@ -257,8 +258,10 @@ prints `Start it with: agency local serve …`. Each one changes:
 **`serve()`** takes the same thing: `serve(config: ServeConfig)`, the
 parsed file's type, with `log` beside it in the options. `ServedModel`
 becomes the model entry's type, inferred from the schema. The
-`ServeTarget` list that `serveTargets` takes is built from the entries,
-so there's still one way into the server.
+`ServeTarget` type goes: `serveTargets` takes the entries themselves, so
+there's one type for a model to serve and still one way into the server.
+`ServeSettings` keeps its name and loses the fields that moved to the
+entry.
 
 ### 2. Loading a model
 
@@ -268,13 +271,17 @@ so there's still one way into the server.
 ```json
 { "model": "qwen3-coder-30b-a3b-mlx" }
 { "model": "mlx:org/repo", "kind": "embedding" }
-{ "model": "some-vision-chat-mlx", "engine": "mlx-vlm", "reasoningBudget": 4000 }
+{ "model": "some-vision-chat-mlx", "vlm": true }
+{ "model": "qwen3-coder-30b-a3b-mlx", "reasoningBudget": 4000 }
 ```
 
-The body is one model entry of the config file, checked by the same
-schema. The route refuses `"lazy": false` and `draft` with a 400 (my
-call: nothing is silently ignored). A model loaded over HTTP is always
-lazy, and a draft is only for the app that owns the server.
+The body is a chosen subset of the model entry, picked from the same
+schema (`.pick`, still `.strict()`): `model`, `kind`, `backend`, `vlm`,
+`reasoningBudget`, `hedgeLimit`, `repeatLimit`, `limitAnswers`,
+`prefillStep`. Anything else, `lazy` and `draft` included, is a 400. A new
+field added to the entry later reaches HTTP only when someone adds it to
+this list on purpose. A model loaded over HTTP is always lazy, and a draft
+is only for the app that owns the server.
 
 **Names.** Every route and handle method that takes a model (load,
 unload, cancel) takes either of two names (my call):
@@ -294,15 +301,23 @@ name where the served name appears.
 1. Look the name up (see Names). A name `serve` would refuse gets a 400
    with `serve`'s message.
 2. If it is served already, load it (`pool.load`). A model that is ready
-   answers at once. If the body asks for another engine or kind than it is
-   served with (say `"engine": "mlx-vlm"` for a model served on mlx), or
-   for other settings, answer 409 naming how it is served (my call). Load
-   never changes how a model is served.
+   answers at once. If the body differs from the entry the model is served
+   with (say `"vlm": true` for a model served on mlx_lm, or another
+   reasoning budget), answer 409 naming how it is served (my call). Keep
+   each served model's entry and compare the two entries; nothing is
+   compared field by field against the plan. Load never changes how a model
+   is served.
 3. Otherwise add it: plan it, add the plan to the pool and to the front
    door's list, then load it.
 4. Answer when the load ends: `200 {"model": "<served name>", "state":
    "ready"}`, or the failure with the status the pool's refusal maps to.
    Loading takes from seconds to minutes. The caller sets its own timeout.
+
+Every failure is a `PoolRefusal`. `RefusalReason` gains `invalid` (400: a
+bad entry, or a name `serve` refuses) and `conflict` (409), and
+`STATUS_FOR_REFUSAL` maps them. There's no separate result type for loads.
+The route answers with the mapped status, and the handle lets the refusal
+throw.
 
 A request for the model that arrives while it loads waits for the load, as
 it does for a lazy model today.
@@ -398,14 +413,14 @@ works").
 **What is accepted.** A GGUF chat model, named any way `agency local`
 names one: a catalog name, an alias, an `hf:` URI, or a `.gguf` path. It
 can be named on the command line, in the config file, in `serve()`, or to
-the load route. Its engine is `llama-cpp`. The picker (`serveChoices`)
+the load route. Its backend is `llama-cpp`. The picker (`serveChoices`)
 offers downloaded GGUF chat models too. `serve` never downloads: a GGUF
 model that isn't downloaded is refused with the download command. Watch
 for `_registerLocalModel`, which downloads. Resolving for `serve` must use
 a lookup that doesn't.
 
 **What is refused** (the checks in part 1), each with a message: a GGUF
-model of another kind, and `draft`, `engine: "mlx"`/`"mlx-vlm"`, the reply
+model of another kind, and `draft`, `vlm`, `backend: "mlx"`, the reply
 limits or `prefillStep` on a GGUF entry. `maxTokens` applies, because the
 front door enforces it.
 
@@ -421,9 +436,10 @@ model's own chat template, which tool calls need. `ChatRuntimeSpec`
 assumes Python (`modules`). Generalise that to a check of the runtime's
 program, so `llama-server` fits.
 
-**Finding `llama-server`.** In the same order as Python: the config's
-`llamaServer`, then `client.llamaCpp.server` in `agency.json`, then
-`AGENCY_LLAMA_SERVER`, then `llama-server` on `PATH`. If none is found,
+**Finding `llama-server`.** `client.llamaCpp.server` in `agency.json`,
+then `AGENCY_LLAMA_SERVER`, then `llama-server` on `PATH`. It's a setting
+for the machine, so it lives with `client.mlx.python` and not in the serve
+file. If none is found,
 the message says `brew install llama.cpp`. Agency doesn't install it.
 Record the version it was tested with in the dev doc, as for mlx-lm.
 
@@ -491,7 +507,8 @@ GGUF model and explains the name.
   `guide/image-generation.md`, `packages/lora/index.md`,
   `stdlib/image.md`, `stdlib/vision.md`, `stdlib/agency/local.md`.
 - `docs/site/guide/using-local-models.md`: sharing one server between apps,
-  and a served GGUF model.
+  and a served GGUF model. Put these in the guide's serve section, not near
+  the top: most readers use one model in one app.
 - `docs/dev/llm/mlx-local-models.md`: a section on adding a model at run
   time (pool and front door), the llama-server runtime, the wrapper.
 - The doc comments on `ServeHandle`, `ServedModel` and `serve()`.
@@ -503,10 +520,10 @@ GGUF model and explains the name.
 Unit tests with the existing fakes (`PoolDeps`, `ServeDeps`):
 
 - Config: a good file parses; a misspelt key, a wrong type and an unknown
-  engine each fail with their path; a string in `models` is an entry; a
+  backend each fail with their path; a string in `models` is an entry; a
   relative path is taken from the file's folder; `--port` overrides;
   names with `--config` are refused; the checks beyond the schema; the
-  engine is filled in from the files, and a contradicting one is refused.
+  backend is read from the files, and a contradicting one is refused.
   The tests of `serveArgv.ts` go with it.
 
 - Load: a new model is added and served; an already-served one loads; a

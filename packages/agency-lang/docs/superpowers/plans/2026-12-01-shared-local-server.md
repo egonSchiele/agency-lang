@@ -24,17 +24,25 @@ All paths below are relative to `packages/agency-lang/`.
 - Breaking changes are allowed. The CLI flags listed in the spec's part 1
   are removed, not deprecated.
 - The model entry's field is `model`, never `name`.
-- `engine` values are exactly `mlx`, `mlx-vlm`, `llama-cpp`. Kind values
-  are exactly `chat`, `embedding`, `speech`, `image`, `vision`.
+- An entry says its backend with `backend` (the existing `Backend` type in
+  `lib/stdlib/modelBackend.ts`: `llama-cpp`, `mlx`, `diffusers`) and
+  `vlm: boolean`. There is no `engine`. Kind values are exactly `chat`,
+  `embedding`, `speech`, `image`, `vision`.
+- No new type that copies an existing one: one entry type
+  (`ServedModel`), `ServeSettings` kept and trimmed, failures as
+  `PoolRefusal`.
+- The Python and `llama-server` paths are machine settings
+  (`client.mlx.python`, `client.llamaCpp.server`, their environment
+  variables), never fields of the serve file.
 - Both schemas are `.strict()`.
 - The admin routes (`/v1/agency/*`) keep `adminRefusal`: local host only,
   and a POST must be `content-type: application/json`.
 - No new route ends or stops a request its caller didn't make.
 - `serve` never downloads a model.
 - `llama-server` is looked for only when a GGUF model is planned or loaded.
-- Order for finding it: config `llamaServer`, `client.llamaCpp.server`,
-  `AGENCY_LLAMA_SERVER`, `llama-server` on `PATH`. If none is found, the
-  message says `brew install llama.cpp`.
+- Order for finding it: `client.llamaCpp.server`, `AGENCY_LLAMA_SERVER`,
+  `llama-server` on `PATH`. If none is found, the message says
+  `brew install llama.cpp`.
 - A GGUF model is served as `org/repo:QUANT` (its `hf:` URI without the
   prefix), or a loose file by its absolute path.
 - Before each push: `pnpm exec prettier --check` on the changed files, and
@@ -69,16 +77,20 @@ All paths below are relative to `packages/agency-lang/`.
 - Test: `lib/local/serveConfig.test.ts`
 
 **Interfaces:**
+- Modify: `lib/stdlib/modelBackend.ts`: export `BACKENDS = ["llama-cpp", "mlx", "diffusers"] as const`,
+  and derive `Backend` from it, so the zod enum and the type are one list.
 - Produces:
   - `ModelEntrySchema` (zod), `ServeConfigSchema` (zod).
-  - `type ServedModel = z.infer<typeof ModelEntrySchema>`.
-  - `type ServeConfig = { port?: number; maxTokens?: number; python?: string; llamaServer?: string; logPrompts?: boolean; models: ServedModel[] }`.
+  - `type ServedModel = z.infer<typeof ModelEntrySchema>`:
+    `{ model; kind?; backend?: Backend; vlm?; lazy?; draft?; draftTokens?; reasoningBudget?; hedgeLimit?; repeatLimit?; limitAnswers?; prefillStep? }`.
+  - `type ServeConfig = { port?: number; maxTokens?: number; logPrompts?: boolean; models: ServedModel[] }`.
     String entries are already turned into `{ model }`.
   - `parseServeConfig(raw: unknown, baseDir: string): ServeConfig`. Throws
     `Error` with one line per zod issue, as `<path>: <message>`.
   - `readServeConfig(file: string): ServeConfig`. Throws `Error` naming the
     file when it is missing or isn't JSON.
-  - `checkModelEntry(raw: unknown): ServedModel`, used by the load route
+  - `LoadEntrySchema = ModelEntrySchema.pick({ model, kind, backend, vlm, reasoningBudget, hedgeLimit, repeatLimit, limitAnswers, prefillStep }).strict()`,
+    and `checkLoadEntry(raw: unknown): ServedModel` for the load route
     (Task 6).
 
 - [ ] **Step 1: Write the failing tests** in `serveConfig.test.ts`:
@@ -86,14 +98,17 @@ All paths below are relative to `packages/agency-lang/`.
     equals `{ model: "qwen3.5-2b" }`.
   - `refuses a misspelt key`: `{ models: [{ model: "a", lazzy: true }] }`
     throws a message containing `models[0]`.
-  - `refuses an unknown engine`: `engine: "ollama"` throws, containing
-    `models[0].engine`.
+  - `refuses an unknown backend`: `backend: "ollama"` throws, containing
+    `models[0].backend`.
+  - `refuses python in the file`: `{ python: "/x", models: ["a"] }` throws
+    (strict), so the setting stays in `agency.json`.
   - `refuses draftTokens without draft`: throws, containing `draftTokens`.
   - `refuses an empty models list`.
   - `takes relative paths from the file's folder`: with `baseDir` `/cfg`,
-    `python: "./venv/bin/python"` becomes `/cfg/venv/bin/python`.
     `model: "./models/x"` becomes `/cfg/models/x`. `model: "org/repo"` and
     `model: "qwen3.5-2b"` are unchanged. `~/x` expands to the home folder.
+  - `the load entry refuses lazy and draft`: `checkLoadEntry({ model: "a", lazy: true })`
+    throws.
   - `readServeConfig names a missing file`, and
     `readServeConfig names a file that isn't JSON`: messages contain the
     path.
@@ -102,59 +117,59 @@ All paths below are relative to `packages/agency-lang/`.
 - [ ] **Step 3: Implement** the schemas, following the field tables in the
   spec's part 1. Put the `draftTokens`-needs-`draft` rule in a `.refine` on
   the entry. Resolve `model` as a path only when it starts with `./`,
-  `../`, `/` or `~`. Resolve `python` and `llamaServer` when they are
-  relative or start with `~`.
+  `../`, `/` or `~`.
 - [ ] **Step 4: Run** the same command. Expected: PASS.
 - [ ] **Step 5: Commit** `Serve config: a zod schema for agency local serve`.
 
-### Task 2: Per-model settings and the engine, in planning
+### Task 2: Per-model settings and the backend, in planning
 
 **Files:**
-- Modify: `lib/cli/serveArgv.ts` (`ServeTarget` only; the file is deleted
-  in Task 3, so move `ServeTarget` to `lib/cli/localServe.ts` now)
+- Modify: `lib/cli/serveArgv.ts`: delete `ServeTarget`. The file goes in
+  Task 3.
 - Modify: `lib/cli/localServe.ts`: `ServeSettings`, `ChatServerSettings`
   building in `serveTargets`, `Planned`, `planTarget`, `settingsFor`,
-  `flagsNobodyTakes` (delete), `joinLazyPairs` (delete), `servingBanner`,
-  and the messages that print `agency local serve --<flag>`.
+  `ModelOptions` (delete), `flagsNobodyTakes` (delete), `joinLazyPairs`
+  (delete), `servingBanner`, and the messages that print
+  `agency local serve --<flag>`.
+- Modify: `lib/local/serve.ts`: delete `targetOf`.
 - Test: `lib/cli/localServe.test.ts`
 
 **Interfaces:**
 - Consumes: `ServedModel` (Task 1).
 - Produces:
-  - `type Engine = "mlx" | "mlx-vlm" | "llama-cpp"`.
-  - `ServeTarget = { model: string; kind?: ServeKind; engine?: Engine; lazy?: boolean; draft?: string; draftTokens?: number; limits?: ReplyLimits; prefillStep?: number }`.
-    `runtime` and `flag` are gone.
-  - `targetOf(entry: ServedModel): ServeTarget`.
-  - `type ServerSettings = { port?: number; maxTokens?: number; python?: string; llamaServer?: string; logPrompts?: boolean }`.
-    This replaces `ServeSettings`: the reply limits and `prefillStep` move
-    off it.
-  - `serveTargets(targets: ServeTarget[], settings: ServerSettings, deps?: ServeDeps): Promise<ServeHandle>`.
-  - `Planned` gains `engine: Engine | null`, `limits: ReplyLimits` and
+  - `serveTargets(models: ServedModel[], settings: ServeSettings, deps?: ServeDeps): Promise<ServeHandle>`.
+    It takes the entries themselves. `ServeTarget`, `targetOf` and
+    `ModelOptions` are gone.
+  - `ServeSettings = { port?: number; maxTokens?: number; logPrompts?: boolean }`.
+    It keeps its name. The reply limits, `prefillStep` and `python` leave
+    it.
+  - `Planned` keeps `runtime: ChatRuntime | null`, which is now set from
+    `backend` and `vlm`. It gains `limits: ReplyLimits` and
     `prefillStep: number | undefined`.
 
 - [ ] **Step 1: Write the failing tests** (a new `describe("serveTargets from entries")`, reusing the `runServe` fixtures `recordedModel`, `fakeChild` and `deps`):
   - `gives each model its own reply limits`: two chat models, one with
-    `limits: { hedgeLimit: 5 }`. Only that model's spawn args contain
+    `hedgeLimit: 5`. Only that model's spawn args contain
     `--hedge-limit 5`.
-  - `fills in mlx for an MLX chat model, and shows it in the banner`: the
-    log contains `mlx` on that model's banner line.
+  - `shows each model's backend in the banner`: the log contains `mlx` on
+    that model's banner line.
   - `refuses llama-cpp for an MLX repo`: the error names the model and
     says `mlx`.
-  - `refuses reply limits on a non-mlx model`: a speech model with
-    `limits` throws, naming the model and the field.
+  - `refuses reply limits on a model that isn't an mlx_lm chat model`: a
+    speech model with `hedgeLimit` throws, naming the model and the field.
+    So does a `vlm` model.
+  - `refuses vlm on a model that isn't an MLX chat model`.
   - `refuses draft on a model that isn't a chat model`.
   - `refuses one model named twice under two spellings`: the catalog name
     and the repo id of the same model throw "named twice".
     (Review Focus 2)
-  - `serves a vision chat model on mlx-vlm when engine says so`.
-  - `agency local list shows each chat model's engine` (in `local.test.ts`,
-    beside the existing list tests).
+  - `serves a chat model on mlx-vlm with vlm: true`.
 - [ ] **Step 2: Run** `pnpm vitest run lib/cli/localServe.test.ts -t "serveTargets from entries"`.
   Expected: FAIL.
 - [ ] **Step 3: Implement.**
-  - `planTarget` works out the engine from the files when the entry gives
-    none, and refuses a contradiction.
-  - The per-model checks live in one function: `checkEntryFields(planned: Planned, target: ServeTarget): void`.
+  - `planTarget` (taking a `ServedModel`) compares `backend` with the one
+    `_resolveModel` gives, and refuses a contradiction.
+  - The per-model checks live in one function: `checkEntryFields(planned: Planned, entry: ServedModel): void`.
   - `settingsFor` builds each model's `ChatServerSettings` from its own
     `limits` and `prefillStep`. Machine defaults (`promptCacheBudget`,
     `prefillStepSize`) stay as they are.
@@ -167,7 +182,7 @@ All paths below are relative to `packages/agency-lang/`.
 - [ ] **Step 4: Run** `pnpm vitest run lib/cli/localServe.test.ts`.
   Expected: the new tests pass. The `runServe` tests that use removed
   flags fail; Task 3 ports them. Note which ones.
-- [ ] **Step 5: Commit** `Serve: per-model settings and an engine for each chat model`.
+- [ ] **Step 5: Commit** `Serve: one model entry; per-model settings; backend and vlm`.
 
 ### Task 3: The command line and `serve()` take the config
 
@@ -191,7 +206,7 @@ All paths below are relative to `packages/agency-lang/`.
 
 **Interfaces:**
 - Consumes: `readServeConfig`, `parseServeConfig` (Task 1);
-  `serveTargets`, `targetOf`, `ServerSettings` (Task 2).
+  `serveTargets`, `ServeSettings` (Task 2).
 - Produces:
   - `serveConfig(config: ServeConfig, deps?: ServeDeps): Promise<ServeHandle>`
     in `localServe.ts`. This replaces `runServe`.
@@ -207,6 +222,12 @@ All paths below are relative to `packages/agency-lang/`.
   - `serve() refuses a bad config with the zod path`.
   - Port every `runServe(values, flags, deps)` test to
     `serveConfig({ models: [...] , ...settings }, deps)`. Same assertions.
+    This is about 1,100 lines. Write a test helper,
+    `configFrom(values: string[], flags: Record<string, unknown>): ServeConfig`,
+    in the test file, that turns the old arguments into a config. Most test
+    bodies then change only their call. Tests of behaviour that no longer
+    exists (flag grouping, lazy pairs, flags nobody takes) are deleted, not
+    ported.
 - [ ] **Step 2: Run** `pnpm vitest run lib/cli/localServe.test.ts`.
   Expected: FAIL on the new tests.
 - [ ] **Step 3: Implement.**
@@ -237,11 +258,13 @@ All paths below are relative to `packages/agency-lang/`.
 - Test: `lib/cli/localServe.test.ts`
 
 **Interfaces:**
-- Produces: `servedNameOf(served: string[], name: string, cacheDir: string): string | undefined`.
-  Returns `name` itself if it is in `served`. Otherwise it resolves `name`
-  the way `planTarget` does, and returns the served name if that is in
-  `served`. Otherwise `undefined`. It never downloads and never throws for
-  an unknown name.
+- Produces: `servedNameOf(served: string[], name: string, cacheDir: string): string | undefined`,
+  in `lib/cli/mlxServer.ts` next to `servedModelFor`. It first returns
+  `servedModelFor(served, name)` when that finds the name. Otherwise it
+  resolves `name` the way `planTarget` does, and returns the served name
+  if that is in `served`. Otherwise `undefined`. It never downloads and
+  never throws for an unknown name. Requests keep using `servedModelFor`
+  alone: they don't resolve catalog names.
 
 - [ ] **Step 1: Failing tests:**
   - `finds a listed name as is`.
@@ -297,46 +320,50 @@ All paths below are relative to `packages/agency-lang/`.
 - Test: `lib/cli/loadModel.test.ts`, `lib/cli/mlxServer.test.ts`
 
 **Interfaces:**
-- Consumes: `checkModelEntry` (Task 1), `targetOf`/`planTarget` (Task 2),
+- Consumes: `checkLoadEntry` (Task 1), `planTarget` (Task 2),
   `servedNameOf` (Task 4), `pool.add`/`pool.remove` (Task 5).
 - Produces:
-  - `type LoadOutcome = { ok: true; model: string } | { ok: false; status: number; message: string }`.
-  - `createLoader(deps: { pool: ModelPool; plan: (target: ServeTarget) => ModelPlan; checkRuntime: (plan: ModelPlan) => string | null }): (entry: ServedModel, from: "route" | "handle") => Promise<LoadOutcome>`.
-    `checkRuntime` returns a message when the kind's Python modules or
-    `llama-server` are missing.
+  - In `modelPool.ts`, `RefusalReason` gains `"invalid"` and
+    `"conflict"`. In `mlxServer.ts`, `STATUS_FOR_REFUSAL` maps them to 400
+    and 409.
+  - `createLoader(deps: { pool: ModelPool; plan: (entry: ServedModel) => ModelPlan; checkRuntime: (plan: ModelPlan) => string | null }): (entry: ServedModel, from: "route" | "handle") => Promise<string>`.
+    It resolves with the served name, and throws `PoolRefusal` for every
+    failure. `checkRuntime` returns a message when the kind's Python modules
+    or `llama-server` are missing.
   - `ServeHandle.load(model: string | ServedModel): Promise<string>`.
-    Resolves with the served name, and throws an `Error` with the outcome's
-    message.
+    Resolves with the served name; a `PoolRefusal` throws through.
   - `ServeHandle.models` becomes a getter over `pool.models()`. Test it:
     `handle.models includes a model loaded through the handle`.
 
 Behaviour, as the spec's part 2 says:
-- From `"route"`: `lazy: false` or `draft` gives 400. The entry is forced
-  lazy.
+- From `"route"`: the body went through `checkLoadEntry`, so it has no
+  `lazy` or `draft`. The entry is forced lazy.
 - From `"handle"`: every field is honoured, and no `lazy` means pinned.
-- A served model whose engine, kind or settings differ from the entry
-  gives 409, naming how it is served.
+- Keep the entry each served model was served with, in a
+  `Record<string, ServedModel>` keyed by served name. A load whose entry
+  differs from it (ignoring `model` spelling and `lazy`) is `conflict`,
+  naming how the model is served.
 - Two loads of one new model share one add and one load. Keep a
-  `Record<string, Promise<LoadOutcome>>` of loads in progress, keyed by
-  served name.
+  `Record<string, Promise<string>>` of loads in progress, keyed by served
+  name.
 - A first load that fails calls `pool.remove`.
-- Status codes reuse `STATUS_FOR_REFUSAL`. A bad entry or a name `serve`
-  refuses gives 400.
+- A bad entry, or a name `serve` refuses, is `invalid`.
 
 - [ ] **Step 1: Failing tests** in `loadModel.test.ts` (fake pool):
   - `adds and loads a new model, answering its served name`.
   - `answers at once for a ready model`.
   - `two loads of one new model add it once`: `pool.add` is called once,
-    and both outcomes are `ok`.
+    and both resolve with the served name.
   - `a first load that fails removes the model`.
   - `not enough memory answers 503 and removes the model`.
-  - `409 for another engine than the served one`.
-  - `400 for lazy false from the route`, `400 for draft from the route`.
+  - `conflict for vlm on a model served on mlx_lm`, and
+    `conflict for another reasoningBudget`.
+  - mlxServer: `400 for lazy or draft in the route's body`.
   - `the handle may pin a model`: the plan from a handle entry with no
     `lazy` has `lazy: false`.
   - `a missing runtime answers with its message and the server keeps
-    serving`. `checkRuntime` returns the install text, the outcome isn't
-    ok, and other models still answer. (Review Focus 3)
+    serving`. `checkRuntime` returns the install text, the load throws a
+    `PoolRefusal` with it, and other models still answer. (Review Focus 3)
   - mlxServer: `POST /v1/agency/load from another host is refused`;
     `a load whose caller hangs up still finishes`: close the client
     mid-load, then `/v1/agency/status` shows the model `ready`. (Review
@@ -408,8 +435,10 @@ Behaviour, as the spec's part 2 says:
 
 **Interfaces:**
 - Produces:
-  - `chooseLlamaServer(args: { configured?: string; agencyJson?: string; env?: string; which: (name: string) => string | null }): { path: string } | { missing: string }`.
-    `missing` is the message containing `brew install llama.cpp`.
+  - `chooseLlamaServer(args: { agencyJson?: string; env?: string; which: (name: string) => string | null }): { path: string } | { missing: string }`.
+    `missing` is the message containing `brew install llama.cpp`. The
+    `agencyJson` value is read like `configuredPython` is: a new
+    `ServeDeps.configuredLlamaServer`.
   - `llamaServerArgs(args: { file: string; port: number; contextSize?: number }): string[]`.
     It starts with `-m <file> --host 127.0.0.1 --port <port> --jinja`. The
     context size and the parallel slots are the builder's call; write the
@@ -422,7 +451,7 @@ Behaviour, as the spec's part 2 says:
     (Task 10) shows that a request that isn't streamed keeps running.
 
 - [ ] **Step 1: Failing tests:**
-  - `chooseLlamaServer`: the order (config, agency.json, env, PATH); and
+  - `chooseLlamaServer`: the order (agency.json, env, PATH); and
     `missing` when none is found.
   - `llamaServerArgs` starts as above.
   - `the wrapper stops llama-server when its parent goes`. Spawn the
@@ -482,7 +511,8 @@ Behaviour, as the spec's part 2 says:
   downloaded.
 - Modify: `docs/site/cli/local.md`, `docs/site/guide/using-local-models.md`
   (a served GGUF model, reached through the `mlx` provider; what the name
-  is; that "mlx" means the local server), `docs/dev/llm/mlx-local-models.md`
+  is; that "mlx" means the local server; in the guide's serve section, not
+  near the top), `docs/dev/llm/mlx-local-models.md`
   (a llama-server section: the wrapper, readiness, the rule, the tested
   version), the changelog
 

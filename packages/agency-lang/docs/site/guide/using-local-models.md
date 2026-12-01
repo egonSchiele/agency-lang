@@ -251,6 +251,14 @@ curl -s http://127.0.0.1:8080/v1/agency/unload -H 'content-type: application/jso
 
 A model loaded this way is lazy, so it gives way to another when memory runs short and it is idle. An unload never ends another program's request: while the model is in use, it answers 409. These routes answer only on the server's own machine. The [command reference](/cli/local#serving-models) has the details.
 
+The server can share a GGUF chat model too. Install llama.cpp once (`brew install llama.cpp`), and name the GGUF model like any other: `agency local serve smollm2-135m`. It is served under its Hugging Face name without `hf:`, such as `unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M`, and a program reaches it as it reaches an MLX model on the server, with provider `mlx`. In Agency, `mlx` is the provider for "the local server", whatever runs behind it:
+
+```agency
+node main() {
+  return llm("Say hi.", { provider: "mlx", model: "unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M" })
+}
+```
+
 ### Run against the server
 
 ```bash

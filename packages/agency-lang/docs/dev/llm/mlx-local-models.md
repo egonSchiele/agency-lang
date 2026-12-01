@@ -546,6 +546,74 @@ makes the command print why, kill the rest, and exit 1. Closing the front
 door closes its open connections too, or a reply still streaming from a
 killed process would keep it from ever closing.
 
+## GGUF chat models on llama-server
+
+A GGUF chat model is a third chat runtime, `llama-server` in
+`CHAT_RUNTIMES`, beside mlx-lm and mlx-vlm. `planGguf` in `localServe.ts`
+plans it: `ggufFileOf` in `llamaServer.ts` finds the file to load (an
+`hf:` URI's folder record names its `entry`; a path is the file), and
+never downloads, so `_registerLocalModel` is not used. A URL is refused,
+since it has no name that matches across machines. Its kind must be chat.
+The runtime's `flags` is `[]`, so `checkEntryFields` refuses the reply
+limits, `prefillStep` and `draft` for it, and `planUndrafted` refuses
+`vlm` for anything but an MLX model.
+
+**Served name.** `_mlxServedName` gives `org/repo:QUANT` (or
+`org/repo/file.gguf`) for an `hf:` URI through `hfGgufServedName` in
+`modelBackend.ts`, and the absolute path for a loose file.
+`localSamplingFor`'s `servesAs` matches the same name, so a served GGUF
+model gets its card's sampling.
+
+**Finding llama-server.** `llamaServerLocator` (in `llamaServer.ts`) asks
+`chooseLlamaServer`: `client.llamaCpp.server`, `AGENCY_LLAMA_SERVER`,
+then PATH. `serveTargets` asks only when a planned model uses the
+runtime, and the loader asks when one is added. A found path is kept; a
+missing one is looked for again, so installing it mid-run works. The
+runtime's `modules` is `[]`, so `checkPython` runs no Python for it, and a
+server with only GGUF models needs none.
+
+**The wrapper.** The pool spawns `node llamaServerWrapper.mjs
+<llama-server> <args>` (`ChatRuntimeSpec.llamaServer`). `llama-server`
+does not watch its standard input the way the Python servers do
+(`exit_when_parent_goes`), and Node's default on SIGTERM is to exit at
+once, which would leave `llama-server` running while the pool counted its
+memory as free. So the wrapper passes SIGTERM and SIGINT on and exits only
+after `llama-server` has, and with `AGENCY_EXIT_WITH_PARENT=1` stops it
+when its standard input closes. A SIGKILL to the wrapper (`stopAll` sends
+one after `STOP_GRACE_MS`) cannot be caught and leaves `llama-server`
+running. That is known and not handled. The Makefile copies the wrapper
+into `dist/lib/cli/`.
+
+**Readiness.** `ChatRuntimeSpec.readiness` is carried on `ModelPlan` and
+given to `waitUntilLoaded` as `probe`: `GET /health`, with 503 in
+`retryStatuses`, which `llama-server` answers while it loads.
+
+**Arguments.** `-m <file> --host 127.0.0.1 --port <n> --jinja`. `--jinja`
+uses the model's own chat template, which tool calls need. No context
+size or slot count is passed: `llama-server` reads the context from the
+model, and a fixed slot count would split it without saying so.
+
+**The request rule.** `LLAMA_SERVER_RULES` in `llamaServerRules.ts`:
+the chat route only, text parts only, and `dropped` (a field of
+`RequestRules` added for this) for `hedge_limit`, `repeat_limit`,
+`limit_answers` and `reasoning_budget`. Apps reach the model through the
+`mlx` provider, so `withLocalDefaults` shapes requests for mlx_lm; the
+loop limits are dropped rather than refused so an app whose settings
+serve both kinds does not fail, and in-process GGUF drops `replyLimits`
+too.
+
+**Not checked yet.** No `llama-server` version has been run against this
+yet. `llamaServer.live.test.ts` (with `AGENCY_LLAMA_SERVER_LIVE=1`) checks
+the open points; record the version and results here when it has run:
+
+- whether it stops generating when its client leaves, streamed and not
+  (`stopsOnClose` assumes it does);
+- whether it accepts any `model` string when it runs one model;
+- whether it honours `tool_choice: "none"` with `response_format`;
+- whether it reads `reasoning_budget` per request (if so, take it out of
+  `dropped`);
+- its default slots and context, and how much it logs.
+
 ## Embeddings
 
 `mlx_lm.server` has no embeddings route, so `serve` starts a different

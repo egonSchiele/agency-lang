@@ -7,7 +7,7 @@ description: Documents the `agency local` command, which downloads, lists, alias
 
 Use this to manage and run local models. There are two kinds:
 
-- **GGUF models** run inside the Agency process through llama.cpp. Install `smoltalk-llama-cpp` once with `npm i -g smoltalk-llama-cpp` before downloading or running one.
+- **GGUF models** run inside the Agency process through llama.cpp. Install `smoltalk-llama-cpp` once with `npm i -g smoltalk-llama-cpp` before downloading or running one. A GGUF chat model can also be served by `agency local serve`, so several apps share one copy: see "GGUF models on the server".
 - **MLX models** run in a server on a Mac with Apple Silicon. `agency local serve` starts that server for you and puts one port in front of it. You need a Python 3.11 or newer with `mlx-lm` installed, and `mlx-audio` as well for speech models. Agency does not install Python.
 
 Every model has a **backend**, `llama-cpp` or `mlx`. The name you type says which it is:
@@ -208,6 +208,22 @@ Every load and unload runs one at a time, so an unload, or another app's lazy lo
 **Cancelling one request.** Close it. A request whose client goes away is stopped at its next token, and the others on the same model carry on. An Agency run does this when it is cancelled. The one exception is a vision chat (`vlm`) request that is not streamed, which runs to the end. `POST /v1/agency/cancel` is for the person running the server: it ends every request on the model.
 
 **`default_model`** names the one served model while exactly one is served. On a server several apps share, loading a second model ends it, so a client of a shared server names its model.
+
+### GGUF models on the server
+
+A downloaded GGUF chat model is served like any other, by llama.cpp's own `llama-server`, one process per model behind the same port:
+
+```bash
+brew install llama.cpp                 # once: Agency does not install it
+agency local download smollm2-135m
+agency local serve smollm2-135m qwen3.5-27b-mlx
+```
+
+Agency finds `llama-server` at `client.llamaCpp.server` in `agency.json`, then `AGENCY_LLAMA_SERVER`, then on `PATH`, and looks for it only when a GGUF model is served. `serve` never downloads one: a GGUF model that is not downloaded is refused with the command that downloads it, and so is an `https:` URL. Only chat models are served this way. A GGUF entry takes no `draft`, `vlm`, reply limits or `prefillStep`, which are mlx_lm's own; `maxTokens` applies to it as to any model.
+
+A GGUF model from Hugging Face is served under its `hf:` URI without the prefix, `unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M` (or `org/repo/file.gguf` for a URI that names a file), so the name is the same on every machine. A loose `.gguf` file is served under its absolute path. An app calls it the way it calls an MLX model on the server: provider `mlx` and that name. `agency run --local <gguf>` still runs the model inside the program; it does not use a server.
+
+Requests reach it shaped for mlx_lm. The sampling, `chat_template_kwargs` and `reasoning_effort` go through; mlx_lm's loop limits (`hedge_limit`, `repeat_limit`, `limit_answers`) and `reasoning_budget` are dropped, as in-process GGUF drops them. The model card's sampling is found by the served name, as for a GGUF model run in-process. A served GGUF model takes text only.
 
 Image models run on diffusers rather than MLX. Any diffusers model is served as an image model:
 

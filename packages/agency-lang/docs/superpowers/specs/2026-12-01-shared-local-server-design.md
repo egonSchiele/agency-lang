@@ -196,7 +196,7 @@ a misspelt key is an error, not ignored):
 
 | Server field | Type | Default |
 |---|---|---|
-| `port` | int 0–65535 | 8080 |
+| `port` | int 0–65535 | none in the schema: the command line uses 8080, and `serve()` any free port, as today |
 | `maxTokens` | int > 0 | 16384 |
 | `logPrompts` | bool | false |
 | `models` | array of a name or a model entry, at least one | — |
@@ -255,8 +255,11 @@ prints `Start it with: agency local serve …`. Each one changes:
 - to the config entry that does it, such as `{"model": "X", "kind":
   "embedding"}`, when a plain name can't.
 
-**`serve()`** takes the same thing: `serve(config: ServeConfig)`, the
-parsed file's type, with `log` beside it in the options. `ServedModel`
+**`serve()`** takes the same thing: `serve(config, options)`, where
+`config` is the file's shape (`z.input` of the schema, so a bare string in
+`models` type-checks), parsed at run time. Its options keep `log` and
+`python`. An app that calls `serve()` may have no `agency.json`, so it can
+still name its Python. Only the serve file leaves `python` out. `ServedModel`
 becomes the model entry's type, inferred from the schema. The
 `ServeTarget` type goes: `serveTargets` takes the entries themselves, so
 there's one type for a model to serve and still one way into the server.
@@ -301,12 +304,14 @@ name where the served name appears.
 1. Look the name up (see Names). A name `serve` would refuse gets a 400
    with `serve`'s message.
 2. If it is served already, load it (`pool.load`). A model that is ready
-   answers at once. If the body differs from the entry the model is served
-   with (say `"vlm": true` for a model served on mlx_lm, or another
-   reasoning budget), answer 409 naming how it is served (my call). Keep
-   each served model's entry and compare the two entries; nothing is
-   compared field by field against the plan. Load never changes how a model
-   is served.
+   answers at once. Only the fields the load sets are compared. A field it
+   leaves out matches whatever the model is served with, so `{"model":
+   "x"}` always matches. `kind`, `backend` and `vlm` are compared with
+   what the model was served as (its planned kind and runtime), since the
+   served entry may have left them to the files. The other fields are
+   compared with the served entry. A mismatch (say `"vlm": true` for a
+   model served on mlx_lm, or another reasoning budget) is a 409 naming how
+   it is served (my call). Load never changes how a model is served.
 3. Otherwise add it: plan it, add the plan to the pool and to the front
    door's list, then load it.
 4. Answer when the load ends: `200 {"model": "<served name>", "state":
@@ -322,11 +327,16 @@ throw.
 A request for the model that arrives while it loads waits for the load, as
 it does for a lazy model today.
 
-**Two loads of one new model must share one add and one load.** This has
-to be built. The pool's queue runs two loads one after the other, and a
-second one would start again from "failed" on a record the first had
-removed. Keep one pending add per served name, and have a second load (or
-a request) wait on it.
+**An add is a load from its first moment.** This has to be built. The
+pool's queue runs loads one after the other. A model that is listed but
+`stopped` while its load waits in the queue would be refused, if pinned,
+or loaded twice, if lazy. So `pool.add` puts the record straight into
+`loading`, with its `loaded` promise, and queues the load in the same
+call. A request or a second load then waits on `loaded`, as for any
+loading model. A first load that fails removes the record inside the same
+queued job, before any other job sees it. `loadRecord` checks that its
+record is still in the pool before it spawns. `add` refuses with
+`stopping` while the server shuts down, as `load` does.
 
 **A model added by the route is lazy.** It's loaded now, and like any lazy
 model it can be stopped while idle when another lazy model needs the
@@ -371,9 +381,13 @@ getter, so it is always current and no caller changes.
 ```
 
 - Not served: 404, with the same message as a request for it.
-- Busy, meaning requests are running or waiting for its load: 409, saying
-  how many. The caller tries again later. This route never ends someone's
-  request.
+- Busy: 409, saying how many requests. The caller tries again later. This
+  route never ends someone's request. Busy means the front door has a
+  request for the model in `inProgress`, or the model is `loading`.
+  `inProgress` counts a request from the moment it arrives, including one
+  waiting in the pool's queue behind another model's load. The pool's
+  `requestsInProgress` counts it only once it holds the model, so it isn't
+  enough.
 - Otherwise `pool.unload`, then `200 {"model": "...", "state":
   "stopped"}`.
 
@@ -387,6 +401,11 @@ A request can arrive between the busy check and the stop. It then fails as
 a cancelled request does. Making the check and the stop one step isn't
 worth the work: this route is for freeing memory, not for running under
 load.
+
+Every load and unload runs on the pool's one queue. So an unload, or
+another app's lazy load, waits behind a load of a large model in progress.
+That is today's behaviour, and the load route makes it common. The docs
+say so: an unload can take as long as a load in progress.
 
 `ServeHandle.unload` keeps its behaviour, with no busy check. The app that
 owns the server decides.
@@ -432,9 +451,9 @@ llama-server -m <file> --host 127.0.0.1 --port <internal> --jinja
 ```
 
 plus a context size and a number of parallel slots. `--jinja` uses the
-model's own chat template, which tool calls need. `ChatRuntimeSpec`
-assumes Python (`modules`). Generalise that to a check of the runtime's
-program, so `llama-server` fits.
+model's own chat template, which tool calls need. The runtime's `flags`
+in `CHAT_RUNTIMES` is `[]`, so it takes no reply limits, `prefillStep` or
+`draft`. The entry checks read that table.
 
 **Finding `llama-server`.** `client.llamaCpp.server` in `agency.json`,
 then `AGENCY_LLAMA_SERVER`, then `llama-server` on `PATH`. It's a setting
@@ -470,14 +489,35 @@ a served GGUF model gets the default sampling instead of its card's.
 
 **Stopping with the server.** Each Python model server watches a pipe and
 exits when Node goes (`exit_when_parent_goes`). `llama-server` doesn't.
-Start it through a small Node wrapper that spawns `llama-server` and kills
-it when its standard input closes. Node is always there; Python may not
-be.
+Start it through a small Node wrapper. Node is always there; Python may
+not be. The pool stops a model by signalling the process it spawned, which
+is now the wrapper. So the wrapper:
+- kills `llama-server` when its own standard input closes (Agency died);
+- on SIGTERM or SIGINT, sends the same signal to `llama-server`, and exits
+  only after `llama-server` exits, with its code. Otherwise the pool would
+  count the memory as free while `llama-server` still holds it.
 
-**The served name.** A model found through Hugging Face is served as
-`org/repo:QUANT`, its `hf:` URI without the prefix. So the name is the
-same on every machine, as an MLX repo id is. A loose `.gguf` file is
-served by its absolute path. `_mlxServedName` (and `mlxServedName` in
+SIGKILL can't be caught. `stopAll` sends it after a 5-second grace, and
+then `llama-server` keeps running. The dev doc records this as known.
+
+**Python stays one check at startup.** `ChatRuntimeSpec.modules` stays,
+and is `[]` for llama-server. `checkPython` with no modules runs no
+Python, so a server with only GGUF models needs none. `llama-server` is
+looked for separately, when any planned model uses it.
+
+**The readiness probe is the runtime's.** It goes on `ChatRuntimeSpec`, as
+`rules` and `stopsOnClose` are, and is carried on `ModelPlan`, so
+`waitUntilLoaded` can use `GET /health` with a retry on 503 for
+llama-server.
+
+**The served name.** A model found through Hugging Face is served as its
+`hf:` URI without the prefix: `org/repo:QUANT`, or for a file-form URI
+`org/repo/file.gguf` (the catalog has one,
+`hf:prism-ml/Ternary-Bonsai-2.5-27B-GGUF/Ternary-Bonsai-2.5-27B-Q2_0.gguf`).
+So the name is the same on every machine, as an MLX repo id is. A loose
+`.gguf` file is served by its absolute path. An `https:` URL is refused,
+with a message saying to download it and serve the file (my call): it has
+no name that would match across machines. `_mlxServedName` (and `mlxServedName` in
 `std::agency/local`) gives this name for a GGUF model too. `default_model`
 works as it does for MLX.
 
@@ -504,8 +544,9 @@ GGUF model and explains the name.
   one request. Every example that uses a removed flag moves to a config
   file.
 - Every other page that shows `agency local serve` with a removed flag:
-  `guide/image-generation.md`, `packages/lora/index.md`,
-  `stdlib/image.md`, `stdlib/vision.md`, `stdlib/agency/local.md`.
+  `guide/image-generation.md`, `packages/lora/index.md`. The stdlib pages
+  are generated: change the doc comments in `stdlib/image.agency` (the only
+  one that uses a removed flag) and regenerate.
 - `docs/site/guide/using-local-models.md`: sharing one server between apps,
   and a served GGUF model. Put these in the guide's serve section, not near
   the top: most readers use one model in one app.
@@ -513,7 +554,8 @@ GGUF model and explains the name.
   time (pool and front door), the llama-server runtime, the wrapper.
 - The doc comments on `ServeHandle`, `ServedModel` and `serve()`.
 - `agency.json`'s schema and docs: `client.llamaCpp.server`.
-- The changelog.
+- The changelog is written at release. Each PR's description states its
+  breaking changes.
 
 ## Tests
 

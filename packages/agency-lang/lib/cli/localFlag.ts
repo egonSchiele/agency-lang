@@ -30,7 +30,7 @@ export async function resolveLocalRunFlag(
   }
   if (resolved.backend === "diffusers") {
     throw new Error(
-      `${value} is an image model. Serve it with agency local serve --image ${value} and call generateImageLocal.`,
+      `${value} is an image model. Serve it with agency local serve ${value} and call generateImageLocal.`,
     );
   }
   if (resolved.backend === "mlx") {
@@ -38,7 +38,8 @@ export async function resolveLocalRunFlag(
       // The server owns speculative decoding for an MLX model; a run cannot
       // add a draft to a server that is already up.
       throw new Error(
-        `${value} runs on the MLX server, which drafts for itself. Start it with: agency local serve ${value} --draft ${draft}`,
+        `${value} runs on the MLX server, which drafts for itself. Start it with a serve config ` +
+          `(agency local serve --config <file>) whose "models" has {"model": "${value}", "draft": "${draft}"}`,
       );
     }
     // The user has already started mlx_lm.server on this model.

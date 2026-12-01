@@ -14,7 +14,6 @@ import {
   groupServeArgv,
   optionsByModel,
   targetsFromFlags,
-  type ServeTarget,
   type ValueFlags,
 } from "./serveArgv.js";
 export {
@@ -23,9 +22,10 @@ export {
   optionsByModel,
   targetsFromFlags,
   valueFlagsOf,
-  type ServeTarget,
   type ValueFlags,
 } from "./serveArgv.js";
+import type { ServedModel } from "../local/serveConfig.js";
+import type { Backend } from "../stdlib/modelBackend.js";
 export { spawnOptions, type ChildOutput } from "./modelProcess.js";
 import prompts from "prompts";
 import {
@@ -36,7 +36,7 @@ import {
   readModelJson,
   type ServedBackend,
 } from "../stdlib/modelBackend.js";
-import { IMAGES_PATH, VISION_PATHS } from "./serveLog.js";
+import { IMAGES_PATH } from "./serveLog.js";
 import { choosePython, defaultMlxEnv } from "../stdlib/localPython.js";
 export { choosePython, defaultMlxEnv } from "../stdlib/localPython.js";
 import { VISION_ONNX_FILES, type VisionFamily } from "../stdlib/modelKind.js";
@@ -454,29 +454,23 @@ function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** How a model asked for on each path is served: the flag it needs and
- *  the URI prefix a bare repo id takes. A path not listed here is a chat
- *  request, which takes no flag. */
-const SERVE_FOR_PATH: Record<string, { flag: string; backend: ServedBackend }> = {
-  [IMAGES_PATH]: { flag: "--image", backend: "diffusers" },
-  "/v1/audio/speech": { flag: "--speech", backend: "mlx" },
-  "/v1/embeddings": { flag: "--embedding", backend: "mlx" },
-  ...Object.fromEntries(VISION_PATHS.map((p) => [p, { flag: "", backend: "mlx" }])),
+/** The URI prefix a bare repo id takes, by the path it was asked for on.
+ *  A path not listed here is a chat request, which is an MLX model. */
+const BACKEND_FOR_PATH: Record<string, ServedBackend> = {
+  [IMAGES_PATH]: "diffusers",
 };
 
 /** The 404 body for a request naming a model this server was not started
- *  with. The path the request came in on says which flag the model needs
- *  and, for a bare repo id, which URI prefix; a directory is named by its
- *  path. */
+ *  with. The path the request came in on says, for a bare repo id, which
+ *  URI prefix it takes; a directory is named by its path. The kind is
+ *  read from the model, so the command needs no more. */
 export function notServedMessage(served: string[], requested: string, requestPath: string): string {
-  const serve = SERVE_FOR_PATH[requestPath];
-  const backend = serve?.backend ?? "mlx";
+  const backend = BACKEND_FOR_PATH[requestPath] ?? "mlx";
   const target =
     path.isAbsolute(requested) || isServedUri(requested) ? requested : `${backend}:${requested}`;
-  const args = serve === undefined || serve.flag === "" ? target : `${serve.flag} ${target}`;
   return (
     `This server is serving ${joinNames(served)}. It is not serving ${requested}. ` +
-    `Start it with: agency local serve ${args}`
+    `Start it with: agency local serve ${target}`
   );
 }
 
@@ -826,14 +820,15 @@ export type ModelOptions = {
 };
 
 /** The settings of a server as a whole, as opposed to those of one model
- *  it serves. */
-export type ServeSettings = ReplyLimits & {
+ *  it serves. The reply limits and the prefill step are per model, on the
+ *  model's entry. */
+export type ServeSettings = {
   /** The port to listen on. 0 asks the operating system for a free one. */
   port?: number;
   maxTokens?: number;
-  /** Tokens of prompt read per pass. Default from the machine's memory,
-   *  see prefillStepSize. */
-  prefillStep?: number;
+  /** The Python to run the model servers with. `serve()` takes it; the
+   *  serve file does not, since it is a setting for the machine
+   *  (`client.mlx.python`). */
   python?: string;
   /** Print each request's prompt and reply under its summary line. The CLI
    *  spells this `--log-prompts`, since `--verbose` is already the whole
@@ -843,20 +838,22 @@ export type ServeSettings = ReplyLimits & {
 
 /** The `serve` command line as commander parsed it: the server's settings,
  *  and the models each naming flag listed. */
-export type ServeFlags = ServeSettings & {
-  /** Per-model options, keyed by the model as it was named on the command
-   *  line. `groupServeArgv` builds this from the argv order. */
-  options?: Record<string, ModelOptions>;
-  /** Models to serve with the embedding server rather than mlx_lm.server. */
-  embedding?: string[];
-  /** Models to serve with the speech server on /v1/audio/speech. */
-  speech?: string[];
-  /** Models to serve with the image server on /v1/images/generations. */
-  image?: string[];
-  vlm?: string[];
-  /** Models to load on their first request. */
-  lazy?: string[];
-};
+export type ServeFlags = ServeSettings &
+  ReplyLimits & {
+    prefillStep?: number;
+    /** Per-model options, keyed by the model as it was named on the command
+     *  line. `groupServeArgv` builds this from the argv order. */
+    options?: Record<string, ModelOptions>;
+    /** Models to serve with the embedding server rather than mlx_lm.server. */
+    embedding?: string[];
+    /** Models to serve with the speech server on /v1/audio/speech. */
+    speech?: string[];
+    /** Models to serve with the image server on /v1/images/generations. */
+    image?: string[];
+    vlm?: string[];
+    /** Models to load on their first request. */
+    lazy?: string[];
+  };
 
 /** The dependencies of a server started from TypeScript: everything it
  *  would print goes to `log`, the model processes' output included. */
@@ -890,44 +887,35 @@ type Planned = {
   sizeBytes: number;
   kind: ServeKind;
   runtime: ChatRuntime | null;
+  backend: Backend;
   lazy: boolean;
-  /** Whether a flag gave the kind, as against the model's own files. */
-  flagged: boolean;
+  /** The reply limits and prefill step its entry gives, for its own chat
+   *  server. */
+  limits: ReplyLimits;
+  prefillStep: number | undefined;
   /** The chat model that drafts for this one, planned the same way. */
   draft?: { name: string; dir: string; sizeBytes: number; tokens: number };
-};
-
-/** The flag a kind may be named with on the command line. Usually none is
- *  needed, because `serve` reads the kind from the model. A flag supplies
- *  the kind when nothing else says it, and overrides what the files say. */
-const FLAG_FOR_KIND: Record<ServeKind, string> = {
-  chat: "",
-  embedding: "--embedding",
-  speech: "--speech",
-  image: "--image",
-  vision: "",
-  controlnet: "",
 };
 
 function anArticle(word: string): string {
   return /^[aeiou]/.test(word) ? `an ${word}` : `a ${word}`;
 }
 
-/** The command that serves `value` as what it is. */
-function serveCommand(value: string, kind: ServeKind): string {
-  const flag = FLAG_FOR_KIND[kind];
-  return `agency local serve ${flag === "" ? "" : `${flag} `}${value}`;
+/** The serve config entry that serves `value` as `kind`, for a model whose
+ *  files do not say what it is. */
+export function kindEntry(value: string, kind: ServeKind): string {
+  return `{"model": "${value}", "kind": "${kind}"}`;
 }
 
 /** A model the catalog knows must be served as that kind. Serving an
  *  embedding model as a chat model, or the reverse, fails only after a long
- *  load, so a flag that disagrees is refused up front, naming the command
- *  that works. */
-function assertKind(value: string, actual: ServeKind, flagged: ServeKind): void {
-  if (actual !== flagged) {
+ *  load, so an entry whose kind disagrees is refused up front. The catalog
+ *  knows the kind, so the plain command works. */
+function assertKind(value: string, actual: ServeKind, given: ServeKind): void {
+  if (actual !== given) {
     throw new Error(
-      `${value} is ${anArticle(actual)} model, not ${anArticle(flagged)} model. ` +
-        `Serve it with: ${serveCommand(value, actual)}`,
+      `${value} is ${anArticle(actual)} model, not ${anArticle(given)} model. ` +
+        `Serve it with: agency local serve ${value}`,
     );
   }
 }
@@ -963,13 +951,19 @@ function servedModelLocation(
  *  the process on, its size for the memory warning, and its kind, which
  *  picks the program that serves it.
  *
- *  `flagged` is the kind the command line gave it, if any. The catalog
- *  outranks a flag, since it knows the models whose files mislead. A flag
- *  outranks the download's record and the files: it is the user saying
- *  what the model is, and the file rules can be wrong (an embedding model
- *  whose config names a `ForCausalLM` class). With no flag, the kind comes
- *  from the catalog, the record, or the files, in that order. */
-function planModel(value: string, cacheDir: string, flagged?: ServeKind): Planned {
+ *  `flagged` is the kind the entry gave it, if any. The catalog outranks
+ *  it, since it knows the models whose files mislead. It outranks the
+ *  download's record and the files: it is the user saying what the model
+ *  is, and the file rules can be wrong (an embedding model whose config
+ *  names a `ForCausalLM` class). With no kind given, the kind comes from
+ *  the catalog, the record, or the files, in that order. `backend`, when
+ *  the entry gives one, must be the backend the model's name resolves to. */
+function planModel(
+  value: string,
+  cacheDir: string,
+  flagged?: ServeKind,
+  backend?: Backend,
+): Planned {
   const listed = _catalogKind(value);
   if (listed === "controlnet" || flagged === "controlnet") {
     throw new Error(
@@ -982,6 +976,12 @@ function planModel(value: string, cacheDir: string, flagged?: ServeKind): Planne
     assertKind(value, listed, flagged);
   }
   const resolved = _resolveModel(value);
+  if (backend !== undefined && backend !== resolved.backend) {
+    throw new Error(
+      `${value} is ${anArticle(resolved.backend)} model: its backend is "${resolved.backend}", ` +
+        `not "${backend}". Leave backend out, or write "${resolved.backend}".`,
+    );
+  }
   if (resolved.backend === "llama-cpp") {
     throw new Error(
       `"${value}" is a GGUF model. agency local serve is for MLX and diffusers models; ` +
@@ -1007,14 +1007,21 @@ function planModel(value: string, cacheDir: string, flagged?: ServeKind): Planne
     sizeBytes,
     kind,
     runtime: kind === "chat" ? "mlx-lm" : null,
+    backend: resolved.backend,
     lazy: false,
-    flagged: flagged !== undefined,
+    limits: {},
+    prefillStep: undefined,
   };
 }
 
 /** A required kind cannot override what the installed files say. */
-function planRequired(value: string, cacheDir: string, kind: ServeKind): Planned {
-  const model = planModel(value, cacheDir, kind);
+function planRequired(
+  value: string,
+  cacheDir: string,
+  kind: ServeKind,
+  backend?: Backend,
+): Planned {
+  const model = planModel(value, cacheDir, kind, backend);
   const found = _modelKind(value, model.dir);
   if (found !== null) {
     assertKind(value, found, kind);
@@ -1022,117 +1029,135 @@ function planRequired(value: string, cacheDir: string, kind: ServeKind): Planned
   return model;
 }
 
-/** The plan for one target: what kind of model it is, where its files
- *  are, and the draft model written after it. A target with no kind is
- *  served as whatever it is. One with a kind is served as that kind,
- *  unless the catalog says otherwise. One with a runtime must be a chat
- *  model that runtime has been tested with. */
-function planTarget(target: ServeTarget, cacheDir: string): Planned {
-  const planned = withDraft(target.model, planUndrafted(target, cacheDir), target, cacheDir);
-  return { ...planned, lazy: target.lazy === true };
+/** The plan for one entry: what kind of model it is, where its files are,
+ *  its draft, and the settings it gives its own process. An entry with no
+ *  kind is served as whatever it is. One with a kind is served as that
+ *  kind, unless the catalog says otherwise. One with `vlm` must be a chat
+ *  model mlx-vlm has been tested with. */
+export function planTarget(entry: ServedModel, cacheDir: string): Planned {
+  const undrafted = planUndrafted(entry, cacheDir);
+  checkEntryFields(undrafted, entry);
+  const planned = withDraft(undrafted, entry, cacheDir);
+  return {
+    ...planned,
+    lazy: entry.lazy === true,
+    limits: limitsOf(entry),
+    prefillStep: entry.prefillStep,
+  };
 }
 
-/** One plan per model. A model may be named twice when one mention is
- *  `--lazy` alone and the other gives its kind, as in `--vlm a --lazy a`;
- *  the two are joined into one lazy plan. Names are compared after
- *  planning, so the two mentions may spell the model differently. Any
- *  other repeat is an error. */
-function joinLazyPairs(planned: Planned[]): Planned[] {
-  const out: Planned[] = [];
-  for (const plan of planned) {
-    const seen = out.findIndex((other) => other.name === plan.name);
-    if (seen === -1) {
-      out.push(plan);
-      continue;
+/** The reply limits an entry gives, leaving out the ones it does not. */
+function limitsOf(entry: ServedModel): ReplyLimits {
+  const limits: ReplyLimits = {};
+  if (entry.reasoningBudget !== undefined) limits.reasoningBudget = entry.reasoningBudget;
+  if (entry.hedgeLimit !== undefined) limits.hedgeLimit = entry.hedgeLimit;
+  if (entry.repeatLimit !== undefined) limits.repeatLimit = entry.repeatLimit;
+  if (entry.limitAnswers !== undefined) limits.limitAnswers = entry.limitAnswers;
+  return limits;
+}
+
+/** The entry fields that only some chat runtimes take, by the name each
+ *  has in `CHAT_RUNTIMES[runtime].flags`. */
+const RUNTIME_FIELDS: ChatFlag[] = [
+  "reasoningBudget",
+  "hedgeLimit",
+  "repeatLimit",
+  "limitAnswers",
+  "prefillStep",
+  "draft",
+];
+
+/** Refuses a field the planned model's runtime does not take. Which
+ *  runtime takes which field is `CHAT_RUNTIMES[runtime].flags`, the table
+ *  `withDraft` reads too; a model that is not a chat model takes none. */
+function checkEntryFields(planned: Planned, entry: ServedModel): void {
+  const takes = chatSpecOf(planned)?.flags ?? [];
+  for (const field of RUNTIME_FIELDS) {
+    if (entry[field] !== undefined && !takes.includes(field)) {
+      throw new Error(`${field} is not taken by ${labelOf(planned)} (${entry.model}).`);
     }
-    const other = out[seen];
-    const [lazyOnly, kinded] = plan.lazy && !plan.flagged ? [plan, other] : [other, plan];
-    const isPair = lazyOnly.lazy && !lazyOnly.flagged && kinded.flagged && !kinded.lazy;
-    if (!isPair) {
+  }
+}
+
+/** Refuses a model named twice. Names are compared after planning, so two
+ *  spellings of one model are caught. */
+function refuseDuplicates(planned: Planned[]): void {
+  const seen: string[] = [];
+  for (const plan of planned) {
+    if (seen.includes(plan.name)) {
       throw new Error(`${plan.name} is named twice.`);
     }
-    // A draft written after either mention belongs to the model.
-    if (kinded.draft !== undefined && lazyOnly.draft !== undefined) {
-      throw new Error(`${plan.name} has --draft twice. Write it once, after either mention.`);
-    }
-    out[seen] = { ...kinded, lazy: true, draft: kinded.draft ?? lazyOnly.draft };
+    seen.push(plan.name);
   }
-  return out;
 }
 
-function planUndrafted(target: ServeTarget, cacheDir: string): Planned {
-  const { model: value, kind, runtime } = target;
-  if (kind === undefined) {
-    return planModel(value, cacheDir);
+function planUndrafted(entry: ServedModel, cacheDir: string): Planned {
+  const { model: value, kind, backend } = entry;
+  if (entry.vlm !== true) {
+    return planModel(value, cacheDir, kind, backend);
   }
-  if (runtime === undefined) {
-    return planModel(value, cacheDir, kind);
+  if (kind !== undefined && kind !== "chat") {
+    throw new Error(`vlm is for a chat model, and ${value} is given the kind "${kind}".`);
   }
-  const model = planRequired(value, cacheDir, kind);
+  const model = planRequired(value, cacheDir, "chat", backend);
   const architecture = architectureOfModelDir(model.dir);
   if (!VLM_ARCHITECTURES.includes(architecture)) {
     throw new Error(
       `${model.dir} has the architecture ${architecture || "(missing)"}.\n` +
-        `agency local serve ${target.flag ?? "--vlm"} has been tested with: ${VLM_ARCHITECTURES.join(", ")}.`,
+        `"vlm": true has been tested with: ${VLM_ARCHITECTURES.join(", ")}.`,
     );
   }
-  return { ...model, runtime };
+  return { ...model, runtime: "mlx-vlm" };
 }
 
-/** The planned model with its draft attached, when its options name one.
+/** The planned model with its draft attached, when its entry names one.
  *  The draft is planned like a served model, so it is found, checked, and
  *  sized the same way, but it gets no route: requests go to the model it
- *  drafts for. Only a chat model can take one. */
-function withDraft(
-  value: string,
-  model: Planned,
-  options: ModelOptions | undefined,
-  cacheDir: string,
-): Planned {
-  if (options?.draft === undefined) {
+ *  drafts for. `checkEntryFields` has already refused a draft for a model
+ *  whose runtime takes none. */
+function withDraft(model: Planned, entry: ServedModel, cacheDir: string): Planned {
+  if (entry.draft === undefined) {
     return model;
   }
-  if (!chatSpecOf(model)?.flags.includes("draft")) {
-    if (model.kind === "chat") {
-      throw new Error(`--draft is not supported by ${labelOf(model)}.`);
-    }
-    throw new Error(
-      `--draft goes after a chat model, and ${value} is ${anArticle(model.kind)} model. ` +
-        `Write it after the chat model it drafts for: agency local serve <model> --draft ${options.draft}`,
-    );
-  }
-  // Nobody named the draft's kind, so "chat" is a requirement here, not a
-  // flag: a draft the record or files say is something else is refused,
-  // and one whose kind nothing says is taken as chat.
-  const draft = planRequired(options.draft, cacheDir, "chat");
+  // Nobody named the draft's kind, so "chat" is a requirement here: a
+  // draft the record or files say is something else is refused, and one
+  // whose kind nothing says is taken as chat.
+  const draft = planRequired(entry.draft, cacheDir, "chat");
   return {
     ...model,
     draft: {
       name: draft.name,
       dir: draft.dir,
       sizeBytes: draft.sizeBytes,
-      tokens: options.draftTokens ?? DEFAULT_DRAFT_TOKENS,
+      tokens: entry.draftTokens ?? DEFAULT_DRAFT_TOKENS,
     },
   };
 }
 
-/** The chat server settings for one model: the shared ones plus its draft. */
+/** The chat server settings for one model: the machine's, with its own
+ *  reply limits, prefill step and draft. */
 function settingsFor(model: Planned, shared: ChatServerSettings): ChatServerSettings {
+  const own: ChatServerSettings = {
+    ...shared,
+    limits: model.limits,
+    prefillStepSize: model.prefillStep ?? shared.prefillStepSize,
+  };
   if (model.draft === undefined) {
-    return shared;
+    return own;
   }
-  return { ...shared, draft: { dir: model.draft.dir, tokens: model.draft.tokens } };
+  return { ...own, draft: { dir: model.draft.dir, tokens: model.draft.tokens } };
 }
 
-/** What to do about a model whose kind nothing says. The flags work for
- *  any model. A chat model has no flag, so it is told what the files need. */
+/** What to do about a model whose kind nothing says. A config entry can
+ *  name any kind. A chat model is told what the files need. */
 function unknownKindMessage(value: string): string {
   return [
     `agency cannot tell from its files what kind of model ${value} is.`,
-    `If it is an embedding, speech, or image model, name the kind with its flag:`,
-    `  ${serveCommand(value, "embedding")}`,
-    `  ${serveCommand(value, "speech")}`,
-    `  ${serveCommand(value, "image")}`,
+    `If it is an embedding, speech, or image model, name the kind in a serve config`,
+    `(agency local serve --config <file>), with one of these in "models":`,
+    `  ${kindEntry(value, "embedding")}`,
+    `  ${kindEntry(value, "speech")}`,
+    `  ${kindEntry(value, "image")}`,
     `A chat model needs a config.json whose "architectures" names a class ending in ` +
       `ForCausalLM or ForConditionalGeneration.`,
   ].join("\n");
@@ -1145,6 +1170,7 @@ export type BannerModel = {
   kind: ServeKind;
   dir?: string;
   runtime?: ChatRuntime | null;
+  backend?: Backend;
   lazy?: boolean;
 };
 
@@ -1190,7 +1216,8 @@ export function servingBanner(port: number, models: BannerModel[]): string[] {
   const lines = [`Serving ${count} model${count === 1 ? "" : "s"} on http://127.0.0.1:${port}/v1:`];
   for (const model of models) {
     const note = chatSpecOf(model)?.bannerNote ?? BANNER_SUFFIX[model.kind];
-    lines.push(`  ${model.name}${note}${model.lazy === true ? "  (on demand)" : ""}`);
+    const backend = model.backend === undefined ? "" : `  [${model.backend}]`;
+    lines.push(`  ${model.name}${backend}${note}${model.lazy === true ? "  (on demand)" : ""}`);
   }
   const first = (kind: ServeKind) => models.find((model) => model.kind === kind)?.name;
   for (const [runtime, spec] of Object.entries(CHAT_RUNTIMES)) {
@@ -1246,7 +1273,15 @@ export async function runServe(
   flags: ServeFlags,
   deps: ServeDeps = realDeps(),
 ): Promise<ServeHandle> {
-  return serveTargets(targetsFromFlags(values, flags), flags, deps);
+  const entries = targetsFromFlags(values, flags).map((target): ServedModel => ({
+    model: target.model,
+    ...(target.runtime === "mlx-vlm" ? { vlm: true } : {}),
+    ...(target.kind !== undefined && target.runtime === undefined ? { kind: target.kind } : {}),
+    ...(target.lazy === true ? { lazy: true } : {}),
+    ...(target.draft !== undefined ? { draft: target.draft } : {}),
+    ...(target.draftTokens !== undefined ? { draftTokens: target.draftTokens } : {}),
+  }));
+  return serveTargets(entries, flags, deps);
 }
 
 /** What the pool needs to know about a planned model. */
@@ -1265,19 +1300,13 @@ function modelPlanOf(model: Planned): ModelPlan {
 
 /** Resolve, check, start one process per model, and open the door. */
 export async function serveTargets(
-  targets: ServeTarget[],
+  models: ServedModel[],
   settings: ServeSettings,
   deps: ServeDeps = realDeps(),
 ): Promise<ServeHandle> {
   const maxTokens = settings.maxTokens ?? 16384;
-  const planned = joinLazyPairs(targets.map((target) => planTarget(target, deps.cacheDir)));
-  const unused = flagsNobodyTakes(settings, planned);
-  if (unused.length > 0) {
-    const flag = unused[0].replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-    throw new Error(
-      `--${flag} is not taken by any model in this command. It is for a chat model served by mlx_lm.server.`,
-    );
-  }
+  const planned = models.map((entry) => planTarget(entry, deps.cacheDir));
+  refuseDuplicates(planned);
   if (planned.length === 0) {
     throw new Error("Name at least one model to serve.");
   }
@@ -1312,13 +1341,8 @@ export async function serveTargets(
   const shared: ChatServerSettings = {
     maxTokens,
     promptCacheBytes: promptCacheBudget(deps.totalmem()),
-    prefillStepSize: settings.prefillStep ?? prefillStepSize(deps.totalmem()),
-    limits: {
-      reasoningBudget: settings.reasoningBudget,
-      hedgeLimit: settings.hedgeLimit,
-      repeatLimit: settings.repeatLimit,
-      limitAnswers: settings.limitAnswers,
-    },
+    prefillStepSize: prefillStepSize(deps.totalmem()),
+    limits: {},
   };
   const plannedByName = Object.fromEntries(planned.map((model) => [model.name, model]));
   const pool = createModelPool(planned.map(modelPlanOf), {
@@ -1523,20 +1547,4 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
 
 function chatSpecOf(model: BannerModel): ChatRuntimeSpec | null {
   return model.kind === "chat" ? CHAT_RUNTIMES[model.runtime ?? "mlx-lm"] : null;
-}
-
-/** Explicit shared flags must have at least one consumer. Drafts are per model. */
-function flagsNobodyTakes(flags: ServeSettings, models: Planned[]): ChatFlag[] {
-  const explicit: ChatFlag[] = [
-    "reasoningBudget",
-    "hedgeLimit",
-    "repeatLimit",
-    "limitAnswers",
-    "prefillStep",
-  ];
-  return explicit.filter(
-    (flag) =>
-      flags[flag as keyof ServeSettings] !== undefined &&
-      !models.some((model) => chatSpecOf(model)?.flags.includes(flag)),
-  );
 }

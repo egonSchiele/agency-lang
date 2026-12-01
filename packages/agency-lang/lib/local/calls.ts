@@ -160,7 +160,7 @@ export async function generateImage(
   const timeoutMs = localImageTimeoutMs(options.steps, size, mode.references);
   const out = await postLocalImage(network, body, timeoutMs, options);
   if ("error" in out) {
-    const serveCommand = `agency local serve --image ${options.model}`;
+    const serveCommand = `agency local serve ${options.model}`;
     return fail(explainNoServer(out.error, mlxBaseUrl(options.baseUrl), serveCommand));
   }
   const image = out.images[0];

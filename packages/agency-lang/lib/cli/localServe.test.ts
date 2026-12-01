@@ -18,6 +18,7 @@ import {
   servingBanner,
   type BannerModel,
   runServe,
+  serveTargets,
   targetsFromFlags,
   spawnOptions,
   loggedDeps,
@@ -360,24 +361,21 @@ describe("messages", () => {
     );
   });
 
-  it("notServedMessage names the flag and the URI prefix the request path needs", () => {
+  it("notServedMessage names the URI prefix the request path needs", () => {
     // A bare repo id on the images path is a diffusers model: sending it to
     // `serve mlx:...` would download the whole repo unfiltered and still not serve.
     expect(notServedMessage(["a/chat"], "Tongyi-MAI/Z-Image-Turbo", "/v1/images/generations")).toBe(
-      "This server is serving a/chat. It is not serving Tongyi-MAI/Z-Image-Turbo. Start it with: agency local serve --image diffusers:Tongyi-MAI/Z-Image-Turbo",
+      "This server is serving a/chat. It is not serving Tongyi-MAI/Z-Image-Turbo. Start it with: agency local serve diffusers:Tongyi-MAI/Z-Image-Turbo",
     );
     expect(notServedMessage(["a/chat"], "/m/zimage", "/v1/images/generations")).toBe(
-      "This server is serving a/chat. It is not serving /m/zimage. Start it with: agency local serve --image /m/zimage",
+      "This server is serving a/chat. It is not serving /m/zimage. Start it with: agency local serve /m/zimage",
     );
-    // A vision model takes no flag.
+    // The kind is read from the model, so no other path needs more.
     expect(notServedMessage(["a/chat"], "SmilingWolf/wd", "/v1/vision/tags")).toBe(
       "This server is serving a/chat. It is not serving SmilingWolf/wd. Start it with: agency local serve mlx:SmilingWolf/wd",
     );
     expect(notServedMessage(["a/chat"], "mlx/tts", "/v1/audio/speech")).toBe(
-      "This server is serving a/chat. It is not serving mlx/tts. Start it with: agency local serve --speech mlx:mlx/tts",
-    );
-    expect(notServedMessage(["a/chat"], "mlx/embed", "/v1/embeddings")).toBe(
-      "This server is serving a/chat. It is not serving mlx/embed. Start it with: agency local serve --embedding mlx:mlx/embed",
+      "This server is serving a/chat. It is not serving mlx/tts. Start it with: agency local serve mlx:mlx/tts",
     );
   });
 
@@ -1077,7 +1075,7 @@ describe("runServe", () => {
       "http://127.0.0.1:9001/v1/embeddings",
     ]);
     expect(handle.models).toEqual(["org/a", "org/emb"]);
-    expect(log).toContain("  org/emb  (embeddings)");
+    expect(log).toContain("  org/emb  [mlx]  (embeddings)");
     expect(log).toContain(
       '    "memory": { "dir": ".agency-memory", "embeddings": { "model": "org/emb", "provider": "mlx" } }',
     );
@@ -1326,7 +1324,7 @@ describe("runServe", () => {
     ]);
     expect(probes).toEqual(["http://127.0.0.1:9000/health"]);
     expect(handle.models).toEqual(["org/tts"]);
-    expect(log).toContain("  org/tts  (speech)");
+    expect(log).toContain("  org/tts  [mlx]  (speech)");
     await handle.close();
   });
 
@@ -1354,7 +1352,7 @@ describe("runServe", () => {
     expect(spawned[0].slice(2)).toEqual(["--model", img, "--host", "127.0.0.1", "--port", "9000"]);
     expect(probes).toEqual(["http://127.0.0.1:9000/health"]);
     expect(log).toContain("Loading org/img (0.60 GB)…");
-    expect(log).toContain("  org/img  (images)");
+    expect(log).toContain("  org/img  [diffusers]  (images)");
     await handle.close();
   });
 
@@ -1400,7 +1398,7 @@ describe("runServe", () => {
       "9001",
     ]);
     expect(probes).toEqual(["http://127.0.0.1:9000/health", "http://127.0.0.1:9001/health"]);
-    expect(log).toContain("  org/tagger  (vision)");
+    expect(log).toContain("  org/tagger  [mlx]  (vision)");
     expect(log).toContain(`    tagImage("drawing.png", "org/tagger")`);
     await handle.close();
   });
@@ -1446,7 +1444,7 @@ describe("runServe", () => {
     const handle = await runServe(["diffusers:org/img"], { port: 0 }, deps);
     expect(spawned[0][1].endsWith("/lib/cli/diffusersImageServer.py")).toBe(true);
     expect(spawned[0].slice(2)).toEqual(["--model", img, "--host", "127.0.0.1", "--port", "9000"]);
-    expect(log).toContain("  org/img  (images)");
+    expect(log).toContain("  org/img  [diffusers]  (images)");
     await handle.close();
   });
 
@@ -1553,6 +1551,104 @@ describe("runServe", () => {
     };
   }
 
+  describe("serveTargets from entries", () => {
+    function argsFor(repo: string): string[] {
+      const dir = path.join(cacheDir, "mlx", repo.replace("/", "--"));
+      const found = spawned.find((args) => args.includes(dir));
+      if (found === undefined) {
+        throw new Error(`nothing spawned for ${repo}`);
+      }
+      return found;
+    }
+
+    it("gives each model its own reply limits", async () => {
+      recordedModel("org/a", true);
+      recordedModel("org/b", true);
+      const handle = await serveTargets(
+        [{ model: "mlx:org/a", hedgeLimit: 5 }, { model: "mlx:org/b" }],
+        { port: 0 },
+        deps,
+      );
+      try {
+        const a = argsFor("org/a");
+        expect(a[a.indexOf("--hedge-limit") + 1]).toBe("5");
+        expect(argsFor("org/b")).not.toContain("--hedge-limit");
+      } finally {
+        await handle.close();
+      }
+    });
+
+    it("shows each model's backend in the banner", async () => {
+      recordedModel("org/chat", true);
+      const handle = await serveTargets([{ model: "mlx:org/chat" }], { port: 0 }, deps);
+      try {
+        const line = log.find((entry) => entry.includes("  org/chat"));
+        expect(line).toContain("[mlx]");
+      } finally {
+        await handle.close();
+      }
+    });
+
+    it("refuses llama-cpp for an MLX repo", async () => {
+      recordedModel("org/a", true);
+      await expect(
+        serveTargets([{ model: "mlx:org/a", backend: "llama-cpp" }], { port: 0 }, deps),
+      ).rejects.toThrow(/mlx:org\/a[\s\S]*"mlx"/);
+      expect(spawned).toEqual([]);
+    });
+
+    it("refuses reply limits on a model that isn't an mlx_lm chat model", async () => {
+      recordedModel("org/voice", true, "speech");
+      await expect(
+        serveTargets([{ model: "mlx:org/voice", hedgeLimit: 2 }], { port: 0 }, deps),
+      ).rejects.toThrow(/hedgeLimit[\s\S]*org\/voice/);
+      const vision = visionChatModel();
+      await expect(
+        serveTargets([{ model: vision, vlm: true, hedgeLimit: 2 }], { port: 0 }, deps),
+      ).rejects.toThrow(/hedgeLimit/);
+      expect(spawned).toEqual([]);
+    });
+
+    it("refuses vlm on a model that isn't an MLX chat model", async () => {
+      recordedModel("org/voice", true, "speech");
+      await expect(
+        serveTargets([{ model: "mlx:org/voice", vlm: true }], { port: 0 }, deps),
+      ).rejects.toThrow(/speech model/);
+    });
+
+    it("refuses draft on a model that isn't a chat model", async () => {
+      recordedModel("org/voice", true, "speech");
+      recordedModel("org/small", true);
+      await expect(
+        serveTargets([{ model: "mlx:org/voice", draft: "mlx:org/small" }], { port: 0 }, deps),
+      ).rejects.toThrow(/draft/);
+    });
+
+    it("refuses one model named twice under two spellings", async () => {
+      recordedModel("mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit", true);
+      await expect(
+        serveTargets(
+          [
+            { model: "qwen3-coder-30b-a3b-mlx" },
+            { model: "mlx:mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit" },
+          ],
+          { port: 0 },
+          deps,
+        ),
+      ).rejects.toThrow("named twice");
+    });
+
+    it("serves a chat model on mlx-vlm with vlm: true", async () => {
+      const model = visionChatModel();
+      const handle = await serveTargets([{ model, vlm: true }], { port: 0 }, deps);
+      try {
+        expect(spawned[0][1]).toMatch(/mlxVlmServer.py$/);
+      } finally {
+        await handle.close();
+      }
+    });
+  });
+
   describe("--lazy", () => {
     it("spawns only the models that are not lazy before the door opens", async () => {
       recordedModel("org/a", true);
@@ -1562,7 +1658,7 @@ describe("runServe", () => {
         expect(spawned).toHaveLength(1);
         expect(handle.models).toEqual(["org/a", "org/b"]);
         expect(handle.status().map((row) => row.state)).toEqual(["ready", "stopped"]);
-        expect(log.join("\n")).toContain("  org/b  (on demand)");
+        expect(log.join("\n")).toContain("  org/b  [mlx]  (on demand)");
       } finally {
         await handle.close();
       }

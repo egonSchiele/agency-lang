@@ -244,7 +244,7 @@ async function imageFields(host: Host, inputs: LocalImageInputs): Promise<Record
 }
 
 /** Backs `std::image.generateImageLocal`: one image from the model that
- *  `agency local serve --image` is serving. */
+ *  `agency local serve` is serving. */
 export async function _generateImageLocal(
   prompt: string,
   model: string,
@@ -285,7 +285,7 @@ export async function _generateImageLocal(
   };
   const out = await generateOne(run, prompt, prompt, config, checked.servedName);
   if ("error" in out) {
-    return fail(explainNoServer(out.error, mlxBaseUrl(), `agency local serve --image ${model}`));
+    return fail(explainNoServer(out.error, mlxBaseUrl(), `agency local serve ${model}`));
   }
   const image = out.image as LocalGeneratedImage;
   return success({

@@ -724,7 +724,7 @@ describe("_speakLocal", () => {
         await expect(
           callHelper(_speakLocal, "Hi.", "", "qwen3-tts-mlx", "", "", "wav", [], 1),
         ).rejects.toThrow(
-          "speakLocal failed: no MLX server answered at http://127.0.0.1:9100/v1. Start one with:\n  agency local serve --speech qwen3-tts-mlx",
+          "speakLocal failed: no MLX server answered at http://127.0.0.1:9100/v1. Start one with:\n  agency local serve qwen3-tts-mlx",
         );
       });
       expect(configs[0].baseUrl).toEqual({ mlx: "http://127.0.0.1:9100/v1" });

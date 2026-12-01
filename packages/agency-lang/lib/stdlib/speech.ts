@@ -623,12 +623,12 @@ export function _validateSpeakLocalArgs(
   const resolved = _resolveModel(model); // throws "Unknown local model" with the known names
   if (resolved.backend === "diffusers") {
     throw new Error(
-      `speakLocal: "${model}" is an image model. Local speech models are MLX models served by agency local serve --speech.`,
+      `speakLocal: "${model}" is an image model. Local speech models are MLX models served by agency local serve.`,
     );
   }
   if (resolved.backend !== "mlx") {
     throw new Error(
-      `speakLocal: "${model}" is a GGUF model. Local speech models are MLX models served by agency local serve --speech.`,
+      `speakLocal: "${model}" is a GGUF model. Local speech models are MLX models served by agency local serve.`,
     );
   }
   // The ffmpeg check comes last, so a bad format or speed gives the same
@@ -741,7 +741,7 @@ export async function _speakLocal(
         if (isNoServerError(spoken.error)) {
           return {
             success: false,
-            error: `no MLX server answered at ${baseUrl}. Start one with:\n  agency local serve --speech ${model}`,
+            error: `no MLX server answered at ${baseUrl}. Start one with:\n  agency local serve ${model}`,
           };
         }
         return spoken;

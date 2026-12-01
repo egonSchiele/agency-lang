@@ -1,34 +1,7 @@
-import {
-  serveTargets,
-  loggedDeps,
-  type ServeDeps,
-  type ServeHandle,
-  type ServeTarget,
-} from "../cli/localServe.js";
-import type { ModelKind } from "../stdlib/modelKind.js";
+import { serveTargets, loggedDeps, type ServeDeps, type ServeHandle } from "../cli/localServe.js";
+import type { ServedModel } from "./serveConfig.js";
 
-/** One model for `serve`, with how to serve it.
- *
- *  model        a name `listModels` returned, an alias, a URI, or a
- *               directory
- *  lazy         load it on its first request, and stop it when another
- *               lazy model needs the memory, as `--lazy` does
- *  kind         serve it as this kind, as the command's `--embedding`,
- *               `--speech`, and `--image` flags do. Needed only when the
- *               model's files do not say what it is
- *  vlm          serve a chat model with mlx-vlm, so it takes images, as
- *               the command's `--vlm` flag does
- *  draft        a smaller model of the same family that drafts tokens for
- *               this one, as `--draft` does
- *  draftTokens  how many tokens the draft guesses at a time */
-export type ServedModel = {
-  model: string;
-  lazy?: boolean;
-  kind?: ModelKind;
-  vlm?: boolean;
-  draft?: string;
-  draftTokens?: number;
-};
+export type { ServedModel } from "./serveConfig.js";
 
 /** The settings of the server `serve` starts.
  *
@@ -46,32 +19,6 @@ export type ServeOptions = {
 /** A running server. `url` is the base URL for the call functions and for
  *  any OpenAI client. */
 export type LocalServer = ServeHandle;
-
-/** The target for one served model. `vlm` is the `--vlm` flag: a chat
- *  model on the mlx-vlm runtime. */
-function targetOf(served: string | ServedModel): ServeTarget {
-  if (typeof served === "string") {
-    return { model: served };
-  }
-  const target: ServeTarget = { model: served.model };
-  if (served.lazy === true) {
-    target.lazy = true;
-  }
-  if (served.vlm === true) {
-    target.kind = "chat";
-    target.runtime = "mlx-vlm";
-    target.flag = "--vlm";
-  } else if (served.kind !== undefined) {
-    target.kind = served.kind;
-  }
-  if (served.draft !== undefined) {
-    target.draft = served.draft;
-  }
-  if (served.draftTokens !== undefined) {
-    target.draftTokens = served.draftTokens;
-  }
-  return target;
-}
 
 /** Start a local model server, as `agency local serve` does, and resolve
  *  once every model that is not lazy has loaded. A lazy model loads on its
@@ -97,5 +44,6 @@ export async function serveWithDeps(
   deps: ServeDeps,
 ): Promise<LocalServer> {
   const settings = { port: options.port, python: options.python };
-  return serveTargets(models.map(targetOf), settings, deps);
+  const entries = models.map((entry) => (typeof entry === "string" ? { model: entry } : entry));
+  return serveTargets(entries, settings, deps);
 }

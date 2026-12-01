@@ -1898,7 +1898,8 @@ describe("model kinds", () => {
     fs.writeFileSync(path.join(model, "model.safetensors"), "");
     await expect(_downloadModel(model, dir, { kind: "embedding" })).rejects.toThrow(
       `${model} is a directory, and --kind is only recorded for a download. ` +
-        `Name its kind when serving it instead, for example: agency local serve --embedding ${model}`,
+        `Name its kind when serving it instead, in a serve config entry such as ` +
+        `{"model": "${model}", "kind": "embedding"}`,
     );
     await expect(_downloadModel("hf:o/tiny:Q4", dir, { kind: "chat" })).rejects.toThrow(
       "hf:o/tiny:Q4 is a GGUF model, which is always a chat model. Download it without --kind.",

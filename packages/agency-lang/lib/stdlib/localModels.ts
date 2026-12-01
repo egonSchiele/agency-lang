@@ -1499,7 +1499,8 @@ function refuseUnrecordableKind(value: string, model: ResolvedModel): void {
   if (isServedModelDir(model.target)) {
     throw new Error(
       `${value} is a directory, and --kind is only recorded for a download. ` +
-        `Name its kind when serving it instead, for example: agency local serve --embedding ${value}`,
+        `Name its kind when serving it instead, in a serve config entry such as ` +
+        `{"model": "${value}", "kind": "embedding"}`,
     );
   }
 }

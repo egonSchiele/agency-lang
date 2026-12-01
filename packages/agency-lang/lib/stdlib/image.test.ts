@@ -445,7 +445,7 @@ describe("_generateImageLocal", () => {
         NO_INPUTS,
       );
       expect(r.success === false && r.error).toBe(
-        "generateImageLocal failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve --image z-image-turbo",
+        "generateImageLocal failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve z-image-turbo",
       );
     });
   });
@@ -914,7 +914,7 @@ describe("generateImage from agency-lang/local, beside generateImageLocal", () =
     expect(made).toEqual({
       success: false,
       error:
-        "generateImage failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve --image z-image-turbo",
+        "generateImage failed: no local model server answered at http://127.0.0.1:9/v1. Start one with:\n  agency local serve z-image-turbo",
     });
   });
 });

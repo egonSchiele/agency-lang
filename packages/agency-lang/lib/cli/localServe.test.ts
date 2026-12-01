@@ -312,16 +312,21 @@ describe("memoryWarning", () => {
 });
 
 describe("messages", () => {
-  it("notServedMessage names the served models and the command", () => {
+  /** The two ways the 404 names: the command, and the load route. */
+  const startOrLoad = (target: string) =>
+    `Start it with: agency local serve ${target}, or load it into this server with ` +
+    `POST /v1/agency/load {"model": "${target}"}`;
+
+  it("notServedMessage names the served models, the command, and the load route", () => {
     const chat = "/v1/chat/completions";
     expect(notServedMessage(["a/one", "a/two"], "a/three", chat)).toBe(
-      "This server is serving a/one and a/two. It is not serving a/three. Start it with: agency local serve mlx:a/three",
+      `This server is serving a/one and a/two. It is not serving a/three. ${startOrLoad("mlx:a/three")}`,
     );
     expect(notServedMessage(["a/one"], "a/three", chat)).toBe(
-      "This server is serving a/one. It is not serving a/three. Start it with: agency local serve mlx:a/three",
+      `This server is serving a/one. It is not serving a/three. ${startOrLoad("mlx:a/three")}`,
     );
     expect(notServedMessage(["a/one", "a/two", "a/four"], "/m/dir", chat)).toBe(
-      "This server is serving a/one, a/two and a/four. It is not serving /m/dir. Start it with: agency local serve /m/dir",
+      `This server is serving a/one, a/two and a/four. It is not serving /m/dir. ${startOrLoad("/m/dir")}`,
     );
   });
 
@@ -329,17 +334,17 @@ describe("messages", () => {
     // A bare repo id on the images path is a diffusers model: sending it to
     // `serve mlx:...` would download the whole repo unfiltered and still not serve.
     expect(notServedMessage(["a/chat"], "Tongyi-MAI/Z-Image-Turbo", "/v1/images/generations")).toBe(
-      "This server is serving a/chat. It is not serving Tongyi-MAI/Z-Image-Turbo. Start it with: agency local serve diffusers:Tongyi-MAI/Z-Image-Turbo",
+      `This server is serving a/chat. It is not serving Tongyi-MAI/Z-Image-Turbo. ${startOrLoad("diffusers:Tongyi-MAI/Z-Image-Turbo")}`,
     );
     expect(notServedMessage(["a/chat"], "/m/zimage", "/v1/images/generations")).toBe(
-      "This server is serving a/chat. It is not serving /m/zimage. Start it with: agency local serve /m/zimage",
+      `This server is serving a/chat. It is not serving /m/zimage. ${startOrLoad("/m/zimage")}`,
     );
     // The kind is read from the model, so no other path needs more.
     expect(notServedMessage(["a/chat"], "SmilingWolf/wd", "/v1/vision/tags")).toBe(
-      "This server is serving a/chat. It is not serving SmilingWolf/wd. Start it with: agency local serve mlx:SmilingWolf/wd",
+      `This server is serving a/chat. It is not serving SmilingWolf/wd. ${startOrLoad("mlx:SmilingWolf/wd")}`,
     );
     expect(notServedMessage(["a/chat"], "mlx/tts", "/v1/audio/speech")).toBe(
-      "This server is serving a/chat. It is not serving mlx/tts. Start it with: agency local serve mlx:mlx/tts",
+      `This server is serving a/chat. It is not serving mlx/tts. ${startOrLoad("mlx:mlx/tts")}`,
     );
   });
 
@@ -1830,6 +1835,22 @@ describe("serveTargets", () => {
         await server.unload("z-image-turbo");
         expect(server.status()).toMatchObject([
           { model: "Tongyi-MAI/Z-Image-Turbo", state: "stopped" },
+        ]);
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("loads a model it does not serve through the handle, and lists it", async () => {
+      recordedModel("org/a", true);
+      recordedModel("org/b", true);
+      const server = await serveWithDeps({ models: ["mlx:org/a"] }, {}, exitingDeps());
+      try {
+        expect(await server.load("mlx:org/b")).toBe("org/b");
+        expect(server.models).toEqual(["org/a", "org/b"]);
+        expect(server.status()).toMatchObject([
+          { model: "org/a", state: "ready" },
+          { model: "org/b", state: "ready" },
         ]);
       } finally {
         await server.close();

@@ -46,7 +46,8 @@ import {
 } from "../stdlib/localModels.js";
 import type { ModelKind } from "../stdlib/modelKind.js";
 import { startFrontDoor, servedModelFor, type FrontDoor } from "./mlxServer.js";
-import { createModelPool, type ModelPlan, type ModelStatus } from "./modelPool.js";
+import { createLoader, type ServedAs } from "./loadModel.js";
+import { createModelPool, type ModelPlan, type ModelPool, type ModelStatus } from "./modelPool.js";
 import { availableMemory, estimatedNeed, type MemorySnapshot } from "./availableMemory.js";
 import { formatElapsed } from "../eval/run/statusBoard.js";
 import { color, plainColor, autoUseColor } from "../utils/termcolors.js";
@@ -459,7 +460,8 @@ export function notServedMessage(served: string[], requested: string, requestPat
     path.isAbsolute(requested) || isServedUri(requested) ? requested : `${backend}:${requested}`;
   return (
     `This server is serving ${joinNames(served)}. It is not serving ${requested}. ` +
-    `Start it with: agency local serve ${target}`
+    `Start it with: agency local serve ${target}, or load it into this server with ` +
+    `POST /v1/agency/load {"model": "${target}"}`
   );
 }
 
@@ -778,14 +780,21 @@ export type ServeHandle = {
   port: number;
   /** The server's address, for a client's base URL: `http://127.0.0.1:<port>/v1`. */
   url: string;
-  models: string[];
+  /** The served names, as of now: a model loaded later is listed too. */
+  readonly models: string[];
   /** Resolves with a message when a process dies after it was ready. */
   failure: Promise<string>;
   /** Each model's state, the same list `GET /v1/agency/status` returns. */
   status: () => ModelStatus[];
-  /** Starts a model's process and resolves when the model is ready. */
-  load: (model: string) => Promise<void>;
-  /** Stops a model's process. It stays stopped until `load`. */
+  /** Starts a model's process and resolves with its served name when the
+   *  model is ready. A model it does not serve is added: every field of
+   *  the entry is honoured, and with no `lazy` the model is pinned. A model
+   *  it serves is loaded as it is served; an entry that asks for it another
+   *  way is refused. Takes a catalog name or a served name. Rejects with a
+   *  `PoolRefusal`. */
+  load: (model: string | ServedModel) => Promise<string>;
+  /** Stops a model's process. It stays stopped until `load`. Takes a
+   *  catalog name or a served name. */
   unload: (model: string) => Promise<void>;
   /** Ends every request running on a model, and restarts the model's
    *  process when that is the only way to stop its work. */
@@ -1285,6 +1294,42 @@ export function serveConfig(
   return serveTargets(config.models, settings, deps);
 }
 
+/** The loader behind the load route and the handle's `load`: it plans an
+ *  entry the way `serve` does, records the plan for the pool's spawn, and
+ *  checks the planned kind's Python modules before the model is added. */
+function loaderFor(args: {
+  pool: ModelPool;
+  servedAs: Record<string, ServedAs>;
+  plannedByName: Record<string, Planned>;
+  python: string;
+  deps: ServeDeps;
+}): (entry: ServedModel) => Promise<string> {
+  const { pool, servedAs, plannedByName, python, deps } = args;
+  return createLoader({
+    pool,
+    servedAs,
+    plan: (entry) => {
+      const model = planTarget(entry, deps.cacheDir);
+      // A model served now keeps its plan; another spelling of it must not
+      // change how its next spawn starts.
+      if (pool.plan(model.name) === undefined) {
+        plannedByName[model.name] = model;
+      }
+      return { plan: modelPlanOf(model), servedAs: servedAsOf(entry, model) };
+    },
+    checkRuntime: (plan) => {
+      const needs = modulesFor(plannedByName[plan.model]);
+      const missing = checkPython(python, deps.exec, needs);
+      return missing === "ok" ? null : pythonMissingMessage(python, deps.home, missing, needs);
+    },
+  });
+}
+
+/** How a planned model is served, for a later load to compare with. */
+function servedAsOf(entry: ServedModel, model: Planned): ServedAs {
+  return { entry, kind: model.kind, backend: model.backend, runtime: model.runtime };
+}
+
 /** What the pool needs to know about a planned model. */
 function modelPlanOf(model: Planned): ModelPlan {
   return {
@@ -1311,7 +1356,6 @@ export async function serveTargets(
   if (planned.length === 0) {
     throw new Error("Name at least one model to serve.");
   }
-  const names = planned.map((p) => p.name);
   // A draft is loaded by the server of the model it drafts for, so the
   // memory warning counts it with that model. A lazy model is loaded on
   // demand, so it is not counted: the warning is about what loads together.
@@ -1345,7 +1389,12 @@ export async function serveTargets(
     prefillStepSize: prefillStepSize(deps.totalmem()),
     limits: {},
   };
-  const plannedByName = Object.fromEntries(planned.map((model) => [model.name, model]));
+  const plannedByName: Record<string, Planned> = Object.fromEntries(
+    planned.map((model) => [model.name, model]),
+  );
+  const servedAs: Record<string, ServedAs> = Object.fromEntries(
+    planned.map((model, index) => [model.name, servedAsOf(models[index], model)]),
+  );
   const pool = createModelPool(planned.map(modelPlanOf), {
     now: Date.now,
     availableMemory: deps.availableMemory,
@@ -1390,6 +1439,8 @@ export async function serveTargets(
     deps.log(`  ready in ${formatElapsed(Date.now() - started)}`);
   }
 
+  const load = loaderFor({ pool, servedAs, plannedByName, python, deps });
+
   let requestShutdown: () => void = () => {};
   const shutdownRequested = new Promise<void>((resolve) => {
     requestShutdown = resolve;
@@ -1406,6 +1457,7 @@ export async function serveTargets(
       },
       maxTokens,
       () => requestShutdown(),
+      load,
     );
   } catch (err) {
     await pool.stopAll();
@@ -1439,10 +1491,12 @@ export async function serveTargets(
   return {
     port: door.port,
     url: `http://127.0.0.1:${door.port}/v1`,
-    models: names,
+    get models() {
+      return pool.models();
+    },
     failure: pool.failure,
     status: pool.status,
-    load: async (model) => pool.load(served(model)),
+    load: (model) => load(typeof model === "string" ? { model } : model),
     unload: async (model) => pool.unload(served(model)),
     cancel: async (model) => {
       await door.cancel(served(model));

@@ -80,8 +80,12 @@ export type Held = { plan: ModelPlan; port: number; release: () => void };
  *  load-failed        the load a request was waiting on failed
  *  not-enough-memory  a lazy model does not fit, and no loaded lazy model
  *                     is idle to be stopped for it
- *  stopping           the server is shutting down */
-export type RefusalReason = "not-loaded" | "load-failed" | "not-enough-memory" | "stopping";
+ *  stopping           the server is shutting down
+ *  invalid            a load named a model `serve` refuses, or a bad entry
+ *  conflict           a load asked for a served model in another way than
+ *                     it is served */
+export type RefusalReason =
+  "not-loaded" | "load-failed" | "not-enough-memory" | "stopping" | "invalid" | "conflict";
 
 export class PoolRefusal extends Error {
   reason: RefusalReason;

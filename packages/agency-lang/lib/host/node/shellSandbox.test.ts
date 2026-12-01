@@ -99,7 +99,7 @@ describe("shellSandboxFor", () => {
       real(place.folder),
       "/private/tmp",
       real(place.tempDir),
-      real(place.cacheDir),
+      path.join(real(place.cacheDir), "agency-sandbox"),
     ]);
     expect(sandbox.unreadable).toEqual([real(place.home)]);
     expect(sandbox.readable[0]).toBe(real(place.folder));
@@ -325,7 +325,7 @@ describe("shellSandboxFor", () => {
         real(place.folder),
         "/private/tmp",
         real(place.tempDir),
-        ...(place.cacheDir === null ? [] : [real(place.cacheDir)]),
+        ...(place.cacheDir === null ? [] : [path.join(real(place.cacheDir), "agency-sandbox")]),
       ]);
     });
 
@@ -372,13 +372,6 @@ describe("shellSandboxFor", () => {
     expect(noCache.CLANG_MODULE_CACHE_PATH).toBe(
       path.join(real(place.tempDir), "agency-sandbox", "ModuleCache"),
     );
-  });
-
-  it("keeps clang's own module cache read-only", () => {
-    const { place } = fixture();
-    const clang = path.join(real(place.cacheDir), "clang");
-    expect(sandboxOf(place).protected).toContain(clang);
-    expect(sandboxOf({ ...place, cacheDir: null }).protected).not.toContain(clang);
   });
 
   it("no cache folder leaves it out of writable", () => {

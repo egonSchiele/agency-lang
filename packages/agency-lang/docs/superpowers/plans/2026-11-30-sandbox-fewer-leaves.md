@@ -15,7 +15,7 @@ Perry's review of the sandbox (egonSchiele/perry#119) measured both failures wit
 
 An earlier version of this plan also protected git history in the sandbox. The owner dropped it: it was the most complex part, and it protected against an accident that rarely happens.
 
-The PR's review added one change: clang's own module cache, `clang` in the user cache folder, is `protected`. Builds outside the sandbox load compiled modules from it, and since 0.49.0 a sandboxed command could write it.
+The PR's review added one change. Since 0.49.0 the whole user cache folder was writable, and programs outside the sandbox load code from it, such as clang's module cache. Now only `agency-sandbox` in it is writable, and the clang variable points there.
 
 ## What changes
 
@@ -33,7 +33,7 @@ environment: Record<string, string>;
 | Variable | Value | Why |
 | --- | --- | --- |
 | `pnpm_config_manage_package_manager_versions` | `false` | pnpm runs the installed version and does not switch to the pinned one, which needs the registry. |
-| `CLANG_MODULE_CACHE_PATH` | `<cache folder>/agency-sandbox/ModuleCache` | `swiftc` and `clang` write their module cache where the sandbox can write. The cache folder is the one the sandbox already makes writable, or the temp folder when there is none. Clang's own `clang/ModuleCache` there is shared with builds outside the sandbox, which spell its path `/var/...` where the sandbox spells it `/private/var/...`; clang refuses a module built under the other spelling, so the sandbox gets its own folder. |
+| `CLANG_MODULE_CACHE_PATH` | `<cache folder>/agency-sandbox/ModuleCache` | `swiftc` and `clang` write their module cache where the sandbox can write. `agency-sandbox` is the only part of the user cache folder the sandbox can write. With no cache folder it goes in the temp folder. Clang's own `clang/ModuleCache` there is shared with builds outside the sandbox, which spell its path `/var/...` where the sandbox spells it `/private/var/...`; clang refuses a module built under the other spelling, so the sandbox gets its own folder. |
 
 `spawnTargetFor` (`AL/lib/host/node/nodeSubprocess.ts`): a sandboxed command's environment is `sandboxedEnvironment(env)` with `sandbox.environment` laid over it. These two win over the person's own values, because the person's value cannot work inside the sandbox.
 

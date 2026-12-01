@@ -66,11 +66,12 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   const repo = gitFacts({ folder, gitProgram: place.gitProgram ?? "git" });
   const holdsHome = (target: string): boolean =>
     isInside(home, target) || isInside(agentHome, target);
+  const toolCache = toolCacheIn(spell(place.cacheDir ?? place.tempDir));
   const writable = [
     folder,
     "/private/tmp",
     spell(place.tempDir),
-    ...(place.cacheDir === null ? [] : [spell(place.cacheDir)]),
+    ...(place.cacheDir === null ? [] : [toolCache]),
     ...repo.writable.filter((target) => !holdsHome(target)),
   ];
   // An agent home in a temp folder would let a command rewrite its policy.
@@ -88,6 +89,32 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
       ...pathEntriesUnder({ home, agentHome, searchPath: place.searchPath }),
       ...existing(TOOL_PATHS.map((tool) => path.join(home, tool))),
     ]),
+    environment: toolVariables(toolCache),
+  };
+}
+
+/** The sandbox's own folder in the user cache folder, the only part of it
+ *  a sandboxed command may write. The rest is shared by every app on the
+ *  Mac, and programs outside the sandbox load code from it: clang's module
+ *  cache, xcodebuild's plugin caches, updates that Sparkle stages. A module
+ *  or update the agent planted there would run outside the sandbox. */
+function toolCacheIn(cacheFolder: string): string {
+  return path.join(cacheFolder, "agency-sandbox");
+}
+
+/** Variables that let common tools run in the sandbox. `toolCache` is the
+ *  sandbox's own cache folder. */
+function toolVariables(toolCache: string): Record<string, string> {
+  return {
+    // pnpm switches to the version a project pins, and the switch checks the
+    // version's signature online. The installed pnpm runs instead.
+    pnpm_config_manage_package_manager_versions: "false",
+    // swiftc and clang write their module cache in ~/.cache/clang otherwise.
+    // Never clang's own folder in the cache folder: builds outside load
+    // modules from it, and they spell its path /var/..., where the sandbox
+    // spells it /private/var/..., and clang refuses a module built under
+    // the other spelling.
+    CLANG_MODULE_CACHE_PATH: path.join(toolCache, "ModuleCache"),
   };
 }
 

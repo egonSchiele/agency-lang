@@ -2873,9 +2873,12 @@ same as code the agent writes and the person runs later. Removing the
 before the exit line (`exitNote`), which the agents' traces read last; the
 `exec` tool adds it to stderr and points at `safeBash` to leave, since it
 has no way out itself. Both come from `sandboxNote` in `lib/stdlib/shell.ts`.
-Every failure gets it: a block often cannot be told from the output (pnpm's
-signature check fails with "error sending request for url", like any
-network error), so the model decides.
+Every failure gets it: a block often cannot be told from the output (a
+blocked download fails with "error sending request for url", like any
+network error), so the model decides. The note also tells the model to
+pass `--disable-sandbox` to a program that makes its own sandbox, such as
+`swift build`: `sandbox-exec` cannot nest, and SwiftPM reads no variable
+that turns its own off.
 
 ## Files and tests
 

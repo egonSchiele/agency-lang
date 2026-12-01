@@ -5,6 +5,7 @@
 
 import { spawnSync } from "child_process";
 import { constants } from "os";
+import { definedVariables, sandboxedEnvironment } from "../lib/host/node/nodeSubprocess.js";
 import { sandboxedTarget } from "../lib/host/node/seatbelt.js";
 import { shellSandboxHere } from "../lib/host/node/shellSandbox.js";
 
@@ -26,7 +27,8 @@ function main(argv: string[]): number {
     return 2;
   }
   const target = sandboxedTarget({ file, args }, sandbox);
-  const result = spawnSync(target.file, target.args, { cwd: folder, stdio: "inherit" });
+  const env = sandboxedEnvironment(definedVariables(process.env), sandbox.environment);
+  const result = spawnSync(target.file, target.args, { cwd: folder, env, stdio: "inherit" });
   if (result.error) {
     console.error(`Could not run ${file}: ${result.error.message}`);
     return 2;

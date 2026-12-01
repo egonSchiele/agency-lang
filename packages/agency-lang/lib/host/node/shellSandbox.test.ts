@@ -99,7 +99,7 @@ describe("shellSandboxFor", () => {
       real(place.folder),
       "/private/tmp",
       real(place.tempDir),
-      real(place.cacheDir),
+      path.join(real(place.cacheDir), "agency-sandbox"),
     ]);
     expect(sandbox.unreadable).toEqual([real(place.home)]);
     expect(sandbox.readable[0]).toBe(real(place.folder));
@@ -325,7 +325,7 @@ describe("shellSandboxFor", () => {
         real(place.folder),
         "/private/tmp",
         real(place.tempDir),
-        ...(place.cacheDir === null ? [] : [real(place.cacheDir)]),
+        ...(place.cacheDir === null ? [] : [path.join(real(place.cacheDir), "agency-sandbox")]),
       ]);
     });
 
@@ -361,6 +361,18 @@ describe("shellSandboxFor", () => {
       expect(sandboxOf(place).protected).toContain(path.join(real(place.folder), "hooks-link"));
     },
   );
+
+  it("points pnpm and the module cache at what the sandbox allows", () => {
+    const { place } = fixture();
+    expect(sandboxOf(place).environment).toEqual({
+      pnpm_config_manage_package_manager_versions: "false",
+      CLANG_MODULE_CACHE_PATH: path.join(real(place.cacheDir), "agency-sandbox", "ModuleCache"),
+    });
+    const noCache = sandboxOf({ ...place, cacheDir: null }).environment;
+    expect(noCache.CLANG_MODULE_CACHE_PATH).toBe(
+      path.join(real(place.tempDir), "agency-sandbox", "ModuleCache"),
+    );
+  });
 
   it("no cache folder leaves it out of writable", () => {
     const { place } = fixture();

@@ -19,6 +19,7 @@ import {
   type BannerModel,
   serveTargets,
   configFromCommandLine,
+  servedNameOf,
   spawnOptions,
   loggedDeps,
   serveChoices,
@@ -1822,6 +1823,29 @@ describe("serveTargets", () => {
       }
     });
 
+    it("unloads a model named by its catalog name", async () => {
+      diffusersModel("Tongyi-MAI/Z-Image-Turbo");
+      const server = await serveWithDeps({ models: ["z-image-turbo"] }, {}, exitingDeps());
+      try {
+        await server.unload("z-image-turbo");
+        expect(server.status()).toMatchObject([
+          { model: "Tongyi-MAI/Z-Image-Turbo", state: "stopped" },
+        ]);
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("refuses a name it does not serve, naming what it serves", async () => {
+      recordedModel("org/a", true);
+      const server = await serveWithDeps({ models: ["mlx:org/a"] }, {}, exitingDeps());
+      try {
+        await expect(server.unload("org/b")).rejects.toThrow("It is not serving org/b");
+      } finally {
+        await server.close();
+      }
+    });
+
     it("serves a lazy model with its runtime, and spawns nothing for it until a request", async () => {
       const model = visionChatModel();
       const server = await serveWithDeps({ models: [{ model, lazy: true, vlm: true }] }, {}, deps);
@@ -1869,6 +1893,29 @@ describe("serveTargets", () => {
         await server.close();
       }
     });
+  });
+});
+
+describe("servedNameOf", () => {
+  it("finds a listed name as is", () => {
+    expect(servedNameOf(["org/a", "org/b"], "org/b")).toBe("org/b");
+  });
+
+  it("finds a catalog name by its repo id", () => {
+    expect(
+      servedNameOf(["mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit"], "qwen3-coder-30b-a3b-mlx"),
+    ).toBe("mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit");
+  });
+
+  it("finds a GGUF served name that _resolveModel can't resolve", () => {
+    expect(
+      servedNameOf(["unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M"], "unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M"),
+    ).toBe("unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M");
+  });
+
+  it("is undefined for a name not served, or one that resolves to nothing", () => {
+    expect(servedNameOf(["org/a"], "qwen3-coder-30b-a3b-mlx")).toBeUndefined();
+    expect(servedNameOf(["org/a"], "no-such-model-anywhere")).toBeUndefined();
   });
 });
 

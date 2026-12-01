@@ -45,7 +45,7 @@ import {
   type ResolvedModel,
 } from "../stdlib/localModels.js";
 import type { ModelKind } from "../stdlib/modelKind.js";
-import { startFrontDoor, type FrontDoor } from "./mlxServer.js";
+import { startFrontDoor, servedModelFor, type FrontDoor } from "./mlxServer.js";
 import { createModelPool, type ModelPlan, type ModelStatus } from "./modelPool.js";
 import { availableMemory, estimatedNeed, type MemorySnapshot } from "./availableMemory.js";
 import { formatElapsed } from "../eval/run/statusBoard.js";
@@ -1428,20 +1428,47 @@ export async function serveTargets(
   for (const line of servingBanner(door.port, planned)) {
     deps.log(line);
   }
+  /** The served name `name` stands for, or the front door's 404 message. */
+  const served = (name: string): string => {
+    const found = servedNameOf(pool.models(), name);
+    if (found === undefined) {
+      throw new Error(notServedMessage(pool.models(), name, ""));
+    }
+    return found;
+  };
   return {
     port: door.port,
     url: `http://127.0.0.1:${door.port}/v1`,
     models: names,
     failure: pool.failure,
     status: pool.status,
-    load: pool.load,
-    unload: pool.unload,
+    load: async (model) => pool.load(served(model)),
+    unload: async (model) => pool.unload(served(model)),
     cancel: async (model) => {
-      await door.cancel(model);
+      await door.cancel(served(model));
     },
     shutdownRequested,
     close,
   };
+}
+
+/** The served name `name` stands for: `name` itself when it is served (or
+ *  `default_model` on a one-model server), else the name it resolves to,
+ *  when that is served. Undefined otherwise. It resolves without planning:
+ *  nothing is downloaded and a name that resolves to nothing is not served.
+ *  Requests do not use this; they name a served model. */
+export function servedNameOf(served: string[], name: string): string | undefined {
+  const listed = servedModelFor(served, name);
+  if (listed !== undefined) {
+    return listed;
+  }
+  let resolved: string;
+  try {
+    resolved = _mlxServedName(_resolveModel(name));
+  } catch {
+    return undefined;
+  }
+  return served.includes(resolved) ? resolved : undefined;
 }
 
 /** The config for the models the picker's person ticks, or null when they

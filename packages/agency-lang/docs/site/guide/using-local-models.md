@@ -708,11 +708,11 @@ The server it returns can stop and start one model while the others keep running
 
 ```ts
 await server.unload("z-image-turbo");   // frees its memory
-server.status();                         // [{ model: "z-image-turbo", state: "stopped", ... }, ...]
+server.status();                         // [{ model: "Tongyi-MAI/Z-Image-Turbo", state: "stopped", ... }, ...]
 await server.load("z-image-turbo");     // resolves when it is ready again
 ```
 
-A request for an unloaded model fails with a message that says to load it. `server.failure` is a promise that resolves with a message if a model process dies.
+`load`, `unload` and `cancel` take the name you served a model by, such as a catalog name, or the name the server lists it under. A request for an unloaded model fails with a message that says to load it. `server.failure` is a promise that resolves with a message if a model process dies.
 
 Any client can read the same status at `GET /v1/agency/status` on the server's address.
 

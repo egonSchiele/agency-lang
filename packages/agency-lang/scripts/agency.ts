@@ -2464,7 +2464,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
   localCmd
     .command("serve")
     .description(
-      "Serve MLX and diffusers models in this terminal: one server process per model, behind one port",
+      "Serve MLX, diffusers, and GGUF chat models in this terminal: one server process per model, behind one port",
     )
     .argument(
       "[models...]",

@@ -1,3 +1,21 @@
+## Dec 1 2026 — v0.50.0
+
+### Highlights:
+
+- Several apps can share one `agency local serve`: load and unload models while it runs, over HTTP.
+- `agency local serve` can serve GGUF chat models through llama.cpp's `llama-server`.
+
+### Breaking
+
+- **`agency local serve` now takes model names or a JSON serve file (`--file serve.json`), plus `--port` and `--log-prompts`.** The other flags (`--lazy`, `--draft`, `--vlm`, `--embedding`, `--max-tokens`, `--python` and the rest) are gone; set them per model in the serve file.
+- **`serve()` in `agency-lang/local` takes a config object, `serve({ models: [...] })`,** instead of an array, and the port moves into that config. `ServeHandle.load` now resolves with the served name.
+
+### Local models
+
+- A serve file lists models, each with its own `kind`, `backend`, `vlm`, `lazy`, `draft` and reply limits. One strict schema checks it and names the bad field, such as `models[2].backend`.
+- `POST /v1/agency/load` adds a model to a running server, and `POST /v1/agency/unload` frees one. Unload answers 409 while a request is using the model, so one app never ends another app's request.
+- GGUF chat models run on `llama-server`, behind the same front door as MLX models, and apps reach them through the `mlx` provider. A GGUF model from Hugging Face is served as `org/repo:QUANT`.
+
 ## Nov 30 2026 — v0.49.1
 
 pnpm and swift build now run inside the shell sandbox.

@@ -118,8 +118,16 @@ export type PoolDeps = {
 };
 
 export type ModelPool = {
-  /** The names of the served models, in plan order. */
+  /** The names of the served models, in the order they were planned or
+   *  added. */
   models: () => string[];
+  /** Serves a model the pool was not started with. Its record is `loading`
+   *  from this call on, so a request or a load that arrives before the load
+   *  runs waits for it. Resolves when the model is ready. If this first load
+   *  fails, the model is dropped before any other queued work sees it, and
+   *  the promise rejects. Rejects for a model served already, and with a
+   *  `stopping` refusal while the server shuts down. */
+  add: (plan: ModelPlan) => Promise<void>;
   status: () => ModelStatus[];
   plan: (model: string) => ModelPlan | undefined;
   /** Holds a loaded model for one request, waiting for a load in progress
@@ -232,7 +240,8 @@ function hold(record: ModelRecord, running: Running, now: () => number): Held {
 
 /** Everything the pool's functions share. One is made per pool. */
 type PoolState = {
-  plans: ModelPlan[];
+  /** One record per served model, in the order they were planned or
+   *  added. */
   records: Record<string, ModelRecord>;
   deps: PoolDeps;
   /** One entry per process that is running. A load waits on all of them,
@@ -385,8 +394,33 @@ async function spawnRecord(state: PoolState, record: ModelRecord): Promise<Runni
   return running;
 }
 
+/** A promise with its resolve and reject, for a load whose waiters arrive
+ *  before the load starts. A rejection nobody waits on is not unhandled. */
+function settleable(): {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (err: Error) => void;
+} {
+  let resolve: () => void = () => {};
+  let reject: (err: Error) => void = () => {};
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
+
 /** Runs on the queue. */
 async function loadRecord(state: PoolState, record: ModelRecord): Promise<void> {
+  // A load queued behind an add whose first load failed finds its record
+  // gone, and must not start the model again.
+  if (state.records[record.plan.model] !== record) {
+    throw new PoolRefusal(
+      "load-failed",
+      `${record.plan.model} is no longer served: its first load failed.`,
+    );
+  }
   if (record.current.state === "ready") {
     return;
   }
@@ -438,7 +472,6 @@ export function createModelPool(plans: ModelPlan[], deps: PoolDeps): ModelPool {
     reportFailure = resolve;
   });
   const state: PoolState = {
-    plans,
     records: Object.fromEntries(
       plans.map((plan) => [
         plan.model,
@@ -460,7 +493,7 @@ export function createModelPool(plans: ModelPlan[], deps: PoolDeps): ModelPool {
     // hasOwn, so a name such as "constructor" is not served either.
     const record = Object.hasOwn(state.records, model) ? state.records[model] : undefined;
     if (record === undefined) {
-      throw new Error(`${model} is not served. Served: ${plans.map((p) => p.model).join(", ")}.`);
+      throw new Error(`${model} is not served. Served: ${Object.keys(state.records).join(", ")}.`);
     }
     return record;
   }
@@ -513,6 +546,37 @@ export function createModelPool(plans: ModelPlan[], deps: PoolDeps): ModelPool {
     return onQueue(() => stopRecord(state, record));
   }
 
+  async function add(plan: ModelPlan): Promise<void> {
+    if (Object.hasOwn(state.records, plan.model)) {
+      throw new Error(`${plan.model} is served already.`);
+    }
+    refuseIfStopping();
+    // Loading from this moment: a request or a load that arrives before the
+    // queued load runs waits on `first`, instead of being refused as stopped
+    // or starting a load of its own.
+    const first = settleable();
+    const record: ModelRecord = {
+      plan,
+      current: { state: "loading", running: null, loaded: first.promise },
+      requestsInProgress: 0,
+      lastUsedAt: null,
+    };
+    state.records[plan.model] = record;
+    return onQueue(async () => {
+      try {
+        await loadRecord(state, record);
+        first.resolve();
+      } catch (err) {
+        // Dropped inside this job, so no queued job sees the record again.
+        if (state.records[plan.model] === record) {
+          delete state.records[plan.model];
+        }
+        first.reject(err as Error);
+        throw err;
+      }
+    });
+  }
+
   function stopAll(): Promise<void> {
     state.stopping = true;
     // Signal now, not on the queue: a load in progress holds the queue,
@@ -522,7 +586,8 @@ export function createModelPool(plans: ModelPlan[], deps: PoolDeps): ModelPool {
   }
 
   return {
-    models: () => plans.map((plan) => plan.model),
+    models: () => Object.keys(state.records),
+    add,
     status: () => Object.values(state.records).map(statusOf),
     plan: (model) => (Object.hasOwn(state.records, model) ? state.records[model].plan : undefined),
     acquire,

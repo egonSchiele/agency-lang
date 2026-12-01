@@ -329,6 +329,62 @@ describe("createModelPool", () => {
     await expect(pool.load("c")).rejects.toThrow("c is not served. Served: a, b.");
     await expect(pool.unload("c")).rejects.toThrow("c is not served. Served: a, b.");
   });
+
+  describe("add", () => {
+    it("adds a model, loading from the start, and resolves when it is ready", async () => {
+      const adding = pool.add(planOf("c"));
+      expect(pool.models()).toEqual(["a", "b", "c"]);
+      expect(stateOf("c")).toBe("loading");
+      await settle();
+      loads.c.finish();
+      await adding;
+      expect(stateOf("c")).toBe("ready");
+    });
+
+    it("refuses a model it serves already", async () => {
+      await expect(pool.add(planOf("a"))).rejects.toThrow("a is served already.");
+    });
+
+    it("refuses while the server shuts down", async () => {
+      await pool.stopAll();
+      await expect(pool.add(planOf("c"))).rejects.toMatchObject({ reason: "stopping" });
+    });
+
+    it("drops the model when its first load fails", async () => {
+      const adding = pool.add(planOf("c"));
+      await settle();
+      loads.c.fail("no such weights");
+      await expect(adding).rejects.toThrow("no such weights");
+      expect(pool.models()).toEqual(["a", "b"]);
+      expect(pool.plan("c")).toBeUndefined();
+    });
+
+    for (const lazy of [true, false]) {
+      it(`makes a request that arrives during the add wait for its load (lazy: ${lazy})`, async () => {
+        const adding = pool.add(planOf("c", { lazy }));
+        const request = pool.acquire("c");
+        await settle();
+        loads.c.finish();
+        await adding;
+        const held = await request;
+        expect(held.plan.model).toBe("c");
+        expect(children).toHaveLength(1);
+      });
+    }
+
+    it("starts no second load after the first one fails", async () => {
+      const adding = pool.add(planOf("c", { lazy: true }));
+      const request = pool.acquire("c");
+      const second = pool.load("c");
+      await settle();
+      loads.c.fail("no such weights");
+      await expect(adding).rejects.toThrow("no such weights");
+      await expect(request).rejects.toBeInstanceOf(PoolRefusal);
+      await expect(second).rejects.toThrow();
+      await settle();
+      expect(children).toHaveLength(1);
+    });
+  });
 });
 
 describe("evictionCandidate", () => {

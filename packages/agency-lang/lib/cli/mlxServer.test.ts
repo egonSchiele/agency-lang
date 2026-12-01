@@ -764,6 +764,76 @@ describe("front door over a pool", () => {
   });
 });
 
+describe("front door over a pool that grows", () => {
+  let a: Fake;
+  let b: Fake;
+  let pool: ModelPool;
+  let door: FrontDoor;
+
+  /** A plan for a model whose process is a fake on `port`. */
+  function planOf(model: string): ModelPlan {
+    return {
+      model,
+      upstreamModel: `/models/${model}`,
+      label: `the server for ${model}`,
+      kind: "chat",
+      rules: null,
+      lazy: true,
+      needBytes: 0,
+      stopsOnClose: () => true,
+    };
+  }
+
+  beforeAll(async () => {
+    a = await fakeServer("org/a");
+    b = await fakeServer("org/b");
+    const ports: Record<string, number> = { "org/a": a.port, "org/b": b.port, "org/bad": 1 };
+    pool = createModelPool([planOf("org/a")], {
+      now: Date.now,
+      spawn: async (plan) => ({ child: exitsWhenKilled(), port: ports[plan.model] }),
+      waitReady: async (plan) => {
+        if (plan.model === "org/bad") {
+          throw new Error("org/bad has no weights");
+        }
+      },
+      availableMemory: async () => ({ available: 1e12, total: 1e12 }),
+      allowOvercommit: false,
+      log: () => {},
+      wait: async () => {},
+    });
+    door = await startFrontDoor(0, pool);
+  });
+
+  afterAll(async () => {
+    await door.close();
+    a.server.close();
+    b.server.close();
+  });
+
+  const url = (path: string) => `http://127.0.0.1:${door.port}${path}`;
+  const chat = (model: string) =>
+    fetch(url("/v1/chat/completions"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model, messages: [] }),
+    });
+
+  it("serves a model added after the door opened, and lists it", async () => {
+    await pool.add(planOf("org/b"));
+    const res = await chat("org/b");
+    expect(res.status).toBe(200);
+    expect(b.hits.map((hit) => hit.model)).toEqual(["/models/org/b"]);
+    const listed = (await (await fetch(url("/v1/models"))).json()) as { data: { id: string }[] };
+    expect(listed.data.map((row) => row.id)).toEqual(["org/a", "org/b"]);
+  });
+
+  it("gives a 404 for a model whose first load failed", async () => {
+    await expect(pool.add(planOf("org/bad"))).rejects.toThrow("org/bad has no weights");
+    const res = await chat("org/bad");
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("front door over a lazy model", () => {
   it("does not forward a request whose client left while the model was loading", async () => {
     const upstream = await fakeServer("org/lazy");

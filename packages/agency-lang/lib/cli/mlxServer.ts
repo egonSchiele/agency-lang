@@ -376,7 +376,6 @@ async function cancelOn(
 /** The routes the door answers itself. */
 function adminRoutesFor(
   pool: ModelPool,
-  served: string[],
   cancel: (model: string) => Promise<number>,
   onShutdown: () => void,
 ): AdminRoute[] {
@@ -395,7 +394,7 @@ function adminRoutesFor(
       path: "/v1/models",
       handle: async () => ({
         status: 200,
-        body: { object: "list", data: served.map((id) => ({ id, object: "model" })) },
+        body: { object: "list", data: pool.models().map((id) => ({ id, object: "model" })) },
       }),
     },
     {
@@ -409,7 +408,8 @@ function adminRoutesFor(
       handle: async (body) => {
         const model = typeof body.model === "string" ? body.model : "";
         if (pool.plan(model) === undefined) {
-          return { status: 404, body: { error: { message: notServedMessage(served, model, "") } } };
+          const message = notServedMessage(pool.models(), model, "");
+          return { status: 404, body: { error: { message } } };
         }
         return { status: 200, body: { cancelled: await cancel(model) } };
       },
@@ -429,13 +429,11 @@ export function startFrontDoor(
   maxTokens?: number,
   onShutdown: () => void = () => {},
 ): Promise<FrontDoor> {
-  const served = pool.models();
-  /** The requests in progress, by model. */
-  const inProgress: Record<string, InProgress[]> = Object.fromEntries(
-    served.map((model) => [model, []]),
-  );
+  /** The requests in progress, by model. A model's list is made on its
+   *  first request, since models can be added while the door is open. */
+  const inProgress: Record<string, InProgress[]> = {};
   const cancel = (model: string) => cancelOn(pool, inProgress, model);
-  const adminRoutes = adminRoutesFor(pool, served, cancel, onShutdown);
+  const adminRoutes = adminRoutesFor(pool, cancel, onShutdown);
   let refusingNew = false;
   const server = http.createServer(async (req, res) => {
     const record = recorder(req, logging);
@@ -479,6 +477,8 @@ export function startFrontDoor(
     }
     const parsed = read.body;
     record.describe(parsed);
+    // Read on every request: the pool can serve models it was not started with.
+    const served = pool.models();
     if (typeof parsed.model !== "string") {
       refuse(
         400,
@@ -518,9 +518,9 @@ export function startFrontDoor(
       stopsOnClose: plan.stopsOnClose(prepared.body),
       cancelled: false,
     };
-    inProgress[plan.model].push(entry);
+    inProgress[plan.model] = [...(inProgress[plan.model] ?? []), entry];
     const done = (): void => {
-      inProgress[plan.model] = inProgress[plan.model].filter((other) => other !== entry);
+      inProgress[plan.model] = (inProgress[plan.model] ?? []).filter((other) => other !== entry);
     };
     let held: Held;
     try {

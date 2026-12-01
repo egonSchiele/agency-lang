@@ -201,7 +201,7 @@ Five routes under `/v1/agency/` are about the server itself. Each POST takes `co
 
 The body of a load is one model entry of the serve config, with only `model`, `kind`, `backend`, `vlm`, the reply limits, and `prefillStep`; `lazy` and `draft` are refused. A model loaded this way is lazy, so when memory runs short and it is idle, another lazy model can stop it, and its next request loads it again. A load of a model the server already serves answers once it is ready, and a load that asks for it another way than it is served (`"vlm": true` for a model on mlx_lm, another reasoning budget) gets a 409. A model whose first load fails is not listed. The load goes on if the caller hangs up. Loading takes from seconds to minutes, so give the request a long timeout.
 
-An unload never ends a request. While the server has a request for the model, even one waiting for another model to load, or while the model loads, it answers 409 and the caller tries again later. The model stays listed: a lazy one loads again on its next request, and one named at startup is refused (503) until something loads it.
+An unload never ends a request. While the server has a request for the model, even one waiting for another model to load, or while the model loads, it answers 409 and the caller tries again later. The model stays listed: a lazy one loads again on its next request, and one named at startup is refused (503) until something loads it. A request that arrives while an accepted unload waits its turn is not handed the model it is about to stop: for a lazy model it waits and gets a fresh load, and for one named at startup it is refused (503).
 
 Every load and unload runs one at a time, so an unload, or another app's lazy load, waits behind a large model that is loading.
 
@@ -223,7 +223,7 @@ Agency finds `llama-server` at `client.llamaCpp.server` in `agency.json`, then `
 
 A GGUF model from Hugging Face is served under its `hf:` URI without the prefix, `unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M` (or `org/repo/file.gguf` for a URI that names a file), so the name is the same on every machine. A loose `.gguf` file is served under its absolute path. An app calls it the way it calls an MLX model on the server: provider `mlx` and that name. `agency run --local <gguf>` still runs the model inside the program; it does not use a server.
 
-Requests reach it shaped for mlx_lm. The sampling, `chat_template_kwargs` and `reasoning_effort` go through; mlx_lm's loop limits (`hedge_limit`, `repeat_limit`, `limit_answers`) and `reasoning_budget` are dropped, as in-process GGUF drops them. The model card's sampling is found by the served name, as for a GGUF model run in-process. A served GGUF model takes text only.
+Requests reach it shaped for mlx_lm. The sampling, `chat_template_kwargs` and `reasoning_effort` go through; mlx_lm's loop limits (`hedge_limit`, `repeat_limit`, `limit_answers`) and `reasoning_budget` are dropped, as in-process GGUF drops them. The model card's sampling is found by the served name, as for a GGUF model run in-process. A served GGUF model takes text only, has a context of 32,768 tokens as in-process GGUF does, and answers one request at a time; the others wait their turn.
 
 Image models run on diffusers rather than MLX. Any diffusers model is served as an image model:
 

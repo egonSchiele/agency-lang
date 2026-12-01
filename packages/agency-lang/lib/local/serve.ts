@@ -18,7 +18,7 @@ export type ServeOptions = {
  *  any OpenAI client. */
 export type LocalServer = ServeHandle;
 
-/** Start a local model server, as `agency local serve --config` does, and
+/** Start a local model server, as `agency local serve --file` does, and
  *  resolve once every model that is not lazy has loaded. A lazy model loads
  *  on its first request. `config` is a serve config: its `models` are
  *  names or `ServedModel` entries. With no `port`, it listens on any free

@@ -361,7 +361,8 @@ describe("messages", () => {
     expect(msg).toContain(
       "/home/me/.agency-agent/mlx-env/bin/pip install mlx-lm==0.31.3 llguidance==1.8.0",
     );
-    expect(msg).toContain("point --python at a Python that has");
+    expect(msg).toContain("set client.mlx.python in agency.json, or AGENCY_MLX_PYTHON,");
+    expect(msg).not.toContain("--python");
   });
 
   it("pythonMissingMessage names llguidance when only it is missing", () => {
@@ -1938,6 +1939,26 @@ describe("serveTargets", () => {
         expect(server.status()).toMatchObject([
           { model: "Tongyi-MAI/Z-Image-Turbo", state: "stopped" },
         ]);
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("does not check Python again for a loaded model whose modules were checked", async () => {
+      recordedModel("org/a", true);
+      recordedModel("org/b", true);
+      const checks: string[] = [];
+      const counting = exitingDeps();
+      counting.exec = (_python, args) => {
+        checks.push(args.join(" "));
+        return { status: 0 };
+      };
+      const server = await serveWithDeps({ models: ["mlx:org/a"] }, {}, counting);
+      try {
+        const atStartup = checks.length;
+        expect(atStartup).toBeGreaterThan(0);
+        await server.load("mlx:org/b");
+        expect(checks).toHaveLength(atStartup);
       } finally {
         await server.close();
       }

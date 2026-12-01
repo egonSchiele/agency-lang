@@ -278,8 +278,9 @@ export interface AgencyConfig {
     mlx?: Partial<{
       /** The Python `agency local serve` runs every model server with: it
        *  needs mlx-lm for chat and embedding models, mlx-audio for speech,
-       *  and torch and diffusers for images. Overridden by `--python` and
-       *  the `AGENCY_MLX_PYTHON` env var; defaults to
+       *  and torch and diffusers for images. Overridden by `serve()`'s
+       *  `python` option; `AGENCY_MLX_PYTHON` is used when it is unset;
+       *  defaults to
        *  `~/.agency-agent/mlx-env/bin/python`. */
       python: string;
       /** Parallel byte-range requests while downloading an MLX model. Default 8. */

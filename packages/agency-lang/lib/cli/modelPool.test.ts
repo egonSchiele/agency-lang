@@ -330,6 +330,44 @@ describe("createModelPool", () => {
     await expect(pool.unload("c")).rejects.toThrow("c is not served. Served: a, b.");
   });
 
+  describe("a request that arrives while an unload waits in the queue", () => {
+    it("is refused for a pinned model, so the stop cannot cut it off", async () => {
+      await loadReady("a");
+      const gated = pool.load("b");
+      await settle();
+      const unloading = pool.unload("a");
+      await expect(pool.acquire("a")).rejects.toMatchObject({ reason: "not-loaded" });
+      loads.b.finish();
+      await gated;
+      await unloading;
+      expect(stateOf("a")).toBe("stopped");
+    });
+
+    it("waits for the stop and a fresh load for a lazy model", async () => {
+      const lazyPool = createModelPool([planOf("c", { lazy: true }), planOf("d")], {
+        ...poolDeps(),
+        availableMemory: async () => ROOMY,
+      });
+      pool = lazyPool;
+      const first = pool.acquire("c");
+      await settle();
+      loads.c.finish();
+      (await first).release();
+      const gated = pool.load("d");
+      await settle();
+      const unloading = pool.unload("c");
+      const request = pool.acquire("c");
+      loads.d.finish();
+      await gated;
+      await unloading;
+      await settle();
+      loads.c.finish();
+      const held = await request;
+      expect(held.plan.model).toBe("c");
+      expect(children.filter((child) => child.kills === 0)).toHaveLength(2);
+    });
+  });
+
   describe("add", () => {
     it("adds a model, loading from the start, and resolves when it is ready", async () => {
       const adding = pool.add(planOf("c"));

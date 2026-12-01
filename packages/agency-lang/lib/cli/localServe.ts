@@ -45,8 +45,8 @@ import {
   type ResolvedModel,
 } from "../stdlib/localModels.js";
 import type { ModelKind } from "../stdlib/modelKind.js";
-import { startFrontDoor, servedModelFor, type FrontDoor } from "./mlxServer.js";
-import { createLoader, type ServedAs } from "./loadModel.js";
+import { startFrontDoor, type FrontDoor } from "./mlxServer.js";
+import { createLoader, servedNameOf, type ServedAs } from "./loadModel.js";
 import { LLAMA_SERVER_RULES } from "./llamaServerRules.js";
 import {
   ggufFileOf,
@@ -482,8 +482,9 @@ export type PythonProblem =
 
 /** What to print when the chosen Python is not there, or cannot import a
  *  module the planned kinds need. The venv commands create the default
- *  environment with every module in `modules`; a user who pointed --python
- *  at their own Python is told the flag is the other way out. */
+ *  environment with every module in `modules`; a user with their own Python
+ *  is told where to name it (`client.mlx.python`, `AGENCY_MLX_PYTHON`, or
+ *  `serve()`'s `python` option). */
 export function pythonMissingMessage(
   python: string,
   home: string,
@@ -512,7 +513,7 @@ export function pythonMissingMessage(
       "",
       `  ${pip} install ${requirement}`,
       "",
-      `Or point --python at a Python that has ${requirement} installed.`,
+      `Or, to use a Python that has ${requirement} installed, ${NAME_A_PYTHON}.`,
     ].join("\n");
   }
   const what =
@@ -524,10 +525,15 @@ export function pythonMissingMessage(
     `  python3.12 -m venv ${venv}`,
     `  ${pip} install ${requirementsFor(modules).join(" ")}`,
     "",
-    "Python 3.11 or newer is required. Or point --python at a Python that has",
-    `${requirementsFor(modules).join(" and ")} installed.`,
+    "Python 3.11 or newer is required. Or, to use a Python that has",
+    `${requirementsFor(modules).join(" and ")} installed, ${NAME_A_PYTHON}.`,
   ].join("\n");
 }
+
+/** Where a person names their own Python, now that `serve` has no flag. */
+const NAME_A_PYTHON =
+  "set client.mlx.python in agency.json, or AGENCY_MLX_PYTHON, to its path " +
+  "(serve() takes a python option)";
 
 export type ReadinessOptions = {
   fetch?: typeof fetch;
@@ -1243,16 +1249,20 @@ export function serveConfig(
 
 /** The loader behind the load route and the handle's `load`: it plans an
  *  entry the way `serve` does, records the plan for the pool's spawn, and
- *  checks the planned kind's Python modules before the model is added. */
+ *  checks the planned kind's Python modules before the model is added.
+ *  The check runs Python synchronously and stalls every other request on
+ *  the server while it does, so a module checked once (at startup, or by
+ *  an earlier load) is not checked again. */
 function loaderFor(args: {
   pool: ModelPool;
   servedAs: Record<string, ServedAs>;
   plannedByName: Record<string, Planned>;
   python: string;
+  checkedModules: string[];
   llamaServer: LlamaServerLocator;
   deps: ServeDeps;
 }): (entry: ServedModel) => Promise<string> {
-  const { pool, servedAs, plannedByName, python, llamaServer, deps } = args;
+  const { pool, servedAs, plannedByName, python, checkedModules, llamaServer, deps } = args;
   return createLoader({
     pool,
     servedAs,
@@ -1271,9 +1281,16 @@ function loaderFor(args: {
         const located = llamaServer();
         return "missing" in located ? located.missing : null;
       }
-      const needs = modulesFor(model);
+      const needs = modulesFor(model).filter((module) => !checkedModules.includes(module));
+      if (needs.length === 0) {
+        return null;
+      }
       const missing = checkPython(python, deps.exec, needs);
-      return missing === "ok" ? null : pythonMissingMessage(python, deps.home, missing, needs);
+      if (missing !== "ok") {
+        return pythonMissingMessage(python, deps.home, missing, needs);
+      }
+      checkedModules.push(...needs);
+      return null;
     },
   });
 }
@@ -1429,7 +1446,15 @@ export async function serveTargets(
     deps.log(`  ready in ${formatElapsed(Date.now() - started)}`);
   }
 
-  const load = loaderFor({ pool, servedAs, plannedByName, python, llamaServer, deps });
+  const load = loaderFor({
+    pool,
+    servedAs,
+    plannedByName,
+    python,
+    checkedModules: [...modules],
+    llamaServer,
+    deps,
+  });
 
   let requestShutdown: () => void = () => {};
   const shutdownRequested = new Promise<void>((resolve) => {
@@ -1496,24 +1521,7 @@ export async function serveTargets(
   };
 }
 
-/** The served name `name` stands for: `name` itself when it is served (or
- *  `default_model` on a one-model server), else the name it resolves to,
- *  when that is served. Undefined otherwise. It resolves without planning:
- *  nothing is downloaded and a name that resolves to nothing is not served.
- *  Requests do not use this; they name a served model. */
-export function servedNameOf(served: string[], name: string): string | undefined {
-  const listed = servedModelFor(served, name);
-  if (listed !== undefined) {
-    return listed;
-  }
-  let resolved: string;
-  try {
-    resolved = _mlxServedName(_resolveModel(name));
-  } catch {
-    return undefined;
-  }
-  return served.includes(resolved) ? resolved : undefined;
-}
+export { servedNameOf };
 
 export type ChatRuntime = "mlx-lm" | "mlx-vlm" | "llama-server";
 export type ChatFlag =

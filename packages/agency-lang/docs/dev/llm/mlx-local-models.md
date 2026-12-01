@@ -588,10 +588,17 @@ into `dist/lib/cli/`.
 given to `waitUntilLoaded` as `probe`: `GET /health`, with 503 in
 `retryStatuses`, which `llama-server` answers while it loads.
 
-**Arguments.** `-m <file> --host 127.0.0.1 --port <n> --jinja`. `--jinja`
-uses the model's own chat template, which tool calls need. No context
-size or slot count is passed: `llama-server` reads the context from the
-model, and a fixed slot count would split it without saying so.
+**Arguments.** `-m <file> --host 127.0.0.1 --port <n> --jinja -c 32768
+-np 1`. `--jinja` uses the model's own chat template, which tool calls
+need. The context (`LLAMA_SERVER_CONTEXT`, what in-process llama.cpp gives
+a model in Agency) and one slot are set on purpose: `llama-server`'s own
+defaults vary by build, and are either a small context split across
+several slots, which shrinks one request's context without a word, or the
+model's whole trained context, whose cache is allocated up front and can
+be far more than the "file + 1 GB" estimate `makeRoom` relies on. One
+slot means requests to one GGUF model run one at a time, waiting in
+`llama-server`'s queue, as in-process GGUF does. Revisit both after the
+live check.
 
 **The request rule.** `LLAMA_SERVER_RULES` in `llamaServerRules.ts`:
 the chat route only, text parts only, and `dropped` (a field of
@@ -612,7 +619,8 @@ the open points; record the version and results here when it has run:
 - whether it honours `tool_choice: "none"` with `response_format`;
 - whether it reads `reasoning_budget` per request (if so, take it out of
   `dropped`);
-- its default slots and context, and how much it logs.
+- whether more slots (with a shared cache) can run requests together
+  without shrinking each one's context, and how much it logs.
 
 ## Embeddings
 

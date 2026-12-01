@@ -38,6 +38,13 @@ describe("llamaServerArgs", () => {
   });
 });
 
+describe("llamaServerArgs, context and slots", () => {
+  it("gives one slot the context in-process llama.cpp gets, so memory is known", () => {
+    const args = llamaServerArgs({ file: "/m/model.gguf", port: 9001 });
+    expect(args.slice(7)).toEqual(["-c", "32768", "-np", "1"]);
+  });
+});
+
 describe("the readiness probe", () => {
   it("asks /health and waits through 503 while the model loads", () => {
     expect(LLAMA_SERVER_READINESS).toEqual({

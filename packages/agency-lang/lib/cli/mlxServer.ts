@@ -1,7 +1,8 @@
 import { applyRequestRules, type RequestRules, type Prepared } from "./requestRules.js";
 import * as http from "node:http";
 import { parseJsonBody } from "../serve/util.js";
-import { notServedMessage, servedNameOf } from "./localServe.js";
+import { notServedMessage } from "./localServe.js";
+import { servedNameOf } from "./loadModel.js";
 import { PoolRefusal, type Held, type ModelPool, type RefusalReason } from "./modelPool.js";
 import { localBodyBytes } from "../stdlib/localImageInputs.js";
 import { checkLoadEntry, type ServedModel } from "../local/serveConfig.js";

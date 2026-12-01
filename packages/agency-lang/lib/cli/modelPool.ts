@@ -515,7 +515,16 @@ export function createModelPool(plans: ModelPlan[], deps: PoolDeps): ModelPool {
   async function acquire(model: string): Promise<Held> {
     const record = recordOf(model);
     refuseIfStopping();
-    const needsLoad = record.current.state === "stopped" || record.current.state === "failed";
+    // An unload waiting in the queue will stop this model's process. A
+    // request handed the process now would be cut off when it does: a pinned
+    // model is refused as unloaded, and a lazy one waits for the stop and
+    // a fresh load behind it.
+    const aboutToStop = state.stopRequested.includes(model);
+    if (aboutToStop && !record.plan.lazy) {
+      throw new PoolRefusal("not-loaded", notLoadedMessage(model));
+    }
+    const needsLoad =
+      aboutToStop || record.current.state === "stopped" || record.current.state === "failed";
     if (record.plan.lazy && needsLoad) {
       try {
         await onQueue(() => loadRecord(state, record));

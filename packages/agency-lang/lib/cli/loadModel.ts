@@ -1,7 +1,28 @@
 import { PoolRefusal, type ModelPlan, type ModelPool } from "./modelPool.js";
-import { servedNameOf, type ChatRuntime, type ServeKind } from "./localServe.js";
+import type { ChatRuntime, ServeKind } from "./localServe.js";
+import { servedModelFor } from "./mlxServer.js";
 import type { ServedModel } from "../local/serveConfig.js";
 import type { Backend } from "../stdlib/modelBackend.js";
+import { _mlxServedName, _resolveModel } from "../stdlib/localModels.js";
+
+/** The served name `name` stands for: `name` itself when it is served (or
+ *  `default_model` on a one-model server), else the name it resolves to,
+ *  when that is served. Undefined otherwise. It resolves without planning:
+ *  nothing is downloaded and a name that resolves to nothing is not served.
+ *  Requests do not use this; they name a served model. */
+export function servedNameOf(served: string[], name: string): string | undefined {
+  const listed = servedModelFor(served, name);
+  if (listed !== undefined) {
+    return listed;
+  }
+  let resolved: string;
+  try {
+    resolved = _mlxServedName(_resolveModel(name));
+  } catch {
+    return undefined;
+  }
+  return served.includes(resolved) ? resolved : undefined;
+}
 
 /** How a served model is served: the entry it was served with, and what
  *  planning made of it. The entry may leave the kind, backend and runtime

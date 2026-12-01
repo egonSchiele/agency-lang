@@ -131,11 +131,22 @@ export function ggufFileOf(
   return { path: path.join(folder, record.entry), sizeBytes: ggufModelSizeBytes(record) };
 }
 
+/** The context a served GGUF model gets: what in-process llama.cpp gives a
+ *  model in Agency, so a model behaves the same served or not. */
+export const LLAMA_SERVER_CONTEXT = 32768;
+
 /** The arguments `llama-server` is started with. `--jinja` formats prompts
  *  with the model's own chat template, which tool calls need. The context
- *  is left to llama-server, which reads it from the model, and so are the
- *  parallel slots: it splits the context between them, and a fixed count
- *  here could shrink one request's context without saying so. */
+ *  and the slots are set rather than left to llama-server: its defaults
+ *  vary by build, and are either a small context split across several
+ *  slots (one request's context shrinks without a word) or the model's
+ *  whole trained context, whose cache is allocated up front and can be far
+ *  more than the memory estimate. One slot means requests to the model run
+ *  one at a time and wait in llama-server's queue, as in-process GGUF does.
+ *  Revisit both once the live check has run. */
 export function llamaServerArgs(args: { file: string; port: number }): string[] {
-  return ["-m", args.file, "--host", "127.0.0.1", "--port", String(args.port), "--jinja"];
+  return [
+    ...["-m", args.file, "--host", "127.0.0.1", "--port", String(args.port), "--jinja"],
+    ...["-c", String(LLAMA_SERVER_CONTEXT), "-np", "1"],
+  ];
 }

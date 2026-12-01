@@ -1,7 +1,7 @@
 // Generate one image with a local model and save it in the current directory.
 //
 // Start the model first, in another terminal:
-//   agency local serve --image z-image-turbo
+//   agency local serve z-image-turbo
 // Then, from packages/agency-lang:
 //   pnpm run agency ../examples/local-image.agency
 import { generateImageLocal } from "std::image"

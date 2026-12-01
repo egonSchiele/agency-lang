@@ -36,6 +36,7 @@ import {
 import { CURATED_LOCAL_MODELS } from "../stdlib/localModels.js";
 import { serveWithDeps } from "../local/serve.js";
 import type { ServedModel } from "../local/serveConfig.js";
+import { ggufModelDir, writeGgufModelRecord } from "../stdlib/ggufModelRecord.js";
 import { createProgram } from "../../scripts/agency.js";
 
 /** How the tests below name what to serve: plain names, models by kind,
@@ -1118,10 +1119,11 @@ describe("serveTargets", () => {
     );
   });
 
-  it("refuses a GGUF model", async () => {
+  it("refuses a catalog GGUF model that is not downloaded, without downloading it", async () => {
     await expect(serveFrom(["smollm2-135m"], {}, deps)).rejects.toThrow(
-      '"smollm2-135m" is a GGUF model. agency local serve is for MLX and diffusers models; run it with agency run --local smollm2-135m instead.',
+      "smollm2-135m is not downloaded. Run:\n  agency local download smollm2-135m",
     );
+    expect(fs.readdirSync(dir)).not.toContain("gguf");
   });
 
   it("refuses a model that is not downloaded, or only partly", async () => {
@@ -1617,6 +1619,106 @@ describe("serveTargets", () => {
     });
   });
 
+  describe("GGUF models", () => {
+    const URI = "hf:org/tiny-GGUF:Q4_K_M";
+
+    /** A downloaded GGUF model in Agency's own layout, with its record. */
+    function ggufModel(uri: string): string {
+      const folder = ggufModelDir(cacheDir, uri);
+      fs.mkdirSync(folder, { recursive: true });
+      const file = path.join(folder, "tiny-Q4_K_M.gguf");
+      fs.writeFileSync(file, "xxxxxxxx");
+      writeGgufModelRecord(folder, uri, "tiny-Q4_K_M.gguf");
+      return file;
+    }
+
+    it("serves a downloaded GGUF model with llama-server through the wrapper", async () => {
+      const file = ggufModel(URI);
+      deps.configuredLlamaServer = "/opt/llama-server";
+      const probes: string[] = [];
+      deps.fetch = (async (url: string, init?: RequestInit) => {
+        probes.push(`${init?.method} ${new URL(url).pathname}`);
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch;
+      const handle = await serveTargets([{ model: URI }], { port: 0 }, deps);
+      try {
+        expect(spawned[0][0]).toBe(process.execPath);
+        expect(spawned[0][1]).toMatch(/llamaServerWrapper\.mjs$/);
+        expect(spawned[0][2]).toBe("/opt/llama-server");
+        expect(spawned[0].slice(3, 5)).toEqual(["-m", file]);
+        expect(probes).toEqual(["GET /health"]);
+        expect(handle.models).toEqual(["org/tiny-GGUF:Q4_K_M"]);
+        expect(log.join("\n")).toContain("  org/tiny-GGUF:Q4_K_M  [llama-cpp]");
+      } finally {
+        await handle.close();
+      }
+    });
+
+    it("waits through 503 from /health", async () => {
+      ggufModel(URI);
+      deps.configuredLlamaServer = "/opt/llama-server";
+      let probes = 0;
+      deps.fetch = (async () => {
+        probes += 1;
+        return new Response("{}", { status: probes < 3 ? 503 : 200 });
+      }) as unknown as typeof fetch;
+      const handle = await serveTargets([{ model: URI }], { port: 0 }, deps);
+      await handle.close();
+      expect(probes).toBe(3);
+    });
+
+    it("refuses a GGUF model that is not downloaded, naming the download command", async () => {
+      deps.configuredLlamaServer = "/opt/llama-server";
+      await expect(
+        serveTargets([{ model: "hf:org/missing-GGUF:Q4_K_M" }], { port: 0 }, deps),
+      ).rejects.toThrow("agency local download hf:org/missing-GGUF:Q4_K_M");
+      expect(spawned).toEqual([]);
+    });
+
+    it("refuses a GGUF model of another kind than chat", async () => {
+      ggufModel(URI);
+      await expect(
+        serveTargets([{ model: URI, kind: "embedding" }], { port: 0 }, deps),
+      ).rejects.toThrow(/chat/);
+    });
+
+    it("refuses vlm and reply limits on a GGUF model", async () => {
+      ggufModel(URI);
+      await expect(serveTargets([{ model: URI, vlm: true }], { port: 0 }, deps)).rejects.toThrow(
+        /vlm/,
+      );
+      await expect(
+        serveTargets([{ model: URI, hedgeLimit: 3 }], { port: 0 }, deps),
+      ).rejects.toThrow("hedgeLimit is not taken by llama-server");
+    });
+
+    it("refuses an https: GGUF URL, saying to download it", async () => {
+      await expect(
+        serveTargets([{ model: "https://example.com/m.gguf" }], { port: 0 }, deps),
+      ).rejects.toThrow(/download/);
+    });
+
+    it("says how to install llama-server when none is found", async () => {
+      ggufModel(URI);
+      deps.findOnPath = () => null;
+      await expect(serveTargets([{ model: URI }], { port: 0 }, deps)).rejects.toThrow(
+        "brew install llama.cpp",
+      );
+    });
+
+    it("does not look for llama-server when no GGUF model is served", async () => {
+      recordedModel("org/a", true);
+      let looked = 0;
+      deps.findOnPath = () => {
+        looked += 1;
+        return null;
+      };
+      const handle = await serveTargets([{ model: "mlx:org/a" }], { port: 0 }, deps);
+      await handle.close();
+      expect(looked).toBe(0);
+    });
+  });
+
   describe("--lazy", () => {
     it("spawns only the models that are not lazy before the door opens", async () => {
       recordedModel("org/a", true);
@@ -1986,6 +2088,33 @@ describe("serveChoices", () => {
       layout: "agency" as const,
     },
   ];
+
+  it("offers downloaded GGUF chat models, by URI or by file", () => {
+    const gguf = [
+      {
+        name: "hf:org/tiny-GGUF:Q4_K_M",
+        path: "/m/gguf/org--tiny",
+        sizeBytes: 1e9,
+        backend: "llama-cpp" as const,
+        complete: true,
+        layout: "agency" as const,
+        kind: "chat" as const,
+      },
+      {
+        name: "loose.gguf",
+        path: "/m/loose.gguf",
+        sizeBytes: 2e9,
+        backend: "llama-cpp" as const,
+        complete: true,
+        layout: "gguf" as const,
+        kind: "chat" as const,
+      },
+    ];
+    expect(serveChoices(gguf)).toEqual([
+      { title: "hf:org/tiny-GGUF:Q4_K_M  (1.00 GB, chat)", value: "hf:org/tiny-GGUF:Q4_K_M" },
+      { title: "loose.gguf  (2.00 GB, chat)", value: "/m/loose.gguf" },
+    ]);
+  });
 
   it("offers the complete served models by repo id, whichever layout holds them", () => {
     expect(serveChoices(downloaded)).toEqual([

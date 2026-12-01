@@ -301,6 +301,10 @@ export interface AgencyConfig {
        *  for a model whose template node-llama-cpp does not recognise.
        *  Baked into the program as smoltalk's `llamaCppChatWrapper`. */
       chatWrapper: string;
+      /** The `llama-server` program `agency local serve` runs a GGUF chat
+       *  model with. Default: `AGENCY_LLAMA_SERVER`, then `llama-server`
+       *  on PATH. */
+      server: string;
     }>;
     statelog?: Partial<{
       host: string;
@@ -734,6 +738,7 @@ export const AgencyConfigSchema = z
           .object({
             draftModel: z.string(),
             chatWrapper: z.string(),
+            server: z.string(),
           })
           .partial(),
         statelog: z

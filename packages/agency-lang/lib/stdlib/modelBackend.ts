@@ -17,6 +17,13 @@ export function isGgufPath(v: string): boolean {
   return v.endsWith(".gguf");
 }
 
+/** The name llama-server serves a GGUF model from Hugging Face under: its
+ *  `hf:` URI without the prefix, `org/repo:QUANT` or `org/repo/file.gguf`,
+ *  the same on every machine. Null for anything else. */
+export function hfGgufServedName(backend: Backend, target: string): string | null {
+  return backend === "llama-cpp" && target.startsWith("hf:") ? target.slice("hf:".length) : null;
+}
+
 /** `mlx:<org>/<repo>` or `diffusers:<org>/<repo>`, with an optional
  *  `@<revision>`. A repo id is two names made of letters, digits, `.`, `_`
  *  and `-`. The Hub allows nothing else, and the id becomes a directory

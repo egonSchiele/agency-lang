@@ -47,6 +47,15 @@ import {
 import type { ModelKind } from "../stdlib/modelKind.js";
 import { startFrontDoor, servedModelFor, type FrontDoor } from "./mlxServer.js";
 import { createLoader, type ServedAs } from "./loadModel.js";
+import {
+  ggufFileOf,
+  llamaServerArgs,
+  llamaServerLocator,
+  LLAMA_SERVER_READINESS,
+  LLAMA_SERVER_WRAPPER,
+  type LlamaServerLocator,
+  type ReadinessProbe,
+} from "./llamaServer.js";
 import { createModelPool, type ModelPlan, type ModelPool, type ModelStatus } from "./modelPool.js";
 import { availableMemory, estimatedNeed, type MemorySnapshot } from "./availableMemory.js";
 import { formatElapsed } from "../eval/run/statusBoard.js";
@@ -530,6 +539,9 @@ export type ReadinessOptions = {
    *  /health. Default chat. */
   kind?: ServeKind;
   label?: string;
+  /** The runtime's own probe, which outranks the kind's. Its
+   *  `retryStatuses` mean "still loading" (llama-server's 503). */
+  probe?: ReadinessProbe;
 };
 
 type Probe = { method: "GET" | "POST"; path: string; body?: string };
@@ -581,7 +593,8 @@ export async function waitUntilLoaded(
       : options.gone.then((why) => Promise.reject(new Error(`${why} before it was ready.`)));
   goneFails.catch(() => {});
   const kind = options.kind ?? "chat";
-  const probe = readinessRequest(kind, upstreamModel);
+  const probe = options.probe ?? readinessRequest(kind, upstreamModel);
+  const stillLoading = options.probe?.retryStatuses ?? [];
   const attempt = async (): Promise<"ready" | "retry"> => {
     let res: Response;
     try {
@@ -595,6 +608,10 @@ export async function waitUntilLoaded(
     }
     if (res.ok) {
       return "ready";
+    }
+    if (stillLoading.includes(res.status)) {
+      await res.body?.cancel();
+      return "retry";
     }
     const text = (await res.text()).slice(0, 500);
     throw new Error(
@@ -664,84 +681,16 @@ export function freePort(): Promise<number> {
   });
 }
 
-// ---------------------------------------------------------------------------
-// The picker: what `agency local serve` offers when it is given no model.
-// ---------------------------------------------------------------------------
-
-export type ServeChoice = { title: string; value: string };
-
-/** The models `serve` can start without downloading anything: every model
- *  under the models directory whose record says every file is there, of
- *  any kind. A GGUF model runs in the Agency process instead, so it is
- *  never a choice here. Nor is a model whose kind nothing says: the picker
- *  cannot pass the flag that `serve` would need for it. */
-export function serveChoices(downloaded: DownloadedModel[]): ServeChoice[] {
-  // One row per repo id. The same model can sit in both layouts, and two rows
-  // with the same value would let you pick it twice, which `serveTargets` refuses.
-  const byRepo: Record<string, DownloadedModel> = {};
-  for (const model of downloaded) {
-    if (
-      model.backend !== "llama-cpp" &&
-      model.complete &&
-      model.kind !== undefined &&
-      byRepo[model.name] === undefined
-    ) {
-      byRepo[model.name] = model;
-    }
-  }
-  return Object.values(byRepo)
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((m) => ({
-      title: `${m.name}  (${formatGB(m.sizeBytes)}, ${m.kind})`,
-      value: `${m.backend}:${m.name}`,
-    }));
-}
-
-export type PickDeps = {
-  downloaded: () => DownloadedModel[];
-  /** Both ends of the terminal are a TTY, so a prompt can be drawn and read. */
-  tty: boolean;
-  /** Asks which models to serve. Null when the prompt was cancelled. */
-  ask: (choices: ServeChoice[]) => Promise<string[] | null>;
-};
-
-/** The models to serve when the command line named none. An empty array
- *  means the user cancelled or ticked nothing, and the caller should exit
- *  without serving. Throws when there is nothing to offer, or when there is
- *  no terminal to ask on. */
-export async function pickModelsToServe(deps: PickDeps): Promise<string[]> {
-  const choices = serveChoices(deps.downloaded());
-  if (choices.length === 0) {
-    throw new Error("No models are downloaded. Run:\n  agency local download <name>");
-  }
-  if (!deps.tty) {
-    // A script asked for a server and named no model. Say what it could
-    // have named rather than waiting on a prompt nobody can answer.
-    const names = choices.map((c) => `  ${c.value}`).join("\n");
-    throw new Error(`Pass a model: agency local serve <name>\nDownloaded models:\n${names}`);
-  }
-  const picked = await deps.ask(choices);
-  return picked ?? [];
-}
-
-function realPickDeps(cacheDir: string): PickDeps {
-  return {
-    downloaded: () => _listDownloadedModels(cacheDir),
-    tty: process.stdin.isTTY === true && process.stdout.isTTY === true,
-    ask: async (choices) => {
-      const answer = await prompts({
-        type: "multiselect",
-        name: "models",
-        message: "Which models do you want to serve?",
-        hint: "space to select, enter to confirm",
-        instructions: false,
-        choices,
-      });
-      // Cancellation can surface as a missing key or as null.
-      return (answer.models as string[] | undefined) ?? null;
-    },
-  };
-}
+export {
+  configFromCommandLine,
+  localServe,
+  pickModelsToServe,
+  serveChoices,
+  DEFAULT_SERVE_PORT,
+  type PickDeps,
+  type ServeChoice,
+  type ServeCommandLine,
+} from "./serveCommand.js";
 
 // ---------------------------------------------------------------------------
 // serveTargets: resolve, check, start one process per model, open the door.
@@ -768,6 +717,10 @@ export type ServeDeps = {
   home: string;
   env: Record<string, string | undefined>;
   configuredPython: string | undefined;
+  /** `client.llamaCpp.server` in agency.json. */
+  configuredLlamaServer?: string;
+  /** Finds a program on PATH. Default `findOnPath`. */
+  findOnPath?: (name: string) => string | null;
   /** `client.adaptersDir`, absolute, or null when unset. */
   adaptersDir: string | null;
   /** `client.controlnetsDir`, absolute, or null when unset. */
@@ -824,20 +777,6 @@ export type ServeSettings = {
   logPrompts?: boolean;
 };
 
-/** The `serve` command line as commander parsed it. Everything else about
- *  what to serve is in the config file. */
-export type ServeCommandLine = {
-  /** A serve config file. It is `--file`, since the whole CLI's `--config`
-   *  already names an agency.json. */
-  file?: string;
-  /** Overrides the file's port. */
-  port?: number;
-  logPrompts?: boolean;
-};
-
-/** The port `agency local serve` listens on when nothing names one. */
-export const DEFAULT_SERVE_PORT = 8080;
-
 /** The dependencies of a server started from TypeScript: everything it
  *  would print goes to `log`, the model processes' output included. */
 export function loggedDeps(log: (line: string) => void): ServeDeps {
@@ -858,6 +797,7 @@ function realDeps(): ServeDeps {
     home: os.homedir(),
     env: process.env,
     configuredPython: readClientConfig().mlx?.python,
+    configuredLlamaServer: readClientConfig().llamaCpp?.server,
     adaptersDir: configuredAdaptersDir(),
     controlnetsDir: configuredControlnetsDir(),
     useColor: autoUseColor(),
@@ -966,10 +906,7 @@ function planModel(
     );
   }
   if (resolved.backend === "llama-cpp") {
-    throw new Error(
-      `"${value}" is a GGUF model. agency local serve is for MLX and diffusers models; ` +
-        `run it with agency run --local ${value} instead.`,
-    );
+    return planGguf(value, resolved, cacheDir, flagged ?? listed);
   }
   const name = _mlxServedName(resolved);
   const { dir, sizeBytes } = servedModelLocation(resolved, cacheDir);
@@ -991,6 +928,43 @@ function planModel(
     kind,
     runtime: kind === "chat" ? "mlx-lm" : null,
     backend: resolved.backend,
+    lazy: false,
+    limits: {},
+    prefillStep: undefined,
+  };
+}
+
+/** A GGUF chat model, served by llama-server. It is found where `agency
+ *  local download` put it and never downloaded. A URL is refused: it has
+ *  no name that would match on every machine. */
+function planGguf(
+  value: string,
+  resolved: ResolvedModel,
+  cacheDir: string,
+  kind: ServeKind | undefined,
+): Planned {
+  if (/^https?:/.test(resolved.target)) {
+    throw new Error(
+      `${value} is a URL. Download it with: agency local download ${value}, ` +
+        `then serve the file by its path.`,
+    );
+  }
+  if (kind !== undefined && kind !== "chat") {
+    throw new Error(
+      `${value} is a GGUF ${kind} model. agency local serve runs GGUF chat models only.`,
+    );
+  }
+  const file = ggufFileOf(resolved.target, cacheDir);
+  if (file === null) {
+    throw new Error(`${value} is not downloaded. Run:\n  agency local download ${value}`);
+  }
+  return {
+    name: _mlxServedName(resolved),
+    dir: file.path,
+    sizeBytes: file.sizeBytes,
+    kind: "chat",
+    runtime: "llama-server",
+    backend: "llama-cpp",
     lazy: false,
     limits: {},
     prefillStep: undefined,
@@ -1081,6 +1055,9 @@ function planUndrafted(entry: ServedModel, cacheDir: string): Planned {
   }
   if (kind !== undefined && kind !== "chat") {
     throw new Error(`vlm is for a chat model, and ${value} is given the kind "${kind}".`);
+  }
+  if (_resolveModel(value).backend !== "mlx") {
+    throw new Error(`vlm is for an MLX chat model, and ${value} is not one.`);
   }
   const model = planRequired(value, cacheDir, "chat", backend);
   const architecture = architectureOfModelDir(model.dir);
@@ -1250,37 +1227,6 @@ export function servingBanner(port: number, models: BannerModel[]): string[] {
   return lines;
 }
 
-/** The config an `agency local serve` command line asks for: the names,
- *  each loaded at startup, or the `--file` serve config. `--port` outranks
- *  the file's port, and 8080 is used when neither gives one. Null when it
- *  names nothing, so the picker asks. Names and `--file` together are
- *  refused: one place says what is served. */
-export function configFromCommandLine(
-  values: string[],
-  opts: ServeCommandLine,
-): ServeConfig | null {
-  if (values.length > 0 && opts.file !== undefined) {
-    throw new Error(
-      `Name models on the command line or in --file ${opts.file}, not both. ` +
-        `Put ${values.join(", ")} in the file's "models".`,
-    );
-  }
-  const base: ServeConfig | null =
-    opts.file !== undefined
-      ? readServeConfig(opts.file)
-      : values.length > 0
-        ? parseServeConfig({ models: values }, process.cwd())
-        : null;
-  if (base === null) {
-    return null;
-  }
-  const config: ServeConfig = { ...base, port: opts.port ?? base.port ?? DEFAULT_SERVE_PORT };
-  if (opts.logPrompts === true) {
-    config.logPrompts = true;
-  }
-  return config;
-}
-
 /** Serves what a serve config names: its models and its settings. */
 export function serveConfig(
   config: ServeConfig,
@@ -1302,9 +1248,10 @@ function loaderFor(args: {
   servedAs: Record<string, ServedAs>;
   plannedByName: Record<string, Planned>;
   python: string;
+  llamaServer: LlamaServerLocator;
   deps: ServeDeps;
 }): (entry: ServedModel) => Promise<string> {
-  const { pool, servedAs, plannedByName, python, deps } = args;
+  const { pool, servedAs, plannedByName, python, llamaServer, deps } = args;
   return createLoader({
     pool,
     servedAs,
@@ -1318,10 +1265,72 @@ function loaderFor(args: {
       return { plan: modelPlanOf(model), servedAs: servedAsOf(entry, model) };
     },
     checkRuntime: (plan) => {
-      const needs = modulesFor(plannedByName[plan.model]);
+      const model = plannedByName[plan.model];
+      if (chatSpecOf(model)?.llamaServer === true) {
+        const located = llamaServer();
+        return "missing" in located ? located.missing : null;
+      }
+      const needs = modulesFor(model);
       const missing = checkPython(python, deps.exec, needs);
       return missing === "ok" ? null : pythonMissingMessage(python, deps.home, missing, needs);
     },
+  });
+}
+
+/** The pool behind `serveTargets`: how it starts a planned model's process,
+ *  under Python or, for a GGUF model, as `llama-server` through its
+ *  wrapper, and how it waits for the model to load. */
+function poolFor(args: {
+  planned: Planned[];
+  plannedByName: Record<string, Planned>;
+  python: string;
+  llamaServer: LlamaServerLocator;
+  shared: ChatServerSettings;
+  deps: ServeDeps;
+}): ModelPool {
+  const { planned, plannedByName, python, llamaServer, shared, deps } = args;
+  const start = (model: Planned, processArgs: string[]): Child => {
+    if (chatSpecOf(model)?.llamaServer !== true) {
+      return deps.spawn(python, processArgs);
+    }
+    const located = llamaServer();
+    if ("missing" in located) {
+      throw new Error(located.missing);
+    }
+    return deps.spawn(process.execPath, [LLAMA_SERVER_WRAPPER, located.path, ...processArgs]);
+  };
+  return createModelPool(planned.map(modelPlanOf), {
+    now: Date.now,
+    availableMemory: deps.availableMemory,
+    allowOvercommit: deps.env.AGENCY_ALLOW_MEMORY_OVERCOMMIT === "1",
+    log: deps.log,
+    wait: deps.wait,
+    spawn: async (plan) => {
+      const model = plannedByName[plan.model];
+      const port = await deps.freePort();
+      if (model.draft !== undefined) {
+        deps.log(
+          `Drafting for ${model.name} with ${model.draft.name} (${formatGB(model.draft.sizeBytes)})`,
+        );
+      }
+      const processArgs = argsFor(
+        model,
+        port,
+        settingsFor(model, shared),
+        deps.cacheDir,
+        deps.adaptersDir,
+        deps.controlnetsDir,
+      );
+      return { child: start(model, processArgs), port };
+    },
+    waitReady: (plan, running, gone) =>
+      waitUntilLoaded(running.port, plan.upstreamModel, {
+        fetch: deps.fetch,
+        gone,
+        kind: plan.kind,
+        label: plan.label,
+        probe: plan.readiness ?? undefined,
+      }),
   });
 }
 
@@ -1341,6 +1350,7 @@ function modelPlanOf(model: Planned): ModelPlan {
     lazy: model.lazy,
     needBytes: estimatedNeed(model),
     stopsOnClose: chatSpecOf(model)?.stopsOnClose ?? (() => true),
+    readiness: chatSpecOf(model)?.readiness ?? null,
   };
 }
 
@@ -1382,6 +1392,16 @@ export async function serveTargets(
   if (problem !== "ok") {
     throw new Error(pythonMissingMessage(python, deps.home, problem, modules));
   }
+  const llamaServer = llamaServerLocator({
+    agencyJson: deps.configuredLlamaServer,
+    env: deps.env.AGENCY_LLAMA_SERVER,
+    which: deps.findOnPath,
+  });
+  const needsLlamaServer = planned.some((model) => chatSpecOf(model)?.llamaServer === true);
+  const located = needsLlamaServer ? llamaServer() : null;
+  if (located !== null && "missing" in located) {
+    throw new Error(located.missing);
+  }
 
   const shared: ChatServerSettings = {
     maxTokens,
@@ -1395,38 +1415,7 @@ export async function serveTargets(
   const servedAs: Record<string, ServedAs> = Object.fromEntries(
     planned.map((model, index) => [model.name, servedAsOf(models[index], model)]),
   );
-  const pool = createModelPool(planned.map(modelPlanOf), {
-    now: Date.now,
-    availableMemory: deps.availableMemory,
-    allowOvercommit: deps.env.AGENCY_ALLOW_MEMORY_OVERCOMMIT === "1",
-    log: deps.log,
-    wait: deps.wait,
-    spawn: async (plan) => {
-      const model = plannedByName[plan.model];
-      const port = await deps.freePort();
-      if (model.draft !== undefined) {
-        deps.log(
-          `Drafting for ${model.name} with ${model.draft.name} (${formatGB(model.draft.sizeBytes)})`,
-        );
-      }
-      const args = argsFor(
-        model,
-        port,
-        settingsFor(model, shared),
-        deps.cacheDir,
-        deps.adaptersDir,
-        deps.controlnetsDir,
-      );
-      return { child: deps.spawn(python, args), port };
-    },
-    waitReady: (plan, running, gone) =>
-      waitUntilLoaded(running.port, plan.upstreamModel, {
-        fetch: deps.fetch,
-        gone,
-        kind: plan.kind,
-        label: plan.label,
-      }),
-  });
+  const pool = poolFor({ planned, plannedByName, python, llamaServer, shared, deps });
   for (const model of planned.filter((p) => !p.lazy)) {
     deps.log(`Loading ${model.name} (${formatGB(model.sizeBytes)})…`);
     const started = Date.now();
@@ -1439,7 +1428,7 @@ export async function serveTargets(
     deps.log(`  ready in ${formatElapsed(Date.now() - started)}`);
   }
 
-  const load = loaderFor({ pool, servedAs, plannedByName, python, deps });
+  const load = loaderFor({ pool, servedAs, plannedByName, python, llamaServer, deps });
 
   let requestShutdown: () => void = () => {};
   const shutdownRequested = new Promise<void>((resolve) => {
@@ -1525,45 +1514,7 @@ export function servedNameOf(served: string[], name: string): string | undefined
   return served.includes(resolved) ? resolved : undefined;
 }
 
-/** The config for the models the picker's person ticks, or null when they
- *  tick none. */
-async function pickedConfig(opts: ServeCommandLine): Promise<ServeConfig | null> {
-  const picked = await pickModelsToServe(realPickDeps(defaultCacheDir()));
-  return picked.length === 0 ? null : configFromCommandLine(picked, opts);
-}
-
-/** The CLI entry: serve until Ctrl-C, or until a process dies. With no
- *  model named and no config, ask which of the downloaded ones to serve. */
-export async function localServe(values: string[], opts: ServeCommandLine): Promise<void> {
-  let handle: ServeHandle;
-  try {
-    const config = configFromCommandLine(values, opts) ?? (await pickedConfig(opts));
-    if (config === null) {
-      // Cancelled, or nothing ticked: nothing to serve, and nothing wrong.
-      return;
-    }
-    handle = await serveConfig(config);
-  } catch (err) {
-    console.error((err as Error).message);
-    process.exit(1);
-  }
-  const stop = () => {
-    void handle.close().then(() => process.exit(0));
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
-  const ended = await Promise.race([
-    handle.failure.then((why) => ({ why })),
-    handle.shutdownRequested.then(() => ({ why: null })),
-  ]);
-  if (ended.why !== null) {
-    console.error(ended.why);
-  }
-  await handle.close();
-  process.exit(ended.why === null ? 0 : 1);
-}
-
-export type ChatRuntime = "mlx-lm" | "mlx-vlm";
+export type ChatRuntime = "mlx-lm" | "mlx-vlm" | "llama-server";
 export type ChatFlag =
   "reasoningBudget" | "hedgeLimit" | "repeatLimit" | "limitAnswers" | "prefillStep" | "draft";
 export type ChatLaunch = { modelDir: string; port: number; settings: ChatServerSettings };
@@ -1591,9 +1542,25 @@ export type ChatRuntimeSpec = {
    *  chat on mlx-vlm, not streamed  keeps generating until the reply is
    *                                 complete
    *
-   *  Only the last row is false, and `cancel` stops that process. */
+   *  chat on llama-server           stops (to be confirmed by the live
+   *                                 check)
+   *
+   *  Only the mlx-vlm row without streaming is false, and `cancel` stops
+   *  that process. */
   stopsOnClose: (body: Record<string, unknown>) => boolean;
+  /** How readiness asks this runtime's process whether its model has
+   *  loaded. Null: the chat probe, a one-token completion. */
+  readiness: ReadinessProbe | null;
+  /** Whether the process is started through `LLAMA_SERVER_WRAPPER` with
+   *  the `llama-server` program, rather than by Python. */
+  llamaServer: boolean;
 };
+
+/** The banner's hint for a GGUF model on the server: apps reach it through
+ *  the `mlx` provider, which means "the local server". */
+function servedGgufExample(name: string): string[] {
+  return ["", `  In Agency code: llm(prompt, { provider: "mlx", model: "${name}" })`];
+}
 
 function runLocalExample(name: string): string[] {
   const spelled = path.isAbsolute(name) ? name : `mlx:${name}`;
@@ -1610,6 +1577,8 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
     example: runLocalExample,
     rules: null,
     stopsOnClose: () => true,
+    readiness: null,
+    llamaServer: false,
   },
   "mlx-vlm": {
     program: "mlx_vlm.server",
@@ -1621,6 +1590,22 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
     example: imageChatExample,
     rules: MLX_VLM_RULES,
     stopsOnClose: (body) => body.stream === true,
+    readiness: null,
+    llamaServer: false,
+  },
+  "llama-server": {
+    program: "llama-server",
+    // Not Python: `llama-server` is looked for on its own, and only when a
+    // model uses it.
+    modules: [],
+    args: (launch) => llamaServerArgs({ file: launch.modelDir, port: launch.port }),
+    flags: [],
+    bannerNote: "",
+    example: servedGgufExample,
+    rules: null,
+    stopsOnClose: () => true,
+    readiness: LLAMA_SERVER_READINESS,
+    llamaServer: true,
   },
 };
 

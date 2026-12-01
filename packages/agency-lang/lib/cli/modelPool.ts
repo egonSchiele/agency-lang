@@ -1,5 +1,6 @@
 import type { Child, ServeKind } from "./localServe.js";
 import type { RequestRules } from "./requestRules.js";
+import type { ReadinessProbe } from "./llamaServer.js";
 import { fits, memoryReserve, type MemorySnapshot } from "./availableMemory.js";
 import { formatGB } from "../stdlib/localModels.js";
 
@@ -23,7 +24,9 @@ import { formatGB } from "../stdlib/localModels.js";
  *                 loads at startup and is never stopped to make room
  *  needBytes      the memory loading it is expected to take
  *  stopsOnClose   whether closing the connection to the process stops the
- *                 request with this body. See `ChatRuntimeSpec` */
+ *                 request with this body. See `ChatRuntimeSpec`
+ *  readiness      its runtime's own readiness probe, or null/absent for
+ *                 the probe its kind gets */
 export type ModelPlan = {
   model: string;
   upstreamModel: string;
@@ -33,6 +36,7 @@ export type ModelPlan = {
   lazy: boolean;
   needBytes: number;
   stopsOnClose: (body: Record<string, unknown>) => boolean;
+  readiness?: ReadinessProbe | null;
 };
 
 /** A model process and the port it listens on. */

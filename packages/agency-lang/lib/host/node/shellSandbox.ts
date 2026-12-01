@@ -88,6 +88,22 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
       ...pathEntriesUnder({ home, agentHome, searchPath: place.searchPath }),
       ...existing(TOOL_PATHS.map((tool) => path.join(home, tool))),
     ]),
+    environment: toolVariables(spell(place.cacheDir ?? place.tempDir)),
+  };
+}
+
+/** Variables that let common tools run in the sandbox. `cacheFolder` is
+ *  one the sandbox can write. */
+function toolVariables(cacheFolder: string): Record<string, string> {
+  return {
+    // pnpm switches to the version a project pins, and the switch checks the
+    // version's signature online. The installed pnpm runs instead.
+    pnpm_config_manage_package_manager_versions: "false",
+    // swiftc and clang write their module cache in ~/.cache/clang otherwise.
+    // Not clang's own folder in the cache folder: builds outside the sandbox
+    // name it by another spelling (/var for /private/var), and clang refuses
+    // a module built under another path.
+    CLANG_MODULE_CACHE_PATH: path.join(cacheFolder, "agency-sandbox", "ModuleCache"),
   };
 }
 

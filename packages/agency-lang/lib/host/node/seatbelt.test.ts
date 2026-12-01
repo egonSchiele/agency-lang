@@ -9,6 +9,7 @@ const sandbox: ShellSandbox = {
   unreadable: ["/Users/me"],
   readable: ['/work/my "proj")', "/Users/me/.nvm/versions/node/v25.1.0"],
   hidden: ["/Users/me/.cargo/credentials.toml"],
+  environment: {},
 };
 
 describe("seatbelt profile", () => {

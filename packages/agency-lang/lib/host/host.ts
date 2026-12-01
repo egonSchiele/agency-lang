@@ -292,6 +292,9 @@ export type ShellSandbox = {
   /** Files and folders inside a readable one that it still may not read,
    *  such as a token a tool keeps in its own folder. */
   hidden: string[];
+  /** Variables the command runs with, over its own. They point tools away
+   *  from what the sandbox blocks, such as a cache under the home folder. */
+  environment: Record<string, string>;
 };
 
 export type RunOptions = {

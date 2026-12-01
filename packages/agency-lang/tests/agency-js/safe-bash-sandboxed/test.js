@@ -64,6 +64,7 @@ try {
     unreadable: [],
     readable: [],
     hidden: [],
+    environment: {},
   };
   const withSandbox = await oneRun(cwd, sandbox);
   const without = await oneRun(cwd, null);

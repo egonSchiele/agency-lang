@@ -24,6 +24,7 @@ const sandbox: ShellSandbox = {
   unreadable: [],
   readable: [],
   hidden: [],
+  environment: { SANDBOX_TOOL_SETTING: "inside" },
 };
 
 afterAll(() => {
@@ -113,6 +114,21 @@ describe("a host's shell sandbox", () => {
       LANG: "en_US.UTF-8",
     });
     expect(Object.keys(env).sort()).toEqual(["HOME", "LANG", "PATH", "PATH_EXTRA", "PLAIN_URL"]);
+  });
+
+  it("a sandboxed command gets the sandbox's variables over its own", () => {
+    const env = sandboxedEnvironment(
+      { PATH: "/bin", CLANG_MODULE_CACHE_PATH: "/Users/me/.cache/clang", OPENAI_API_KEY: "a" },
+      { CLANG_MODULE_CACHE_PATH: "/cache/clang" },
+    );
+    expect(env).toEqual({ PATH: "/bin", CLANG_MODULE_CACHE_PATH: "/cache/clang" });
+  });
+
+  it.skipIf(!mac)("only a sandboxed command gets the sandbox's variables", async () => {
+    const host = nodeHost({ cwd: dir, sandbox });
+    const script = { kind: "shell" as const, script: 'echo "[$SANDBOX_TOOL_SETTING]"' };
+    expect((await host.subprocess.run(script, { sandboxed: true })).stdout).toBe("[inside]\n");
+    expect((await host.subprocess.run(script)).stdout).toBe("[]\n");
   });
 
   it("memoryHost has none unless its subprocess has one", () => {

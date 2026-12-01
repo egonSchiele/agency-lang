@@ -41,6 +41,7 @@ try {
     unreadable: [],
     readable: [],
     hidden: [],
+    environment: {},
   };
   writeFileSync(
     "__result.json",

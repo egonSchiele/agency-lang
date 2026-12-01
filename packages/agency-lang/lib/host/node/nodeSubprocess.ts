@@ -175,15 +175,19 @@ function looksSecret(name: string, value: string): boolean {
   );
 }
 
-/** `env` without the variables a sandboxed command must not see. The
- *  sandbox keeps a command from reading a secret on disk, and its output
- *  reaches the model; this keeps the common ones in the environment out. */
-export function sandboxedEnvironment(env: Record<string, string>): Record<string, string> {
+/** `env` without the variables a sandboxed command must not see, and with
+ *  the sandbox's own `variables` over it. The sandbox keeps a command from
+ *  reading a secret on disk, and its output reaches the model; this keeps
+ *  the common ones in the environment out. */
+export function sandboxedEnvironment(
+  env: Record<string, string>,
+  variables: Record<string, string> = {},
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (!looksSecret(key, value)) out[key] = value;
   }
-  return out;
+  return { ...out, ...variables };
 }
 
 type SpawnTarget = { file: string; args: string[]; env: Record<string, string> | undefined };
@@ -220,7 +224,7 @@ function spawnTargetFor(args: {
   }
   const inside = sandboxedTarget({ file: target.file, args: target.args }, sandbox);
   const env = target.env ?? definedVariables(process.env);
-  return { ...inside, env: sandboxedEnvironment(env) };
+  return { ...inside, env: sandboxedEnvironment(env, sandbox.environment) };
 }
 
 function spawnCommand(

@@ -1,3 +1,7 @@
+## Nov 30 2026 — v0.49.1
+
+pnpm and swift build now run inside the shell sandbox.
+
 ## Nov 30 2026 — v0.49.0
 
 ### Highlights:

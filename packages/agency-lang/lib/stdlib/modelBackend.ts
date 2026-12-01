@@ -6,7 +6,8 @@ import { wholePath, stat, root, readText } from "../host/node/nodeFiles.js";
 /** Which engine runs a model. GGUF files run in-process through llama.cpp.
  *  MLX models run in mlx_lm.server, and diffusers models in Agency's image
  *  server; `agency local serve` starts both. */
-export type Backend = "llama-cpp" | "mlx" | "diffusers";
+export const BACKENDS = ["llama-cpp", "mlx", "diffusers"] as const;
+export type Backend = (typeof BACKENDS)[number];
 
 /** The backends whose models `agency local serve` runs. Each is named with
  *  a URI of its own prefix and downloaded into a folder of its own name. */

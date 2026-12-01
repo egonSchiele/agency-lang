@@ -9,22 +9,11 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { realSpawn, pipedSpawn } from "./modelProcess.js";
 import {
-  NAMING_FLAGS,
-  argvAfterServe,
-  groupServeArgv,
-  optionsByModel,
-  targetsFromFlags,
-  type ValueFlags,
-} from "./serveArgv.js";
-export {
-  argvAfterServe,
-  groupServeArgv,
-  optionsByModel,
-  targetsFromFlags,
-  valueFlagsOf,
-  type ValueFlags,
-} from "./serveArgv.js";
-import type { ServedModel } from "../local/serveConfig.js";
+  parseServeConfig,
+  readServeConfig,
+  type ServeConfig,
+  type ServedModel,
+} from "../local/serveConfig.js";
 import type { Backend } from "../stdlib/modelBackend.js";
 export { spawnOptions, type ChildOutput } from "./modelProcess.js";
 import prompts from "prompts";
@@ -686,7 +675,7 @@ export type ServeChoice = { title: string; value: string };
  *  cannot pass the flag that `serve` would need for it. */
 export function serveChoices(downloaded: DownloadedModel[]): ServeChoice[] {
   // One row per repo id. The same model can sit in both layouts, and two rows
-  // with the same value would let you pick it twice, which `runServe` refuses.
+  // with the same value would let you pick it twice, which `serveTargets` refuses.
   const byRepo: Record<string, DownloadedModel> = {};
   for (const model of downloaded) {
     if (
@@ -753,7 +742,7 @@ function realPickDeps(cacheDir: string): PickDeps {
 }
 
 // ---------------------------------------------------------------------------
-// runServe: resolve, check, start one process per model, open the door.
+// serveTargets: resolve, check, start one process per model, open the door.
 // ---------------------------------------------------------------------------
 
 export type Child = {
@@ -809,16 +798,6 @@ export type ServeHandle = {
   close: () => Promise<void>;
 };
 
-/** The options one served model takes for itself, written after it on the
- *  command line: `agency local serve <model> --draft <small> --draft-tokens 3`. */
-export type ModelOptions = {
-  /** A smaller model of the same family that drafts tokens for this one,
-   *  for speculative decoding. The same forms as a served model. */
-  draft?: string;
-  /** How many tokens the draft guesses at a time. Default DEFAULT_DRAFT_TOKENS. */
-  draftTokens?: number;
-};
-
 /** The settings of a server as a whole, as opposed to those of one model
  *  it serves. The reply limits and the prefill step are per model, on the
  *  model's entry. */
@@ -836,24 +815,19 @@ export type ServeSettings = {
   logPrompts?: boolean;
 };
 
-/** The `serve` command line as commander parsed it: the server's settings,
- *  and the models each naming flag listed. */
-export type ServeFlags = ServeSettings &
-  ReplyLimits & {
-    prefillStep?: number;
-    /** Per-model options, keyed by the model as it was named on the command
-     *  line. `groupServeArgv` builds this from the argv order. */
-    options?: Record<string, ModelOptions>;
-    /** Models to serve with the embedding server rather than mlx_lm.server. */
-    embedding?: string[];
-    /** Models to serve with the speech server on /v1/audio/speech. */
-    speech?: string[];
-    /** Models to serve with the image server on /v1/images/generations. */
-    image?: string[];
-    vlm?: string[];
-    /** Models to load on their first request. */
-    lazy?: string[];
-  };
+/** The `serve` command line as commander parsed it. Everything else about
+ *  what to serve is in the config file. */
+export type ServeCommandLine = {
+  /** A serve config file. It is `--file`, since the whole CLI's `--config`
+   *  already names an agency.json. */
+  file?: string;
+  /** Overrides the file's port. */
+  port?: number;
+  logPrompts?: boolean;
+};
+
+/** The port `agency local serve` listens on when nothing names one. */
+export const DEFAULT_SERVE_PORT = 8080;
 
 /** The dependencies of a server started from TypeScript: everything it
  *  would print goes to `log`, the model processes' output included. */
@@ -1154,7 +1128,7 @@ function unknownKindMessage(value: string): string {
   return [
     `agency cannot tell from its files what kind of model ${value} is.`,
     `If it is an embedding, speech, or image model, name the kind in a serve config`,
-    `(agency local serve --config <file>), with one of these in "models":`,
+    `(agency local serve --file <file>), with one of these in "models":`,
     `  ${kindEntry(value, "embedding")}`,
     `  ${kindEntry(value, "speech")}`,
     `  ${kindEntry(value, "image")}`,
@@ -1267,21 +1241,48 @@ export function servingBanner(port: number, models: BannerModel[]): string[] {
   return lines;
 }
 
-/** Serves the models a parsed `agency local serve` command line names. */
-export async function runServe(
+/** The config an `agency local serve` command line asks for: the names,
+ *  each loaded at startup, or the `--file` serve config. `--port` outranks
+ *  the file's port, and 8080 is used when neither gives one. Null when it
+ *  names nothing, so the picker asks. Names and `--file` together are
+ *  refused: one place says what is served. */
+export function configFromCommandLine(
   values: string[],
-  flags: ServeFlags,
+  opts: ServeCommandLine,
+): ServeConfig | null {
+  if (values.length > 0 && opts.file !== undefined) {
+    throw new Error(
+      `Name models on the command line or in --file ${opts.file}, not both. ` +
+        `Put ${values.join(", ")} in the file's "models".`,
+    );
+  }
+  const base: ServeConfig | null =
+    opts.file !== undefined
+      ? readServeConfig(opts.file)
+      : values.length > 0
+        ? parseServeConfig({ models: values }, process.cwd())
+        : null;
+  if (base === null) {
+    return null;
+  }
+  const config: ServeConfig = { ...base, port: opts.port ?? base.port ?? DEFAULT_SERVE_PORT };
+  if (opts.logPrompts === true) {
+    config.logPrompts = true;
+  }
+  return config;
+}
+
+/** Serves what a serve config names: its models and its settings. */
+export function serveConfig(
+  config: ServeConfig,
   deps: ServeDeps = realDeps(),
 ): Promise<ServeHandle> {
-  const entries = targetsFromFlags(values, flags).map((target): ServedModel => ({
-    model: target.model,
-    ...(target.runtime === "mlx-vlm" ? { vlm: true } : {}),
-    ...(target.kind !== undefined && target.runtime === undefined ? { kind: target.kind } : {}),
-    ...(target.lazy === true ? { lazy: true } : {}),
-    ...(target.draft !== undefined ? { draft: target.draft } : {}),
-    ...(target.draftTokens !== undefined ? { draftTokens: target.draftTokens } : {}),
-  }));
-  return serveTargets(entries, flags, deps);
+  const settings: ServeSettings = {
+    port: config.port,
+    maxTokens: config.maxTokens,
+    logPrompts: config.logPrompts,
+  };
+  return serveTargets(config.models, settings, deps);
 }
 
 /** What the pool needs to know about a planned model. */
@@ -1443,27 +1444,24 @@ export async function serveTargets(
   };
 }
 
+/** The config for the models the picker's person ticks, or null when they
+ *  tick none. */
+async function pickedConfig(opts: ServeCommandLine): Promise<ServeConfig | null> {
+  const picked = await pickModelsToServe(realPickDeps(defaultCacheDir()));
+  return picked.length === 0 ? null : configFromCommandLine(picked, opts);
+}
+
 /** The CLI entry: serve until Ctrl-C, or until a process dies. With no
- *  model named, ask which of the downloaded ones to serve. `valueFlags`
- *  says which of the command line's flags take a value, so the per-model
- *  options can be read from `argv` in order. */
-export async function localServe(
-  values: string[],
-  flags: ServeFlags,
-  valueFlags: ValueFlags,
-  argv: string[] = process.argv,
-): Promise<void> {
+ *  model named and no config, ask which of the downloaded ones to serve. */
+export async function localServe(values: string[], opts: ServeCommandLine): Promise<void> {
   let handle: ServeHandle;
   try {
-    flags.options = optionsByModel(groupServeArgv(argvAfterServe(argv, valueFlags), valueFlags));
-    const wantsPicker =
-      values.length === 0 && NAMING_FLAGS.every((flag) => (flags[flag.key] ?? []).length === 0);
-    const models = wantsPicker ? await pickModelsToServe(realPickDeps(defaultCacheDir())) : values;
-    if (wantsPicker && models.length === 0) {
+    const config = configFromCommandLine(values, opts) ?? (await pickedConfig(opts));
+    if (config === null) {
       // Cancelled, or nothing ticked: nothing to serve, and nothing wrong.
       return;
     }
-    handle = await runServe(models, flags);
+    handle = await serveConfig(config);
   } catch (err) {
     console.error((err as Error).message);
     process.exit(1);

@@ -17,27 +17,74 @@ import {
   formatElapsed,
   servingBanner,
   type BannerModel,
-  runServe,
   serveTargets,
-  targetsFromFlags,
+  configFromCommandLine,
   spawnOptions,
   loggedDeps,
   serveChoices,
   embedServeArgs,
   speechServeArgs,
   imageServeArgs,
-  groupServeArgv,
-  optionsByModel,
-  argvAfterServe,
-  valueFlagsOf,
   pickModelsToServe,
   type ServeDeps,
+  type ServeHandle,
+  type ServeSettings,
   type Child,
   type PickDeps,
 } from "./localServe.js";
 import { CURATED_LOCAL_MODELS } from "../stdlib/localModels.js";
 import { serveWithDeps } from "../local/serve.js";
+import type { ServedModel } from "../local/serveConfig.js";
 import { createProgram } from "../../scripts/agency.js";
+
+/** How the tests below name what to serve: plain names, models by kind,
+ *  the lazy ones, and the drafts by model, as the command line used to
+ *  take them. Each becomes an entry of a serve config. */
+type ServeArgs = ServeSettings & {
+  embedding?: string[];
+  speech?: string[];
+  image?: string[];
+  vlm?: string[];
+  lazy?: string[];
+  options?: Record<string, { draft?: string; draftTokens?: number }>;
+  hedgeLimit?: number;
+};
+
+/** The entries for `names` and `args`, in the order the command line
+ *  listed them: plain names, then each kind. A name in `lazy` marks the
+ *  entry of the same spelling lazy, or is an entry of its own. A
+ *  `hedgeLimit` goes on the plain names. */
+function entriesFrom(names: string[], args: ServeArgs): ServedModel[] {
+  const draftOf = (model: string) => args.options?.[model] ?? {};
+  const limits = args.hedgeLimit === undefined ? {} : { hedgeLimit: args.hedgeLimit };
+  const entries: ServedModel[] = [
+    ...names.map((model) => ({ model, ...limits, ...draftOf(model) })),
+    ...(args.embedding ?? []).map((model) => ({ model, kind: "embedding" as const })),
+    ...(args.image ?? []).map((model) => ({ model, kind: "image" as const })),
+    ...(args.speech ?? []).map((model) => ({ model, kind: "speech" as const })),
+    ...(args.vlm ?? []).map((model) => ({ model, vlm: true, ...draftOf(model) })),
+  ];
+  for (const model of args.lazy ?? []) {
+    const named = entries.find((entry) => entry.model === model);
+    if (named === undefined) {
+      entries.push({ model, lazy: true, ...draftOf(model) });
+    } else {
+      named.lazy = true;
+    }
+  }
+  return entries;
+}
+
+/** Serves what `names` and `args` name, with the server settings in `args`. */
+function serveFrom(names: string[], args: ServeArgs, deps: ServeDeps): Promise<ServeHandle> {
+  const settings: ServeSettings = {
+    port: args.port,
+    maxTokens: args.maxTokens,
+    python: args.python,
+    logPrompts: args.logPrompts,
+  };
+  return serveTargets(entriesFrom(names, args), settings, deps);
+}
 
 describe("serveArgs", () => {
   it("builds the chat server command line, with mlx_lm.server's options", () => {
@@ -131,9 +178,7 @@ describe("embedServeArgs", () => {
   });
 });
 
-// The flags of `agency local serve` and the commands above it, read from
-// the real declarations, so the table below checks the grouping against
-// what commander will accept.
+/** The `agency local serve` command as commander declares it. */
 function serveCommand() {
   const local = createProgram().commands.find((command) => command.name() === "local");
   const serve = local?.commands.find((command) => command.name() === "serve");
@@ -142,141 +187,59 @@ function serveCommand() {
   }
   return serve;
 }
-const SERVE_FLAGS = valueFlagsOf(serveCommand());
 
-describe("valueFlagsOf", () => {
-  it("lists the flags that take a value, and leaves out the on/off ones", () => {
-    expect(SERVE_FLAGS["--port"]).toBe("required");
-    expect(SERVE_FLAGS["--draft"]).toBe("required");
-    expect(SERVE_FLAGS["--draft-tokens"]).toBe("required");
-    expect(SERVE_FLAGS["--limit-answers"]).toBeUndefined();
-    expect(SERVE_FLAGS["--log-prompts"]).toBeUndefined();
-    // A flag of the `local` command above serve counts too.
-    expect(SERVE_FLAGS["--model-dir"]).toBe("required");
+describe("configFromCommandLine", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "serve-cli-")));
   });
 
-  it("reads optional values and short spellings", () => {
-    expect(
-      valueFlagsOf({
-        options: [{ long: "--color", short: "-c", required: false, optional: true }],
-        parent: null,
-      }),
-    ).toEqual({ "--color": "optional", "-c": "optional" });
+  afterEach(() => {
+    safeDeleteDirectoryWithin(os.tmpdir(), dir);
   });
-});
 
-describe("groupServeArgv", () => {
-  const cases: { argv: string[]; targets: object[] }[] = [
-    {
-      argv: ["a", "--draft", "d", "--draft-tokens", "3", "b"],
-      targets: [{ model: "a", draft: "d", draftTokens: 3 }, { model: "b" }],
-    },
-    // A model named with a kind flag is a target the options can follow.
-    {
-      argv: ["--image", "img", "a", "--draft", "d", "--embedding", "e"],
-      targets: [{ model: "img" }, { model: "a", draft: "d" }, { model: "e" }],
-    },
-    // Command-wide flags and their values are stepped over.
-    {
-      argv: ["--port", "9090", "a", "--log-prompts", "--max-tokens=100", "--draft", "d"],
-      targets: [{ model: "a", draft: "d" }],
-    },
-    // An on/off flag takes no value, so the model after it is a model.
-    {
-      argv: ["a", "--limit-answers", "b", "--draft", "d"],
-      targets: [{ model: "a" }, { model: "b", draft: "d" }],
-    },
-    {
-      argv: ["a", "--log-prompts", "b", "--draft", "d"],
-      targets: [{ model: "a" }, { model: "b", draft: "d" }],
-    },
-    {
-      argv: ["--limit-answers", "big", "--draft", "small"],
-      targets: [{ model: "big", draft: "small" }],
-    },
-    // The `--flag=value` forms.
-    {
-      argv: ["big", "--draft=small", "--draft-tokens=3"],
-      targets: [{ model: "big", draft: "small", draftTokens: 3 }],
-    },
-    {
-      argv: ["a", "--image=img", "b", "--draft", "d"],
-      targets: [{ model: "a" }, { model: "img" }, { model: "b", draft: "d" }],
-    },
-    {
-      argv: ["a", "--port=9090", "--draft", "d"],
-      targets: [{ model: "a", draft: "d" }],
-    },
-    { argv: [], targets: [] },
-    { argv: ["--port", "8080"], targets: [] },
-  ];
-  for (const { argv, targets } of cases) {
-    it(`groups ${JSON.stringify(argv)}`, () => {
-      expect(groupServeArgv(argv, SERVE_FLAGS)).toEqual(targets);
-    });
+  function configFile(config: object): string {
+    const file = path.join(dir, "serve.json");
+    fs.writeFileSync(file, JSON.stringify(config));
+    return file;
   }
 
-  it("attaches a draft after --image=img to img, which serve then refuses", () => {
-    expect(groupServeArgv(["a", "--image=img", "--draft", "d"], SERVE_FLAGS)).toEqual([
-      { model: "a" },
-      { model: "img", draft: "d" },
-    ]);
+  it("declares only the names, --file, --port and --log-prompts", () => {
+    const longs = serveCommand().options.map((option) => option.long);
+    expect(longs.sort()).toEqual(["--file", "--log-prompts", "--port"]);
   });
 
-  it("refuses the old form, a draft before any model, naming the new form", () => {
-    expect(() => groupServeArgv(["--draft", "d", "a"], SERVE_FLAGS)).toThrow(
-      "--draft goes after the chat model it is for: agency local serve <model> --draft d",
-    );
-    expect(() => groupServeArgv(["--draft=d", "a"], SERVE_FLAGS)).toThrow(
-      "--draft goes after the chat model it is for: agency local serve <model> --draft d",
-    );
-  });
-
-  it("refuses --draft-tokens with no --draft for its model", () => {
-    expect(() => groupServeArgv(["a", "--draft-tokens", "3"], SERVE_FLAGS)).toThrow(
-      "--draft-tokens needs a --draft for a: agency local serve a --draft <model> --draft-tokens 3",
-    );
-    expect(() =>
-      groupServeArgv(["a", "--draft", "d", "b", "--draft-tokens", "3"], SERVE_FLAGS),
-    ).toThrow("--draft-tokens needs a --draft for b");
-  });
-
-  it("refuses two drafts for one model", () => {
-    expect(() => groupServeArgv(["a", "--draft", "d", "--draft", "e"], SERVE_FLAGS)).toThrow(
-      "a has --draft twice. Write it once after the model: agency local serve a --draft e",
-    );
-    expect(() =>
-      groupServeArgv(["a", "--draft", "d", "--draft-tokens", "2", "--draft-tokens=3"], SERVE_FLAGS),
-    ).toThrow("a has --draft-tokens twice.");
-  });
-});
-
-describe("optionsByModel", () => {
-  it("keeps only the models that have options", () => {
-    expect(optionsByModel([{ model: "a", draft: "d" }, { model: "b" }])).toEqual({
-      a: { draft: "d" },
+  it("serves the named models, loaded at startup, on 8080", () => {
+    expect(configFromCommandLine(["a", "b"], {})).toEqual({
+      port: 8080,
+      models: [{ model: "a" }, { model: "b" }],
     });
   });
-});
 
-describe("argvAfterServe", () => {
-  it("returns the tokens after local serve", () => {
-    expect(
-      argvAfterServe(["node", "agency", "local", "serve", "a", "--draft", "d"], SERVE_FLAGS),
-    ).toEqual(["a", "--draft", "d"]);
-    expect(argvAfterServe(["node", "agency", "local", "list"], SERVE_FLAGS)).toEqual([]);
+  it("refuses names with --file", () => {
+    const file = configFile({ models: ["a"] });
+    expect(() => configFromCommandLine(["b"], { file })).toThrow(/--file/);
   });
 
-  it("steps over a flag whose value is the word serve", () => {
+  it("--port overrides the file's port", () => {
+    const file = configFile({ port: 9000, models: ["a"] });
+    expect(configFromCommandLine([], { file, port: 7000 })?.port).toBe(7000);
+  });
+
+  it("uses the file's port, and 8080 when neither gives one", () => {
     expect(
-      argvAfterServe(
-        ["node", "agency", "local", "--model-dir", "serve", "serve", "a", "--draft", "d"],
-        SERVE_FLAGS,
-      ),
-    ).toEqual(["a", "--draft", "d"]);
-    expect(
-      argvAfterServe(["node", "agency", "--verbose", "local", "serve", "a"], SERVE_FLAGS),
-    ).toEqual(["a"]);
+      configFromCommandLine([], { file: configFile({ port: 9000, models: ["a"] }) })?.port,
+    ).toBe(9000);
+    expect(configFromCommandLine([], { file: configFile({ models: ["a"] }) })?.port).toBe(8080);
+  });
+
+  it("turns --log-prompts on", () => {
+    expect(configFromCommandLine(["a"], { logPrompts: true })?.logPrompts).toBe(true);
+  });
+
+  it("gives null with no names and no config, for the picker", () => {
+    expect(configFromCommandLine([], {})).toBeNull();
   });
 });
 
@@ -717,7 +680,7 @@ describe("servingBanner", () => {
   });
 });
 
-describe("runServe", () => {
+describe("serveTargets", () => {
   let dir: string;
   let cacheDir: string;
   let spawned: string[][];
@@ -844,10 +807,10 @@ describe("runServe", () => {
 
   it("selects vision chat only with the flag and preserves model identity", async () => {
     const model = visionChatModel();
-    const text = await runServe([model], { port: 0 }, deps);
+    const text = await serveFrom([model], { port: 0 }, deps);
     await text.close();
     expect(spawned[0][1]).toMatch(/mlxChatServer.py$/);
-    const vision = await runServe([], { port: 0, vlm: [model] }, deps);
+    const vision = await serveFrom([], { port: 0, vlm: [model] }, deps);
     try {
       expect(vision.models).toEqual([model]);
       expect(spawned[1][1]).toMatch(/mlxVlmServer.py$/);
@@ -867,7 +830,7 @@ describe("runServe", () => {
       calls.push(args.join(" "));
       return { status: 0 };
     };
-    const handle = await runServe(
+    const handle = await serveFrom(
       ["mlx:org/text"],
       { port: 0, vlm: ["mlx:org/vlm"], hedgeLimit: 2 },
       deps,
@@ -884,18 +847,18 @@ describe("runServe", () => {
 
   it("refuses unsupported architectures before spawning", async () => {
     const model = recordedModel("org/vlm", true);
-    await expect(runServe([], { vlm: [model] }, deps)).rejects.toThrow("has been tested with");
+    await expect(serveFrom([], { vlm: [model] }, deps)).rejects.toThrow("has been tested with");
     expect(spawned).toEqual([]);
   });
 
-  it("refuses unused flags and drafts on vision chat", async () => {
+  it("refuses reply limits and drafts on vision chat", async () => {
     const model = visionChatModel();
-    await expect(runServe([], { vlm: [model], hedgeLimit: 2 }, deps)).rejects.toThrow(
-      "--hedge-limit is not taken",
-    );
     await expect(
-      runServe([], { vlm: [model], options: { [model]: { draft: model } } }, deps),
-    ).rejects.toThrow("--draft is not supported");
+      serveTargets([{ model, vlm: true, hedgeLimit: 2 }], { port: 0 }, deps),
+    ).rejects.toThrow("hedgeLimit is not taken by mlx_vlm.server");
+    await expect(
+      serveTargets([{ model, vlm: true, draft: model }], { port: 0 }, deps),
+    ).rejects.toThrow("draft is not taken by mlx_vlm.server");
     expect(spawned).toEqual([]);
   });
 
@@ -909,7 +872,7 @@ describe("runServe", () => {
     deps.fetch = (async () => {
       throw new Error("ECONNREFUSED");
     }) as typeof fetch;
-    await expect(runServe([], { vlm: ["mlx:org/vlm"], port: 0 }, deps)).rejects.toThrow(
+    await expect(serveFrom([], { vlm: ["mlx:org/vlm"], port: 0 }, deps)).rejects.toThrow(
       "mlx_vlm.server for org/vlm exited with 1 before it was ready.",
     );
     expect(killed).toBe(1);
@@ -917,19 +880,19 @@ describe("runServe", () => {
 
   it("refuses a non-chat model for the vision runtime", async () => {
     const model = recordedModel("org/embed", true, "embedding");
-    await expect(runServe([], { vlm: [model] }, deps)).rejects.toThrow("embedding");
-    await expect(runServe([], { vlm: ["z-image-turbo"] }, deps)).rejects.toThrow("image");
+    await expect(serveFrom([], { vlm: [model] }, deps)).rejects.toThrow("embedding");
+    await expect(serveFrom([], { vlm: ["z-image-turbo"] }, deps)).rejects.toThrow("image");
     expect(spawned).toEqual([]);
   });
 
   it("reports missing or incompatible vision dependencies before spawning", async () => {
     const model = visionChatModel();
     deps.exec = () => ({ status: 1 });
-    await expect(runServe([], { vlm: [model] }, deps)).rejects.toThrow(
+    await expect(serveFrom([], { vlm: [model] }, deps)).rejects.toThrow(
       "mlx-vlm==0.7.0 mlx-audio==0.5.4",
     );
     deps.exec = (_python, args) => ({ status: args[1].startsWith("import ") ? 0 : 1 });
-    await expect(runServe([], { vlm: [model] }, deps)).rejects.toThrow("other than 0.7.0");
+    await expect(serveFrom([], { vlm: [model] }, deps)).rejects.toThrow("other than 0.7.0");
     expect(spawned).toEqual([]);
   });
 
@@ -950,7 +913,7 @@ describe("runServe", () => {
     recordedModel("org/a", true);
     recordedModel("org/b", true);
     const d = recordedModel("org/d", true);
-    const handle = await runServe(
+    const handle = await serveFrom(
       ["mlx:org/a", "mlx:org/b"],
       { port: 0, options: { "mlx:org/a": { draft: "mlx:org/d", draftTokens: 3 } } },
       deps,
@@ -971,23 +934,20 @@ describe("runServe", () => {
     recordedModel("org/a", true);
     recordedModel("org/tts", true, "speech");
     await expect(
-      runServe(
+      serveFrom(
         ["diffusers:org/img"],
         { port: 0, options: { "diffusers:org/img": { draft: "mlx:org/a" } } },
         deps,
       ),
-    ).rejects.toThrow(
-      "--draft goes after a chat model, and diffusers:org/img is an image model. " +
-        "Write it after the chat model it drafts for: agency local serve <model> --draft mlx:org/a",
-    );
+    ).rejects.toThrow("draft is not taken by the image server for org/img (diffusers:org/img).");
     await expect(
-      runServe(
+      serveFrom(
         ["mlx:org/a"],
         { port: 0, options: { "mlx:org/a": { draft: "mlx:org/tts" } } },
         deps,
       ),
     ).rejects.toThrow(
-      "mlx:org/tts is a speech model, not a chat model. Serve it with: agency local serve --speech mlx:org/tts",
+      "mlx:org/tts is a speech model, not a chat model. Serve it with: agency local serve mlx:org/tts",
     );
     expect(spawned).toEqual([]);
   });
@@ -995,7 +955,7 @@ describe("runServe", () => {
   it("resolves, warns, starts one process per model, waits, then opens the door", async () => {
     const a = recordedModel("org/a", true);
     const b = recordedModel("org/b", true);
-    const handle = await runServe(["mlx:org/a", "mlx:org/b"], { port: 0 }, deps);
+    const handle = await serveFrom(["mlx:org/a", "mlx:org/b"], { port: 0 }, deps);
     expect(spawned[0][1].endsWith("/lib/cli/mlxChatServer.py")).toBe(true);
     expect(spawned[1][1].endsWith("/lib/cli/mlxChatServer.py")).toBe(true);
     expect(spawned.map((args) => [args[0], ...args.slice(2)])).toEqual([
@@ -1055,7 +1015,7 @@ describe("runServe", () => {
       probes.push(url);
       return new Response("{}", { status: 200 });
     }) as unknown as typeof fetch;
-    const handle = await runServe(["mlx:org/a"], { port: 0, embedding: ["mlx:org/emb"] }, deps);
+    const handle = await serveFrom(["mlx:org/a"], { port: 0, embedding: ["mlx:org/emb"] }, deps);
     expect(spawned.length).toBe(2);
     expect(spawned[0][1].endsWith("/lib/cli/mlxChatServer.py")).toBe(true);
     expect(spawned[0].slice(2, 4)).toEqual(["--model", a]);
@@ -1084,7 +1044,7 @@ describe("runServe", () => {
 
   it("refuses a catalog chat model passed with --embedding, before looking for its files", async () => {
     await expect(
-      runServe([], { port: 0, embedding: ["qwen3-coder-next-mlx"] }, deps),
+      serveFrom([], { port: 0, embedding: ["qwen3-coder-next-mlx"] }, deps),
     ).rejects.toThrow(
       "qwen3-coder-next-mlx is a chat model, not an embedding model. Serve it with: agency local serve qwen3-coder-next-mlx",
     );
@@ -1092,7 +1052,7 @@ describe("runServe", () => {
   });
 
   it("refuses an empty plan", async () => {
-    await expect(runServe([], { port: 0 }, deps)).rejects.toThrow("Name at least one model");
+    await expect(serveFrom([], { port: 0 }, deps)).rejects.toThrow("Name at least one model");
   });
 
   it("serves a model directory under the name run --local sends", async () => {
@@ -1100,7 +1060,7 @@ describe("runServe", () => {
     fs.mkdirSync(model);
     fs.writeFileSync(path.join(model, "config.json"), CHAT_CONFIG);
     fs.writeFileSync(path.join(model, "model.safetensors"), "");
-    const handle = await runServe(
+    const handle = await serveFrom(
       [model],
       { port: 0, maxTokens: 4096, python: "/my/python" },
       deps,
@@ -1126,7 +1086,7 @@ describe("runServe", () => {
 
   it("serves a model in a Hugging Face cache under its repo id", async () => {
     const snapshot = hubModel("org/hub", "abc123");
-    const handle = await runServe(["mlx:org/hub"], { port: 0 }, deps);
+    const handle = await serveFrom(["mlx:org/hub"], { port: 0 }, deps);
     // The process starts on the snapshot, but the model is named by its repo
     // id, which is what `run --local mlx:org/hub` sends.
     expect(spawned[0]).toContain(snapshot);
@@ -1140,30 +1100,30 @@ describe("runServe", () => {
     fs.mkdirSync(older, { recursive: true });
     fs.writeFileSync(path.join(older, "config.json"), CHAT_CONFIG);
     fs.writeFileSync(path.join(older, "model.safetensors"), "xxxxxxxx");
-    const handle = await runServe(["mlx:org/hub@def456"], { port: 0 }, deps);
+    const handle = await serveFrom(["mlx:org/hub@def456"], { port: 0 }, deps);
     expect(spawned[0]).toContain(older);
     await handle.close();
   });
 
   it("refuses a pinned revision the cache does not hold", async () => {
     hubModel("org/hub", "abc123");
-    await expect(runServe(["mlx:org/hub@ffffff"], { port: 0 }, deps)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/hub@ffffff"], { port: 0 }, deps)).rejects.toThrow(
       /holds org\/hub at abc123, and you asked for ffffff/,
     );
   });
 
   it("refuses a GGUF model", async () => {
-    await expect(runServe(["smollm2-135m"], {}, deps)).rejects.toThrow(
+    await expect(serveFrom(["smollm2-135m"], {}, deps)).rejects.toThrow(
       '"smollm2-135m" is a GGUF model. agency local serve is for MLX and diffusers models; run it with agency run --local smollm2-135m instead.',
     );
   });
 
   it("refuses a model that is not downloaded, or only partly", async () => {
-    await expect(runServe(["mlx:org/missing"], {}, deps)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/missing"], {}, deps)).rejects.toThrow(
       "org/missing is not downloaded. Run:\n  agency local download mlx:org/missing",
     );
     recordedModel("org/half", false);
-    await expect(runServe(["mlx:org/half"], {}, deps)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/half"], {}, deps)).rejects.toThrow(
       "org/half is not downloaded. Run:\n  agency local download mlx:org/half",
     );
     expect(spawned).toEqual([]);
@@ -1172,10 +1132,10 @@ describe("runServe", () => {
   it("refuses a Python without mlx_lm, or without a Python, before starting anything", async () => {
     recordedModel("org/a", true);
     await expect(
-      runServe(["mlx:org/a"], {}, { ...deps, exec: () => ({ status: 1 }) }),
+      serveFrom(["mlx:org/a"], {}, { ...deps, exec: () => ({ status: 1 }) }),
     ).rejects.toThrow(/cannot import mlx_lm/);
     await expect(
-      runServe(
+      serveFrom(
         ["mlx:org/a"],
         {},
         { ...deps, exec: () => ({ status: null, error: { code: "ENOENT" } }) },
@@ -1186,20 +1146,20 @@ describe("runServe", () => {
 
   it("refuses a pinned revision the record does not match, and keeps the pin in the command", async () => {
     const model = recordedModel("org/a", true);
-    await expect(runServe(["mlx:org/a@9c1f0a2"], {}, deps)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/a@9c1f0a2"], {}, deps)).rejects.toThrow(
       `${model} holds org/a at abc, and you asked for 9c1f0a2. Run:\n  agency local download mlx:org/a@9c1f0a2`,
     );
-    await expect(runServe(["mlx:org/b@abc"], {}, deps)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/b@abc"], {}, deps)).rejects.toThrow(
       "org/b is not downloaded. Run:\n  agency local download mlx:org/b@abc",
     );
-    const handle = await runServe(["mlx:org/a@ab"], { port: 0 }, deps);
+    const handle = await serveFrom(["mlx:org/a@ab"], { port: 0 }, deps);
     expect(handle.models).toEqual(["org/a"]);
     await handle.close();
   });
 
   it("refuses the same model twice", async () => {
     recordedModel("org/a", true);
-    await expect(runServe(["mlx:org/a", "mlx:org/a"], {}, deps)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/a", "mlx:org/a"], {}, deps)).rejects.toThrow(
       "org/a is named twice.",
     );
   });
@@ -1223,7 +1183,7 @@ describe("runServe", () => {
         throw new Error("ECONNREFUSED");
       }) as unknown as typeof fetch,
     };
-    await expect(runServe(["mlx:org/a", "mlx:org/b"], { port: 0 }, failing)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/a", "mlx:org/b"], { port: 0 }, failing)).rejects.toThrow(
       "mlx_lm.server for org/b exited with 1 before it was ready.",
     );
     expect(killed).toBe(2);
@@ -1247,7 +1207,7 @@ describe("runServe", () => {
         return new Promise<Response>(() => {});
       }) as unknown as typeof fetch,
     };
-    await expect(runServe(["mlx:org/a", "mlx:org/b"], { port: 0 }, failing)).rejects.toThrow(
+    await expect(serveFrom(["mlx:org/a", "mlx:org/b"], { port: 0 }, failing)).rejects.toThrow(
       "mlx_lm.server for org/a exited with 9 before it was ready.",
     );
     // Only b is told to stop: a had already exited.
@@ -1257,7 +1217,7 @@ describe("runServe", () => {
   it("does not report a child that exits just before close(), as on Ctrl-C", async () => {
     recordedModel("org/a", true);
     let child: ReturnType<typeof fakeChild> | undefined;
-    const handle = await runServe(
+    const handle = await serveFrom(
       ["mlx:org/a"],
       { port: 0 },
       {
@@ -1280,7 +1240,7 @@ describe("runServe", () => {
   it("reports a process that dies after it was ready, and stays quiet after close", async () => {
     recordedModel("org/a", true);
     let child: ReturnType<typeof fakeChild> | undefined;
-    const handle = await runServe(
+    const handle = await serveFrom(
       ["mlx:org/a"],
       { port: 0 },
       {
@@ -1308,7 +1268,7 @@ describe("runServe", () => {
       imports.push(args[1]);
       return { status: 0 };
     };
-    const handle = await runServe([], { port: 0, speech: ["mlx:org/tts"] }, deps);
+    const handle = await serveFrom([], { port: 0, speech: ["mlx:org/tts"] }, deps);
     expect(imports).toEqual(["import mlx_audio"]);
     expect(spawned.length).toBe(1);
     expect(spawned[0][1].endsWith("/lib/cli/mlxSpeechServer.py")).toBe(true);
@@ -1340,7 +1300,7 @@ describe("runServe", () => {
       imports.push(args[1]);
       return { status: 0 };
     };
-    const handle = await runServe([], { port: 0, image: ["diffusers:org/img"] }, deps);
+    const handle = await serveFrom([], { port: 0, image: ["diffusers:org/img"] }, deps);
     expect(imports).toEqual([
       "import torch",
       "import torchvision",
@@ -1378,7 +1338,7 @@ describe("runServe", () => {
       imports.push(args[1]);
       return { status: 0 };
     };
-    const handle = await runServe(["mlx:org/tagger", "mlx:org/florence"], { port: 0 }, deps);
+    const handle = await serveFrom(["mlx:org/tagger", "mlx:org/florence"], { port: 0 }, deps);
     expect(imports).toEqual(["import onnxruntime", "import torch", "import transformers"]);
     expect(spawned[0][1].endsWith("/lib/cli/visionServer.py")).toBe(true);
     expect(spawned[0].slice(2)).toEqual([
@@ -1407,7 +1367,7 @@ describe("runServe", () => {
     const img = diffusersModel("org/img");
     recordedModel("org/a", true);
     deps.adaptersDir = "/home/me/adapters";
-    const handle = await runServe(["diffusers:org/img", "mlx:org/a"], { port: 0 }, deps);
+    const handle = await serveFrom(["diffusers:org/img", "mlx:org/a"], { port: 0 }, deps);
     expect(spawned[0].slice(2)).toEqual([
       "--model",
       img,
@@ -1423,7 +1383,7 @@ describe("runServe", () => {
   });
 
   it("refuses to serve a ControlNet, naming where it is loaded from", async () => {
-    await expect(runServe(["controlnet-scribble-sdxl"], { port: 0 }, deps)).rejects.toThrow(
+    await expect(serveFrom(["controlnet-scribble-sdxl"], { port: 0 }, deps)).rejects.toThrow(
       "controlnet-scribble-sdxl is a ControlNet, which is not served: an SDXL image server loads it from client.controlnetsDir when a request names it. Serve the image model instead.",
     );
     const dir = path.join(cacheDir, "cn");
@@ -1433,7 +1393,7 @@ describe("runServe", () => {
       JSON.stringify({ _class_name: "ControlNetModel" }),
     );
     fs.writeFileSync(path.join(dir, "diffusion_pytorch_model.safetensors"), "x");
-    await expect(runServe([dir], { port: 0 }, deps)).rejects.toThrow(
+    await expect(serveFrom([dir], { port: 0 }, deps)).rejects.toThrow(
       `${dir} is a ControlNet directory, which is not served`,
     );
     expect(spawned).toEqual([]);
@@ -1441,7 +1401,7 @@ describe("runServe", () => {
 
   it("serves a diffusers model named without a flag, reading its kind from its files", async () => {
     const img = diffusersModel("org/img");
-    const handle = await runServe(["diffusers:org/img"], { port: 0 }, deps);
+    const handle = await serveFrom(["diffusers:org/img"], { port: 0 }, deps);
     expect(spawned[0][1].endsWith("/lib/cli/diffusersImageServer.py")).toBe(true);
     expect(spawned[0].slice(2)).toEqual(["--model", img, "--host", "127.0.0.1", "--port", "9000"]);
     expect(log).toContain("  org/img  [diffusers]  (images)");
@@ -1457,20 +1417,20 @@ describe("runServe", () => {
     return model;
   }
 
-  it("refuses a directory whose files say nothing, naming the flags that say it", async () => {
+  it("refuses a directory whose files say nothing, naming the config entries that say it", async () => {
     const model = mysteryModel();
-    const refusal = runServe([model], { port: 0 }, deps);
+    const refusal = serveFrom([model], { port: 0 }, deps);
     await expect(refusal).rejects.toThrow(
       `agency cannot tell from its files what kind of model ${model} is.`,
     );
-    await expect(refusal).rejects.toThrow(`agency local serve --embedding ${model}`);
+    await expect(refusal).rejects.toThrow(`{"model": "${model}", "kind": "embedding"}`);
     await expect(refusal).rejects.not.toThrow("download --kind");
     expect(spawned).toEqual([]);
   });
 
   it("takes the kind from a flag when the files say nothing", async () => {
     const model = mysteryModel();
-    const handle = await runServe([], { port: 0, embedding: [model] }, deps);
+    const handle = await serveFrom([], { port: 0, embedding: [model] }, deps);
     expect(spawned[0][1].endsWith("/lib/cli/mlxEmbedServer.py")).toBe(true);
     await handle.close();
   });
@@ -1479,14 +1439,14 @@ describe("runServe", () => {
     // An embedding model whose config names a ForCausalLM class, which the
     // file rules read as chat.
     recordedModel("org/emb-causal", true);
-    const handle = await runServe([], { port: 0, embedding: ["mlx:org/emb-causal"] }, deps);
+    const handle = await serveFrom([], { port: 0, embedding: ["mlx:org/emb-causal"] }, deps);
     expect(spawned[0][1].endsWith("/lib/cli/mlxEmbedServer.py")).toBe(true);
     await handle.close();
   });
 
-  it("refuses a flag the catalog disagrees with", async () => {
-    await expect(runServe([], { port: 0, image: ["qwen3-tts-mlx"] }, deps)).rejects.toThrow(
-      "qwen3-tts-mlx is a speech model, not an image model. Serve it with: agency local serve --speech qwen3-tts-mlx",
+  it("refuses a kind the catalog disagrees with", async () => {
+    await expect(serveFrom([], { port: 0, image: ["qwen3-tts-mlx"] }, deps)).rejects.toThrow(
+      "qwen3-tts-mlx is a speech model, not an image model. Serve it with: agency local serve qwen3-tts-mlx",
     );
     expect(spawned).toEqual([]);
   });
@@ -1499,17 +1459,19 @@ describe("runServe", () => {
       imports.push(args[1]);
       return { status: 0 };
     };
-    const handle = await runServe(["mlx:org/a"], { port: 0, speech: ["mlx:org/tts"] }, deps);
+    const handle = await serveFrom(["mlx:org/a"], { port: 0, speech: ["mlx:org/tts"] }, deps);
     expect(imports).toEqual(["import mlx_lm", "import llguidance", "import mlx_audio"]);
     await handle.close();
   });
 
-  it("refuses a chat model passed with --speech, and a speech model passed with --embedding", async () => {
-    await expect(runServe([], { port: 0, speech: ["qwen3-coder-next-mlx"] }, deps)).rejects.toThrow(
+  it("refuses a chat model given the kind speech, and a speech model given the kind embedding", async () => {
+    await expect(
+      serveFrom([], { port: 0, speech: ["qwen3-coder-next-mlx"] }, deps),
+    ).rejects.toThrow(
       "qwen3-coder-next-mlx is a chat model, not a speech model. Serve it with: agency local serve qwen3-coder-next-mlx",
     );
-    await expect(runServe([], { port: 0, embedding: ["qwen3-tts-mlx"] }, deps)).rejects.toThrow(
-      "qwen3-tts-mlx is a speech model, not an embedding model. Serve it with: agency local serve --speech qwen3-tts-mlx",
+    await expect(serveFrom([], { port: 0, embedding: ["qwen3-tts-mlx"] }, deps)).rejects.toThrow(
+      "qwen3-tts-mlx is a speech model, not an embedding model. Serve it with: agency local serve qwen3-tts-mlx",
     );
     expect(spawned).toEqual([]);
   });
@@ -1527,7 +1489,7 @@ describe("runServe", () => {
         throw new Error("ECONNREFUSED");
       }) as unknown as typeof fetch,
     };
-    await expect(runServe([], { port: 0, speech: ["mlx:org/tts"] }, failing)).rejects.toThrow(
+    await expect(serveFrom([], { port: 0, speech: ["mlx:org/tts"] }, failing)).rejects.toThrow(
       "the speech server for org/tts exited with 1 before it was ready.",
     );
   });
@@ -1653,7 +1615,7 @@ describe("runServe", () => {
     it("spawns only the models that are not lazy before the door opens", async () => {
       recordedModel("org/a", true);
       recordedModel("org/b", true);
-      const handle = await runServe(["mlx:org/a"], { port: 0, lazy: ["mlx:org/b"] }, deps);
+      const handle = await serveFrom(["mlx:org/a"], { port: 0, lazy: ["mlx:org/b"] }, deps);
       try {
         expect(spawned).toHaveLength(1);
         expect(handle.models).toEqual(["org/a", "org/b"]);
@@ -1666,7 +1628,7 @@ describe("runServe", () => {
 
     it("opens the door at once when every model is lazy, and loads one on its first request", async () => {
       recordedModel("org/a", true);
-      const handle = await runServe([], { port: 0, lazy: ["mlx:org/a"] }, deps);
+      const handle = await serveFrom([], { port: 0, lazy: ["mlx:org/a"] }, deps);
       try {
         expect(spawned).toEqual([]);
         // The fake process answers nothing, so the forwarded request fails;
@@ -1683,68 +1645,11 @@ describe("runServe", () => {
       }
     });
 
-    it("attaches a draft written after --lazy to that model", () => {
-      expect(groupServeArgv(["--lazy", "b", "--draft", "c"], SERVE_FLAGS)).toEqual([
-        { model: "b", draft: "c" },
-      ]);
-      expect(targetsFromFlags([], { lazy: ["b"], options: { b: { draft: "c" } } })).toEqual([
-        { model: "b", flag: "--lazy", lazy: true, draft: "c" },
-      ]);
-    });
-
-    it("refuses a model named plainly and with --lazy", async () => {
-      recordedModel("org/a", true);
-      await expect(runServe(["mlx:org/a"], { port: 0, lazy: ["mlx:org/a"] }, deps)).rejects.toThrow(
-        "org/a is named twice.",
-      );
-    });
-
-    it("joins --vlm and --lazy for one model into one lazy plan", async () => {
-      visionChatModel();
-      const handle = await runServe(
-        [],
-        { port: 0, vlm: ["mlx:org/vlm"], lazy: ["mlx:org/vlm"] },
-        deps,
-      );
-      try {
-        expect(handle.models).toEqual(["org/vlm"]);
-        expect(spawned).toEqual([]);
-        await handle.load("org/vlm");
-        expect(spawned[0][1]).toMatch(/mlxVlmServer.py$/);
-      } finally {
-        await handle.close();
-      }
-    });
-
-    it("keeps a draft written after the --lazy mention of a paired model", async () => {
-      // mlx-vlm takes no draft, so keeping it means refusing it. Dropping
-      // it would start the model without the draft and say nothing.
-      visionChatModel();
-      recordedModel("org/small", true);
-      await expect(
-        runServe(
-          [],
-          {
-            port: 0,
-            vlm: ["mlx:org/vlm"],
-            lazy: ["mlx:org/vlm"],
-            options: { "mlx:org/vlm": { draft: "mlx:org/small" } },
-          },
-          deps,
-        ),
-      ).rejects.toThrow("--draft is not supported by mlx_vlm.server for org/vlm.");
-    });
-
-    it("does not open the picker when only --lazy names a model", () => {
-      // The picker check reads NAMING_FLAGS, so --lazy counts as naming.
-      expect(targetsFromFlags([], { lazy: ["a"] })).toHaveLength(1);
-    });
-
     it("leaves lazy models out of the memory warning", async () => {
       recordedModel("org/a", true);
       recordedModel("org/b", true);
       // Each fixture model records 600 MB; the machine has 1 GB.
-      const handle = await runServe(["mlx:org/a"], { port: 0, lazy: ["mlx:org/b"] }, deps);
+      const handle = await serveFrom(["mlx:org/a"], { port: 0, lazy: ["mlx:org/b"] }, deps);
       try {
         expect(log.join("\n")).not.toContain("Warning: these models total");
       } finally {
@@ -1757,7 +1662,7 @@ describe("runServe", () => {
     it("waits for every process to exit, and refuses requests meanwhile", async () => {
       recordedModel("org/a", true);
       let release: () => void = () => {};
-      const handle = await runServe(
+      const handle = await serveFrom(
         ["mlx:org/a"],
         { port: 0 },
         {
@@ -1792,14 +1697,14 @@ describe("runServe", () => {
 
     it("is one close however many times it is asked for", async () => {
       recordedModel("org/a", true);
-      const handle = await runServe(["mlx:org/a"], { port: 0 }, exitingDeps());
+      const handle = await serveFrom(["mlx:org/a"], { port: 0 }, exitingDeps());
       await Promise.all([handle.close(), handle.close()]);
       expect(killed).toBe(1);
     });
 
     it("closes on the shutdown route, and says a shutdown was requested", async () => {
       recordedModel("org/a", true);
-      const handle = await runServe(["mlx:org/a"], { port: 0 }, exitingDeps());
+      const handle = await serveFrom(["mlx:org/a"], { port: 0 }, exitingDeps());
       const res = await fetch(`${handle.url}/agency/shutdown`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -1815,7 +1720,7 @@ describe("runServe", () => {
 
   it("reports the port the operating system chose, and the matching address", async () => {
     recordedModel("org/a", true);
-    const handle = await runServe(["mlx:org/a"], { port: 0 }, deps);
+    const handle = await serveFrom(["mlx:org/a"], { port: 0 }, deps);
     try {
       expect(handle.port).toBeGreaterThan(0);
       expect(handle.url).toBe(`http://127.0.0.1:${handle.port}/v1`);
@@ -1827,7 +1732,7 @@ describe("runServe", () => {
   it("reports each model's state, and unloads and loads one on request", async () => {
     recordedModel("org/a", true);
     recordedModel("org/b", true);
-    const handle = await runServe(["mlx:org/a", "mlx:org/b"], { port: 0 }, exitingDeps());
+    const handle = await serveFrom(["mlx:org/a", "mlx:org/b"], { port: 0 }, exitingDeps());
     try {
       const states = () => handle.status().map((row) => [row.model, row.state]);
       expect(states()).toEqual([
@@ -1851,7 +1756,7 @@ describe("runServe", () => {
   describe("serve, from agency-lang/local", () => {
     it("serves a model named by a string, on a port of its own", async () => {
       recordedModel("org/a", true);
-      const server = await serveWithDeps(["mlx:org/a"], { port: 0 }, deps);
+      const server = await serveWithDeps({ port: 0, models: ["mlx:org/a"] }, {}, deps);
       try {
         expect(server.models).toEqual(["org/a"]);
         expect(server.port).toBeGreaterThan(0);
@@ -1869,7 +1774,7 @@ describe("runServe", () => {
       recordedModel("org/big", true);
       const small = recordedModel("org/small", true);
       const server = await serveWithDeps(
-        [{ model: "mlx:org/big", draft: "mlx:org/small", draftTokens: 3 }],
+        { models: [{ model: "mlx:org/big", draft: "mlx:org/small", draftTokens: 3 }] },
         {},
         deps,
       );
@@ -1882,7 +1787,7 @@ describe("runServe", () => {
 
     it("serves a chat model with mlx-vlm when vlm is set", async () => {
       const model = visionChatModel();
-      const server = await serveWithDeps([{ model, vlm: true }], {}, deps);
+      const server = await serveWithDeps({ models: [{ model, vlm: true }] }, {}, deps);
       try {
         expect(spawned[0][1]).toMatch(/mlxVlmServer.py$/);
         expect(spawned[0].slice(2, 4)).toEqual(["--model", model]);
@@ -1894,7 +1799,11 @@ describe("runServe", () => {
     it("serves a model as the kind it is given", async () => {
       // The files of this model say chat. The caller says embedding.
       recordedModel("org/emb", true);
-      const server = await serveWithDeps([{ model: "mlx:org/emb", kind: "embedding" }], {}, deps);
+      const server = await serveWithDeps(
+        { models: [{ model: "mlx:org/emb", kind: "embedding" }] },
+        {},
+        deps,
+      );
       try {
         expect(spawned[0][1]).toMatch(/mlxEmbedServer.py$/);
       } finally {
@@ -1904,7 +1813,7 @@ describe("runServe", () => {
 
     it("unloads a model on request, and says so in its status", async () => {
       recordedModel("org/a", true);
-      const server = await serveWithDeps(["mlx:org/a"], {}, exitingDeps());
+      const server = await serveWithDeps({ models: ["mlx:org/a"] }, {}, exitingDeps());
       try {
         await server.unload("org/a");
         expect(server.status()).toMatchObject([{ model: "org/a", state: "stopped" }]);
@@ -1915,7 +1824,7 @@ describe("runServe", () => {
 
     it("serves a lazy model with its runtime, and spawns nothing for it until a request", async () => {
       const model = visionChatModel();
-      const server = await serveWithDeps([{ model, lazy: true, vlm: true }], {}, deps);
+      const server = await serveWithDeps({ models: [{ model, lazy: true, vlm: true }] }, {}, deps);
       try {
         expect(spawned).toEqual([]);
         expect(server.status()).toMatchObject([{ model, state: "stopped" }]);
@@ -1928,9 +1837,37 @@ describe("runServe", () => {
 
     it("sends what the server would print to log", async () => {
       recordedModel("org/a", true);
-      const server = await serveWithDeps(["mlx:org/a"], {}, deps);
+      const server = await serveWithDeps({ models: ["mlx:org/a"] }, {}, deps);
       await server.close();
       expect(log.join("\n")).toContain("Serving 1 model on");
+    });
+
+    it("refuses a bad config with the zod path", async () => {
+      await expect(
+        serveWithDeps({ models: [{ model: "a", backend: "ollama" as "mlx" }] }, {}, deps),
+      ).rejects.toThrow(/models\[0\]\.backend/);
+      expect(spawned).toEqual([]);
+    });
+
+    it("listens on a free port when the config gives none", async () => {
+      recordedModel("org/a", true);
+      const server = await serveWithDeps({ models: ["mlx:org/a"] }, {}, deps);
+      try {
+        expect(server.port).toBeGreaterThan(0);
+        expect(server.port).not.toBe(8080);
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("passes its python option on", async () => {
+      recordedModel("org/a", true);
+      const server = await serveWithDeps({ models: ["mlx:org/a"] }, { python: "/my/python" }, deps);
+      try {
+        expect(spawned[0][0]).toBe("/my/python");
+      } finally {
+        await server.close();
+      }
     });
   });
 });
@@ -2108,15 +2045,6 @@ describe("pickModelsToServe", () => {
   });
 });
 
-it("groups --vlm as a model and keeps its draft attached", () => {
-  expect(
-    groupServeArgv(["--vlm", "vision", "--draft", "small"], {
-      "--vlm": "required",
-      "--draft": "required",
-    }),
-  ).toEqual([{ model: "vision", draft: "small" }]);
-});
-
 it("shows text and image chat examples together", () => {
   const banner = servingBanner(8080, [
     { name: "text", kind: "chat", runtime: "mlx-lm" },
@@ -2125,27 +2053,6 @@ it("shows text and image chat examples together", () => {
   expect(banner).toContain("agency run --local mlx:text");
   expect(banner).toContain("vision  (chat with images)");
   expect(banner).toContain('image("photo.png")');
-});
-
-describe("targetsFromFlags", () => {
-  it("makes one target per plain argument, with the options written after it", () => {
-    expect(
-      targetsFromFlags(["a", "b"], { options: { a: { draft: "d", draftTokens: 3 } } }),
-    ).toEqual([{ model: "a", draft: "d", draftTokens: 3 }, { model: "b" }]);
-  });
-
-  it("gives a flagged model its flag's kind, and the runtime when the flag has one", () => {
-    expect(targetsFromFlags([], { image: ["img"], vlm: ["see"], embedding: ["emb"] })).toEqual([
-      { model: "emb", kind: "embedding", flag: "--embedding" },
-      { model: "img", kind: "image", flag: "--image" },
-      { model: "see", kind: "chat", flag: "--vlm", runtime: "mlx-vlm" },
-    ]);
-  });
-
-  it("lists plain arguments before flagged ones", () => {
-    const targets = targetsFromFlags(["a"], { speech: ["tts"] });
-    expect(targets.map((target) => target.model)).toEqual(["a", "tts"]);
-  });
 });
 
 describe("spawnOptions", () => {

@@ -151,17 +151,21 @@ rather than a new `engine` (the architecture review, same day).
 
 ```
 agency local serve gemma-4 qwen3.5-2b      # serve these, all loaded at startup
-agency local serve --config serve.json     # anything more
+agency local serve --file serve.json       # anything more
 agency local serve                         # the picker, as today
 ```
 
 The command line keeps only these:
 - the model names;
-- `--config <path>`;
+- `--file <path>`;
 - `--port`, which overrides the file's `port`;
 - `--log-prompts` and the CLI's `--verbose`.
 
-Names and `--config` together are refused (my call): one place says what
+The flag is `--file`, not `--config` as first written: the whole CLI
+already has `-c, --config <path>` for an agency.json, and commander refuses
+a second `--config` on `serve` (found while building).
+
+Names and `--file` together are refused (my call): one place says what
 is served.
 
 **Removed from the command line:** `--lazy`, `--draft`, `--draft-tokens`,
@@ -564,7 +568,7 @@ Unit tests with the existing fakes (`PoolDeps`, `ServeDeps`):
 - Config: a good file parses; a misspelt key, a wrong type and an unknown
   backend each fail with their path; a string in `models` is an entry; a
   relative path is taken from the file's folder; `--port` overrides;
-  names with `--config` are refused; the checks beyond the schema; the
+  names with `--file` are refused; the checks beyond the schema; the
   backend is read from the files, and a contradicting one is refused.
   The tests of `serveArgv.ts` go with it.
 

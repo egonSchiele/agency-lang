@@ -58,7 +58,7 @@ agency local serve mlx:mlx-community/Qwen3-Coder-Next-4bit
 agency run --local mlx:mlx-community/Qwen3-Coder-Next-4bit my.agency
 ```
 
-Serving needs a Python with `mlx-lm` installed. Agency looks for it at `--python`, then `client.mlx.python` in `agency.json`, then `AGENCY_MLX_PYTHON`, then `~/.agency-agent/mlx-env/bin/python`. When it cannot find one, it prints the commands to create that environment:
+Serving needs a Python with `mlx-lm` installed. Agency looks for it at `client.mlx.python` in `agency.json`, then `AGENCY_MLX_PYTHON`, then `~/.agency-agent/mlx-env/bin/python`. (`serve()` from `agency-lang/local` also takes a `python` option.) When it cannot find one, it prints the commands to create that environment:
 
 ```bash
 python3.12 -m venv ~/.agency-agent/mlx-env
@@ -106,17 +106,19 @@ agency local download mlx:mlx-community/Qwen3-Coder-Next-4bit@7b9321e   # a pinn
 agency local serve                                     # pick from what you have downloaded
 agency local serve mlx:mlx-community/Qwen3-Coder-Next-4bit coder
 agency local serve --port 8080 --verbose coder         # ...and log every request and reply in full
+agency local serve --file serve.json                   # anything more: see "The serve config"
 ```
 
-Models that are not chat models need a flag, because they answer a different route and run a different program:
+The command line takes model names, `--file`, `--port`, and `--log-prompts` (or the CLI's `--verbose`). Each model named on it is loaded at startup. Everything else about a model, such as loading it on demand, a draft, or its reply limits, goes in a serve config file. Names and `--file` cannot be given together.
+
+Models that are not chat models answer a different route and run a different program. `serve` reads each model's kind from the catalog, the download's record, or its files, so they are named like any other:
 
 ```bash
-agency local serve coder --embedding qwen3-embedding-4b-mlx   # /v1/embeddings
-agency local serve --speech qwen3-tts-mlx                     # /v1/audio/speech
-agency local serve --speech orpheus-3b-mlx --speech qwen3-tts-mlx
+agency local serve coder qwen3-embedding-4b-mlx   # chat, and /v1/embeddings
+agency local serve qwen3-tts-mlx orpheus-3b-mlx   # /v1/audio/speech
 ```
 
-Both flags are repeatable, and either can be combined with chat models in the same command. A speech model needs `mlx-audio` in the same Python:
+A speech model needs `mlx-audio` in the same Python:
 
 ```bash
 ~/.agency-agent/mlx-env/bin/pip install mlx-audio==0.5.4
@@ -130,27 +132,70 @@ curl -s http://127.0.0.1:8080/v1/audio/speech -H 'content-type: application/json
   -o hello.wav
 ```
 
-The catalog knows which models are which, so `agency local serve qwen3-tts-mlx` starts the speech server with no flag, and `--embedding qwen3-tts-mlx` is refused before anything loads, naming the command that works. Some models load a second repo by name: `agency local download orpheus-3b-mlx` fetches its audio decoder as well, which is what lets it start with no network.
+The catalog knows which models are which, so a config entry that gives `qwen3-tts-mlx` the kind `embedding` is refused before anything loads, naming the command that works. Some models load a second repo by name: `agency local download orpheus-3b-mlx` fetches its audio decoder as well, which is what lets it start with no network.
 
-A model that does not fit in memory beside the others can be served on demand with `--lazy`:
+A model that does not fit in memory beside the others can be served on demand with `"lazy": true`:
 
-```bash
-agency local serve florence-2 --lazy z-image-turbo --lazy flux2-klein-9b
+```json
+{
+  "models": [
+    "florence-2",
+    { "model": "z-image-turbo", "lazy": true },
+    { "model": "flux2-klein-9b", "lazy": true }
+  ]
+}
 ```
 
-This serves three models. `florence-2` loads before the port opens and stays loaded, as every model does without the flag. The two image models load on the first request that names each of them, and that request waits for the load. When a lazy model does not fit, the server stops the lazy model that has been idle longest to make room. A model that is not lazy is never stopped for one that is. All three names appear in `GET /v1/models` as soon as the port opens, and `GET /v1/agency/status` says which are loaded.
+This serves three models. `florence-2` loads before the port opens and stays loaded, as every model does unless it is lazy. The two image models load on the first request that names each of them, and that request waits for the load. When a lazy model does not fit, the server stops the lazy model that has been idle longest to make room. A model that is not lazy is never stopped for one that is. All three names appear in `GET /v1/models` as soon as the port opens, and `GET /v1/agency/status` says which are loaded.
 
-`--lazy` names a model, so a lazy model is not also written as a plain argument; `z-image-turbo --lazy z-image-turbo` is refused. To force a kind, give the kind flag as well: `--vlm qwen3.5-9b --lazy qwen3.5-9b`. A `--draft` written after `--lazy <model>` belongs to that model.
+### The serve config
+
+`agency local serve --file serve.json` reads what to serve from a JSON file, and `serve()` in `agency-lang/local` takes the same object. Unknown keys are errors, each reported with its path, such as `models[2].backend`.
+
+```json
+{
+  "port": 8080,
+  "maxTokens": 16384,
+  "models": [
+    "qwen3.5-2b",
+    { "model": "qwen3-coder-30b-a3b-mlx", "reasoningBudget": 8000 },
+    { "model": "some-vision-chat-mlx", "vlm": true },
+    { "model": "mlx:org/embedder", "kind": "embedding" },
+    { "model": "big-model-mlx", "draft": "small-model-mlx", "draftTokens": 3 }
+  ]
+}
+```
+
+| Server field | Type | Default |
+|---|---|---|
+| `port` | int 0–65535 | `--port`, else 8080 on the command line; any free port from `serve()` |
+| `maxTokens` | int > 0 | 16384: the longest reply the server allows |
+| `logPrompts` | bool | false |
+| `models` | names or model entries, at least one | — |
+
+| Model field | Type | Means |
+|---|---|---|
+| `model` | string | any name `agency local` takes; a path starting with `./` or `../` is taken from the file's folder |
+| `kind` | `chat` `embedding` `speech` `image` `vision` | only when the files don't say |
+| `backend` | `mlx` `llama-cpp` `diffusers` | optional; read from the model when left out, and refused when it contradicts the files |
+| `vlm` | bool | a chat model on mlx-vlm, so it reads images |
+| `lazy` | bool | load on its first request, and stop it when idle and memory is short |
+| `draft`, `draftTokens` | string, int > 0 | a smaller model of the same family that drafts tokens for this one, and how many it guesses at a time (default 4) |
+| `reasoningBudget`, `hedgeLimit`, `repeatLimit` | int ≥ 0 | the reply limits for this model; 0 turns one off |
+| `limitAnswers` | bool | watch answers for loops too, not only thinking |
+| `prefillStep` | int > 0 | tokens of prompt read per pass (default: 2048, 4096, or 8192 by the machine's memory) |
+
+A field the model's program does not take is refused, naming the model: `draft` and the reply limits are for a chat model on mlx_lm, and `vlm` for an MLX chat model. A model named twice, even under two spellings, is refused. The Python to serve with is a setting for the machine, so it is `client.mlx.python` in `agency.json`, not a field here.
 
 The decision whether a model fits is an estimate: its size on disk, plus 4 GB for an image model or 1 GB for any other kind, against the memory available now less a small reserve. `AGENCY_ALLOW_MEMORY_OVERCOMMIT=1` loads a lazy model even when the estimate says no, for a machine where it is too cautious.
 
 Three routes under `/v1/agency/` are about the server itself. `GET /v1/agency/status` lists each model's state. `POST /v1/agency/cancel` with `{"model": "..."}` ends every request running on that model. `POST /v1/agency/shutdown` stops the server, which then exits as it does on Ctrl-C. The two POST routes take `content-type: application/json`, and all three answer requests made to `127.0.0.1` or `localhost` only.
 
-Image models run on diffusers rather than MLX. Any diffusers model is served as an image model, with or without `--image`:
+Image models run on diffusers rather than MLX. Any diffusers model is served as an image model:
 
 ```bash
 agency local download z-image-turbo
-agency local serve --image z-image-turbo                      # /v1/images/generations
+agency local serve z-image-turbo                              # /v1/images/generations
 ```
 
 An image model is named by a catalog name, a `diffusers:` URI such as `diffusers:Tongyi-MAI/Z-Image-Turbo`, or a directory holding `model_index.json`. It needs torch and diffusers in the same Python, and no MLX packages:
@@ -218,7 +263,7 @@ A gated repo needs `HF_TOKEN` set to a token that has accepted its terms. The to
 | `agency local --model-dir <path> <subcommand>` | Use `<path>` as the models directory for this run, ahead of `AGENCY_MODELS_DIR` and `client.modelsDir`. A Hugging Face cache under it is read too, so pointing at `hf/hub` lists and serves what another tool downloaded. |
 | `agency local list [--kind <kind>]` | Show the full catalog with each model's kind and backend, and a checkmark and on-disk size for downloaded models, in kind order: chat, embedding, speech, image. `--kind` shows one kind. The first line names the models directory. Files that match no catalog entry appear under `OTHER FILES` with their kind. Add `-l` / `--long` to print each model's description on its own line below its row. Works without `smoltalk-llama-cpp` installed. |
 | `agency local download [value] [--kind <kind>]` | Download a model if not already cached; prints the source it resolved to and the local path. The download records what kind of model it is (chat, embedding, speech, or image) from the catalog or from its files, so `serve` needs no flag; `--kind` says it for a repo whose files do not. `--kind` is refused for a directory or a `.gguf` file, which keep no record; name the kind when serving a directory instead. `<value>` may be a curated short name, an alias, an `hf:` URI, or an existing `.gguf` path. With no value, opens an interactive picker (in scripts it prints the catalog and exits 1 instead). An `mlx:` URI downloads the whole repo into `<modelsDir>/mlx/<org>--<repo>`, resuming if interrupted. A `diffusers:` URI downloads into `<modelsDir>/diffusers/<org>--<repo>`, keeping only the files the image pipeline reads. A model directory is returned as is. |
-| `agency local serve [model [--draft <model>] [--draft-tokens 4]]... [--embedding <model>] [--speech <model>] [--image <model>] [--port 8080] [--max-tokens 16384] [--reasoning-budget <n>] [--hedge-limit 12] [--repeat-limit 3] [--limit-answers] [--prefill-step <n>] [--python <path>] [--verbose]` | Serve one or more MLX or diffusers models in this terminal. Starts one process per model, waits until each has loaded, then listens on `--port`. Any model is named on its own: `serve` reads its kind (chat, embedding, speech, image, or vision) from the catalog, the download's record, or its files, and starts the right server for it, so an embedding model named alone serves `/v1/embeddings`, a speech model `/v1/audio/speech`, and an image model `/v1/images/generations`. `--embedding`, `--speech`, and `--image` are repeatable and give a model's kind yourself. Use one when the files say nothing, or say the wrong thing: a flag outranks the record and the files. A flag the catalog disagrees with is refused before anything loads, with the command that works. A model whose kind nothing gives, named without a flag, is refused with the flags to use. `--draft` and `--draft-tokens` are per-model options: written after a chat model, they apply to that model alone, so `serve big --draft small other` drafts for `big` and not `other`. A `--draft` before every model, or after a model that is not a chat model, is refused, and so is `--draft-tokens` with no `--draft` for its model; `serve --draft <model>` with no model to serve no longer opens the picker. With no model, opens a picker over the models you have downloaded whose kind is known (in scripts it lists them and exits 1 instead). A request for a model you did not name gets a 404 naming the command to start it. It never downloads. An `mlx:` model must be downloaded first, and a directory works as is. Every request is logged as one line, with audio and image replies logged by size; `--verbose` (or `--log-prompts`) adds the whole request and reply bodies. `--max-tokens` is a ceiling: a request asking for a longer reply gets one no longer than that. A chat server may spend a sixteenth of the machine's memory holding the attention state of its recent prompts, and a reply whose client has gone is stopped at its next token. A reply that goes in circles is cut short: thinking past a budget of half `max_tokens`, or, in its thinking, twelve "But wait" style second thoughts or a sentence repeated three times within the last two thousand tokens; `--limit-answers` watches answers the same way (see the guide on local models). Ctrl-C stops everything. |
+| `agency local serve [model]... [--file <path>] [--port <n>] [--log-prompts]` | Serve one or more MLX or diffusers models in this terminal. Starts one process per model, waits until each has loaded, then listens on `--port` (else the file's `port`, else 8080). Each model named is loaded at startup; anything more goes in a serve config passed with `--file` (see "The serve config"), and names and `--file` are refused together. `serve` reads each model's kind (chat, embedding, speech, image, or vision) from the catalog, the download's record, or its files, and starts the right server for it, so an embedding model named alone serves `/v1/embeddings`, a speech model `/v1/audio/speech`, and an image model `/v1/images/generations`. A config entry's `kind` says it when the files say nothing, or say the wrong thing; a kind the catalog disagrees with is refused before anything loads. A model whose kind nothing gives is refused with the config entries to use. With no model and no file, opens a picker over the models you have downloaded whose kind is known (in scripts it lists them and exits 1 instead). A request for a model you did not name gets a 404 naming the command to start it. It never downloads. An `mlx:` model must be downloaded first, and a directory works as is. The startup banner shows each model's backend. Every request is logged as one line, with audio and image replies logged by size; `--verbose` (or `--log-prompts`) adds the whole request and reply bodies. `maxTokens` is a ceiling: a request asking for a longer reply gets one no longer than that. A chat server may spend a sixteenth of the machine's memory holding the attention state of its recent prompts, and a reply whose client has gone is stopped at its next token. A reply that goes in circles is cut short: thinking past a budget of half `max_tokens`, or, in its thinking, twelve "But wait" style second thoughts or a sentence repeated three times within the last two thousand tokens; `limitAnswers` watches answers the same way (see the guide on local models). Ctrl-C stops everything. |
 | `agency local remove <name> [-f]` | Remove the alias for a model and keep its files, printing where they are. With `-f`, delete the files too: the `.gguf` file, or the whole MLX or diffusers model directory. Files outside the models directory are never deleted. |
 | `agency local resolve <value>` | Show the backend and what a name/alias maps to, without downloading. |
 | `agency local refresh [url]` | Fetch the remote model catalog and update the `source:"remote"` aliases in `agency.json`. Adds/updates models from the catalog, removes ones it dropped, and skips any name you've aliased yourself (printing what it would have set). |
@@ -297,13 +342,11 @@ catalog you host through `modelCatalogUrl` uses the same two fields.
 
 ### Chat with images
 
-`agency local serve --vlm qwen3.5-9b-mlx` starts the model with
-`mlx-vlm==0.7.0`. The flag is repeatable and required for image-input
-chat. Without it, the model uses the text runtime. See
+A serve config entry `{"model": "qwen3.5-9b-mlx", "vlm": true}` starts the
+model with `mlx-vlm==0.7.0`. `vlm` is required for image-input chat.
+Without it, the model uses the text runtime. See
 [chat with pictures](../guide/using-local-models.md#chat-with-pictures-on-a-mac)
 for installation and an Agency example.
 
-A shared serve option such as `--hedge-limit` is refused when no model in
-the command supports it. It is allowed when a text model in the same
-command uses it. `--draft` applies to the preceding model and is refused
-for a model named with `--vlm`.
+A model served with `vlm` takes no reply limits, `prefillStep`, or
+`draft`; an entry that gives one is refused.

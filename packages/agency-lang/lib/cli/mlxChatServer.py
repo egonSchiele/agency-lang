@@ -1528,7 +1528,7 @@ def untrimmable_cache(cache):
 def refuse_draft_if_unusable(model_provider):
     """mlx_lm only finds out that a model cannot draft when the first
     request fails, after the server has answered its readiness check. This
-    finds out before the server opens, so `agency local serve --draft` fails
+    finds out before the server opens, so a serve with a `draft` fails
     with the reason instead of failing every request."""
     if model_provider.cli_args.draft_model is None:
         return

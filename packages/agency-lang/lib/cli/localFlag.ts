@@ -39,7 +39,7 @@ export async function resolveLocalRunFlag(
       // add a draft to a server that is already up.
       throw new Error(
         `${value} runs on the MLX server, which drafts for itself. Start it with a serve config ` +
-          `(agency local serve --config <file>) whose "models" has {"model": "${value}", "draft": "${draft}"}`,
+          `(agency local serve --file <file>) whose "models" has {"model": "${value}", "draft": "${draft}"}`,
       );
     }
     // The user has already started mlx_lm.server on this model.

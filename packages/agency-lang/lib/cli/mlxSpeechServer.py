@@ -1,6 +1,6 @@
 """An OpenAI-style /v1/audio/speech server for one MLX speech model.
 
-Started by `agency local serve --speech <model>`. Loads the model once with
+Started by `agency local serve <speech model>`. Loads the model once with
 mlx-audio, then answers:
 
   POST /v1/audio/speech  {"model", "input", "voice"?, "instructions"?, "response_format"?}

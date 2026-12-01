@@ -183,8 +183,24 @@ directories together, each tagged with its backend.
 ## The serve command
 
 ```
-agency local serve [model]... [--port 8080] [--max-tokens 16384] [--python <path>] [--log-prompts]
+agency local serve [model]... [--file <serve.json>] [--port <n>] [--log-prompts]
 ```
+
+**Names or a file.** Per-model settings used to be flags whose meaning
+depended on where they sat (`--draft` after its model, `--lazy` naming a
+model, `--vlm a --lazy a` joined into one plan). They are now fields of a
+model entry in a JSON serve config (`lib/local/serveConfig.ts`), checked by
+one zod schema that the file, `serve()` and the load route all use. The
+command line keeps names, `--file`, `--port` and `--log-prompts`.
+`configFromCommandLine` turns it into a config: names become bare entries,
+`--port` outranks the file's `port`, and 8080 is applied there, not in the
+schema, so `serve()` keeps listening on any free port. The serve file is
+`--file`, not `--config`, because the whole CLI's `--config` names an
+agency.json. The schema is `.strict()`: a misspelt key is an error with its
+path. Bare strings in `models` are turned into entries before checking, so
+an error points at the field (`models[2].backend`), not at the union. The
+Python and the `llama-server` path are machine settings and stay out of the
+file (`client.mlx.python`); `serve()` still takes a `python` option.
 
 **With no model named**, `localServe` asks. `serveChoices` in
 `lib/cli/localServe.ts` keeps the `mlx` and `diffusers` entries of
@@ -195,7 +211,7 @@ the layout: an `agency` model has a record saying every file arrived, while a
 `hub` model is complete because the snapshot it points at is a model
 directory. The same repo can sit in both layouts, so the choices are keyed by
 repo id and only the first is offered; two rows with the same value would let
-you pick one model twice, which `runServe` refuses. A GGUF model is never a choice, since it runs in the Agency process
+you pick one model twice, which `serveTargets` refuses. A GGUF model is never a choice, since it runs in the Agency process
 instead. Cancelling, or ticking nothing, exits 0 without serving. Off a
 terminal — either end not a TTY — it lists the same models and exits 1, so a
 script gets an answer rather than a prompt nobody can see. Only models under the models directory are offered. An alias pointing
@@ -207,13 +223,17 @@ complete record under `<modelsDir>/mlx/`; `serve` never downloads), print
 the memory warning if the sizes exceed `os.totalmem()` and continue, choose
 a Python and check it, start one process per model, then open the front door.
 
-**One description per model.** `serveTargets` takes a list of
-`ServeTarget`: the model as the caller wrote it, the kind and chat runtime
-a flag gave it, and its draft. It takes nothing else about a model. Two
-callers build that list. `runServe` builds it from a parsed command line
-with `targetsFromFlags`, and `serve()` in `agency-lang/local` builds it
-from its `ServedModel` objects. To add a per-model setting, add a field to
-`ServeTarget` and set it in both.
+**One description per model.** `serveTargets` takes the config's model
+entries (`ServedModel`) themselves; there is no second type for a model to
+serve. `planTarget` turns an entry into a plan: `planModel` reads the kind
+and checks `backend` against what the name resolves to, `vlm` picks the
+mlx-vlm runtime, and `checkEntryFields` refuses a field the planned
+runtime does not take, reading `CHAT_RUNTIMES[runtime].flags` (the table
+`withDraft` used to read). The reply limits and `prefillStep` live on the
+plan and reach the model's own process through `settingsFor`. After
+planning, `refuseDuplicates` compares served names, so one model under two
+spellings is "named twice". To add a per-model setting, add a field to
+`ModelEntrySchema` and read it in `planTarget`.
 
 **One process per model.** `mlx_lm.server` holds one model per process and
 loads whatever model a request names. From `ModelProvider.load` in
@@ -312,16 +332,8 @@ When the pool will not hand out a model it throws a `PoolRefusal` with a
 reason, and `STATUS_FOR_REFUSAL` in the front door turns the reason into a
 status. A model that was unloaded gets a 503 that says how to load it.
 
-**Lazy models.** `--lazy <model>` is a row of `NAMING_FLAGS` with
-`kind: null` and `lazy: true`, so `groupServeArgv`, `targetsFromFlags`,
-and the picker check in `localServe` all treat it as naming a model with
-no code of their own. `ServeTarget.lazy` carries it to the plan.
-`joinLazyPairs` lets one model be named by a kind flag and by `--lazy`,
-as in `--vlm a --lazy a`, and joins the two plans after planning, so the
-two mentions may spell the model differently. Any other repeat is "named
-twice".
-
-A lazy model's plan has `lazy: true`, and `acquire` on one that is
+**Lazy models.** An entry's `lazy: true` carries to the plan. A lazy
+model's plan has `lazy: true`, and `acquire` on one that is
 `stopped` or `failed` puts a load on the queue and waits for it. Before
 the spawn, `makeRoom` runs:
 
@@ -362,13 +374,7 @@ stopped by SIGTTIN when the thread read the terminal, and one with
 standard input from `/dev/null` would exit at once. `mlxVlmServer.py`
 wraps the upstream `mlx_vlm.server` for the same reason.
 
-**Lazy models.** `--lazy` is a row of `NAMING_FLAGS` with `kind: null`,
-so the argument grouping, the targets, and the picker check treat it as
-naming a model. `joinLazyPairs` lets a kind flag and `--lazy` name the
-same model, as in `--vlm a --lazy a`, and compares planned names, so the
-two may spell it differently.
-
-`acquire` on a lazy model that is not loaded queues a load. Before the
+**Lazy models, in short.** `acquire` on a lazy model that is not loaded queues a load. Before the
 spawn, `makeRoom` reads the available memory and stops idle lazy models,
 longest idle first (`evictionCandidate`, a pure function over the
 records), until the estimate fits with the reserve left free. With none
@@ -477,7 +483,7 @@ Which request it sends depends on the kind of process. A chat process gets
 a one-token completion naming the model directory, an embedding process an
 embeddings request, and a speech process `GET /health`.
 
-**Python.** `--python`, then `client.mlx.python`, then `AGENCY_MLX_PYTHON`,
+**Python.** `serve()`'s `python` option, then `client.mlx.python`, then `AGENCY_MLX_PYTHON`,
 then `~/.agency-agent/mlx-env/bin/python`. `serve` imports the modules each
 planned kind needs: `mlx_lm` for a chat or embedding model, `mlx_audio` for
 a speech model, and torch, torchvision, diffusers, transformers, and
@@ -488,7 +494,7 @@ Agency does not install Python.
 
 **Stopping.** Ctrl-C reaches the children before `serve`, since they share
 its process group, so a child's exit can arrive before the signal handler
-runs. `runServe` waits a moment after an exit and reports it only if it is
+runs. `localServe` waits a moment after an exit and reports it only if it is
 not already stopping. A process that dies on its own after it was ready
 makes the command print why, kill the rest, and exit 1. Closing the front
 door closes its open connections too, or a reply still streaming from a
@@ -499,7 +505,7 @@ killed process would keep it from ever closing.
 `mlx_lm.server` has no embeddings route, so `serve` starts a different
 program for an embedding model:
 
-    agency local serve qwen3-coder-next-mlx --embedding qwen3-embedding-4b-mlx
+    agency local serve qwen3-coder-next-mlx qwen3-embedding-4b-mlx
 
 The program is `lib/cli/mlxEmbedServer.py`, shipped next to
 `localServe.js`. It loads the model with `mlx_lm.load` and, for each
@@ -515,10 +521,10 @@ v3, which Agency cannot ship.
 An embedding model is one whose kind is `embedding` (`local-models.md`,
 "Kinds"): the catalog says so for its entries, and an encoder's
 `config.json` says so for the rest. `serve` starts the embedding server
-for it with no flag. `--embedding` gives the kind yourself, for an
-embedding model whose `config.json` names a `ForCausalLM` class and so
-reads as chat. A catalog chat model named with it is refused before
-anything loads. The front door needs no
+for it with no setting. A config entry's `"kind": "embedding"` gives the
+kind yourself, for an embedding model whose `config.json` names a
+`ForCausalLM` class and so reads as chat. A catalog chat model given that
+kind is refused before anything loads. The front door needs no
 change, since it forwards by the `model` field at whatever path the
 request used. Readiness probes an embedding process with an embeddings
 request.
@@ -536,27 +542,27 @@ shows.
 
 ## Speech
 
-`--speech` starts a speech model with `lib/cli/mlxSpeechServer.py`, which
-answers `POST /v1/audio/speech`:
+A speech model runs in `lib/cli/mlxSpeechServer.py`, which answers
+`POST /v1/audio/speech`:
 
-    agency local serve --speech qwen3-tts-mlx
+    agency local serve qwen3-tts-mlx
 
 A Qwen3-TTS config says `speech`; an Orpheus config says `llama`, so only
 the catalog knows it is speech, which is why the catalog is consulted
-first. `--speech` gives the kind the way `--embedding` does. A speech
+first. `"kind": "speech"` gives the kind the way `"embedding"` does. A speech
 process needs `mlx_audio` rather than `mlx_lm`,
 and it speaks once before opening its port, so readiness only probes
 `GET /health`. See `local-speech.md` for the script and its request rules.
 
 ## Images
 
-`--image` starts a `diffusers` model with `lib/cli/diffusersImageServer.py`,
-which answers `POST /v1/images/generations`:
+A `diffusers` model runs in `lib/cli/diffusersImageServer.py`, which
+answers `POST /v1/images/generations`:
 
-    agency local serve --image z-image-turbo
+    agency local serve z-image-turbo
 
-The flag is optional: any diffusers directory is an image model, so
-`serve` starts the image server for one named without it, and the picker
+Any diffusers directory is an image model, so `serve` starts the image
+server for it with no setting, and the picker
 offers downloaded image models. An image process needs torch,
 torchvision, diffusers, transformers, and accelerate. It generates once
 before opening its port, so readiness probes `GET /health`.
@@ -627,20 +633,19 @@ both.
 
 ## Chat with pictures
 
-`agency local serve --vlm qwen3.5-9b-mlx` launches `mlx_vlm.server`
-directly. The model remains kind `chat` and backend `mlx`. The flag
-selects its chat runtime. Without the flag, Qwen3.5 keeps using
-`mlxChatServer.py`, including its reply limits and drafting support.
-The flag must remain required until the two runtimes have text-feature parity.
+A serve config entry with `"vlm": true` launches `mlx_vlm.server`
+directly. The model remains kind `chat` and backend `mlx`. `vlm` selects
+its chat runtime. Without it, Qwen3.5 keeps using `mlxChatServer.py`,
+including its reply limits and drafting support. `vlm` must remain
+required until the two runtimes have text-feature parity.
 
 | Table | Consumer |
 |---|---|
-| `CHAT_RUNTIMES` in `localServe.ts` | Launch arguments, modules, labels, banner examples, supported flags, and route rules |
-| `NAMING_FLAGS` in `localServe.ts` | Argument grouping, model planning, and picker selection |
+| `CHAT_RUNTIMES` in `localServe.ts` | Launch arguments, modules, labels, banner examples, the entry fields each runtime takes (`checkEntryFields`), and route rules |
 | `MLX_VLM_RULES` in `vlmChat.ts` | `applyRequestRules` in `requestRules.ts` |
 
 The validated architecture list is `VLM_ARCHITECTURES` in `modelKind.ts`.
-A flagged model must be chat and match that list. Its alias or URI resolves
+A `vlm` model must be chat and match that list. Its alias or URI resolves
 through the existing code, and the public name does not change.
 
 ### Python and readiness

@@ -677,7 +677,7 @@ Qwen-Image-Edit: its processor folder includes a video processor, and
 transformers 5.17 builds the processor, and its image processor, only with
 torchvision installed.
 
-Image processes use the Python selected by `--python`, `client.mlx.python`,
+Image processes use the Python selected by `serve()`'s `python` option, `client.mlx.python`,
 `AGENCY_MLX_PYTHON`, or the default `~/.agency-agent/mlx-env/bin/python`,
 in that order.
 

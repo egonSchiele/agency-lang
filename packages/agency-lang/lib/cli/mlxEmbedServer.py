@@ -1,6 +1,6 @@
 """An OpenAI-style /v1/embeddings server for one MLX embedding model.
 
-Started by `agency local serve --embedding <model>`. Loads the model once
+Started by `agency local serve <embedding model>`. Loads the model once
 with mlx-lm, then answers:
 
   POST /v1/embeddings   {"model": ..., "input": "text" | ["text", ...], "dimensions": n?}

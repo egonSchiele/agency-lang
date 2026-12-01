@@ -23,6 +23,6 @@ export type {
   Tag,
 } from "./calls.js";
 export { serve } from "./serve.js";
-export type { ServedModel, ServeOptions, LocalServer } from "./serve.js";
+export type { ServedModel, ServeConfigInput, ServeOptions, LocalServer } from "./serve.js";
 export type { ModelStatus } from "../cli/modelPool.js";
 export type { Result } from "./result.js";

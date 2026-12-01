@@ -581,8 +581,21 @@ memory as free. So the wrapper passes SIGTERM and SIGINT on and exits only
 after `llama-server` has, and with `AGENCY_EXIT_WITH_PARENT=1` stops it
 when its standard input closes. A SIGKILL to the wrapper (`stopAll` sends
 one after `STOP_GRACE_MS`) cannot be caught and leaves `llama-server`
-running. That is known and not handled. The Makefile copies the wrapper
-into `dist/lib/cli/`.
+running. That is known and not handled. When `llama-server` dies from a
+signal (SIGABRT when Metal runs out of memory), the wrapper removes its
+own handlers and kills itself with the same signal, so the pool reports
+"was killed by SIGABRT" as it does for a Python server. The Makefile
+copies the wrapper into `dist/lib/cli/`.
+
+**Finding the file.** `ggufFileOf` asks `downloadedGgufFile`, the lookup
+`agency local download` uses: the entry the model's folder's record
+names, or, for a download from before those folders, the loose file
+`downloads.json` names. The two must agree. Otherwise `serve` calls a
+model missing that the download command then reports as already there.
+
+**The picker.** `_listDownloadedModels` calls every GGUF model chat, so
+`serveChoices` asks `_catalogKind` first, and leaves out a GGUF model the
+catalog says is something else, such as `nomic-embed-text`.
 
 **Readiness.** `ChatRuntimeSpec.readiness` is carried on `ModelPlan` and
 given to `waitUntilLoaded` as `probe`: `GET /health`, with 503 in

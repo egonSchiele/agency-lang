@@ -184,7 +184,8 @@ describe("createModelPool", () => {
     expect(refused).toBeInstanceOf(PoolRefusal);
     expect((refused as PoolRefusal).reason).toBe("not-loaded");
     expect((refused as PoolRefusal).message).toBe(
-      'a was unloaded. Load it again with server.load("a"), or restart the server.',
+      'a was unloaded. Load it again with server.load("a"), ' +
+        'or POST {"model": "a"} to /v1/agency/load, or restart the server.',
     );
   });
 

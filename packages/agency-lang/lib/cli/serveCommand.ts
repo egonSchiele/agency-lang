@@ -1,6 +1,7 @@
 import prompts from "prompts";
 import { parseServeConfig, readServeConfig, type ServeConfig } from "../local/serveConfig.js";
 import {
+  _catalogKind,
   _listDownloadedModels,
   defaultCacheDir,
   formatGB,
@@ -74,7 +75,10 @@ export function serveChoices(downloaded: DownloadedModel[]): ServeChoice[] {
   // with the same value would let you pick it twice, which `serveTargets` refuses.
   const byRepo: Record<string, DownloadedModel> = {};
   for (const model of downloaded) {
-    const servable = model.backend !== "llama-cpp" || model.kind === "chat";
+    // The downloaded list calls every GGUF model chat, so the catalog's kind
+    // comes first: serve refuses a GGUF embedding model.
+    const servable =
+      model.backend !== "llama-cpp" || (_catalogKind(model.name) ?? model.kind) === "chat";
     if (
       servable &&
       model.complete &&

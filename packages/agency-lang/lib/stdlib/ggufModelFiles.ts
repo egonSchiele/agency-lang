@@ -153,7 +153,7 @@ export async function downloadGgufModel(
 /** The file to load for a URI already downloaded: the entry its folder's
  *  record names, or for a download from before those folders, the file the
  *  download manifest names. Null when it has to be downloaded. */
-function downloadedGgufFile(dir: string, uri: string): string | null {
+export function downloadedGgufFile(dir: string, uri: string): string | null {
   const folder = ggufModelDir(dir, uri);
   const record = readGgufModelRecord(folder);
   if (record !== null) {

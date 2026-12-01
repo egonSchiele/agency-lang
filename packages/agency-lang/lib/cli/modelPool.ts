@@ -197,7 +197,12 @@ function notEnoughMemoryMessage(
 }
 
 function notLoadedMessage(model: string): string {
-  return `${model} was unloaded. Load it again with server.load("${model}"), or restart the server.`;
+  // Two ways to load it: an app holding the server's handle, and any app
+  // over HTTP, since the unload route lets any app unload it.
+  return (
+    `${model} was unloaded. Load it again with server.load("${model}"), ` +
+    `or POST {"model": "${model}"} to /v1/agency/load, or restart the server.`
+  );
 }
 
 /** A queue that runs one job at a time, in the order they were added. A

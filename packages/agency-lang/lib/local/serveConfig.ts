@@ -14,29 +14,32 @@ const SERVED_KINDS = ["chat", "embedding", "speech", "image", "vision"] as const
 
 const count = z.number().int().nonnegative();
 
-/** One model to serve. `backend` says which backend runs it, and is read
- *  from the model's files when left out. `vlm` serves a chat model on
- *  mlx-vlm, so it reads images. The reply limits and `prefillStep` go to
- *  that model's own chat server. */
-export const ModelEntrySchema = z
-  .strictObject({
-    model: z.string().min(1),
-    kind: z.enum(SERVED_KINDS).optional(),
-    backend: z.enum(BACKENDS).optional(),
-    vlm: z.boolean().optional(),
-    lazy: z.boolean().optional(),
-    draft: z.string().min(1).optional(),
-    draftTokens: z.number().int().positive().optional(),
-    reasoningBudget: count.optional(),
-    hedgeLimit: count.optional(),
-    repeatLimit: count.optional(),
-    limitAnswers: z.boolean().optional(),
-    prefillStep: z.number().int().positive().optional(),
-  })
-  .refine((entry) => entry.draftTokens === undefined || entry.draft !== undefined, {
-    message: "draftTokens needs a draft to guess with",
-    path: ["draftTokens"],
-  });
+/** The fields of one model to serve. `backend` says which backend runs it,
+ *  and is read from the model's files when left out. `vlm` serves a chat
+ *  model on mlx-vlm, so it reads images. The reply limits and
+ *  `prefillStep` go to that model's own chat server. Kept apart from the
+ *  refinement below, because zod cannot pick fields from a refined object
+ *  and the load route picks its fields from these. */
+const ModelEntryFields = z.strictObject({
+  model: z.string().min(1),
+  kind: z.enum(SERVED_KINDS).optional(),
+  backend: z.enum(BACKENDS).optional(),
+  vlm: z.boolean().optional(),
+  lazy: z.boolean().optional(),
+  draft: z.string().min(1).optional(),
+  draftTokens: z.number().int().positive().optional(),
+  reasoningBudget: count.optional(),
+  hedgeLimit: count.optional(),
+  repeatLimit: count.optional(),
+  limitAnswers: z.boolean().optional(),
+  prefillStep: z.number().int().positive().optional(),
+});
+
+/** One model to serve. */
+export const ModelEntrySchema = ModelEntryFields.refine(
+  (entry) => entry.draftTokens === undefined || entry.draft !== undefined,
+  { message: "draftTokens needs a draft to guess with", path: ["draftTokens"] },
+);
 
 export type ServedModel = z.infer<typeof ModelEntrySchema>;
 
@@ -84,16 +87,16 @@ export type ServeConfig = {
 /** The fields the load route takes. Every other field of an entry is
  *  refused there, so a field added to the entry later reaches HTTP only
  *  when it is added here on purpose. */
-export const LoadEntrySchema = z.strictObject({
-  model: z.string().min(1),
-  kind: z.enum(SERVED_KINDS).optional(),
-  backend: z.enum(BACKENDS).optional(),
-  vlm: z.boolean().optional(),
-  reasoningBudget: count.optional(),
-  hedgeLimit: count.optional(),
-  repeatLimit: count.optional(),
-  limitAnswers: z.boolean().optional(),
-  prefillStep: z.number().int().positive().optional(),
+export const LoadEntrySchema = ModelEntryFields.pick({
+  model: true,
+  kind: true,
+  backend: true,
+  vlm: true,
+  reasoningBudget: true,
+  hedgeLimit: true,
+  repeatLimit: true,
+  limitAnswers: true,
+  prefillStep: true,
 });
 
 /** One line per problem, as `<path>: <message>`. */

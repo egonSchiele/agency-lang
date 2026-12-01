@@ -8,15 +8,10 @@ import * as os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { realSpawn, pipedSpawn } from "./modelProcess.js";
-import {
-  parseServeConfig,
-  readServeConfig,
-  type ServeConfig,
-  type ServedModel,
-} from "../local/serveConfig.js";
+import { type ServeConfig, type ServedModel } from "../local/serveConfig.js";
 import type { Backend } from "../stdlib/modelBackend.js";
 export { spawnOptions, type ChildOutput } from "./modelProcess.js";
-import prompts from "prompts";
+import { loadedBytes, memoryWarning, warnIfPinnedDoesNotFit } from "./serveMemory.js";
 import {
   isServedUri,
   parseServedUri,
@@ -435,16 +430,6 @@ function requirementsFor(modules: string[]): string[] {
   return modules
     .map((m) => PIP_FOR_MODULE[m])
     .filter((requirement, index, all) => all.indexOf(requirement) === index);
-}
-
-/** A line to print when the models add up to more than the machine has.
- *  Null when they fit. The caller prints it and continues. */
-export function memoryWarning(sizesBytes: number[], totalMemBytes: number): string | null {
-  const total = sizesBytes.reduce((sum, n) => sum + n, 0);
-  if (total <= totalMemBytes) {
-    return null;
-  }
-  return `Warning: these models total ${formatGB(total)} and this machine has ${formatGB(totalMemBytes)} of memory.`;
 }
 
 function joinNames(names: string[]): string {
@@ -1272,6 +1257,13 @@ function loaderFor(args: {
       // change how its next spawn starts.
       if (pool.plan(model.name) === undefined) {
         plannedByName[model.name] = model;
+        warnIfPinnedDoesNotFit({
+          model,
+          pool,
+          sizedByName: plannedByName,
+          totalMemBytes: deps.totalmem(),
+          log: deps.log,
+        });
       }
       return { plan: modelPlanOf(model), servedAs: servedAsOf(entry, model) };
     },
@@ -1388,9 +1380,7 @@ export async function serveTargets(
   // memory warning counts it with that model. A lazy model is loaded on
   // demand, so it is not counted: the warning is about what loads together.
   const warning = memoryWarning(
-    planned
-      .filter((p) => !p.lazy)
-      .flatMap((p) => (p.draft === undefined ? [p.sizeBytes] : [p.sizeBytes, p.draft.sizeBytes])),
+    planned.filter((p) => !p.lazy).flatMap(loadedBytes),
     deps.totalmem(),
   );
   if (warning !== null) {

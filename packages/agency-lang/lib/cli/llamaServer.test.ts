@@ -100,4 +100,14 @@ describe("the llama-server wrapper", () => {
     await exited;
     expect(isRunning(childPid)).toBe(false);
   });
+
+  it("dies from the signal that killed llama-server, so the pool can name it", async () => {
+    const { wrapper, childPid } = await startWrapped();
+    const how = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
+      wrapper.on("exit", (code, signal) => resolve({ code, signal })),
+    );
+    // SIGHUP stands in for a crash: nothing in the stand-in handles it.
+    process.kill(childPid, "SIGHUP");
+    expect(await how).toEqual({ code: null, signal: "SIGHUP" });
+  });
 });

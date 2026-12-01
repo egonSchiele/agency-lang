@@ -759,7 +759,8 @@ describe("front door over a pool", () => {
     const res = await chat("org/dead");
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: { message: string } }).error.message).toBe(
-      'org/dead was unloaded. Load it again with server.load("org/dead"), or restart the server.',
+      'org/dead was unloaded. Load it again with server.load("org/dead"), ' +
+        'or POST {"model": "org/dead"} to /v1/agency/load, or restart the server.',
     );
     // It is still listed: a caller asks /v1/models what it may request.
     const listed = (await (await fetch(url("/v1/models"))).json()) as { data: { id: string }[] };

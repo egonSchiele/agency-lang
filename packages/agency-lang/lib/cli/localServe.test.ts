@@ -8,7 +8,6 @@ import {
   promptCacheBudget,
   prefillStepSize,
   choosePython,
-  memoryWarning,
   notServedMessage,
   pythonMissingMessage,
   waitUntilLoaded,
@@ -37,6 +36,8 @@ import { CURATED_LOCAL_MODELS } from "../stdlib/localModels.js";
 import { serveWithDeps } from "../local/serve.js";
 import type { ServedModel } from "../local/serveConfig.js";
 import { ggufModelDir, writeGgufModelRecord } from "../stdlib/ggufModelRecord.js";
+import { MANIFEST_FILE } from "../stdlib/localModelManifest.js";
+import { memoryWarning } from "./serveMemory.js";
 import { createProgram } from "../../scripts/agency.js";
 
 /** How the tests below name what to serve: plain names, models by kind,
@@ -1668,6 +1669,27 @@ describe("serveTargets", () => {
       expect(probes).toBe(3);
     });
 
+    it("serves a GGUF model downloaded before the folders, from the manifest's loose file", async () => {
+      // The layout `agency local download` used before each model got a
+      // folder: a loose file, named in downloads.json. The download command
+      // hands this file back, so `serve` must find it too.
+      fs.mkdirSync(cacheDir, { recursive: true });
+      const file = path.join(cacheDir, "hf_org_tiny.Q4_K_M.gguf");
+      fs.writeFileSync(file, "xxxxxxxx");
+      fs.writeFileSync(
+        path.join(cacheDir, MANIFEST_FILE),
+        JSON.stringify({ [URI]: "hf_org_tiny.Q4_K_M.gguf" }),
+      );
+      deps.configuredLlamaServer = "/opt/llama-server";
+      const handle = await serveTargets([{ model: URI }], { port: 0 }, deps);
+      try {
+        expect(spawned[0].slice(3, 5)).toEqual(["-m", file]);
+        expect(handle.models).toEqual(["org/tiny-GGUF:Q4_K_M"]);
+      } finally {
+        await handle.close();
+      }
+    });
+
     it("refuses a GGUF model that is not downloaded, naming the download command", async () => {
       deps.configuredLlamaServer = "/opt/llama-server";
       await expect(
@@ -1761,6 +1783,27 @@ describe("serveTargets", () => {
       const handle = await serveFrom(["mlx:org/a"], { port: 0, lazy: ["mlx:org/b"] }, deps);
       try {
         expect(log.join("\n")).not.toContain("Warning: these models total");
+      } finally {
+        await handle.close();
+      }
+    });
+
+    it("warns when the handle pins a model that does not fit with those loaded, and not for a lazy one", async () => {
+      recordedModel("org/a", true);
+      recordedModel("org/b", true);
+      recordedModel("org/c", true);
+      const warnings = () => log.filter((line) => line.startsWith("Warning: these models total"));
+      // Each fixture model records 600 MB; the machine has 1 GB.
+      const handle = await serveFrom(["mlx:org/a"], { port: 0 }, deps);
+      try {
+        expect(warnings()).toEqual([]);
+        await handle.load({ model: "mlx:org/c", lazy: true });
+        expect(warnings()).toEqual([]);
+        await handle.load("mlx:org/b");
+        // org/a and org/c are loaded, so three models count with org/b.
+        expect(warnings()).toEqual([
+          "Warning: these models total 1.80 GB and this machine has 1.00 GB of memory.",
+        ]);
       } finally {
         await handle.close();
       }
@@ -2135,6 +2178,21 @@ describe("serveChoices", () => {
       { title: "hf:org/tiny-GGUF:Q4_K_M  (1.00 GB, chat)", value: "hf:org/tiny-GGUF:Q4_K_M" },
       { title: "loose.gguf  (2.00 GB, chat)", value: "/m/loose.gguf" },
     ]);
+  });
+
+  it("does not offer a GGUF model the catalog says is not a chat model", () => {
+    // The downloaded-models list calls every GGUF model chat; the catalog
+    // knows nomic-embed-text is an embedding model, which serve refuses.
+    const embedding = {
+      name: "hf:nomic-ai/nomic-embed-text-v1.5-GGUF:Q4_K_M",
+      path: "/m/gguf/nomic",
+      sizeBytes: 1e8,
+      backend: "llama-cpp" as const,
+      complete: true,
+      layout: "agency" as const,
+      kind: "chat" as const,
+    };
+    expect(serveChoices([embedding])).toEqual([]);
   });
 
   it("offers the complete served models by repo id, whichever layout holds them", () => {

@@ -6,6 +6,7 @@ import {
   ggufModelSizeBytes,
   readGgufModelRecord,
 } from "../stdlib/ggufModelRecord.js";
+import { downloadedGgufFile } from "../stdlib/ggufModelFiles.js";
 
 /** llama.cpp's own OpenAI server, which `agency local serve` runs a GGUF
  *  chat model with: one process per model, behind the front door, as
@@ -108,27 +109,31 @@ export function findOnPath(
 }
 
 /** The file a downloaded GGUF model loads from, and its size: for an `hf:`
- *  URI, the entry its folder's record names (the first part of a split
- *  model); for a path, the file itself. Null when it is not on disk. Never
- *  downloads. */
+ *  URI, the file the downloader would hand back (the entry its folder's
+ *  record names, the first part of a split model, or for a download from
+ *  before those folders, the loose file the manifest names); for a path,
+ *  the file itself. Null when it is not on disk. Never downloads. */
 export function ggufFileOf(
   target: string,
   cacheDir: string,
 ): { path: string; sizeBytes: number } | null {
-  if (!target.startsWith("hf:")) {
-    const file = path.resolve(target);
-    try {
-      return { path: file, sizeBytes: fs.statSync(file).size };
-    } catch {
-      return null;
-    }
-  }
-  const folder = ggufModelDir(cacheDir, target);
-  const record = readGgufModelRecord(folder);
-  if (record === null) {
+  const file = target.startsWith("hf:")
+    ? downloadedGgufFile(cacheDir, target)
+    : path.resolve(target);
+  if (file === null) {
     return null;
   }
-  return { path: path.join(folder, record.entry), sizeBytes: ggufModelSizeBytes(record) };
+  // A split model's size is all its parts, which only its record lists.
+  const folder = target.startsWith("hf:") ? ggufModelDir(cacheDir, target) : null;
+  const record = folder === null ? null : readGgufModelRecord(folder);
+  if (record !== null && path.dirname(file) === folder) {
+    return { path: file, sizeBytes: ggufModelSizeBytes(record) };
+  }
+  try {
+    return { path: file, sizeBytes: fs.statSync(file).size };
+  } catch {
+    return null;
+  }
 }
 
 /** The context a served GGUF model gets: what in-process llama.cpp gives a

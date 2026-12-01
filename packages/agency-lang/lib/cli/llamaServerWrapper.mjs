@@ -39,6 +39,16 @@ child.on("error", (err) => {
   process.exit(1);
 });
 
+// A llama-server killed by a signal (SIGABRT when Metal runs out of
+// memory, SIGSEGV on a crash) kills this process with the same signal, so
+// the pool reports "was killed by SIGABRT" as it does for a Python server.
+// The handlers above are removed first, or they would catch it.
 child.on("exit", (code, signal) => {
-  process.exit(code ?? (signal === null ? 0 : 1));
+  if (signal !== null) {
+    process.removeAllListeners("SIGTERM");
+    process.removeAllListeners("SIGINT");
+    process.kill(process.pid, signal);
+    return;
+  }
+  process.exit(code ?? 0);
 });

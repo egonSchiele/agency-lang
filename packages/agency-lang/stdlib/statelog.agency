@@ -401,17 +401,9 @@ def approvedLogs(log: string, olderLogs: string[]): Result<string[]> raises <std
     if (older == "") {
       return failure("An older log needs a path.")
     }
-    const approvedOlder = approvedLog(older)
-    if (isFailure(approvedOlder)) {
-      return approvedOlder
-    }
-    paths.push(approvedOlder.value)
+    paths.push(approvedLog(older)?)
   }
-  const approved = approvedLog(log)
-  if (isFailure(approved)) {
-    return approved
-  }
-  paths.push(approved.value)
+  paths.push(approvedLog(log)?)
   return success(paths)
 }
 

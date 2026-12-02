@@ -375,40 +375,23 @@ interrupt's data, which the header does not show.
 
 ## Reading logs from TypeScript (`agency-lang/logs`)
 
-`lib/logsRead/public.ts` is the entry point for a program that draws logs
-itself, such as Perry's Chat Logs window. It has four functions:
+`lib/logsRead/public.ts` is for a program that draws logs itself, such as
+Perry's Chat Logs window. It adds no rules: summaries, threads, rows and
+their events are the viewer's (`traceSummaries`, `transcriptOf`,
+`blockRowId`, `rowEvents`), given a shape that keeps the viewer's types
+private. `LogTrace` is opaque for the same reason.
 
-- `readLogFiles(paths)` reads every trace in the files given.
-- `logTraceRecord` gives one trace's summary, as `agency logs traces --json` prints it.
-- `logTranscript` gives one trace's transcript as plain records, grouped by thread.
-- `logEntryRaw` gives the stored lines behind one row.
-
-The rules are the viewer's own (`traceSummaries`, `transcriptOf`, `blockRowId`, `rowEvents`). This module only gives their results a shape that doesn't expose the viewer's types.
-
-- **Several files, one stream.** A log that was moved aside is two files.
-  Their bytes are read in the order given, oldest first, into one
-  `readTracesFromChunks`, with a line break between files. So a trace split
-  between them is one trace. A `promptCompletion` in the newer file that
-  logged only its changes is rebuilt from messages in the older one. Each
-  file is read up to its size when the read starts, and a missing file
-  reads as empty. If another process moves the log aside between the two
-  size checks, that one read can show a trace twice or not at all. That is
-  accepted.
-- **Raw lines are the stored ones.** `logEntryRaw` maps a row's events
-  back to the file's lines by their index in `Trace.events`, which is
-  parallel to `Trace.lines`. So a call that logged only its changes shows
-  that stored line, not the rebuilt one.
-- **`inputMissing` is `missingMessages`.** `rebuildMessages` marks a delta
-  whose earlier messages aren't in the read. A transcript entry reports
-  that mark. It adds no rule of its own.
-- **Threads are flat.** Entries are grouped by `threadKey`, named as the
-  overview names them (`threadNamer`, with `#2`). A sub-agent's thread is
-  a peer of `main`, not nested under its tool. Turn dividers and thread
-  headings are not entries. A block with no thread of its own is placed by
-  `withLooseBlocks`.
-- **A `LogTrace` is opaque.** Its tree and lines sit behind a symbol that
-  the entry point doesn't export. That way the viewer's types can change
-  without breaking callers.
+- **Several files are one stream.** A log that was moved aside is two
+  files, read oldest first. A trace split between them is one trace, and
+  a call that logged only its changes is rebuilt from the older file. A
+  line break goes between the files, so a file without a final one can't
+  join two lines.
+- **If the log is moved aside during a read, that read fails.** The newer
+  file is gone when it is opened. Reading again reads the new files.
+- **Raw lines are the stored ones,** so a call that logged only its
+  changes shows that line, not the rebuilt one.
+- **Threads are flat.** A sub-agent's thread is a peer of `main`, not
+  nested under its tool.
 
 ## The story outline
 

@@ -172,12 +172,18 @@ function makeTraceGrouper(): TraceGrouper {
     traces(): Trace[] {
       return order.map((traceId) => {
         const group = byId[traceId];
+        // Computed on first use: it is most of a read's time, and only the
+        // merge planner and the snapshot check use it.
+        let digest: string | undefined;
         return {
           traceId,
           events: group.events,
           storedEvents: group.storedEvents,
           lines: group.lines,
-          digest: traceDigest(group.events),
+          get digest(): string {
+            digest ??= traceDigest(group.events);
+            return digest;
+          },
         };
       });
     },

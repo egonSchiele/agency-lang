@@ -1,7 +1,4 @@
-// The stored lines behind one row of a trace, for `agency-lang/logs`.
-// A row's events are read as rebuilt (a `promptCompletion` that logged only
-// its changes has its whole message list); the lines are what the file
-// holds, so a reader can see exactly what was recorded.
+// See "Reading logs from TypeScript" in docs/dev/cli/logs-viewer.md.
 import { findRow } from "../logsViewer/detailTarget.js";
 import { rowEvents } from "../logsViewer/story.js";
 import { openedOf, type LogTrace } from "./read.js";
@@ -15,8 +12,8 @@ export function logEntryRaw(trace: LogTrace, rowId: string): string[] | undefine
   if (row === undefined) {
     return undefined;
   }
-  // The tree holds the same event objects as `source.events`, and
-  // `source.lines` is parallel to it.
+  // The tree holds the very event objects of `source.events`, which is
+  // parallel to `source.lines`.
   return rowEvents(row)
     .map((event) => source.events.indexOf(event))
     .filter((index) => index >= 0)

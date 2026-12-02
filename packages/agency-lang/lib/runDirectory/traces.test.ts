@@ -15,6 +15,7 @@ import {
   resolveTraceIdArgument,
   traceDigest,
 } from "./traces.js";
+import { tracesOf } from "./testFixtures.js";
 
 function line(traceId: string, type: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -253,5 +254,16 @@ describe("resolveTraceIdArgument", () => {
       kind: "problem",
       message: "No trace matches --trace-id nope (the log holds no traces)",
     });
+  });
+});
+
+describe("a trace's digest", () => {
+  // Most readers never use the digest, and computing it is most of a read:
+  // it canonicalizes and hashes every event.
+  it("is computed when first asked for, not when the log is read", () => {
+    const [trace] = tracesOf(...threeCallLines({ trace: "t" }));
+    expect(Object.getOwnPropertyDescriptor(trace, "digest")?.get).toBeTypeOf("function");
+    expect(trace.digest).toBe(traceDigest(trace.events));
+    expect(trace.digest).toBe(trace.digest);
   });
 });

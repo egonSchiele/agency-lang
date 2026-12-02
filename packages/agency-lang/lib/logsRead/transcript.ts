@@ -1,7 +1,4 @@
-// A trace's transcript as plain records, grouped by thread, for
-// `agency-lang/logs`. The blocks and their rules are the transcript
-// screen's (`transcriptOf`); this only gives each a shape a program can
-// draw without Agency's viewer types.
+// See "Reading logs from TypeScript" in docs/dev/cli/logs-viewer.md.
 import { completionMessageOf, type ToolCallRequest } from "../statelog/wireAccessors.js";
 import { threadNamer } from "../logsViewer/overviewData.js";
 import { rowEvents, toolErrorMessages, type ToolStatus } from "../logsViewer/story.js";

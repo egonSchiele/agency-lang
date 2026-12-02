@@ -1,0 +1,12 @@
+// Works, asks, then works a little more: the shape of a subagent that
+// stops for an approval partway through its task.
+def workThenAsk(): string {
+  sleep(300ms)
+  interrupt("approve")
+  sleep(50ms)
+  return "tool result"
+}
+
+node main() {
+  return llm("call the tool", { tools: [workThenAsk] })
+}

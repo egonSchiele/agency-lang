@@ -1440,11 +1440,19 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
             await pr.invokeTool(b, `round.${round}.tool.${callSlug}.invoke`, call, async () => {
               const outcome = await runInvokeStep(call);
               toolResult = outcome.toolResult;
+              // Every pass adds its own time, so a call that pauses for an
+              // approval partway through (a subagent asking about an edit)
+              // keeps the work it did before the pause. The wait itself is
+              // between passes and never counted. An interrupted pass
+              // writes before its checkpoint is taken, so the next pass
+              // starts from its total.
+              self.runnerState.toolTimings[callSlug] =
+                (self.runnerState.toolTimings[callSlug] ?? 0) +
+                (performance.now() - toolCallStartTime);
               // Inside the idempotent invoke step, so a resume does not
               // count the same run twice. Interrupted calls keep this
               // step pending until they resume and settle.
               if (outcome.invokeOutcome !== "interrupted") {
-                self.runnerState.toolTimings[callSlug] = performance.now() - toolCallStartTime;
                 noteRepeat(repeatStreak, callKey, stringifyToolResult(toolResult));
                 self.runnerState.invokeOutcomes[invocationKey] = outcome.invokeOutcome;
               }

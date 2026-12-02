@@ -49,14 +49,16 @@ async function approvedSource(host: Host, logPath: string): Promise<ChunkSource>
 }
 
 /** The deps of a query on approved logs, read as one stream: the logs
- *  moved aside, oldest first, then the log itself, which names the read. */
-function approvedLogDeps(host: Host, logPaths: string[]): QueryDeps {
+ *  moved aside, oldest first, then the log itself, which names the read.
+ *  One path is one log, as callers before `olderLogs` pass it. */
+function approvedLogDeps(host: Host, logPaths: string | string[]): QueryDeps {
+  const paths = typeof logPaths === "string" ? [logPaths] : logPaths;
   return {
     cwd: host.system.cwd(),
     loadLog: async () => {
-      const sources = await Promise.all(logPaths.map((logPath) => approvedSource(host, logPath)));
+      const sources = await Promise.all(paths.map((logPath) => approvedSource(host, logPath)));
       const read = await readTracesFromSources(sources);
-      return { logPath: logPaths[logPaths.length - 1] ?? "", traces: read.traces };
+      return { logPath: paths[paths.length - 1] ?? "", traces: read.traces };
     },
     now: () => host.clock.wallTime(),
     names: FIELD_NAMES,
@@ -73,7 +75,7 @@ function answerOf(result: QueryResult): Record<string, unknown> {
 }
 
 export async function _logTraces(
-  logPaths: string[],
+  logPaths: string | string[],
   select: TraceSelectionFlags,
   errorsOnly: boolean,
 ): Promise<Record<string, unknown>> {
@@ -82,7 +84,7 @@ export async function _logTraces(
 }
 
 export async function _logOutline(
-  logPaths: string[],
+  logPaths: string | string[],
   select: TraceSelectionFlags,
   approvals: boolean,
   admin: boolean,
@@ -92,7 +94,7 @@ export async function _logOutline(
 }
 
 export async function _logSearch(
-  logPaths: string[],
+  logPaths: string | string[],
   pattern: string,
   select: TraceSelectionFlags,
   kinds: string[],
@@ -113,7 +115,7 @@ export async function _logSearch(
 }
 
 export async function _logRow(
-  logPaths: string[],
+  logPaths: string | string[],
   address: string,
   maxChars: number,
   events: boolean,

@@ -69,12 +69,14 @@ try {
   const withSandbox = await oneRun(cwd, sandbox);
   const without = await oneRun(cwd, null);
 
-  // No handler: the run's policy alone answers, and what it ran.
+  // No handler: the run's policy alone answers, and what it ran. A run
+  // that stopped to ask a person comes back as its questions' effects.
   const policyRun = async (reason, policy) => {
     const runs = [];
-    const result = (
+    const data = (
       await underPolicy({ cwd, reason }, { host: recordingHost(cwd, sandbox, runs), policy })
     ).data;
+    const result = Array.isArray(data) ? { asked: data.map((q) => q.effect) } : data;
     return { result, runs };
   };
   const approveExec = { "std::exec": [{ action: "approve" }] };
@@ -96,6 +98,14 @@ try {
         leaveRejectedByPolicy: await policyRun(
           "needs the registry",
           withSandboxRule({ ...approveExec, "std::bash::outsideSandbox": [{ action: "reject" }] }),
+        ),
+        // An Ask rule outranks it too: the leave question goes to a person.
+        leaveAskedByPolicy: await policyRun(
+          "needs the registry",
+          withSandboxRule({
+            ...approveExec,
+            "std::bash::outsideSandbox": [{ action: "propagate" }],
+          }),
         ),
       },
       null,

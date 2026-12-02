@@ -175,6 +175,13 @@ export const recommendedAutoApprovePolicy: Policy = {
   // A shell line whose commands read no file and change nothing, such as
   // `pwd`, with every word known before it runs (stdlib/safeBash.agency).
   "std::bash::readonly": approve,
+  // Running a command outside the host's shell sandbox, which the model
+  // asks for after a sandboxed run failed. The command's own questions
+  // still follow. Safe Bash approves it itself, but that wins only when
+  // every other handler is silent: the run's policy handler is, while
+  // `checkPolicy` and `cliPolicyHandler` ask or reject when no rule
+  // matches. This rule makes `recommended` approve it under all three.
+  "std::bash::outsideSandbox": approve,
   // Variables that hold no secret. The rule answers the `env` tool and a
   // shell line that expands one (`echo $HOME`), which ask the same question.
   "std::env": [

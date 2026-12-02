@@ -343,5 +343,13 @@
   "leaveRejectedByPolicy": {
     "result": "not run: interrupt rejected",
     "runs": []
+  },
+  "leaveAskedByPolicy": {
+    "result": {
+      "asked": [
+        "std::bash::outsideSandbox"
+      ]
+    },
+    "runs": []
   }
 }

@@ -6256,8 +6256,11 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
 
   // Leaving the sandbox is raised first, and only for a line that starts a
   // shell: a line Safe Bash runs itself never runs in a sandbox. Safe Bash
-  // approves it itself, so it asks no one unless a policy rule says to ask
-  // or reject: a reject outranks this approve. It is raised at all so that
+  // approves it itself, which settles it when every other handler is
+  // silent, as the run's policy handler is when no rule matches. Any
+  // handler that rejects or propagates outranks this approve: a reject or
+  // Ask rule, and `checkPolicy` or `cliPolicyHandler` with no rule (see
+  // "Leaving" in docs/dev/stdlib/safe-bash.md). It is raised at all so that
   // a program's handler can see the model's reason and show it. The
   // command's own questions follow, answered as with no sandbox, and a
   // rejection is passed on with its `rejected` flag.

@@ -18,6 +18,11 @@ const asked = (effect: string, data: object, origin = "std::safeBash") => ({
 });
 
 const policy = withSandboxRule(recommendedAutoApprovePolicy);
+const leave = asked("std::bash::outsideSandbox", {
+  command: "npm install",
+  cwd: "/x",
+  reason: "needs the registry",
+});
 
 describe("withSandboxRule", () => {
   it("approves a sandboxed command the policy has no rule for", () => {
@@ -56,5 +61,14 @@ describe("withSandboxRule", () => {
     const twice = withSandboxRule(withSandboxRule(recommendedAutoApprovePolicy));
     expect(recommendedAutoApprovePolicy).toEqual(before);
     expect(twice["*"]).toEqual([SANDBOX_RULE]);
+  });
+});
+
+// Safe Bash approves leaving itself, but only a rule does under a handler
+// that asks or rejects when no rule matches (`checkPolicy`,
+// `cliPolicyHandler`).
+describe("leaving the sandbox", () => {
+  it("recommended approves it", () => {
+    expect(checkPolicyExplicit(recommendedAutoApprovePolicy, leave, dirs)?.type).toBe("approve");
   });
 });

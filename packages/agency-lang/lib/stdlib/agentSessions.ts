@@ -67,6 +67,10 @@ export type SessionRecord = {
    *  that links sessions to policies writes it, as Perry does; the
    *  terminal agent never reads it. */
   policy?: string;
+  /** The trace id of the session's run, as its log records it. A
+   *  front-end that shows logs writes it, as Perry does; the terminal
+   *  agent never reads it. */
+  traceId?: string;
 };
 
 /** What a record's run file holds. A record that does not say is a
@@ -123,8 +127,10 @@ export function isSessionRecord(value: unknown): value is SessionRecord {
     (typeof value.runFormat === "string" && RUN_FORMATS.includes(value.runFormat));
   const heldByIsValid = value.heldBy == null || isSessionHolder(value.heldBy);
   const policyIsValid = value.policy == null || isText("policy");
+  const traceIsValid = value.traceId == null || isText("traceId");
   return (
     policyIsValid &&
+    traceIsValid &&
     forkIsValid &&
     threadIsValid &&
     heldByIsValid &&

@@ -277,6 +277,15 @@ describe("saved run format", () => {
       expect(await _listSessions(dir)).toEqual([linked]);
     }));
 
+  it("a record's traceId round-trips, and a record whose traceId is a number is skipped", () =>
+    withDir(async (dir) => {
+      const traced = { ...record("t", 1), traceId: "A15L6_zDgK4neT8vBQ2mP" };
+      await _saveSession(dir, traced, {});
+      await _saveSession(dir, { ...record("bad", 2), traceId: 7 } as never, {});
+      expect(await _listSessions(dir)).toEqual([traced]);
+      expect(await _readSessionRecord(dir, "t")).toEqual(traced);
+    }));
+
   it("_readSessionRecord reads one record, and null for a missing or malformed one", () =>
     withDir(async (dir) => {
       await _saveSession(dir, record("a", 1), {});

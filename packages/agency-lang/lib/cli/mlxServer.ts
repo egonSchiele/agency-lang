@@ -108,8 +108,10 @@ type Finish = (reply: Reply) => void;
 /** The request with its reply length held to `limit`, the server's
  *  --max-tokens. mlx_lm.server reads a request's own `max_tokens` over its
  *  flag, so the flag alone only caps requests that name no length. Capping
- *  here makes it the ceiling the flag promises. A request that names no
- *  length is left alone, since the process then applies the flag itself. */
+ *  here makes it the ceiling the flag promises. A length of 0 or less is
+ *  held to `limit` too: llama-server reads -1 as "no limit". A request that
+ *  names no length, or names something other than a number, is left
+ *  alone, since the process then applies the flag itself. */
 export function capMaxTokens(
   body: Record<string, unknown>,
   limit: number | undefined,
@@ -120,7 +122,7 @@ export function capMaxTokens(
   const capped = { ...body };
   for (const field of ["max_tokens", "max_completion_tokens"]) {
     const value = capped[field];
-    if (typeof value === "number" && value > limit) {
+    if (typeof value === "number" && (value > limit || value <= 0)) {
       capped[field] = limit;
     }
   }
@@ -563,14 +565,17 @@ export function startFrontDoor(
       return;
     }
     // The rules run before the model is asked for, so a request they
-    // refuse never holds a model.
+    // refuse never holds a model. They see the capped length, the one the
+    // model will be given, so a rule that sizes something by the reply
+    // (llama-server's thinking budget) sizes it right.
+    const capped = capMaxTokens(parsed, maxTokens);
     const prepared =
       plan.rules === null
-        ? { body: parsed }
+        ? { body: capped }
         : applyRequestRules(plan.rules, {
             method: req.method ?? "",
             path: req.url ?? "",
-            body: parsed,
+            body: capped,
           });
     if ("refusal" in prepared) {
       refuse(prepared.refusal.status, prepared.refusal.message);
@@ -610,20 +615,12 @@ export function startFrontDoor(
       done();
       return;
     }
-    forward(
-      req,
-      res,
-      held,
-      Buffer.from(
-        JSON.stringify({ ...capMaxTokens(prepared.body, maxTokens), model: plan.upstreamModel }),
-      ),
-      entry,
-      (reply) => {
-        held.release();
-        done();
-        record.finish(reply);
-      },
-    );
+    const upstreamBody = { ...prepared.body, model: plan.upstreamModel };
+    forward(req, res, held, Buffer.from(JSON.stringify(upstreamBody)), entry, (reply) => {
+      held.release();
+      done();
+      record.finish(reply);
+    });
   });
   // closeAllConnections: a reply still streaming from a process we just
   // killed would otherwise keep close() from ever finishing.

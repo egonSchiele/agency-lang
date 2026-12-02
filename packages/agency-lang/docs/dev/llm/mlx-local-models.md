@@ -669,15 +669,22 @@ the front door, on 2026-12-01:
 - tool calls come back parsed, two in one reply, with a parameter typed
   `number | null` arriving as a number.
 
+And through `agency local serve` from this branch's build, with Ternary
+Bonsai 2.5 27B (whose template also refuses a late system message), the
+same day:
+
+- a late system message is merged and answered;
+- tools and a schema together still give a tool call;
+- a request's `thinking_budget_tokens` wins over the startup
+  `--reasoning-budget`: `reasoning_budget: 32` left 84 characters of
+  thinking where the default left 2,334.
+
 **Not checked yet.** `llamaServer.live.test.ts` (with
 `AGENCY_LLAMA_SERVER_LIVE=1`) covers some of these; record the version
 and results here when it has run:
 
 - whether it stops generating when a streaming client leaves;
 - whether it accepts any `model` string when it runs one model;
-- whether a request's `thinking_budget_tokens` wins over the startup
-  `--reasoning-budget` (the live test's budget case; if it does not, the
-  rules need the server's `--max-tokens` to set the default themselves);
 - whether more slots (with a shared cache) can run requests together
   without shrinking each one's context, and how much it logs.
 

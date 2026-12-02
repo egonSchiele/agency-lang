@@ -1,0 +1,12 @@
+def slowTool(): string {
+  sleep(300ms)
+  return "slow"
+}
+
+def quickTool(): string {
+  return "quick"
+}
+
+node main() {
+  return llm("call the tools", { tools: [slowTool, quickTool] })
+}

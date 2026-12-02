@@ -8,6 +8,7 @@ import { ToolCall } from "smoltalk";
 
 const WORK_BEFORE_PAUSE_MS = 300;
 const APPROVAL_WAIT_MS = 1500;
+const TIMER_MARGIN_MS = 50;
 
 let callIndex = 0;
 const SYNTHETIC_USAGE = {
@@ -71,7 +72,9 @@ writeFileSync(
     {
       finalData: final.data,
       ends: times.length,
-      countsWorkBeforeThePause: times[0] >= WORK_BEFORE_PAUSE_MS,
+      // A margin: Node's timers can fire a fraction early. The old code
+      // reported about 50ms, so it still fails.
+      countsWorkBeforeThePause: times[0] >= WORK_BEFORE_PAUSE_MS - TIMER_MARGIN_MS,
       leavesOutTheWait: times[0] < APPROVAL_WAIT_MS,
     },
     null,

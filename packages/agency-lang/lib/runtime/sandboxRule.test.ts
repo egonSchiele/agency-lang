@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recommendedAutoApprovePolicy, withWritesPolicy } from "./builtinPolicies.js";
+import { recommendedAutoApprovePolicy } from "./builtinPolicies.js";
 import { checkPolicyExplicit, type PolicyDirs } from "./policy.js";
 import { SANDBOX_RULE, withSandboxRule } from "./sandboxRule.js";
 
@@ -40,13 +40,6 @@ describe("withSandboxRule", () => {
     expect(checkPolicyExplicit(policy, question, dirs)).toBeNull();
   });
 
-  it("does not approve leaving the sandbox by itself", () => {
-    expect(checkPolicyExplicit(withSandboxRule({}), leave, dirs)).toBeNull();
-    expect(checkPolicyExplicit(withSandboxRule(withWritesPolicy("/x")), leave, dirs)?.type).toBe(
-      "approve",
-    );
-  });
-
   it("a reject rule for the effect wins", () => {
     const strict = withSandboxRule({
       ...recommendedAutoApprovePolicy,
@@ -71,6 +64,9 @@ describe("withSandboxRule", () => {
   });
 });
 
+// Safe Bash approves leaving itself, but only a rule does under a handler
+// that asks or rejects when no rule matches (`checkPolicy`,
+// `cliPolicyHandler`).
 describe("leaving the sandbox", () => {
   it("recommended approves it", () => {
     expect(checkPolicyExplicit(recommendedAutoApprovePolicy, leave, dirs)?.type).toBe("approve");

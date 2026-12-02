@@ -85,7 +85,7 @@
       "questions": [
         {
           "effect": "std::bash::outsideSandbox",
-          "message": "Run this command outside the sandbox?",
+          "message": "Let this command run outside the sandbox? Its own approvals still follow.",
           "reason": "needs the registry",
           "origin": "std::safeBash"
         },
@@ -102,7 +102,7 @@
       "questions": [
         {
           "effect": "std::bash::outsideSandbox",
-          "message": "Run this command outside the sandbox?",
+          "message": "Let this command run outside the sandbox? Its own approvals still follow.",
           "reason": "needs the registry",
           "origin": "std::safeBash"
         }
@@ -330,5 +330,26 @@
         "sandboxed": true
       }
     ]
+  },
+  "leaveWithNoRule": {
+    "result": "ran",
+    "runs": [
+      {
+        "text": "pnpm test:run",
+        "sandboxed": false
+      }
+    ]
+  },
+  "leaveRejectedByPolicy": {
+    "result": "not run: interrupt rejected",
+    "runs": []
+  },
+  "leaveAskedByPolicy": {
+    "result": {
+      "asked": [
+        "std::bash::outsideSandbox"
+      ]
+    },
+    "runs": []
   }
 }

@@ -6179,9 +6179,9 @@ export def safeBash(
 }
 
 // With a shell sandbox on the host, a line's shell runs in it unless the
-// call gave a reason to leave it. Leaving asks `std::bash::outsideSandbox`
-// first (`approvedPlan`). A job never runs in it yet: its runner is
-// another process, with a host of its own.
+// call gave a reason to leave it. Leaving raises `std::bash::outsideSandbox`
+// first, and approves it itself (`approvedPlan`). A job never runs in it
+// yet: its runner is another process, with a host of its own.
 def runApproved(command: string, cwd: string, timeout: number, commandJudge: CommandJudge | null, outsideSandbox: string): Result<string> {
   """
   Plan a command, raise its approvals, and run it.
@@ -6199,9 +6199,9 @@ def runApproved(command: string, cwd: string, timeout: number, commandJudge: Com
   return runPlanned(approved.value, dir, command, timeout, inSandbox)
 }
 
-// What the leave question says. The reason is the model's, so a person
-// can see why it wants out.
-static const LEAVE_MESSAGE = "Run this command outside the sandbox?"
+// What the leave question says, when a policy rule makes it ask. It
+// approves leaving only: the command's own questions still follow.
+static const LEAVE_MESSAGE = "Let this command run outside the sandbox? Its own approvals still follow."
 
 // Plan, refuse, and raise: everything safeBash and startJob do before a
 // command runs. Nothing runs until this returns success. `jobMs` is the
@@ -6254,16 +6254,24 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   const toRaise = if (asJob) then asJobPlan(plan, command) else plan
   const inSandbox = sandboxed && !asJob && startsShell(toRaise.execution)
 
-  // Leaving the sandbox is asked first, and only for a line that starts a
-  // shell: a line Safe Bash runs itself never runs in a sandbox. The
-  // command's own questions follow, answered as they would be with no
-  // sandbox. A rejection is passed on with its `rejected` flag.
+  // Leaving the sandbox is raised first, and only for a line that starts a
+  // shell: a line Safe Bash runs itself never runs in a sandbox. Safe Bash
+  // approves it itself, which settles it when every other handler is
+  // silent, as the run's policy handler is when no rule matches. Any
+  // handler that rejects or propagates outranks this approve: a reject or
+  // Ask rule, and `checkPolicy` or `cliPolicyHandler` with no rule (see
+  // "Leaving" in docs/dev/stdlib/safe-bash.md). It is raised at all so that
+  // a program's handler can see the model's reason and show it. The
+  // command's own questions follow, answered as with no sandbox, and a
+  // rejection is passed on with its `rejected` flag.
   if (leaveReason != "" && startsShell(toRaise.execution)) {
-    raise std::bash::outsideSandbox(LEAVE_MESSAGE, {
-      command: command,
-      cwd: dir,
-      reason: leaveReason
-    })
+    handle {
+      raise std::bash::outsideSandbox(LEAVE_MESSAGE, {
+        command: command,
+        cwd: dir,
+        reason: leaveReason
+      })
+    } with approve
   }
 
   // A broad line is exactly one with a broadReason: outcomeOf calls it

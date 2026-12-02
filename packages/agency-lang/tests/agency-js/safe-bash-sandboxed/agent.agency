@@ -13,8 +13,9 @@ def asked(interrupt: any): any {
   }
 }
 
-// Every question is recorded and approved, except a leave question when
-// `rejectLeave` is set.
+// Every question is recorded. The leave question is passed, since Safe
+// Bash approves it itself, or rejected when `rejectLeave` is set; every
+// other question is approved.
 def ask(line: string, cwd: string, reason: string, rejectLeave: boolean): any {
   let questions: any[] = []
   let output = ""
@@ -27,8 +28,8 @@ def ask(line: string, cwd: string, reason: string, rejectLeave: boolean): any {
     }
   } with (interrupt) {
     questions.push(asked(interrupt))
-    if (rejectLeave && interrupt.effect == "std::bash::outsideSandbox") {
-      return reject("stay inside")
+    if (interrupt.effect == "std::bash::outsideSandbox") {
+      return if (rejectLeave) then reject("stay inside") else pass()
     }
     return approve()
   }
@@ -63,8 +64,9 @@ node main(args: { cwd: string }): any {
   }
 }
 
-// No handler: the run's policy alone answers.
-node underPolicy(args: { cwd: string }): any {
-  const ran = safeBash("pnpm test:run", args.cwd)
+// No handler: the run's policy alone answers. `reason` is passed as
+// `outsideSandbox`.
+node underPolicy(args: { cwd: string, reason: string }): any {
+  const ran = safeBash("pnpm test:run", args.cwd, outsideSandbox: args.reason)
   return if (ran is success(text)) then "ran" else "not run: ${ran.error}"
 }

@@ -2853,21 +2853,39 @@ command, whose `std::bash` question names no file.
 
 **Leaving.** `safeBash`'s `outsideSandbox` is the model's reason to run a
 line outside the sandbox. For a line that starts a shell it raises
-`std::bash::outsideSandbox` (`command`, `cwd`, `reason`) before the
-line's own questions, which then say `sandboxed: false` and are answered as
-with no sandbox. The `recommended` policy approves it, so leaving costs no
-extra question there. `modelSafeBash` binds `outsideSandbox` to "" when the
-host has no sandbox, so the model sees it only when there is one.
+`std::bash::outsideSandbox` (`command`, `cwd`, `reason`) before the line's
+own questions, inside a handler that approves it. By default leaving asks
+no one: Safe Bash approves it itself, and `recommended` approves it too.
+The question is raised at all so that a program's handler can show the
+model's reason: Perry's turn shows it as a notice. A policy can still
+decide: a reject rule outranks Safe Bash's approve, and a propagate (Ask)
+rule makes every leave ask.
+
+Safe Bash's approve settles the question only when every other handler is
+silent. A policy given to the run (`--policy`, a serve host's policy) is
+silent when no rule matches, so a policy file with no rule for the effect
+still leaves without asking. A handler built on `checkPolicy` propagates
+when no rule matches, and `cliPolicyHandler` asks at the terminal, or
+rejects in a run with no terminal. Under those, only a rule approves
+leaving, which is why `recommended` keeps one.
+
+The line's own questions then say `sandboxed: false`, so the sandbox rule
+does not answer them, and the policy answers them as with no sandbox.
+`modelSafeBash` binds `outsideSandbox` to "" when the host has no sandbox,
+so the model sees it only when there is one.
 
 **What leaving still allows.** A sandboxed command cannot plant a program
 for git to run later: in every repo, what git reads to decide that is
 read-only, and no `.git` can be made (`docs/dev/runtime/host.md`, "The
 shell sandbox"). So `git init` fails in the sandbox and is rerun with
-`outsideSandbox`. Under `recommended` that rerun asks nothing, and nor do
-the commands after it that a rule approves. A command outside the sandbox
-is the agent acting with no sandbox at all, so what it does then is the
-same as code the agent writes and the person runs later. Removing the
-`recommended` rule makes every leave ask.
+`outsideSandbox`. That rerun asks only what a rule does not approve, unless
+a rule for `std::bash::outsideSandbox` says otherwise. A
+command outside the sandbox is the agent acting with no sandbox at all, so
+what it does then is the same as code the agent writes and the person runs
+later. For example, a sandboxed command can edit `package.json` so that
+its `test` script runs something else. If a rule approves `pnpm test`, the
+model can then run `pnpm test` outside the sandbox, and the edited script
+runs with the network without anyone being asked.
 
 **A failed sandboxed command says where it ran.** Safe Bash puts the note
 before the exit line (`exitNote`), which the agents' traces read last; the

@@ -69,15 +69,17 @@ try {
   const withSandbox = await oneRun(cwd, sandbox);
   const without = await oneRun(cwd, null);
 
-  // No handler: only the sandbox rule can approve, and only a question
-  // whose origin is std::safeBash. The command must reach the host.
-  const policyRuns = [];
-  const byPolicy = (
-    await underPolicy(
-      { cwd },
-      { host: recordingHost(cwd, sandbox, policyRuns), policy: withSandboxRule({}) },
-    )
-  ).data;
+  // No handler: the run's policy alone answers, and what it ran. A run
+  // that stopped to ask a person comes back as its questions' effects.
+  const policyRun = async (reason, policy) => {
+    const runs = [];
+    const data = (
+      await underPolicy({ cwd, reason }, { host: recordingHost(cwd, sandbox, runs), policy })
+    ).data;
+    const result = Array.isArray(data) ? { asked: data.map((q) => q.effect) } : data;
+    return { result, runs };
+  };
+  const approveExec = { "std::exec": [{ action: "approve" }] };
 
   writeFileSync(
     "__result.json",
@@ -87,7 +89,24 @@ try {
         runsWithSandbox: withSandbox.runs,
         without: without.calls,
         runsWithout: without.runs,
-        underSandboxRule: { result: byPolicy, runs: policyRuns },
+        // Only the sandbox rule can approve, and only a question whose
+        // origin is std::safeBash. The command must reach the host.
+        underSandboxRule: await policyRun("", withSandboxRule({})),
+        // No rule for leaving: Safe Bash's own approve settles it.
+        leaveWithNoRule: await policyRun("needs the registry", withSandboxRule(approveExec)),
+        // A reject rule outranks Safe Bash's approve: nothing runs.
+        leaveRejectedByPolicy: await policyRun(
+          "needs the registry",
+          withSandboxRule({ ...approveExec, "std::bash::outsideSandbox": [{ action: "reject" }] }),
+        ),
+        // An Ask rule outranks it too: the leave question goes to a person.
+        leaveAskedByPolicy: await policyRun(
+          "needs the registry",
+          withSandboxRule({
+            ...approveExec,
+            "std::bash::outsideSandbox": [{ action: "propagate" }],
+          }),
+        ),
       },
       null,
       2,

@@ -7,6 +7,7 @@ import {
   readGgufModelRecord,
 } from "../stdlib/ggufModelRecord.js";
 import { downloadedGgufFile } from "../stdlib/ggufModelFiles.js";
+import { thinkingBudgetWithin } from "./llamaServerRules.js";
 
 /** llama.cpp's own OpenAI server, which `agency local serve` runs a GGUF
  *  chat model with: one process per model, behind the front door, as
@@ -148,10 +149,19 @@ export const LLAMA_SERVER_CONTEXT = 32768;
  *  whole trained context, whose cache is allocated up front and can be far
  *  more than the memory estimate. One slot means requests to the model run
  *  one at a time and wait in llama-server's queue, as in-process GGUF does.
- *  Revisit both once the live check has run. */
-export function llamaServerArgs(args: { file: string; port: number }): string[] {
+ *  The live check (build 12359) did not try more slots or a larger
+ *  context, so both stay as they are.
+ *
+ *  `-n` and `--reasoning-budget` are for a request that names no reply
+ *  length, which is most of them: smoltalk sends one only when a call sets
+ *  `maxTokens`. llama-server's own defaults are no limit on either. A
+ *  request that names a length gets its budget from the front door
+ *  (`LLAMA_SERVER_RULES`), from the same rule. */
+export function llamaServerArgs(args: { file: string; port: number; maxTokens: number }): string[] {
+  const budget = thinkingBudgetWithin(args.maxTokens, null);
   return [
     ...["-m", args.file, "--host", "127.0.0.1", "--port", String(args.port), "--jinja"],
     ...["-c", String(LLAMA_SERVER_CONTEXT), "-np", "1"],
+    ...["-n", String(args.maxTokens), "--reasoning-budget", String(budget)],
   ];
 }

@@ -1597,7 +1597,12 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
     // Not Python: `llama-server` is looked for on its own, and only when a
     // model uses it.
     modules: [],
-    args: (launch) => llamaServerArgs({ file: launch.modelDir, port: launch.port }),
+    args: (launch) =>
+      llamaServerArgs({
+        file: launch.modelDir,
+        port: launch.port,
+        maxTokens: launch.settings.maxTokens,
+      }),
     flags: [],
     bannerNote: "",
     example: servedGgufExample,

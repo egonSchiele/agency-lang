@@ -26,22 +26,23 @@ describe("chooseLlamaServer", () => {
 
 describe("llamaServerArgs", () => {
   it("starts with the model, this machine, the port, and the model's own template", () => {
-    expect(llamaServerArgs({ file: "/m/model.gguf", port: 9001 }).slice(0, 7)).toEqual([
-      "-m",
-      "/m/model.gguf",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      "9001",
-      "--jinja",
-    ]);
+    expect(
+      llamaServerArgs({ file: "/m/model.gguf", port: 9001, maxTokens: 16384 }).slice(0, 7),
+    ).toEqual(["-m", "/m/model.gguf", "--host", "127.0.0.1", "--port", "9001", "--jinja"]);
   });
 });
 
 describe("llamaServerArgs, context and slots", () => {
   it("gives one slot the context in-process llama.cpp gets, so memory is known", () => {
-    const args = llamaServerArgs({ file: "/m/model.gguf", port: 9001 });
-    expect(args.slice(7)).toEqual(["-c", "32768", "-np", "1"]);
+    const args = llamaServerArgs({ file: "/m/model.gguf", port: 9001, maxTokens: 16384 });
+    expect(args.slice(7, 11)).toEqual(["-c", "32768", "-np", "1"]);
+  });
+});
+
+describe("llamaServerArgs, reply length and thinking", () => {
+  it("limits a request that names no length to --max-tokens, half of it thinking", () => {
+    const args = llamaServerArgs({ file: "/m/model.gguf", port: 9001, maxTokens: 16384 });
+    expect(args.slice(11)).toEqual(["-n", "16384", "--reasoning-budget", "8192"]);
   });
 });
 

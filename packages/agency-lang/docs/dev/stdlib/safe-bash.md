@@ -2852,24 +2852,30 @@ effect. A rule that names a file in the folder does not bind a whole-line
 command, whose `std::bash` question names no file.
 
 **Leaving.** `safeBash`'s `outsideSandbox` is the model's reason to run a
-line outside the sandbox. Leaving asks no question of its own: the line's
-questions say `sandboxed: false`, so the sandbox rule does not answer them,
-and the policy answers them as with no sandbox. `modelSafeBash` binds
-`outsideSandbox` to "" when the host has no sandbox, so the model sees it
-only when there is one.
+line outside the sandbox. For a line that starts a shell it raises
+`std::bash::outsideSandbox` (`command`, `cwd`, `reason`) before the line's
+own questions, inside a handler that approves it. So by default leaving
+asks no one, under every policy. The question is raised at all so that a
+program's handler can show the model's reason: Perry's turn shows it as a
+notice. A policy can still decide: a reject rule outranks Safe Bash's
+approve, and a propagate (Ask) rule makes every leave ask. The line's own
+questions then say `sandboxed: false`, so the sandbox rule does not answer
+them, and the policy answers them as with no sandbox. `modelSafeBash`
+binds `outsideSandbox` to "" when the host has no sandbox, so the model
+sees it only when there is one.
 
-There was a leave question, `std::bash::outsideSandbox`, raised before the
-line's own. It was removed after 0.50.0. `recommended` approved it, so it
-reached only people whose policy file was older than the sandbox, and to
-them it read as approving the command, which it did not. It offered no
-narrower "always" than every command. A policy rule for it now matches
-nothing.
+Until 0.50.0 nothing approved the leave question but a policy rule, which
+`recommended` had. People whose policy file was older than the sandbox got
+the question on every leave, read it as approving the command, which it
+did not, and could answer "always" only for every command. The
+`recommended` rule is gone, since Safe Bash's own approve does its job.
 
 **What leaving still allows.** A sandboxed command cannot plant a program
 for git to run later: in every repo, what git reads to decide that is
 read-only, and no `.git` can be made (`docs/dev/runtime/host.md`, "The
 shell sandbox"). So `git init` fails in the sandbox and is rerun with
-`outsideSandbox`. That rerun asks only what a rule does not approve. A
+`outsideSandbox`. That rerun asks only what a rule does not approve, unless
+a rule for `std::bash::outsideSandbox` says otherwise. A
 command outside the sandbox is the agent acting with no sandbox at all, so
 what it does then is the same as code the agent writes and the person runs
 later. In particular, a sandboxed command can change a file in the folder

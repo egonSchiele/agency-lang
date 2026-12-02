@@ -27,13 +27,14 @@ function recordingHost(cwd, sandbox, runs) {
   return { ...base, subprocess: { ...base.subprocess, sandbox: () => sandbox, run } };
 }
 
-// Each question as the fixture pins it: effect, sandboxed and origin.
+// Each question as the fixture pins it: effect, sandboxed, and the leave
+// question's message, reason and origin.
 const shown = (questions) =>
-  questions.map((q) => ({
-    effect: q.effect,
-    sandboxed: q.sandboxed ?? "absent",
-    origin: q.origin,
-  }));
+  questions.map((q) =>
+    q.effect === "std::bash::outsideSandbox"
+      ? { effect: q.effect, message: q.message, reason: q.reason, origin: q.origin }
+      : { effect: q.effect, sandboxed: q.sandboxed ?? "absent", origin: q.origin },
+  );
 
 const HINT = "This command ran in a sandbox.";
 
@@ -68,15 +69,15 @@ try {
   const withSandbox = await oneRun(cwd, sandbox);
   const without = await oneRun(cwd, null);
 
-  // No handler: only the sandbox rule can approve, and only a question
-  // whose origin is std::safeBash. The command must reach the host.
-  const policyRuns = [];
-  const byPolicy = (
-    await underPolicy(
-      { cwd },
-      { host: recordingHost(cwd, sandbox, policyRuns), policy: withSandboxRule({}) },
-    )
-  ).data;
+  // No handler: the run's policy alone answers, and what it ran.
+  const policyRun = async (reason, policy) => {
+    const runs = [];
+    const result = (
+      await underPolicy({ cwd, reason }, { host: recordingHost(cwd, sandbox, runs), policy })
+    ).data;
+    return { result, runs };
+  };
+  const approveExec = { "std::exec": [{ action: "approve" }] };
 
   writeFileSync(
     "__result.json",
@@ -86,7 +87,16 @@ try {
         runsWithSandbox: withSandbox.runs,
         without: without.calls,
         runsWithout: without.runs,
-        underSandboxRule: { result: byPolicy, runs: policyRuns },
+        // Only the sandbox rule can approve, and only a question whose
+        // origin is std::safeBash. The command must reach the host.
+        underSandboxRule: await policyRun("", withSandboxRule({})),
+        // No rule for leaving: Safe Bash's own approve settles it.
+        leaveWithNoRule: await policyRun("needs the registry", withSandboxRule(approveExec)),
+        // A reject rule outranks Safe Bash's approve: nothing runs.
+        leaveRejectedByPolicy: await policyRun(
+          "needs the registry",
+          withSandboxRule({ ...approveExec, "std::bash::outsideSandbox": [{ action: "reject" }] }),
+        ),
       },
       null,
       2,

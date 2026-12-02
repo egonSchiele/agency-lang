@@ -6,14 +6,17 @@ import { safeBash, startJob } from "std::safeBash"
 def asked(interrupt: any): any {
   return {
     effect: interrupt.effect,
+    message: interrupt.message,
     origin: interrupt.origin,
-    sandboxed: interrupt.data.sandboxed
+    sandboxed: interrupt.data.sandboxed,
+    reason: interrupt.data.reason
   }
 }
 
-// Every question is recorded and approved. Leaving the sandbox asks no
-// question of its own.
-def ask(line: string, cwd: string, reason: string): any {
+// Every question is recorded. The leave question is passed, since Safe
+// Bash approves it itself, or rejected when `rejectLeave` is set; every
+// other question is approved.
+def ask(line: string, cwd: string, reason: string, rejectLeave: boolean): any {
   let questions: any[] = []
   let output = ""
   handle {
@@ -25,6 +28,9 @@ def ask(line: string, cwd: string, reason: string): any {
     }
   } with (interrupt) {
     questions.push(asked(interrupt))
+    if (interrupt.effect == "std::bash::outsideSandbox") {
+      return if (rejectLeave) then reject("stay inside") else pass()
+    }
     return approve()
   }
   return { questions: questions, output: output }
@@ -45,20 +51,22 @@ def askJob(line: string, cwd: string): any {
 node main(args: { cwd: string }): any {
   const cwd = args.cwd
   return {
-    exec: ask("pnpm test:run", cwd, ""),
-    loop: ask("for f in a b; do echo $f; done", cwd, ""),
-    gitAndEnv: ask("git status && echo $HOME", cwd, ""),
-    read: ask("cat a.txt", cwd, ""),
-    readThenExec: ask("cat a.txt && pnpm test:run", cwd, ""),
-    groupedRead: ask("(cat a.txt) && pnpm test:run", cwd, ""),
-    leave: ask("pnpm test:run", cwd, "needs the registry"),
-    failing: ask("fail-me", cwd, ""),
+    exec: ask("pnpm test:run", cwd, "", false),
+    loop: ask("for f in a b; do echo $f; done", cwd, "", false),
+    gitAndEnv: ask("git status && echo $HOME", cwd, "", false),
+    read: ask("cat a.txt", cwd, "", false),
+    readThenExec: ask("cat a.txt && pnpm test:run", cwd, "", false),
+    groupedRead: ask("(cat a.txt) && pnpm test:run", cwd, "", false),
+    leave: ask("pnpm test:run", cwd, "needs the registry", false),
+    leaveRejected: ask("pnpm test:run", cwd, "needs the registry", true),
+    failing: ask("fail-me", cwd, "", false),
     job: askJob("pnpm test:run", cwd)
   }
 }
 
-// No handler: the run's policy alone answers.
-node underPolicy(args: { cwd: string }): any {
-  const ran = safeBash("pnpm test:run", args.cwd)
+// No handler: the run's policy alone answers. `reason` is passed as
+// `outsideSandbox`.
+node underPolicy(args: { cwd: string, reason: string }): any {
+  const ran = safeBash("pnpm test:run", args.cwd, outsideSandbox: args.reason)
   return if (ran is success(text)) then "ran" else "not run: ${ran.error}"
 }

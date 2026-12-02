@@ -1541,8 +1541,8 @@ export type ChatRuntimeSpec = {
    *  chat on mlx-vlm, not streamed  keeps generating until the reply is
    *                                 complete
    *
-   *  chat on llama-server           stops (to be confirmed by the live
-   *                                 check)
+   *  chat on llama-server           stops; seen for a request that is
+   *                                 not streamed (build 12359)
    *
    *  Only the mlx-vlm row without streaming is false, and `cancel` stops
    *  that process. */

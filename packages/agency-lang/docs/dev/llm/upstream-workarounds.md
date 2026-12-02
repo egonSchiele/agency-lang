@@ -61,7 +61,9 @@ but a release that adds them makes the copy here redundant:
   and tool-call markers, and `parse_harmony_tool_call` reads its tool calls.
 - `one_system_message` and `fold_reasoning_effort`, which reshape a request
   for chat templates that take one system message or read
-  `reasoning_effort` only from template kwargs.
+  `reasoning_effort` only from template kwargs. `one_system_message`, the
+  schema rule and the thinking budget have TypeScript copies in
+  `llamaServerRules.ts`, for GGUF models on `llama-server`.
 - The reply limits (`Watcher`) and stopping a reply whose client has gone.
 
 ## `mlx-audio` (pinned at 0.5.4), in `lib/cli/mlxSpeechServer.py`

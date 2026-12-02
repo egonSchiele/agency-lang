@@ -1,9 +1,13 @@
+import { isPlainObject } from "../utils/isPlainObject.js";
+
 export type DoorRequest = { method: string; path: string; body: Record<string, unknown> };
 export type Refusal = { status: number; message: string };
 export type Prepared = { body: Record<string, unknown> } | { refusal: Refusal };
 export type AllowedRoute = { method: string; path: string };
 export type PartCheck = (part: Record<string, unknown>) => string | null;
 export type FieldMove = { from: string; to: string };
+/** One change to a request's body, or a refusal of it. */
+export type Reshape = (body: Record<string, unknown>) => Prepared;
 export type RequestRules = {
   routes: AllowedRoute[];
   parts: Record<string, PartCheck>;
@@ -12,19 +16,22 @@ export type RequestRules = {
   /** Top-level fields removed without a word: settings another runtime
    *  reads that this one has no use for, sent by clients that serve both. */
   dropped?: string[];
+  /** Run last, in order, on a body that passed every other rule. The
+   *  first refusal stops them. */
+  reshape?: Reshape[];
 };
 
 export function anyPart(): null {
   return null;
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 export function dataImagePart(part: Record<string, unknown>): string | null {
   const image = part.image_url;
-  if (isObject(image) && typeof image.url === "string" && image.url.startsWith("data:image/")) {
+  if (
+    isPlainObject(image) &&
+    typeof image.url === "string" &&
+    image.url.startsWith("data:image/")
+  ) {
     return null;
   }
   return 'An image must be sent as a data:image/ URI. This server does not fetch URLs or open file paths. In Agency code, image("photo.png") sends the file\'s bytes.';
@@ -51,7 +58,7 @@ function partsRefusal(rules: RequestRules, body: Record<string, unknown>): Refus
     return { status: 400, message: "messages must be an array." };
   }
   for (const message of body.messages) {
-    if (!isObject(message)) {
+    if (!isPlainObject(message)) {
       return { status: 400, message: "Each message must be an object." };
     }
     if (
@@ -65,7 +72,7 @@ function partsRefusal(rules: RequestRules, body: Record<string, unknown>): Refus
       return { status: 400, message: "Message content must be text or an array of parts." };
     }
     for (const part of message.content) {
-      const type = isObject(part) && typeof part.type === "string" ? part.type : "(missing)";
+      const type = isPlainObject(part) && typeof part.type === "string" ? part.type : "(missing)";
       const check = Object.hasOwn(rules.parts, type) ? rules.parts[type] : undefined;
       if (check === undefined) {
         return {
@@ -89,7 +96,7 @@ function moveFields(body: Record<string, unknown>, moves: FieldMove[]): Prepared
     const [parent, child] = move.from.split(".");
     const container = child === undefined ? result : result[parent];
     const key = child ?? parent;
-    if (!isObject(container) || !Object.hasOwn(container, key)) {
+    if (!isPlainObject(container) || !Object.hasOwn(container, key)) {
       continue;
     }
     if (Object.hasOwn(result, move.to) && result[move.to] !== container[key]) {
@@ -123,8 +130,21 @@ function fieldRefusal(rules: RequestRules, body: Record<string, unknown>): Refus
       };
 }
 
-/** Validate the route and message parts, drop and move fields, then reject
- *  unsupported fields. */
+/** Run each step on the body the one before it returned. The first
+ *  refusal is the result, and the steps after it do not run. */
+function reshapeBody(steps: Reshape[], body: Record<string, unknown>): Prepared {
+  let prepared: Prepared = { body };
+  for (const step of steps) {
+    if ("refusal" in prepared) {
+      return prepared;
+    }
+    prepared = step(prepared.body);
+  }
+  return prepared;
+}
+
+/** Validate the route and message parts, drop and move fields, reject
+ *  unsupported fields, then run the reshape steps. */
 export function applyRequestRules(rules: RequestRules, request: DoorRequest): Prepared {
   const refusal = routeRefusal(rules, request) ?? partsRefusal(rules, request.body);
   if (refusal !== null) {
@@ -138,5 +158,8 @@ export function applyRequestRules(rules: RequestRules, request: DoorRequest): Pr
     return moved;
   }
   const unsupported = fieldRefusal(rules, moved.body);
-  return unsupported === null ? moved : { refusal: unsupported };
+  if (unsupported !== null) {
+    return { refusal: unsupported };
+  }
+  return reshapeBody(rules.reshape ?? [], moved.body);
 }

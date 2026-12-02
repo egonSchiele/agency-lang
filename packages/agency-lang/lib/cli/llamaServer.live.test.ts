@@ -6,17 +6,40 @@ import { serve, type LocalServer } from "../local/serve.js";
 // model downloaded (`agency local download smollm2-135m`), so it runs only
 // when this variable is set:
 //
-//   AGENCY_LLAMA_SERVER_LIVE  1 to run
-//   AGENCY_LLAMA_SERVER_MODEL the GGUF chat model to serve (default smollm2-135m)
+//   AGENCY_LLAMA_SERVER_LIVE     1 to run
+//   AGENCY_LLAMA_SERVER_MODEL    the GGUF chat model to serve (default smollm2-135m)
+//   AGENCY_LLAMA_SERVER_LOAD_MS  how long loading may take (default 120000);
+//                                a 100 GB model needs several minutes
 //
-// It checks what the spec lists as not checked yet: a request with tools,
-// a JSON schema after tools with tool_choice "none" (smoltalk's two-request
-// shape), and whether an abandoned request that is not streamed frees the
-// model for the next one.
+// It checks a request with tools, a JSON schema after tools with
+// tool_choice "none" (smoltalk's two-request shape), and whether an
+// abandoned request that is not streamed frees the model for the next one.
+//
+// Three more cases check what the front door does to a request
+// (LLAMA_SERVER_RULES): a late system message is merged into the first, a
+// schema sent with tools does not stop the tool call, and a request's own
+// thinking budget wins over the startup --reasoning-budget. They need a
+// model that thinks, calls tools, and whose template refuses a late system
+// message, such as Qwen 3.8 Flash Next or Ternary Bonsai 2.5, so they are
+// skipped on the default smollm2-135m, where passing would prove nothing.
 const live = process.env.AGENCY_LLAMA_SERVER_LIVE === "1";
 const model = process.env.AGENCY_LLAMA_SERVER_MODEL ?? "smollm2-135m";
+const loadMs = Number(process.env.AGENCY_LLAMA_SERVER_LOAD_MS ?? 120_000);
+const smallDefault = model === "smollm2-135m";
 
-type Chat = { choices: { message: { content: string | null; tool_calls?: unknown[] } }[] };
+/** How long one request to a thinking model may take. */
+const THINKING_REQUEST_MS = 300_000;
+
+/** The most reasoning a 32-token budget should leave, in characters. With
+ *  no budget the door would send 1000 tokens (half of 2000). */
+const SHORT_REASONING_CHARS = 400;
+
+type ChatMessage = {
+  content: string | null;
+  reasoning_content?: string;
+  tool_calls?: unknown[];
+};
+type Chat = { choices: { message: ChatMessage }[] };
 
 const WEATHER_TOOL = {
   type: "function",
@@ -38,7 +61,7 @@ describe.skipIf(!live)("llama-server, live", () => {
   beforeAll(async () => {
     server = await serve({ models: [model] });
     served = server.models[0];
-  }, 120_000);
+  }, loadMs);
 
   afterAll(async () => {
     await server?.close();
@@ -109,4 +132,68 @@ describe.skipIf(!live)("llama-server, live", () => {
     // request kept running, and stopsOnClose must say so.
     console.log(`next request after an abandoned one took ${Date.now() - started} ms`);
   }, 120_000);
+
+  it.skipIf(smallDefault)(
+    "answers a request with a system message after the first turn",
+    async () => {
+      const res = await chat({
+        messages: [
+          { role: "system", content: "Be brief." },
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "Hello." },
+          { role: "system", content: "Answer in French." },
+          { role: "user", content: "How are you?" },
+        ],
+        max_tokens: 2000,
+      });
+      expect(res.status).toBe(200);
+    },
+    THINKING_REQUEST_MS,
+  );
+
+  it.skipIf(smallDefault)(
+    "calls a tool when a schema is sent with the tools",
+    async () => {
+      const res = await chat({
+        messages: [{ role: "user", content: "What is the weather in Paris? Use the tool." }],
+        tools: [WEATHER_TOOL],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "done",
+            schema: { type: "object", properties: { done: { type: "boolean" } } },
+          },
+        },
+        max_tokens: 2000,
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Chat;
+      expect(body.choices[0].message.tool_calls?.length ?? 0).toBeGreaterThan(0);
+    },
+    THINKING_REQUEST_MS,
+  );
+
+  it.skipIf(smallDefault)(
+    "holds thinking to the request's own budget",
+    async () => {
+      const res = await chat({
+        messages: [
+          {
+            role: "user",
+            content:
+              "Find all integer solutions to x^3 + y^3 = z^3 + 1 with |x|, |y|, |z| <= 12. Reason it out step by step.",
+          },
+        ],
+        // The field Agency sends, so the rename to thinking_budget_tokens
+        // is checked too.
+        reasoning_budget: 32,
+        max_tokens: 2000,
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Chat;
+      const reasoning = body.choices[0].message.reasoning_content ?? "";
+      expect(reasoning.length).toBeLessThan(SHORT_REASONING_CHARS);
+    },
+    THINKING_REQUEST_MS,
+  );
 });

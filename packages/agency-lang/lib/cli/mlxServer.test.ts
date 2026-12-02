@@ -1,4 +1,5 @@
 import { MLX_VLM_RULES } from "./vlmChat.js";
+import { LLAMA_SERVER_RULES } from "./llamaServerRules.js";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import * as http from "node:http";
 import { servedModelFor, startFrontDoor, type DoorLogging, type FrontDoor } from "./mlxServer.js";
@@ -255,7 +256,86 @@ describe("front door", () => {
     expect((await send({ max_tokens: 30000 })).max_tokens).toBe(100);
     expect((await send({ max_completion_tokens: 30000 })).max_completion_tokens).toBe(100);
     expect((await send({ max_tokens: 50 })).max_tokens).toBe(50);
-    expect((await send({})).max_tokens).toBeUndefined();
+    // llama-server reads -1 as "no limit", which the cap must not let by.
+    expect((await send({ max_tokens: -1 })).max_tokens).toBe(100);
+    expect((await send({ max_tokens: 0 })).max_tokens).toBe(100);
+    // A request that names no length is given the cap, so the rules see the
+    // length the model will really get.
+    expect((await send({})).max_tokens).toBe(100);
+    expect(await send({ max_tokens: null, max_completion_tokens: null })).toEqual({
+      model: "/models/mlx/org--a",
+      max_tokens: 100,
+    });
+    // One named length is enough: the other field is not added.
+    expect(await send({ max_completion_tokens: 50 })).toEqual({
+      model: "/models/mlx/org--a",
+      max_completion_tokens: 50,
+    });
+    await capped.close();
+  });
+
+  it("gives the rules the capped reply length", async () => {
+    const seen: unknown[] = [];
+    const rules: RequestRules = {
+      routes: [{ method: "POST", path: "/v1/chat/completions" }],
+      parts: {},
+      moved: [],
+      refused: [],
+      reshape: [
+        (body) => {
+          seen.push(body.max_tokens);
+          return { body };
+        },
+      ],
+    };
+    const capped = await startDoor(
+      0,
+      [{ model: "org/a", upstreamModel: "/models/mlx/org--a", port: a.port, label: "a", rules }],
+      undefined,
+      100,
+    );
+    const res = await fetch(`http://127.0.0.1:${capped.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "org/a", max_tokens: 30000 }),
+    });
+    expect(res.status).toBe(200);
+    expect(seen).toEqual([100]);
+    expect(a.hits[a.hits.length - 1].body.max_tokens).toBe(100);
+    await capped.close();
+  });
+
+  it("holds a llama-server thinking budget sent with no length under the cap", async () => {
+    // reasoningEffort "high" with no maxTokens: Agency sends a budget of
+    // 16384 and no length. Unchecked, it would take the whole reply.
+    const capped = await startDoor(
+      0,
+      [
+        {
+          model: "org/a",
+          upstreamModel: "/models/gguf/a",
+          port: a.port,
+          label: "a",
+          rules: LLAMA_SERVER_RULES,
+        },
+      ],
+      undefined,
+      16384,
+    );
+    const res = await fetch(`http://127.0.0.1:${capped.port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "org/a",
+        messages: [{ role: "user", content: "hi" }],
+        reasoning_budget: 16384,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const forwarded = a.hits[a.hits.length - 1].body;
+    expect(forwarded.max_tokens).toBe(16384);
+    // 16384 less the answer's reserve, an eighth of the reply.
+    expect(forwarded.thinking_budget_tokens).toBe(14336);
     await capped.close();
   });
 
@@ -602,14 +682,19 @@ describe("front door request rules", () => {
       max_tokens: expected,
     });
   });
-  it("refuses conflicting token limits before capping or forwarding", async () => {
+  it("refuses conflicting token limits under the cap without forwarding", async () => {
     const before = upstream.hits.length;
-    const response = await send({ max_completion_tokens: 100, max_tokens: 200 });
+    const response = await send({ max_completion_tokens: 5, max_tokens: 6 });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({
       error: { message: "Conflicting fields max_completion_tokens and max_tokens." },
     });
     expect(upstream.hits.length).toBe(before);
+  });
+  it("accepts two token limits over the cap, which mean the same reply once capped", async () => {
+    const response = await send({ max_completion_tokens: 100, max_tokens: 200 });
+    expect(response.status).toBe(200);
+    expect(upstream.hits.at(-1)?.body).toEqual({ model: "/models/vision", max_tokens: 20 });
   });
   it("logs refusals without contacting the upstream", async () => {
     const before = upstream.hits.length;

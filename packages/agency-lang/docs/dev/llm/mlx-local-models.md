@@ -602,7 +602,7 @@ given to `waitUntilLoaded` as `probe`: `GET /health`, with 503 in
 `retryStatuses`, which `llama-server` answers while it loads.
 
 **Arguments.** `-m <file> --host 127.0.0.1 --port <n> --jinja -c 32768
--np 1`. `--jinja` uses the model's own chat template, which tool calls
+-np 1 -n <max tokens> --reasoning-budget <half of it>`. `--jinja` uses the model's own chat template, which tool calls
 need. The context (`LLAMA_SERVER_CONTEXT`, what in-process llama.cpp gives
 a model in Agency) and one slot are set on purpose: `llama-server`'s own
 defaults vary by build, and are either a small context split across
@@ -610,28 +610,86 @@ several slots, which shrinks one request's context without a word, or the
 model's whole trained context, whose cache is allocated up front and can
 be far more than the "file + 1 GB" estimate `makeRoom` relies on. One
 slot means requests to one GGUF model run one at a time, waiting in
-`llama-server`'s queue, as in-process GGUF does. Revisit both after the
-live check.
+`llama-server`'s queue, as in-process GGUF does. The live check did not
+try more slots or a larger context, so both stay.
+
+Most requests name no reply length: smoltalk sends one only when a call
+sets `maxTokens`. The front door gives such a request `max_tokens` equal
+to `--max-tokens` before the rules run (`capMaxTokens`), so the thinking
+budget is always sized by a real length. Without that, a call with
+`reasoningEffort: "high"` and no `maxTokens` would send a budget of 16384
+with no length, the budget would go through unchecked, and the model
+could spend the whole reply thinking. `-n` and `--reasoning-budget` are a
+backstop for a request that reaches `llama-server` without that length,
+such as one with a length that is not a number. `llama-server`'s default
+for both is -1, no limit. The budget is `thinkingBudgetWithin(maxTokens,
+null)`, the same rule the request rule applies.
 
 **The request rule.** `LLAMA_SERVER_RULES` in `llamaServerRules.ts`:
 the chat route only, text parts only, and `dropped` (a field of
-`RequestRules` added for this) for `hedge_limit`, `repeat_limit`,
-`limit_answers` and `reasoning_budget`. Apps reach the model through the
-`mlx` provider, so `withLocalDefaults` shapes requests for mlx_lm; the
-loop limits are dropped rather than refused so an app whose settings
-serve both kinds does not fail, and in-process GGUF drops `replyLimits`
-too.
+`RequestRules` added for this) for `hedge_limit`, `repeat_limit` and
+`limit_answers`. Apps reach the model through the `mlx` provider, so
+`withLocalDefaults` shapes requests for mlx_lm; the loop limits are
+dropped rather than refused so an app whose settings serve both kinds does
+not fail, and in-process GGUF drops `replyLimits` too.
 
-**Not checked yet.** No `llama-server` version has been run against this
-yet. `llamaServer.live.test.ts` (with `AGENCY_LLAMA_SERVER_LIVE=1`) checks
-the open points; record the version and results here when it has run:
+Two renames, as in mlx-vlm's rules: `max_completion_tokens` to
+`max_tokens`, so the budget and `llama-server` read one length, and
+`reasoning_budget` to `thinking_budget_tokens`, `llama-server`'s name for
+it. Then three `reshape` steps (a field of `RequestRules` for changes to
+the body), each a copy of something `mlxChatServer.py` does:
 
-- whether it stops generating when its client leaves, streamed and not
-  (`stopsOnClose` assumes it does);
+- `withThinkingBudget` sets `thinking_budget_tokens` from the reply's
+  length: its own budget, else half the reply, always leaving the answer
+  an eighth of it and at least 256 tokens (`thinkingBudgetWithin`, copied
+  from `limits_for`). The front door caps the length to `--max-tokens`,
+  or fills it in when the request names none, before the rules run. So
+  the budget is sized by the reply the model will really get. Without a budget, Flash Next spent all
+  3,000 tokens of a reply thinking and returned an empty answer.
+- `withOneSystemMessage` folds every system message into one at the
+  front (`one_system_message`). The Qwen 3.8 and Ternary Bonsai templates
+  refuse a system message anywhere else, and Agency sends one there when
+  an agent's persona or memory's recalled context joins a conversation
+  under way. The cost: memory's message is different on each call, and
+  after the merge it sits at the start of the prompt, so `llama-server`
+  re-reads the whole conversation each turn instead of reusing its prompt
+  cache. The MLX server pays the same.
+- `withoutSchemaWhenToolsAllowed` drops `response_format` while a tool
+  may be called (`schema_can_be_enforced`). `llama-server` holds the whole
+  reply to a schema, so with tools and a schema together the model could
+  not call a tool. smoltalk's usual shape, tools first and then the schema
+  with `tool_choice: "none"`, keeps its schema; only a streamed typed call
+  with tools, or `separateFromTools: false`, sends both at once.
+
+**Checked.** Against `llama-server` build 12359 (commit b1b770d90) with
+Qwen 3.8 Flash Next (`unsloth/Qwen3.8-Flash-Next-GGUF:UD-Q4_K_XL`), behind
+the front door, on 2026-12-01:
+
+- it stops generating when a client that is not streaming leaves: its
+  one slot was idle three seconds after the client gave up;
+- it honours `tool_choice: "none"` with `response_format`, and enforces
+  `response_format` even when tools are sent (hence the step above);
+- it reads `thinking_budget_tokens` per request, and `max_tokens` and
+  `max_completion_tokens` both;
+- tool calls come back parsed, two in one reply, with a parameter typed
+  `number | null` arriving as a number.
+
+And through `agency local serve` from this branch's build, with Ternary
+Bonsai 2.5 27B (whose template also refuses a late system message), the
+same day:
+
+- a late system message is merged and answered;
+- tools and a schema together still give a tool call;
+- a request's `thinking_budget_tokens` wins over the startup
+  `--reasoning-budget`: `reasoning_budget: 32` left 84 characters of
+  thinking where the default left 2,334.
+
+**Not checked yet.** `llamaServer.live.test.ts` (with
+`AGENCY_LLAMA_SERVER_LIVE=1`) covers some of these; record the version
+and results here when it has run:
+
+- whether it stops generating when a streaming client leaves;
 - whether it accepts any `model` string when it runs one model;
-- whether it honours `tool_choice: "none"` with `response_format`;
-- whether it reads `reasoning_budget` per request (if so, take it out of
-  `dropped`);
 - whether more slots (with a shared cache) can run requests together
   without shrinking each one's context, and how much it logs.
 

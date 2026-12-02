@@ -211,7 +211,10 @@ function insideOf(
   }
   return { toolName: row.name, requestedBy: row.requestedBy };
 }
-function threadNamer(rounds: Round[]): (round: Round) => string {
+/** Each round's thread's display name: its label, with `#2`, `#3` for a
+ *  later thread that has a name already taken (see above). The overview
+ *  and `agency-lang/logs` both use it. */
+export function threadNamer(rounds: Round[]): (round: Round) => string {
   const byThread: Record<string, string> = Object.create(null);
   const taken: Record<string, number> = Object.create(null);
   for (const round of [...rounds].sort((first, second) => first.end - second.end)) {

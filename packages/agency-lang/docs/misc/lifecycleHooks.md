@@ -194,7 +194,7 @@ Fires after a tool function returns.
 |-------|------|-------------|
 | `toolName` | `string` | Name of the tool |
 | `result` | `any` | Value returned by the tool |
-| `timeTaken` | `number` | Execution time in milliseconds |
+| `timeTaken` | `number` | Execution time in milliseconds. A tool that paused for an interrupt counts every pass, before and after the pause, and never the time it waited |
 
 ### `onStream`
 

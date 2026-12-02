@@ -1395,8 +1395,10 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           // Persist the measured tool execution duration in
           // self.runnerState so resume (where the invoke step is
           // skipped) doesn't report ~0ms to onToolCallEnd /
-          // statelogClient.toolCall. Keyed per tool call id; rides
-          // along with completedSteps on the same frame.
+          // statelogClient.toolCall. Keyed by invocationKey, like
+          // invokeOutcomes: each pass adds to the total, so a key reused
+          // across rounds (Gemini's empty ids) would add up unrelated
+          // calls. Rides along with completedSteps on the same frame.
           self.runnerState.toolTimings ??= {};
           // IMPORTANT: keep the toolExecution span open across the
           // invoke + end-hook + log steps so the toolCall event inherits
@@ -1440,11 +1442,19 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
             await pr.invokeTool(b, `round.${round}.tool.${callSlug}.invoke`, call, async () => {
               const outcome = await runInvokeStep(call);
               toolResult = outcome.toolResult;
+              // Every pass adds its own time, so a call that pauses for an
+              // approval partway through (a subagent asking about an edit)
+              // keeps the work it did before the pause. The wait itself is
+              // between passes and never counted. An interrupted pass
+              // writes before its checkpoint is taken, so the next pass
+              // starts from its total.
+              self.runnerState.toolTimings[invocationKey] =
+                (self.runnerState.toolTimings[invocationKey] ?? 0) +
+                (performance.now() - toolCallStartTime);
               // Inside the idempotent invoke step, so a resume does not
               // count the same run twice. Interrupted calls keep this
               // step pending until they resume and settle.
               if (outcome.invokeOutcome !== "interrupted") {
-                self.runnerState.toolTimings[callSlug] = performance.now() - toolCallStartTime;
                 noteRepeat(repeatStreak, callKey, stringifyToolResult(toolResult));
                 self.runnerState.invokeOutcomes[invocationKey] = outcome.invokeOutcome;
               }
@@ -1471,7 +1481,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
             // Reuse the persisted duration so onToolCallEnd /
             // statelogClient.toolCall always report the real exec time,
             // not the resume pass's overhead.
-            const timeTaken: number = self.runnerState.toolTimings[callSlug] ?? 0;
+            const timeTaken: number = self.runnerState.toolTimings[invocationKey] ?? 0;
             await b.step(`round.${round}.tool.${callSlug}.end`, async () => {
               // Same scope-discovery rationale as the .start hook.
               await invokeCallbacks(branchRun, {

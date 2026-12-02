@@ -127,7 +127,10 @@ from mlx_lm.models.cache import ArraysCache, can_trim_prompt_cache
 def schema_can_be_enforced(tools, tool_choice):
     """Whether a reply can be held to its `response_format`. It cannot while
     the model may call a tool, since a tool call is not JSON. A request with
-    no tools, or one whose `tool_choice` is "none", rules a tool call out."""
+    no tools, or one whose `tool_choice` is "none", rules a tool call out.
+
+    `withoutSchemaWhenToolsAllowed` in llamaServerRules.ts is a copy for
+    GGUF models on llama-server. Change both."""
     return not tools or tool_choice == "none"
 
 
@@ -281,7 +284,8 @@ def most_repeated_sentence(text):
 
 def answer_reserve(max_tokens):
     """Tokens kept free for the answer after the thinking: an eighth of the
-    reply, and never fewer than 256."""
+    reply, and never fewer than 256. `thinkingBudgetWithin` in
+    llamaServerRules.ts copies this and `limits_for`'s budget. Change both."""
     return max(256, max_tokens // 8)
 
 
@@ -1432,7 +1436,11 @@ def one_system_message(messages):
     can send several, and a client speaking the Anthropic API through a
     translating proxy does: Claude Code's system prompt arrives as one
     system message per block. Their texts are joined with blank lines, in
-    order, and the rest of the conversation keeps its order."""
+    order, and the rest of the conversation keeps its order. The merged
+    message has only a role and content.
+
+    `withOneSystemMessage` in llamaServerRules.ts is a copy for GGUF models
+    on llama-server. Change both."""
     if not isinstance(messages, list):
         return messages
     system = [m for m in messages if isinstance(m, dict) and m.get("role") == "system"]

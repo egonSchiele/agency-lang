@@ -118,8 +118,33 @@ export function countOf(count: number, singular: string, plural = `${singular}s`
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-/** A trace's summary as JSON: times as ISO strings, absent facts as null. */
-export function traceRecord(summary: TraceSummary): Record<string, unknown> {
+/** A trace's summary as `agency logs traces --json`, `std::statelog`'s
+ *  `logTraces` and `agency-lang/logs` give it. */
+export type TraceRecord = {
+  traceId: string;
+  /** ISO time. */
+  startedAt: string | null;
+  workingMs: number | null;
+  costUsd: number;
+  tokens: number;
+  calls: number;
+  agentName: string | null;
+  hasError: boolean;
+  otherErrors: number;
+  toolCalls: number;
+  toolsFailed: number;
+  toolsRejected: number;
+  toolsUnfinished: number;
+  ask: string | null;
+  /** The last title `setTraceTitle` logged. */
+  title: string | null;
+  /** The earliest `turnStart` message. */
+  firstMessage: string | null;
+};
+
+/** A trace's summary as JSON: times as ISO strings, absent facts as null.
+ *  Each of `TOOL_TROUBLE`'s fields is a field here too. */
+export function traceRecord(summary: TraceSummary): TraceRecord {
   return {
     traceId: summary.traceId,
     startedAt: summary.startedAt === undefined ? null : new Date(summary.startedAt).toISOString(),
@@ -131,8 +156,12 @@ export function traceRecord(summary: TraceSummary): Record<string, unknown> {
     hasError: summary.hasError,
     otherErrors: summary.otherErrors,
     toolCalls: summary.toolCalls,
-    ...Object.fromEntries(TOOL_TROUBLE.map((trouble) => [trouble.field, summary[trouble.field]])),
+    toolsFailed: summary.toolsFailed,
+    toolsRejected: summary.toolsRejected,
+    toolsUnfinished: summary.toolsUnfinished,
     ask: summary.ask ?? null,
+    title: summary.title ?? null,
+    firstMessage: summary.firstMessage ?? null,
   };
 }
 

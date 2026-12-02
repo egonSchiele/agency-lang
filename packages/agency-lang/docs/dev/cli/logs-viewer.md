@@ -373,6 +373,26 @@ of action from another, as in `Interrupt · std::env · approved · Are you
 sure you want to read this environment variable?`. Which variable is in the
 interrupt's data, which the header does not show.
 
+## Reading logs from TypeScript (`agency-lang/logs`)
+
+`lib/logsRead/public.ts` is for a program that draws logs itself, such as
+Perry's Chat Logs window. It adds no rules: summaries, threads, rows and
+their events are the viewer's (`traceSummaries`, `transcriptOf`,
+`blockRowId`, `rowEvents`), given a shape that keeps the viewer's types
+private. `LogTrace` is opaque for the same reason.
+
+- **Several files are one stream.** A log that was moved aside is two
+  files, read oldest first. A trace split between them is one trace, and
+  a call that logged only its changes is rebuilt from the older file. A
+  line break goes between the files, so a file without a final one can't
+  join two lines.
+- **If the log is moved aside during a read, that read fails.** The newer
+  file is gone when it is opened. Reading again reads the new files.
+- **Raw lines are the stored ones,** so a call that logged only its
+  changes shows that line, not the rebuilt one.
+- **Threads are flat.** A sub-agent's thread is a peer of `main`, not
+  nested under its tool.
+
 ## The story outline
 
 The trace screen shows one row per round, tool, interrupt, error, new user turn, LLM group or subprocess subagent. An `llmCall` span inside a tool becomes an `llmGroup` row, in a bold accent color, titled `Thread · <name> · N LLM calls` (`llmGroupTitle` in `story.ts`). A sub-agent that runs on its caller's thread is named by that thread too, so `Thread · main · 13 LLM calls` can sit under `Thread · main · 2 LLM calls`; naming the nested one by its tool was tried and read as a different kind of row. A top-level `llmCall` span becomes one only when a sibling `llmCall` span runs on a different thread (several `llm()` calls on one thread, as in a loop, stay flat): a conversation that runs beside the main one (an expression check, a watcher) then reads as its own thread, while a run with one conversation keeps its calls at the top and its rows at the same depth as before. A thread a tool started folds when complete; a top-level thread never folds by itself, because folding it would hide the run. Details does not repeat the owning tool, which the nesting already shows.

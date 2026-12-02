@@ -12,9 +12,11 @@ import {
   matchTraceId,
   readTraces,
   readTracesFromChunks,
+  readTracesFromSources,
   resolveTraceIdArgument,
   traceDigest,
 } from "./traces.js";
+import { tracesOf } from "./testFixtures.js";
 
 function line(traceId: string, type: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -162,6 +164,46 @@ describe("readTracesFromChunks", () => {
   });
 });
 
+describe("readTracesFromSources", () => {
+  const encoded = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  async function* once(bytes: Uint8Array): AsyncIterable<Uint8Array> {
+    yield bytes;
+  }
+
+  function source(text: string, size = encoded(text).length) {
+    return { chunks: () => once(encoded(text)), size };
+  }
+
+  it("reads the sources as one stream, rebuilding a delta from an earlier one", async () => {
+    const calls = threeCallLines({ trace: "t" });
+    const { traces } = await readTracesFromSources([
+      source(calls[0] + "\n"),
+      source(calls.slice(1).join("\n") + "\n"),
+    ]);
+    expect(traces.map((trace) => trace.traceId)).toEqual(["t"]);
+    expect(traces[0].events[2].data.messages).toHaveLength(5);
+  });
+
+  it("reads each source up to its size", async () => {
+    const first = line("aaa", "agentStart") + "\n";
+    const { traces } = await readTracesFromSources([
+      source(first + line("late", "agentStart") + "\n", encoded(first).length),
+      source(line("bbb", "agentStart") + "\n"),
+    ]);
+    expect(traces.map((trace) => trace.traceId)).toEqual(["aaa", "bbb"]);
+  });
+
+  it("doesn't join a source with no final line break to the next", async () => {
+    const { traces, errors } = await readTracesFromSources([
+      source(line("aaa", "agentStart")),
+      source(line("bbb", "agentStart") + "\n"),
+    ]);
+    expect(errors).toEqual([]);
+    expect(traces.map((trace) => trace.traceId)).toEqual(["aaa", "bbb"]);
+  });
+});
+
 describe("traceDigest", () => {
   const event = (data: Record<string, unknown>): EventEnvelope => ({
     format_version: 1,
@@ -253,5 +295,16 @@ describe("resolveTraceIdArgument", () => {
       kind: "problem",
       message: "No trace matches --trace-id nope (the log holds no traces)",
     });
+  });
+});
+
+describe("a trace's digest", () => {
+  // Most readers never use the digest, and computing it is most of a read:
+  // it canonicalizes and hashes every event.
+  it("is computed when first asked for, not when the log is read", () => {
+    const [trace] = tracesOf(...threeCallLines({ trace: "t" }));
+    expect(Object.getOwnPropertyDescriptor(trace, "digest")?.get).toBeTypeOf("function");
+    expect(trace.digest).toBe(traceDigest(trace.events));
+    expect(trace.digest).toBe(trace.digest);
   });
 });

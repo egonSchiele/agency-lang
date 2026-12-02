@@ -3,7 +3,7 @@ import * as fs from "fs";
 
 import { buildForest } from "../logsViewer/tree.js";
 import type { TreeNode } from "../logsViewer/types.js";
-import { readTracesFromChunks, type Trace } from "../runDirectory/traces.js";
+import { readTracesFromSources, type Trace } from "../runDirectory/traces.js";
 
 /** What a read keeps of one trace: its tree and its events and lines. */
 export type OpenedTrace = { root: TreeNode; source: Trace };
@@ -19,8 +19,6 @@ export type LogTrace = { readonly traceId: string; readonly [OPENED]: OpenedTrac
 export type LogRead = { traces: LogTrace[]; skippedLines: number };
 
 export type SizedFile = { path: string; size: number };
-
-const BETWEEN_FILES = new Uint8Array([0x0a]);
 
 export function openedOf(trace: LogTrace): OpenedTrace {
   return trace[OPENED];
@@ -45,26 +43,18 @@ function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
-/** A line break goes between two files, so a file that doesn't end in one
- *  can't join its last line to the next file's first. */
-async function* chunksOf(files: SizedFile[]): AsyncGenerator<Uint8Array> {
-  for (const [index, file] of files.entries()) {
-    if (index > 0) {
-      yield BETWEEN_FILES;
-    }
-    if (file.size === 0) {
-      continue;
-    }
-    for await (const chunk of fs.createReadStream(file.path, { start: 0, end: file.size - 1 })) {
-      if (chunk instanceof Uint8Array) {
-        yield chunk;
-      }
+async function* fileChunks(file: string): AsyncGenerator<Uint8Array> {
+  for await (const chunk of fs.createReadStream(file)) {
+    if (chunk instanceof Uint8Array) {
+      yield chunk;
     }
   }
 }
 
 export async function readLogFilesAt(files: SizedFile[]): Promise<LogRead> {
-  const read = await readTracesFromChunks(chunksOf(files));
+  const read = await readTracesFromSources(
+    files.map((file) => ({ chunks: () => fileChunks(file.path), size: file.size })),
+  );
   return {
     traces: read.traces.map((source) => ({
       traceId: source.traceId,

@@ -1,7 +1,7 @@
 // The std::statelog readers: logTraces, logOutline, logSearch, and logRow.
 // Each is one of the `agency logs` query functions (lib/logsQuery/) called
-// on the one log the Agency wrapper named, took the real path of, and got
-// approved under `std::read`.
+// on the logs the Agency wrapper named, took the real paths of, and got
+// approved under `std::read`: the log, after any moved aside before it.
 import path from "path";
 
 import type { Host } from "../host/host.js";
@@ -13,7 +13,7 @@ import { logsTraces } from "../logsQuery/traces.js";
 import { currentRunOrNone } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { FIELD_NAMES, type TraceSelectionFlags } from "../runDirectory/traceSelection.js";
-import { readTracesFromChunks } from "../runDirectory/traces.js";
+import { readTracesFromSources, type ChunkSource } from "../runDirectory/traces.js";
 
 /**
  * The log a reader's `log` argument names. A path is returned as given,
@@ -37,19 +37,26 @@ export function _logToRead(log: string): string {
   return sink.logFile;
 }
 
-/** The deps of a query on the approved log at `logPath`. The bytes are
- *  read through `fixedRoot` of the directory the approval named, so a link
- *  planted below it is refused (docs/dev/stdlib/contained-files.md). */
-function approvedLogDeps(host: Host, logPath: string): QueryDeps {
+/** One approved log file's bytes, through `fixedRoot` of the directory the
+ *  approval named, so a link planted below it is refused
+ *  (docs/dev/stdlib/contained-files.md). Its size now bounds the read:
+ *  other runs may be appending. */
+async function approvedSource(host: Host, logPath: string): Promise<ChunkSource> {
+  const root = await host.files.fixedRoot(path.dirname(logPath));
+  const name = path.basename(logPath);
+  const size = (await host.files.stat(root, name))?.size ?? 0;
+  return { chunks: () => host.files.readChunks(root, name), size };
+}
+
+/** The deps of a query on approved logs, read as one stream: the logs
+ *  moved aside, oldest first, then the log itself, which names the read. */
+function approvedLogDeps(host: Host, logPaths: string[]): QueryDeps {
   return {
     cwd: host.system.cwd(),
     loadLog: async () => {
-      const root = await host.files.fixedRoot(path.dirname(logPath));
-      const name = path.basename(logPath);
-      // The size now bounds the read: other runs may be appending.
-      const size = (await host.files.stat(root, name))?.size;
-      const read = await readTracesFromChunks(host.files.readChunks(root, name), size);
-      return { logPath, traces: read.traces };
+      const sources = await Promise.all(logPaths.map((logPath) => approvedSource(host, logPath)));
+      const read = await readTracesFromSources(sources);
+      return { logPath: logPaths[logPaths.length - 1] ?? "", traces: read.traces };
     },
     now: () => host.clock.wallTime(),
     names: FIELD_NAMES,
@@ -66,26 +73,26 @@ function answerOf(result: QueryResult): Record<string, unknown> {
 }
 
 export async function _logTraces(
-  logPath: string,
+  logPaths: string[],
   select: TraceSelectionFlags,
   errorsOnly: boolean,
 ): Promise<Record<string, unknown>> {
-  const deps = approvedLogDeps(currentHost(), logPath);
+  const deps = approvedLogDeps(currentHost(), logPaths);
   return answerOf(await logsTraces({ ...select, json: true, errors: errorsOnly }, deps));
 }
 
 export async function _logOutline(
-  logPath: string,
+  logPaths: string[],
   select: TraceSelectionFlags,
   approvals: boolean,
   admin: boolean,
 ): Promise<Record<string, unknown>> {
-  const deps = approvedLogDeps(currentHost(), logPath);
+  const deps = approvedLogDeps(currentHost(), logPaths);
   return answerOf(await logsOutline({ ...select, json: true, approvals, admin }, deps));
 }
 
 export async function _logSearch(
-  logPath: string,
+  logPaths: string[],
   pattern: string,
   select: TraceSelectionFlags,
   kinds: string[],
@@ -94,7 +101,7 @@ export async function _logSearch(
   limit: number,
   context: number,
 ): Promise<Record<string, unknown>> {
-  const deps = approvedLogDeps(currentHost(), logPath);
+  const deps = approvedLogDeps(currentHost(), logPaths);
   // In Agency an empty list searches every kind.
   const searched = kinds.length === 0 ? undefined : kinds;
   return answerOf(
@@ -106,11 +113,11 @@ export async function _logSearch(
 }
 
 export async function _logRow(
-  logPath: string,
+  logPaths: string[],
   address: string,
   maxChars: number,
   events: boolean,
 ): Promise<Record<string, unknown>> {
-  const deps = approvedLogDeps(currentHost(), logPath);
+  const deps = approvedLogDeps(currentHost(), logPaths);
   return answerOf(await logsRow({ address, maxChars, events }, deps));
 }

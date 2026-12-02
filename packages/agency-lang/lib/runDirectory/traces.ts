@@ -96,6 +96,50 @@ export async function readTracesFromChunks(
   return collector.result();
 }
 
+/** Bytes to read and how many of them: a file's size taken before the read,
+ *  so a log another run keeps appending to is read as it was then. */
+export type ChunkSource = { chunks: () => AsyncIterable<Uint8Array>; size: number };
+
+/**
+ * `readTracesFromChunks` over several sources read as one stream, in
+ * order, such as a log and the one moved aside before it, oldest first. A
+ * trace split between them is one trace, and a `promptCompletion` that
+ * logged only its changes is rebuilt from an earlier source. A line break
+ * goes between sources, so a source that doesn't end in one can't join its
+ * last line to the next source's first. Each source is read up to its
+ * `size`.
+ */
+export function readTracesFromSources(sources: readonly ChunkSource[]): Promise<ReadTracesResult> {
+  return readTracesFromChunks(joined(sources));
+}
+
+const LINE_BREAK = new Uint8Array([0x0a]);
+
+async function* joined(sources: readonly ChunkSource[]): AsyncGenerator<Uint8Array> {
+  for (const [index, source] of sources.entries()) {
+    if (index > 0) {
+      yield LINE_BREAK;
+    }
+    yield* bounded(source);
+  }
+}
+
+/** A source's chunks up to its size. Leaving the loop closes the source. */
+async function* bounded(source: ChunkSource): AsyncGenerator<Uint8Array> {
+  let left = source.size;
+  if (left <= 0) {
+    return;
+  }
+  for await (const chunk of source.chunks()) {
+    const taken = chunk.byteLength <= left ? chunk : chunk.subarray(0, left);
+    yield taken;
+    left -= taken.byteLength;
+    if (left <= 0) {
+      break;
+    }
+  }
+}
+
 /** What both readers share: parse each batch of lines, numbering them from
  *  1 across batches, and group them by trace. */
 function makeTraceCollector(): {

@@ -12,6 +12,7 @@ import {
   matchTraceId,
   readTraces,
   readTracesFromChunks,
+  readTracesFromSources,
   resolveTraceIdArgument,
   traceDigest,
 } from "./traces.js";
@@ -160,6 +161,46 @@ describe("readTracesFromChunks", () => {
     }
     const { traces } = await readTracesFromChunks(twoChunks());
     expect(traces[1].events[0].data.content).toBe("café ☕ 日本語");
+  });
+});
+
+describe("readTracesFromSources", () => {
+  const encoded = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  async function* once(bytes: Uint8Array): AsyncIterable<Uint8Array> {
+    yield bytes;
+  }
+
+  function source(text: string, size = encoded(text).length) {
+    return { chunks: () => once(encoded(text)), size };
+  }
+
+  it("reads the sources as one stream, rebuilding a delta from an earlier one", async () => {
+    const calls = threeCallLines({ trace: "t" });
+    const { traces } = await readTracesFromSources([
+      source(calls[0] + "\n"),
+      source(calls.slice(1).join("\n") + "\n"),
+    ]);
+    expect(traces.map((trace) => trace.traceId)).toEqual(["t"]);
+    expect(traces[0].events[2].data.messages).toHaveLength(5);
+  });
+
+  it("reads each source up to its size", async () => {
+    const first = line("aaa", "agentStart") + "\n";
+    const { traces } = await readTracesFromSources([
+      source(first + line("late", "agentStart") + "\n", encoded(first).length),
+      source(line("bbb", "agentStart") + "\n"),
+    ]);
+    expect(traces.map((trace) => trace.traceId)).toEqual(["aaa", "bbb"]);
+  });
+
+  it("doesn't join a source with no final line break to the next", async () => {
+    const { traces, errors } = await readTracesFromSources([
+      source(line("aaa", "agentStart")),
+      source(line("bbb", "agentStart") + "\n"),
+    ]);
+    expect(errors).toEqual([]);
+    expect(traces.map((trace) => trace.traceId)).toEqual(["aaa", "bbb"]);
   });
 });
 

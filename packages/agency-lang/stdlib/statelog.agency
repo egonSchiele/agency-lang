@@ -81,6 +81,10 @@ import { dirname, basename } from "std::path"
   writing. To hand a reader to a model, fix the log first, so the model
   cannot point it at another file:
   `logTraces.partial(log: "./statelog.jsonl")`.
+
+  A log that was moved aside when it grew too big goes in `olderLogs`,
+  oldest first. It is read with `log` as one, so a run that wrote to both
+  is one trace, and each file raises its own `std::read`.
 */
 
 // `std::read` is also declared in the prelude. A module that raises an
@@ -387,6 +391,30 @@ def approvedLog(log: string): Result<string> raises <std::read> {
   return real
 }
 
+/** The logs moved aside before `log`, oldest first, then `log`, each found
+ *  and approved. They are read as one stream, so a trace split between
+ *  them is one trace. */
+@capabilities(fileRead)
+def approvedLogs(log: string, olderLogs: string[]): Result<string[]> raises <std::read> {
+  const paths: string[] = []
+  for (older in olderLogs) {
+    if (older == "") {
+      return failure("An older log needs a path.")
+    }
+    const approvedOlder = approvedLog(older)
+    if (isFailure(approvedOlder)) {
+      return approvedOlder
+    }
+    paths.push(approvedOlder.value)
+  }
+  const approved = approvedLog(log)
+  if (isFailure(approved)) {
+    return approved
+  }
+  paths.push(approved.value)
+  return success(paths)
+}
+
 /**
   List the traces in a log, newest first: when each started, how long it
   worked, what it cost, and what went wrong. The same list as
@@ -397,6 +425,7 @@ export idempotent def logTraces(
   log: string = "",
   select: StatelogTraceSelection = {},
   errorsOnly: boolean = false,
+  olderLogs: string[] = [],
 ): Result<StatelogTraceList> raises <std::read> {
   """
   List the runs in a statelog file, newest first.
@@ -404,8 +433,9 @@ export idempotent def logTraces(
   @param log - The statelog file, relative to the working directory or absolute. Empty reads this run's own log.
   @param select - Which traces: trace (an id or unique prefix), last (how many), since (30m, 2h, 3d, or an ISO date), or all.
   @param errorsOnly - Keep only the traces that logged an error, which includes every failed tool call.
+  @param olderLogs - Logs moved aside before this one, oldest first, read with it as one.
   """
-  const where = approvedLog(log)
+  const where = approvedLogs(log, olderLogs)
   if (isFailure(where)) {
     return where
   }
@@ -422,6 +452,7 @@ export idempotent def logOutline(
   select: StatelogTraceSelection = {},
   approvals: boolean = false,
   admin: boolean = false,
+  olderLogs: string[] = [],
 ): Result<StatelogOutline> raises <std::read> {
   """
   Print every row of a trace in a statelog file, with the address of each.
@@ -430,8 +461,9 @@ export idempotent def logOutline(
   @param select - Which traces: trace (an id or unique prefix), last (how many), since (30m, 2h, 3d, or an ISO date), or all. With none, the most recent.
   @param approvals - Also show approved interrupts, which are hidden by default.
   @param admin - Also show the handler decisions under each interrupt.
+  @param olderLogs - Logs moved aside before this one, oldest first, read with it as one.
   """
-  const where = approvedLog(log)
+  const where = approvedLogs(log, olderLogs)
   if (isFailure(where)) {
     return where
   }
@@ -453,6 +485,7 @@ export idempotent def logSearch(
   caseSensitive: boolean = false,
   limit: number = 30,
   context: number = 60,
+  olderLogs: string[] = [],
 ): Result<StatelogSearchResult> raises <std::read> {
   """
   Find the rows of a statelog file that mention some text.
@@ -465,8 +498,9 @@ export idempotent def logSearch(
   @param caseSensitive - Match case; by default case is ignored.
   @param limit - Return at most this many rows.
   @param context - Characters of snippet on each side of the match.
+  @param olderLogs - Logs moved aside before this one, oldest first, read with it as one.
   """
-  const where = approvedLog(log)
+  const where = approvedLogs(log, olderLogs)
   if (isFailure(where)) {
     return where
   }
@@ -486,6 +520,7 @@ export idempotent def logRow(
   log: string = "",
   maxChars: number = 0,
   events: boolean = true,
+  olderLogs: string[] = [],
 ): Result<StatelogExpandedRow> raises <std::read> {
   """
   Open one row of a statelog file by its address.
@@ -494,8 +529,9 @@ export idempotent def logRow(
   @param log - The statelog file, relative to the working directory or absolute. Empty reads this run's own log.
   @param maxChars - Cut the text to at most this many characters, 0 for no cap or at least 100.
   @param events - Include the statelog events behind the row, and a hosted row's provider items. They can be very large.
+  @param olderLogs - Logs moved aside before this one, oldest first, read with it as one.
   """
-  const where = approvedLog(log)
+  const where = approvedLogs(log, olderLogs)
   if (isFailure(where)) {
     return where
   }

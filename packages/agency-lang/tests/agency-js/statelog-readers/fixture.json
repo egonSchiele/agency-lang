@@ -12,5 +12,16 @@
     "statelog.log"
   ],
   "payloadDirIsAbsolute": true,
-  "rejectedReadFailed": true
+  "rejectedReadFailed": true,
+  "split": {
+    "failed": null,
+    "workTraces": 2,
+    "eachTraceOnce": true,
+    "toolCalls": 1,
+    "outlineHasToolRow": true,
+    "payloadFilenames": [
+      "current.log",
+      "older.log"
+    ]
+  }
 }

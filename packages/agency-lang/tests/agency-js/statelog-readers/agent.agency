@@ -70,6 +70,36 @@ node inspect(word: string): any {
   }
 }
 
+/** The log split in two by test.js, through the middle of the first
+ *  `work` trace: `older.log` was moved aside before `current.log`. */
+node inspectSplit(word: string): any {
+  const filenames: string[] = []
+  handle {
+    const list = logTraces("current.log", { all: true }, olderLogs: ["older.log"])
+    if (isFailure(list)) {
+      return { failed: "logTraces: ${list.error}" }
+    }
+    const works = filter(list.value.traces, \trace -> asked(trace, word))
+    const outline = logOutline("current.log", { trace: works[0].traceId }, olderLogs: ["older.log"])
+    if (isFailure(outline)) {
+      return { failed: "logOutline: ${outline.error}" }
+    }
+    const tools = filter(outline.value.traces[0].rows, \row -> row.kind == "tool")
+    return {
+      workTraces: works.length,
+      traceIds: map(list.value.traces, \trace -> trace.traceId),
+      toolCalls: works[0].toolCalls,
+      toolRows: tools.length,
+      filenames: filenames
+    }
+  } with (intr) {
+    if (intr.effect == "std::read") {
+      filenames.push(intr.data.filename)
+    }
+    return approve()
+  }
+}
+
 node refused(): boolean {
   handle {
     const list = logTraces("")

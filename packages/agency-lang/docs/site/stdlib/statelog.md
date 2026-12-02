@@ -65,6 +65,10 @@ Enable observability and configure a log file to save eval annotations.
   cannot point it at another file:
   `logTraces.partial(log: "./statelog.jsonl")`.
 
+  A log that was moved aside when it grew too big goes in `olderLogs`,
+  oldest first. It is read with `log` as one, so a run that wrote to both
+  is one trace, and each file raises its own `std::read`.
+
 ## Types
 
 ### StatelogEvalValue
@@ -81,7 +85,7 @@ export type StatelogEvalValue = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L95))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L99))
 
 ### StatelogEvalRecord
 
@@ -109,7 +113,7 @@ export type StatelogEvalRecord = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L103))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L107))
 
 ### StatelogTraceSelection
 
@@ -131,7 +135,7 @@ export type StatelogTraceSelection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L280))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L284))
 
 ### StatelogTrace
 
@@ -157,7 +161,7 @@ export type StatelogTrace = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L288))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L292))
 
 ### StatelogTraceList
 
@@ -174,7 +178,7 @@ export type StatelogTraceList = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L306))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L310))
 
 ### StatelogRow
 
@@ -191,7 +195,7 @@ export type StatelogRow = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L315))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L319))
 
 ### StatelogRows
 
@@ -204,7 +208,7 @@ export type StatelogRows = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L324))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L328))
 
 ### StatelogOutlinedTrace
 
@@ -215,7 +219,7 @@ A trace's fields with its rows beside them.
 export type StatelogOutlinedTrace = StatelogTrace & StatelogRows
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L329))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L333))
 
 ### StatelogOutline
 
@@ -230,7 +234,7 @@ export type StatelogOutline = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L332))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L336))
 
 ### StatelogHit
 
@@ -249,7 +253,7 @@ export type StatelogHit = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L339))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L343))
 
 ### StatelogSearchResult
 
@@ -268,7 +272,7 @@ export type StatelogSearchResult = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L350))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L354))
 
 ### StatelogExpandedRow
 
@@ -287,7 +291,7 @@ export type StatelogExpandedRow = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L361))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L365))
 
 ## Effects
 
@@ -301,7 +305,7 @@ effect std::read {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L89))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L93))
 
 ## Functions
 
@@ -321,7 +325,7 @@ Use with the host's `onEmit` callback to deliver progress or other application e
 |---|---|---|---|
 | data | `any` |  | The payload the host's `onEmit` callback should receive. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L123))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L127))
 
 ### setAgentName
 
@@ -341,7 +345,7 @@ Call once near startup so the runs explorer and statelog's eval pages
 |---|---|---|---|
 | name | `string` |  | Use 1–200 ASCII letters, digits, ".", "_", "-", or "/", with no empty, ".", or ".." path segments. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L137))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L141))
 
 ### setTraceTitle
 
@@ -362,7 +366,7 @@ Give this trace a short title, such as the topic of a chat. Tools that
 |---|---|---|---|
 | title | `string` |  | The title, such as "Morning workout reminder". |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L152))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L156))
 
 ### turnStart
 
@@ -386,7 +390,7 @@ Records a `turnStart` event. The logs viewer splits a session into turns
 |---|---|---|---|
 | message | `string` |  | The message the person sent. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L170))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L174))
 
 ### evalValue
 
@@ -411,7 +415,7 @@ Mark the actual input at the point your agent receives it, so evaluators
 |---|---|---|---|
 | value | `any` |  | A JSON-serializable value representing the input the user supplied. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L189))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L193))
 
 ### evalOutput
 
@@ -436,7 +440,7 @@ Use when the response to grade differs from the entry node's return
 |---|---|---|---|
 | value | `any` |  | A JSON-serializable value representing the response the user receives. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L208))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L212))
 
 ### evalRecord
 
@@ -463,7 +467,7 @@ Inspect a previous run from Agency code without invoking the CLI.
 
 **Returns:** [StatelogEvalRecord](#statelogevalrecord)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L223))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L227))
 
 ### evalValues
 
@@ -488,7 +492,7 @@ Read the inputs used for evaluation without the full run record.
 
 **Returns:** `StatelogEvalValue[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L237))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L241))
 
 ### evalOutputs
 
@@ -514,7 +518,7 @@ Read all outputs used for evaluation, preserving their order.
 
 **Returns:** `StatelogEvalValue[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L252))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L256))
 
 ### finalEvalOutput
 
@@ -539,7 +543,7 @@ Select the last entry from `evalOutputs` for a judge that needs one answer.
 
 **Returns:** `StatelogEvalValue | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L266))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L270))
 
 ### logTraces
 
@@ -548,6 +552,7 @@ logTraces(
   log: string = "",
   select: StatelogTraceSelection = {},
   errorsOnly: boolean = false,
+  olderLogs: string[] = [],
 ): Result<StatelogTraceList> raises <std::read>
 ```
 
@@ -564,6 +569,7 @@ List the traces in a log, newest first: when each started, how long it
 | log | `string` | "" | The statelog file, relative to the working directory or absolute. Empty reads this run's own log. |
 | select | [StatelogTraceSelection](#statelogtraceselection) | {} | Which traces: trace (an id or unique prefix), last (how many), since (30m, 2h, 3d, or an ISO date), or all. |
 | errorsOnly | `boolean` | false | Keep only the traces that logged an error, which includes every failed tool call. |
+| olderLogs | `string[]` | [] | Logs moved aside before this one, oldest first, read with it as one. |
 
 **Returns:** `Result<StatelogTraceList>`
 
@@ -571,7 +577,7 @@ List the traces in a log, newest first: when each started, how long it
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L396))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L424))
 
 ### logOutline
 
@@ -581,6 +587,7 @@ logOutline(
   select: StatelogTraceSelection = {},
   approvals: boolean = false,
   admin: boolean = false,
+  olderLogs: string[] = [],
 ): Result<StatelogOutline> raises <std::read>
 ```
 
@@ -597,6 +604,7 @@ Every row of a trace with its address, as `agency logs outline` prints
 | select | [StatelogTraceSelection](#statelogtraceselection) | {} | Which traces: trace (an id or unique prefix), last (how many), since (30m, 2h, 3d, or an ISO date), or all. With none, the most recent. |
 | approvals | `boolean` | false | Also show approved interrupts, which are hidden by default. |
 | admin | `boolean` | false | Also show the handler decisions under each interrupt. |
+| olderLogs | `string[]` | [] | Logs moved aside before this one, oldest first, read with it as one. |
 
 **Returns:** `Result<StatelogOutline>`
 
@@ -604,7 +612,7 @@ Every row of a trace with its address, as `agency logs outline` prints
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L420))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L450))
 
 ### logSearch
 
@@ -618,6 +626,7 @@ logSearch(
   caseSensitive: boolean = false,
   limit: number = 30,
   context: number = 60,
+  olderLogs: string[] = [],
 ): Result<StatelogSearchResult> raises <std::read>
 ```
 
@@ -639,6 +648,7 @@ Find the rows whose own text matches, as `agency logs search` does. A
 | caseSensitive | `boolean` | false | Match case; by default case is ignored. |
 | limit | `number` | 30 | Return at most this many rows. |
 | context | `number` | 60 | Characters of snippet on each side of the match. |
+| olderLogs | `string[]` | [] | Logs moved aside before this one, oldest first, read with it as one. |
 
 **Returns:** `Result<StatelogSearchResult>`
 
@@ -646,7 +656,7 @@ Find the rows whose own text matches, as `agency logs search` does. A
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L447))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L479))
 
 ### logRow
 
@@ -656,6 +666,7 @@ logRow(
   log: string = "",
   maxChars: number = 0,
   events: boolean = true,
+  olderLogs: string[] = [],
 ): Result<StatelogExpandedRow> raises <std::read>
 ```
 
@@ -675,6 +686,7 @@ Open one row by the address `logOutline` or `logSearch` gave, as the logs
 | log | `string` | "" | The statelog file, relative to the working directory or absolute. Empty reads this run's own log. |
 | maxChars | `number` | 0 | Cut the text to at most this many characters, 0 for no cap or at least 100. |
 | events | `boolean` | true | Include the statelog events behind the row, and a hosted row's provider items. They can be very large. |
+| olderLogs | `string[]` | [] | Logs moved aside before this one, oldest first, read with it as one. |
 
 **Returns:** `Result<StatelogExpandedRow>`
 
@@ -682,4 +694,4 @@ Open one row by the address `logOutline` or `logSearch` gave, as the logs
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L484))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L518))

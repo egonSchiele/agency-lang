@@ -27,14 +27,13 @@ function recordingHost(cwd, sandbox, runs) {
   return { ...base, subprocess: { ...base.subprocess, sandbox: () => sandbox, run } };
 }
 
-// Each question as the fixture pins it: effect, sandboxed, and the leave
-// question's message, reason and origin.
+// Each question as the fixture pins it: effect, sandboxed and origin.
 const shown = (questions) =>
-  questions.map((q) =>
-    q.effect === "std::bash::outsideSandbox"
-      ? { effect: q.effect, message: q.message, reason: q.reason, origin: q.origin }
-      : { effect: q.effect, sandboxed: q.sandboxed ?? "absent", origin: q.origin },
-  );
+  questions.map((q) => ({
+    effect: q.effect,
+    sandboxed: q.sandboxed ?? "absent",
+    origin: q.origin,
+  }));
 
 const HINT = "This command ran in a sandbox.";
 

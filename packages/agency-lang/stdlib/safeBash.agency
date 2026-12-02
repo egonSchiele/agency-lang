@@ -6143,7 +6143,7 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -6179,18 +6179,17 @@ export def safeBash(
 }
 
 // With a shell sandbox on the host, a line's shell runs in it unless the
-// call gave a reason to leave it. Leaving asks `std::bash::outsideSandbox`
-// first (`approvedPlan`). A job never runs in it yet: its runner is
-// another process, with a host of its own.
+// call gave a reason to leave it. Leaving asks no question of its own:
+// the line's questions then say `sandboxed: false`, and are answered as
+// with no sandbox. A job never runs in it yet: its runner is another
+// process, with a host of its own.
 def runApproved(command: string, cwd: string, timeout: number, commandJudge: CommandJudge | null, outsideSandbox: string): Result<string> {
   """
   Plan a command, raise its approvals, and run it.
   """
   const dir = resolveCwd(cwd)
-  const hasSandbox = _hasShellSandbox()
-  const wanted = hasSandbox && outsideSandbox == ""
-  const leaving = if (hasSandbox) then outsideSandbox else ""
-  const approved = approvedPlan(command, dir, timeout * 1000, null, commandJudge, sandboxed: wanted, leaveReason: leaving)
+  const wanted = _hasShellSandbox() && outsideSandbox == ""
+  const approved = approvedPlan(command, dir, timeout * 1000, null, commandJudge, sandboxed: wanted)
   // The rejection is passed on as it came, with its `rejected` flag.
   if (isFailure(approved)) {
     return approved
@@ -6199,19 +6198,14 @@ def runApproved(command: string, cwd: string, timeout: number, commandJudge: Com
   return runPlanned(approved.value, dir, command, timeout, inSandbox)
 }
 
-// What the leave question says. The reason is the model's, so a person
-// can see why it wants out.
-static const LEAVE_MESSAGE = "Run this command outside the sandbox?"
-
 // Plan, refuse, and raise: everything safeBash and startJob do before a
 // command runs. Nothing runs until this returns success. `jobMs` is the
 // job's limit when the caller is startJob, and null for safeBash.
 // `commandJudge` is the decision model that may refuse a broad line, or
 // null for none.
 // `sandboxed` is whether a shell the line starts will run in the host's
-// sandbox, and `leaveReason` is the model's reason to run it outside one,
-// or "" when it gave none or the host has no sandbox.
-def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number | null, commandJudge: CommandJudge | null, sandboxed: boolean = false, leaveReason: string = ""): Result<Plan> {
+// sandbox.
+def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number | null, commandJudge: CommandJudge | null, sandboxed: boolean = false): Result<Plan> {
   """
   Plan a command and raise every approval its plan needs. Return the plan once all are approved.
   """
@@ -6253,18 +6247,6 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   }
   const toRaise = if (asJob) then asJobPlan(plan, command) else plan
   const inSandbox = sandboxed && !asJob && startsShell(toRaise.execution)
-
-  // Leaving the sandbox is asked first, and only for a line that starts a
-  // shell: a line Safe Bash runs itself never runs in a sandbox. The
-  // command's own questions follow, answered as they would be with no
-  // sandbox. A rejection is passed on with its `rejected` flag.
-  if (leaveReason != "" && startsShell(toRaise.execution)) {
-    raise std::bash::outsideSandbox(LEAVE_MESSAGE, {
-      command: command,
-      cwd: dir,
-      reason: leaveReason
-    })
-  }
 
   // A broad line is exactly one with a broadReason: outcomeOf calls it
   // "broad" by the same test. A judge refusal returns before anything is

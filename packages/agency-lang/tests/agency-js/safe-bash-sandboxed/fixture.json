@@ -84,30 +84,12 @@
     "leave": {
       "questions": [
         {
-          "effect": "std::bash::outsideSandbox",
-          "message": "Run this command outside the sandbox?",
-          "reason": "needs the registry",
-          "origin": "std::safeBash"
-        },
-        {
           "effect": "std::exec",
           "sandboxed": false,
           "origin": "std::safeBash"
         }
       ],
       "failed": false,
-      "hint": false
-    },
-    "leaveRejected": {
-      "questions": [
-        {
-          "effect": "std::bash::outsideSandbox",
-          "message": "Run this command outside the sandbox?",
-          "reason": "needs the registry",
-          "origin": "std::safeBash"
-        }
-      ],
-      "failed": true,
       "hint": false
     },
     "failing": {
@@ -255,17 +237,6 @@
       "failed": false,
       "hint": false
     },
-    "leaveRejected": {
-      "questions": [
-        {
-          "effect": "std::exec",
-          "sandboxed": false,
-          "origin": "std::safeBash"
-        }
-      ],
-      "failed": false,
-      "hint": false
-    },
     "failing": {
       "questions": [
         {
@@ -299,10 +270,6 @@
     },
     {
       "text": "echo $HOME",
-      "sandboxed": false
-    },
-    {
-      "text": "pnpm test:run",
       "sandboxed": false
     },
     {

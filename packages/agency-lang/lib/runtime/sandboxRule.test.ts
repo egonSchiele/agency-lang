@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recommendedAutoApprovePolicy, withWritesPolicy } from "./builtinPolicies.js";
+import { recommendedAutoApprovePolicy } from "./builtinPolicies.js";
 import { checkPolicyExplicit, type PolicyDirs } from "./policy.js";
 import { SANDBOX_RULE, withSandboxRule } from "./sandboxRule.js";
 
@@ -18,11 +18,6 @@ const asked = (effect: string, data: object, origin = "std::safeBash") => ({
 });
 
 const policy = withSandboxRule(recommendedAutoApprovePolicy);
-const leave = asked("std::bash::outsideSandbox", {
-  command: "npm install",
-  cwd: "/x",
-  reason: "needs the registry",
-});
 
 describe("withSandboxRule", () => {
   it("approves a sandboxed command the policy has no rule for", () => {
@@ -38,13 +33,6 @@ describe("withSandboxRule", () => {
   it("does not approve another module's question", () => {
     const question = asked("std::exec", { command: "pnpm", sandboxed: true }, "./tool.agency");
     expect(checkPolicyExplicit(policy, question, dirs)).toBeNull();
-  });
-
-  it("does not approve leaving the sandbox by itself", () => {
-    expect(checkPolicyExplicit(withSandboxRule({}), leave, dirs)).toBeNull();
-    expect(checkPolicyExplicit(withSandboxRule(withWritesPolicy("/x")), leave, dirs)?.type).toBe(
-      "approve",
-    );
   });
 
   it("a reject rule for the effect wins", () => {
@@ -68,11 +56,5 @@ describe("withSandboxRule", () => {
     const twice = withSandboxRule(withSandboxRule(recommendedAutoApprovePolicy));
     expect(recommendedAutoApprovePolicy).toEqual(before);
     expect(twice["*"]).toEqual([SANDBOX_RULE]);
-  });
-});
-
-describe("leaving the sandbox", () => {
-  it("recommended approves it", () => {
-    expect(checkPolicyExplicit(recommendedAutoApprovePolicy, leave, dirs)?.type).toBe("approve");
   });
 });

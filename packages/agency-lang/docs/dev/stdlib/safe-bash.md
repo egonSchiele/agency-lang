@@ -2852,22 +2852,29 @@ effect. A rule that names a file in the folder does not bind a whole-line
 command, whose `std::bash` question names no file.
 
 **Leaving.** `safeBash`'s `outsideSandbox` is the model's reason to run a
-line outside the sandbox. For a line that starts a shell it raises
-`std::bash::outsideSandbox` (`command`, `cwd`, `reason`) before the
-line's own questions, which then say `sandboxed: false` and are answered as
-with no sandbox. The `recommended` policy approves it, so leaving costs no
-extra question there. `modelSafeBash` binds `outsideSandbox` to "" when the
-host has no sandbox, so the model sees it only when there is one.
+line outside the sandbox. Leaving asks no question of its own: the line's
+questions say `sandboxed: false`, so the sandbox rule does not answer them,
+and the policy answers them as with no sandbox. `modelSafeBash` binds
+`outsideSandbox` to "" when the host has no sandbox, so the model sees it
+only when there is one.
+
+There was a leave question, `std::bash::outsideSandbox`, raised before the
+line's own. It was removed after 0.50.0. `recommended` approved it, so it
+reached only people whose policy file was older than the sandbox, and to
+them it read as approving the command, which it did not. It offered no
+narrower "always" than every command. A policy rule for it now matches
+nothing.
 
 **What leaving still allows.** A sandboxed command cannot plant a program
 for git to run later: in every repo, what git reads to decide that is
 read-only, and no `.git` can be made (`docs/dev/runtime/host.md`, "The
 shell sandbox"). So `git init` fails in the sandbox and is rerun with
-`outsideSandbox`. Under `recommended` that rerun asks nothing, and nor do
-the commands after it that a rule approves. A command outside the sandbox
-is the agent acting with no sandbox at all, so what it does then is the
-same as code the agent writes and the person runs later. Removing the
-`recommended` rule makes every leave ask.
+`outsideSandbox`. That rerun asks only what a rule does not approve. A
+command outside the sandbox is the agent acting with no sandbox at all, so
+what it does then is the same as code the agent writes and the person runs
+later. In particular, a sandboxed command can change a file in the folder
+that a command a rule approves (`pnpm test`) then runs outside the
+sandbox, with the network, and no one is asked.
 
 **A failed sandboxed command says where it ran.** Safe Bash puts the note
 before the exit line (`exitNote`), which the agents' traces read last; the

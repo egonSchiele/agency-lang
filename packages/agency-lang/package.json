@@ -110,6 +110,11 @@
       "import": "./dist/lib/local/public.js",
       "require": "./dist/lib/local/public.js"
     },
+    "./logs": {
+      "types": "./dist/lib/logsRead/public.d.ts",
+      "import": "./dist/lib/logsRead/public.js",
+      "require": "./dist/lib/logsRead/public.js"
+    },
     "./stdlib-lib/*": "./dist/lib/stdlib/*",
     "./dist/lib/agents/agency-agent/*": "./dist/lib/agents/agency-agent/*",
     "./host-lib/*": "./dist/lib/host/*",

@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { event, loopEvents } from "@/logsViewer/storyFixture.js";
 import { FIELD_NAMES } from "@/runDirectory/traceSelection.js";
 
 import { queryDeps, queryDir, writeLog, type FixtureTrace } from "./queryFixture.js";
@@ -120,7 +121,24 @@ describe("logsTraces", () => {
           toolsRejected: 1,
           toolsUnfinished: 0,
           ask: "write a module",
+          title: null,
+          firstMessage: null,
         },
+      ],
+    });
+  });
+
+  it("--json carries a trace's title and first message", async () => {
+    const events = [
+      ...loopEvents(),
+      event("turnStart", 50, null, null, { message: "write a module, please" }),
+      event("traceTitle", 400, null, null, { title: "Writing a module" }),
+    ];
+    writeLog(dir, "log.jsonl", [{ traceId: "titled", minutesAgo: 10, events }]);
+    const result = await logsTraces({ ...flags, json: true, log: "log.jsonl" }, queryDeps(dir));
+    expect(result.json).toMatchObject({
+      traces: [
+        { traceId: "titled", title: "Writing a module", firstMessage: "write a module, please" },
       ],
     });
   });

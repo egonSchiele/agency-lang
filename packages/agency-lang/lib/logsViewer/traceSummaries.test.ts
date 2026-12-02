@@ -145,3 +145,38 @@ it("counts a recorded rejected tool call as rejected", () => {
     hasError: false,
   });
 });
+
+describe("title and first message", () => {
+  const base = traceEvents("T", { answer: "hi", toolOutput: "out" }).map((each) => ({
+    ...each,
+    trace_id: "T",
+  }));
+
+  it("takes the title from the last traceTitle event", () => {
+    const events = [
+      ...base,
+      event("traceTitle", 500, null, null, { title: "First title" }),
+      event("traceTitle", 900, null, null, { title: "Renamed" }),
+    ];
+    expect(traceSummaries(buildForest(events), {})[0].title).toBe("Renamed");
+  });
+
+  it("has no title when none was logged", () => {
+    expect(traceSummaries(buildForest(base), {})[0].title).toBeUndefined();
+  });
+
+  it("takes the first message from the earliest turnStart", () => {
+    const events = [
+      ...base,
+      event("turnStart", 3000, null, null, { message: "second question" }),
+      event("turnStart", 200, null, null, { message: "first question" }),
+    ];
+    expect(traceSummaries(buildForest(events), {})[0].firstMessage).toBe("first question");
+  });
+
+  it("has no first message without a turnStart, and still has its ask", () => {
+    const [summary] = traceSummaries(buildForest(base), {});
+    expect(summary.firstMessage).toBeUndefined();
+    expect(summary.ask).toBe("ask for T");
+  });
+});

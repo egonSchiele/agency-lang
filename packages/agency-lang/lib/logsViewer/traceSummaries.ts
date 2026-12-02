@@ -5,7 +5,7 @@ import { buildTreeIndex, walkNodes } from "./forest.js";
 import { classifyTool, toolEvidence, type ToolStatus } from "./story.js";
 import { roundsOf } from "./timeline/rounds.js";
 import { traceTimes } from "./timeline/turns.js";
-import type { TreeNode } from "./types.js";
+import type { EventEnvelope, TreeNode } from "./types.js";
 
 export type TraceSummary = {
   traceId: string;
@@ -19,6 +19,11 @@ export type TraceSummary = {
   annotation: string | undefined;
   hasError: boolean;
   agentName: string | undefined;
+  /** The last title `setTraceTitle` logged. */
+  title: string | undefined;
+  /** The earliest `turnStart` message: what the model got for the first
+   *  message a person sent. */
+  firstMessage: string | undefined;
 } & ToolCounts;
 
 /** How the trace's tool calls ended. A call awaiting approval or completed
@@ -66,6 +71,7 @@ function summarize(root: TreeNode, annotation: string | undefined): TraceSummary
   const rounds = roundsOf(root);
   const firstEvent = rounds[0]?.node.event;
   const askText = firstEvent === undefined ? null : userMessageOf(firstEvent);
+  const nodes = walkNodes(root);
   return {
     traceId: root.traceId,
     startedAt: root.firstTs,
@@ -75,10 +81,24 @@ function summarize(root: TreeNode, annotation: string | undefined): TraceSummary
     costUsd: root.cost ?? 0,
     ask: askText ?? undefined,
     annotation,
-    hasError: walkNodes(root).some((node) => node.event?.data.type === "error"),
+    hasError: nodes.some((node) => node.event?.data.type === "error"),
     agentName: root.agentName,
+    title: stringField(eventsOfType(nodes, "traceTitle").at(-1), "title"),
+    firstMessage: stringField(eventsOfType(nodes, "turnStart")[0], "message"),
     ...toolCountsOf(root),
   };
+}
+
+/** The events of one type, in the order they were logged. */
+function eventsOfType(nodes: TreeNode[], type: string): EventEnvelope[] {
+  return nodes
+    .flatMap((node) => (node.event?.data.type === type ? [node.event] : []))
+    .sort((left, right) => Date.parse(left.data.timestamp) - Date.parse(right.data.timestamp));
+}
+
+function stringField(event: EventEnvelope | undefined, field: string): string | undefined {
+  const value: unknown = event?.data[field];
+  return typeof value === "string" ? value : undefined;
 }
 
 /**

@@ -613,12 +613,17 @@ slot means requests to one GGUF model run one at a time, waiting in
 `llama-server`'s queue, as in-process GGUF does. The live check did not
 try more slots or a larger context, so both stay.
 
-`-n` and `--reasoning-budget` are for a request that names no reply
-length, which is most of them: smoltalk sends one only when a call sets
-`maxTokens`. `llama-server`'s default for both is -1, no limit, so without
-them such a request could think, and then answer, until its context ran
-out. The budget is `thinkingBudgetWithin(maxTokens, null)`, the same rule
-the request rule applies to a request that names a length.
+Most requests name no reply length: smoltalk sends one only when a call
+sets `maxTokens`. The front door gives such a request `max_tokens` equal
+to `--max-tokens` before the rules run (`capMaxTokens`), so the thinking
+budget is always sized by a real length. Without that, a call with
+`reasoningEffort: "high"` and no `maxTokens` would send a budget of 16384
+with no length, the budget would go through unchecked, and the model
+could spend the whole reply thinking. `-n` and `--reasoning-budget` are a
+backstop for a request that reaches `llama-server` without that length,
+such as one with a length that is not a number. `llama-server`'s default
+for both is -1, no limit. The budget is `thinkingBudgetWithin(maxTokens,
+null)`, the same rule the request rule applies.
 
 **The request rule.** `LLAMA_SERVER_RULES` in `llamaServerRules.ts`:
 the chat route only, text parts only, and `dropped` (a field of
@@ -634,12 +639,12 @@ Two renames, as in mlx-vlm's rules: `max_completion_tokens` to
 it. Then three `reshape` steps (a field of `RequestRules` for changes to
 the body), each a copy of something `mlxChatServer.py` does:
 
-- `withThinkingBudget` sets `thinking_budget_tokens` for a request that
-  names a length: its own budget, else half the reply, always leaving the
-  answer an eighth of it and at least 256 tokens (`thinkingBudgetWithin`,
-  copied from `limits_for`). The front door caps the length to
-  `--max-tokens` before the rules run, so the budget is sized by the
-  reply the model will really get. Without a budget, Flash Next spent all
+- `withThinkingBudget` sets `thinking_budget_tokens` from the reply's
+  length: its own budget, else half the reply, always leaving the answer
+  an eighth of it and at least 256 tokens (`thinkingBudgetWithin`, copied
+  from `limits_for`). The front door caps the length to `--max-tokens`,
+  or fills it in when the request names none, before the rules run. So
+  the budget is sized by the reply the model will really get. Without a budget, Flash Next spent all
   3,000 tokens of a reply thinking and returned an empty answer.
 - `withOneSystemMessage` folds every system message into one at the
   front (`one_system_message`). The Qwen 3.8 and Ternary Bonsai templates

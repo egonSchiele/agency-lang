@@ -99,7 +99,10 @@ describe("LLAMA_SERVER_RULES, the thinking budget", () => {
     },
   );
 
-  it("keeps a requested budget when the request names no length", () => {
+  // The front door always gives a request a length before the rules run
+  // (mlxServer.test.ts checks a budget with no length is held under the
+  // cap). Without one, the rule has nothing to size the budget by.
+  it("keeps a requested budget when the request reaches the rule with no length", () => {
     expect(forwarded({ reasoning_budget: 64 }).thinking_budget_tokens).toBe(64);
   });
 

@@ -152,11 +152,11 @@ export const LLAMA_SERVER_CONTEXT = 32768;
  *  The live check (build 12359) did not try more slots or a larger
  *  context, so both stay as they are.
  *
- *  `-n` and `--reasoning-budget` are for a request that names no reply
- *  length, which is most of them: smoltalk sends one only when a call sets
- *  `maxTokens`. llama-server's own defaults are no limit on either. A
- *  request that names a length gets its budget from the front door
- *  (`LLAMA_SERVER_RULES`), from the same rule. */
+ *  `-n` and `--reasoning-budget` are a backstop. The front door gives
+ *  every request a length and a budget (`capMaxTokens`, then
+ *  `LLAMA_SERVER_RULES`), so these apply only to a request that reaches
+ *  llama-server without one. llama-server's own defaults are no limit on
+ *  either. The budget comes from the same rule the front door uses. */
 export function llamaServerArgs(args: { file: string; port: number; maxTokens: number }): string[] {
   const budget = thinkingBudgetWithin(args.maxTokens, null);
   return [

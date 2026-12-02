@@ -26,10 +26,12 @@ function isWholeNumber(value: unknown): value is number {
 
 /** The request with `thinking_budget_tokens`, llama-server's name for the
  *  budget, set from the reply's length the way the MLX chat server sets
- *  its own. A request that names no usable length (none, null, 0 or less)
- *  is left alone, and llama-server applies its startup `--reasoning-budget`.
- *  The rule set has already renamed `reasoning_budget` and
- *  `max_completion_tokens`, so only one name of each is left to read. */
+ *  its own. The front door gives every request a length before the rules
+ *  run (`capMaxTokens`), so a request here without a usable one (none,
+ *  null, 0 or less) did not come through the door, and is left alone for
+ *  llama-server's startup `-n` and `--reasoning-budget`. The rule set has
+ *  already renamed `reasoning_budget` and `max_completion_tokens`, so only
+ *  one name of each is left to read. */
 export function withThinkingBudget(body: Record<string, unknown>): Prepared {
   // A null budget is no budget, as the MLX chat server reads it: Agency
   // sends null for an option a call leaves out.

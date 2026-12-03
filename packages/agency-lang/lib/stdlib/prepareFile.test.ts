@@ -113,6 +113,16 @@ describe("_prepareFile", () => {
     },
   );
 
+  // A folder that does not exist yet keeps its written case, and git takes
+  // `.GIT` for `.git` where case is ignored, so the disallowed lists ignore
+  // case on every filesystem.
+  it("refuses creating a .GIT folder that does not exist yet", async () => {
+    const limits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/.git"] };
+    await expect(_prepareFile("norepo/.GIT/hooks/x", "write", true, limits, base)).rejects.toThrow(
+      "disallowedDirs",
+    );
+  });
+
   it.runIf(ignoresCase())("matches an entry spelled in another case", async () => {
     mkdirSync(path.join(fixture, "repo"));
     writeFileSync(path.join(fixture, "repo", "a.txt"), "x");

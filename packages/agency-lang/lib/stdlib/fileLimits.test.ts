@@ -91,6 +91,28 @@ const rows: Row[] = [
   ["root-allowed", "/r/a.ts", limits({ allowedDirs: ["/"] }), "/r", null],
   ["root-allowed top-level", "/a.ts", limits({ allowedDirs: ["/"] }), "/r", null],
   ["top-level-dir", "/etc/x", limits({ disallowedDirs: ["/etc"] }), "/r", "refused"],
+  [
+    "disallowed-dir ignores case",
+    "/r/norepo/.GIT/hooks/x",
+    limits({ disallowedDirs: ["**/.git"] }),
+    "/r",
+    "disallowedDirs",
+  ],
+  [
+    "disallowed-dir ignores case, mixed",
+    "/r/.Git/config",
+    limits({ disallowedDirs: ["**/.git"] }),
+    "/r",
+    "disallowedDirs",
+  ],
+  [
+    "disallowed-file ignores case",
+    "/r/K.PEM",
+    limits({ disallowedFiles: ["**/*.pem"] }),
+    "/r",
+    "disallowedFiles",
+  ],
+  ["allowed-dir keeps case", "/S/a.md", limits({ allowedDirs: ["/s"] }), "/r", "allowedDirs"],
 ];
 
 describe("fileLimitsRefusal", () => {

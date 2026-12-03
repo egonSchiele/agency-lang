@@ -634,7 +634,7 @@ export type GrepResults = GrepMatch[] | string[];
 
 /** Search `dir` under `rootDir`, or just `file` under `dir` when one is
  *  given. Returned `file` paths are relative to `dir` so callers can hand
- *  them to `read(file, dir)` directly. */
+ *  them to `read(join(dir, file))`. */
 export async function _grep(
   rootDir: string,
   dir: string,

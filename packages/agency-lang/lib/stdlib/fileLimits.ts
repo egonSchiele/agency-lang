@@ -31,14 +31,23 @@ function pathAndAncestors(realPath: string): string[] {
   return names;
 }
 
-function matchesEntry(candidate: string, entry: string, baseDir: string): boolean {
+/** How a list's entries are matched. The disallowed lists ignore case: on
+ *  a filesystem that ignores it, a folder that does not exist yet keeps
+ *  its written case (`.GIT`), and git still takes `.GIT` for `.git`.
+ *  Ignoring case there only ever refuses more. */
+type MatchOptions = { baseDir: string; ignoreCase: boolean };
+
+function matchesEntry(candidate: string, entry: string, options: MatchOptions): boolean {
   const stripped = entry.length > 1 && entry.endsWith("/") ? entry.slice(0, -1) : entry;
-  return picomatch.isMatch(candidate, substituteDot(stripped, baseDir), { dot: true });
+  return picomatch.isMatch(candidate, substituteDot(stripped, options.baseDir), {
+    dot: true,
+    nocase: options.ignoreCase,
+  });
 }
 
-function firstMatch(candidates: string[], entries: string[], baseDir: string): string | null {
+function firstMatch(candidates: string[], entries: string[], options: MatchOptions): string | null {
   for (const entry of entries) {
-    if (candidates.some((candidate) => matchesEntry(candidate, entry, baseDir))) return entry;
+    if (candidates.some((candidate) => matchesEntry(candidate, entry, options))) return entry;
   }
   return null;
 }
@@ -56,10 +65,11 @@ export function fileLimitsRefusal(
 ): string | null {
   const dirCandidates = pathAndAncestors(realPath);
   const fileCandidates = [realPath];
+  const disallowedMatch = { baseDir, ignoreCase: true };
 
-  const dirHit = firstMatch(dirCandidates, limits.disallowedDirs, baseDir);
+  const dirHit = firstMatch(dirCandidates, limits.disallowedDirs, disallowedMatch);
   if (dirHit !== null) return disallowedRefusal(realPath, "disallowedDirs", dirHit);
-  const fileHit = firstMatch(fileCandidates, limits.disallowedFiles, baseDir);
+  const fileHit = firstMatch(fileCandidates, limits.disallowedFiles, disallowedMatch);
   if (fileHit !== null) return disallowedRefusal(realPath, "disallowedFiles", fileHit);
 
   // The allowed lists narrow each other: each non-empty one must hold, so
@@ -76,7 +86,9 @@ export function fileLimitsRefusal(
 /** Whether a non-empty allowed list leaves out every candidate. An empty
  *  list sets no limit. */
 function outsideAllowed(candidates: string[], entries: string[], baseDir: string): boolean {
-  return entries.length > 0 && firstMatch(candidates, entries, baseDir) === null;
+  return (
+    entries.length > 0 && firstMatch(candidates, entries, { baseDir, ignoreCase: false }) === null
+  );
 }
 
 function notAllowedRefusal(realPath: string, listName: string): string {

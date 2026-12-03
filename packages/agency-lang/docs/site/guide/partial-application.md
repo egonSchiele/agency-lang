@@ -46,7 +46,7 @@ When we send a tool to an LLM, we're really sending some information:
 - what this tool returns
 - an optional tool description, which is the docstring.
 
-If you use PFA to lock one of the arguments, it won't be sent to the LLM. With our `read` function, if we send the `read` function directly, the LLM can pass in the limit lists too. But if we send `readFromTmp`, it will only know to pass in the file, and an offset and limit for a range. It won't even know that the `allowedDirs` parameter existed.
+If you use PFA to lock one of the arguments, it won't be sent to the LLM. With our `read` function, if we send the `read` function directly, the LLM can pass in the limit lists too. But if we send `readFromTmp`, it will know to pass in the file, an offset and limit for a range, and the other lists, which can only narrow what it may read. It won't even know that the `allowedDirs` parameter existed.
 
 But what if your docstring talks about the directory parameter? If you mention any parameters in the function docstring, those parameters will get stripped from the docstring for you automatically, as long as you use the `@param name - description` format. Example:
 

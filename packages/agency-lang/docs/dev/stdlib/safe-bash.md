@@ -17,10 +17,12 @@ read the plan. `safeBash` then raises every effect with `raiseAll`, and
 only when all are approved does it run the execution.
 
 `safeBash` may call `planFor` a second time. A `gh` read that names no
-repository gets one from an `origin` remote, which takes running git, so
-the first plan leaves the repository empty, `safeBash` looks it up, and
-plans the line again with the answer (see "gh" below). The second plan is
-the one raised and run.
+repository gets one from an `origin` remote, and a `git push`, `git fetch
+<remote>` or `git worktree add` is checked against the remotes the
+repository has configured and its `core.hooksPath`. Each takes running
+git, so the first plan leaves them out, `safeBash` looks them up in the
+folder the command names, and plans the line again with the answers (see
+"gh" and "git" below). The second plan is the one raised and run.
 
 The parser is tarsec's bash parser (`lib/parsers/bash/` in the tarsec
 repository, re-exported by `lib/stdlib/safeBash.ts`). An unparseable
@@ -1688,13 +1690,23 @@ true` describes staging everything, which is slightly more than `-a`
 does, so the approval covers what happens.
 
 **`worktree add`.** `list` and `add` are split before their flags are
-read, so each takes only its own. The path must be inside the folder the
-command runs in: it is resolved with links followed, and folders that
-don't exist yet (`.worktrees` on a repository's first worktree) are kept
-under the deepest one that does. A path with `..`, an absolute path
-elsewhere, a path through a link that points out, or a path with a
-`.git` folder anywhere below the command's folder has no rule. The
-command runs with the absolute path the payload names. `target` means
+read, so each takes only its own. The path has a rule only when
+(`_worktreeTarget` in `lib/stdlib/safeBashGit.ts`):
+
+1. nothing is there yet: no folder, no link, not even a dangling one, so
+   a link the sandbox made (`ln -s .git/hooks h`) can't be the target;
+2. its real spelling (existing steps resolved through links, the missing
+   tail as written, so `.worktrees` on a repository's first worktree is
+   fine) is inside the real folder the command runs in, with no `..`;
+3. no step of that spelling, from the root down and the command's folder
+   included, is `.git` in any letter case (APFS reads `.GIT` as `.git`,
+   and `cd .git && git worktree add hooks x` names git's own folder); and
+4. it is not at or under the repository's `core.hooksPath`, which the
+   lookup pass reads and resolves from the top of the work tree (husky's
+   `.husky`): git runs the branch's post-checkout from a hooks folder it
+   filled.
+
+The command runs with the real path the payload names. `target` means
 what git does with the word, so the payload is true without a lookup:
 the local branch of that name, else a new branch tracking a remote one of
 that name, else that commit, detached. A target or start point that git
@@ -1706,10 +1718,13 @@ rule. The `-b` name must be a plain branch name. Left out: `-B`, `-f`/`--force`,
 match on the branch. A bare `git push`, or one with only a remote, has no
 rule, since git would pick the branch. The remote must be a plain name
 (`plainRemoteName`), not a path, a URL or `.`, which would push to
-another place, and it must name nothing on disk in the command's folder:
-git reads a folder of that name as the remote itself, so a bare
-repository made in the sandbox (`git init --bare evil`) would run its own
-hooks on `git push evil b`. The branch must be a plain branch name
+another place, and it must be a remote the repository has configured
+(`git remote`, read in the lookup pass). Git reads any other word as a
+path or a URL, from the top of the work tree whatever folder the command
+runs in, and tries `<name>.git` too, so a bare repository made in the
+sandbox (`git init --bare evil` or `evil.git`) would run its own hooks on
+`git push evil b`. A bare `git fetch` uses git's default remote, which is
+configured, so it needs no lookup. The branch must be a plain branch name
 (`plainBranchName`): an allowlist of letters, digits, `.`, `_`, `/` and
 `-`, so no refspec (`a:b`, `+a`), no `HEAD` or `refs/…`, and nothing bash
 would read, because the name is written back into the command. The push
@@ -1999,13 +2014,15 @@ files out of reach keeps its file tools out of `.git`; Perry does this
 with file limits (Perry's spec `2026-12-03-folder-approvals-design.md`,
 section 4).
 
-A worktree add never makes a checkout inside a `.git` folder: `git
-worktree add .git/hooks evil` would fill the hooks folder with the
-branch's files and run its post-checkout from there. And push, fetch and
-worktree add run with `-c safe.bareRepository=explicit`, with a remote
-word that names nothing on disk, so a bare repository made in the sandbox
-(`git init --bare evil`) is never the remote, nor the repository after a
-`cd evil`.
+A worktree add never makes a checkout inside a `.git` folder, a hooks
+folder, or through a link (see "What is recognized"): `git worktree add
+.git/hooks evil` would fill the hooks folder with the branch's files and
+run its post-checkout from there. A bare repository made in the sandbox
+(`git init --bare evil`) is never the remote, because a push or fetch
+names only a remote the repository has configured. And push, fetch and
+worktree add run with `-c safe.bareRepository=explicit`, so it is not the
+repository after a `cd evil` either. The cost: these three fail when run
+inside a repository that is bare on purpose, where git needs `--git-dir`.
 
 ## gh
 
@@ -2100,10 +2117,15 @@ OWNER/REPO."
 The lookup is the one thing safeBash runs before an approval, and after
 `cd other &&` it runs in a folder the model picked. It goes through
 `_gitRun`, which puts the hardening flags on the command and removes the
-`GIT_*` variables, and `git remote get-url` runs no hook or pager.
+`GIT_*` variables, and `git remote get-url` runs no hook or pager. The
+same pass reads what a git push, fetch or worktree add needs
+(`_gitFolderFacts`: `git remote`, `git config --get core.hooksPath`,
+`git rev-parse --show-toplevel`), and the answers ride on the same value
+into the second plan and every step's check.
 
-A line gets one lookup. When its `gh` commands need lookups in two
-folders, as in `(cd a && gh pr view 1); gh pr view 2`, it has no rule.
+A line gets one lookup. When its commands need lookups in two folders,
+as in `(cd a && gh pr view 1); gh pr view 2` or `git -C a push origin x
+&& git -C b push origin y`, it has no rule.
 
 ### safeBash writes the gh command it runs
 

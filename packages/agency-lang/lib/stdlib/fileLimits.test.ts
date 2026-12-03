@@ -87,6 +87,10 @@ const rows: Row[] = [
     "refused",
   ],
   ["file-glob", "/r/k.pem", limits({ disallowedFiles: ["**/*.pem"] }), "/r", "refused"],
+  ["root-disallowed", "/r/a.ts", limits({ disallowedDirs: ["/"] }), "/r", "disallowedDirs"],
+  ["root-allowed", "/r/a.ts", limits({ allowedDirs: ["/"] }), "/r", null],
+  ["root-allowed top-level", "/a.ts", limits({ allowedDirs: ["/"] }), "/r", null],
+  ["top-level-dir", "/etc/x", limits({ disallowedDirs: ["/etc"] }), "/r", "refused"],
 ];
 
 describe("fileLimitsRefusal", () => {

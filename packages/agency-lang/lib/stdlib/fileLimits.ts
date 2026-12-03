@@ -16,16 +16,18 @@ export const NO_FILE_LIMITS: FileLimits = {
   disallowedFiles: [],
 };
 
-/** The path itself and every folder above it, root excluded. */
+/** The path itself and every folder above it, `/` included, so a `/`
+ *  entry covers every absolute path. */
 function pathAndAncestors(realPath: string): string[] {
   const names: string[] = [];
   let current = realPath;
   while (current !== "/" && current !== "" && current !== ".") {
     names.push(current);
     const slash = current.lastIndexOf("/");
-    if (slash <= 0) break;
-    current = current.slice(0, slash);
+    if (slash < 0) return names;
+    current = slash === 0 ? "/" : current.slice(0, slash);
   }
+  if (current === "/") names.push("/");
   return names;
 }
 

@@ -827,16 +827,16 @@ This does two things:
 Partial function application, or PFA, is another way to make it safe to read and write files. Here's how it works. The `read` function has this signature.
 
 ```ts
-read(file: string, offset: number = 0, limit: number = 0, allowedDirs: string[] = []): Result
+read(file: string, offset: number = 0, limit: number = 0, allowedDirs: string[] = [], ...): Result
 ```
 
-Instead of calling this function, I can choose to just lock one of its parameters.
+Besides `file`, `read` takes lists that limit which files it may touch. Instead of calling this function, I can choose to lock one of them.
 
 ```ts
 const readFromTmp = read.partial(allowedDirs: ["/tmp"])
 ```
 
-`readFromTmp` is now a new function that takes the `file` parameter (and `offset` and `limit`). The `allowedDirs` parameter is locked to `["/tmp"]`, so the tool refuses any file outside `/tmp`.
+`readFromTmp` is now a new function. The model passes the file, and an `offset` and `limit` if it wants a range. The `allowedDirs` list is locked to `["/tmp"]`, so the tool refuses any file outside `/tmp`.
 
 Now I can give this function to an LLM, and it will only be able read files from the `/tmp` directory! Partial application lets you make a new function where some of the arguments are already filled in.
 

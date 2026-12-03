@@ -225,6 +225,7 @@ Internal to the standard library's file tools. A relative `file` starts at
 the agent working directory with `useAgentCwd`, else at the run's working
 directory. Fails, before any question, for a path the limits refuse.
 */
+@capabilities(fileRead)
 export def _prepareFileFor(
   file: string,
   operation: string,

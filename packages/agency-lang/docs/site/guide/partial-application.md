@@ -8,7 +8,7 @@ description: Explains Agency's `.partial()` method for creating new functions wi
 Partial function application, or PFA, is another way to make it safe to read and write files. Here's how it works. The `read` function has this signature.
 
 ```ts
-read(file: string, offset: number, limit: number, allowedDirs: string[], ...): Result
+read(file: string, offset: number = 0, limit: number = 0, allowedDirs: string[] = [], ...): Result
 ```
 
 Besides `file`, `read` takes lists that limit which files it may touch. Instead of calling this function, I can choose to lock one of them.
@@ -17,7 +17,7 @@ Besides `file`, `read` takes lists that limit which files it may touch. Instead 
 const readFromTmp = read.partial(allowedDirs: ["/tmp"])
 ```
 
-`readFromTmp` is now a new function. The model passes only `file`. The `allowedDirs` list is locked to `["/tmp"]`, so the tool refuses any file outside `/tmp`.
+`readFromTmp` is now a new function. The model passes the file, and an `offset` and `limit` if it wants a range. The `allowedDirs` list is locked to `["/tmp"]`, so the tool refuses any file outside `/tmp`.
 
 Now I can give this function to an LLM, and it will only be able read files from the `/tmp` directory! Partial application lets you make a new function where some of the arguments are already filled in. 
 
@@ -46,7 +46,7 @@ When we send a tool to an LLM, we're really sending some information:
 - what this tool returns
 - an optional tool description, which is the docstring.
 
-If you use PFA to lock one of the arguments, it won't be sent to the LLM. With our `read` function, if we send the `read` function directly, the LLM can pass in the limit lists too. But if we send `readFromTmp`, it will only know to pass in the file and the range. It won't even know that the `allowedDirs` parameter existed.
+If you use PFA to lock one of the arguments, it won't be sent to the LLM. With our `read` function, if we send the `read` function directly, the LLM can pass in the limit lists too. But if we send `readFromTmp`, it will only know to pass in the file, and an offset and limit for a range. It won't even know that the `allowedDirs` parameter existed.
 
 But what if your docstring talks about the directory parameter? If you mention any parameters in the function docstring, those parameters will get stripped from the docstring for you automatically, as long as you use the `@param name - description` format. Example:
 

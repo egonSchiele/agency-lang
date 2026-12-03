@@ -75,7 +75,7 @@ export node main(): string { return shoutViaJs("hi") }
   const direct = compile("""import { shout } from "./tools/helper.js"
 export node main(): string { return shout("hi") }
 """, ".")
-  const text = read("tools/tools.agency", ".") with approve
+  const text = read("tools/tools.agency") with approve
   if (text is failure) {
     return { readFailed: text.error }
   }

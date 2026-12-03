@@ -41,7 +41,7 @@ node main() {
 node worker() {
   print("Worker: started.")
   print("Worker: about to write foo-output.txt, which needs an approval.")
-  const result = write("foo-output.txt", "written by the worker\n", ".")
+  const result = write("foo-output.txt", "written by the worker\n")
   if (isFailure(result)) {
     print("Worker: the write was rejected.")
   } else {

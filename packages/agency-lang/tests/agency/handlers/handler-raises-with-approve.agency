@@ -1,6 +1,8 @@
 // No outer approver at all: the ordinary `with approve` supplies the
 // approval for the handler's own raise. This is the reviewer shape —
 // llm(..., tools: [...]) with approve — in miniature.
+import { join } from "std::path"
+
 let readOutcome = "unread"
 
 def doWork(): string {
@@ -13,7 +15,7 @@ node main() {
   handle {
     result = doWork()
   } with (data) {
-    const contents = read("handler-raises-with-approve.agency", __dirname) with approve
+    const contents = read(join(__dirname, "handler-raises-with-approve.agency")) with approve
     if (isSuccess(contents)) {
       readOutcome = "ok"
     }

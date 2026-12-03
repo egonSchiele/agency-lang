@@ -4,7 +4,7 @@
 // program are in lib/cli/spawn.spawn.test.ts.
 import { compile, run, spawn } from "std::agency"
 import { mkdir } from "std::fs"
-import { dirname, isAbsolute } from "std::path"
+import { dirname, isAbsolute, join } from "std::path"
 import { exists } from "std::shell"
 import { setEnv } from "std::system"
 
@@ -13,7 +13,7 @@ const CHILD = "node main() { print(\"hello from the child\") }"
 
 def seed() {
   mkdir(DIR) with approve
-  write("child.agency", CHILD, DIR) with approve
+  write(join(DIR, "child.agency"), CHILD) with approve
 }
 
 // A rejected start writes nothing: the folder that would have held the

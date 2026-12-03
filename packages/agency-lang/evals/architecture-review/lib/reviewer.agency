@@ -2,6 +2,7 @@ import { Feedback } from "std::agents/lib/feedback"
 import { setSearchMode } from "std::agents/lib/search"
 import { reviewAgent } from "std::agents/review"
 import { setLlmOptions } from "std::llm"
+import { join } from "std::path"
 import { glob, grep, ls } from "std::shell"
 import { evalValue } from "std::statelog"
 import { env } from "std::system"
@@ -116,7 +117,7 @@ def skillText(): Result<string> {
   if (skillDir == null) {
     return failure("ARCH_REVIEW_SKILL_DIR is not set")
   }
-  return read("SKILL.md", skillDir) with approve
+  return read(join(skillDir, "SKILL.md")) with approve
 }
 
 def reviewWithSkill(input: ArchReviewInput, maxTime: number): Feedback[] {

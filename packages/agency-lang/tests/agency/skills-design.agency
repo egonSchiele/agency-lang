@@ -6,6 +6,7 @@
  * per node.
  */
 import { remove } from "std::fs"
+import { join } from "std::path"
 import { exists } from "std::shell"
 import { designSkill, SkillEntry } from "std::skills"
 
@@ -76,7 +77,7 @@ node acceptSavesTheDraft(): boolean {
   if (ran.outcome is failure) {
     return false
   }
-  const raw = read("first-draft.md", dir) with approve
+  const raw = read(join(dir, "first-draft.md")) with approve
   if (raw is failure) {
     return false
   }
@@ -124,7 +125,7 @@ node reviseShowsTheRedraft(): boolean {
   if (ran.outcome is failure) {
     return false
   }
-  const raw = read("revised.md", dir) with approve
+  const raw = read(join(dir, "revised.md")) with approve
   if (raw is failure) {
     return false
   }

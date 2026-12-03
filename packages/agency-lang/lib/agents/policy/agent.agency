@@ -5,6 +5,7 @@ import {
   InterruptDataKey,
   InterruptDataVal,
  } from "std::policy"
+import { join } from "std::path"
 import { highlight } from "std::syntax"
 import { _writePolicyFile } from "agency-lang/stdlib-lib/policy.js"
 import { args } from "std::system"
@@ -18,7 +19,7 @@ callback("onToolCallEnd") as data {
   print("Finished calling ${data.toolName}.")
 }
 
-systemPrompt = read("system.md", __dirname + "/prompts") with approve
+systemPrompt = read(join(__dirname, "prompts/system.md")) with approve
 
 type Question = {
   type: "askQuestion";

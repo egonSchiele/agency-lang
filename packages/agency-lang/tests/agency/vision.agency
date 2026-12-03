@@ -4,7 +4,7 @@
 import { detectObjects, tagImage, captionImage, embedImage, findRegions } from "std::vision"
 
 def probe(): string {
-  const w = write("vision-probe.png", "not a png", "/tmp") with approve
+  const w = write("/tmp/vision-probe.png", "not a png") with approve
   return "/tmp/vision-probe.png"
 }
 

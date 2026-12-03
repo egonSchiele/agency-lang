@@ -3,6 +3,7 @@
 // relative path in a plain function call, and for the `.` in the policy
 // the test passes.
 import { runCode } from "std::agency"
+import { join } from "std::path"
 import { exec } from "std::shell"
 import { cwd } from "std::system"
 
@@ -51,5 +52,5 @@ export node whereDoCommandsRun(): string {
 
 // A read in a folder the test names: the other run's folder.
 export node readNotesIn(dir: string): string {
-  return contentOf(read("notes.txt", dir))
+  return contentOf(read(join(dir, "notes.txt")))
 }

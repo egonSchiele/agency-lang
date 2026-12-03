@@ -1,20 +1,21 @@
 import { generateImageFile } from "std::agents/brains/coordinator/images"
 import test { resolveEditInputs } from "std::agents/brains/coordinator/images"
 import { setAgentCwd } from "std::index"
+import { join } from "std::path"
 import { cwd } from "std::system"
 import { getCost } from "std::thread"
 
 node savesToAgentCwd(): string {
   setAgentCwd("/tmp")
   const msg = generateImageFile("a red bicycle", "it-gencwd.png") with approve
-  const inAgentCwd = readBinary("it-gencwd.png", "/tmp") with approve
-  const inProcessCwd = readBinary("it-gencwd.png", cwd()) with approve
+  const inAgentCwd = readBinary("/tmp/it-gencwd.png") with approve
+  const inProcessCwd = readBinary(join(cwd(), "it-gencwd.png")) with approve
   return "${msg}|${isSuccess(inAgentCwd)}|${isFailure(inProcessCwd)}"
 }
 
 node savesToAbsolutePath(): string {
   const msg = generateImageFile("a red bicycle", "/tmp/it-abs.png") with approve
-  const back = readBinary("it-abs.png", "/tmp") with approve
+  const back = readBinary("/tmp/it-abs.png") with approve
   return "${msg}|${isSuccess(back)}"
 }
 

@@ -2,29 +2,27 @@
 // exact shape the old entry-module anchoring silently broke (see
 // docs/superpowers/specs/2026-07-19-cwd-path-anchoring-design.md).
 
+import { join } from "std::path"
+
 export def readColocated(): string {
-  const result = read("fixture.txt", __dirname) with approve
+  const result = read(join(__dirname, "fixture.txt")) with approve
   if (result is success(content)) {
     return content
   }
   return "READ_FAILED"
 }
 
-/** Upward traversal in FILENAME is now a containment escape: this pins
-  the rejection, and readUpwardViaDir pins the migrated spelling. */
+/** A path may go upward: with one path there is no folder to escape. */
 export def readUpward(): string {
-  const result = try read("../dirname-paths-shared.txt", __dirname) with approve
+  const result = read(join(__dirname, "../dirname-paths-shared.txt")) with approve
   if (result is success(content)) {
-    return "UNEXPECTED_SUCCESS"
-  }
-  if ("${result.error}" =~ re/pass that directory in dir/) {
-    return "REJECTED"
+    return content
   }
   return "READ_FAILED"
 }
 
 export def readUpwardViaDir(): string {
-  const result = read("dirname-paths-shared.txt", __dirname + "/..") with approve
+  const result = read(join(__dirname, "..", "dirname-paths-shared.txt")) with approve
   if (result is success(content)) {
     return content
   }

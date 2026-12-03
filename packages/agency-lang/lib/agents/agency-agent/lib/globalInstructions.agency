@@ -1,6 +1,7 @@
 /** @module
   @summary User instructions shared by every project, loaded from the agent home at startup.
 */
+import { join } from "std::path"
 import { exists } from "std::shell"
 import { systemMessage } from "std::thread"
 
@@ -14,7 +15,7 @@ export def loadGlobalInstructions(dir: string): string {
   if (!exists("AGENTS.md", dir)) {
     return ""
   }
-  const contents = read("AGENTS.md", dir) with approve
+  const contents = read(join(dir, "AGENTS.md")) with approve
   if (isFailure(contents)) {
     print(color.yellow("Could not read ${path.join(dir, "AGENTS.md")}: ${contents.error}"))
     return ""

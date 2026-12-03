@@ -3,6 +3,8 @@
 // read gets a rejection explaining why, and the run continues. The
 // outcome is in the return value so CI asserts that the refusal landed as
 // a failure Result rather than a crash.
+import { join } from "std::path"
+
 let readOutcome = "unread"
 
 def doWork(): string {
@@ -14,7 +16,7 @@ def inner(): string {
   handle {
     return doWork()
   } with (data) {
-    const contents = read("handler-propagate-refused.agency", __dirname)
+    const contents = read(join(__dirname, "handler-propagate-refused.agency"))
     if (isFailure(contents)) {
       readOutcome = "refused"
     }

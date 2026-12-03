@@ -235,12 +235,12 @@ node nonStringFallback() {
 }
 
 node attachmentFallback() {
-  writeBinary("end-turn-chart.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/end-turn-chart.png", PNG) with approve
   return llm("Answer with attacher and answerer.", { tools: [attacher, answerer] })
 }
 
 node attachmentAlone() {
-  writeBinary("end-turn-chart.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/end-turn-chart.png", PNG) with approve
   return llm("Answer with attacher and ender.", { tools: [attacher, ender] })
 }
 

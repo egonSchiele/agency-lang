@@ -3,7 +3,7 @@ import { _realDir } from "agency-lang/stdlib-lib/fs.js"
 import { applyAgentCwd } from "std::index"
 import { modelSupportsInput } from "std::llm"
 import { stat } from "std::shell"
-import { basename, dirname } from "std::path"
+import { basename } from "std::path"
 import { Attachment, image, file } from "std::thread"
 
 import { getResolvedSlots } from "../shared.agency"
@@ -58,13 +58,11 @@ export def detectAttachments(msg: string, maxBytes: number = 20971520): Detected
         } else if (info.size > maxBytes) {
           skipped.push({ label: label, reason: "too large to attach" })
         } else {
-          // readBinary rejects an absolute filename when dir is set, so
-          // pass the (basename, dirname) split. Inlining the bytes here
-          // (instead of letting smoltalk read the path at every send)
-          // keeps the persistent thread immune to later file deletion or
-          // edits and keeps the read inside the std::readBinary policy
-          // gate.
-          const bytes = readBinary(basename(real), dirname(real))
+          // Inlining the bytes here (instead of letting smoltalk read the
+          // path at every send) keeps the persistent thread immune to
+          // later file deletion or edits and keeps the read inside the
+          // std::readBinary policy gate.
+          const bytes = readBinary(real)
           if (isSuccess(bytes)) {
             if (candidate.mime == "application/pdf") {
               attached.push({ attachment: file(bytes.value, filename: label, mimeType: candidate.mime, base64: true), label: label })

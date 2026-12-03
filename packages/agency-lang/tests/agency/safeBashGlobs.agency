@@ -1,4 +1,5 @@
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 import { planFor, outcomeOf, safeBash } from "std::safeBash"
 import { bash } from "std::shell"
 
@@ -150,7 +151,7 @@ def runApproving(source: string, effect: string, dir: string): string {
 def sortInDash(): any {
   const dash = GLOB_ROOT + "/dash"
   const printed = runApproving("sort *", "std::read", dash)
-  const after = read("a.txt", dash) with approve
+  const after = read(join(dash, "a.txt")) with approve
   if (after is failure(why)) {
     return [printed, "UNREADABLE"]
   }

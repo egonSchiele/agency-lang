@@ -1,6 +1,7 @@
 import { readColocated, readUpward, readUpwardViaDir } from "./dirname-paths/helper.agency"
 import { ls, exists } from "std::shell"
 import { remove } from "std::fs"
+import { join } from "std::path"
 
 // Imported module reads its own colocated fixture via __dirname — the
 // exact shape the entry-module bug broke.
@@ -8,8 +9,7 @@ node colocatedRead(): string {
   return readColocated()
 }
 
-// Upward traversal in a FILENAME is now a containment escape; the
-// migrated spelling puts the parent in dir instead.
+// A path may go upward: with one path there is no folder to escape.
 node upwardRead(): string {
   return readUpward()
 }
@@ -21,8 +21,8 @@ node upwardReadViaDir(): string {
 // A write anchored to this file via an absolute dir argument.
 node dirAnchoredWrite(): boolean {
   const outDir = __dirname + "/dirname-paths"
-  const w = write("tmp-out.txt", "temp", outDir) with approve
-  const back = read("tmp-out.txt", outDir) with approve
+  const w = write(join(outDir, "tmp-out.txt"), "temp") with approve
+  const back = read(join(outDir, "tmp-out.txt")) with approve
   remove(outDir + "/tmp-out.txt") with approve
   if (w is failure(e)) {
     return false
@@ -37,8 +37,8 @@ node dirAnchoredWrite(): boolean {
 // travels in dir, and the interrupt reports it truthfully.
 node absoluteFilenameAllowed(): boolean {
   const outDir = __dirname + "/dirname-paths"
-  const w = write("tmp-abs.txt", "abs", outDir) with approve
-  const back = read("tmp-abs.txt", outDir) with approve
+  const w = write(join(outDir, "tmp-abs.txt"), "abs") with approve
+  const back = read(join(outDir, "tmp-abs.txt")) with approve
   remove(outDir + "/tmp-abs.txt") with approve
   if (w is failure(e)) {
     return false
@@ -55,7 +55,7 @@ node probeAgreesWithRead(): boolean {
   if (!exists("fixture.txt", dir)) {
     return false
   }
-  const r = read("fixture.txt", dir) with approve
+  const r = read(join(dir, "fixture.txt")) with approve
   if (r is success(content)) {
     return content == "colocated"
   }

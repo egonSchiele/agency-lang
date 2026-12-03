@@ -10,7 +10,7 @@ import { setEnv } from "std::system"
 static const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
 
 node detectsPngPath(): string {
-  writeBinary("da-a.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-a.png", PNG) with approve
   const detected = detectAttachments("look at /tmp/da-a.png please") with approve
   if (detected.attached.length != 1) {
     return "count=${detected.attached.length}"
@@ -24,7 +24,7 @@ node detectsPngPath(): string {
 }
 
 node detectsPdfPath(): string {
-  writeBinary("da-doc.pdf", "JVBERi0xLjQK", "/tmp") with approve
+  writeBinary("/tmp/da-doc.pdf", "JVBERi0xLjQK") with approve
   const detected = detectAttachments("summarize /tmp/da-doc.pdf") with approve
   if (detected.attached.length != 1) {
     return "count=${detected.attached.length}"
@@ -33,32 +33,32 @@ node detectsPdfPath(): string {
 }
 
 node quotedPathWithSpaces(): string {
-  writeBinary("da b.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da b.png", PNG) with approve
   const detected = detectAttachments("see '/tmp/da b.png' now") with approve
   return "${detected.attached.length}|${detected.attached[0].label}"
 }
 
 node doubleQuotedPath(): string {
-  writeBinary("da b.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da b.png", PNG) with approve
   const detected = detectAttachments("see \"/tmp/da b.png\" now") with approve
   return "${detected.attached.length}|${detected.attached[0].label}"
 }
 
 node escapedSpacePath(): string {
-  writeBinary("da b.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da b.png", PNG) with approve
   const detected = detectAttachments("see /tmp/da\\ b.png now") with approve
   return "${detected.attached.length}|${detected.attached[0].label}"
 }
 
 node tildeExpansion(): string {
-  writeBinary("da-tilde.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-tilde.png", PNG) with approve
   setEnv("HOME", "/tmp") with approve
   const detected = detectAttachments("see ~/da-tilde.png") with approve
   return "${detected.attached.length}"
 }
 
 node trailingPunctuation(): string {
-  writeBinary("da-p.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-p.png", PNG) with approve
   const detected = detectAttachments("is it /tmp/da-p.png?") with approve
   return "${detected.attached.length}"
 }
@@ -69,7 +69,7 @@ node nonexistentIgnored(): string {
 }
 
 node codePathIgnored(): string {
-  writeBinary("da-code.ts", "AQID", "/tmp") with approve
+  writeBinary("/tmp/da-code.ts", "AQID") with approve
   const detected = detectAttachments("read /tmp/da-code.ts") with approve
   return "${detected.attached.length}"
 }
@@ -82,13 +82,13 @@ node directoryIgnored(): string {
 }
 
 node overLimitSkipped(): string {
-  writeBinary("da-big.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-big.png", PNG) with approve
   const detected = detectAttachments("see /tmp/da-big.png", maxBytes: 4) with approve
   return "${detected.attached.length}|${detected.skipped[0].label}|${detected.skipped[0].reason}"
 }
 
 node dedupes(): string {
-  writeBinary("da-dup.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-dup.png", PNG) with approve
   const detected = detectAttachments("/tmp/da-dup.png and again /tmp/da-dup.png") with approve
   return "${detected.attached.length}"
 }
@@ -96,7 +96,7 @@ node dedupes(): string {
 node capsAtTenWithVisibleSkip(): string {
   let msg = "look at"
   for (i in range(11)) {
-    writeBinary("da-cap-${i}.png", PNG, "/tmp") with approve
+    writeBinary("/tmp/da-cap-${i}.png", PNG) with approve
     msg = msg + " /tmp/da-cap-${i}.png"
   }
   const detected = detectAttachments(msg) with approve
@@ -104,19 +104,19 @@ node capsAtTenWithVisibleSkip(): string {
 }
 
 node apostropheInProse(): string {
-  writeBinary("da-apos.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-apos.png", PNG) with approve
   const detected = detectAttachments("here's /tmp/da-apos.png") with approve
   return "${detected.attached.length}|${detected.attached[0].label}"
 }
 
 node apostropheThenQuotedPath(): string {
-  writeBinary("da b.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da b.png", PNG) with approve
   const detected = detectAttachments("here's '/tmp/da b.png'") with approve
   return "${detected.attached.length}|${detected.attached[0].label}"
 }
 
 node symlinkFollowed(): string {
-  writeBinary("da-target.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-target.png", PNG) with approve
   exec("rm", ["-f", "/tmp/da-link.png"]) with approve
   exec("ln", ["-s", "/tmp/da-target.png", "/tmp/da-link.png"]) with approve
   const detected = detectAttachments("see /tmp/da-link.png") with approve
@@ -124,18 +124,18 @@ node symlinkFollowed(): string {
 }
 
 node allImageExtensions(): number {
-  writeBinary("da-e1.jpg", PNG, "/tmp") with approve
-  writeBinary("da-e2.jpeg", PNG, "/tmp") with approve
-  writeBinary("da-e3.gif", PNG, "/tmp") with approve
-  writeBinary("da-e4.webp", PNG, "/tmp") with approve
-  writeBinary("da-e5.PNG", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-e1.jpg", PNG) with approve
+  writeBinary("/tmp/da-e2.jpeg", PNG) with approve
+  writeBinary("/tmp/da-e3.gif", PNG) with approve
+  writeBinary("/tmp/da-e4.webp", PNG) with approve
+  writeBinary("/tmp/da-e5.PNG", PNG) with approve
   const detected = detectAttachments("/tmp/da-e1.jpg /tmp/da-e2.jpeg /tmp/da-e3.gif /tmp/da-e4.webp /tmp/da-e5.PNG") with approve
   return detected.attached.length
 }
 
 node mixedTypesPreserveOrder(): string {
-  writeBinary("da-m1.png", PNG, "/tmp") with approve
-  writeBinary("da-m2.pdf", "JVBERi0xLjQK", "/tmp") with approve
+  writeBinary("/tmp/da-m1.png", PNG) with approve
+  writeBinary("/tmp/da-m2.pdf", "JVBERi0xLjQK") with approve
   const detected = detectAttachments("see /tmp/da-m1.png then /tmp/da-m2.pdf") with approve
   if (detected.attached.length != 2) {
     return "count=${detected.attached.length}"
@@ -144,7 +144,7 @@ node mixedTypesPreserveOrder(): string {
 }
 
 node relativeResolvesAgainstAgentCwd(): string {
-  writeBinary("da-rel.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-rel.png", PNG) with approve
   setAgentCwd("/tmp")
   const detected = detectAttachments("see da-rel.png") with approve
   return "${detected.attached.length}|${detected.attached[0].label}"
@@ -161,7 +161,7 @@ node emptyMessage(): string {
 }
 
 node modalityFilterPassthroughWhenNoSlots(): string {
-  writeBinary("da-mf.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-mf.png", PNG) with approve
   const detected = detectAttachments("see /tmp/da-mf.png") with approve
   const filtered = modalityFilter(detected)
   return "${filtered.attached.length}"
@@ -169,7 +169,7 @@ node modalityFilterPassthroughWhenNoSlots(): string {
 
 node modalityFilterDropsForTextOnlyModel(): string {
   applyResolved({ main: { model: "gpt-3.5-turbo", provider: "openai", via: "test" } })
-  writeBinary("da-mf2.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-mf2.png", PNG) with approve
   const detected = detectAttachments("see /tmp/da-mf2.png") with approve
   const filtered = modalityFilter(detected)
   return "${filtered.attached.length}|${filtered.skipped[0].label}|${filtered.skipped[0].reason}"
@@ -177,7 +177,7 @@ node modalityFilterDropsForTextOnlyModel(): string {
 
 node modalityFilterDropsPdfForNoPdfModel(): string {
   applyResolved({ main: { model: "gpt-3.5-turbo", provider: "openai", via: "test" } })
-  writeBinary("da-mfp.pdf", "JVBERi0xLjQK", "/tmp") with approve
+  writeBinary("/tmp/da-mfp.pdf", "JVBERi0xLjQK") with approve
   const detected = detectAttachments("see /tmp/da-mfp.pdf") with approve
   const filtered = modalityFilter(detected)
   return "${filtered.attached.length}|${filtered.skipped[0].label}|${filtered.skipped[0].reason}"
@@ -185,7 +185,7 @@ node modalityFilterDropsPdfForNoPdfModel(): string {
 
 node modalityFilterKeepsForVisionModel(): string {
   applyResolved({ main: { model: "gpt-4o", provider: "openai", via: "test" } })
-  writeBinary("da-mf3.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/da-mf3.png", PNG) with approve
   const detected = detectAttachments("see /tmp/da-mf3.png") with approve
   const filtered = modalityFilter(detected)
   return "${filtered.attached.length}"

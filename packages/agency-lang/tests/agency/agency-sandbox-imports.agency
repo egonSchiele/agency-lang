@@ -3,6 +3,7 @@
 // and refuse TS files, node builtins, and splices.
 import { compile, run, runCode, runFile } from "std::agency"
 import { mkdir } from "std::fs"
+import { join } from "std::path"
 
 const HELPER = "export def helperValue(): number { return 7 }"
 
@@ -14,8 +15,8 @@ export node main(): number {
 """
 
 def seed(dir: string) {
-  write("helper.agency", HELPER, dir) with approve
-  write("main.agency", MAIN_SOURCE, dir) with approve
+  write(join(dir, "helper.agency"), HELPER) with approve
+  write(join(dir, "main.agency"), MAIN_SOURCE) with approve
 }
 
 export node runFileWithLocalImport(): string {
@@ -37,7 +38,7 @@ export node runFileWithLocalImport(): string {
 export node compileWithLocalImportAndRun(): string {
   const dir = "./.sandbox-imports-compile"
   mkdir(dir) with approve
-  write("helper.agency", HELPER, dir) with approve
+  write(join(dir, "helper.agency"), HELPER) with approve
   const compiled = compile(MAIN_SOURCE, dir)
   if (compiled is failure(err)) {
     return "compile failed:${err}"
@@ -64,7 +65,7 @@ export node dirAndCwdAreIndependent(): string {
   const runCwd = "./.sandbox-imports-cwd"
   mkdir(compileDir) with approve
   mkdir(runCwd) with approve
-  write("helper.agency", HELPER, compileDir) with approve
+  write(join(compileDir, "helper.agency"), HELPER) with approve
   const source = """
 import { helperValue } from "./helper.agency"
 export node main(): number {
@@ -78,8 +79,8 @@ export node main(): number {
       return "runCode failed:${err}"
     }
     if (result is success(value)) {
-      const inCwd = read("marker.txt", runCwd)
-      const inDir = read("marker.txt", compileDir)
+      const inCwd = read(join(runCwd, "marker.txt"))
+      const inDir = read(join(compileDir, "marker.txt"))
       if (inCwd is success(marker)) {
         if (inDir is failure(missing)) {
           return "value:${value} marker-in-cwd-only"

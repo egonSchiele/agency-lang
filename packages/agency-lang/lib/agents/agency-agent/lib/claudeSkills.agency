@@ -5,6 +5,7 @@
   the coordinator as one `skill` tool, and its skills run as slash commands.
   See docs/dev/agents/claude-skills.md.
 */
+import { join } from "std::path"
 import { exists } from "std::shell"
 import { ClaudeSkillsScan, SkillCommand, SkillEntry, scanClaudeSkills, skillsToolFromEntries } from "std::skills"
 import { _folderScan, _keepFolderScan } from "agency-lang/stdlib-lib/agentFolderScans.js"
@@ -156,7 +157,7 @@ def loadSkillFrom(sources: SkillSource[], name: string, file: string): Result<st
     for (entry in src.scan.entries) {
       if (entry.name == name) {
         const folder = "${src.scan.dir}/${entry.location.replace("/SKILL.md", "")}"
-        const text = read(file, dir: folder)
+        const text = read(join(folder, file), allowedDirs: [folder])
         if (text is success(content)) {
           if (file == "SKILL.md") {
             return success("Base directory for this skill: ${folder}\n\n${content}")

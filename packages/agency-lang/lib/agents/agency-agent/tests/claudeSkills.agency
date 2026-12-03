@@ -5,6 +5,7 @@
  */
 import { find, map } from "std::array"
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 import { ClaudeSkillsScan, SkillCommand } from "std::skills"
 
 import test { loadSkillFrom, loadSkillSources } from "../lib/claudeSkills.agency"
@@ -27,7 +28,7 @@ def clearTree() {
 
 def addSkill(folder: string, name: string): boolean {
   mkdir("${folder}/${name}") with approve
-  const written = write("SKILL.md", "---\ndescription: ${name} skill.\n---\n${name} body.\n", dir: "${folder}/${name}") with approve
+  const written = write(join(folder, name, "SKILL.md"), "---\ndescription: ${name} skill.\n---\n${name} body.\n") with approve
   return written is success
 }
 
@@ -267,7 +268,7 @@ node loadsAFileTheSkillLinksTo(): boolean {
   if (!buildTree()) {
     return false
   }
-  write("notes.md", "Linked notes.", dir: tree() + "/home/.claude/skills/mine") with approve
+  write(join(tree(), "home/.claude/skills/mine/notes.md"), "Linked notes.") with approve
   const sources = loadSkillSources(tree() + "/repo/sub/work", tree() + "/home")
   const loaded = loadSkillFrom(sources, "mine", "notes.md") with approve
   const escaped = loadSkillFrom(sources, "mine", "../shared/SKILL.md") with approve

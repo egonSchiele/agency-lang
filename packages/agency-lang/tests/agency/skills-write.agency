@@ -4,6 +4,7 @@
  * test-output/ (gitignored), one directory per node so nodes never collide.
  */
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 import { exists } from "std::shell"
 import { scanSkillsSubdirs, writeSkill, SkillEntry } from "std::skills"
 
@@ -56,7 +57,7 @@ node approveWritesTheFile(): boolean {
   if (ran.saves != 1) {
     return false
   }
-  const raw = read("repo-orientation.md", dir) with approve
+  const raw = read(join(dir, "repo-orientation.md")) with approve
   if (raw is failure) {
     return false
   }
@@ -260,7 +261,7 @@ node fileAppearingDuringApprovalIsNotOverwritten(): boolean {
   if (outcome is success) {
     return false
   }
-  const raw = read("sneaky.md", dir) with approve
+  const raw = read(join(dir, "sneaky.md")) with approve
   if (raw is failure) {
     return false
   }

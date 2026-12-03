@@ -1,4 +1,5 @@
 import { buildTools } from "std::agents/coding"
+import { join } from "std::path"
 
 def toolNamed(name: string): any {
   for (tool in buildTools()) {
@@ -23,8 +24,8 @@ static const STDLIB = __dirname + "/../../../stdlib"
 node readStopsAt2000Lines() {
   const readTool = toolNamed("read")
   handle {
-    const whole = readTool(filename: "safeBash.agency", dir: STDLIB)
-    const few = readTool(filename: "safeBash.agency", dir: STDLIB, limit: 3)
+    const whole = readTool(file: join(STDLIB, "safeBash.agency"))
+    const few = readTool(file: join(STDLIB, "safeBash.agency"), limit: 3)
     if (isFailure(whole) || isFailure(few)) {
       return "FAILED"
     }
@@ -44,7 +45,7 @@ node readStopsAt2000Lines() {
 node writeTakesNoMode() {
   const writeTool = toolNamed("write")
   handle {
-    const result = try writeTool(filename: "never-written.txt", content: "x", dir: __dirname, mode: "append")
+    const result = try writeTool(file: join(__dirname, "never-written.txt"), content: "x", mode: "append")
     if (result is failure(why)) {
       return why.includes("mode")
     }

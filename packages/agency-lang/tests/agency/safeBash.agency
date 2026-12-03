@@ -14,7 +14,7 @@ import {
 import test { splitFlags, flattenCommands, readFileVerb, verbName, ghLongFlags } from "std::safeBash"
 import { pendingLookups, GhRepo, Plan } from "std::safeBash/actions"
 import { checkPolicy, recommendedAutoApprovePolicy, withWritesPolicy } from "std::policy"
-import { resolve } from "std::path"
+import { join, resolve } from "std::path"
 import { bash, glob, grep } from "std::shell"
 import { readSpill, grepSpill } from "std::spill"
 import { cwd, env, setEnv } from "std::system"
@@ -2359,7 +2359,7 @@ node ampersandRedirectWritesTheFile() {
   remove(SHELL_FIXTURE) with approve
   mkdir(SHELL_FIXTURE) with approve
   const ran = safeBash("echo hi &> out.txt", cwd: SHELL_FIXTURE)
-  const written = read("out.txt", SHELL_FIXTURE) with approve
+  const written = read(join(SHELL_FIXTURE, "out.txt")) with approve
   remove(SHELL_FIXTURE) with approve
   return match(ran) {
     success(out) => [out, written]
@@ -3764,7 +3764,7 @@ def removeGhFixtures() {
 def runWithFakeGh(script: string, source: string, dir: string): any {
   remove(FAKE_GH_DIR) with approve
   mkdir(FAKE_GH_DIR) with approve
-  write("gh", "#!/bin/sh\n${script}\n", FAKE_GH_DIR) with approve
+  write(join(FAKE_GH_DIR, "gh"), "#!/bin/sh\n${script}\n") with approve
   bash("chmod +x gh", cwd: FAKE_GH_DIR) with approve
   const path = env("PATH") with approve
   setEnv("PATH", "${FAKE_GH_DIR}:${path}") with approve

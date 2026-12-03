@@ -5,7 +5,7 @@ import { cropImage, pasteImages, imageSize } from "std::image"
 import { basename } from "std::path"
 
 def probe(): string {
-  const w = write("image-effects-probe.png", "not a png", "/tmp") with approve
+  const w = write("/tmp/image-effects-probe.png", "not a png") with approve
   return "/tmp/image-effects-probe.png"
 }
 

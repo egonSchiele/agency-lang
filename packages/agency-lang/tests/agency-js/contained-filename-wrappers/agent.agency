@@ -1,5 +1,6 @@
 import { write, read, writeBinary, readBinary } from "std::index"
 import { remove, edit } from "std::fs"
+import { join } from "std::path"
 import { typecheckFile, writeAST, loadTemplate, formatFile, parseAST } from "std::agency"
 
 // One recording slot, reset before each wrapper call. The handler stores
@@ -17,13 +18,13 @@ def payloadMatches(realDir: string, filename: string): boolean {
 def checkWrite(realDir: string, linkDir: string): boolean {
   recorded = null
   handle {
-    write("nested/../probe.txt", "cf", linkDir)
+    write(join(linkDir, "nested/../probe.txt"), "cf")
   } with (interrupt) {
     recorded = interrupt.data
     return approve()
   }
-  const back = read("probe.txt", realDir) with approve
-  remove(realDir + "/probe.txt") with approve
+  const back = read(join(realDir, "probe.txt")) with approve
+  remove(join(realDir, "probe.txt")) with approve
   if (back is success(content)) {
     return payloadMatches(realDir, "probe.txt") && content == "cf"
   }
@@ -31,11 +32,11 @@ def checkWrite(realDir: string, linkDir: string): boolean {
 }
 
 def checkRead(realDir: string, linkDir: string): boolean {
-  write("probe-read.txt", "cf-read", realDir) with approve
+  write(join(realDir, "probe-read.txt"), "cf-read") with approve
   recorded = null
   let value = ""
   handle {
-    const r = read("nested/../probe-read.txt", linkDir)
+    const r = read(join(linkDir, "nested/../probe-read.txt"))
     if (r is success(content)) {
       value = content
     }
@@ -43,20 +44,20 @@ def checkRead(realDir: string, linkDir: string): boolean {
     recorded = interrupt.data
     return approve()
   }
-  remove(realDir + "/probe-read.txt") with approve
+  remove(join(realDir, "probe-read.txt")) with approve
   return payloadMatches(realDir, "probe-read.txt") && value == "cf-read"
 }
 
 def checkWriteBinary(realDir: string, linkDir: string): boolean {
   recorded = null
   handle {
-    writeBinary("nested/../probe.bin", "aGk=", linkDir)
+    writeBinary(join(linkDir, "nested/../probe.bin"), "aGk=")
   } with (interrupt) {
     recorded = interrupt.data
     return approve()
   }
-  const back = readBinary("probe.bin", realDir) with approve
-  remove(realDir + "/probe.bin") with approve
+  const back = readBinary(join(realDir, "probe.bin")) with approve
+  remove(join(realDir, "probe.bin")) with approve
   if (back is success(content)) {
     return payloadMatches(realDir, "probe.bin") && content == "aGk="
   }
@@ -64,11 +65,11 @@ def checkWriteBinary(realDir: string, linkDir: string): boolean {
 }
 
 def checkReadBinary(realDir: string, linkDir: string): boolean {
-  writeBinary("probe-rb.bin", "aGk=", realDir) with approve
+  writeBinary(join(realDir, "probe-rb.bin"), "aGk=") with approve
   recorded = null
   let value = ""
   handle {
-    const r = readBinary("nested/../probe-rb.bin", linkDir)
+    const r = readBinary(join(linkDir, "nested/../probe-rb.bin"))
     if (r is success(content)) {
       value = content
     }
@@ -76,22 +77,22 @@ def checkReadBinary(realDir: string, linkDir: string): boolean {
     recorded = interrupt.data
     return approve()
   }
-  remove(realDir + "/probe-rb.bin") with approve
+  remove(join(realDir, "probe-rb.bin")) with approve
   return payloadMatches(realDir, "probe-rb.bin") && value == "aGk="
 }
 
 
 def checkEdit(realDir: string, linkDir: string): boolean {
-  write("probe-edit.txt", "before-text", realDir) with approve
+  write(join(realDir, "probe-edit.txt"), "before-text") with approve
   recorded = null
   handle {
-    edit("nested/../probe-edit.txt", [{ oldText: "before", newText: "after", replaceAll: false }], linkDir)
+    edit(join(linkDir, "nested/../probe-edit.txt"), [{ oldText: "before", newText: "after", replaceAll: false }])
   } with (interrupt) {
     recorded = interrupt.data
     return approve()
   }
-  const back = read("probe-edit.txt", realDir) with approve
-  remove(realDir + "/probe-edit.txt") with approve
+  const back = read(join(realDir, "probe-edit.txt")) with approve
+  remove(join(realDir, "probe-edit.txt")) with approve
   if (recorded == null) {
     return false
   }
@@ -107,17 +108,17 @@ def checkEdit(realDir: string, linkDir: string): boolean {
 static const TINY_PROGRAM = "node main() {\n  return 1\n}\n"
 
 def checkTypecheckFile(realDir: string, linkDir: string): boolean {
-  write("probe-tc.agency", TINY_PROGRAM, realDir) with approve
+  write(join(realDir, "probe-tc.agency"), TINY_PROGRAM) with approve
   recorded = null
   let ok = false
   handle {
-    const r = typecheckFile(linkDir, "nested/../probe-tc.agency")
+    const r = typecheckFile(join(linkDir, "nested/../probe-tc.agency"))
     ok = !isFailure(r)
   } with (interrupt) {
     recorded = interrupt.data
     return approve()
   }
-  remove(realDir + "/probe-tc.agency") with approve
+  remove(join(realDir, "probe-tc.agency")) with approve
   return payloadMatches(realDir, "probe-tc.agency") && ok
 }
 
@@ -128,13 +129,13 @@ def checkWriteAST(realDir: string, linkDir: string): boolean {
   }
   recorded = null
   handle {
-    writeAST(parsed.value, linkDir, "nested/../probe-ast.agency")
+    writeAST(parsed.value, join(linkDir, "nested/../probe-ast.agency"))
   } with (interrupt) {
     recorded = interrupt.data
     return approve()
   }
-  const back = read("probe-ast.agency", realDir) with approve
-  remove(realDir + "/probe-ast.agency") with approve
+  const back = read(join(realDir, "probe-ast.agency")) with approve
+  remove(join(realDir, "probe-ast.agency")) with approve
   if (back is success(content)) {
     return payloadMatches(realDir, "probe-ast.agency") && content =~ re/node main/
   }
@@ -142,31 +143,31 @@ def checkWriteAST(realDir: string, linkDir: string): boolean {
 }
 
 def checkLoadTemplate(realDir: string, linkDir: string): boolean {
-  write("probe-tpl.agency", TINY_PROGRAM, realDir) with approve
+  write(join(realDir, "probe-tpl.agency"), TINY_PROGRAM) with approve
   recorded = null
   let ok = false
   handle {
-    const r = loadTemplate(linkDir, "nested/../probe-tpl.agency")
+    const r = loadTemplate(join(linkDir, "nested/../probe-tpl.agency"))
     ok = !isFailure(r)
   } with (interrupt) {
     recorded = interrupt.data
     return approve()
   }
-  remove(realDir + "/probe-tpl.agency") with approve
+  remove(join(realDir, "probe-tpl.agency")) with approve
   return payloadMatches(realDir, "probe-tpl.agency") && ok
 }
 
 def checkFormatFile(realDir: string, linkDir: string): boolean {
-  write("probe-fmt.agency", TINY_PROGRAM, realDir) with approve
+  write(join(realDir, "probe-fmt.agency"), TINY_PROGRAM) with approve
   recorded = null
   handle {
-    formatFile(linkDir, "nested/../probe-fmt.agency")
+    formatFile(join(linkDir, "nested/../probe-fmt.agency"))
   } with (interrupt) {
     recorded = interrupt.data
     return approve()
   }
-  const back = read("probe-fmt.agency", realDir) with approve
-  remove(realDir + "/probe-fmt.agency") with approve
+  const back = read(join(realDir, "probe-fmt.agency")) with approve
+  remove(join(realDir, "probe-fmt.agency")) with approve
   if (back is success(content)) {
     return payloadMatches(realDir, "probe-fmt.agency") && content =~ re/node main/
   }

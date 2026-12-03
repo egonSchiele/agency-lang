@@ -1,3 +1,31 @@
+## Dec 2 2026 — v0.51.1
+
+Bump smoltalk to version 0.21.3
+
+## Dec 2 2026 — v0.51.0
+
+### Highlights:
+
+### Breaking
+
+- **Safe Bash now approves its own `std::bash::outsideSandbox` question,** so by default nobody is asked before a line leaves the sandbox. The command's own interrupts still get raised, and `outsideSandbox` interrupt can still get rejected.
+
+### Logs
+
+- A new entry point, `agency-lang/logs`, lets a TypeScript app read statelogs.
+- `logTraces`, `logOutline`, `logSearch` and `logRow` in `std::statelog` take `olderLogs` and read them with it as one stream. Existing calls are unchanged.
+- A trace record now has `title` and `firstMessage`, so `agency logs traces --json` and `logTraces` show a chat's title.
+- Reading logs is faster: a trace's digest is now computed only when something needs it, which was up to 40% of a read.
+
+### Local models
+
+- Bug fixes for serving GGUF models: `agency local serve` merges all system messages into one at the front, drops `response_format` while a tool may be called, and passes the thinking budget on to `llama-server`, so `reasoningEffort` now works.
+- A request that names no reply length now gets the server's `--max-tokens`, on every backend. With no budget given, a GGUF model's thinking is held to half the reply.
+
+### Fixes
+
+- A tool's `timeTaken` in `onToolCallEnd` and the statelog now counts the work done before an approval as well as after it. The time spent waiting for the approval is still not counted.
+
 ## Dec 1 2026 — v0.50.0
 
 ### Highlights:

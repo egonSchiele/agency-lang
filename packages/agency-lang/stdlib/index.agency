@@ -79,7 +79,8 @@ export type WriteMode = "overwrite" | "append" | "create-only"
 
 /** The four lists a file tool takes to limit where it may go. Entries are
   policy globs; a `.` entry means the folder a relative path resolves
-  against. Disallowed entries win, and empty allowed lists mean no limit. */
+  against. Disallowed entries win. Each non-empty allowed list must hold,
+  so the two narrow each other; an empty one sets no limit. */
 export type FileLimits = {
   allowedDirs: string[];
   allowedFiles: string[];
@@ -259,8 +260,8 @@ export idempotent def read(
   @param offset - 1-indexed line to start at (0 means start of file)
   @param limit - Maximum number of lines to return (0 means read to end of file)
   @param useAgentCwd - Resolve a relative file against the agent working directory
-  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
-  @param allowedFiles - Files this tool may read, unless allowedDirs covers them; empty means any
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may read, and only inside allowedDirs if that is set; empty means any
   @param disallowedDirs - Folders this tool may not read in
   @param disallowedFiles - Files this tool may not read
   """
@@ -303,8 +304,8 @@ export def write(
   @param file - Path to the file
   @param mode - How to handle an existing file
   @param useAgentCwd - Resolve a relative file against the agent working directory
-  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
-  @param allowedFiles - Files this tool may write, unless allowedDirs covers them; empty means any
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may write, and only inside allowedDirs if that is set; empty means any
   @param disallowedDirs - Folders this tool may not write in
   @param disallowedFiles - Files this tool may not write
   """
@@ -343,8 +344,8 @@ export def writeBinary(
   @param file - Path to the file
   @param mode - How to handle an existing file
   @param useAgentCwd - Resolve a relative file against the agent working directory
-  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
-  @param allowedFiles - Files this tool may write, unless allowedDirs covers them; empty means any
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may write, and only inside allowedDirs if that is set; empty means any
   @param disallowedDirs - Folders this tool may not write in
   @param disallowedFiles - Files this tool may not write
   """
@@ -379,8 +380,8 @@ export idempotent def readBinary(
 
   @param file - Path to the file
   @param useAgentCwd - Resolve a relative file against the agent working directory
-  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
-  @param allowedFiles - Files this tool may read, unless allowedDirs covers them; empty means any
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may read, and only inside allowedDirs if that is set; empty means any
   @param disallowedDirs - Folders this tool may not read in
   @param disallowedFiles - Files this tool may not read
   """

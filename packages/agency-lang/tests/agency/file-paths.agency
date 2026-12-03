@@ -135,6 +135,21 @@ node allowedDirViaLinkAllows(): boolean {
   return false
 }
 
+// A tool bound to a folder, as the skills tool is, stays there: the model
+// cannot widen it by passing allowedFiles.
+node allowedFilesCannotWiden(): string {
+  const confined = read.partial(allowedDirs: [join(FIXTURE, "sub")])
+  handle {
+    const r = try confined(join(FIXTURE, "outside/secret.txt"), allowedFiles: ["**"])
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
 // A relative file resolves against the agent's folder, and so does a `.`
 // entry in the lists.
 node relativeFileFollowsAgentCwd(): boolean {

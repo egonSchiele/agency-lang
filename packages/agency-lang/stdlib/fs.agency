@@ -67,8 +67,8 @@ export def edit(
   @param file - Path to the file
   @param edits - Replacements to apply in order; replaceAll replaces every occurrence.
   @param useAgentCwd - Resolve a relative file against the agent working directory when set.
-  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
-  @param allowedFiles - Files this tool may edit, unless allowedDirs covers them; empty means any
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may edit, and only inside allowedDirs if that is set; empty means any
   @param disallowedDirs - Folders this tool may not edit in
   @param disallowedFiles - Files this tool may not edit
   """

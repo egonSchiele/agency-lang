@@ -52,6 +52,27 @@ const rows: Row[] = [
   ["allowed-file", "/t/a.md", limits({ allowedFiles: ["/t/a.md"] }), "/r", null],
   ["outside-allowed-files", "/t/b.md", limits({ allowedFiles: ["/t/a.md"] }), "/r", "allowedFiles"],
   [
+    "allowed-dirs-and-files-intersect",
+    "/s/a.md",
+    limits({ allowedDirs: ["/s"], allowedFiles: ["**/*.md"] }),
+    "/r",
+    null,
+  ],
+  [
+    "allowed-dirs-and-files-intersect miss",
+    "/s/a.ts",
+    limits({ allowedDirs: ["/s"], allowedFiles: ["**/*.md"] }),
+    "/r",
+    "allowedFiles",
+  ],
+  [
+    "allowed-files-cannot-widen-dirs",
+    "/etc/passwd",
+    limits({ allowedDirs: ["/s"], allowedFiles: ["**"] }),
+    "/r",
+    "allowedDirs",
+  ],
+  [
     "disallowed-beats-allowed",
     "/s/.git/x",
     limits({ allowedDirs: ["/s"], disallowedDirs: ["**/.git"] }),

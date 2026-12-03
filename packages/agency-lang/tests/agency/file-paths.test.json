@@ -78,6 +78,17 @@
       ]
     },
     {
+      "nodeName": "allowedFilesCannotWiden",
+      "description": "a tool bound to a folder refuses a file outside it even with allowedFiles **",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "relativeFileFollowsAgentCwd",
       "description": "a relative file and a ./ entry resolve against the agent working directory",
       "input": "",

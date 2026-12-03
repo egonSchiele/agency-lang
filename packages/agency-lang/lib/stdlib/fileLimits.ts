@@ -60,14 +60,23 @@ export function fileLimitsRefusal(
   const fileHit = firstMatch(fileCandidates, limits.disallowedFiles, baseDir);
   if (fileHit !== null) return disallowedRefusal(realPath, "disallowedFiles", fileHit);
 
-  const hasAllowed = limits.allowedDirs.length > 0 || limits.allowedFiles.length > 0;
-  if (!hasAllowed) return null;
-  if (firstMatch(dirCandidates, limits.allowedDirs, baseDir) !== null) return null;
-  if (firstMatch(fileCandidates, limits.allowedFiles, baseDir) !== null) return null;
+  // The allowed lists narrow each other: each non-empty one must hold, so
+  // a caller given one cannot widen it with the other.
+  if (outsideAllowed(dirCandidates, limits.allowedDirs, baseDir)) {
+    return notAllowedRefusal(realPath, "allowedDirs");
+  }
+  if (outsideAllowed(fileCandidates, limits.allowedFiles, baseDir)) {
+    return notAllowedRefusal(realPath, "allowedFiles");
+  }
+  return null;
+}
 
-  const missed = [
-    limits.allowedDirs.length > 0 ? "allowedDirs" : null,
-    limits.allowedFiles.length > 0 ? "allowedFiles" : null,
-  ].filter((name): name is string => name !== null);
-  return `This tool may not touch \`${realPath}\` (not in ${missed.join(" or ")}).`;
+/** Whether a non-empty allowed list leaves out every candidate. An empty
+ *  list sets no limit. */
+function outsideAllowed(candidates: string[], entries: string[], baseDir: string): boolean {
+  return entries.length > 0 && firstMatch(candidates, entries, baseDir) === null;
+}
+
+function notAllowedRefusal(realPath: string, listName: string): string {
+  return `This tool may not touch \`${realPath}\` (not in ${listName}).`;
 }

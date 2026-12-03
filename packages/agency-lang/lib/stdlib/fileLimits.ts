@@ -1,4 +1,5 @@
 import picomatch from "picomatch";
+import { bashGlobMayName } from "../runtime/bashGlob.js";
 import { substituteDot } from "../runtime/policy.js";
 
 /** The four optional lists a file tool takes. All empty means no limits. */
@@ -93,4 +94,79 @@ function outsideAllowed(candidates: string[], entries: string[], baseDir: string
 
 function notAllowedRefusal(realPath: string, listName: string): string {
   return `This tool may not touch \`${realPath}\` (not in ${listName}).`;
+}
+
+/** One file a shell line touches, as Safe Bash's `accessesOf` reads it:
+ *  `mode` is read, search, list, find, write or remove. */
+export type FileAccess = { mode: string; path: string };
+
+/** The characters bash expands in a path word, in the dialect
+ *  `bashGlobMayName` reads. */
+const BASH_GLOB = /[*?[]/;
+
+/** Why a shell line may not touch one of `accesses`, or null when it may
+ *  touch them all: the first refusal, in order. Paths are absolute and, up
+ *  to their first glob, already spelled as their real path (the caller
+ *  resolves them, as `prepareFile` does); nothing is read from disk. A
+ *  path without a glob is checked as a file tool checks it. A path with a
+ *  glob is refused when, expanded by bash, it could name a disallowed entry
+ *  (compared ignoring case, as the disallowed lists are), or when it can't
+ *  be shown to stay inside the allowed lists. */
+export function accessesRefusal(
+  accesses: FileAccess[],
+  limits: FileLimits,
+  baseDir: string,
+): string | null {
+  for (const access of accesses) {
+    const refusal = BASH_GLOB.test(access.path)
+      ? globRefusal(access.path, limits, baseDir)
+      : fileLimitsRefusal(access.path, limits, baseDir);
+    if (refusal !== null) return refusal;
+  }
+  return null;
+}
+
+function globRefusal(glob: string, limits: FileLimits, baseDir: string): string | null {
+  const dirHit = limits.disallowedDirs.find((entry) => globMayName(glob, entry, baseDir, true));
+  if (dirHit !== undefined) return disallowedRefusal(glob, "disallowedDirs", dirHit);
+  const fileHit = limits.disallowedFiles.find((entry) => globMayName(glob, entry, baseDir, false));
+  if (fileHit !== undefined) return disallowedRefusal(glob, "disallowedFiles", fileHit);
+  // A glob's files are known only once bash expands it, so it can't be
+  // shown to match an allowed file.
+  if (limits.allowedFiles.length > 0) return notAllowedRefusal(glob, "allowedFiles");
+  // Every name a glob can stand for sits under its literal folders, so
+  // those folders inside an allowed folder are enough.
+  if (outsideAllowed(pathAndAncestors(literalFolders(glob)), limits.allowedDirs, baseDir)) {
+    return notAllowedRefusal(glob, "allowedDirs");
+  }
+  return null;
+}
+
+/** The folders of `glob` before its first segment with a glob, `/` when
+ *  the glob starts at the top. */
+function literalFolders(glob: string): string {
+  const segments = glob.split("/");
+  const firstGlob = segments.findIndex((segment) => BASH_GLOB.test(segment));
+  const literal = segments.slice(0, firstGlob).join("/");
+  return literal === "" ? "/" : literal;
+}
+
+/** Whether `glob`, expanded by bash, could name what `entry` keeps out. A
+ *  `**`/name entry is a name at any depth: for a `…Dirs` entry any segment
+ *  may be it, for a `…Files` entry the last. Any other entry is read as
+ *  the text of a path: for a `…Dirs` entry the glob or a folder above it
+ *  may name it, for a `…Files` entry the glob itself. */
+function globMayName(glob: string, entry: string, baseDir: string, isDirs: boolean): boolean {
+  const stripped = entry.length > 1 && entry.endsWith("/") ? entry.slice(0, -1) : entry;
+  const pattern = substituteDot(stripped, baseDir).toLowerCase();
+  const lower = glob.toLowerCase();
+  const anyDepth = /^\*\*\/([^/]+)$/.exec(pattern);
+  if (anyDepth !== null) {
+    const name = anyDepth[1];
+    const segments = lower.split("/").filter((segment) => segment !== "");
+    const candidates = isDirs ? segments : segments.slice(-1);
+    return candidates.some((segment) => bashGlobMayName(segment, name));
+  }
+  const candidates = isDirs ? pathAndAncestors(lower) : [lower];
+  return candidates.some((candidate) => bashGlobMayName(candidate, pattern));
 }

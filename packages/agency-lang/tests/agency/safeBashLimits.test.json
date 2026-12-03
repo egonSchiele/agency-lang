@@ -1,0 +1,39 @@
+{
+  "tests": [
+    {
+      "nodeName": "hookWrite",
+      "description": "a redirect into .git/hooks is refused by disallowedDirs before any question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "configRead",
+      "description": "cat .git/config is refused before any question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "globRead",
+      "description": "a glob that could name a disallowed file is refused before any question; one that cannot is asked",
+      "input": "",
+      "expectedOutput": "\"prep handler\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "plainLines",
+      "description": "ls . and cat README.md run under the same limits",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "jobRefused",
+      "description": "a two-step job line that writes into .git is refused before any question, and no job starts",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

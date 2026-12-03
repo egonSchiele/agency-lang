@@ -1,0 +1,97 @@
+import { write } from "std::index"
+import { join } from "std::path"
+import { safeBash, startJob } from "std::safeBash"
+
+// Safe Bash takes the same four limit lists as the file tools. A line
+// whose file accesses break them is refused before any question is raised.
+// The handler in each refusal node rejects with a marker, so "handler"
+// means a question was asked and the limits did not hold, and "prep" is
+// the limits' own refusal.
+def classify(err: string): string {
+  if (err =~ re/HANDLER_REACHED/) {
+    return "handler"
+  }
+  if (err =~ re/This tool may not touch/) {
+    return "prep"
+  }
+  return "other: ${err}"
+}
+
+// A fresh folder shaped like a repository: `.git/config`, `.git/hooks/`,
+// `README.md` and `sub/`. Nothing deletes it: the tests only add under /tmp.
+def freshRepo(label: string): string {
+  const dir = "/tmp/agency-safebash-limits-${label}-${Math.floor(Math.random() * 1000000000)}"
+  write(join(dir, ".git/config"), "[core]\n") with approve
+  write(join(dir, ".git/hooks/.keep"), "") with approve
+  write(join(dir, "README.md"), "hello\n") with approve
+  write(join(dir, "sub/.keep"), "") with approve
+  return dir
+}
+
+// What Perry binds: `.git` folders, at any depth, are off limits.
+static const GIT = ["**/.git"]
+
+def refusedOrNot(command: string, label: string): string {
+  const repo = freshRepo(label)
+  let outcome = ""
+  handle {
+    const result = safeBash(command, cwd: repo, disallowedDirs: GIT)
+    outcome = if (result is failure(err)) then classify("${err}") else "ran"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+  return outcome
+}
+
+node hookWrite(): string {
+  return refusedOrNot("echo x > .git/hooks/pre-commit", "hook")
+}
+
+node configRead(): string {
+  return refusedOrNot("cat .git/config", "config")
+}
+
+// A glob read Safe Bash keeps narrow (`cat config/*.json` asks std::read
+// with the filename `*.json`) is refused when bash could expand it to a
+// disallowed file. A glob that cannot (`a*.json`) is asked as usual. (A
+// glob that names a dot folder, `cat .gi*/config`, makes the whole line
+// one broad std::bash question that names no file: it asks, and the limits
+// don't see it. See "File limits" in docs/dev/stdlib/safe-bash.md.)
+def globOutcome(command: string): string {
+  const repo = freshRepo("glob")
+  write(join(repo, "config/secrets.json"), "{}") with approve
+  write(join(repo, "config/app.json"), "{}") with approve
+  let outcome = ""
+  handle {
+    const result = safeBash(command, cwd: repo, disallowedFiles: ["**/secrets.json"])
+    outcome = if (result is failure(err)) then classify("${err}") else "ran"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+  return outcome
+}
+
+node globRead(): string {
+  return "${globOutcome("cat config/*.json")} ${globOutcome("cat config/a*.json")}"
+}
+
+node plainLines(): boolean {
+  const repo = freshRepo("plain")
+  const listed = safeBash("ls .", cwd: repo, disallowedDirs: GIT) with approve
+  const read = safeBash("cat README.md", cwd: repo, disallowedDirs: GIT) with approve
+  return isSuccess(listed) && isSuccess(read)
+}
+
+// A two-step job line becomes one broad question that names no file, so
+// the check must read the plan's own accesses.
+node jobRefused(): string {
+  const repo = freshRepo("job")
+  let outcome = ""
+  handle {
+    const result = startJob("cd sub && echo x > ../.git/hooks/pre-commit", cwd: repo, disallowedDirs: GIT)
+    outcome = if (result is failure(err)) then classify("${err}") else "started"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+  return outcome
+}

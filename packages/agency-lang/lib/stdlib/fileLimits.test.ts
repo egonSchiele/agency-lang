@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { fileLimitsRefusal, NO_FILE_LIMITS, type FileLimits } from "./fileLimits.js";
+import {
+  accessesRefusal,
+  fileLimitsRefusal,
+  NO_FILE_LIMITS,
+  type FileLimits,
+} from "./fileLimits.js";
 
 function limits(partial: Partial<FileLimits>): FileLimits {
   return { ...NO_FILE_LIMITS, ...partial };
@@ -126,4 +131,56 @@ describe("fileLimitsRefusal", () => {
     expect(result).toContain(path);
     if (expected !== "refused") expect(result).toContain(expected);
   });
+});
+
+describe("accessesRefusal", () => {
+  const perry = limits({ disallowedDirs: ["**/.git"] });
+  const base = "/r";
+  const one = (mode: string, path: string, fileLimits = perry) =>
+    accessesRefusal([{ mode, path }], fileLimits, base);
+
+  it("refuses a write into .git", () =>
+    expect(one("write", "/r/.git/hooks/pre-commit")).not.toBeNull());
+  it("refuses a worktree's .git file", () =>
+    expect(one("write", "/r/.worktrees/x/.git")).not.toBeNull());
+  it("refuses listing .git itself", () => expect(one("list", "/r/.git")).not.toBeNull());
+  it("passes the repo root, a search of it, and look-alike names", () =>
+    expect(
+      accessesRefusal(
+        [
+          { mode: "list", path: "/r" },
+          { mode: "search", path: "/r" },
+          { mode: "read", path: "/r/.gitignore" },
+          { mode: "write", path: "/r/.github/workflows/ci.yml" },
+        ],
+        perry,
+        base,
+      ),
+    ).toBeNull());
+  it("refuses a glob that could name .git", () =>
+    expect(one("read", "/r/.gi*/config")).not.toBeNull());
+  it("refuses a glob that could name .GIT", () =>
+    expect(one("read", "/r/.G?T/config")).not.toBeNull());
+  it("passes a glob that cannot", () => expect(one("read", "/r/src/*.ts")).toBeNull());
+  it("refuses a glob that could name an anchored disallowed folder", () =>
+    expect(one("read", "/r/sec*/k", limits({ disallowedDirs: ["/r/secrets"] }))).not.toBeNull());
+  it("refuses a glob that could name a disallowed file", () =>
+    expect(one("read", "/r/certs/*", limits({ disallowedFiles: ["**/*.pem"] }))).not.toBeNull());
+  it("passes a glob inside an allowed folder", () =>
+    expect(one("read", "/s/src/*.ts", limits({ allowedDirs: ["/s"] }))).toBeNull());
+  it("refuses a glob whose folders leave an allowed folder", () =>
+    expect(one("read", "/*/a.ts", limits({ allowedDirs: ["/s"] }))).not.toBeNull());
+  it("refuses a glob when allowed files are set, since it can't be checked", () =>
+    expect(one("read", "/s/*.md", limits({ allowedFiles: ["/s/a.md"] }))).not.toBeNull());
+  it("returns the first refusal among several accesses", () =>
+    expect(
+      accessesRefusal(
+        [
+          { mode: "read", path: "/r/a.ts" },
+          { mode: "write", path: "/r/.git/config" },
+        ],
+        perry,
+        base,
+      ),
+    ).toContain("/r/.git/config"));
 });

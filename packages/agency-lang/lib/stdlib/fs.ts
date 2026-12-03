@@ -10,6 +10,7 @@ export { prepareContainedPath as _prepareContainedPath } from "./prepareContaine
 export { resolveRedirectTarget as _resolveRedirectTarget } from "./prepareContainedPath.js";
 export { missingTarget as _missingTarget } from "./prepareContainedPath.js";
 export { prepareFile as _prepareFile } from "./prepareFile.js";
+export { realAccessesRefusal as _accessesRefusal } from "./prepareFile.js";
 
 /** The real spelling of a directory, for an interrupt payload. */
 export async function _realDir(dir: string): Promise<string> {

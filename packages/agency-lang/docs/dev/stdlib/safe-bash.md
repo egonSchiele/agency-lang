@@ -362,6 +362,48 @@ a line does: a caller that asks "does this line only read?" must also
 check that every effect is a file effect, as `onlyReads` in
 `stdlib/safeBash.agency` does.
 
+## File limits
+
+`safeBash`, `startJob` and `startShellJob` take the four lists the file
+tools take: `allowedDirs`, `allowedFiles`, `disallowedDirs` and
+`disallowedFiles` (`docs/dev/stdlib/contained-files.md`). An agent binds
+them, as Perry binds `disallowedDirs: ["**/.git"]`, so the model never
+sees them. `approvedPlan` checks the line's file accesses against them
+right after the plan is final, before the leave question, the judge and
+any raise. A line with an access the lists keep out is refused: a plain
+failure, not a rejection, and nothing is asked or run.
+
+- **The accesses are `plan.effects`'**, not the raised plan's. A job turns
+  a multi-step plan into one broad `std::bash` question that names no
+  file; the plan underneath still names them.
+- **Each access is spelled as its real path first**, up to its first glob
+  (`_accessesRefusal`, in `lib/stdlib/prepareFile.ts`), and so are the
+  entries, as `prepareFile` spells a tool's path. A link (`g` → `.git`)
+  or another case (`.GIT`) does not step around `**/.git`.
+- **A path with a glob** (`cat config/*.json` asks a read of `*.json`) is
+  refused when bash could expand it to a disallowed entry, compared
+  ignoring case (`bashGlobMayName`). Under `allowedDirs` it passes only
+  when its literal folders are inside an allowed folder; under
+  `allowedFiles` it is refused, since its files are known only once bash
+  runs.
+
+Known limits, accepted (the limits keep an agent out of git's own files;
+they are best effort, not a wall):
+
+- **A broad line is not checked.** It names no file. It asks `std::bash`
+  as a whole, or in the shell sandbox the sandbox rule approves it, and the
+  sandbox keeps git's own files read-only. A glob in a folder part, such as
+  `cat .gi*/config`, makes a line broad.
+- **git's own path arguments are not accesses.** `git add .git/x` or
+  `git checkout -- file` are not checked.
+- **Programs with no file rule ask `std::exec`**, and their arguments are
+  not paths to Safe Bash: `cp -r x .git/hooks/`, `mv`, `ln`, `sed -i`.
+- **`mkdir`** asks `std::mkdir`, which `accessesOf` does not read.
+- **`applyPatch`** follows its own `allowedPaths`.
+- **A recursive read or search of a folder holding `.git` reads it.**
+  `grep -rn token .` reads `.git/config`. The limits guard writes into
+  git's own files; they don't hide `.git` from reads.
+
 ## What the model reads on a rejection
 
 When the broad question is rejected and the plan has a `broadReason`, the

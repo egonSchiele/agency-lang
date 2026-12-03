@@ -85,7 +85,7 @@ static const CODE_MAX_TIME = 15m
 
 // What the Agency coder is given on top of the stdlib coding agent's own
 // tools. The plain coder gets the stdlib tools alone.
-def agencyCodeExtras(limits: FileLimits): any[] {
+def agencyCodeExtras(limits: FileLimits | null = null): any[] {
   return [
     ...agencyDocToolsBrief(),
     ...agencyCodeTools(limits),

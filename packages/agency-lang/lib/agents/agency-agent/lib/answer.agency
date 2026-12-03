@@ -10,7 +10,7 @@ import { AgentSettings, ModelChoice } from "std::agents/brains/settings"
 import { now } from "std::date"
 import { Attachment, ensureSystemMessage } from "std::thread"
 
-import { cliTools, sessionJobTools } from "./cliTools.agency"
+import { AGENT_FILE_LIMITS, cliTools, sessionJobTools } from "./cliTools.agency"
 import { globalInstructionsText } from "./globalInstructions.agency"
 import { grounding } from "./grounding.agency"
 import { addJobsNote } from "./jobsNote.agency"
@@ -80,7 +80,8 @@ export def cliSettings(): AgentSettings {
     judgeProvider: getJudgeProvider(),
     imageModel: getImageModel(),
     imageProvider: getImageProvider(),
-    coderTools: sessionJobTools()
+    coderTools: sessionJobTools(),
+    fileLimits: AGENT_FILE_LIMITS
   }
 }
 
@@ -174,6 +175,7 @@ export def answerTurnResult(
       coder: settings.coderTools
     },
     attachments: attachments,
+    fileLimits: settings.fileLimits,
   )
   return result
 }

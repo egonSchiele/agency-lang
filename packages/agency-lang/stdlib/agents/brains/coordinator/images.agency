@@ -4,7 +4,7 @@
 */
 import { map } from "std::array"
 import { generateImage } from "std::image"
-import { applyAgentCwd } from "std::index"
+import { applyAgentCwd, FileLimits, NO_FILE_LIMITS } from "std::index"
 import { attachToReply, image, viewFile } from "std::thread"
 
 def resolveEditInputs(images: string[]): string[] {
@@ -29,6 +29,7 @@ export def generateImageFile(
   images: string[] = [],
   model: string = "",
   provider: string = "",
+  fileLimits: FileLimits | null = null,
 ): string {
   """
   Generate an image from a text prompt and save it to `path`. To MODIFY
@@ -42,6 +43,7 @@ export def generateImageFile(
   @param images - Optional input image paths to edit / vary.
   @param model - The image model, or "" for the default.
   @param provider - The image model's provider, or "" to take it from the model.
+  @param fileLimits - File limits the save is checked against, or null for none.
   """
   // LLM-supplied paths resolve against the agent cwd, like every other
   // agent file tool.
@@ -51,8 +53,18 @@ export def generateImageFile(
     return "Image generation failed: ${generated.error}"
   }
   // useAgentCwd resolves a relative path against the agent cwd (absolute
-  // paths pass through untouched).
-  const written = writeBinary(path, generated.value.base64, useAgentCwd: true)
+  // paths pass through untouched). The save takes the call's file limits,
+  // so a model can't overwrite `.git/index` with image bytes.
+  const limits = fileLimits ?? NO_FILE_LIMITS
+  const written = writeBinary(
+    path,
+    generated.value.base64,
+    useAgentCwd: true,
+    allowedDirs: limits.allowedDirs,
+    allowedFiles: limits.allowedFiles,
+    disallowedDirs: limits.disallowedDirs,
+    disallowedFiles: limits.disallowedFiles,
+  )
   if (isFailure(written)) {
     return "Generated the image, but saving to ${path} failed: ${written.error}"
   }

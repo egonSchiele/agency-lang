@@ -82,7 +82,11 @@ export def coordinatorTools(settings: AgentSettings, turnStart: any): any[] {
     explorerAgent.partial(settings: settings),
     writingAgent.partial(settings: settings),
     rewriteAgent.partial(settings: settings),
-    generateImageFile.partial(model: settings.imageModel, provider: settings.imageProvider),
+    generateImageFile.partial(
+      model: settings.imageModel,
+      provider: settings.imageProvider,
+      fileLimits: fileLimitsOf(settings),
+    ),
     viewImageFile,
     ...writableFileTools(fileLimitsOf(settings)),
     elapsedTime.partial(since: turnStart),

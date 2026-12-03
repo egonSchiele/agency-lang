@@ -2159,6 +2159,17 @@
       ]
     },
     {
+      "nodeName": "leaveReasons",
+      "description": "A line leaves the sandbox by itself, with a fixed reason, only when every command in it is gh (owned, std::exec or broad), a recognized push, fetch or worktree add, a `cd`, or a filter reading a pipe. A line with any other command, a filter reading a file, or a broad git line stays in.",
+      "input": "",
+      "expectedOutput": "[\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git worktree add writes git's own files, which the sandbox keeps read-only.\",\"\",\"\",\"\",\"\",\"gh needs the network and its login, which the sandbox blocks.\",\"\",\"\",\"\",\"\",\"\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "ghPrCreateFallsBack",
       "description": "A `gh pr create` the row can't describe asks std::exec, as before: no --head, a fork's owner:branch, --fill, --web, reviewers, labels, and both or neither body flags. A body read from stdin (`--body-file -`) is a line the parser can't read, so it stays broad, as before. --jq makes any gh line broad.",
       "input": "",

@@ -11,7 +11,7 @@ import {
   READ_VERBS,
   FlagSpec,
  } from "std::safeBash"
-import test { splitFlags, flattenCommands, readFileVerb, verbName, ghLongFlags } from "std::safeBash"
+import test { splitFlags, flattenCommands, readFileVerb, verbName, ghLongFlags, leaveReasonOf } from "std::safeBash"
 import { pendingLookups, GhRepo, Plan } from "std::safeBash/actions"
 import { checkPolicy, recommendedAutoApprovePolicy, withWritesPolicy } from "std::policy"
 import { resolve } from "std::path"
@@ -3838,6 +3838,39 @@ node ghPrCreate() {
     ghPlan("gh pr create --title t --body 'a \"b\"\n$HOME' --head x", "/repo", ORIGIN_O_R),
     ghPlan("gh pr create --title t --body x --head x --repo other/repo"),
     executionCommand("gh pr create --title \"Don't zoom\" --body x --head x --repo o/r"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+def leaveRow(source: string, cwd: string = "/repo"): string {
+  return leaveReasonOf(planFor(source, cwd))
+}
+
+// A line leaves the sandbox by itself only when every command in it is
+// one the reason covers, a `cd`, or a filter reading a pipe.
+node leaveReasons() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const rows = [
+    leaveRow("gh pr view 5 --repo o/r"),
+    leaveRow("gh run view 5"),
+    leaveRow("gh pr view 5 --repo o/r --jq .state"),
+    leaveRow("gh pr create --title t --body-file pr.md --head x --repo o/r", WORKTREE_ROOT),
+    leaveRow("git push origin fix/x"),
+    leaveRow("git fetch"),
+    leaveRow("cd .. && git push origin fix/x", FIXTURES),
+    leaveRow("git worktree add .worktrees/x x", WORKTREE_ROOT),
+    leaveRow("git push --force origin x"),
+    leaveRow("git status"),
+    leaveRow("pnpm test"),
+    leaveRow("gh pr view 5 --repo o/r && pnpm test"),
+    leaveRow("gh pr view 5 --repo o/r --json state | head -5"),
+    leaveRow("gh pr view 5 --repo o/r | sed -n 1p"),
+    leaveRow("gh pr view 5 --repo o/r && cat one.txt", FIXTURES),
+    leaveRow("gh pr view 5 --repo o/r --jq .state; ls"),
+    leaveRow("git push -u origin x && ./scripts/release.sh"),
+    leaveRow("git add -A && git commit -m x && git push origin x"),
   ]
   remove(WORKTREE_TREE) with approve
   return rows

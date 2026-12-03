@@ -1,4 +1,4 @@
-import { main, underPolicy } from "./agent.js";
+import { main, underPolicy, ghUnderPolicy } from "./agent.js";
 import { nodeHost, withSandboxRule } from "agency-lang/runtime";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -81,6 +81,17 @@ try {
   };
   const approveExec = { "std::exec": [{ action: "approve" }] };
 
+  // The gh read under a policy: the leave question Safe Bash raises by
+  // itself still answers to a reject or Ask rule on leaving.
+  const ghPolicyRun = async (policy) => {
+    const runs = [];
+    const data = (await ghUnderPolicy({ cwd }, { host: recordingHost(cwd, sandbox, runs), policy }))
+      .data;
+    const result = Array.isArray(data) ? { asked: data.map((q) => q.effect) } : data;
+    return { result, runs };
+  };
+  const approveGithub = { "std::github::prGet": [{ action: "approve" }] };
+
   writeFileSync(
     "__result.json",
     JSON.stringify(
@@ -105,6 +116,20 @@ try {
           withSandboxRule({
             ...approveExec,
             "std::bash::outsideSandbox": [{ action: "propagate" }],
+          }),
+        ),
+        // A gh read leaves by itself. An Ask rule on leaving still asks.
+        ghLeaveAskedByPolicy: await ghPolicyRun(
+          withSandboxRule({
+            ...approveGithub,
+            "std::bash::outsideSandbox": [{ action: "propagate" }],
+          }),
+        ),
+        // A reject rule stops it: a rejected failure, and nothing runs.
+        ghLeaveRejectedByPolicy: await ghPolicyRun(
+          withSandboxRule({
+            ...approveGithub,
+            "std::bash::outsideSandbox": [{ action: "reject" }],
           }),
         ),
       },

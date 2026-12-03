@@ -6490,13 +6490,78 @@ def runApproved(command: string, cwd: string, timeout: number, commandJudge: Com
   if (isFailure(approved)) {
     return approved
   }
-  const inSandbox = wanted && startsShell(approved.value.execution)
+  const inSandbox = wanted && leaveReasonOf(approved.value) == "" && startsShell(approved.value.execution)
   return runPlanned(approved.value, dir, command, timeout, inSandbox)
 }
 
 // What the leave question says, when a policy rule makes it ask. It
 // approves leaving only: the command's own questions still follow.
 static const LEAVE_MESSAGE = "Let this command run outside the sandbox? Its own approvals still follow."
+
+// The reasons a line gives to leave the sandbox by itself.
+static const GH_LEAVE_REASON = "gh needs the network and its login, which the sandbox blocks."
+static const NETWORK_LEAVE_REASON = "git needs the network to reach the remote, which the sandbox blocks."
+static const WORKTREE_LEAVE_REASON = "git worktree add writes git's own files, which the sandbox keeps read-only."
+
+// The commands that may ride along when a line leaves by itself. `cd`
+// changes only the shell's folder. The filters read the pipe and raise
+// nothing; one that reads a file raises a question, which keeps the line
+// in. `tee` writes, `sed` has no rule (`sed 'w file'`, `e`), and a program
+// fed by a pipe, such as `jq`, has no rule either.
+static const LEAVE_ALONGSIDE: string[] = ["cd", "grep", "cat", "head", "tail", "tr"]
+
+/** The reason a line leaves the sandbox by itself, or "" when it stays in.
+  A line leaves only when every command in it can't work in the sandbox,
+  or is a `cd` or a filter on a pipe: otherwise another command would run
+  outside with it, unasked. Read from the plan every time, as accessesOf is. */
+export def leaveReasonOf(plan: Plan): string {
+  const verbs = plan.verbs
+  if (verbs.length == 0) {
+    return ""
+  }
+  // A broad line names no effects to check, so it leaves only when it is
+  // all gh (a `--jq` makes a gh line broad).
+  if (plan.broadReason != null) {
+    const others = [verb for verb in verbs if verb != "gh"]
+    return if (others.length == 0) then GH_LEAVE_REASON else ""
+  }
+  const strays = [verb for verb in verbs if verb != "gh" && verb != "git" && !LEAVE_ALONGSIDE.includes(verb)]
+  if (strays.length > 0) {
+    return ""
+  }
+  const names = [effect.name for effect in plan.effects]
+  if (verbs.includes("gh") && !verbs.includes("git")) {
+    // With only gh commands, every question is gh's own (a --body-file
+    // read included). With a filter beside them, a question that isn't
+    // gh's comes from the filter reading a file.
+    const ghOnly = [verb for verb in verbs if verb != "gh"].length == 0
+    const foreign = [effect for effect in plan.effects if !isGhEffect(effect)]
+    return if (ghOnly || foreign.length == 0) then GH_LEAVE_REASON else ""
+  }
+  if (verbs.includes("git") && !verbs.includes("gh") && names.length > 0) {
+    const remote = [name for name in names if name == "std::git::push" || name == "std::git::fetch"]
+    if (remote.length == names.length) {
+      return NETWORK_LEAVE_REASON
+    }
+    const worktree = [name for name in names if name == "std::git::worktreeAdd"]
+    if (worktree.length == names.length) {
+      return WORKTREE_LEAVE_REASON
+    }
+  }
+  return ""
+}
+
+/* A question a gh command asks: a std::github read or write, or the
+  std::exec of a gh subcommand with no rule. */
+def isGhEffect(effect: Effect): boolean {
+  if (effect.name.startsWith("std::github::")) {
+    return true
+  }
+  if (effect is { name: "std::exec" }) {
+    return effect.payload.command == "gh"
+  }
+  return false
+}
 
 // Plan, refuse, and raise: everything safeBash and startJob do before a
 // command runs. Nothing runs until this returns success. `jobMs` is the
@@ -6547,7 +6612,15 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
     limitMs = jobMs
   }
   const toRaise = if (asJob) then asJobPlan(plan, command) else plan
-  const inSandbox = sandboxed && !asJob && startsShell(toRaise.execution)
+
+  // The model's reason to leave, or else the line's own when every command
+  // in it can't work in the sandbox (`leaveReasonOf`). runApproved reads
+  // the same function, so the question and the run agree.
+  let leaving = leaveReason
+  if (leaving == "" && sandboxed && !asJob) {
+    leaving = leaveReasonOf(toRaise)
+  }
+  const inSandbox = sandboxed && leaving == "" && !asJob && startsShell(toRaise.execution)
 
   // Leaving the sandbox is raised first, and only for a line that starts a
   // shell: a line Safe Bash runs itself never runs in a sandbox. Safe Bash
@@ -6556,15 +6629,15 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   // handler that rejects or propagates outranks this approve: a reject or
   // Ask rule, and `checkPolicy` or `cliPolicyHandler` with no rule (see
   // "Leaving" in docs/dev/stdlib/safe-bash.md). It is raised at all so that
-  // a program's handler can see the model's reason and show it. The
-  // command's own questions follow, answered as with no sandbox, and a
-  // rejection is passed on with its `rejected` flag.
-  if (leaveReason != "" && startsShell(toRaise.execution)) {
+  // a program's handler can see the reason and show it. The command's own
+  // questions follow, answered as with no sandbox, and a rejection is
+  // passed on with its `rejected` flag.
+  if (leaving != "" && startsShell(toRaise.execution)) {
     handle {
       raise std::bash::outsideSandbox(LEAVE_MESSAGE, {
         command: command,
         cwd: dir,
-        reason: leaveReason
+        reason: leaving
       })
     } with approve
   }

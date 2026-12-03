@@ -401,8 +401,9 @@ def carriesTheLimits(tool: any): boolean {
   return JSON.stringify(boundValue(tool, "disallowedDirs")) == JSON.stringify(GIT_LIMITS.disallowedDirs)
 }
 
-// Every agent that hands out a file or shell tool binds the agent's limits
-// on it: an agent that dropped its fileLimits would bind no limits and fail.
+// Every agent's tool bundle binds the limits it is given on each file and
+// shell tool. It does not show that an entry point passes its limits on:
+// the brain-down cases in brainCoordinatorTools.agency check that.
 def everyAgentIsLimited(): boolean {
   const lists = [
     codingTools(null, GIT_LIMITS),

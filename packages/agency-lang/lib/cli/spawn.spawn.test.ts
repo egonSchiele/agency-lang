@@ -54,7 +54,7 @@ node main() {
 
 const MARKS = `node main() {
   print("a line from the spawned program")
-  write(filename: "marked.txt", content: "1", dir: ".") with approve
+  write(file: "marked.txt", content: "1") with approve
 }
 `;
 

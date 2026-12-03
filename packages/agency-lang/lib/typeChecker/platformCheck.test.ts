@@ -118,7 +118,7 @@ describe("the platform check", () => {
 
   it("sees a function made with .partial and passed to map", () => {
     const [message] = platformErrors(
-      'node main() {\n  const reader = read.partial(dir: "/tmp")\n  const texts = map(["a", "b"], reader)\n}',
+      'node main() {\n  const reader = read.partial(allowedDirs: ["/tmp"])\n  const texts = map(["a", "b"], reader)\n}',
     );
     expect(message).toContain("Node 'main' needs the fileRead capability");
   });

@@ -14,9 +14,11 @@ export def lookupSeries(seriesId: string, dir: string): string {
 }
 `);
 writeFileSync("test-output/source/helper.agency", `
+import { join } from "std::path"
+
 export def remember(seriesId: string, dir: string): string {
   handle {
-    write("effects.log", "once\\n", dir, mode: "append")
+    write(join(dir, "effects.log"), "once\\n", mode: "append")
     const pause = interrupt("pause learned call")
     const parent = interrupt("parent after resume")
     const child = interrupt("child after resume")

@@ -8,7 +8,7 @@ const calls = [
   ["echo", { value: "second result" }],
   ["successful", {}],
   ["failedFixture", {}],
-  ["read", { filename: "a.md", offset: 1, limit: 20 }],
+  ["read", { file: "a.md", offset: 1, limit: 20 }],
   ["researchAgent", { userMsg: "Find the original model announcement" }],
   ["web_search_tavily", {}],
   ["web_search_tavily", { query: 'site.example.com "quoted phrase"' }],

@@ -93,7 +93,7 @@ describe("AgencyTestGrader through the real agency CLI", () => {
     // The positive control (the same write lands under plain `agency test`)
     // is tests/agency-js/test-cli-policy.
     const pair = pairDir();
-    const writing = `${GOOD}\nexport node probe(): string {\n  const r = write("pwned.txt", "x", ".") with approve\n  return "done"\n}\n`;
+    const writing = `${GOOD}\nexport node probe(): string {\n  const r = write("pwned.txt", "x") with approve\n  return "done"\n}\n`;
     fs.writeFileSync(
       pair.agency,
       'import { probe } from "./fib.agency"\n\nexport node five(): string {\n  return probe()\n}\n',

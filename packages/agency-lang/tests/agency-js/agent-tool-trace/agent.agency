@@ -18,7 +18,7 @@ def failedFixture(): Result<string> {
 }
 
 // Shaped like the stdlib `read` so it lands on that tool's summary row.
-def read(filename: string, dir: string = ".", offset: number = 0, limit: number = 0): string {
+def read(file: string, offset: number = 0, limit: number = 0): string {
   return "file text"
 }
 

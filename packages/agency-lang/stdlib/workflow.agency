@@ -3,7 +3,7 @@ import { llmOptions } from "std::agents/lib/shared"
 import { now, format } from "std::date"
 import { read } from "std::index"
 import { filterEntries } from "std::object"
-import { resolve } from "std::path"
+import { join, resolve } from "std::path"
 import { exists } from "std::shell"
 import { Json } from "std::validation"
 
@@ -180,7 +180,7 @@ def describeGroup(group: SignatureSource, dir: string): Result<ModuleInfo> {
   if (group.reExport != null) {
     return describe(group.reExport)
   }
-  const text = read(group.module, dir)?
+  const text = read(join(dir, group.module))?
   return try _describeTrusted(text, dir, group.module)
 }
 

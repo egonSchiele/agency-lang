@@ -452,7 +452,7 @@ export def parsePolicyFile(path: string): Result<Policy, ParsePolicyFailure> {
   if (!exists(name, dir)) {
     return failure("No policy file at ${path}.", { status: "doesnt-exist" })
   }
-  const readResult = read(name, dir) with approve
+  const readResult = read(path) with approve
   if (isFailure(readResult)) {
     return failure(
       "Could not read the policy file at ${path}: ${readResult.error}",

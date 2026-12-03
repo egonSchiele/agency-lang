@@ -42,6 +42,7 @@ import {
  } from "std::github"
 import { fetchMarkdown } from "std::http"
 import { remember, recall } from "std::memory"
+import { join } from "std::path"
 import { safeBash, startJob, CommandJudge } from "std::safeBash"
 import { jobOutput, stopJob } from "std::jobs"
 import { ls, glob, grep, exec } from "std::shell"
@@ -199,7 +200,7 @@ static const READ_LINE_LIMIT = 2000
 // program that calls `read("data.csv")` wants the whole file.
 idempotent def readCapped(
   filename: string,
-  dir: string = ".",
+  dir: string = "",
   offset: number = 0,
   limit: number = 0,
 ): Result {
@@ -215,7 +216,9 @@ idempotent def readCapped(
   if (limit == 0) {
     lines = READ_LINE_LIMIT
   }
-  return read(filename: filename, dir: dir, offset: offset, limit: lines, useAgentCwd: true)
+  // `dir` defaults to "" so `join` keeps an absolute filename (a saved
+  // output's path) whole.
+  return read(join(dir, filename), offset: offset, limit: lines, useAgentCwd: true)
 }
 
 // safeBash under the name models know. `cwd` is bound to the agent's

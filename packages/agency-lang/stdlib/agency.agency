@@ -1,5 +1,6 @@
 import { ls, glob, grep, exec, ExecResult } from "std::shell"
 import { Json } from "std::validation"
+import { join } from "std::path"
 
 import {
   _compile,
@@ -1456,13 +1457,13 @@ def cliRun(cwd: string, file: string): Result<ExecResult> {
 }
 
 def cliAst(cwd: string, file: string): Result<ExecResult> {
-  const source = read(file, cwd)?
+  const source = read(join(cwd, file))?
   const tree = parseAST(source)?
   return success(cliOutput(JSON.stringify(tree, null, 2)))
 }
 
 def cliFmt(cwd: string, file: string): Result<ExecResult> {
-  const source = read(file, cwd)?
+  const source = read(join(cwd, file))?
   const formatted = format(source)?
   return success(cliOutput("${formatted}"))
 }

@@ -5,7 +5,6 @@
 import { map } from "std::array"
 import { generateImage } from "std::image"
 import { applyAgentCwd } from "std::index"
-import { basename, dirname } from "std::path"
 import { attachToReply, image, viewFile } from "std::thread"
 
 def resolveEditInputs(images: string[]): string[] {
@@ -51,15 +50,9 @@ export def generateImageFile(
   if (isFailure(generated)) {
     return "Image generation failed: ${generated.error}"
   }
-  // writeBinary rejects an absolute filename when dir is set, so split
-  // path into (dir, name); useAgentCwd resolves a relative dir against
-  // the agent cwd (absolute dirs pass through untouched).
-  const written = writeBinary(
-    basename(path),
-    generated.value.base64,
-    dirname(path),
-    useAgentCwd: true,
-  )
+  // useAgentCwd resolves a relative path against the agent cwd (absolute
+  // paths pass through untouched).
+  const written = writeBinary(path, generated.value.base64, useAgentCwd: true)
   if (isFailure(written)) {
     return "Generated the image, but saving to ${path} failed: ${written.error}"
   }

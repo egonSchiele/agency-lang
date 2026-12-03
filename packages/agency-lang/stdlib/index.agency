@@ -12,7 +12,7 @@ import {
   _pairsOf as _pairsOfImpl,
  } from "agency-lang/stdlib-lib/builtins.js"
 import { _resolve } from "agency-lang/stdlib-lib/path.js"
-import { _prepareContainedPath } from "agency-lang/stdlib-lib/fs.js"
+import { _prepareFile } from "agency-lang/stdlib-lib/fs.js"
 import { _savedOutputAt, _readSavedOutput } from "agency-lang/stdlib-lib/spill.js"
 import { _formatDuration } from "agency-lang/stdlib-lib/date.js"
 import {
@@ -76,6 +76,24 @@ effect std::writeBinary {
   "overwrite" replaces it, "append" adds to it, "create-only" fails if it
   already exists. */
 export type WriteMode = "overwrite" | "append" | "create-only"
+
+/** The four lists a file tool takes to limit where it may go. Entries are
+  policy globs; a `.` entry means the folder a relative path resolves
+  against. Disallowed entries win, and empty allowed lists mean no limit. */
+export type FileLimits = {
+  allowedDirs: string[];
+  allowedFiles: string[];
+  disallowedDirs: string[];
+  disallowedFiles: string[]
+}
+
+/** File limits that limit nothing. */
+export static const NO_FILE_LIMITS: FileLimits = {
+  allowedDirs: [],
+  allowedFiles: [],
+  disallowedDirs: [],
+  disallowedFiles: []
+}
 
 /** What a decorator learns about the function it wraps. The `name` is
   the definition's original name. Its `args` hold the parameters by name,
@@ -201,137 +219,183 @@ export def saveDraft(value: any) {
   _saveDraft(value)
 }
 
+/**
+Internal to the standard library's file tools. A relative `file` starts at
+the agent working directory with `useAgentCwd`, else at the run's working
+directory. Fails, before any question, for a path the limits refuse.
+*/
+export def _prepareFileFor(
+  file: string,
+  operation: string,
+  mayBeMissing: boolean,
+  useAgentCwd: boolean,
+  limits: FileLimits,
+): Result {
+  """
+  Find a file's real folder and name, and check them against the limits.
+  """
+  let base = ""
+  if (useAgentCwd) {
+    base = getAgentCwd()
+  }
+  return try _prepareFile(file, operation, mayBeMissing, limits, base)
+}
+
 @capabilities(fileRead)
 export idempotent def read(
-  filename: string,
-  dir: string = ".",
+  file: string,
   offset: number = 0,
   limit: number = 0,
   useAgentCwd: boolean = false,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::read> {
   """
-  Read the contents of a file and return it as a string. A path from a "saved as a file" notice, which holds output too long to return at once, can be read here too, as the whole path in filename; it needs no approval.
+  Read the contents of a file and return it as a string. A path from a "saved as a file" notice, which holds output too long to return at once, can be read here too; it needs no approval.
 
-  @param filename - Relative path inside dir; absolute paths, ~, escapes, and symlink components are refused, except the path of saved output. To reach another directory, pass it as dir.
-  @param dir - Base directory for filename
+  @param file - Path to the file
   @param offset - 1-indexed line to start at (0 means start of file)
   @param limit - Maximum number of lines to return (0 means read to end of file)
-  @param useAgentCwd - Resolve a relative dir against the agent working directory
+  @param useAgentCwd - Resolve a relative file against the agent working directory
+  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
+  @param allowedFiles - Files this tool may read, unless allowedDirs covers them; empty means any
+  @param disallowedDirs - Folders this tool may not read in
+  @param disallowedFiles - Files this tool may not read
   """
   // Saved output is text the conversation was already handed, so it is
   // read from the store with no question. This branch never reads the disk.
-  const saved = _savedOutputAt(dir, filename)
+  const saved = _savedOutputAt("", file)
   if (saved != null) {
     return try _readSavedOutput(saved, offset, limit)
   }
-  if (useAgentCwd) {
-    dir = applyAgentCwd(dir)
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
   }
-  const prepared = try _prepareContainedPath(dir, filename, "read")
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const prepared = _prepareFileFor(file, "read", false, useAgentCwd, limits)?
   return interrupt std::read("Are you sure you want to read this file?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename,
+    dir: prepared.dir,
+    filename: prepared.filename,
     offset: offset,
     limit: limit
   })
-  return try _read(prepared.value.dir, prepared.value.filename, offset, limit)
+  return try _read(prepared.dir, prepared.filename, offset, limit)
 }
 
 @capabilities(fileRead, fileWrite)
 export def write(
-  filename: string,
+  file: string,
   content: string,
-  dir: string = ".",
   mode: WriteMode = "overwrite",
   useAgentCwd: boolean = false,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::write> {
   """
   Write content to a file. Folders in the path that do not exist are created.
 
-  @param filename - Relative path inside dir; absolute paths, ~, escapes, and symlink components are refused. To reach another directory, pass it as dir.
-  @param dir - Base directory for filename
+  @param file - Path to the file
   @param mode - How to handle an existing file
-  @param useAgentCwd - Resolve a relative dir against the agent working directory
+  @param useAgentCwd - Resolve a relative file against the agent working directory
+  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
+  @param allowedFiles - Files this tool may write, unless allowedDirs covers them; empty means any
+  @param disallowedDirs - Folders this tool may not write in
+  @param disallowedFiles - Files this tool may not write
   """
-  if (useAgentCwd) {
-    dir = applyAgentCwd(dir)
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
   }
-  const prepared = try _prepareContainedPath(dir, filename, "write", true)
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const prepared = _prepareFileFor(file, "write", true, useAgentCwd, limits)?
   return interrupt std::write("Are you sure you want to write to this file?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename,
+    dir: prepared.dir,
+    filename: prepared.filename,
     content: content,
     mode: mode
   })
   destructive {
-    return try _write(prepared.value.dir, prepared.value.filename, content, mode, true)
+    return try _write(prepared.dir, prepared.filename, content, mode, true)
   }
 }
 
 @capabilities(fileRead, fileWrite)
 export def writeBinary(
-  filename: string,
+  file: string,
   base64: string,
-  dir: string = ".",
   mode: WriteMode = "overwrite",
   useAgentCwd: boolean = false,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::writeBinary> {
   """
   Decode base64 data and write the bytes to a file. Folders in the path that do not exist are created.
 
-  @param filename - Relative path inside dir; absolute paths, ~, escapes, and symlink components are refused. To reach another directory, pass it as dir.
-  @param dir - Base directory for filename
+  @param file - Path to the file
   @param mode - How to handle an existing file
-  @param useAgentCwd - Resolve a relative dir against the agent working directory
+  @param useAgentCwd - Resolve a relative file against the agent working directory
+  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
+  @param allowedFiles - Files this tool may write, unless allowedDirs covers them; empty means any
+  @param disallowedDirs - Folders this tool may not write in
+  @param disallowedFiles - Files this tool may not write
   """
-  if (useAgentCwd) {
-    dir = applyAgentCwd(dir)
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
   }
-  const prepared = try _prepareContainedPath(dir, filename, "write", true)
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const prepared = _prepareFileFor(file, "write", true, useAgentCwd, limits)?
   return interrupt std::writeBinary("Are you sure you want to write this file?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename,
+    dir: prepared.dir,
+    filename: prepared.filename,
     mode: mode
   })
   destructive {
-    return try _writeBinary(prepared.value.dir, prepared.value.filename, base64, mode, true)
+    return try _writeBinary(prepared.dir, prepared.filename, base64, mode, true)
   }
 }
 
 @capabilities(fileRead)
 export idempotent def readBinary(
-  filename: string,
-  dir: string = ".",
+  file: string,
   useAgentCwd: boolean = false,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::readBinary> {
   """
   Read a binary file as a base64-encoded string.
 
-  @param filename - Relative path inside dir; absolute paths, ~, escapes, and symlink components are refused. To reach another directory, pass it as dir.
-  @param dir - Base directory for filename
-  @param useAgentCwd - Resolve a relative dir against the agent working directory
+  @param file - Path to the file
+  @param useAgentCwd - Resolve a relative file against the agent working directory
+  @param allowedDirs - Folders the file must be in, unless allowedFiles names it; empty means any
+  @param allowedFiles - Files this tool may read, unless allowedDirs covers them; empty means any
+  @param disallowedDirs - Folders this tool may not read in
+  @param disallowedFiles - Files this tool may not read
   """
-  if (useAgentCwd) {
-    dir = applyAgentCwd(dir)
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
   }
-  const prepared = try _prepareContainedPath(dir, filename, "read")
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const prepared = _prepareFileFor(file, "read", false, useAgentCwd, limits)?
   return interrupt std::readBinary("Are you sure you want to read this file?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename
+    dir: prepared.dir,
+    filename: prepared.filename
   })
-  return try _readBinary(prepared.value.dir, prepared.value.filename)
+  return try _readBinary(prepared.dir, prepared.filename)
 }
 
 export def range(start: number, end: number = -1): number[] {

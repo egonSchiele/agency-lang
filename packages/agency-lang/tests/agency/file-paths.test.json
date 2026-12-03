@@ -1,0 +1,136 @@
+{
+  "tests": [
+    {
+      "nodeName": "roundTripOnePath",
+      "description": "a write and a read of one path round-trip",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "payloadDirIsRealParent",
+      "description": "the write question's dir is the real parent folder and filename the last part",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "disallowedDirRefusedBeforeQuestion",
+      "description": "a write into a disallowed folder fails in preparation, before any interrupt",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "refusalIsNotRejection",
+      "description": "a limits refusal carries no rejected flag",
+      "input": "",
+      "expectedOutput": "false",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeNewFolderUnderGitRefused",
+      "description": "a write that would create folders under an existing .git is refused in preparation",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "linkOutOfAllowedDirRefused",
+      "description": "a link inside an allowed folder pointing outside it is refused in preparation",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "relativeFileFollowsAgentCwd",
+      "description": "a relative file and a ./ entry resolve against the agent working directory",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeCreatesMissingFolders",
+      "description": "a write asks with the folder it will create and creates it",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "readMissingFolderRefused",
+      "description": "a read in a missing folder fails in preparation",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "savedOutputIgnoresLists",
+      "description": "saved output reads with no question, whatever the lists say",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "editOnePath",
+      "description": "an edit of one path applies",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "binaryRoundTrip",
+      "description": "a binary write and read of one path round-trip",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

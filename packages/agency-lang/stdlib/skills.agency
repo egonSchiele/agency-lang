@@ -1,6 +1,7 @@
 import { filter, map } from "std::array"
 import { mkdir } from "std::fs"
 import { frontmatter } from "std::markdown"
+import { join } from "std::path"
 import { exists } from "std::shell"
 
 // `skillsDir` / `commandsDir` raise ONE approval interrupt up front
@@ -223,12 +224,12 @@ export def skillsToolFromEntries(
   let description = ""
   if (brief) {
     const briefLines = [briefEntry(entry) for entry in entries]
-    description = "Read a file by passing its path as `filename` to the tool. Files:\n" + briefLines.join("\n")
+    description = "Read a file by passing its path as `file` to the tool. Files:\n" + briefLines.join("\n")
   } else {
     const lines = map(entries) as entry {
       return renderEntry(entry)
     }
-    const header = "Read a skill file from the skills directory '${dir}' by passing its <location> as `filename` to the tool. Available skills:\n<available_skills>\n"
+    const header = "Read a skill file from the skills directory '${dir}' by passing its <location> as `file` to the tool. Available skills:\n<available_skills>\n"
     const footer = "\n</available_skills>"
     description = header + lines.join("\n") + footer
   }
@@ -241,7 +242,7 @@ export def skillsToolFromEntries(
       toolName = capToolName(explicit)
     }
   }
-  return read.partial(dir: dir).describe(description).rename(toolName)
+  return read.partial(allowedDirs: [dir]).describe(description).rename(toolName)
 }
 
 // A scan's approval covers listing and reading its files, so use the
@@ -623,7 +624,7 @@ export def writeSkill(
 
   const made = mkdir(absDir)?
   // Approval can take time; refuse a duplicate created after the initial check.
-  const wrote = write(filename, content, absDir, "create-only")?
+  const wrote = write(join(absDir, filename), content, "create-only")?
   return success({ name: name, description: description, location: filename })
 }
 

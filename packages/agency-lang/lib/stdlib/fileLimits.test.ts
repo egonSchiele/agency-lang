@@ -1,0 +1,82 @@
+import { describe, it, expect } from "vitest";
+import { fileLimitsRefusal, NO_FILE_LIMITS, type FileLimits } from "./fileLimits.js";
+
+function limits(partial: Partial<FileLimits>): FileLimits {
+  return { ...NO_FILE_LIMITS, ...partial };
+}
+
+type Row = [string, string, FileLimits, string, string | null | "refused"];
+
+const rows: Row[] = [
+  ["empty", "/r/a.ts", NO_FILE_LIMITS, "/r", null],
+  [
+    "dir-at-depth",
+    "/r/.git/hooks/pre-commit",
+    limits({ disallowedDirs: ["**/.git"] }),
+    "/r",
+    "disallowedDirs",
+  ],
+  [
+    "dir-entry-matches-the-path-itself",
+    "/r/.git",
+    limits({ disallowedDirs: ["**/.git"] }),
+    "/r",
+    "refused",
+  ],
+  [
+    "worktree-git-file",
+    "/r/.worktrees/x/.git",
+    limits({ disallowedFiles: ["**/.git"] }),
+    "/r",
+    "disallowedFiles",
+  ],
+  [
+    "worktree-git-file-by-dirs",
+    "/r/.worktrees/x/.git",
+    limits({ disallowedDirs: ["**/.git"] }),
+    "/r",
+    "refused",
+  ],
+  [
+    "dir-entry-not-a-file-match",
+    "/r/.gitignore",
+    limits({ disallowedDirs: ["**/.git"] }),
+    "/r",
+    null,
+  ],
+  ["dot-relative", "/r/secrets/k", limits({ disallowedDirs: ["./secrets"] }), "/r", "refused"],
+  ["dot-slash", "/r/sub/x.txt", limits({ disallowedDirs: ["./"] }), "/r/sub", "refused"],
+  ["trailing-slash", "/r/out/x", limits({ disallowedDirs: ["/r/out/"] }), "/r", "refused"],
+  ["allowed-dir ok", "/s/a.md", limits({ allowedDirs: ["/s"] }), "/r", null],
+  ["allowed-dir miss", "/t/a.md", limits({ allowedDirs: ["/s"] }), "/r", "allowedDirs"],
+  ["allowed-file", "/t/a.md", limits({ allowedFiles: ["/t/a.md"] }), "/r", null],
+  ["outside-allowed-files", "/t/b.md", limits({ allowedFiles: ["/t/a.md"] }), "/r", "allowedFiles"],
+  [
+    "disallowed-beats-allowed",
+    "/s/.git/x",
+    limits({ allowedDirs: ["/s"], disallowedDirs: ["**/.git"] }),
+    "/r",
+    "refused",
+  ],
+  [
+    "missing-parents-under-disallowed",
+    "/r/.git/hooks/new/x",
+    limits({ disallowedDirs: ["**/.git"] }),
+    "/r",
+    "refused",
+  ],
+  ["file-glob", "/r/k.pem", limits({ disallowedFiles: ["**/*.pem"] }), "/r", "refused"],
+];
+
+describe("fileLimitsRefusal", () => {
+  it.each(rows)("%s", (_name, path, fileLimits, base, expected) => {
+    const result = fileLimitsRefusal(path, fileLimits, base);
+    if (expected === null) {
+      expect(result).toBeNull();
+      return;
+    }
+    expect(result).not.toBeNull();
+    expect(result).toContain(path);
+    if (expected !== "refused") expect(result).toContain(expected);
+  });
+});

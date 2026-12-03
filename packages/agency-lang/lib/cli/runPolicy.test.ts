@@ -101,19 +101,21 @@ describe("resolveRunPolicy", () => {
     expect(r!.interactive).toBe(false);
   });
 
-  it("threads cwd into the 'with-writes' base scope", () => {
+  // with-writes is built on `.`, which the matcher reads as the run's
+  // folder, so the home-folder guard covers a run started in `~`.
+  it("builds the 'with-writes' scope on `.`, the run's folder", () => {
     const r = resolveRunPolicy({ policy: "with-writes", cwd: "/work" });
     const p = JSON.parse(r!.policyJson);
-    // The project scope this flag asked for, and the agent's scratch
-    // folders, the one write `recommended` underneath approves. The rules
-    // ahead of them leave the agent's policy files to the prompt.
+    // The project scope, and the agent's scratch folders, the one write
+    // `recommended` underneath approves. The rules ahead of them leave the
+    // agent's policy files to the prompt.
     const write: { action: string; match?: Record<string, string> }[] = p["std::write"];
     expect(write.filter((rule) => rule.action === "approve")).toEqual([
       { match: { dir: "{<agent-home>/scratch/*,<agent-home>/scratch/*/**}" }, action: "approve" },
-      { match: { dir: "{/work,/work/**}" }, action: "approve" },
+      { match: { dir: "{.,./**}" }, action: "approve" },
     ]);
     expect(write[write.length - 1]).toEqual({
-      match: { dir: "{/work,/work/**}" },
+      match: { dir: "{.,./**}" },
       action: "approve",
     });
   });

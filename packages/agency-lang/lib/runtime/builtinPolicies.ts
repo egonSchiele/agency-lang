@@ -83,12 +83,12 @@ function agentScratchApprove(field: string): PolicyRule[] {
 }
 
 // Claude Code skill folders: the personal one in the user's home, and the
-// launch directory's own project folder, which `./**` misses because `**`
-// does not descend into a folder whose name starts with a dot. A project
+// launch directory's own project folder. `./**` reaches the project one
+// too, except in a run launched in the home folder, where a `.` rule does
+// not reach dot folders; naming it keeps it readable there. A project
 // folder in a parent directory is not covered, so reading one of its
 // skills still asks. This does not put the home in scope: the rule names
-// `.claude/skills` only, and `**` does not descend into a dot folder such
-// as a `.git` inside it.
+// `.claude/skills` only.
 const CLAUDE_SKILL_READ_DIRS = [
   `${HOME}/.claude/skills`,
   `${HOME}/.claude/skills/**`,
@@ -382,13 +382,17 @@ export function builtinPolicyNames(): string[] {
   return BUILTIN_POLICIES.map((p) => p.name);
 }
 
-// Resolve a built-in name to a concrete Policy, scoping cwd-relative
-// variants to `baseDir`. Returns null for an unknown name so the caller
-// can fall back to treating the argument as a file path.
-export function builtinPolicy(name: string, baseDir: string): Policy | null {
+// Resolve a built-in name to a concrete Policy. Returns null for an unknown
+// name so the caller can fall back to treating the argument as a file path.
+// `with-writes` is always built on `.`, whatever `baseDir` says: the
+// matcher resolves `.` to the run's folder, and a `.` rule in a run started
+// in the home folder does not reach dot folders, so `agency agent --policy
+// with-writes` run in `~` never approves a write to `~/.ssh` or the agent
+// home. An absolute `{~,~/**}` scope would. `baseDir` is kept for callers.
+export function builtinPolicy(name: string, _baseDir: string): Policy | null {
   if (name === "minimal") return minimalAutoApprovePolicy;
   if (name === "recommended") return recommendedAutoApprovePolicy;
-  if (name === "with-writes") return withWritesPolicy(baseDir);
+  if (name === "with-writes") return withWritesPolicy(".");
   if (name === "approve-all") return approveAllPolicy;
   return null;
 }

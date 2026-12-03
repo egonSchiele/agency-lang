@@ -1263,6 +1263,17 @@ Three semantics to keep straight:
    `~/.ssh`. The prompt never saves one, because the folder step never
    offers such a folder.
 
+   `with-writes` is always built on `.` (`builtinPolicy` ignores the folder
+   it is given), so the exception covers `agency agent --policy
+   with-writes` run in `~` too: no write to `~/.ssh` or the agent home is
+   approved there.
+
+   Known limit: a rule saved before dot folders matched, for the home
+   folder itself, such as `{/Users/me,/Users/me/**}` from an "always
+   approve when" on a read in `~`, now reaches `~/.ssh` and `~/.aws`. Such
+   a rule should be edited by hand. New saves pin a folder the folder step
+   never offers to that folder alone.
+
    A file effect's payload has two fields, `dir` and `filename`. The file
    tools take one path, and `locateFile` (`lib/host/node/nodeFiles.ts`)
    splits it into the real parent folder and the last part. So

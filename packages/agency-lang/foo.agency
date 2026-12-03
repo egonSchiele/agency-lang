@@ -6,7 +6,7 @@ def readFile(dir: string, file: string, reason: string) {
   @param reason - Reason you want to read the file
   """
   print("Reading ${dir}/${file} because: ${reason}")
-  return read(file, dir) with approve
+  return read("${dir}/${file}") with approve
 }
 
 node main() {

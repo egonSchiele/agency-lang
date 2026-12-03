@@ -31,7 +31,7 @@ node main() {
     const pkg = pkgDir()
 
     // Read the current constants file with the typed `read` tool (not a raw `cat`).
-    const constsResult = read("lib/constants.ts", pkg) with approve
+    const constsResult = read("${pkg}/lib/constants.ts") with approve
     let consts = ""
     if (constsResult is success(text)) {
       consts = text
@@ -83,7 +83,7 @@ ${finding}
 
     const reportDir = "${pkg}/docs/dev/_reports"
     ensureDir(reportDir)
-    const writeResult = write("constants-review.md", report, dir: reportDir) with approve
+    const writeResult = write("${reportDir}/constants-review.md", report) with approve
     if (writeResult is failure(err)) {
       print("Failed to write the report: ${err}. Aborting.")
       exit(1)

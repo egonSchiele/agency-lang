@@ -352,7 +352,7 @@ function joinRel(rel: string, name: string): string {
 }
 
 /** A walk result relative to the directory the caller asked about, so it
- *  composes with `read(path, dir)`. */
+ *  composes with `read(join(dir, path))`. */
 function relativeTo(dir: string, rel: string): string {
   return toPosix(path.relative(dir === "." ? "" : dir, rel));
 }

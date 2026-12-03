@@ -9,7 +9,7 @@
           "type": "exact"
         }
       ],
-      "description": "read('foo','./') resolves the relative dir against the compiled module's directory, not process.cwd()"
+      "description": "read(join(__dirname, 'foo')) reads the file beside the module, wherever the program was run from"
     }
   ]
 }

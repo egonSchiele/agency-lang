@@ -535,15 +535,15 @@ const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
   testFile: two("Test", (a) => [text(a.file)], testReport),
   agencyCli: two("agency", (a) => [text(a.args)], exitCode),
 
-  // Docs and skills: `read` partially applied to a directory
-  agencyGuide: one("Docs", (a) => [text(a.filename)]),
-  agencyCliDocs: one("Docs", (a) => [text(a.filename)]),
-  agencyDiagnostics: one("Docs", (a) => [text(a.filename)]),
-  agencyStdlib: one("Docs", (a) => [text(a.filename)]),
-  agencyAgent: one("Docs", (a) => [text(a.filename)]),
+  // Docs and skills: `read` confined to a folder
+  agencyGuide: one("Docs", (a) => [text(a.file)]),
+  agencyCliDocs: one("Docs", (a) => [text(a.file)]),
+  agencyDiagnostics: one("Docs", (a) => [text(a.file)]),
+  agencyStdlib: one("Docs", (a) => [text(a.file)]),
+  agencyAgent: one("Docs", (a) => [text(a.file)]),
   skill: one("Skill", (a) => [text(a.name)]),
-  coordinator_skills: one("Skill", (a) => [text(a.filename)]),
-  skills_coding: one("Skill", (a) => [text(a.filename)]),
+  coordinator_skills: one("Skill", (a) => [text(a.file)]),
+  skills_coding: one("Skill", (a) => [text(a.file)]),
 
   // Memory: remember makes a model call
   remember: two("Remember", nothing),

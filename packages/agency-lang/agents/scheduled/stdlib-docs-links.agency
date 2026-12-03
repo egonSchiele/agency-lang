@@ -92,7 +92,7 @@ node main() {
     const vitepressDir = "${pkg}/docs/site/.vitepress"
 
     // Current config contents, via the typed `read` tool (not a raw `cat`).
-    const cfgResult = read("config.mts", vitepressDir) with approve
+    const cfgResult = read("${vitepressDir}/config.mts") with approve
     let config = ""
     if (cfgResult is success(cfgText)) {
       config = cfgText
@@ -195,7 +195,7 @@ ${config}"""
     }
 
     // Write the file and push the branch.
-    const writeResult = write("config.mts", newConfig, dir: vitepressDir) with approve
+    const writeResult = write("${vitepressDir}/config.mts", newConfig) with approve
     if (writeResult is failure(err)) {
       print("Failed to write config.mts: ${err}. Aborting.")
       exit(1)

@@ -29,7 +29,7 @@ node main() {
         return tag.tag
       }
       const sidecar = image.replace(".png", ".txt")
-      write(sidecar, names.join(", "), "./drawings")
+      write("./drawings/${sidecar}", names.join(", "))
       print("${sidecar}: ${names.join(", ")}")
     }
   }

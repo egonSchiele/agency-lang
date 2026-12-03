@@ -539,6 +539,15 @@ describe("summary presentations", () => {
     );
   });
 
+  it("prints the file a docs or skills tool read", () => {
+    expect(end("agencyGuide", { file: "/docs/guide/llm.md" }, "text")).toBe(
+      "✓ Docs /docs/guide/llm.md",
+    );
+    expect(end("skills_coding", { file: "/skills/tdd/SKILL.md" }, "text")).toBe(
+      "✓ Skill /skills/tdd/SKILL.md",
+    );
+  });
+
   it("prints a start and an end for a two-line tool, with elapsed time from one second", () => {
     expect(start("safeBash", { command: "pnpm run typecheck" })).toBe("● Run pnpm run typecheck");
     expect(end("safeBash", { command: "pnpm run typecheck" }, "", { timeTaken: 14200 })).toBe(

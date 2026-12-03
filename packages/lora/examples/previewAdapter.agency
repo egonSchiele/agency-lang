@@ -15,8 +15,8 @@ node main() {
     print("generation failed")
     return
   }
-  writeBinary("before.png", before.value.base64, "./preview")
-  writeBinary("after.png", after.value.base64, "./preview")
+  writeBinary("./preview/before.png", before.value.base64)
+  writeBinary("./preview/after.png", after.value.base64)
   const pair = pasteImages(["./preview/before.png", "./preview/after.png"], "./preview/pair.png")
   if (isSuccess(pair)) {
     print("wrote ${pair.value}")

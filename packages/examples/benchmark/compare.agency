@@ -14,7 +14,6 @@
  *      cost of one trial, so runs with different trial counts compare fairly.
  */
 import { parseArgs } from "std::args"
-import { basename, dirname } from "std::path"
 
 // The same shapes run-model.agency writes.
 type CaseResult = {
@@ -138,10 +137,9 @@ def columnWidth(label: string): number {
 // Reading the files
 // ---------------------------------------------------------------------------
 
-// A path is split into its directory and file name, because read() only
-// accepts a bare file name inside a directory. The caller approves the read.
+// The caller approves the read.
 def readRuns(path: string): RunFile[] {
-  const text = read(basename(path), dirname(path))
+  const text = read(path)
   if (isFailure(text)) {
     print("Skipping ${path}: ${text.error}")
     return []

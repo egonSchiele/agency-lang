@@ -3182,6 +3182,68 @@ node gitWrites() {
   ]
 }
 
+/** A folder of its own for the worktree rows, whose `repo` holds a link
+ to the folder above it. `.worktrees` does not exist in it. */
+static const WORKTREE_TREE = __dirname + "/stdlib/__safebash_worktree__"
+static const WORKTREE_ROOT = WORKTREE_TREE + "/repo"
+
+def makeWorktreeTree() {
+  remove(WORKTREE_TREE) with approve
+  mkdir(WORKTREE_TREE) with approve
+  bash("mkdir repo && ln -s .. repo/link-out", cwd: WORKTREE_TREE) with approve
+}
+
+/** Like `gitPlan`, planned in `WORKTREE_ROOT`, which is written `F` so the
+  expected output does not name this checkout. */
+def worktreePlan(source: string): any {
+  const plan = planFor(source, WORKTREE_ROOT)
+  const effects: any[] = plan.effects
+  const rows = [[effect.name, effect.payload] for effect in effects]
+  return [outcomeOf(plan), JSON.parse(JSON.stringify(rows).replaceAll(WORKTREE_ROOT, "F"))]
+}
+
+def worktreeReason(source: string): any {
+  const plan = planFor(source, WORKTREE_ROOT)
+  if (plan.broadReason == null) {
+    return null
+  }
+  return [plan.broadReason.kind, plan.broadReason.detail]
+}
+
+node gitWorktreeAdd() {
+  makeWorktreeTree()
+  const rows = [
+    worktreePlan("git worktree add .worktrees/x x"),
+    worktreePlan("git worktree add -b fix/y .worktrees/y"),
+    worktreePlan("git worktree add -b fix/y .worktrees/y origin/main"),
+    worktreePlan("git worktree add -q .worktrees/x x"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+node gitWorktreeAddPaths() {
+  makeWorktreeTree()
+  const rows = [
+    worktreeReason("git worktree add ../x x"),
+    worktreeReason("git worktree add /tmp/x x"),
+    worktreeReason("git worktree add link-out/x x"),
+    worktreeReason("git worktree add -B x .worktrees/x"),
+    worktreeReason("git worktree add --force .worktrees/x x"),
+    worktreeReason("git worktree add --detach .worktrees/x x"),
+    worktreeReason("git worktree add --orphan .worktrees/x"),
+    worktreeReason("git worktree add --lock .worktrees/x x"),
+    worktreeReason("git worktree add --no-checkout .worktrees/x x"),
+    worktreeReason("git worktree add --track .worktrees/x x"),
+    worktreeReason("git worktree remove .worktrees/x"),
+    worktreeReason("git worktree add .worktrees/x"),
+    worktreeReason("git worktree add -b +x .worktrees/x"),
+    worktreeReason("git worktree list -b x"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
 // The test that keeps the allowlists honest: every spelling the design
 // says has no rule.
 node gitStaysBroad() {

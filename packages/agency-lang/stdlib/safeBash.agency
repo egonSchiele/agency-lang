@@ -48,6 +48,9 @@ import {
   gitStashPushEffect,
   gitStashPopEffect,
   gitRestoreEffect,
+  gitWorktreeAddEffect,
+  gitPushEffect,
+  gitFetchEffect,
   GhRepo,
   GhNumberPayload,
   GhPagedPayload,
@@ -103,6 +106,8 @@ import { keepOutput } from "std::spill"
 import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
 import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from "agency-lang/stdlib-lib/safeBashRemove.js"
 import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
+import { _plainBranchNameProblem, _plainRemoteNameProblem } from "agency-lang/stdlib-lib/gitNames.js"
+import { isContained } from "agency-lang/stdlib-lib/isContained.js"
 import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath } from "agency-lang/stdlib-lib/safeBashGh.js"
 import { _ghResolveRepo } from "agency-lang/stdlib-lib/github/repo.js"
 import { _ghHasScopeQualifier } from "agency-lang/stdlib-lib/github/issues.js"
@@ -1733,6 +1738,7 @@ type CountRange = {
 static const ANY_NUMBER: CountRange = { least: 0, most: null }
 static const AT_MOST_ONE: CountRange = { least: 0, most: 1 }
 static const EXACTLY_TWO: CountRange = { least: 2, most: 2 }
+static const ONE_OR_TWO: CountRange = { least: 1, most: 2 }
 
 def countFits(given: number, range: CountRange): boolean {
   const most = range.most
@@ -3430,25 +3436,112 @@ def gitLsFilesRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Si
   })
 }
 
-static const GIT_WORKTREE_FLAGS: FlagSpec = { plain: ["--porcelain"], valued: [], optionsFirst: false }
+static const GIT_WORKTREE_LIST_FLAGS: FlagSpec = { plain: ["--porcelain"], valued: [], optionsFirst: false }
+// Left out of `add`: `-B` and `-f`/`--force` (reset or reuse a branch or
+// folder), `--detach` and `--orphan` (the payload names a branch),
+// `--lock`, `--no-checkout`, and `--track`/`--no-track`.
+static const GIT_WORKTREE_ADD_FLAGS: FlagSpec = { plain: ["q", "--quiet"], valued: ["b"], optionsFirst: false }
 
 // `git worktree list` prints each branch checked out and where, which the
-// branch listing question covers. `add` and `remove` change the disk.
+// branch listing question covers. `add` makes a checkout inside the folder
+// the command runs in. `remove` deletes one and has no rule. The words are
+// split at the subcommand first, so each reads only its own flags.
 @capabilities(fileRead)
 def gitWorktreeRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
   """
-  Classify `git worktree list`.
+  Classify `git worktree list` and `git worktree add`.
   """
-  const args = gitArgsFor("worktree", words, GIT_WORKTREE_FLAGS, "names", cwd)?
-  const names = textsOf(args.names)
-  if (names.length != 1 || names[0] != "list") {
-    return failure("only `git worktree list` has a rule")
+  const sub = if (words.length > 0 && words[0].tag == "literal") then words[0].text else ""
+  return match(sub) {
+    "list" => gitWorktreeListRule(words.slice(1), cwd, redirects)
+    "add" => gitWorktreeAddRule(words.slice(1), cwd, redirects)
+    _ => failure("only `git worktree list` and `git worktree add` have a rule")
   }
-  const flagsOnly: GitArgs = { ...args, names: [] }
+}
+
+@capabilities(fileRead)
+def gitWorktreeListRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+  const args = gitArgsFor("worktree", words, GIT_WORKTREE_LIST_FLAGS, "names", cwd)?
+  if (args.names.length > 0) {
+    return failure("`git worktree list` takes no other words")
+  }
   return success({
     effects: [gitBranchListEffect({ cwd: cwd })],
-    command: gitCommand(["worktree", "list"], flagsOnly, "names", redirects)
+    command: gitCommand(["worktree", "list"], args, "names", redirects)
   })
+}
+
+// `git worktree add <path> <target>` or `git worktree add -b <new> <path>
+// [<start>]`. The path is checked against the folder the command runs in
+// with links resolved, and folders that don't exist yet (`.worktrees` on a
+// repo's first worktree) are kept as written under the deepest one that
+// does. The command runs with the absolute path the payload names.
+@capabilities(fileRead)
+def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+  const args = gitArgsFor("worktree", words, GIT_WORKTREE_ADD_FLAGS, "names", cwd)?
+  const newBranches = flagValues(args.values, ["b"])
+  let newBranch = ""
+  if (newBranches.length > 0) {
+    newBranch = plainBranchName(newBranches[0])?
+  }
+  const wanted = if (newBranch == "") then EXACTLY_TWO else ONE_OR_TWO
+  if (!countFits(args.names.length, wanted)) {
+    return failure("`git worktree add` takes a path and a branch, or `-b <new>` and a path")
+  }
+  const path = worktreePath(args.names[0], cwd)?
+  const second = if (args.names.length == 2) then args.names[1].text else ""
+  const target = if (newBranch == "") then second else ""
+  const startPoint = if (newBranch == "") then "" else second
+  const effect = gitWorktreeAddEffect({
+    cwd: cwd,
+    path: path,
+    target: target,
+    newBranch: newBranch,
+    startPoint: startPoint
+  })
+  const written: GitWord = { text: path, word: { tag: "singleQuoted", text: path } }
+  const withPath: GitArgs = { ...args, names: [written, ...args.names.slice(1)] }
+  return success({ effects: [effect], command: gitCommand(["worktree", "add"], withPath, "names", redirects) })
+}
+
+/* The real path a worktree's folder will have, when it is inside `cwd`. */
+@capabilities(fileRead)
+def worktreePath(named: GitWord, cwd: string): Result<string> {
+  const outside = "`git worktree add` takes a path inside the folder it runs in"
+  if (named.text.split("/").includes("..")) {
+    return failure(outside)
+  }
+  const resolved = try _realPathIn(named.text, cwd, tildeModeFor(named.word), "git worktree add")
+  if (isFailure(resolved)) {
+    return resolved
+  }
+  const root = try _realFolder(cwd)
+  if (isFailure(root)) {
+    return root
+  }
+  if (!isContained(resolved.value, root.value) || resolved.value == root.value) {
+    return failure(outside)
+  }
+  return success(resolved.value)
+}
+
+/** The name, when it is a plain branch name: no refspec, revision syntax
+  or glob, so a rule that matches on it sees the branch git acts on. */
+def plainBranchName(name: string): Result<string> {
+  const problem = _plainBranchNameProblem(name)
+  if (problem != "") {
+    return failure(problem)
+  }
+  return success(name)
+}
+
+/** The name, when it is a plain remote name: not a URL, a path, or `.`. */
+def plainRemoteName(name: string): Result<string> {
+  const problem = _plainRemoteNameProblem(name)
+  if (problem != "") {
+    return failure(problem)
+  }
+  return success(name)
 }
 
 static const GIT_GREP_FLAGS: FlagSpec = { plain: ["n", "i", "l", "w", "E", "F", "c"], valued: [], optionsFirst: false }

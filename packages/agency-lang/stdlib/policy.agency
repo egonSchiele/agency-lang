@@ -84,9 +84,8 @@ set, so approving a read in a folder also approves listing and searching
 it. When there is more than one folder to choose from, both `as` and
 "always approve when" (`ap`) then ask which folder the rule covers: the
 folder in the interrupt or one of its parents, up to the launch directory
-and never the home directory. A rule saved this way sets
-`matchDotFolders`, so it also covers folders like `.cache` below the one
-chosen.
+and never the home directory. Like every folder rule, it also covers
+folders like `.cache` below the one chosen.
 
 For a command (`std::exec`), "always approve when" asks up to two
 questions. The first is how much of the command the rule covers, from
@@ -132,16 +131,15 @@ export type InterruptEffect = string
  example, a rule rejecting `std::bash` with
  `rejectMessage: "Use safeBash instead"`.
 
- A rule's globs skip path segments that start with a period: `/x/**` does
- not match `/x/.cache/y`. Set `matchDotFolders: true` to let them match.
- The approval prompt sets it on a rule whose folder came from its folder
- step.
+ A rule's globs reach path segments that start with a period: `/x/**`
+ matches `/x/.cache/y`. One exception: a `.` rule in a run launched in the
+ home folder, or in a folder holding it or the agent home, does not, so
+ `{.,./**}` there never covers `~/.ssh`.
  */
 export type PolicyRule = {
   match?: Record<InterruptDataKey, InterruptDataVal>;
   action: "approve" | "reject" | "propagate";
-  rejectMessage?: string;
-  matchDotFolders?: boolean
+  rejectMessage?: string
 }
 
 /**

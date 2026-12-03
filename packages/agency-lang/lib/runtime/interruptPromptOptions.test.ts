@@ -257,7 +257,6 @@ describe("resolvePromptOption", () => {
         {
           match: { command: "pnpm", args: ["run", "**"], cwd: `{${PROJECT},${PROJECT}/**}` },
           action: "approve",
-          matchDotFolders: true,
         },
       ],
     });
@@ -300,17 +299,12 @@ describe("resolvePromptOption", () => {
     expect(resolved({ intr: readInProject, key: "rr", policy: once }).policy).toEqual(once);
   });
 
-  it("saves a rule for the folder picked", () => {
+  it("saves a rule for the folder picked, with no matchDotFolders key", () => {
     const { policy } = resolved({ intr: readInProject, key: "ap", picks: { folder: PROJECT } });
     expect(policy).toEqual({
-      "std::read": [
-        {
-          match: { dir: `{${PROJECT},${PROJECT}/**}` },
-          action: "approve",
-          matchDotFolders: true,
-        },
-      ],
+      "std::read": [{ match: { dir: `{${PROJECT},${PROJECT}/**}` }, action: "approve" }],
     });
+    expect(Object.keys(policy["std::read"][0])).not.toContain("matchDotFolders");
   });
 
   it("pins the exact values when the rule has one width", () => {

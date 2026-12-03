@@ -1101,7 +1101,7 @@ under eval used that to list the home directory and read the repo's
 ## Rule matching
 
 A rule is `{ match?: Record<string, string | string[]>, action,
-rejectMessage?, matchDotFolders? }`. Each match value is a pattern tested
+rejectMessage? }`. Each match value is a pattern tested
 against the interrupt's data field of the same name (`origin` and
 `message` come from the interrupt itself). All entries must match; a rule
 with no `match` is a catch-all.
@@ -1160,8 +1160,7 @@ field, and it can only make a reject or propagate rule match more often.
 
 The value is read the way bash 3.2 expands a path: `*`, `?`, brackets,
 and `\` only, no wildcard matching a `/`, `**` the same as `*`, and a
-leading dot matched only by a plain `.`, whatever the rule's
-`matchDotFolders` says. `!x`, `{a,b}`, and `(a|b)` are plain text, so a
+leading dot matched only by a plain `.`, as bash does. `!x`, `{a,b}`, and `(a|b)` are plain text, so a
 `std::bash` command that starts with `!` does not read as "anything except
 this". The comparison is written by hand and not with picomatch, because
 the value comes from the model and a regular expression built from it can
@@ -1206,13 +1205,10 @@ most picomatch accepts. picomatch throws on a longer one, and a rule that
 threw would break every interrupt that reaches it, so `validatePolicy`
 refuses it.
 
-`matchDotFolders: true` passes picomatch's `dot` option for that rule, so
-its `**` matches path segments that start with a period (rule 3 below).
-Only the rules the prompt saves after its folder step set it. Hand-written
-rules, the built-in policies, and `recordScopedRule` leave it off. The rule
-schema drops keys it does not know, so an older Agency version that reads a
-policy file with the field ignores it: its rules then match fewer
-interrupts, never more.
+Older policy files may hold `matchDotFolders` on a rule. The field is
+gone: the schema drops keys it does not know, so such a file still loads,
+and every rule now reaches dot folders whatever the field said (rule 3
+below).
 
 A reject rule may carry a `rejectMessage`: the rejection's reason,
 handed back to whoever raised the interrupt. For a rejected tool call it
@@ -1259,32 +1255,36 @@ Three semantics to keep straight:
    `setAgentCwd` does not: a model can change the agent cwd, and this rule
    says which folder needs no approval. See "The working folder" in
    `docs/dev/runtime/host.md`.
-3. **`**` never matches a dot-led segment.** picomatch's dot rule: a glob
-   `base/**` does not reach `base/.staging/x`. Dot segments in the
-   *literal* prefix are fine — a launch directory whose own path contains
-   `.staging` works, because only the suffix is matched by `**`. A rule
-   with `matchDotFolders: true` does reach them.
+3. **`**` matches dot folders, except through a `.` rule in a run folder
+   that is too wide.** A rule for a folder covers everything under it: a
+   glob `base/**` reaches `base/.staging/x`, and `{.,./**}` reaches
+   `.worktrees/x` under the run's folder. Reject and Ask rules reach dot
+   folders too. The one exception is the `.`-resolved match of rule 2 when
+   the run's folder is the home folder, holds it, holds the agent home, or
+   is a root (`tooBroad` in `policy.ts`, the folder step's own test): there
+   `{.,./**}` does not reach dot folders, so a chat started in `~` never
+   approves `~/.ssh` or the agent home through it. A rule with an absolute
+   folder gets no such exception: a hand-written `/Users/me/**` covers
+   `~/.ssh`. The prompt never saves one, because the folder step never
+   offers such a folder.
 
-   The rule applies only to the field the glob is matched against. A file
-   effect's payload has two fields, `dir` and `filename`. The file tools
-   take one path, and `locateFile` (`lib/host/node/nodeFiles.ts`) splits it
-   into the real parent folder and the last part. So
+   A file effect's payload has two fields, `dir` and `filename`. The file
+   tools take one path, and `locateFile` (`lib/host/node/nodeFiles.ts`)
+   splits it into the real parent folder and the last part. So
    `write("/Users/me/proj/.git/hooks/pre-commit", content)` raises
    `std::write` with `{ dir: "/Users/me/proj/.git/hooks", filename:
-   "pre-commit" }`. A rule
-   `{ dir: "{/Users/me/proj,/Users/me/proj/**}" }` does not approve it,
-   because `**` does not reach `.git`. The dot folder is always part of
-   `dir`, however the path was passed.
+   "pre-commit" }`, and a rule `{ dir: "{/Users/me/proj,/Users/me/proj/**}" }`
+   approves it. An agent that wants `.git` kept out binds file limits on its
+   tools (`disallowedDirs: ["**/.git"]`, see `docs/dev/stdlib/contained-files.md`);
+   the policy does not.
 
 ## The eval case, concretely
 
 `eval run --agent-cmd` launches the agent with cwd
 `<group>/.staging/<testId>/workdir`. A static rule scoped to the repo
-cannot reach it (rule 3: the `.staging` segment would have to be matched
-by `**`). Either give the eval command `--policy with-writes`, or put a
-`{.,./**}`-scoped rule in the static file (rule 2) — both resolve to the
-staged workdir at launch, where the dot segments are literal prefix and
-match fine.
+reaches it (rule 3: `**` matches the `.staging` segment). So does
+`--policy with-writes`, or a `{.,./**}`-scoped rule in the static file
+(rule 2), which resolves to the staged workdir at launch.
 
 ## Filename containment (the contained-filename wrappers)
 

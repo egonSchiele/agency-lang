@@ -66,6 +66,8 @@ You can also use *globs*. For example, here is a policy that allows users to rea
 }
 ```
 
+A folder rule covers everything under the folder, including folders whose names start with a dot: `{/proj,/proj/**}` also covers `/proj/.github`.
+
 ### `rejectMessage`
 
 You can provide a custom rejection message for a rule using the `rejectMessage` field.

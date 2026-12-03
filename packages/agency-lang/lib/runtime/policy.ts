@@ -1,6 +1,8 @@
+import path from "#path";
 import picomatch from "picomatch";
 import { z } from "zod";
 import { bashGlobMayName } from "./bashGlob.js";
+import { isContained } from "../stdlib/isContained.js";
 
 /** The longest pattern picomatch accepts. It throws on a longer one, and a
  *  rule that throws would break every interrupt that reaches it. */
@@ -25,9 +27,6 @@ export const PolicyRuleSchema = z
      *  for a rejected tool call, what the model reads (e.g. "Use safeBash
      *  instead of bash"). Only valid on a reject rule. */
     rejectMessage: z.string().min(1, "rejectMessage must not be empty").optional(),
-    /** Let this rule's globs match path segments that start with a period,
-     *  so `/x/**` reaches `/x/.cache/y`. Off by default. */
-    matchDotFolders: z.boolean().optional(),
   })
   .refine((rule) => rule.rejectMessage === undefined || rule.action === "reject", {
     message: 'rejectMessage is only valid on a rule whose action is "reject"',
@@ -142,10 +141,9 @@ export type PolicyDirs = {
 // a policy file could never match those; resolving it lets a static policy
 // say "the current directory, whatever it is" instead of hard-coding an
 // absolute path. The replacement covers `.` standing alone, at the start of
-// a path (`./sub/**`), and as a brace alternative (`{.,./**}`). Note the
-// same caveat as every dir glob: `**` does not descend into dot-led
-// subdirectories (picomatch's dot rule), though a launch directory whose
-// own path contains dot segments is fine — those sit in the literal prefix.
+// a path (`./sub/**`), and as a brace alternative (`{.,./**}`). `**` then
+// reaches dot folders under the launch directory, unless the launch
+// directory is too wide (see `tooBroad`).
 // The launch path is data, not pattern: without escaping, a directory
 // whose name contains glob characters (say `v*1`) would widen the rule to
 // its siblings — a safety boundary, so the substituted prefix must match
@@ -223,7 +221,24 @@ const PLACEHOLDER_FIELDS = ["dir", "target", "src", "dest"];
  *  it built on `.` follows the run to any folder. */
 const DOT_FIELDS = [...PLACEHOLDER_FIELDS, "cwd"];
 
-function matchesGlob(value: string, pattern: string, dot: boolean): boolean {
+/** True for a folder a grant must never cover: the home directory or the
+ *  agent home, a folder holding either, or a filesystem root. A root is
+ *  checked apart from the home directory because on Windows another
+ *  drive's root (`D:\`) does not hold the home directory. The folder step
+ *  never offers such a folder, and a `.` rule in a run launched in one does
+ *  not reach dot folders, so `{.,./**}` in `~` never covers `~/.ssh`. */
+export function tooBroad(folder: string, dirs: { home: string; agentHome: string }): boolean {
+  return (
+    isContained(dirs.home, folder) ||
+    isContained(dirs.agentHome, folder) ||
+    path.dirname(folder) === folder
+  );
+}
+
+/** A glob match. `**` reaches dot folders (`dot`) except where the caller
+ *  says otherwise: a `.` rule in a run launched in a folder that is too
+ *  wide. */
+function matchesGlob(value: string, pattern: string, dot = true): boolean {
   return pattern === "" ? value === "" : picomatch.isMatch(value, pattern, { dot });
 }
 
@@ -231,10 +246,9 @@ type PolicyInterrupt = { effect: string; message: string; data: any; origin: str
 
 function matchesRule(rule: PolicyRule, interrupt: PolicyInterrupt, dirs: PolicyDirs): boolean {
   if (!rule.match) return true; // catch-all
-  const dot = rule.matchDotFolders === true;
   const seesGlobs = rule.action !== "approve";
   return Object.entries(rule.match).every(([key, pattern]) =>
-    matchesField(key, pattern, fieldValue(key, interrupt), dot, seesGlobs, dirs),
+    matchesField(key, pattern, fieldValue(key, interrupt), seesGlobs, dirs),
   );
 }
 
@@ -252,17 +266,16 @@ function matchesField(
   key: string,
   pattern: MatchPattern,
   value: unknown,
-  dot: boolean,
   seesGlobs: boolean,
   dirs: PolicyDirs,
 ): boolean {
   // A null field is one the call did not fill in, such as `file` on a
   // directory search, so a rule that names it does not match.
   if (value === undefined || value === null) return false;
-  if (Array.isArray(value)) return matchesList(pattern, value, dot);
+  if (Array.isArray(value)) return matchesList(pattern, value);
   if (typeof pattern !== "string" || !isScalar(value)) return false;
   const text = String(value);
-  if (matchesScalar(key, pattern, text, dot, dirs)) {
+  if (matchesScalar(key, pattern, text, dirs)) {
     return true;
   }
   // A reject or propagate rule also matches a value that can name the
@@ -275,26 +288,26 @@ function isScalar(value: unknown): value is string | number | boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
-function matchesScalar(
-  key: string,
-  pattern: string,
-  value: string,
-  dot: boolean,
-  dirs: PolicyDirs,
-): boolean {
+function matchesScalar(key: string, pattern: string, value: string, dirs: PolicyDirs): boolean {
   // The raw pattern first (relative values match relative patterns as
   // before), then the cwd-resolved form for dir patterns, so `.` gains its
-  // meaning without taking any match away.
-  const raw = matchesGlob(stripDotSlash(value), stripDotSlash(pattern), dot);
+  // meaning without taking any match away. A `.` rule in a run launched in
+  // the home folder (or a folder holding it or the agent home) does not
+  // reach dot folders: there `{.,./**}` would cover `~/.ssh`.
+  const raw = matchesGlob(stripDotSlash(value), stripDotSlash(pattern));
   const viaDot =
     !raw &&
     DOT_FIELDS.includes(key) &&
-    matchesGlob(stripDotSlash(value), stripDotSlash(substituteDot(pattern, dirs.cwd)), dot);
+    matchesGlob(
+      stripDotSlash(value),
+      stripDotSlash(substituteDot(pattern, dirs.cwd)),
+      !tooBroad(dirs.cwd, dirs),
+    );
   const viaPlaceholders =
     !raw &&
     !viaDot &&
     PLACEHOLDER_FIELDS.includes(key) &&
-    matchesGlob(stripDotSlash(value), substitutePlaceholders(pattern, dirs), dot);
+    matchesGlob(stripDotSlash(value), substitutePlaceholders(pattern, dirs));
   return raw || viaDot || viaPlaceholders;
 }
 
@@ -302,27 +315,27 @@ function matchesScalar(
  *  item matches. An empty list must not pass: `git add --all` raises with
  *  no paths, and a rule for `src/**` must not approve it. A list pattern
  *  matches item by item, and a last `**` stands for any items after it. */
-function matchesList(pattern: MatchPattern, items: unknown[], dot: boolean): boolean {
+function matchesList(pattern: MatchPattern, items: unknown[]): boolean {
   if (!items.every(isScalar)) return false;
   const texts = items.map(String);
   if (typeof pattern === "string") {
-    return texts.length > 0 && texts.every((item) => matchesItem(item, pattern, dot));
+    return texts.length > 0 && texts.every((item) => matchesItem(item, pattern));
   }
   const hasRest = pattern[pattern.length - 1] === REST_OF_LIST;
   const fixed = hasRest ? pattern.slice(0, -1) : pattern;
   const fits = hasRest ? texts.length >= fixed.length : texts.length === fixed.length;
-  return fits && fixed.every((one, index) => matchesItem(texts[index], one, dot));
+  return fits && fixed.every((one, index) => matchesItem(texts[index], one));
 }
 
 /** One list item against one glob, compared as written. picomatch drops a
  *  leading `./` from a pattern, which would make the argument `x` match a
  *  rule saved for `./x`, so the prefix is compared here, before the glob. */
-function matchesItem(item: string, pattern: string, dot: boolean): boolean {
+function matchesItem(item: string, pattern: string): boolean {
   const patternHasPrefix = pattern.startsWith("./");
   if (patternHasPrefix !== item.startsWith("./")) return false;
   return patternHasPrefix
-    ? matchesGlob(item.slice(2), pattern.slice(2), dot)
-    : matchesGlob(item, pattern, dot);
+    ? matchesGlob(item.slice(2), pattern.slice(2))
+    : matchesGlob(item, pattern);
 }
 
 export function validatePolicy(policy: any): { success: boolean; error?: string } {

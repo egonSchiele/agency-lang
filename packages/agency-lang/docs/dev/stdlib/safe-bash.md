@@ -1908,8 +1908,9 @@ On both paths the repository's own config still decides what runs for
 hooks on commit and checkout, `diff.external`, textconv filters, and
 `gpg.program`. A policy that approves a git effect in a repository
 approves whatever that repository's config names for those. That makes a
-write under `.git` the thing to guard, and `**` in a policy rule never
-matches a dot-led folder (`docs/dev/agents/approval-policies.md`).
+write under `.git` the thing to guard. A policy rule for a folder covers
+its dot folders, `.git` included, so an agent that wants `.git` kept out
+binds file limits (`disallowedDirs: ["**/.git"]`; see "File limits").
 
 Any agent that carries `safeBash` can now write to git when the policy
 approves the effect, including the agents whose own git tools are

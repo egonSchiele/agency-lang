@@ -24,7 +24,7 @@ import type { Intr } from "./interruptPrompts.js";
 import { approve, reject } from "./interruptResponse.js";
 import type { InterruptResponse } from "./interruptResponse.js";
 import { checkPolicy, escapeGlob, MAX_PATTERN_LENGTH } from "./policy.js";
-import type { MatchPattern, Policy, PolicyDirs, PolicyRule } from "./policy.js";
+import type { MatchPattern, Policy, PolicyDirs } from "./policy.js";
 import { insertApproveRule, insertRejectRule } from "./policyUpdate.js";
 import { failure, success } from "./result.js";
 import type { ResultFailure } from "./result.js";
@@ -405,9 +405,9 @@ export function unrejectedEffects(args: {
  *  effect's reject rules, so no reject the user saved is overturned by a
  *  grant for a folder that holds it. `picks.folder` replaces the folder in
  *  the interrupt when a wider one was picked, and `picks.items` is how
- *  much of a list the rule pins. The rule matches dot folders only for an
- *  effect that gets the folder step (`getsFolderStep`), and a folder a rule
- *  may cover is never the home directory. */
+ *  much of a list the rule pins. Like every folder rule, it reaches the dot
+ *  folders under its folder, and a folder a rule may cover is never the
+ *  home directory. */
 function withScopedRule(args: {
   policy: Policy;
   intr: Intr;
@@ -425,11 +425,7 @@ function withScopedRule(args: {
   if (Object.keys(match).length === 0) {
     return policy;
   }
-  const rule: PolicyRule = { match, action: "approve" };
-  if (folder !== "" && getsFolderStep(intr.effect, context.sets)) {
-    rule.matchDotFolders = true;
-  }
-  return insertApproveRule(policy, effects, rule);
+  return insertApproveRule(policy, effects, { match, action: "approve" });
 }
 
 /** `policy` with the rule `decision` saves for `intr`. The same policy for

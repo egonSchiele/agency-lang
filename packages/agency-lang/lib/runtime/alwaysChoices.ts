@@ -1,7 +1,7 @@
 import path from "#path";
 import { sameScopedFields, type ScopedField } from "./alwaysScope.js";
 import type { EffectSetInfo } from "./effectSets.js";
-import { escapeGlob, REST_OF_LIST } from "./policy.js";
+import { escapeGlob, REST_OF_LIST, tooBroad } from "./policy.js";
 import { isContained } from "../stdlib/isContained.js";
 
 // What the approval prompt in std::policy offers beyond "approve once":
@@ -103,18 +103,6 @@ function withParents(folder: string): string[] {
 /** The directories `folderChoices` measures against, as the run resolved
  *  them (`PolicyDirs`). */
 export type FolderDirs = { cwd: string; home: string; agentHome: string };
-
-/** True for a folder a read grant must never cover: the home directory or
- *  the agent home, a folder holding either, or a filesystem root. A root
- *  is checked apart from the home directory because on Windows another
- *  drive's root (`D:\`) does not hold the home directory. */
-function tooBroad(folder: string, dirs: FolderDirs): boolean {
-  return (
-    isContained(dirs.home, folder) ||
-    isContained(dirs.agentHome, folder) ||
-    path.dirname(folder) === folder
-  );
-}
 
 /**
  * The folders a read rule for `value` may cover: `value`, then each parent,

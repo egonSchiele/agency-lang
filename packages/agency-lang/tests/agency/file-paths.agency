@@ -125,6 +125,16 @@ node linkOutOfAllowedDirRefused(): string {
   }
 }
 
+// An entry named through a link (macOS `/tmp`) covers the real folder the
+// file is found in. `allowed/out` links to `outside`.
+node allowedDirViaLinkAllows(): boolean {
+  const r = read(join(FIXTURE, "allowed/out/secret.txt"), allowedDirs: [join(FIXTURE, "allowed/out")]) with approve
+  if (r is success(content)) {
+    return content == "secret\n"
+  }
+  return false
+}
+
 // A relative file resolves against the agent's folder, and so does a `.`
 // entry in the lists.
 node relativeFileFollowsAgentCwd(): boolean {

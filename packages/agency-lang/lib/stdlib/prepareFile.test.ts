@@ -47,6 +47,31 @@ describe("_prepareFile", () => {
     }
   });
 
+  // `base` is a link to `fixture`, as macOS `/tmp` is to `/private/tmp`.
+  it("allows a file in a folder an allowedDirs entry names through a link", async () => {
+    writeFileSync(path.join(fixture, "a.txt"), "x");
+    const limits = { ...NO_FILE_LIMITS, allowedDirs: [base] };
+    const found = await _prepareFile(path.join(base, "a.txt"), "read", false, limits, "");
+    expect(found).toEqual({ dir: fixture, filename: "a.txt" });
+  });
+
+  it("refuses a file in a folder a disallowedDirs entry names through a link", async () => {
+    writeFileSync(path.join(fixture, "a.txt"), "x");
+    const limits = { ...NO_FILE_LIMITS, disallowedDirs: [`${base}/`] };
+    await expect(
+      _prepareFile(path.join(fixture, "a.txt"), "read", false, limits, ""),
+    ).rejects.toThrow(`disallowedDirs: \`${fixture}\``);
+  });
+
+  it("keeps a glob entry as written", async () => {
+    mkdirSync(path.join(fixture, "repo", ".git"), { recursive: true });
+    writeFileSync(path.join(fixture, "repo", ".git", "config"), "x");
+    const limits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/.git"] };
+    await expect(
+      _prepareFile(path.join(base, "repo", ".git", "config"), "read", false, limits, ""),
+    ).rejects.toThrow("(disallowedDirs: `**/.git`)");
+  });
+
   it("returns the real folder and name when nothing is limited", async () => {
     writeFileSync(path.join(fixture, "a.txt"), "x");
     const found = await _prepareFile("a.txt", "read", false, NO_FILE_LIMITS, base);

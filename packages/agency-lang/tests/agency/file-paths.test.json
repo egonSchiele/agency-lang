@@ -67,6 +67,17 @@
       ]
     },
     {
+      "nodeName": "allowedDirViaLinkAllows",
+      "description": "an allowedDirs entry named through a link allows a file in the real folder",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "relativeFileFollowsAgentCwd",
       "description": "a relative file and a ./ entry resolve against the agent working directory",
       "input": "",

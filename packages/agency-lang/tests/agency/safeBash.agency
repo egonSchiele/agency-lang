@@ -3244,6 +3244,68 @@ node gitWorktreeAddPaths() {
   return rows
 }
 
+node gitPushAndFetch() {
+  return [
+    gitPlan("git push origin fix/x"),
+    gitPlan("git push -u origin fix/x"),
+    gitPlan("git push --set-upstream origin fix/x"),
+    gitPlan("git push -q origin fix/x"),
+    gitPlan("git push origin heads/main"),
+    gitPlan("git fetch"),
+    gitPlan("git fetch origin"),
+    gitPlan("git fetch origin main -q"),
+    gitPlan("git fetch --prune origin"),
+  ]
+}
+
+// A push runs as `refs/heads/<b>:refs/heads/<b>`, so the branch git pushes
+// is the one the payload names: `heads/main` can't resolve to `main`.
+node gitPushRebuilt() {
+  return [
+    executionCommand("git push -u origin fix/x"),
+    executionCommand("git fetch origin main"),
+  ]
+}
+
+node gitPushRefused() {
+  return [
+    planReason("git push"),
+    planReason("git push origin"),
+    planReason("git push origin main:main"),
+    planReason("git push origin +main"),
+    planReason("git push origin HEAD"),
+    planReason("git push origin refs/heads/main"),
+    planReason("git push . main"),
+    planReason("git push ../other main"),
+    planReason("git push https://github.com/o/r main"),
+    planReason("git push -f origin fix/x"),
+    planReason("git push --force origin fix/x"),
+    planReason("git push --force-with-lease origin fix/x"),
+    planReason("git push --force-if-includes origin fix/x"),
+    planReason("git push -d origin fix/x"),
+    planReason("git push --delete origin fix/x"),
+    planReason("git push --mirror origin fix/x"),
+    planReason("git push --all origin fix/x"),
+    planReason("git push --tags origin fix/x"),
+    planReason("git push --follow-tags origin fix/x"),
+    planReason("git push --prune origin fix/x"),
+    planReason("git push --no-verify origin fix/x"),
+    planReason("git push -o x origin fix/x"),
+    planReason("git push --receive-pack=x origin fix/x"),
+    planReason("git push --exec=x origin fix/x"),
+    planReason("git push --repo=x origin fix/x"),
+    planReason("git fetch origin main:main"),
+    planReason("git fetch origin +main"),
+    planReason("git fetch --all"),
+    planReason("git fetch --upload-pack=x origin"),
+    planReason("git fetch --depth 1 origin"),
+    planReason("git fetch --unshallow origin"),
+    planReason("git fetch --recurse-submodules origin"),
+    planReason("git fetch --tags origin"),
+    planReason("git fetch https://x/y"),
+  ]
+}
+
 // The test that keeps the allowlists honest: every spelling the design
 // says has no rule.
 node gitStaysBroad() {

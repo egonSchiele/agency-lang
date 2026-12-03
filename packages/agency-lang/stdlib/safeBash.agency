@@ -2932,6 +2932,8 @@ def gitSubcommandRule(sub: string, words: Word[], cwd: string, redirects: Redire
     "rev-parse" => gitRevParseRule(words, cwd, redirects)
     "ls-files" => gitLsFilesRule(words, cwd, redirects)
     "worktree" => gitWorktreeRule(words, cwd, redirects)
+    "push" => gitPushRule(words, cwd, redirects)
+    "fetch" => gitFetchRule(words, cwd, redirects)
     "grep" => gitGrepRule(words, cwd, redirects)
     _ => failure("no rule for `git ${sub}`")
   }
@@ -3523,6 +3525,65 @@ def worktreePath(named: GitWord, cwd: string): Result<string> {
     return failure(outside)
   }
   return success(resolved.value)
+}
+
+// Left out of `push`: every forced form (`-f`, `--force`,
+// `--force-with-lease`, `--force-if-includes`), `-d`/`--delete`,
+// `--mirror`, `--all`, `--tags`, `--follow-tags`, `--prune`,
+// `--no-verify`, `-o`/`--push-option`, `--receive-pack`/`--exec` (they
+// name a program to run on the remote), and `--repo`.
+static const GIT_PUSH_FLAGS: FlagSpec = { plain: ["u", "--set-upstream", "q", "--quiet"], valued: [], optionsFirst: false }
+static const SET_UPSTREAM_FLAGS: string[] = ["u", "--set-upstream"]
+// Left out of `fetch`: `--all`, `--upload-pack` (names a program to run),
+// `--depth`, `--unshallow`, `--recurse-submodules`, and `--tags`.
+static const GIT_FETCH_FLAGS: FlagSpec = { plain: ["q", "--quiet", "--prune"], valued: [], optionsFirst: false }
+
+// `git push <remote> <branch>`, both named, so a rule can match on the
+// branch ("never push to main"). It runs as `refs/heads/<b>:refs/heads/<b>`:
+// git would read `heads/main` as `refs/heads/main`, and the payload must
+// name what is pushed. Git runs the repository's `pre-push` hook.
+@capabilities(fileRead)
+def gitPushRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+  const args = gitArgsFor("push", words, GIT_PUSH_FLAGS, "names", cwd)?
+  if (args.names.length != 2) {
+    return failure("`git push` needs a remote and a branch, such as `git push -u origin my-branch`")
+  }
+  const remote = plainRemoteName(args.names[0].text)?
+  const branch = plainBranchName(args.names[1].text)?
+  const setUpstream = hasAny(args.plain, SET_UPSTREAM_FLAGS)
+  const others = [flag for flag in args.plain if !SET_UPSTREAM_FLAGS.includes(flag)]
+  const plain = if (setUpstream) then ["--set-upstream", ...others] else others
+  const refspec = "refs/heads/${branch}:refs/heads/${branch}"
+  const written: GitArgs = {
+    ...args,
+    plain: plain,
+    names: [args.names[0], { text: refspec, word: literalWordOf(refspec) }]
+  }
+  return success({
+    effects: [gitPushEffect({ cwd: cwd, remote: remote, branch: branch, setUpstream: setUpstream })],
+    command: gitCommand(["push"], written, "names", redirects)
+  })
+}
+
+// `git fetch`, `git fetch <remote>`, or `git fetch <remote> <ref>`.
+@capabilities(fileRead)
+def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+  const args = gitArgsFor("fetch", words, GIT_FETCH_FLAGS, "names", cwd)?
+  if (args.names.length > 2) {
+    return failure("`git fetch` takes at most a remote and a ref")
+  }
+  let remote = ""
+  if (args.names.length > 0) {
+    remote = plainRemoteName(args.names[0].text)?
+  }
+  let ref = ""
+  if (args.names.length == 2) {
+    ref = plainBranchName(args.names[1].text)?
+  }
+  return success({
+    effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: ref })],
+    command: gitCommand(["fetch"], args, "names", redirects)
+  })
 }
 
 /** The name, when it is a plain branch name: no refspec, revision syntax

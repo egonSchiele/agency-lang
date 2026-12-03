@@ -23,6 +23,10 @@ describe("_plainBranchNameProblem", () => {
     "refs/heads/main",
     "fix/",
     "x.lock",
+    "fix$x",
+    "a`b",
+    "a'b",
+    ".hidden",
   ])("refuses %j", (name) => {
     expect(_plainBranchNameProblem(name)).toBe(`\`${name}\` is not a plain branch name`);
   });

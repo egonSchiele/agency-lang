@@ -402,7 +402,9 @@ they are best effort, not a wall):
   `git checkout -- file` are not checked.
 - **Programs with no file rule ask `std::exec`**, and their arguments are
   not paths to Safe Bash: `cp -r x .git/hooks/`, `mv`, `ln`, `sed -i`.
-- **`mkdir`** asks `std::mkdir`, which `accessesOf` does not read.
+- **The job tools of `std::jobs`** (`start` and `shellJob`) take no
+  limits: an agent that hands them out binds none on them. The agents'
+  `startJob` (`jobTools`) does take them.
 - **`applyPatch`** follows its own `allowedPaths`.
 - **A program an agent writes and runs** (`runCode`: the planner's
   generated program, the scripttest brain's `agencyScript`) runs in another

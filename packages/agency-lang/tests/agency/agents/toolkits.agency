@@ -367,7 +367,42 @@ def defaultIsUnlimited(): string {
   return writeGitConfig(toolNamed(writableFileTools(), "write"), "default")
 }
 
-// Every agent that hands out a file or shell tool binds the limits on it.
+/** The value partial application bound to a tool's parameter, or null. */
+def boundValue(tool: any, name: string): any {
+  for (param in tool.params ?? []) {
+    if (param.name == name && param.isBound) {
+      return param.boundValue
+    }
+  }
+  return null
+}
+
+/** Whether a tool that takes the limit lists carries the agent's limits:
+  every list bound, and `disallowedDirs` bound to GIT_LIMITS'. A tool
+  confined to one fixed folder (the skills and docs tools, `allowedDirs`
+  bound) is exempt. A tool with no lists has nothing to carry. */
+def carriesTheLimits(tool: any): boolean {
+  let takesLists = false
+  for (param in tool.params ?? []) {
+    if (param.name == "disallowedDirs") {
+      takesLists = true
+    }
+  }
+  if (!takesLists) {
+    return true
+  }
+  if (showsALimitList(tool)) {
+    return false
+  }
+  const allowed = boundValue(tool, "allowedDirs") ?? []
+  if (allowed.length > 0) {
+    return true
+  }
+  return JSON.stringify(boundValue(tool, "disallowedDirs")) == JSON.stringify(GIT_LIMITS.disallowedDirs)
+}
+
+// Every agent that hands out a file or shell tool binds the agent's limits
+// on it: an agent that dropped its fileLimits would bind no limits and fail.
 def everyAgentIsLimited(): boolean {
   const lists = [
     codingTools(null, GIT_LIMITS),
@@ -384,7 +419,7 @@ def everyAgentIsLimited(): boolean {
     verifierTools(GIT_LIMITS),
     writingReviewTools(GIT_LIMITS),
   ]
-  return every(lists, \tools -> noneShowsALimitList(tools))
+  return every(lists, \tools -> every(tools, \tool -> carriesTheLimits(tool)))
 }
 
 // Each test case runs in its own process, and loading these agents takes

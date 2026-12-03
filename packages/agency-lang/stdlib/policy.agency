@@ -1269,7 +1269,7 @@ def recordAnswer(intr: any, answer: AskUserResult) {
   // already there, is `policyAfterDecision` in
   // lib/runtime/interruptPromptOptions.ts. `recordScopedRule`, which
   // programs with their own approval UI call, differs on purpose: it puts
-  // its rule first and never matches dot folders.
+  // its rule first.
   const after = _policyAfterDecision(
     rules,
     intr,

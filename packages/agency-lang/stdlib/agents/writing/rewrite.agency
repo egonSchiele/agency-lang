@@ -9,6 +9,7 @@ import {
   WritingReviewEvalInput,
  } from "std::agents/writing/review"
 import { guarded } from "std::decorators"
+import { FileLimits } from "std::index"
 import { evalValue, setAgentName } from "std::statelog"
 
 /** @module
@@ -88,6 +89,7 @@ export def writingRewriteAgent(
   maxTime: number = 10m,
   model: string = "",
   provider: string = "",
+  fileLimits: FileLimits | null = null,
 ): Result<string> {
   """
   Review prose and return a rewrite with the findings applied.
@@ -100,6 +102,7 @@ export def writingRewriteAgent(
   @param maxTime - Time budget in milliseconds for all rounds together.
   @param model - Model override, or "" for the ambient model.
   @param provider - Provider for the model override, ignored when model is empty.
+  @param fileLimits - File limits bound on the reviewer's file tools, or null for none.
   """
   let current = text
   let remaining = passes
@@ -115,6 +118,7 @@ export def writingRewriteAgent(
       model: model,
       provider: provider,
       failOpen: false,
+      fileLimits: fileLimits,
     )
     // A review that could not run is not a clean pass: report it, rather
     // than returning the text as if nothing needed fixing.

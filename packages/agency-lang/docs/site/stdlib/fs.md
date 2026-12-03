@@ -98,10 +98,13 @@ effect std::remove {
 
 ```ts
 edit(
-  filename: string,
+  file: string,
   edits: Edit[],
-  dir: string = ".",
   useAgentCwd: boolean = false,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::edit>
 ```
 
@@ -119,10 +122,13 @@ The `std::edit` interrupt carries the full `before` and `after` file contents
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| filename | `string` |  | Relative path within dir, without upward traversal or symlink components. To reach another directory, pass it as dir. |
+| file | `string` |  | Path to the file |
 | edits | `Edit[]` |  | Replacements to apply in order; replaceAll replaces every occurrence. |
-| dir | `string` | "." | Directory containing the file. |
-| useAgentCwd | `boolean` | false | Resolve a relative dir against the agent working directory when set. |
+| useAgentCwd | `boolean` | false | Resolve a relative file against the agent working directory when set. |
+| allowedDirs | `string[]` | [] | Folders the file must be in; empty means any |
+| allowedFiles | `string[]` | [] | Files this tool may edit, and only inside allowedDirs if that is set; empty means any |
+| disallowedDirs | `string[]` | [] | Folders this tool may not edit in |
+| disallowedFiles | `string[]` | [] | Files this tool may not edit |
 
 **Returns:** `Result`
 
@@ -157,7 +163,7 @@ Apply a unified diff to files, including file creation.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L100))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L111))
 
 ### mkdir
 
@@ -185,7 +191,7 @@ Create a directory and any missing parents. Succeeds if it already exists.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L122))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L133))
 
 ### copy
 
@@ -215,7 +221,7 @@ Copy a file or directory recursively.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L146))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L157))
 
 ### move
 
@@ -245,7 +251,7 @@ Move or rename a file or directory.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L176))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L187))
 
 ### remove
 
@@ -273,4 +279,4 @@ Delete a file or directory recursively. Succeeds if the target is missing.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L206))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/fs.agency#L217))

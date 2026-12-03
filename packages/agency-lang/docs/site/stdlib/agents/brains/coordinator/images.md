@@ -44,7 +44,7 @@ Generate an image from a text prompt and save it to `path`. To MODIFY
 
 **Needs:** `fileRead`, `llm`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/images.agency#L26))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/images.agency#L25))
 
 ### viewImageFile
 
@@ -68,4 +68,4 @@ Look at an image or PDF file. The file appears in the next message so
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/images.agency#L76))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/images.agency#L69))

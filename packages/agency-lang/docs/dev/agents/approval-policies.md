@@ -1266,15 +1266,15 @@ Three semantics to keep straight:
    with `matchDotFolders: true` does reach them.
 
    The rule applies only to the field the glob is matched against. A file
-   effect's payload has two fields, `dir` and `filename`, and `locateSync`
-   (`lib/host/node/nodeFiles.ts`) keeps `dir` as the folder the caller
-   passed and puts the rest of the path in `filename`. So
-   `write(".git/hooks/pre-commit", content, dir: "/Users/me/proj")` raises
-   `std::write` with `{ dir: "/Users/me/proj", filename:
-   ".git/hooks/pre-commit" }`, and a rule
-   `{ dir: "{/Users/me/proj,/Users/me/proj/**}" }` approves it, because a
-   rule on `dir` does not look at `filename`. The dot rule keeps a dot
-   folder out of a `dir` rule only when the dot folder is part of `dir`.
+   effect's payload has two fields, `dir` and `filename`. The file tools
+   take one path, and `locateFile` (`lib/host/node/nodeFiles.ts`) splits it
+   into the real parent folder and the last part. So
+   `write("/Users/me/proj/.git/hooks/pre-commit", content)` raises
+   `std::write` with `{ dir: "/Users/me/proj/.git/hooks", filename:
+   "pre-commit" }`. A rule
+   `{ dir: "{/Users/me/proj,/Users/me/proj/**}" }` does not approve it,
+   because `**` does not reach `.git`. The dot folder is always part of
+   `dir`, however the path was passed.
 
 ## The eval case, concretely
 
@@ -1289,21 +1289,25 @@ match fine.
 ## Filename containment (the contained-filename wrappers)
 
 The single-file stdlib wrappers (`read`, `write`, `readBinary`,
-`writeBinary`, `edit`, and the four file wrappers in `std::agency`) prepare
-their `(dir, filename)` pair before raising: `dir` is realpathed, the
-filename is normalized, and any stable escape — an absolute path, `~`,
-upward traversal, or a symlink whose target leaves `dir` — is rejected
-BEFORE the interrupt exists. No policy or human can approve an escape,
-because no escape request is ever raised. `prepareContainedPath`
-(`lib/stdlib/prepareContainedPath.ts`) owns the rule, re-exported to Agency
-as `_prepareContainedPath` from `lib/stdlib/fs.ts`. The spec is
-`2026-08-20-contained-filename-spec.md` at the package root.
+`writeBinary`, `edit`, and the file wrappers in `std::agency`) take one
+path, `file`. Before raising, `prepareFile` (`lib/stdlib/prepareFile.ts`)
+splits it into the real parent folder and the last part, and checks it
+against the four limit lists (`allowedDirs`, `allowedFiles`,
+`disallowedDirs`, `disallowedFiles`). A refusal happens BEFORE the
+interrupt exists, so it is not a rejection and no policy or human is asked.
 
-The migration rule doubles as the design principle: **the destination
-belongs in `dir`, because `dir` is the field a policy rule (or a human)
-judges.** `write("/tmp/report.txt")` is refused with an error that teaches
-the fix — `write("report.txt", dir: "/tmp")` — and the interrupt then
-reports `/tmp` truthfully.
+The lists are policy globs, and dot folders match. A `…Dirs` entry covers the
+folder itself and everything under it. `./` entries resolve against the
+folder a relative `file` does, and each entry is resolved to its real
+folder, so `/tmp` works on macOS. The disallowed lists are checked first.
+The allowed lists narrow each other: with `allowedDirs` set the path must be
+inside one of them, with `allowedFiles` set it must match one, and with both
+set it must do both. An empty list sets no limit. A list can only refuse,
+never grant.
+
+With one path there is no `dir` to escape. `..` is resolved and the policy
+judges the real folder, which the interrupt reports as `dir`. `~` is
+refused.
 
 safeBash is the exception that proves the trust rule: its whole command is
 untrusted, so there is no trusted `dir` to contain within. Its redirect

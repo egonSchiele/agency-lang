@@ -3226,25 +3226,33 @@ node gitWorktreeAdd() {
 /** A real repository for the rows that need the lookup pass: `origin`
   configured, core.hooksPath at `.husky`, bare repositories a sandboxed
   command could make (`evil.git`, which git tries for `evil`, and
-  `sub/evilbare`), a link to `.git/hooks`, a link out of the folder, and a
-  `.worktrees/x` to `cd` into. */
+  `sub/evilbare`, with `origin` configured inside it), a link to
+  `.git/hooks`, a link out of the folder, and a `.worktrees/x` to `cd`
+  into. Beside it, `repo2`, whose `.git` file points at its git folder
+  `gd/` inside the work tree (`git init --separate-git-dir`). */
 static const REPO_TREE = __dirname + "/stdlib/__safebash_repo__"
 static const REPO_ROOT = REPO_TREE + "/repo"
+static const REPO2_ROOT = REPO_TREE + "/repo2"
 
 def makeRepoTree() {
   remove(REPO_TREE) with approve
   mkdir(REPO_TREE) with approve
   const repo = "git init -q repo && cd repo && git remote add origin https://example.com/o/r.git && git config core.hooksPath .husky"
   const folders = "mkdir -p .husky sub .worktrees/x ../elsewhere-empty"
-  const bare = "git init -q --bare evil.git && git init -q --bare sub/evilbare"
+  const bare = "git init -q --bare evil.git && git init -q --bare sub/evilbare && git -C sub/evilbare remote add origin https://example.com/o/r.git"
   const links = "ln -s .git/hooks h && ln -s ../elsewhere-empty o"
-  bash("${repo} && ${folders} && ${bare} && ${links}", cwd: REPO_TREE) with approve
+  const separate = "cd .. && git init -q --separate-git-dir=\"$PWD/repo2/gd\" repo2"
+  bash("${repo} && ${folders} && ${bare} && ${links} && ${separate}", cwd: REPO_TREE) with approve
 }
 
 /** The plan after the lookup pass, as safeBash raises it: the outcome and
   the effects, or the reason it has no rule. */
 def repoRow(source: string): any {
-  const resolved = resolvedPlan(planFor(source, REPO_ROOT), source, REPO_ROOT)
+  return repoRowIn(source, REPO_ROOT)
+}
+
+def repoRowIn(source: string, dir: string): any {
+  const resolved = resolvedPlan(planFor(source, dir), source, dir)
   if (resolved is success(plan)) {
     if (plan.broadReason != null) {
       return ["broad", plan.broadReason.detail]
@@ -3274,6 +3282,10 @@ node gitAgainstARepo() {
     repoRow("git worktree add .worktrees/new new-branch"),
     repoRow("git fetch origin"),
     repoRow("git fetch"),
+    repoRow("git push"),
+    repoRow("cd sub/evilbare && git push origin x"),
+    repoRowIn("git worktree add gd/newdir x", REPO2_ROOT),
+    repoRowIn("git worktree add gd/hooks evil", REPO2_ROOT),
   ]
   remove(REPO_TREE) with approve
   return rows
@@ -3314,7 +3326,6 @@ node gitPushAndFetch() {
     gitPlan("git push --set-upstream origin fix/x"),
     gitPlan("git push -q origin fix/x"),
     gitPlan("git push origin heads/main"),
-    gitPlan("git fetch"),
     gitPlan("git fetch origin"),
     gitPlan("git fetch origin main -q"),
     gitPlan("git fetch --prune origin"),
@@ -3366,6 +3377,8 @@ node gitPushRefused() {
     planReason("git fetch --recurse-submodules origin"),
     planReason("git fetch --tags origin"),
     planReason("git fetch https://x/y"),
+    planReason("git fetch"),
+    planReason("git fetch -q --prune"),
   ]
 }
 
@@ -3921,7 +3934,7 @@ node leaveReasons() {
     leaveRow("gh pr view 5 --repo o/r --jq .state"),
     leaveRow("gh pr create --title t --body-file pr.md --head x --repo o/r", WORKTREE_ROOT),
     leaveRow("git push origin fix/x"),
-    leaveRow("git fetch"),
+    leaveRow("git fetch origin"),
     leaveRow("cd .. && git push origin fix/x", FIXTURES),
     leaveRow("git worktree add .worktrees/x x", WORKTREE_ROOT),
     leaveRow("git push --force origin x"),

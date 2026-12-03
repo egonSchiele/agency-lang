@@ -4,12 +4,10 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 
-// A host that records each run and runs nothing: `fail-me` exits 1, every
-// other command exits 0 with no output. `sandbox` is what its subprocess
-// part reports.
 // The lookup a push, fetch or worktree add needs, answered for a repository
-// with `origin` configured and no core.hooksPath. Not recorded as a run.
-function lookupAnswer(command) {
+// with a work tree at `cwd`, `origin` configured, no core.hooksPath and its
+// git folder at `.git`. Not recorded as a run.
+function lookupAnswer(command, cwd) {
   if (command.kind === "shell" || command.program !== "git") {
     return null;
   }
@@ -22,20 +20,23 @@ function lookupAnswer(command) {
     timedOut: false,
     aborted: false,
   });
-  const last = command.args[command.args.length - 1];
-  if (last === "remote") {
-    return answer(0, "origin\n");
-  }
-  if (last === "core.hooksPath") {
-    return answer(1, "");
-  }
-  return null;
+  const answers = {
+    "--is-bare-repository": answer(0, "false\n"),
+    "--show-toplevel": answer(0, `${cwd}\n`),
+    remote: answer(0, "origin\n"),
+    "core.hooksPath": answer(1, ""),
+    "--git-common-dir": answer(0, ".git\n"),
+  };
+  return answers[command.args[command.args.length - 1]] ?? null;
 }
 
+// A host that records each run and runs nothing: `fail-me` exits 1, every
+// other command exits 0 with no output. `sandbox` is what its subprocess
+// part reports.
 function recordingHost(cwd, sandbox, runs) {
   const base = nodeHost({ cwd });
   const run = async (command, options = {}) => {
-    const lookup = lookupAnswer(command);
+    const lookup = lookupAnswer(command, cwd);
     if (lookup !== null) {
       return lookup;
     }

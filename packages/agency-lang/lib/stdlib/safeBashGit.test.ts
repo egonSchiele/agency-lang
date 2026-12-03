@@ -6,6 +6,7 @@ import {
   _worktreeTarget,
   WORKTREE_EXISTS,
   WORKTREE_IN_GIT,
+  WORKTREE_IN_GIT_DIR,
   WORKTREE_IN_HOOKS,
   WORKTREE_OUTSIDE,
 } from "./safeBashGit.js";
@@ -75,5 +76,16 @@ describe("_worktreeTarget", () => {
   it("refuses a path at or under core.hooksPath", async () => {
     expect((await _worktreeTarget(".husky/_", repo, hooks)).problem).toBe(WORKTREE_IN_HOOKS);
     expect((await _worktreeTarget(".worktrees/new", repo, hooks)).problem).toBe("");
+  });
+
+  it("refuses a path at or under the git folder, when it is not named `.git`", async () => {
+    // A `.git` file pointing at `gd/`, as `git init --separate-git-dir` makes.
+    const gitDir = path.join(repo, "gd");
+    fs.mkdirSync(path.join(gitDir, "hooks"), { recursive: true });
+    expect((await _worktreeTarget("gd/newdir", repo, "", gitDir)).problem).toBe(
+      WORKTREE_IN_GIT_DIR,
+    );
+    expect((await _worktreeTarget("gd/hooks", repo, "", gitDir)).problem).toBe(WORKTREE_EXISTS);
+    expect((await _worktreeTarget(".worktrees/new", repo, "", gitDir)).problem).toBe("");
   });
 });

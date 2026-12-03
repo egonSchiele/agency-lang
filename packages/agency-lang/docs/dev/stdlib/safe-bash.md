@@ -1683,7 +1683,7 @@ Remote:
 | Command | Effect |
 |---|---|
 | `push [-u] <remote> <branch>` | `push { cwd, remote, branch, setUpstream }` |
-| `fetch [<remote> [<ref>]]` | `fetch { cwd, remote, ref }`, "" for what was left out |
+| `fetch <remote> [<ref>]` | `fetch { cwd, remote, ref }`, `ref` "" when left out |
 
 `commit -a` asks for the staging as well as the commit. The add's `all:
 true` describes staging everything, which is slightly more than `-a`
@@ -1703,8 +1703,10 @@ read, so each takes only its own. The path has a rule only when
    and `cd .git && git worktree add hooks x` names git's own folder); and
 4. it is not at or under the repository's `core.hooksPath`, which the
    lookup pass reads and resolves from the top of the work tree (husky's
-   `.husky`): git runs the branch's post-checkout from a hooks folder it
-   filled.
+   `.husky`), nor at or under its git folder (`git rev-parse
+   --git-common-dir`), which `--separate-git-dir` or a `.git` file can put
+   inside the work tree under any name: git runs the branch's
+   post-checkout from a hooks folder it filled.
 
 The command runs with the real path the payload names. `target` means
 what git does with the word, so the payload is true without a lookup:
@@ -1723,8 +1725,15 @@ another place, and it must be a remote the repository has configured
 path or a URL, from the top of the work tree whatever folder the command
 runs in, and tries `<name>.git` too, so a bare repository made in the
 sandbox (`git init --bare evil` or `evil.git`) would run its own hooks on
-`git push evil b`. A bare `git fetch` uses git's default remote, which is
-configured, so it needs no lookup. The branch must be a plain branch name
+`git push evil b`. A bare `git fetch` has no rule either: with no upstream
+and no configured `origin`, git falls back to `.git/remotes/origin` or
+`.git/branches/origin`, which a sandboxed command can write and `git
+remote` doesn't list, so the model names a configured remote. Nor does a
+push, fetch or worktree add where git finds no work tree (`git rev-parse
+--is-bare-repository` prints `true`, or `--show-toplevel` fails): a bare
+repository the sandbox made would run its own hooks, and the
+`safe.bareRepository=explicit` safeBash adds is ignored by git older than
+2.38, so this check doesn't depend on git's version. The branch must be a plain branch name
 (`plainBranchName`): an allowlist of letters, digits, `.`, `_`, `/` and
 `-`, so no refspec (`a:b`, `+a`), no `HEAD` or `refs/…`, and nothing bash
 would read, because the name is written back into the command. The push
@@ -2119,8 +2128,9 @@ The lookup is the one thing safeBash runs before an approval, and after
 `_gitRun`, which puts the hardening flags on the command and removes the
 `GIT_*` variables, and `git remote get-url` runs no hook or pager. The
 same pass reads what a git push, fetch or worktree add needs
-(`_gitFolderFacts`: `git remote`, `git config --get core.hooksPath`,
-`git rev-parse --show-toplevel`), and the answers ride on the same value
+(`_gitFolderFacts`: `git rev-parse --is-bare-repository` and
+`--show-toplevel`, `git remote`, `git config --get core.hooksPath`, and
+`git rev-parse --git-common-dir`), and the answers ride on the same value
 into the second plan and every step's check.
 
 A line gets one lookup. When its commands need lookups in two folders,

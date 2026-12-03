@@ -3503,7 +3503,8 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found:
   }
   const facts = gitFactsFor(cwd, found)?
   const hooksPath = if (facts == null) then "" else facts.hooksPath ?? ""
-  const checked = try _worktreeTarget(args.names[0].text, cwd, hooksPath)
+  const gitDir = if (facts == null) then "" else facts.gitDir ?? ""
+  const checked = try _worktreeTarget(args.names[0].text, cwd, hooksPath, gitDir)
   if (isFailure(checked)) {
     return checked
   }
@@ -3537,13 +3538,19 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found:
 
 /* The repository facts the lookup pass found for `cwd`: null when the line
   has not been looked up yet, so the rule asks for a lookup of `cwd`. A
-  line gets one lookup, so a git command in another folder has no rule. */
+  line gets one lookup, so a git command in another folder has no rule.
+  Nor does one where git finds no work tree: a bare repository the sandbox
+  made would run its own hooks, and `safe.bareRepository=explicit` only
+  stops that on git 2.38 and later. */
 def gitFactsFor(cwd: string, found: GhRepo | null): Result<GhRepo | null> {
   if (found == null || found.remotes == null) {
     return success(null)
   }
   if (found.gitFolder != cwd) {
     return failure("the line's git commands run in more than one folder, and one lookup covers one")
+  }
+  if (found.workTree != true) {
+    return failure("git finds no work tree here (a bare repository, or no repository), so this git command has no rule")
   }
   return success(found)
 }
@@ -3614,26 +3621,26 @@ def withoutImplicitBare(command: SimpleCommand): SimpleCommand {
   return { ...command, args: [...command.args.slice(0, fixed), ...guard, ...command.args.slice(fixed)] }
 }
 
-// `git fetch`, `git fetch <remote>`, or `git fetch <remote> <ref>`. A bare
-// `git fetch` uses git's default remote, which is configured, so it needs
-// no lookup.
+// `git fetch <remote>` or `git fetch <remote> <ref>`. A bare `git fetch`
+// has no rule: with no upstream and no configured `origin`, git falls back
+// to `.git/remotes/origin` or `.git/branches/origin`, which a sandboxed
+// command can write and `git remote` doesn't list, so the remote must be
+// named and configured.
 @capabilities(fileRead)
 def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
   const args = gitArgsFor("fetch", words, GIT_FETCH_FLAGS, "names", cwd)?
+  if (args.names.length == 0) {
+    return failure("`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list")
+  }
   if (args.names.length > 2) {
     return failure("`git fetch` takes at most a remote and a ref")
   }
-  let remote = ""
-  let lookup: string | null = null
-  if (args.names.length > 0) {
-    remote = plainRemoteName(args.names[0].text)?
-    const facts = gitFactsFor(cwd, found)?
-    if (facts == null) {
-      lookup = cwd
-    } else {
-      remote = configuredRemote(remote, facts)?
-    }
+  let remote = plainRemoteName(args.names[0].text)?
+  const facts = gitFactsFor(cwd, found)?
+  if (facts != null) {
+    remote = configuredRemote(remote, facts)?
   }
+  const lookup = if (facts == null) then cwd else null
   let ref = ""
   if (args.names.length == 2) {
     ref = plainBranchName(args.names[1].text)?
@@ -6499,7 +6506,14 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
     if (facts is failure(why)) {
       return failure("could not read the repository in ${folder}: ${why}")
     }
-    found = { ...found, gitFolder: folder, remotes: facts.value.remotes, hooksPath: facts.value.hooksPath }
+    found = {
+      ...found,
+      gitFolder: folder,
+      workTree: facts.value.workTree,
+      remotes: facts.value.remotes,
+      hooksPath: facts.value.hooksPath,
+      gitDir: facts.value.gitDir
+    }
   }
   return success(planFor(source, cwd, found))
 }

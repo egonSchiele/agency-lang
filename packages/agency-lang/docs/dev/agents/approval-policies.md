@@ -447,7 +447,7 @@ from interrupt data, which a model can influence, so they go through
 
 `SHARED_APPROVAL_SETS` in `lib/runtime/alwaysChoices.ts` names the effect
 sets whose members only read local files. Today that is `FileRead`. An
-effect in a listed set gets three things the others do not:
+effect in a listed set gets two things the others do not:
 
 - **A set-wide answer, `as`.** "Always approve all reads in" saves the
   same scoped rule under every member of the set, so approving a read in a
@@ -456,25 +456,27 @@ effect in a listed set gets three things the others do not:
   beside it is the folder alone, "/x and below", because it follows "in".
 - **A folder step** after `ap` and `as`. The person picks the folder the
   rule covers: the one in the interrupt or a parent.
-- **Rules that match dot folders.** A rule saved for a folder from the
-  folder list sets `matchDotFolders` (see "Rule matching").
 
-The list is explicit, and a new entry has to be checked against all
-three. The GitHub review effects all share `@always(owner, repo)`, so a
+Like every folder rule, the rule saved reaches the dot folders under its
+folder (see "Rule matching"). The list is explicit, and a new entry has to
+be checked against both. The GitHub review effects all share `@always(owner, repo)`, so a
 rule that offered `as` for any set with a uniform scope would let one
 answer to a review comment also approve `std::github::prApprove`.
 
 A second list, `FOLDER_STEP_EFFECTS` in the same file, names effects
-outside a listed set that get the folder step and dot folders but not the
-set-wide answer. Today it holds `std::exec`. `getsFolderStep` is true for
-a member of a listed set and for an effect in this list, and the folder
-step and `withScopedRule` read it. Each entry is a decision. A folder step
-on `std::remove` would let one keystroke approve removals across a much
-larger folder than the interrupt named, so it is not there. `std::exec`
-is, because its folder is where a program starts, and a program started
-in `.worktrees/x` is no riskier than one started in `src`. `ap` on every
-other effect saves the exact scope in the interrupt, with no further
-question.
+outside a listed set that get the folder step but not the set-wide
+answer: `std::exec`, the writes (`std::write`, `std::writeBinary`,
+`std::edit`) and the git writes (`add`, `commit`, `checkout`, `switch`,
+`branchCreate`, `branchDelete`, `stashPush`, `stashPop`, `restore`).
+`getsFolderStep` is true for a member of a listed set and for an effect in
+this list, and the folder step reads it. Each entry is a decision. A
+folder step on `std::remove` would let one keystroke approve removals
+across a much larger folder than the interrupt named, so it is not there.
+`std::exec` is, because its folder is where a program starts, and a
+program started in `.worktrees/x` is no riskier than one started in `src`.
+The writes and git writes are, so a write or a commit in `.worktrees/x`
+can save a rule for the repo the worktree belongs to. `ap` on every other
+effect saves the exact scope in the interrupt, with no further question.
 
 `as` is offered only when every member of the set has the same scope as
 the effect being asked about. Each member's scope is resolved the way
@@ -590,16 +592,10 @@ its own because `AGENCY_AGENT_HOME` can put it outside the home directory,
 and a root is checked on its own because on Windows another drive's root
 does not hold the home directory. When the list would be empty, because
 the interrupt names one of those folders, `as` is not offered and `ap`
-saves the exact scope without `matchDotFolders`, as it did before the
-folder step existed. At most eight folders are listed. `b` goes back to
-the first prompt.
-
-A rule saved for a folder from that list, picked or the only one, sets
-`matchDotFolders` only for an effect that gets the folder step
-(`getsFolderStep`). `withScopedRule`
-(`lib/runtime/interruptPromptOptions.ts`) checks both conditions, the
-folder and the effect, so the flag stays tied to the effects the two lists
-name.
+saves a rule for that folder alone, with no `/**`: every rule reaches dot
+folders now, so `{~,~/**}` would cover `~/.ssh`. `fieldPattern` applies
+the same `tooBroad` test the folder list does. At most eight folders are
+listed. `b` goes back to the first prompt.
 
 An empty folder saves no rule at all, because `{,/**}` would match every
 folder: `buildScopedMatch` returns `{}`, and "always approve when" is not
@@ -607,9 +603,8 @@ offered. The exec tool and safeBash (`resolveCwd`) both name an absolute
 folder, so this only happens for an interrupt raised some other way.
 
 A command run in the home directory itself is the case where the list is
-empty. Its rule pins `cwd` to the home directory and everything below it,
-without dot folders. That is no broader than the `std::exec` rule before
-the folder step, which pinned no folder at all.
+empty. Its rule pins `cwd` to the home directory alone, not the folders
+below it.
 
 Each step is its own `interruptChoice` call, so the log shows up to three
 prompt waits (`_logPromptWait`) for one interrupt.
@@ -671,7 +666,7 @@ give and the policy to carry on with.
   pick can never widen a rule to a folder the list leaves out, such as the
   home directory, or to a prefix of no arguments. A read whose own folder
   is the home directory can still be granted with `ap`, for that folder
-  and without dot folders.
+  alone.
 - **The terminal menu is one caller.** `askUserChoices` turns each option
   into a `ChoiceItem`: `response` becomes `tone`, and "has a step" becomes
   `followUp`. `recordAnswer` calls `policyAfterDecision`, which is what

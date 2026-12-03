@@ -4,6 +4,7 @@ import { builtinEffectSets } from "./effectSets.js";
 import {
   buildScopedMatch,
   decisionForOfferedKey,
+  folderOptions,
   picksWithoutAsking,
   promptOptions,
   resolvePromptOption,
@@ -14,7 +15,7 @@ import {
   type RulePicks,
 } from "./interruptPromptOptions.js";
 import { approvalQuestion, parsePromptAnswer, type Intr } from "./interruptPrompts.js";
-import { MAX_PATTERN_LENGTH, type Policy } from "./policy.js";
+import { checkPolicy, MAX_PATTERN_LENGTH, type Policy } from "./policy.js";
 
 const under = (field: string): ScopedField => ({ field, matchSubpaths: true });
 const exact = (field: string): ScopedField => ({ field, matchSubpaths: false });
@@ -507,5 +508,59 @@ describe("the runtime's own terminal prompt", () => {
     expect(parsePromptAnswer("ap")).toBe("reject");
     expect(parsePromptAnswer("as")).toBe("reject");
     expect(parsePromptAnswer("approve-always-here")).toBe("reject");
+  });
+});
+
+describe("the folder step for writes", () => {
+  const repo = "/r";
+  const writes: PromptContext = {
+    ...contextWith(),
+    registered: {
+      "std::write": [under("dir")],
+      "std::git::commit": [under("cwd")],
+      "std::remove": [under("target")],
+    },
+    dirs: {
+      cwd: repo,
+      home: "/Users/me",
+      agentHome: "/Users/me/.agency-agent",
+      agencyInstallDir: null,
+    },
+  };
+  const folders = (intr: Intr) => folderOptions(intr, writes).map((choice) => choice.path);
+
+  it("a write in .worktrees/x offers the repo folder", () => {
+    const write = interrupt("std::write", { dir: `${repo}/.worktrees/x/src`, filename: "a.ts" });
+    expect(folders(write)).toEqual([
+      `${repo}/.worktrees/x/src`,
+      `${repo}/.worktrees/x`,
+      `${repo}/.worktrees`,
+      repo,
+    ]);
+  });
+
+  it("a commit gets the folder step", () => {
+    const commit = interrupt("std::git::commit", { cwd: `${repo}/.worktrees/x`, message: "m" });
+    expect(folders(commit)).toEqual([`${repo}/.worktrees/x`, `${repo}/.worktrees`, repo]);
+  });
+
+  it("a remove gets no folder step", () => {
+    expect(folders(interrupt("std::remove", { target: `${repo}/.worktrees/x/a.ts` }))).toEqual([]);
+  });
+});
+
+describe("a rule for a folder a rule never covers", () => {
+  it("pins a read in the home folder to that folder alone, so it never reaches ~/.ssh", () => {
+    const inHome = interrupt("std::read", { dir: "/Users/me", filename: "notes.txt" });
+    const { policy } = resolved({ intr: inHome, key: "ap" });
+    expect(policy).toEqual({ "std::read": [{ match: { dir: "/Users/me" }, action: "approve" }] });
+    const sshKey = interrupt("std::read", { dir: "/Users/me/.ssh", filename: "id_ed25519" });
+    expect(checkPolicy(policy, sshKey, context.dirs).type).toBe("propagate");
+  });
+
+  it("keeps the subfolders for a folder inside the home folder", () => {
+    expect(buildScopedMatch(readInProject, context)).toEqual({
+      dir: `{${PROJECT}/src,${PROJECT}/src/**}`,
+    });
   });
 });

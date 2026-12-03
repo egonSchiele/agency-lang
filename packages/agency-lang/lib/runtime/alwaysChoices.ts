@@ -11,19 +11,34 @@ import { isContained } from "../stdlib/isContained.js";
 
 /** Effect sets whose members only read local files, each with the words
  *  the prompt's set-wide answer uses for it: "always approve all reads in".
- *  An effect in one of them gets the set-wide answer, the folder step, and
- *  generated rules that match dot folders. Check a new entry against all
- *  three. */
+ *  An effect in one of them gets the set-wide answer and the folder step.
+ *  Check a new entry against both. */
 export const SHARED_APPROVAL_SETS: Record<string, string> = { FileRead: "all reads" };
 
 const SHARED_SET_NAMES = Object.keys(SHARED_APPROVAL_SETS);
 
-/** Effects outside a shared set that still get the folder step and rules
- *  that reach dot folders. Each entry is a decision: the folder step lets
- *  one key press widen a rule to a parent folder, so an effect such as
- *  `std::remove` must not be here. `std::exec` is, because its folder is
- *  where a program starts, and `.worktrees/x` is no riskier than `src`. */
-export const FOLDER_STEP_EFFECTS: string[] = ["std::exec"];
+/** Effects outside a shared set that still get the folder step. Each entry
+ *  is a decision: the folder step lets one key press widen a rule to a
+ *  parent folder, so an effect such as `std::remove` must not be here.
+ *  `std::exec` is, because its folder is where a program starts, and
+ *  `.worktrees/x` is no riskier than `src`. Writes, edits and git writes
+ *  are, so a write in `.worktrees/x` can save a rule for the repo. Add an
+ *  entry; don't reassign the list. */
+export const FOLDER_STEP_EFFECTS: string[] = [
+  "std::exec",
+  "std::write",
+  "std::writeBinary",
+  "std::edit",
+  "std::git::add",
+  "std::git::commit",
+  "std::git::checkout",
+  "std::git::switch",
+  "std::git::branchCreate",
+  "std::git::branchDelete",
+  "std::git::stashPush",
+  "std::git::stashPop",
+  "std::git::restore",
+];
 
 /** True when a rule for `effect` may be widened to a parent folder. */
 export function getsFolderStep(effect: string, sets: Record<string, EffectSetInfo>): boolean {

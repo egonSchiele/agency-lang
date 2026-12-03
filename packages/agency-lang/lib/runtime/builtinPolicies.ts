@@ -342,9 +342,9 @@ export function withWritesPolicy(baseDir: string): Policy {
     "std::git::stashPush": cwdRule,
     "std::git::stashPop": cwdRule,
     "std::git::restore": cwdRule,
-    // A push, a fetch and a pull request reach another computer, so they
-    // are left to the person even here.
     "std::git::worktreeAdd": cwdRule,
+    // No rule for std::git::push, std::git::fetch or std::github::prCreate:
+    // they reach another computer, so they are left to the person even here.
   };
 }
 

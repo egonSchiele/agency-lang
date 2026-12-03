@@ -466,9 +466,8 @@ answer to a review comment also approve `std::github::prApprove`.
 
 A second list, `FOLDER_STEP_EFFECTS` in the same file, names effects
 outside a listed set that get the folder step and dot folders but not the
-set-wide answer. It holds `std::exec` and the git effects whose folder is
-the repository a rule covers (among them `std::git::worktreeAdd`,
-`std::git::push` and `std::git::fetch`). `getsFolderStep` is true for
+set-wide answer. It holds `std::exec`, `std::git::worktreeAdd`,
+`std::git::push` and `std::git::fetch`. `getsFolderStep` is true for
 a member of a listed set and for an effect in this list, and the folder
 step and `withScopedRule` read it. Each entry is a decision. A folder step
 on `std::remove` would let one keystroke approve removals across a much

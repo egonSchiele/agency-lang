@@ -101,8 +101,8 @@ step decides for itself" below). An `agency <sub> <file>` line
 runs in-process through `std::agency`.
 
 `bash`: everything else. Narrow when every command was recognized: a git
-command with a rule, see "git" below; a `gh` read with a rule, see "gh"
-below; a grep of named files and folders, a read of named files, a listing of named folders, a find, a
+command with a rule, see "git" below; a `gh` read with a rule or a `gh
+pr create` its rule describes, see "gh" below; a grep of named files and folders, a read of named files, a listing of named folders, a find, a
 program safeBash has no rule for (`std::exec`), a redirect contributing
 `std::write` or `std::read`), broad otherwise.
 
@@ -1692,19 +1692,24 @@ read, so each takes only its own. The path must be inside the folder the
 command runs in: it is resolved with links followed, and folders that
 don't exist yet (`.worktrees` on a repository's first worktree) are kept
 under the deepest one that does. A path with `..`, an absolute path
-elsewhere, or a path through a link that points out has no rule. The
+elsewhere, a path through a link that points out, or a path with a
+`.git` folder anywhere below the command's folder has no rule. The
 command runs with the absolute path the payload names. `target` means
 what git does with the word, so the payload is true without a lookup:
 the local branch of that name, else a new branch tracking a remote one of
-that name, else that commit, detached. The `-b` name must be a plain
-branch name. Left out: `-B`, `-f`/`--force`, `--detach`, `--orphan`,
+that name, else that commit, detached. A target or start point that git
+reads as a shorthand (`@`, `@{-1}`, anything starting with `-`) has no
+rule. The `-b` name must be a plain branch name. Left out: `-B`, `-f`/`--force`, `--detach`, `--orphan`,
 `--lock`, `--no-checkout`, `--track`/`--no-track`, and `worktree remove`.
 
 **`push`.** The remote and the branch must both be named, so a rule can
 match on the branch. A bare `git push`, or one with only a remote, has no
 rule, since git would pick the branch. The remote must be a plain name
 (`plainRemoteName`), not a path, a URL or `.`, which would push to
-another place. The branch must be a plain branch name
+another place, and it must name nothing on disk in the command's folder:
+git reads a folder of that name as the remote itself, so a bare
+repository made in the sandbox (`git init --bare evil`) would run its own
+hooks on `git push evil b`. The branch must be a plain branch name
 (`plainBranchName`): an allowlist of letters, digits, `.`, `_`, `/` and
 `-`, so no refspec (`a:b`, `+a`), no `HEAD` or `refs/…`, and nothing bash
 would read, because the name is written back into the command. The push
@@ -1984,10 +1989,23 @@ read-only.
 the sandbox by themselves (see "Leaving by itself" under "The sandbox").
 The sandbox keeps `.git/hooks` read-only to a sandboxed command, but a
 file tool, or a command that left the sandbox earlier, can write a hook,
-and the next push or worktree add then runs it unsandboxed. An agent that
-wants git's own files out of reach keeps its file tools out of `.git`;
-Perry does this with file limits (Perry's spec
-`2026-12-03-folder-approvals-design.md`, section 4).
+and the next push or worktree add then runs it unsandboxed. So can a
+sandboxed command when `core.hooksPath` points inside a work tree the
+sandbox doesn't protect by path (husky's `.husky/` in a worktree or a
+nested repository; only the chat's own repository's hooks path is
+protected, `docs/dev/runtime/host.md`). Under `with-writes` a worktree add
+then runs that hook with no question. An agent that wants git's own
+files out of reach keeps its file tools out of `.git`; Perry does this
+with file limits (Perry's spec `2026-12-03-folder-approvals-design.md`,
+section 4).
+
+A worktree add never makes a checkout inside a `.git` folder: `git
+worktree add .git/hooks evil` would fill the hooks folder with the
+branch's files and run its post-checkout from there. And push, fetch and
+worktree add run with `-c safe.bareRepository=explicit`, with a remote
+word that names nothing on disk, so a bare repository made in the sandbox
+(`git init --bare evil`) is never the remote, nor the repository after a
+`cd evil`.
 
 ## gh
 
@@ -2988,13 +3006,19 @@ A line leaves only when **every** command in it is one of these, a
 unasked: in `gh pr view 5 && pnpm test`, a saved rule for `pnpm test`
 would run the project's test script with the network. Such a line stays
 in, as before, and the model may still ask to leave with a reason. A
-filter that reads a file raises a question that isn't the gh or git
-command's, which keeps the line in. `tee` writes and has no place in the
-list. `sed` has no rule (`sed 'w file'`, `e`), and a program fed by a
-pipe, such as `jq`, has none either, so a line with one is broad and
-stays in. A broad line names no effects to check, so it leaves only when
-every command in it is `gh`. A broad git line (`git push --force`)
-stays in. A job never leaves by itself: its runner has a host of its own.
+line that mixes kinds (`git push -u origin x && gh pr create …`) gives
+each kind's reason, joined in the table's order. Every question must
+belong to one of these commands: a file question with no command of its
+own (gh's `--body-file` read, a redirect's write) is allowed, but not
+beside a filter, which could have raised it by reading a file. Any other
+question, such as `git status`'s, keeps the line in. `tee` writes and has
+no place in the list. `sed` has no rule (`sed 'w file'`, `e`), and a
+program fed by a pipe, such as `jq`, has none either, so a line with one
+is broad and stays in. A broad line names no effects to check, so it
+leaves only when every command in it is `gh`: a broad gh line with a
+`cd` stays in where a narrow one leaves, which only costs a failed first
+try. A broad git line (`git push --force`) stays in. A job never leaves
+by itself: its runner has a host of its own.
 
 **What leaving still allows.** A sandboxed command cannot plant a program
 for git to run later: in every repo, what git reads to decide that is

@@ -1,9 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import os from "os";
 import path from "path";
 import { NO_FILE_LIMITS } from "./fileLimits.js";
 import { _prepareFile } from "./fs.js";
+
+/** Whether the temp folder's filesystem ignores case (APFS, by default). */
+function ignoresCase(): boolean {
+  const probeDir = mkdtempSync(path.join(os.tmpdir(), "prepare-file-case-"));
+  try {
+    writeFileSync(path.join(probeDir, "probe"), "x");
+    return existsSync(path.join(probeDir, "PROBE"));
+  } finally {
+    rmSync(probeDir, { recursive: true, force: true });
+  }
+}
 
 // `baseDir` is a link to the fixture folder, so a `./...` entry in a limit
 // list is spelled with the real path, as it is when `.` is substituted.
@@ -70,6 +89,37 @@ describe("_prepareFile", () => {
     await expect(
       _prepareFile(path.join(base, "repo", ".git", "config"), "read", false, limits, ""),
     ).rejects.toThrow("(disallowedDirs: `**/.git`)");
+  });
+
+  it.runIf(ignoresCase())(
+    "refuses a disallowed folder spelled in another case, and names it as it is on disk",
+    async () => {
+      mkdirSync(path.join(fixture, "repo", ".git", "hooks"), { recursive: true });
+      const limits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/.git"] };
+      await expect(
+        _prepareFile("repo/.GIT/hooks/pre-commit", "write", true, limits, base),
+      ).rejects.toThrow("disallowedDirs");
+      const found = await _prepareFile(
+        "REPO/.Git/hooks/pre-commit",
+        "write",
+        true,
+        NO_FILE_LIMITS,
+        base,
+      );
+      expect(found).toEqual({
+        dir: path.join(fixture, "repo", ".git", "hooks"),
+        filename: "pre-commit",
+      });
+    },
+  );
+
+  it.runIf(ignoresCase())("matches an entry spelled in another case", async () => {
+    mkdirSync(path.join(fixture, "repo"));
+    writeFileSync(path.join(fixture, "repo", "a.txt"), "x");
+    const limits = { ...NO_FILE_LIMITS, disallowedDirs: [path.join(base, "REPO")] };
+    await expect(_prepareFile("repo/a.txt", "read", false, limits, base)).rejects.toThrow(
+      "disallowedDirs",
+    );
   });
 
   it("returns the real folder and name when nothing is limited", async () => {

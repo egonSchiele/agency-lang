@@ -46,16 +46,25 @@ export function root(dir: string, base: string = process.cwd()): Root {
 }
 
 /** The one realpath walker. Existing components are resolved through
- *  healthy symlinks. A dangling link or a loop fails closed. Only a
- *  missing component ends the walk, keeping the rest lexical, so a
- *  directory that does not exist yet still has a real spelling. */
+ *  healthy symlinks and spelled as they are on disk, so on a filesystem
+ *  that ignores case (APFS) `.GIT` comes back as `.git`. A dangling link
+ *  or a loop fails closed. Only a missing component ends the walk, keeping
+ *  the rest lexical, so a directory that does not exist yet still has a
+ *  real spelling. */
 function walkSpelling(target: string): string {
   const parsed = path.parse(target);
   const segments = target
     .slice(parsed.root.length)
     .split(path.sep)
     .filter((segment) => segment !== "");
-  let current = parsed.root;
+  const walked = walkExisting(parsed.root, segments);
+  return path.join(fs.realpathSync.native(walked.existing), ...walked.missing);
+}
+
+/** The existing part of a path with its links resolved, and the missing
+ *  segments after it, as written. */
+function walkExisting(root: string, segments: string[]): { existing: string; missing: string[] } {
+  let current = root;
   for (let i = 0; i < segments.length; i++) {
     const next = path.join(current, segments[i]);
     let info: Stats;
@@ -65,7 +74,7 @@ function walkSpelling(target: string): string {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         throw error;
       }
-      return path.join(next, ...segments.slice(i + 1));
+      return { existing: current, missing: segments.slice(i) };
     }
     if (!info.isSymbolicLink()) {
       current = next;
@@ -80,7 +89,7 @@ function walkSpelling(target: string): string {
       throw error;
     }
   }
-  return current;
+  return { existing: current, missing: [] };
 }
 
 /** Join `target` under the root and validate it: no absolute path, no `~`,

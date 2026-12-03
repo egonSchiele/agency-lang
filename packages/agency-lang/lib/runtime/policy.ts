@@ -288,13 +288,23 @@ function isScalar(value: unknown): value is string | number | boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
+/** Whether a pattern names `.`: standing alone, as a `./` prefix, or as a
+ *  brace alternative, as `substituteDot` reads it. */
+function namesDot(pattern: string): boolean {
+  return /(^|\{|,)\.(?=$|\/|,|\})/.test(pattern);
+}
+
 function matchesScalar(key: string, pattern: string, value: string, dirs: PolicyDirs): boolean {
   // The raw pattern first (relative values match relative patterns as
   // before), then the cwd-resolved form for dir patterns, so `.` gains its
   // meaning without taking any match away. A `.` rule in a run launched in
   // the home folder (or a folder holding it or the agent home) does not
   // reach dot folders: there `{.,./**}` would cover `~/.ssh`.
-  const raw = matchesGlob(stripDotSlash(value), stripDotSlash(pattern));
+  // An absolute value against a path pattern that names `.` is left to the
+  // `.` branch: read raw, `./**` loses its `./` and becomes `**`, which
+  // matches every absolute path, `~/.ssh` included, from any run folder.
+  const dotOnly = DOT_FIELDS.includes(key) && path.isAbsolute(value) && namesDot(pattern);
+  const raw = !dotOnly && matchesGlob(stripDotSlash(value), stripDotSlash(pattern));
   const viaDot =
     !raw &&
     DOT_FIELDS.includes(key) &&
@@ -303,9 +313,12 @@ function matchesScalar(key: string, pattern: string, value: string, dirs: Policy
       stripDotSlash(substituteDot(pattern, dirs.cwd)),
       !tooBroad(dirs.cwd, dirs),
     );
+  // The placeholder branch would read `./**` raw too (picomatch drops a
+  // leading `./`), so a pattern that names `.` is the `.` branch's alone.
   const viaPlaceholders =
     !raw &&
     !viaDot &&
+    !dotOnly &&
     PLACEHOLDER_FIELDS.includes(key) &&
     matchesGlob(stripDotSlash(value), substitutePlaceholders(pattern, dirs));
   return raw || viaDot || viaPlaceholders;

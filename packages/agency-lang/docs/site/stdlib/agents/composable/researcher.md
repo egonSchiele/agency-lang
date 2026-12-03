@@ -14,29 +14,44 @@ and the shared-conversation handoff behavior.
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return source lookup tools for the composable researcher.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/composable/researcher.agency#L17))
+**Throws:** `std::read`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/composable/researcher.agency#L18))
 
 ### researcherAgent
 
 ```ts
-researcherAgent(topic: string): string
+researcherAgent(topic: string, fileLimits: FileLimits | null = null): string
 ```
 
 Research a topic with source tools and return a cited answer.
 
 **Parameters:**
 
-| Name | Type | Default |
-|---|---|---|
-| topic | `string` |  |
+| Name | Type | Default | Description |
+|---|---|---|---|
+| topic | `string` |  | What to research |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/composable/researcher.agency#L45))
+**Throws:** `std::read`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/composable/researcher.agency#L48))

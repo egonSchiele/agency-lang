@@ -37,14 +37,18 @@ export type WriteFailure = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/coding.agency#L43))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/coding.agency#L44))
 
 ## Functions
 
 ### buildTools
 
 ```ts
-buildTools(strict: boolean = false, projectTools: boolean = true): any[]
+buildTools(
+  strict: boolean = false,
+  projectTools: boolean = true,
+  fileLimits: FileLimits | null = null,
+): any[]
 ```
 
 Return documentation, source checks, project lookups, and fetch tools for an Agency writer.
@@ -55,10 +59,11 @@ Return documentation, source checks, project lookups, and fetch tools for an Age
 |---|---|---|---|
 | strict | `boolean` | false | Offer the typecheck restrictions used by sandboxed compilation. |
 | projectTools | `boolean` | true | False omits the file and Git lookup tools. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none. |
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/coding.agency#L223))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/coding.agency#L224))
 
 ### agencyCodingAgent
 
@@ -77,6 +82,7 @@ agencyCodingAgent(
   dir: string = "",
   strict: boolean = false,
   projectTools: boolean = true,
+  fileLimits: FileLimits | null = null,
 ): Result<string, WriteFailure>
 ```
 
@@ -100,6 +106,7 @@ Generate checked Agency source for a task, returning source text for the caller 
 | dir | `string` | "" | Base directory for the source's relative imports. |
 | strict | `boolean` | false | True checks drafts with the restrictions used by sandboxed compilation. |
 | projectTools | `boolean` | true | False omits project file and Git lookup tools. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the project file tools, or null for none. |
 
 **Returns:** `Result<string, WriteFailure>`
 
@@ -107,4 +114,4 @@ Generate checked Agency source for a task, returning source text for the caller 
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/coding.agency#L414))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/coding.agency#L417))

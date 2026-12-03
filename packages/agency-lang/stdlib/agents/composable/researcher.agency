@@ -1,5 +1,6 @@
 import { hostedSearchTools, searchTools } from "std::agents/lib/search"
-import { webTools, spillTools } from "std::agents/lib/toolkits"
+import { limited, webTools, spillTools } from "std::agents/lib/toolkits"
+import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 import { systemMessage } from "std::thread"
 import { AGENT_SPILL_OVER } from "std::agents/lib/shared"
@@ -14,11 +15,13 @@ and the shared-conversation handoff behavior.
 
 static const skills = agentSkill("researcher")
 
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return source lookup tools for the composable researcher.
+
+  @param fileLimits - File limits bound on the read tool, or null for none
   """
-  return [...webTools(), ...spillTools(), read.partial(useAgentCwd: true), ...searchTools(), skills]
+  return [...webTools(), ...spillTools(), limited(read.partial(useAgentCwd: true), fileLimits), ...searchTools(), skills]
 }
 
 static const systemPrompt = """You are a research analyst. Your job is to answer the task accurately using your source tools, not from memory.
@@ -42,16 +45,19 @@ static const systemPrompt = """You are a research analyst. Your job is to answer
 - If your tools cannot retrieve the needed information, say so plainly and report what you tried. A partial answer with honest gaps beats a complete-looking answer with guesses.
 """
 
-export def researcherAgent(topic: string): string {
+export def researcherAgent(topic: string, fileLimits: FileLimits | null = null): string {
   """
   Research a topic with source tools and return a cited answer.
+
+  @param topic - What to research
+  @param fileLimits - File limits bound on the read tool, or null for none
   """
 
   thread {
     systemMessage(systemPrompt)
     const result = llm(
       "Please research this topic: <topic>${topic}</topic>",
-      tools: [...buildTools()],
+      tools: [...buildTools(fileLimits)],
       spillToolResultsOver: AGENT_SPILL_OVER,
       hostedTools: hostedSearchTools(),
     )

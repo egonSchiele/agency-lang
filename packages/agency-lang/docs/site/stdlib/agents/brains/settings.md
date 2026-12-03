@@ -47,11 +47,15 @@ export type AgentSettings = {
   systemPrompt?: string;
   // Whether the main agent gets `learn`, which learns new tools as it works
   // (std::agents/lib/learnTool). Missing means off.
-  learn?: boolean
+  learn?: boolean;
+  // The file limits every file and shell tool the call hands out is bound
+  // with (see "File limits" in docs/dev/stdlib/safe-bash.md). Missing means
+  // none.
+  fileLimits?: FileLimits
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L10))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L11))
 
 ### ModelChoice
 
@@ -65,9 +69,27 @@ export type ModelChoice = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L56))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L70))
 
 ## Functions
+
+### fileLimitsOf
+
+```ts
+fileLimitsOf(settings: AgentSettings): FileLimits
+```
+
+Return the call's file limits, or no limits when it sets none.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| settings | [AgentSettings](#agentsettings) |  | The call's settings |
+
+**Returns:** [FileLimits](../../index.md#filelimits)
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L45))
 
 ### promptFor
 
@@ -87,7 +109,7 @@ Return the prompt a brain puts on the thread: the call's `systemPrompt`
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L40))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L54))
 
 ### commandJudgeFor
 
@@ -107,7 +129,7 @@ Return the judge for broad shell lines, or null when no judge model is
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L62))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L76))
 
 ### commandJudgeOf
 
@@ -125,4 +147,4 @@ Return the call's judge for broad shell lines, or null when it has none.
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L79))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L93))

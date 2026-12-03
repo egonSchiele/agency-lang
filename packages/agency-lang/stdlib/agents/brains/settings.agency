@@ -3,6 +3,7 @@
   share. `agencyAgent` in `std::agents/agency` builds the record from its
   parameters.
 */
+import { FileLimits, NO_FILE_LIMITS } from "std::index"
 
 /** What a brain and its subagent wrappers need to know about one call. An
   empty model or provider means the ambient one, which `setModel` or
@@ -34,7 +35,20 @@ export type AgentSettings = {
   systemPrompt?: string;
   // Whether the main agent gets `learn`, which learns new tools as it works
   // (std::agents/lib/learnTool). Missing means off.
-  learn?: boolean
+  learn?: boolean;
+  // The file limits every file and shell tool the call hands out is bound
+  // with (see "File limits" in docs/dev/stdlib/safe-bash.md). Missing means
+  // none.
+  fileLimits?: FileLimits
+}
+
+export def fileLimitsOf(settings: AgentSettings): FileLimits {
+  """
+  Return the call's file limits, or no limits when it sets none.
+
+  @param settings - The call's settings
+  """
+  return settings.fileLimits ?? NO_FILE_LIMITS
 }
 
 export def promptFor(settings: AgentSettings, own: string): string {

@@ -32,21 +32,27 @@ export type TsReviewEvalInput = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L218))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L227))
 
 ## Functions
 
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return repository and web lookup tools for TypeScript reviews.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L85))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L86))
 
 ### typescriptReviewAgent
 
@@ -62,6 +68,7 @@ typescriptReviewAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<Feedback[]>
 ```
 
@@ -82,9 +89,10 @@ Review TypeScript readability, architecture, and project conventions.
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
 | session | `string` | "" | Name a conversation to reuse across calls, or "" for an isolated thread. |
 | extraTools | `any[]` | [] | Tools added to the repository and source lookup tools. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none. |
 
 **Returns:** `Result<Feedback[]>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L145))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L149))

@@ -32,21 +32,27 @@ export type WritingReviewEvalInput = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L507))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L528))
 
 ## Functions
 
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the writing reviewer's file editing, skill, and communication tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the file tools, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L339))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L350))
 
 ### writingReviewAgent
 
@@ -63,6 +69,7 @@ writingReviewAgent(
   session: string = "",
   extraTools: any[] = [],
   failOpen: boolean = true,
+  fileLimits: FileLimits | null = null,
 ): Result<Feedback[]>
 ```
 
@@ -83,9 +90,10 @@ Review prose for readability and return findings, applying edits only when reque
 | session | `string` | "" | Name a conversation for the main review, or "" for an isolated thread. |
 | extraTools | `any[]` | [] | Tools added to the main review only. |
 | failOpen | `boolean` | true | False returns review failures, while saved partial findings can still succeed. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the file tools, or null for none. |
 
 **Returns:** `Result<Feedback[]>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L394))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L408))

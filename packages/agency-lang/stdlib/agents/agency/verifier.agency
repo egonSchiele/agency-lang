@@ -3,6 +3,7 @@ import { Feedback, failOpenFeedback } from "std::agents/lib/feedback"
 import { AGENT_SPILL_OVER, llmOptions } from "std::agents/lib/shared"
 import { readOnlyFileTools, readOnlyGitTools, shellTools } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
+import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 import { systemMessage, threadIsNew } from "std::thread"
 
@@ -28,11 +29,13 @@ static const skills = agentSkill("agency/verifier")
 // The verifier reads and measures what the program left behind. It has no
 // write tools, because a verifier that can fix things is no longer a
 // verifier.
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return the Agency verifier's file inspection and command execution tools.
+
+  @param fileLimits - File limits bound on the file and shell tools, or null for none
   """
-  return [...readOnlyFileTools(), ...readOnlyGitTools(), ...shellTools(), skills]
+  return [...readOnlyFileTools(fileLimits), ...readOnlyGitTools(), ...shellTools(fileLimits), skills]
 }
 
 def judgeResult(
@@ -41,6 +44,7 @@ def judgeResult(
   model: string,
   provider: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   if (threadIsNew()) {
     systemMessage(systemPrompt)
@@ -58,7 +62,7 @@ ${data}
     llmOptions(
       model: model,
       provider: provider,
-      tools: buildTools().concat(extraTools).concat([saveDraft]),
+      tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft]),
       spillToolResultsOver: AGENT_SPILL_OVER,
     ),
   )
@@ -74,6 +78,7 @@ def runAndJudge(
   provider: string,
   session: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   const ran = runCode(source)
   if (ran is failure(err)) {
@@ -87,6 +92,7 @@ def runAndJudge(
       model: model,
       provider: provider,
       extraTools: extraTools,
+      fileLimits: fileLimits,
     )
   }
 }
@@ -100,6 +106,7 @@ export def agencyVerifierAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<Feedback[]> {
   """
   Run an Agency program and judge its result against a task.
@@ -111,6 +118,7 @@ export def agencyVerifierAgent(
   @param provider - Provider for the judgment model, ignored when model is empty.
   @param session - Name a judgment conversation to reuse, or "" for an isolated thread.
   @param extraTools - Additional tools for judging the program's result.
+  @param fileLimits - File limits bound on the file and shell tools, or null for none.
   """
   return failOpenFeedback(agencyVerifyUnderBudget(
     source: source,
@@ -119,6 +127,7 @@ export def agencyVerifierAgent(
     provider: provider,
     session: session,
     extraTools: extraTools,
+    fileLimits: fileLimits,
     maxCost: maxCost,
     maxTime: maxTime,
   ))
@@ -136,6 +145,7 @@ def agencyVerifyUnderBudget(
   provider: string,
   session: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
   maxCost: number,
   maxTime: number,
 ): Result<Feedback[]> {
@@ -146,5 +156,6 @@ def agencyVerifyUnderBudget(
     provider: provider,
     session: session,
     extraTools: extraTools,
+    fileLimits: fileLimits,
   )
 }

@@ -6,6 +6,7 @@ import {
   readOnlyFileTools,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
+import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 import { systemMessage } from "std::thread"
 
@@ -40,11 +41,13 @@ Agency is not TypeScript, Python, or Rust, and the differences are exactly where
 
 Ground each claim in what you read, and name the page. When the docs do not answer the question, say so rather than filling the gap from another language. You can read the user's own Agency files and typecheck a snippet to check an answer, but you cannot change anything."""
 
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return bundled documentation, project lookup, and Agency source-checking tools.
+
+  @param fileLimits - File limits bound on the tools that read files, or null for none
   """
-  return [...agencyDocTools(), ...agencyCodeTools(), ...readOnlyFileTools(), skills]
+  return [...agencyDocTools(), ...agencyCodeTools(fileLimits), ...readOnlyFileTools(fileLimits), skills]
 }
 
 def answer(
@@ -54,6 +57,7 @@ def answer(
   provider: string,
   extraTools: any[],
   offerSaveDraft: boolean,
+  fileLimits: FileLimits | null,
 ): string {
   systemMessage(systemPrompt, expires: "llmCall")
   return llm(
@@ -61,7 +65,7 @@ def answer(
     llmOptions(
       model: model,
       provider: provider,
-      tools: buildTools().concat(extraTools).concat(draftTools(offerSaveDraft)),
+      tools: buildTools(fileLimits).concat(extraTools).concat(draftTools(offerSaveDraft)),
     ),
   )
 }
@@ -77,6 +81,7 @@ export handoff def agencyResearcherAgent(
   extraTools: any[] = [],
   keepDraft: boolean = true,
   offerSaveDraft: boolean = true,
+  fileLimits: FileLimits | null = null,
 ): Result<string> {
   """
   Answer a question about the Agency language from the bundled documentation,
@@ -91,6 +96,7 @@ export handoff def agencyResearcherAgent(
   @param extraTools - Extra tools to offer the LLM, appended to the built-in set
   @param keepDraft - False returns a budget failure even when a draft was saved.
   @param offerSaveDraft - False keeps `saveDraft` out of the model's tools, for a caller that never reads the draft.
+  @param fileLimits - File limits bound on the tools that read files, or null for none
   """
   // Return position: a draft the model saved reaches the guard, which
   // returns it as the backup answer if the budget runs out.
@@ -101,5 +107,6 @@ export handoff def agencyResearcherAgent(
     provider: provider,
     extraTools: extraTools,
     offerSaveDraft: offerSaveDraft,
+    fileLimits: fileLimits,
   )
 }

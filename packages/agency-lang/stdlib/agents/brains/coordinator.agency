@@ -5,7 +5,7 @@
   plain message straight to the coder or the researcher. See
   docs/dev/agents/agent-brains.md.
 */
-import { AgentSettings } from "std::agents/brains/settings"
+import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { modelOptions } from "std::llm"
 import { getGeneratedTools } from "std::agents/lib/learning"
 import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
@@ -84,7 +84,7 @@ export def coordinatorTools(settings: AgentSettings, turnStart: any): any[] {
     rewriteAgent.partial(settings: settings),
     generateImageFile.partial(model: settings.imageModel, provider: settings.imageProvider),
     viewImageFile,
-    ...writableFileTools(),
+    ...writableFileTools(fileLimitsOf(settings)),
     elapsedTime.partial(since: turnStart),
   ]
 }

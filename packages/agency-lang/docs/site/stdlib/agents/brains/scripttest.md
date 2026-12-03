@@ -49,7 +49,7 @@ Type-check an Agency program and, when it has no errors, run it in a separate pr
 ### agencyScript
 
 ```ts
-agencyScript(task: string): Result
+agencyScript(task: string, fileLimits: FileLimits | null = null): Result
 ```
 
 Have a separate writer write a short Agency program for a task, run it, and return the program's result and its source. The writer writes Agency only, so do not ask it for Python or a shell script. Each file the program reads or writes and each command it runs asks for approval as your other tools do. The writer does not see this conversation, so the task must name every file and say what result to return.
@@ -59,6 +59,7 @@ Have a separate writer write a short Agency program for a task, run it, and retu
 | Name | Type | Default | Description |
 |---|---|---|---|
 | task | `string` |  | What the program should do and return, with every file path it needs |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the writer's file tools, or null for none |
 
 **Returns:** `Result`
 
@@ -95,4 +96,4 @@ Answer one message with the minimal brain, plus tools that write and run
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/scripttest.agency#L139))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/scripttest.agency#L141))

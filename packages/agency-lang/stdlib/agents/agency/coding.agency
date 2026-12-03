@@ -13,6 +13,7 @@ import {
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
 import { fetch, fetchJSON, fetchMarkdown } from "std::http"
+import { FileLimits } from "std::index"
 import { agentPrompt, agentSkill } from "std::skills"
 import { evalValue } from "std::statelog"
 import { Critique, revise } from "std::strategy"
@@ -220,12 +221,13 @@ static const skills = agentSkill("agency/coding")
 
 // Not testFile: the writer returns source it has not saved, so there is
 // nothing on disk for a harness to test yet.
-export def buildTools(strict: boolean = false, projectTools: boolean = true): any[] {
+export def buildTools(strict: boolean = false, projectTools: boolean = true, fileLimits: FileLimits | null = null): any[] {
   """
   Return documentation, source checks, project lookups, and fetch tools for an Agency writer.
 
   @param strict - Offer the typecheck restrictions used by sandboxed compilation.
   @param projectTools - False omits the file and Git lookup tools.
+  @param fileLimits - File limits bound on the read tool, or null for none.
   """
   let checker: any = typecheck
   if (strict) {
@@ -233,7 +235,7 @@ export def buildTools(strict: boolean = false, projectTools: boolean = true): an
   }
   let project: any[] = []
   if (projectTools) {
-    project = [...readOnlyFileTools(), ...readOnlyGitTools()]
+    project = [...readOnlyFileTools(fileLimits), ...readOnlyGitTools()]
   }
   return [
     ...agencyDocToolsBrief(),
@@ -373,6 +375,7 @@ def generateLoop(
   dir: string,
   strict: boolean,
   projectTools: boolean,
+  fileLimits: FileLimits | null,
 ): WriteOutcome {
   if (threadIsNew()) {
     systemMessage(systemPrompt)
@@ -391,7 +394,7 @@ def generateLoop(
     if (critique == "") {
       prompt = opening
     }
-    const writerTools = buildTools(strict: strict, projectTools: projectTools)
+    const writerTools = buildTools(strict: strict, projectTools: projectTools, fileLimits: fileLimits)
     const generated: GeneratedCode = llm(
       prompt,
       llmOptions(
@@ -425,6 +428,7 @@ export def agencyCodingAgent(
   dir: string = "",
   strict: boolean = false,
   projectTools: boolean = true,
+  fileLimits: FileLimits | null = null,
 ): Result<string, WriteFailure> {
   """
   Generate checked Agency source for a task, returning source text for the caller to save.
@@ -441,6 +445,7 @@ export def agencyCodingAgent(
   @param dir - Base directory for the source's relative imports.
   @param strict - True checks drafts with the restrictions used by sandboxed compilation.
   @param projectTools - False omits project file and Git lookup tools.
+  @param fileLimits - File limits bound on the project file tools, or null for none.
   """
   if (tutorial is failure(missing)) {
     const problem = "agencyCodingAgent could not read its language tutorial: ${missing}"
@@ -461,6 +466,7 @@ export def agencyCodingAgent(
     dir: dir,
     strict: strict,
     projectTools: projectTools,
+    fileLimits: fileLimits,
     maxCost: maxCost,
     maxTime: maxTime,
   )
@@ -502,6 +508,7 @@ def agencyCodingUnderBudget(
   dir: string,
   strict: boolean,
   projectTools: boolean,
+  fileLimits: FileLimits | null,
   maxCost: number,
   maxTime: number,
 ): Result<WriteOutcome> {
@@ -517,6 +524,7 @@ def agencyCodingUnderBudget(
       dir: dir,
       strict: strict,
       projectTools: projectTools,
+      fileLimits: fileLimits,
     )
   }
 }

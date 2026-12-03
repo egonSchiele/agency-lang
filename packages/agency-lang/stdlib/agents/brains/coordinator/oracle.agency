@@ -4,7 +4,7 @@
   event. It is a handoff: it continues the coordinator's conversation. The
   docstring is written for routing, not for the agent's own behaviour.
 */
-import { AgentSettings } from "std::agents/brains/settings"
+import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { timeBudget } from "std::agents/brains/coordinator/budgets"
 import { oracleAgent as stdOracleAgent } from "std::agents/oracle"
 import { emit } from "std::statelog"
@@ -48,5 +48,6 @@ export handoff def oracleAgent(
     maxTime: timeBudget(maxSeconds, 15m),
     model: settings.model,
     provider: settings.provider,
+    fileLimits: fileLimitsOf(settings),
   )
 }

@@ -9,6 +9,7 @@ import {
   PROGRESS_NOTE,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
+import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 import { systemMessage } from "std::thread"
 
@@ -116,12 +117,14 @@ ${PROGRESS_NOTE}${SAVE_DRAFT_HINT}
 
 // Read-only by design: the explorer surveys and describes, and a surveyor
 // that can edit is no longer a surveyor.
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return the explorer's file, source, and web lookup tools.
+
+  @param fileLimits - File limits bound on the read tool, or null for none
   """
   return [
-    ...readOnlyFileTools(),
+    ...readOnlyFileTools(fileLimits),
     ...agencyDocTools(),
     ...webTools(),
     ...spillTools(),
@@ -136,6 +139,7 @@ def survey(
   model: string,
   provider: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
 ): string {
   systemMessage(systemPrompt, expires: "llmCall")
   return llm(
@@ -143,7 +147,7 @@ def survey(
     llmOptions(
     model: model,
     provider: provider,
-    tools: [...buildTools(), ...extraTools, saveDraft],
+    tools: [...buildTools(fileLimits), ...extraTools, saveDraft],
     spillToolResultsOver: AGENT_SPILL_OVER,
     hostedTools: hostedSearchTools(model, provider),
     reasoningEffort: "high",
@@ -165,6 +169,7 @@ export handoff def explorerAgent(
   model: string = "",
   provider: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<string> {
   """
   Survey a codebase or documentation and return an organized answer with sources.
@@ -178,6 +183,7 @@ export handoff def explorerAgent(
   @param model - Model override, or "" for the ambient model.
   @param provider - Provider for the model override, ignored when model is empty.
   @param extraTools - Tools to add to the built-in lookup tools.
+  @param fileLimits - File limits bound on the read tool, or null for none.
   """
 
   // Return position: a draft the model saved reaches the guard, which
@@ -188,5 +194,6 @@ export handoff def explorerAgent(
     model: model,
     provider: provider,
     extraTools: extraTools,
+    fileLimits: fileLimits,
   )
 }

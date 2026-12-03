@@ -27,7 +27,7 @@ the stdlib coding agent (`std::agents/coding`), and both are handoffs:
 export static const agencyTutorial = agentPrompt("agency-tutorial.md") catch ""
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L66))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L67))
 
 ### agencyCodeRules
 
@@ -35,7 +35,7 @@ export static const agencyTutorial = agentPrompt("agency-tutorial.md") catch ""
 export static const agencyCodeRules = agentPrompt("agency-code.md") catch ""
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L70))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L71))
 
 ### agencyCodePrompt
 
@@ -48,7 +48,7 @@ ${agencyTutorial}
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L74))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L75))
 
 ## Functions
 
@@ -78,7 +78,7 @@ Run the `agency` CLI with the given arguments. Returns an object with
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L28))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L29))
 
 ### codeAgent
 
@@ -109,7 +109,7 @@ Hand a coding task to the coder: reading, writing, and editing code,
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L116))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L118))
 
 ### agencyCodeAgent
 
@@ -142,4 +142,4 @@ Hand a task about Agency code to the Agency coder: writing, editing,
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L138))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L140))

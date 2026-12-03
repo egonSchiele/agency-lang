@@ -12,7 +12,16 @@ import {
   memoryTools,
   spillTools,
   draftTools,
+  jobTools,
  } from "std::agents/lib/toolkits"
+import { coordinatorTools } from "std::agents/brains/coordinator"
+import { AgentSettings } from "std::agents/brains/settings"
+import { buildTools as agencyCodingTools } from "std::agents/agency/coding"
+import { buildTools as agencyExpertTools } from "std::agents/agency/expert"
+import { buildTools as agencyResearcherTools } from "std::agents/agency/researcher"
+import { FileLimits, NO_FILE_LIMITS, write } from "std::index"
+import { join } from "std::path"
+import { now } from "std::date"
 import { buildTools as codingTools } from "std::agents/coding"
 import { buildTools as githubTools } from "std::agents/github"
 import { buildTools as plannerTools } from "std::agents/planner"
@@ -283,6 +292,101 @@ def recommendedApprovesTheResearcherFetch(): string {
   return "${approved} ${sendsABody} ${plainHttp} ${local}"
 }
 
+// File limits. Perry's: `.git` folders, at any depth, are off limits.
+static const GIT_LIMITS: FileLimits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/.git"] }
+
+static const LIST_NAMES = ["allowedDirs", "allowedFiles", "disallowedDirs", "disallowedFiles"]
+
+/** Whether a tool still shows the model one of the four limit lists. */
+def showsALimitList(tool: any): boolean {
+  for (param in tool.params ?? []) {
+    if (LIST_NAMES.includes(param.name) && !param.isBound) {
+      return true
+    }
+  }
+  return false
+}
+
+def noneShowsALimitList(tools: any[]): boolean {
+  return every(tools, \tool -> !showsALimitList(tool))
+}
+
+def limitsAreHidden(): boolean {
+  return noneShowsALimitList([
+    ...writableFileTools(GIT_LIMITS),
+    ...codingFileAndShellTools(null, GIT_LIMITS),
+    ...jobTools(null, GIT_LIMITS),
+    ...agencyCodeTools(GIT_LIMITS),
+  ])
+}
+
+// A folder shaped like a repository, fresh on every run, under /tmp.
+def freshRepo(label: string): string {
+  const dir = "/tmp/agency-toolkit-limits-${label}-${Math.floor(Math.random() * 1000000000)}"
+  write(join(dir, ".git/config"), "[core]\n") with approve
+  return dir
+}
+
+def toolNamed(tools: any[], name: string): any {
+  return filter(tools, \tool -> tool.name == name)[0]
+}
+
+// Writes `.git/config` with a tool, approving any question; "refused" when
+// the limits refused it before a question, "wrote" when it wrote.
+def writeGitConfig(tool: any, label: string): string {
+  const repo = freshRepo(label)
+  const result = tool(join(repo, ".git/config"), "x") with approve
+  if (result is failure(err)) {
+    return if ("${err}" =~ re/\*\*\/\.git/) then "refused" else "other: ${err}"
+  }
+  return "wrote"
+}
+
+def coderRefusesGit(): string {
+  return writeGitConfig(toolNamed(codingFileAndShellTools(null, GIT_LIMITS), "write"), "coder")
+}
+
+def brainPassesLimits(): string {
+  const settings: AgentSettings = {
+    context: "",
+    model: "",
+    provider: "",
+    routerModel: "",
+    routerProvider: "",
+    judgeModel: "",
+    judgeProvider: "",
+    imageModel: "",
+    imageProvider: "",
+    coderTools: [],
+    fileLimits: GIT_LIMITS
+  }
+  return writeGitConfig(toolNamed(coordinatorTools(settings, now()), "write"), "brain")
+}
+
+def defaultIsUnlimited(): string {
+  return writeGitConfig(toolNamed(writableFileTools(), "write"), "default")
+}
+
+// Every agent that hands out a file or shell tool binds the limits on it.
+def everyAgentIsLimited(): boolean {
+  const lists = [
+    codingTools(null, GIT_LIMITS),
+    agencyCodingTools(fileLimits: GIT_LIMITS),
+    agencyExpertTools(GIT_LIMITS),
+    agencyResearcherTools(GIT_LIMITS),
+    agencyVerifierTools(GIT_LIMITS),
+    composableResearcherTools(GIT_LIMITS),
+    explorerTools(GIT_LIMITS),
+    oracleTools(GIT_LIMITS),
+    plannerTools(GIT_LIMITS),
+    researcherTools(GIT_LIMITS),
+    typescriptReviewTools(GIT_LIMITS),
+    verifierTools(GIT_LIMITS),
+    writingReviewTools(GIT_LIMITS),
+  ]
+  return every(lists, \tools -> noneShowsALimitList(tools))
+}
+
 // Each test case runs in its own process, and loading these agents takes
 // over ten seconds, so every check runs in this one case. A failing check
 // shows up as its key in the diff.
@@ -302,6 +406,11 @@ node main() {
     codingBundleIsFourTools: codingBundleIsFourTools(),
     codingAgentToolNames: codingAgentToolNames(),
     noAgentOffersQuestion: noAgentOffersQuestion(),
-    searchToolsRespectGitignore: searchToolsRespectGitignore()
+    searchToolsRespectGitignore: searchToolsRespectGitignore(),
+    limitsAreHidden: limitsAreHidden(),
+    coderRefusesGit: coderRefusesGit(),
+    brainPassesLimits: brainPassesLimits(),
+    defaultIsUnlimited: defaultIsUnlimited(),
+    everyAgentIsLimited: everyAgentIsLimited()
   }
 }

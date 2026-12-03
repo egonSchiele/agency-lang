@@ -21,14 +21,20 @@ callback that does.
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the explorer's file, source, and web lookup tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/explorer.agency#L119))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/explorer.agency#L120))
 
 ### explorerAgent
 
@@ -42,6 +48,7 @@ explorerAgent(
   model: string = "",
   provider: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
 
@@ -66,9 +73,10 @@ Called from code, this runs on the caller's thread like any function:
 | model | `string` | "" | Model override, or "" for the ambient model. |
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
 | extraTools | `any[]` | [] | Tools to add to the built-in lookup tools. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none. |
 
 **Returns:** `Result<string>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/explorer.agency#L160))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/explorer.agency#L164))

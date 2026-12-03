@@ -368,7 +368,11 @@ check that every effect is a file effect, as `onlyReads` in
 tools take: `allowedDirs`, `allowedFiles`, `disallowedDirs` and
 `disallowedFiles` (`docs/dev/stdlib/contained-files.md`). An agent binds
 them, as Perry binds `disallowedDirs: ["**/.git"]`, so the model never
-sees them. `approvedPlan` checks the line's file accesses against them
+sees them. The stdlib agents take them from `AgentSettings.fileLimits`
+(`agencyAgent(fileLimits:)`, read with `fileLimitsOf`): every toolkit in
+`std::agents/lib/toolkits` takes a `limits` argument and binds it on each
+file and shell tool it hands out (`limited`), and every agent that hands
+out such a tool takes `fileLimits` and passes it on. `approvedPlan` checks the line's file accesses against them
 right after the plan is final, before the leave question, the judge and
 any raise. A line with an access the lists keep out is refused: a plain
 failure, not a rejection, and nothing is asked or run.
@@ -400,6 +404,9 @@ they are best effort, not a wall):
   not paths to Safe Bash: `cp -r x .git/hooks/`, `mv`, `ln`, `sed -i`.
 - **`mkdir`** asks `std::mkdir`, which `accessesOf` does not read.
 - **`applyPatch`** follows its own `allowedPaths`.
+- **A program an agent writes and runs** (`runCode`: the planner's
+  generated program, the scripttest brain's `agencyScript`) runs in another
+  process, and the agents it composes take no limits from here.
 - **A recursive read or search of a folder holding `.git` reads it.**
   `grep -rn token .` reads `.git/config`. The limits guard writes into
   git's own files; they don't hide `.git` from reads.

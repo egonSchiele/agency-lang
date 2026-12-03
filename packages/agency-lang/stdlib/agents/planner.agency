@@ -6,7 +6,7 @@ import { llmOptions, withContext } from "std::agents/lib/shared"
 import { readOnlyFileTools, SAVE_DRAFT_HINT, PROGRESS_NOTE } from "std::agents/lib/toolkits"
 import { verifierAgent } from "std::agents/verifier"
 import { guarded } from "std::decorators"
-import { getAgentCwd } from "std::index"
+import { getAgentCwd, FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 
 /** @module
@@ -27,11 +27,13 @@ callback that does.
 
 static const skills = agentSkill("planner")
 
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return the planner's project lookup, skill, and communication tools.
+
+  @param fileLimits - File limits bound on the read tool, or null for none
   """
-  return [...readOnlyFileTools(), skills]
+  return [...readOnlyFileTools(fileLimits), skills]
 }
 
 /** Approve a generated program after inspecting its plan, source, and detected effects. */
@@ -131,17 +133,22 @@ def requestApproval(
 
 static const PLANNER_MAX_ATTEMPTS = 2
 
+// `fileLimits` rides in the state so every agent a step calls is bound with
+// it. The generated program itself runs in another process (runCode), and
+// the agents it composes take no limits from here.
 type PlanState = {
   summary: string;
   done: boolean;
-  extra: string
+  extra: string;
+  fileLimits: FileLimits | null
 }
 
 def rejectedState(state: PlanState): PlanState {
   return {
     summary: "Plan rejected; nothing was run.",
     done: true,
-    extra: state.extra
+    extra: state.extra,
+    fileLimits: state.fileLimits
   }
 }
 
@@ -149,7 +156,8 @@ def completedState(state: PlanState): PlanState {
   return {
     summary: "Plan completed and verified.",
     done: true,
-    extra: state.extra
+    extra: state.extra,
+    fileLimits: state.fileLimits
   }
 }
 
@@ -157,7 +165,8 @@ def regenState(state: PlanState, gaps: string): PlanState {
   return {
     summary: state.summary,
     done: false,
-    extra: "${state.extra}\n\nA prior attempt had problems; fix them:\n${gaps}"
+    extra: "${state.extra}\n\nA prior attempt had problems; fix them:\n${gaps}",
+    fileLimits: state.fileLimits
   }
 }
 
@@ -166,20 +175,21 @@ def fallbackState(task: string, state: PlanState): PlanState {
   // attempt that should not read the planner's messages.
   let attempt: Result<string> = failure("the fallback coding agent never ran")
   thread(label: "codingAgent") {
-    attempt = codingAgent(task: task)
+    attempt = codingAgent(task: task, fileLimits: state.fileLimits)
   }
   const summary = if isFailure(attempt) then "Fallback coding agent failed: ${attempt.error}" else attempt.value
   return {
     summary: summary,
     done: true,
-    extra: state.extra
+    extra: state.extra,
+    fileLimits: state.fileLimits
   }
 }
 
 def judgeAfterRun(task: string, state: PlanState): PlanState {
   // Capped: this runs once per plan attempt inside the planner's budget, and
   // the verifier's own default would let a single check take a fifth of it.
-  const fb = verifierAgent(task: task, maxCost: $5.00, maxTime: 5m)
+  const fb = verifierAgent(task: task, maxCost: $5.00, maxTime: 5m, fileLimits: state.fileLimits)
   return if feedbackHasErrors(fb) then regenState(state, renderFeedback(fb)) else completedState(state)
 }
 
@@ -227,6 +237,7 @@ def planStep(
     context: state.extra,
     maxCost: $10.00,
     maxTime: 10m,
+    fileLimits: state.fileLimits,
   )
   return match(gen) {
     failure(_) => fallbackState(task, state)
@@ -245,6 +256,7 @@ export def plannerAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<string> raises <std::agents::planApprove, std::guard, std::run> {
   """
   Generate an Agency program that composes agents to solve a complex task,
@@ -257,6 +269,7 @@ export def plannerAgent(
   @param provider - Provider for the planning model, ignored when model is empty.
   @param session - Named conversation for the planning call, unused when a seed plan is given.
   @param extraTools - Tools added to the planning call only.
+  @param fileLimits - File limits bound on the planner's tools and the agents it calls, or null for none. The generated program runs apart and does not get them.
   """
   // The drafting call runs in its own thread so the planner honors the
   // same session contract as every other agent. The model override applies
@@ -270,7 +283,7 @@ export def plannerAgent(
         llmOptions(
         model: model,
         provider: provider,
-        tools: [...buildTools(), ...extraTools, saveDraft],
+        tools: [...buildTools(fileLimits), ...extraTools, saveDraft],
       ),
       )
     }
@@ -278,7 +291,8 @@ export def plannerAgent(
   let state: PlanState = {
     summary: "",
     done: false,
-    extra: withContext(task: task, context: context)
+    extra: withContext(task: task, context: context),
+    fileLimits: fileLimits
   }
   let attemptsLeft = PLANNER_MAX_ATTEMPTS
   while (!state.done && attemptsLeft > 0) {

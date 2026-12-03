@@ -58,7 +58,7 @@ export static const CODING_RULES = """You are a coding assistant. Help users ins
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L186))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L208))
 
 ### PROGRESS_NOTE
 
@@ -66,7 +66,7 @@ export static const CODING_RULES = """You are a coding assistant. Help users ins
 export static const PROGRESS_NOTE = "- When you call a tool, write one short sentence in the same response saying what you are doing. That sentence is how the user follows your progress."
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L440))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L466))
 
 ### SAVE_DRAFT_HINT
 
@@ -74,14 +74,36 @@ export static const PROGRESS_NOTE = "- When you call a tool, write one short sen
 export static const SAVE_DRAFT_HINT = "\n\nIf you might run low on time or budget, call `saveDraft` with your best answer so far as you work, and update it as you improve. If the run is cut short, the last draft you saved is what the user receives — a run that saved nothing returns nothing."
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L445))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L471))
 
 ## Functions
+
+### limited
+
+```ts
+limited(tool: any, limits: FileLimits | null): any
+```
+
+`tool` with the four file-limit lists bound to `limits`, so the model
+never sees them. Every file and shell tool a bundle hands out goes through
+it, bound even to no limits, as `commandJudge` is bound even when null.
+Pass null for no limits.
+
+**Parameters:**
+
+| Name | Type | Default |
+|---|---|---|
+| tool | `any` |  |
+| limits | `FileLimits \| null` |  |
+
+**Returns:** `any`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L123))
 
 ### readOnlyFileTools
 
 ```ts
-readOnlyFileTools(): any[]
+readOnlyFileTools(limits: FileLimits | null = null): any[]
 ```
 
 Return file inspection tools rooted in the agent's working directory.
@@ -90,26 +112,46 @@ ls, glob, and grep always respect `.gitignore`. The setting is bound so
 the model cannot include ignored files by changing an argument. The model can
 still search an ignored folder by naming it as the folder to search.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| limits | `FileLimits \| null` | null | File limits to bind on the read tool, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L121))
+**Throws:** `std::read`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L136))
 
 ### writableFileTools
 
 ```ts
-writableFileTools(): any[]
+writableFileTools(limits: FileLimits | null = null): any[]
 ```
 
 Return file inspection, write, and edit tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| limits | `FileLimits \| null` | null | File limits to bind on the read, write and edit tools, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L138))
+**Throws:** `std::write`, `std::edit`, `std::read`
+
+**Needs:** `fileRead`, `fileWrite`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L155))
 
 ### shellTools
 
 ```ts
-shellTools(): any[]
+shellTools(limits: FileLimits | null = null): any[]
 ```
 
 Return command execution tools for the agent's working directory.
@@ -119,14 +161,27 @@ Return command execution tools for the agent's working directory.
 Output too long to return inline is saved, and its notice gives a path that
 `safeBash` reads like any file, so the bundle has no separate readers.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| limits | `FileLimits \| null` | null | File limits to bind on safeBash, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L158))
+**Throws:** `std::bash::outsideSandbox`, `std::write`, `std::read`, `std::bash`, `std::bash::readonly`, `std::grep`, `std::ls`, `std::glob`, `std::exec`, `std::remove`, `std::mkdir`, `std::env`, `std::git::status`, `std::git::log`, `std::git::diff`, `std::git::show`, `std::git::blame`, `std::git::branchList`, `std::git::remoteList`, `std::git::stashList`, `std::git::add`, `std::git::commit`, `std::git::checkout`, `std::git::switch`, `std::git::branchCreate`, `std::git::branchDelete`, `std::git::stashPush`, `std::git::stashPop`, `std::git::restore`, `std::github::prGet`, `std::github::prDiff`, `std::github::issueGet`, `std::github::prFiles`, `std::github::prReviewList`, `std::github::prReviewCommentList`, `std::github::prChecks`, `std::github::issueCommentList`, `std::github::prList`, `std::github::issueList`, `std::github::issueSearch`, `std::guard`, `std::run`
+
+**Needs:** `fileRead`, `subprocess`, `env`, `fileWrite`, `terminal`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L177))
 
 ### codingFileAndShellTools
 
 ```ts
-codingFileAndShellTools(commandJudge: CommandJudge | null = null): any[]
+codingFileAndShellTools(
+  commandJudge: CommandJudge | null = null,
+  limits: FileLimits | null = null,
+): any[]
 ```
 
 Return the file and shell tools for a coding agent.
@@ -146,15 +201,23 @@ so with `CODING_RULES`.
 | Name | Type | Default | Description |
 |---|---|---|---|
 | commandJudge | `CommandJudge \| null` | null | A decision model that may refuse a bash command too complex to review, or null for none |
+| limits | `FileLimits \| null` | null | File limits to bind on every tool, or null for none |
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L254))
+**Throws:** `std::edit`, `std::write`, `std::read`, `std::bash::outsideSandbox`, `std::bash`, `std::bash::readonly`, `std::grep`, `std::ls`, `std::glob`, `std::exec`, `std::remove`, `std::mkdir`, `std::env`, `std::git::status`, `std::git::log`, `std::git::diff`, `std::git::show`, `std::git::blame`, `std::git::branchList`, `std::git::remoteList`, `std::git::stashList`, `std::git::add`, `std::git::commit`, `std::git::checkout`, `std::git::switch`, `std::git::branchCreate`, `std::git::branchDelete`, `std::git::stashPush`, `std::git::stashPop`, `std::git::restore`, `std::github::prGet`, `std::github::prDiff`, `std::github::issueGet`, `std::github::prFiles`, `std::github::prReviewList`, `std::github::prReviewCommentList`, `std::github::prChecks`, `std::github::issueCommentList`, `std::github::prList`, `std::github::issueList`, `std::github::issueSearch`, `std::guard`, `std::run`
+
+**Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L276))
 
 ### jobTools
 
 ```ts
-jobTools(commandJudge: CommandJudge | null = null): any[]
+jobTools(
+  commandJudge: CommandJudge | null = null,
+  limits: FileLimits | null = null,
+): any[]
 ```
 
 Return the tools for running a shell command as a background job.
@@ -168,10 +231,15 @@ stop its jobs before they finish.
 | Name | Type | Default | Description |
 |---|---|---|---|
 | commandJudge | `CommandJudge \| null` | null | A decision model that may refuse a command too complex to review, or null for none |
+| limits | `FileLimits \| null` | null | File limits to bind on startJob, or null for none |
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L271))
+**Throws:** `std::bash::outsideSandbox`, `std::write`, `std::read`, `std::bash`, `std::bash::readonly`, `std::grep`, `std::ls`, `std::glob`, `std::exec`, `std::remove`, `std::mkdir`, `std::env`, `std::git::status`, `std::git::log`, `std::git::diff`, `std::git::show`, `std::git::blame`, `std::git::branchList`, `std::git::remoteList`, `std::git::stashList`, `std::git::add`, `std::git::commit`, `std::git::checkout`, `std::git::switch`, `std::git::branchCreate`, `std::git::branchDelete`, `std::git::stashPush`, `std::git::stashPop`, `std::git::restore`, `std::github::prGet`, `std::github::prDiff`, `std::github::issueGet`, `std::github::prFiles`, `std::github::prReviewList`, `std::github::prReviewCommentList`, `std::github::prChecks`, `std::github::issueCommentList`, `std::github::prList`, `std::github::issueList`, `std::github::issueSearch`, `std::guard`, `std::run`
+
+**Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L294))
 
 ### spillTools
 
@@ -186,7 +254,7 @@ Add these when an agent enables `spillToolResultsOver` and has neither
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L282))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L306))
 
 ### readOnlyGitTools
 
@@ -201,7 +269,7 @@ Git finds the repository root even when `.git` is in a parent directory.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L291))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L315))
 
 ### gitTools
 
@@ -216,7 +284,7 @@ are also available separately from `readOnlyGitTools`.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L310))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L334))
 
 ### githubReadTools
 
@@ -231,7 +299,7 @@ working directory. They read remote data and cannot post reviews or comments.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L330))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L354))
 
 ### githubTools
 
@@ -246,7 +314,7 @@ has its own effect, so policies can permit comments while refusing approvals.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L351))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L375))
 
 ### fetchTools
 
@@ -261,7 +329,7 @@ not look things up. `webTools()` is this plus the Wikipedia tools.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L375))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L399))
 
 ### webTools
 
@@ -277,7 +345,7 @@ Its `refresh` argument is bound to false to reuse a page within a conversation.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L385))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L409))
 
 ### agencyDocTools
 
@@ -292,7 +360,7 @@ Reads through these tools still raise `std::read`.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L399))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L423))
 
 ### agencyDocToolsBrief
 
@@ -307,12 +375,12 @@ Offer this bundle or `agencyDocTools`: both use the same tool names.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L408))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L432))
 
 ### agencyCodeTools
 
 ```ts
-agencyCodeTools(): any[]
+agencyCodeTools(limits: FileLimits | null = null): any[]
 ```
 
 Return Agency parsing, typechecking, and test-harness tools.
@@ -320,9 +388,19 @@ Return Agency parsing, typechecking, and test-harness tools.
 `testFile` runs a saved `.test.json` harness in a subprocess.
 Use parse and typecheck for source text that has not been saved.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| limits | `FileLimits \| null` | null | File limits to bind on testFile, which reads files, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L423))
+**Throws:** `std::read`, `std::guard`, `std::run`
+
+**Needs:** `fileRead`, `fileWrite`, `subprocess`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L447))
 
 ### memoryTools
 
@@ -334,7 +412,7 @@ Return fact storage and retrieval tools for enabled memory.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L430))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L456))
 
 ### draftTools
 
@@ -352,4 +430,4 @@ Return the `saveDraft` tool, or no tools when `offer` is false.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L450))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L476))

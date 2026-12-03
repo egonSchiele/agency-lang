@@ -32,7 +32,10 @@ callback that does.
 ### buildTools
 
 ```ts
-buildTools(commandJudge: CommandJudge | null = null): any[]
+buildTools(
+  commandJudge: CommandJudge | null = null,
+  fileLimits: FileLimits | null = null,
+): any[]
 ```
 
 Return the coding agent's built-in tools for inspection or extension.
@@ -42,6 +45,7 @@ Return the coding agent's built-in tools for inspection or extension.
 | Name | Type | Default | Description |
 |---|---|---|---|
 | commandJudge | `CommandJudge \| null` | null | A decision model that may refuse a bash command too complex to review, or null for none |
+| fileLimits | `FileLimits \| null` | null | File limits bound on every file and shell tool, or null for none |
 
 **Returns:** `any[]`
 
@@ -60,6 +64,7 @@ codingAgent(
   provider: string = "",
   extraTools: any[] = [],
   commandJudge: CommandJudge | null = null,
+  fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
 
@@ -84,9 +89,10 @@ Called from code, this runs on the caller's thread like any function:
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
 | extraTools | `any[]` | [] | Extra tools to offer the LLM, appended to the built-in set |
 | commandJudge | `CommandJudge \| null` | null | A decision model that may refuse a bash command too complex to review, or null for none |
+| fileLimits | `FileLimits \| null` | null | File limits bound on every file and shell tool, or null for none |
 
 **Returns:** `Result<string>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/coding.agency#L96))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/coding.agency#L98))

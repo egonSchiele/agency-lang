@@ -247,8 +247,14 @@ export def skillsToolFromEntries(
     }
   }
   // The folder is escaped so a `[`, `*` or `{` in its name stays literal
-  // and does not widen the tool to the folder's siblings.
-  return read.partial(allowedDirs: [_escapeGlob(dir)]).describe(description).rename(toolName)
+  // and does not widen the tool to the folder's siblings. The other three
+  // lists are bound empty, so the model sees none of them.
+  return read.partial(
+    allowedDirs: [_escapeGlob(dir)],
+    allowedFiles: [],
+    disallowedDirs: [],
+    disallowedFiles: [],
+  ).describe(description).rename(toolName)
 }
 
 // A scan's approval covers listing and reading its files, so use the

@@ -38,6 +38,7 @@ runtime callbacks, and through `onEmit`, which receives an event with
 `agency agent` on the command line is a caller of this function.
 */
 import { AgentSettings } from "std::agents/brains/settings"
+import { FileLimits, NO_FILE_LIMITS } from "std::index"
 import { coordinatorBrain, coordinatorPrompt } from "std::agents/brains/coordinator"
 import { learntestBrain } from "std::agents/brains/learntest"
 import { minimalBrain } from "std::agents/brains/minimal"
@@ -142,6 +143,7 @@ export def agencyAgent(
   attachments: Attachment[] = [],
   systemPrompt: string = "",
   learn: boolean = false,
+  fileLimits: FileLimits | null = null,
 ): Result<string> {
   """
   Hand a task to the Agency agent, a general assistant that can read and
@@ -166,6 +168,7 @@ export def agencyAgent(
   @param attachments - Images or files sent with the task
   @param systemPrompt - A prompt in place of the brain's own, or "" for the brain's own
   @param learn - Whether the main agent gets `learn`, which learns new tools as it works
+  @param fileLimits - Limits every file and shell tool the agent hands out is bound with, or null for none
   """
   const settings: AgentSettings = {
     context: context,
@@ -179,7 +182,8 @@ export def agencyAgent(
     imageProvider: imageProvider,
     coderTools: extraTools.coder ?? [],
     systemPrompt: systemPrompt,
-    learn: learn
+    learn: learn,
+    fileLimits: fileLimits ?? NO_FILE_LIMITS
   }
   const mainTools = extraTools.main ?? []
   const message: string | (string | Attachment)[] = if attachments.length == 0 then task else [task, ...attachments]

@@ -37,21 +37,31 @@ export type ResearchEvalInput = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L204))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L211))
 
 ## Functions
 
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the researcher's source lookup and communication tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L46))
+**Throws:** `std::read`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L47))
 
 ### researcherAgent
 
@@ -68,6 +78,7 @@ researcherAgent(
   history: ThreadMessage[] = [],
   keepDraft: boolean = true,
   offerSaveDraft: boolean = true,
+  fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
 
@@ -88,9 +99,12 @@ Answer a research question from web and Wikipedia sources and return a
 | history | `ThreadMessage[]` | [] | Prior messages, oldest first, used only when the active thread is empty. |
 | keepDraft | `boolean` | true | False returns a budget failure even when a draft was saved. |
 | offerSaveDraft | `boolean` | true | False keeps `saveDraft` out of the model's tools, for a caller that never reads the draft. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
 
 **Returns:** `Result<string>`
 
-**Throws:** `std::guard`
+**Throws:** `std::guard`, `std::read`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L145))
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L149))

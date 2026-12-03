@@ -10,6 +10,7 @@ import {
   SAVE_DRAFT_HINT,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
+import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 import { evalValue } from "std::statelog"
 import { systemMessage, threadIsNew } from "std::thread"
@@ -82,6 +83,7 @@ def askForCuts(
   context: string,
   model: string,
   provider: string,
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   let guidelinesSection = ""
   if (guidelines != "") {
@@ -111,7 +113,7 @@ Return a list of feedback items.
     llmOptions(
       model: model,
       provider: provider,
-      tools: readOnlyFileTools(),
+      tools: readOnlyFileTools(fileLimits),
       validationRetries: 1,
     ),
   )
@@ -124,6 +126,7 @@ def findCuts(
   context: string,
   model: string,
   provider: string,
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   """
   Find passages the intended reader does not need and return cut findings.
@@ -137,6 +140,7 @@ def findCuts(
       context: context,
       model: model,
       provider: provider,
+      fileLimits: fileLimits,
     )
   }
   return found
@@ -149,6 +153,7 @@ def cutsOrNothing(
   context: string,
   model: string,
   provider: string,
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   """
   Find unnecessary passages, returning no findings when that pass fails.
@@ -160,6 +165,7 @@ def cutsOrNothing(
     context: context,
     model: model,
     provider: provider,
+    fileLimits: fileLimits,
   )
   return match(found) {
     success(items) => items
@@ -246,6 +252,7 @@ def askForTics(
   context: string,
   model: string,
   provider: string,
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   let guidelinesSection = ""
   if (guidelines != "") {
@@ -275,7 +282,7 @@ Return a list of feedback items.
     llmOptions(
       model: model,
       provider: provider,
-      tools: readOnlyFileTools(),
+      tools: readOnlyFileTools(fileLimits),
       validationRetries: 1,
     ),
   )
@@ -288,6 +295,7 @@ def findVerbalTics(
   context: string,
   model: string,
   provider: string,
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   """
   Find verbal tics and return advisory findings.
@@ -301,6 +309,7 @@ def findVerbalTics(
       context: context,
       model: model,
       provider: provider,
+      fileLimits: fileLimits,
     )
   }
   return [{
@@ -316,6 +325,7 @@ def verbalTicsOrNothing(
   context: string,
   model: string,
   provider: string,
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   """
   Find verbal tics, returning no findings when that pass fails.
@@ -327,6 +337,7 @@ def verbalTicsOrNothing(
     context: context,
     model: model,
     provider: provider,
+    fileLimits: fileLimits,
   )
   return match(found) {
     success(items) => items
@@ -336,11 +347,13 @@ def verbalTicsOrNothing(
 
 static const skills = agentSkill("writing/review")
 
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return the writing reviewer's file editing, skill, and communication tools.
+
+  @param fileLimits - File limits bound on the file tools, or null for none
   """
-  return [...writableFileTools(), skills]
+  return [...writableFileTools(fileLimits), skills]
 }
 
 def judgeText(
@@ -351,6 +364,7 @@ def judgeText(
   model: string,
   provider: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
 ): Feedback[] {
   if (threadIsNew()) {
     systemMessage(systemPrompt)
@@ -386,7 +400,7 @@ Return a list of feedback items.
     llmOptions(
       model: model,
       provider: provider,
-      tools: buildTools().concat(extraTools).concat([saveDraft]),
+      tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft]),
     ),
   )
 }
@@ -403,6 +417,7 @@ export def writingReviewAgent(
   session: string = "",
   extraTools: any[] = [],
   failOpen: boolean = true,
+  fileLimits: FileLimits | null = null,
 ): Result<Feedback[]> {
   """
   Review prose for readability and return findings, applying edits only when requested.
@@ -417,6 +432,7 @@ export def writingReviewAgent(
   @param session - Name a conversation for the main review, or "" for an isolated thread.
   @param extraTools - Tools added to the main review only.
   @param failOpen - False returns review failures, while saved partial findings can still succeed.
+  @param fileLimits - File limits bound on the file tools, or null for none.
   """
   const captured = writingReviewUnderBudget(
     text: text,
@@ -427,6 +443,7 @@ export def writingReviewAgent(
     provider: provider,
     session: session,
     extraTools: extraTools,
+    fileLimits: fileLimits,
     maxCost: maxCost,
     maxTime: maxTime,
   )
@@ -454,6 +471,7 @@ def writingReviewUnderBudget(
   provider: string,
   session: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
   maxCost: number,
   maxTime: number,
 ): Result<Feedback[]> {
@@ -465,6 +483,7 @@ def writingReviewUnderBudget(
       context: context,
       model: model,
       provider: provider,
+      fileLimits: fileLimits,
     )
     let tics = verbalTicsOrNothing(
       text: text,
@@ -473,6 +492,7 @@ def writingReviewUnderBudget(
       context: context,
       model: model,
       provider: provider,
+      fileLimits: fileLimits,
     )
   }
   let items: Feedback[] = []
@@ -485,6 +505,7 @@ def writingReviewUnderBudget(
       model: model,
       provider: provider,
       extraTools: extraTools,
+      fileLimits: fileLimits,
     )
   }
   return [...items, ...cuts, ...tics]

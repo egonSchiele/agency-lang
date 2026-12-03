@@ -2148,6 +2148,28 @@
       ]
     },
     {
+      "nodeName": "ghPrCreate",
+      "description": "`gh pr create` with --title, --head, and one of --body or --body-file asks std::github::prCreate for the repository, with --body-file's file read as well. The command runs with long flag names, the title and body single-quoted so bash passes them unchanged, and --repo naming the host.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"\",\"head\":\"fix/x\",\"title\":\"Zoom\",\"body\":\"Adds zoom.\",\"bodyFile\":\"\",\"draft\":false}]],\"gh pr create --title 'Zoom' --body 'Adds zoom.' --head fix/x --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"main\",\"head\":\"fix/x\",\"title\":\"Zoom\",\"body\":\"x\",\"bodyFile\":\"\",\"draft\":true}]],\"gh pr create --title 'Zoom' --body 'x' --base main --head fix/x --draft --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"\",\"head\":\"fix/x\",\"title\":\"t\",\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"draft\":false}],[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}]],\"gh pr create --title 't' --body-file 'F/pr.md' --head fix/x --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"\",\"head\":\"x\",\"title\":\"t\",\"body\":\"a \\\"b\\\"\\n$HOME\",\"bodyFile\":\"\",\"draft\":false}]],\"gh pr create --title 't' --body 'a \\\"b\\\"\\n$HOME' --head x --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"other\",\"repo\":\"repo\",\"base\":\"\",\"head\":\"x\",\"title\":\"t\",\"body\":\"x\",\"bodyFile\":\"\",\"draft\":false}]],\"gh pr create --title 't' --body 'x' --head x --repo github.com/other/repo\",[],null],\"gh pr create --title 'Don'\\\\''t zoom' --body 'x' --head x --repo github.com/o/r\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPrCreateFallsBack",
+      "description": "A `gh pr create` the row can't describe asks std::exec, as before: no --head, a fork's owner:branch, --fill, --web, reviewers, labels, and both or neither body flags. A body read from stdin (`--body-file -`) is a line the parser can't read, so it stays broad, as before. --jq makes any gh line broad.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"unparseable\",\"Unexpected input after commands: \\\"- --head x\\\"\"],\"broad\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "ghLinesACoderWrites",
       "description": "Three gh lines a coding agent writes to review a pull request. The pr view is narrow and asks only std::github reads. The diff line is narrow: wc reads the file the line's redirect asked to write. The commits line uses --jq, which has no rule.",
       "input": "",

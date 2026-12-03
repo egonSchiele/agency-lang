@@ -3821,6 +3821,45 @@ def ghExecRow(source: string): any {
   return [outcomeOf(plan), [[effect.name, effect.payload.command, effect.payload.args[0]] for effect in effects]]
 }
 
+/** `ghPlan` in `WORKTREE_ROOT`, which holds `pr.md`, with that folder
+  written `F`. */
+def prCreateInTree(source: string): any {
+  const row = ghPlan(source, WORKTREE_ROOT, ORIGIN_O_R)
+  return JSON.parse(JSON.stringify(row).replaceAll(WORKTREE_ROOT, "F"))
+}
+
+node ghPrCreate() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const rows = [
+    ghPlan("gh pr create --title \"Zoom\" --body \"Adds zoom.\" --head fix/x", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr create -t Zoom -b x -H fix/x -B main -d", "/repo", ORIGIN_O_R),
+    prCreateInTree("gh pr create --title t --body-file pr.md --head fix/x"),
+    ghPlan("gh pr create --title t --body 'a \"b\"\n$HOME' --head x", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr create --title t --body x --head x --repo other/repo"),
+    executionCommand("gh pr create --title \"Don't zoom\" --body x --head x --repo o/r"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+// A spelling the row can't describe asks std::exec, as every `gh pr
+// create` did before the row, so a saved std::exec rule keeps working.
+node ghPrCreateFallsBack() {
+  return [
+    ghExecRow("gh pr create --title t --body x"),
+    ghExecRow("gh pr create --title t --body x --head owner:branch"),
+    ghExecRow("gh pr create --fill"),
+    ghExecRow("gh pr create --web"),
+    ghExecRow("gh pr create --title t --body x --head x --reviewer a"),
+    ghExecRow("gh pr create --title t --body x --head x --label x"),
+    ghExecRow("gh pr create --title t --body x --body-file pr.md --head x"),
+    ghExecRow("gh pr create --title t --head x"),
+    planReason("gh pr create --title t --body-file - --head x"),
+    planOutcome("gh pr create --title t --body x --head x --jq .url"),
+  ]
+}
+
 node ghUnownedStaysExec() {
   return [
     ghExecRow("gh pr comment 1 -b hi"),

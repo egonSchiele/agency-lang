@@ -53,6 +53,7 @@ import {
   gitFetchEffect,
   GhRepo,
   GhNumberPayload,
+  GhPrCreatePayload,
   GhPagedPayload,
   pendingLookups,
   ReadPayload,
@@ -453,6 +454,13 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
     if (ghOwns(command)) {
       const gh = ghEffects(command, cwd, origin)?
       return success({ effects: [...gh.effects, ...redirect], command: withAssignments(gh.command, command.assignments) })
+    }
+    // A `gh pr create` the rule can't describe falls through to std::exec.
+    if (ghIsPrCreate(command)) {
+      const created = ghPrCreateRule(command, cwd, origin)
+      if (created is success(rule)) {
+        return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
+      }
     }
   }
   const effects = verbEffects(name.text, command, line, readsStdin, redirect)?
@@ -4024,7 +4032,10 @@ static const GH_LONG_NAMES: Record<string, string> = {
   e: "--exclude",
   c: "--comments",
   d: "--draft",
-  X: "--method"
+  X: "--method",
+  t: "--title",
+  b: "--body",
+  F: "--body-file"
 }
 
 /** The reads of one pull request or issue that a view can ask for. */
@@ -4489,6 +4500,136 @@ def ghCommand(key: string, verb: GhVerb, split: SplitArgs, target: GhTarget | nu
     ],
     redirects: redirects
   }
+}
+
+// `gh pr create` opens a pull request. Its rule needs --title, --head, and
+// one of --body or --body-file, so the payload names the branch and the
+// text about to be posted; with no --head, gh would pick the branch. It is
+// not a GH_VERBS row: any spelling this rule can't describe asks std::exec,
+// as every `gh pr create` did before the rule, so a saved std::exec rule
+// for it keeps working. Left out: --fill and its forms (the text comes
+// from commits), --web, --editor, --template, --recover, --dry-run,
+// --no-maintainer-edit, and reviewers, assignees, labels, milestones and
+// projects.
+static const GH_PR_CREATE_FLAGS: FlagSpec = {
+  plain: ["d", "--draft"],
+  valued: [...GH_REPO_FLAGS, "t", "--title", "b", "--body", "F", "--body-file", "B", "--base", "H", "--head"],
+  optionsFirst: false
+}
+static const GH_PR_CREATE_VERB: GhVerb = {
+  flags: GH_PR_CREATE_FLAGS,
+  target: "none",
+  words: NONE,
+  repoFlag: "base",
+  states: [],
+  jsonFields: [],
+  heavyFields: []
+}
+
+/* Whether the command is `gh pr create`, with both words plain. */
+def ghIsPrCreate(command: SimpleCommand): boolean {
+  const args = command.args
+  if (args.length < 2) {
+    return false
+  }
+  const group = args[0]
+  const sub = args[1]
+  return group is { tag: "literal", text: "pr" } && sub is { tag: "literal", text: "create" }
+}
+
+def ghPrCreateRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
+  """
+  Classify `gh pr create`: the std::github::prCreate it asks, and the gh command safeBash runs for it.
+  """
+  const split = ghLongFlags(splitFlags("gh pr create", gitWordsCommand(command.args.slice(2)), GH_PR_CREATE_FLAGS)?)?
+  if (split.positionals.length > 0) {
+    return failure("`gh pr create` takes no words besides its flags")
+  }
+  const values = split.values
+  const titles = flagValues(values, ["--title"])
+  const heads = flagValues(values, ["--head"])
+  const bodies = flagValues(values, ["--body"])
+  const files = flagValues(values, ["--body-file"])
+  if (titles.length != 1 || heads.length != 1 || bodies.length + files.length != 1) {
+    return failure("`gh pr create` needs --title, --head, and one of --body or --body-file")
+  }
+  const head = plainBranchName(heads[0])?
+  const bases = flagValues(values, ["--base"])
+  let base = ""
+  if (bases.length > 0) {
+    base = plainBranchName(bases[0])?
+  }
+  // The title and body are free text, written back single-quoted; only
+  // --repo goes through the value checks the reads use.
+  ghCheckValues("pr create", GH_PR_CREATE_VERB, [entry for entry in values if entry.flag == "--repo"])?
+  const repo = ghRepoFor(GH_PR_CREATE_VERB, values, null, cwd, origin)?
+  let bodyFile = ""
+  let reads: Effect[] = []
+  if (files.length == 1) {
+    const read = ghBodyFileRead(files[0], cwd)?
+    bodyFile = joinPath(read.dir, read.filename)
+    reads = [readEffect(read)]
+  }
+  const body = if (bodies.length == 1) then bodies[0] else ""
+  const payload: GhPrCreatePayload = {
+    owner: repo.owner,
+    repo: repo.repo,
+    base: base,
+    head: head,
+    title: titles[0],
+    body: body,
+    bodyFile: bodyFile,
+    draft: split.plain.includes("--draft")
+  }
+  const created: Effect = { name: "std::github::prCreate", payload: payload, lookup: repo.lookup }
+  return success({ effects: [created, ...reads], command: ghPrCreateCommand(payload, command.redirects) })
+}
+
+/* The file --body-file names, as a std::read payload. gh reads stdin for
+  `-`, and bash expands a leading `~`; neither has a rule. */
+def ghBodyFileRead(text: string, cwd: string): Result<ReadPayload> {
+  if (text == "-" || text.startsWith("~")) {
+    return failure("`--body-file` takes a file, not stdin or a path starting with `~`")
+  }
+  const word: Word = { tag: "singleQuoted", text: text }
+  const path = resolveReadPath(text, word, strictLine(freshLine(cwd)), "--body-file")?
+  return success(readPayloadOf(path.source))
+}
+
+// Assembled from the payload, as ghCommand assembles a read: long flag
+// names, the title and body single-quoted so bash passes them unchanged,
+// the body file by its resolved path, and --repo naming the host.
+def ghPrCreateCommand(payload: GhPrCreatePayload, redirects: Redirect[]): SimpleCommand {
+  const body: Word[] = if (payload.bodyFile == "") then [flagWordOf("--body"), singleQuotedOf(payload.body)] else [flagWordOf("--body-file"), singleQuotedOf(payload.bodyFile)]
+  const base: Word[] = if (payload.base == "") then [] else [flagWordOf("--base"), literalWordOf(payload.base)]
+  const draft: Word[] = if (payload.draft) then [flagWordOf("--draft")] else []
+  return {
+    tag: "simpleCommand",
+    assignments: [],
+    command: GH_WORD,
+    args: [
+      literalWordOf("pr"),
+      literalWordOf("create"),
+      flagWordOf("--title"),
+      singleQuotedOf(payload.title),
+      ...body,
+      ...base,
+      flagWordOf("--head"),
+      literalWordOf(payload.head),
+      ...draft,
+      flagWordOf("--repo"),
+      literalWordOf("github.com/${payload.owner}/${payload.repo}"),
+    ],
+    redirects: redirects
+  }
+}
+
+def flagWordOf(name: string): Word {
+  return { tag: "flag", flagName: name }
+}
+
+def singleQuotedOf(text: string): Word {
+  return { tag: "singleQuoted", text: text }
 }
 
 // `gh api` is the one gh command where the model writes the web request

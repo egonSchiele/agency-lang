@@ -240,6 +240,48 @@ export function locateSync(
   return { dir: realRoot.real, filename: path.relative(realRoot.real, resolved) };
 }
 
+/** One path to its real folder and final name. An existing path becomes
+ *  its whole real path, so the final name is never a link. A missing tail is
+ *  kept as written under the deepest existing real folder. Synchronous
+ *  throughout, for the same reason as `locateSync`. */
+export function locateFileSync(
+  target: string,
+  operation: "read" | "write",
+  mayBeMissing: boolean = false,
+  base: string = process.cwd(),
+): { dir: string; filename: string } {
+  if (target === undefined || target === null || target.trim() === "") {
+    throw new Error("path must not be empty.");
+  }
+  if (target.startsWith("~")) {
+    throw new Error(
+      `${operation} refused: "${target}" starts with "~", which is not expanded here. Pass an absolute path.`,
+    );
+  }
+  const lexical = path.resolve(base, target);
+  if (mayBeMissing) {
+    refuseFileOnTheWay(path.dirname(lexical), operation);
+  }
+  const real = walkSpelling(lexical);
+  const folder = path.dirname(real);
+  if (!mayBeMissing && !isDirectory(folder)) {
+    throw new Error(`${operation} refused: dir "${folder}" does not exist.`);
+  }
+  return { dir: folder, filename: path.basename(real) };
+}
+
+function isDirectory(folder: string): boolean {
+  try {
+    return fs.statSync(folder).isDirectory();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
+    throw error;
+  }
+}
+
 /** The escape message names the operation, so the model learns "to write
  *  somewhere else, pass that directory in dir" rather than a generic hint. */
 function teachEscape(operation: "read" | "write", message: string): string {
@@ -890,6 +932,7 @@ export const HELPERS = [
   "wholePath",
   "fixedPath",
   "locateSync",
+  "locateFileSync",
   "_realDir",
   "_realTarget",
   "privateDirProblem",

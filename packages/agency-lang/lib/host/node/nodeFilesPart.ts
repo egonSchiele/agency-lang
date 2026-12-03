@@ -42,6 +42,8 @@ export function nodeFilesPart(options: NodeFilesOptions = {}, cwd?: string): Hos
     resolvePath: async (root, target) => files.resolveUnder(root, target),
     locate: async (dir, filename, operation, dirMayBeMissing) =>
       files.locateSync(dir, filename, operation, dirMayBeMissing, base()),
+    locateFile: async (target, operation, mayBeMissing) =>
+      files.locateFileSync(target, operation, mayBeMissing, base()),
     withLock: async (root, target, work) => {
       const key = files.resolveUnder(root, target);
       const previous = locks[key] ?? Promise.resolve();

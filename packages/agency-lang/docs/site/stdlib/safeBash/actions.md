@@ -327,9 +327,12 @@ export type Effect =
   | { name: "std::git::stashPush"; payload: GitStashPushPayload }
   | { name: "std::git::stashPop"; payload: GitRepoPayload }
   | { name: "std::git::restore"; payload: GitRestorePayload }
-  | { name: "std::git::worktreeAdd"; payload: GitWorktreeAddPayload }
-  | { name: "std::git::push"; payload: GitPushPayload }
-  | { name: "std::git::fetch"; payload: GitFetchPayload }
+  | { name: "std::git::worktreeAdd"; payload: GitWorktreeAddPayload; lookup: string
+  | null }
+  | { name: "std::git::push"; payload: GitPushPayload; lookup: string
+  | null }
+  | { name: "std::git::fetch"; payload: GitFetchPayload; lookup: string
+  | null }
   | { name: "std::grep"; payload: GrepPayload }
   | { name: "std::read"; payload: ReadPayload }
   | { name: "std::ls"; payload: LsPayload }
@@ -704,17 +707,30 @@ export type GitFetchPayload = {
 
 ### GhRepo
 
-The repository a `gh` command acts on.
+What the lookup pass found in the folder a line's commands run in. For
+  gh, the repository its origin remote names ("" when no gh command needed
+  it). For git, filled only when a push, fetch, or worktree add needed them:
+  the folder looked up, its configured remotes (`git remote`), and the real
+  path of its `core.hooksPath` ("" when unset). The type keeps its gh name:
+  it is the one value planning carries from the lookup to every step.
 
 ```ts
-/** The repository a `gh` command acts on. */
+/** What the lookup pass found in the folder a line's commands run in. For
+  gh, the repository its origin remote names ("" when no gh command needed
+  it). For git, filled only when a push, fetch, or worktree add needed them:
+  the folder looked up, its configured remotes (`git remote`), and the real
+  path of its `core.hooksPath` ("" when unset). The type keeps its gh name:
+  it is the one value planning carries from the lookup to every step. */
 export type GhRepo = {
   owner: string;
-  repo: string
+  repo: string;
+  gitFolder?: string;
+  remotes?: string[];
+  hooksPath?: string
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L625))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L637))
 
 ### GhNumberPayload
 
@@ -726,7 +742,7 @@ export type GhNumberPayload = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L630))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L645))
 
 ### GhPagedPayload
 
@@ -743,7 +759,7 @@ export type GhPagedPayload = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L637))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L652))
 
 ### GhPrListPayload
 
@@ -758,7 +774,7 @@ export type GhPrListPayload = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L645))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L660))
 
 ### GhIssueListPayload
 
@@ -773,7 +789,7 @@ export type GhIssueListPayload = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L654))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L669))
 
 ### GhSearchPayload
 
@@ -787,7 +803,7 @@ export type GhSearchPayload = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L663))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L678))
 
 ### GhPrCreatePayload
 
@@ -809,7 +825,7 @@ export type GhPrCreatePayload = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L673))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L688))
 
 ### Execution
 
@@ -820,7 +836,7 @@ What happens if every effect in the plan is approved.
 export type Execution = BashExec | AgencyExec | RefuseExec | StepsExec
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L755))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L770))
 
 ### BashExec
 
@@ -831,7 +847,7 @@ export type BashExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L757))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L772))
 
 ### EchoExec
 
@@ -842,7 +858,7 @@ export type EchoExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L762))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L777))
 
 ### AgencyExec
 
@@ -856,7 +872,7 @@ export type AgencyExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L768))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L783))
 
 ### WriteExec
 
@@ -870,7 +886,7 @@ export type WriteExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L773))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L788))
 
 ### GrepFileNames
 
@@ -883,7 +899,7 @@ Whether grep prints file names: `-H` gives "always", `-h` gives
 export type GrepFileNames = "default" | "always" | "never"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L783))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L798))
 
 ### GrepRender
 
@@ -908,7 +924,7 @@ export type GrepRender = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L789))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L804))
 
 ### GrepExec
 
@@ -930,7 +946,7 @@ export type GrepExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L802))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L817))
 
 ### SavedPath
 
@@ -946,7 +962,7 @@ export type SavedPath = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L826))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L841))
 
 ### ReadSource
 
@@ -963,7 +979,7 @@ export type ReadSource =
   | { kind: "saved"; folder: string; name: string }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L834))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L849))
 
 ### ReadView
 
@@ -984,7 +1000,7 @@ export type ReadView =
   | { kind: "tail"; lines: number }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L855))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L870))
 
 ### ReadExec
 
@@ -1005,7 +1021,7 @@ export type ReadExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L865))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L880))
 
 ### Join
 
@@ -1018,7 +1034,7 @@ How a step follows the one before it: `;` always runs it, `&&`
 export type Join = "seq" | "and" | "or"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L873))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L888))
 
 ### TextFilter
 
@@ -1037,7 +1053,7 @@ export type TextFilter =
   | { kind: "match"; pattern: string; flags: string; ignoreCase: boolean; wholeWord: boolean; invert: boolean; lineNumbers: boolean }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L879))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L894))
 
 ### PipeExec
 
@@ -1056,7 +1072,7 @@ export type PipeExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L886))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L901))
 
 ### StepExec
 
@@ -1074,7 +1090,7 @@ export type StepExec =
   | PipeExec
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L894))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L909))
 
 ### LineStep
 
@@ -1085,7 +1101,7 @@ One step of a line that runs a step at a time.
 export type LineStep = RunStep | CdStep | GroupStep
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L897))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L912))
 
 ### RunStep
 
@@ -1112,7 +1128,7 @@ export type RunStep = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L900))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L915))
 
 ### CdStep
 
@@ -1136,7 +1152,7 @@ export type CdStep = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L922))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L937))
 
 ### GroupStep
 
@@ -1151,7 +1167,7 @@ export type GroupStep = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L932))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L947))
 
 ### StepsExec
 
@@ -1173,7 +1189,7 @@ export type StepsExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L941))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L956))
 
 ### RefuseExec
 
@@ -1184,7 +1200,7 @@ export type RefuseExec = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L962))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L977))
 
 ### BroadReason
 
@@ -1208,7 +1224,7 @@ export type BroadReason = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L971))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L986))
 
 ### Plan
 
@@ -1230,7 +1246,7 @@ export type Plan = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L977))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L992))
 
 ### FileAccess
 
@@ -1254,7 +1270,7 @@ export type FileAccess = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L993))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L1008))
 
 ## Functions
 
@@ -1749,7 +1765,10 @@ Build a std::git::restore approval descriptor without raising it.
 ### gitWorktreeAddEffect
 
 ```ts
-gitWorktreeAddEffect(payload: GitWorktreeAddPayload): Effect
+gitWorktreeAddEffect(
+  payload: GitWorktreeAddPayload,
+  lookup: string | null = null,
+): Effect
 ```
 
 Build a std::git::worktreeAdd approval descriptor without raising it.
@@ -1759,15 +1778,16 @@ Build a std::git::worktreeAdd approval descriptor without raising it.
 | Name | Type | Default |
 |---|---|---|
 | payload | [GitWorktreeAddPayload](#gitworktreeaddpayload) |  |
+| lookup | `string \| null` | null |
 
 **Returns:** [Effect](#effect)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L593))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L597))
 
 ### gitPushEffect
 
 ```ts
-gitPushEffect(payload: GitPushPayload): Effect
+gitPushEffect(payload: GitPushPayload, lookup: string | null = null): Effect
 ```
 
 Build a std::git::push approval descriptor without raising it.
@@ -1777,15 +1797,16 @@ Build a std::git::push approval descriptor without raising it.
 | Name | Type | Default |
 |---|---|---|
 | payload | [GitPushPayload](#gitpushpayload) |  |
+| lookup | `string \| null` | null |
 
 **Returns:** [Effect](#effect)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L601))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L606))
 
 ### gitFetchEffect
 
 ```ts
-gitFetchEffect(payload: GitFetchPayload): Effect
+gitFetchEffect(payload: GitFetchPayload, lookup: string | null = null): Effect
 ```
 
 Build a std::git::fetch approval descriptor without raising it.
@@ -1795,10 +1816,11 @@ Build a std::git::fetch approval descriptor without raising it.
 | Name | Type | Default |
 |---|---|---|
 | payload | [GitFetchPayload](#gitfetchpayload) |  |
+| lookup | `string \| null` | null |
 
 **Returns:** [Effect](#effect)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L609))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L615))
 
 ### pendingLookups
 
@@ -1806,7 +1828,7 @@ Build a std::git::fetch approval descriptor without raising it.
 pendingLookups(effects: Effect[]): string[]
 ```
 
-The distinct folders whose origin remote these effects still need, in the order first seen.
+The distinct folders these effects still need looked up (a gh command's origin remote, a git command's remotes and hooks path), in the order first seen.
 
 **Parameters:**
 
@@ -1816,7 +1838,7 @@ The distinct folders whose origin remote these effects still need, in the order 
 
 **Returns:** `string[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L736))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L751))
 
 ### grepExecution
 
@@ -1842,7 +1864,7 @@ Build the search execution from the same payload used by `grepEffect`.
 
 **Returns:** [GrepExec](#grepexec)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L814))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L829))
 
 ### readPayloadOf
 
@@ -1862,7 +1884,7 @@ The std::read payload for a source: the file, or the copy's path.
 
 **Returns:** [ReadPayload](#readpayload)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L839))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L854))
 
 ### readExecution
 
@@ -1883,7 +1905,7 @@ Build file reads from the sources whose payloads `readEffect` asks about.
 
 **Returns:** [ReadExec](#readexec)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L953))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L968))
 
 ### accessesOf
 
@@ -1905,4 +1927,4 @@ accesses: `git checkout -- a.txt` overwrites a file, but its effect is
 
 **Returns:** `FileAccess[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L1036))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/actions.agency#L1051))

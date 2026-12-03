@@ -175,9 +175,9 @@ export type Effect =
   | { name: "std::git::stashPush"; payload: GitStashPushPayload }
   | { name: "std::git::stashPop"; payload: GitRepoPayload }
   | { name: "std::git::restore"; payload: GitRestorePayload }
-  | { name: "std::git::worktreeAdd"; payload: GitWorktreeAddPayload }
-  | { name: "std::git::push"; payload: GitPushPayload }
-  | { name: "std::git::fetch"; payload: GitFetchPayload }
+  | { name: "std::git::worktreeAdd"; payload: GitWorktreeAddPayload; lookup: string | null }
+  | { name: "std::git::push"; payload: GitPushPayload; lookup: string | null }
+  | { name: "std::git::fetch"; payload: GitFetchPayload; lookup: string | null }
   | { name: "std::grep"; payload: GrepPayload }
   | { name: "std::read"; payload: ReadPayload }
   | { name: "std::ls"; payload: LsPayload }
@@ -590,27 +590,34 @@ export def gitRestoreEffect(payload: GitRestorePayload): Effect {
   }
 }
 
-export def gitWorktreeAddEffect(payload: GitWorktreeAddPayload): Effect {
+// The three git effects that leave the sandbox carry `lookup`, as the
+// std::github effects do: the folder whose remotes and core.hooksPath the
+// rule still needs, or null once the line was planned with them.
+
+export def gitWorktreeAddEffect(payload: GitWorktreeAddPayload, lookup: string | null = null): Effect {
   """Build a std::git::worktreeAdd approval descriptor without raising it."""
   return {
     name: "std::git::worktreeAdd",
-    payload: payload
+    payload: payload,
+    lookup: lookup
   }
 }
 
-export def gitPushEffect(payload: GitPushPayload): Effect {
+export def gitPushEffect(payload: GitPushPayload, lookup: string | null = null): Effect {
   """Build a std::git::push approval descriptor without raising it."""
   return {
     name: "std::git::push",
-    payload: payload
+    payload: payload,
+    lookup: lookup
   }
 }
 
-export def gitFetchEffect(payload: GitFetchPayload): Effect {
+export def gitFetchEffect(payload: GitFetchPayload, lookup: string | null = null): Effect {
   """Build a std::git::fetch approval descriptor without raising it."""
   return {
     name: "std::git::fetch",
-    payload: payload
+    payload: payload,
+    lookup: lookup
   }
 }
 
@@ -621,10 +628,18 @@ export def gitFetchEffect(payload: GitFetchPayload): Effect {
 // safeBash looks that remote up and plans the line again, and on that
 // second plan `lookup` is null.
 
-/** The repository a `gh` command acts on. */
+/** What the lookup pass found in the folder a line's commands run in. For
+  gh, the repository its origin remote names ("" when no gh command needed
+  it). For git, filled only when a push, fetch, or worktree add needed them:
+  the folder looked up, its configured remotes (`git remote`), and the real
+  path of its `core.hooksPath` ("" when unset). The type keeps its gh name:
+  it is the one value planning carries from the lookup to every step. */
 export type GhRepo = {
   owner: string;
-  repo: string
+  repo: string;
+  gitFolder?: string;
+  remotes?: string[];
+  hooksPath?: string
 }
 
 export type GhNumberPayload = {
@@ -719,9 +734,9 @@ def lookupOf(effect: Effect): string | null {
     "std::git::stashPush" => null
     "std::git::stashPop" => null
     "std::git::restore" => null
-    "std::git::worktreeAdd" => null
-    "std::git::push" => null
-    "std::git::fetch" => null
+    "std::git::worktreeAdd" => effect.lookup
+    "std::git::push" => effect.lookup
+    "std::git::fetch" => effect.lookup
     "std::grep" => null
     "std::read" => null
     "std::ls" => null
@@ -735,7 +750,7 @@ def lookupOf(effect: Effect): string | null {
 
 export def pendingLookups(effects: Effect[]): string[] {
   """
-  The distinct folders whose origin remote these effects still need, in the order first seen.
+  The distinct folders these effects still need looked up (a gh command's origin remote, a git command's remotes and hooks path), in the order first seen.
   """
   let folders: string[] = []
   for (effect in effects) {

@@ -7,9 +7,38 @@ import { tmpdir } from "os";
 // A host that records each run and runs nothing: `fail-me` exits 1, every
 // other command exits 0 with no output. `sandbox` is what its subprocess
 // part reports.
+// The lookup a push, fetch or worktree add needs, answered for a repository
+// with `origin` configured and no core.hooksPath. Not recorded as a run.
+function lookupAnswer(command) {
+  if (command.kind === "shell" || command.program !== "git") {
+    return null;
+  }
+  const answer = (exitCode, stdout) => ({
+    exitCode,
+    signal: null,
+    stdout,
+    stderr: "",
+    truncated: null,
+    timedOut: false,
+    aborted: false,
+  });
+  const last = command.args[command.args.length - 1];
+  if (last === "remote") {
+    return answer(0, "origin\n");
+  }
+  if (last === "core.hooksPath") {
+    return answer(1, "");
+  }
+  return null;
+}
+
 function recordingHost(cwd, sandbox, runs) {
   const base = nodeHost({ cwd });
   const run = async (command, options = {}) => {
+    const lookup = lookupAnswer(command);
+    if (lookup !== null) {
+      return lookup;
+    }
     const text =
       command.kind === "shell" ? command.script : [command.program, ...command.args].join(" ");
     runs.push({ text: text.replaceAll(cwd, "<cwd>"), sandboxed: options.sandboxed === true });

@@ -1905,10 +1905,10 @@
       ]
     },
     {
-      "nodeName": "gitRemoteOnDisk",
-      "description": "A push or fetch whose remote word names a file or folder in the folder the command runs in has no rule: git would read that folder as the remote, and a bare repository made there could run its hooks. A remote name that names nothing on disk is narrow.",
+      "nodeName": "gitAgainstARepo",
+      "description": "After the lookup pass in a real repository: a worktree path that is `.git` in any letter case, a link (to `.git/hooks` or out of the folder), inside `.git` after a `cd`, or under core.hooksPath has no rule; a push or fetch remote that is not configured (a bare repository from a subfolder, or `evil` with an `evil.git` beside it) has no rule. A push to `origin` from a subfolder, a new worktree, `git fetch origin` and a bare `git fetch` stay narrow.",
       "input": "",
-      "expectedOutput": "[[\"unrecognized\",\"`evil` names a file or folder here, which git would read as the remote\"],[\"unrecognized\",\"`evil` names a file or folder here, which git would read as the remote\"],[\"unrecognized\",\"`evil` names a file or folder here, which git would read as the remote\"],null]",
+      "expectedOutput": "[[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes no path in the repository's hooks folder (core.hooksPath)\"],[\"broad\",\"`evilbare` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evilbare` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evilbare` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evil` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evil` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"narrow\",[\"std::git::push\"],[]],[\"narrow\",[\"std::git::worktreeAdd\"],[]],[\"narrow\",[\"std::git::fetch\"],[]],[\"narrow\",[\"std::git::fetch\"],[]]]",
       "evaluationCriteria": [
         {
           "type": "exact"

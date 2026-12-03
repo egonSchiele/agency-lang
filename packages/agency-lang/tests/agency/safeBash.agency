@@ -11,7 +11,7 @@ import {
   READ_VERBS,
   FlagSpec,
  } from "std::safeBash"
-import test { splitFlags, flattenCommands, readFileVerb, verbName, ghLongFlags, leaveReasonOf } from "std::safeBash"
+import test { splitFlags, flattenCommands, readFileVerb, verbName, ghLongFlags, leaveReasonOf, resolvedPlan } from "std::safeBash"
 import { pendingLookups, GhRepo, Plan } from "std::safeBash/actions"
 import { checkPolicy, recommendedAutoApprovePolicy, withWritesPolicy } from "std::policy"
 import { resolve } from "std::path"
@@ -3223,18 +3223,59 @@ node gitWorktreeAdd() {
   return rows
 }
 
-// A remote word that names a file or folder here is read by git as the
-// remote itself, so a bare repository made in the sandbox would run its
-// hooks on a push. No rule.
-node gitRemoteOnDisk() {
-  makeWorktreeTree()
+/** A real repository for the rows that need the lookup pass: `origin`
+  configured, core.hooksPath at `.husky`, bare repositories a sandboxed
+  command could make (`evil.git`, which git tries for `evil`, and
+  `sub/evilbare`), a link to `.git/hooks`, a link out of the folder, and a
+  `.worktrees/x` to `cd` into. */
+static const REPO_TREE = __dirname + "/stdlib/__safebash_repo__"
+static const REPO_ROOT = REPO_TREE + "/repo"
+
+def makeRepoTree() {
+  remove(REPO_TREE) with approve
+  mkdir(REPO_TREE) with approve
+  const repo = "git init -q repo && cd repo && git remote add origin https://example.com/o/r.git && git config core.hooksPath .husky"
+  const folders = "mkdir -p .husky sub .worktrees/x ../elsewhere-empty"
+  const bare = "git init -q --bare evil.git && git init -q --bare sub/evilbare"
+  const links = "ln -s .git/hooks h && ln -s ../elsewhere-empty o"
+  bash("${repo} && ${folders} && ${bare} && ${links}", cwd: REPO_TREE) with approve
+}
+
+/** The plan after the lookup pass, as safeBash raises it: the outcome and
+  the effects, or the reason it has no rule. */
+def repoRow(source: string): any {
+  const resolved = resolvedPlan(planFor(source, REPO_ROOT), source, REPO_ROOT)
+  if (resolved is success(plan)) {
+    if (plan.broadReason != null) {
+      return ["broad", plan.broadReason.detail]
+    }
+    return [outcomeOf(plan), [effect.name for effect in plan.effects], pendingLookups(plan.effects)]
+  }
+  return ["failed", resolved.error]
+}
+
+// Every way past the worktree and remote checks a reviewer found with
+// real git, and the lines that must stay narrow.
+node gitAgainstARepo() {
+  makeRepoTree()
   const rows = [
-    worktreeReason("git push evil fix/x"),
-    worktreeReason("git fetch evil"),
-    worktreeReason("git fetch evil main"),
-    worktreeReason("git push origin fix/x"),
+    repoRow("git worktree add .GIT/hooks evil"),
+    repoRow("git worktree add .Git/hooks/new x"),
+    repoRow("git worktree add h evil"),
+    repoRow("git worktree add o x"),
+    repoRow("cd .git && git worktree add hooks evil"),
+    repoRow("git worktree add .husky/_ evil"),
+    repoRow("cd sub && git push evilbare x"),
+    repoRow("git -C sub push evilbare x"),
+    repoRow("git -C sub fetch evilbare"),
+    repoRow("git push evil x"),
+    repoRow("git fetch evil"),
+    repoRow("cd .worktrees/x && git push -u origin x"),
+    repoRow("git worktree add .worktrees/new new-branch"),
+    repoRow("git fetch origin"),
+    repoRow("git fetch"),
   ]
-  remove(WORKTREE_TREE) with approve
+  remove(REPO_TREE) with approve
   return rows
 }
 

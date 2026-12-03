@@ -166,6 +166,61 @@
       ]
     },
     {
+      "nodeName": "skillsToolGlobFolderIsLiteral",
+      "description": "a skills tool bound to a folder named like a glob refuses the folder's siblings",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "editLimitsRefused",
+      "description": "edit checks its limit lists before its question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "readBinaryLimitsRefused",
+      "description": "readBinary checks its limit lists before its question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeBinaryLimitsRefused",
+      "description": "writeBinary checks its limit lists before its question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "boundListsLeaveTheSchema",
+      "description": "a read with all four lists bound has no list parameters or @param lines for them",
+      "input": "",
+      "expectedOutput": "\"file,offset,limit,useAgentCwd|false\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "skillsToolConfined",
       "description": "the skills tool refuses a path outside its folder before a question",
       "input": "",

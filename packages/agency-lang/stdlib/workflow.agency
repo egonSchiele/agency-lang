@@ -9,6 +9,7 @@ import { Json } from "std::validation"
 
 import { _read, _write } from "agency-lang/stdlib-lib/builtins.js"
 import { _mkdir, _realDir } from "agency-lang/stdlib-lib/fs.js"
+import { _escapeGlob } from "agency-lang/stdlib-lib/policy.js"
 import { _globIncludingIgnored } from "agency-lang/stdlib-lib/shell.js"
 
 import {
@@ -171,7 +172,8 @@ type SignatureSource = {
 // prompts of their own, as `_checked`'s type check already reads them. A
 // local module may be a trusted module (`sandbox.trustedModules` in
 // agency.json): `_describeTrusted` describes it with the host's list, which
-// the public `describe` never sees.
+// the public `describe` never sees. The read is confined to `dir`, so a
+// module name with `..` cannot reach a file outside it.
 /**
 Describe a tool module with enough path context to resolve its local imports.
 */
@@ -180,7 +182,8 @@ def describeGroup(group: SignatureSource, dir: string): Result<ModuleInfo> {
   if (group.reExport != null) {
     return describe(group.reExport)
   }
-  const text = read(join(dir, group.module))?
+  const realDir = (try _realDir(dir))?
+  const text = read(join(realDir, group.module), allowedDirs: [_escapeGlob(realDir)])?
   return try _describeTrusted(text, dir, group.module)
 }
 

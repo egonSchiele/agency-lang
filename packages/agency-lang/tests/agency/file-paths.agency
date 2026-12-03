@@ -5,6 +5,7 @@ import { exists } from "std::shell"
 import { keepOutput } from "std::spill"
 import { writeAST, parseAST, loadTemplate } from "std::agency"
 import { skillsToolFromEntries } from "std::skills"
+import { keys } from "std::object"
 
 // The five file tools take one path. A refusal by the four limit lists
 // must happen in preparation, BEFORE any interrupt exists. The handler in
@@ -276,6 +277,87 @@ node writeAstOnePath(): boolean {
     return false
   }
   return false
+}
+
+// `sk[ab]` is a folder name, not a pattern: its sibling `ska` stays out,
+// and a file inside it reaches the question.
+node skillsToolGlobFolderIsLiteral(): string {
+  const tool = skillsToolFromEntries(join(FIXTURE, "sk[ab]"), [])
+  let insideAsked = false
+  handle {
+    tool(join(FIXTURE, "sk[ab]/inside.txt"))
+  } with (intr) {
+    insideAsked = true
+    return reject()
+  }
+  if (!insideAsked) {
+    return "inside file was not asked about"
+  }
+  handle {
+    const r = tool(join(FIXTURE, "ska/secret.txt"))
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// Each tool checks its own lists before its question.
+node editLimitsRefused(): string {
+  handle {
+    const r = try edit(
+      join(FIXTURE, "sub/x.txt"),
+      [{ oldText: "x", newText: "y", replaceAll: false }],
+      disallowedDirs: [join(FIXTURE, "sub")],
+    )
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+node readBinaryLimitsRefused(): string {
+  handle {
+    const r = try readBinary(join(FIXTURE, "sub/x.txt"), disallowedDirs: [join(FIXTURE, "sub")])
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+node writeBinaryLimitsRefused(): string {
+  handle {
+    const r = try writeBinary(join(FIXTURE, "sub/new.bin"), "aGk=", disallowedDirs: [join(FIXTURE, "sub")])
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// Binding the lists takes them out of the tool the model sees: no list
+// parameter in the schema and no `@param` line for one.
+node boundListsLeaveTheSchema(): string {
+  const tool: any = read.partial(
+    allowedDirs: ["/tmp"],
+    allowedFiles: ["**"],
+    disallowedDirs: ["**/.git"],
+    disallowedFiles: ["**/*.pem"],
+  )
+  const params = keys(tool.toolDefinition.schema.toJSONSchema().properties)
+  const description: string = tool.toolDefinition.description
+  const listLines = description.includes("@param allowed") || description.includes("@param disallowed")
+  return "${params.join(",")}|${listLines}"
 }
 
 // The skills tool is `read` confined to its folder: a path outside it is

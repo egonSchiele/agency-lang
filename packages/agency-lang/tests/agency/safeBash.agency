@@ -3190,7 +3190,7 @@ static const WORKTREE_ROOT = WORKTREE_TREE + "/repo"
 def makeWorktreeTree() {
   remove(WORKTREE_TREE) with approve
   mkdir(WORKTREE_TREE) with approve
-  bash("mkdir repo && ln -s .. repo/link-out", cwd: WORKTREE_TREE) with approve
+  bash("mkdir -p repo/evil && ln -s .. repo/link-out", cwd: WORKTREE_TREE) with approve
 }
 
 /** Like `gitPlan`, planned in `WORKTREE_ROOT`, which is written `F` so the
@@ -3217,6 +3217,22 @@ node gitWorktreeAdd() {
     worktreePlan("git worktree add -b fix/y .worktrees/y"),
     worktreePlan("git worktree add -b fix/y .worktrees/y origin/main"),
     worktreePlan("git worktree add -q .worktrees/x x"),
+    executionCommandIn("git worktree add .worktrees/x x", WORKTREE_ROOT).replaceAll(WORKTREE_ROOT, "F"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+// A remote word that names a file or folder here is read by git as the
+// remote itself, so a bare repository made in the sandbox would run its
+// hooks on a push. No rule.
+node gitRemoteOnDisk() {
+  makeWorktreeTree()
+  const rows = [
+    worktreeReason("git push evil fix/x"),
+    worktreeReason("git fetch evil"),
+    worktreeReason("git fetch evil main"),
+    worktreeReason("git push origin fix/x"),
   ]
   remove(WORKTREE_TREE) with approve
   return rows
@@ -3239,6 +3255,12 @@ node gitWorktreeAddPaths() {
     worktreeReason("git worktree add .worktrees/x"),
     worktreeReason("git worktree add -b +x .worktrees/x"),
     worktreeReason("git worktree list -b x"),
+    worktreeReason("git worktree add .git/hooks evil"),
+    worktreeReason("git worktree add .git/modules/x x"),
+    worktreeReason("git worktree add sub/.git/x x"),
+    worktreeReason("git worktree add .worktrees/x @"),
+    worktreeReason("git worktree add -b y .worktrees/y '@{-1}'"),
+    worktreeReason("git worktree add .worktrees/x -"),
   ]
   remove(WORKTREE_TREE) with approve
   return rows
@@ -3871,6 +3893,8 @@ node leaveReasons() {
     leaveRow("gh pr view 5 --repo o/r --jq .state; ls"),
     leaveRow("git push -u origin x && ./scripts/release.sh"),
     leaveRow("git add -A && git commit -m x && git push origin x"),
+    leaveRow("git push -u origin x && gh pr create --title t --body x --head x --repo o/r"),
+    leaveRow("git fetch origin && git worktree add .worktrees/x x", WORKTREE_ROOT),
   ]
   remove(WORKTREE_TREE) with approve
   return rows

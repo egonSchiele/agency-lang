@@ -1873,9 +1873,9 @@
     },
     {
       "nodeName": "gitWorktreeAdd",
-      "description": "`git worktree add` asks std::git::worktreeAdd with the path written absolute, also when `.worktrees` does not exist yet: a branch to check out, or `-b` with a new branch and an optional start point.",
+      "description": "`git worktree add` asks std::git::worktreeAdd with the path written absolute, also when `.worktrees` does not exist yet: a branch to check out, or `-b` with a new branch and an optional start point. It runs with `-c safe.bareRepository=explicit`.",
       "input": "",
-      "expectedOutput": "[[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/x\",\"target\":\"x\",\"newBranch\":\"\",\"startPoint\":\"\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/y\",\"target\":\"\",\"newBranch\":\"fix/y\",\"startPoint\":\"\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/y\",\"target\":\"\",\"newBranch\":\"fix/y\",\"startPoint\":\"origin/main\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/x\",\"target\":\"x\",\"newBranch\":\"\",\"startPoint\":\"\"}]]]]",
+      "expectedOutput": "[[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/x\",\"target\":\"x\",\"newBranch\":\"\",\"startPoint\":\"\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/y\",\"target\":\"\",\"newBranch\":\"fix/y\",\"startPoint\":\"\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/y\",\"target\":\"\",\"newBranch\":\"fix/y\",\"startPoint\":\"origin/main\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/x\",\"target\":\"x\",\"newBranch\":\"\",\"startPoint\":\"\"}]]],\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit worktree add 'F/.worktrees/x' x\"]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -1884,9 +1884,9 @@
     },
     {
       "nodeName": "gitWorktreeAddPaths",
-      "description": "A worktree path outside the folder the command runs in (through `..`, an absolute path, or a link) has no rule, nor do the forced and other left-out flags, `worktree remove`, an add with no branch, a `-b` name that is not a plain branch name, or `-b` on `list`.",
+      "description": "A worktree path outside the folder the command runs in (through `..`, an absolute path, or a link) or inside a `.git` folder has no rule, nor do the forced and other left-out flags, `worktree remove`, an add with no branch, a `-b` name that is not a plain branch name, `-b` on `list`, or a target or start point git reads as a shorthand (`@`, `@{-1}`, `-`).",
       "input": "",
-      "expectedOutput": "[[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"git worktree does not take `-B`\"],[\"unrecognized\",\"git worktree does not take `--force`\"],[\"unrecognized\",\"git worktree does not take `--detach`\"],[\"unrecognized\",\"git worktree does not take `--orphan`\"],[\"unrecognized\",\"git worktree does not take `--lock`\"],[\"unrecognized\",\"git worktree does not take `--no-checkout`\"],[\"unrecognized\",\"git worktree does not take `--track`\"],[\"unrecognized\",\"only `git worktree list` and `git worktree add` have a rule\"],[\"unrecognized\",\"`git worktree add` takes a path and a branch, or `-b <new>` and a path\"],[\"unrecognized\",\"`+x` is not a plain branch name\"],[\"unrecognized\",\"git worktree does not take `-b`\"]]",
+      "expectedOutput": "[[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"git worktree does not take `-B`\"],[\"unrecognized\",\"git worktree does not take `--force`\"],[\"unrecognized\",\"git worktree does not take `--detach`\"],[\"unrecognized\",\"git worktree does not take `--orphan`\"],[\"unrecognized\",\"git worktree does not take `--lock`\"],[\"unrecognized\",\"git worktree does not take `--no-checkout`\"],[\"unrecognized\",\"git worktree does not take `--track`\"],[\"unrecognized\",\"only `git worktree list` and `git worktree add` have a rule\"],[\"unrecognized\",\"`git worktree add` takes a path and a branch, or `-b <new>` and a path\"],[\"unrecognized\",\"`+x` is not a plain branch name\"],[\"unrecognized\",\"git worktree does not take `-b`\"],[\"unrecognized\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"unrecognized\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"unrecognized\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"unrecognized\",\"`@` is a revision shorthand, not a branch or commit `git worktree add` can name\"],[\"unrecognized\",\"`@{-1}` is a revision shorthand, not a branch or commit `git worktree add` can name\"],[\"unparseable\",\"Unexpected input after commands: \\\"-\\\"\"]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -1905,10 +1905,21 @@
       ]
     },
     {
-      "nodeName": "gitPushRebuilt",
-      "description": "A push runs with the refspec `refs/heads/<b>:refs/heads/<b>` and `-u` written as `--set-upstream`, so git pushes the branch the payload names. A fetch runs as written.",
+      "nodeName": "gitRemoteOnDisk",
+      "description": "A push or fetch whose remote word names a file or folder in the folder the command runs in has no rule: git would read that folder as the remote, and a bare repository made there could run its hooks. A remote name that names nothing on disk is narrow.",
       "input": "",
-      "expectedOutput": "[\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks push --set-upstream origin refs/heads/fix/x:refs/heads/fix/x\",\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks fetch origin main\"]",
+      "expectedOutput": "[[\"unrecognized\",\"`evil` names a file or folder here, which git would read as the remote\"],[\"unrecognized\",\"`evil` names a file or folder here, which git would read as the remote\"],[\"unrecognized\",\"`evil` names a file or folder here, which git would read as the remote\"],null]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitPushRebuilt",
+      "description": "A push runs with the refspec `refs/heads/<b>:refs/heads/<b>` and `-u` written as `--set-upstream`, so git pushes the branch the payload names. A fetch runs as written. Both run with `-c safe.bareRepository=explicit`, so git never takes a bare repository it finds by itself for the repository.",
+      "input": "",
+      "expectedOutput": "[\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push --set-upstream origin refs/heads/fix/x:refs/heads/fix/x\",\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit fetch origin main\"]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -2160,9 +2171,9 @@
     },
     {
       "nodeName": "leaveReasons",
-      "description": "A line leaves the sandbox by itself, with a fixed reason, only when every command in it is gh (owned, std::exec or broad), a recognized push, fetch or worktree add, a `cd`, or a filter reading a pipe. A line with any other command, a filter reading a file, or a broad git line stays in.",
+      "description": "A line leaves the sandbox by itself, with a fixed reason, only when every command in it is gh (owned, std::exec or broad), a recognized push, fetch or worktree add, a `cd`, or a filter reading a pipe; a line mixing kinds gives each kind's reason, in a fixed order. A line with any other command, a filter reading a file, or a broad git line stays in.",
       "input": "",
-      "expectedOutput": "[\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git worktree add writes git's own files, which the sandbox keeps read-only.\",\"\",\"\",\"\",\"\",\"gh needs the network and its login, which the sandbox blocks.\",\"\",\"\",\"\",\"\",\"\"]",
+      "expectedOutput": "[\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git worktree add writes git's own files, which the sandbox keeps read-only.\",\"\",\"\",\"\",\"\",\"gh needs the network and its login, which the sandbox blocks.\",\"\",\"\",\"\",\"\",\"\",\"gh needs the network and its login, which the sandbox blocks. git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks. git worktree add writes git's own files, which the sandbox keeps read-only.\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

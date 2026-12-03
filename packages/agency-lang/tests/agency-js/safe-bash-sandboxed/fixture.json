@@ -293,7 +293,7 @@
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks push origin refs/heads/fix/x:refs/heads/fix/x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
       "sandboxed": false
     },
     {
@@ -582,7 +582,7 @@
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks push origin refs/heads/fix/x:refs/heads/fix/x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
       "sandboxed": false
     },
     {

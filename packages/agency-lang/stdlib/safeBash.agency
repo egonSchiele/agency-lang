@@ -3500,6 +3500,11 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[]): Resul
   }
   const path = worktreePath(args.names[0], cwd)?
   const second = if (args.names.length == 2) then args.names[1].text else ""
+  // git reads `-` as the branch checked out before (`@{-1}`) and `@` as
+  // HEAD, so the payload's word would not say what is checked out.
+  if (second == "-" || second.startsWith("-") || second.startsWith("@")) {
+    return failure("`${second}` is a revision shorthand, not a branch or commit `git worktree add` can name")
+  }
   const target = if (newBranch == "") then second else ""
   const startPoint = if (newBranch == "") then "" else second
   const effect = gitWorktreeAddEffect({
@@ -3511,7 +3516,10 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[]): Resul
   })
   const written: GitWord = { text: path, word: { tag: "singleQuoted", text: path } }
   const withPath: GitArgs = { ...args, names: [written, ...args.names.slice(1)] }
-  return success({ effects: [effect], command: gitCommand(["worktree", "add"], withPath, "names", redirects) })
+  return success({
+    effects: [effect],
+    command: withoutImplicitBare(gitCommand(["worktree", "add"], withPath, "names", redirects))
+  })
 }
 
 /* The real path a worktree's folder will have, when it is inside `cwd`. */
@@ -3531,6 +3539,13 @@ def worktreePath(named: GitWord, cwd: string): Result<string> {
   }
   if (!isContained(resolved.value, root.value) || resolved.value == root.value) {
     return failure(outside)
+  }
+  // A checkout inside a `.git` folder writes into git's own files:
+  // `git worktree add .git/hooks evil` fills the hooks folder with the
+  // branch's files, and git then runs its post-checkout from there.
+  const below = resolved.value.slice(root.value.length + 1).split("/")
+  if (below.includes(".git")) {
+    return failure("`git worktree add` takes no path inside a `.git` folder")
   }
   return success(resolved.value)
 }
@@ -3556,7 +3571,7 @@ def gitPushRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
   if (args.names.length != 2) {
     return failure("`git push` needs a remote and a branch, such as `git push -u origin my-branch`")
   }
-  const remote = plainRemoteName(args.names[0].text)?
+  const remote = remoteName(args.names[0], cwd)?
   const branch = plainBranchName(args.names[1].text)?
   const setUpstream = hasAny(args.plain, SET_UPSTREAM_FLAGS)
   const others = [flag for flag in args.plain if !SET_UPSTREAM_FLAGS.includes(flag)]
@@ -3569,8 +3584,32 @@ def gitPushRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
   }
   return success({
     effects: [gitPushEffect({ cwd: cwd, remote: remote, branch: branch, setUpstream: setUpstream })],
-    command: gitCommand(["push"], written, "names", redirects)
+    command: withoutImplicitBare(gitCommand(["push"], written, "names", redirects))
   })
+}
+
+/* A remote's name, when it is a plain name that names nothing on disk.
+  git reads a folder by that name as the remote itself, so `git init
+  --bare evil && git push evil b` would run evil's hooks while the payload
+  says "push to evil". */
+@capabilities(fileRead)
+def remoteName(named: GitWord, cwd: string): Result<string> {
+  const name = plainRemoteName(named.text)?
+  if (onDisk(named, cwd)) {
+    return failure("`${name}` names a file or folder here, which git would read as the remote")
+  }
+  return success(name)
+}
+
+// `-c safe.bareRepository=explicit` stops git treating a bare repository
+// it finds by itself as the repository: a sandboxed command can make one
+// (`git init --bare`), and `cd evil && git push origin b` would then run
+// its hooks outside the sandbox. Written after the fixed flags on every
+// command that leaves the sandbox by itself: push, fetch, worktree add.
+def withoutImplicitBare(command: SimpleCommand): SimpleCommand {
+  const fixed = fixedFlagWords().length
+  const guard: Word[] = [flagWordOf("-c"), literalWordOf("safe.bareRepository=explicit")]
+  return { ...command, args: [...command.args.slice(0, fixed), ...guard, ...command.args.slice(fixed)] }
 }
 
 // `git fetch`, `git fetch <remote>`, or `git fetch <remote> <ref>`.
@@ -3582,7 +3621,7 @@ def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simp
   }
   let remote = ""
   if (args.names.length > 0) {
-    remote = plainRemoteName(args.names[0].text)?
+    remote = remoteName(args.names[0], cwd)?
   }
   let ref = ""
   if (args.names.length == 2) {
@@ -3590,7 +3629,7 @@ def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simp
   }
   return success({
     effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: ref })],
-    command: gitCommand(["fetch"], args, "names", redirects)
+    command: withoutImplicitBare(gitCommand(["fetch"], args, "names", redirects))
   })
 }
 
@@ -6511,9 +6550,11 @@ static const WORKTREE_LEAVE_REASON = "git worktree add writes git's own files, w
 static const LEAVE_ALONGSIDE: string[] = ["cd", "grep", "cat", "head", "tail", "tr"]
 
 /** The reason a line leaves the sandbox by itself, or "" when it stays in.
-  A line leaves only when every command in it can't work in the sandbox,
-  or is a `cd` or a filter on a pipe: otherwise another command would run
-  outside with it, unasked. Read from the plan every time, as accessesOf is. */
+  A line leaves only when every command in it can't work in the sandbox
+  (gh, a recognized push, fetch or worktree add), or is a `cd` or a filter
+  on a pipe: otherwise another command would run outside with it, unasked.
+  The reasons of the kinds present are joined, in a fixed order. Read from
+  the plan every time, as accessesOf is. */
 export def leaveReasonOf(plan: Plan): string {
   const verbs = plan.verbs
   if (verbs.length == 0) {
@@ -6529,26 +6570,49 @@ export def leaveReasonOf(plan: Plan): string {
   if (strays.length > 0) {
     return ""
   }
-  const names = [effect.name for effect in plan.effects]
-  if (verbs.includes("gh") && !verbs.includes("git")) {
-    // With only gh commands, every question is gh's own (a --body-file
-    // read included). With a filter beside them, a question that isn't
-    // gh's comes from the filter reading a file.
-    const ghOnly = [verb for verb in verbs if verb != "gh"].length == 0
-    const foreign = [effect for effect in plan.effects if !isGhEffect(effect)]
-    return if (ghOnly || foreign.length == 0) then GH_LEAVE_REASON else ""
-  }
-  if (verbs.includes("git") && !verbs.includes("gh") && names.length > 0) {
-    const remote = [name for name in names if name == "std::git::push" || name == "std::git::fetch"]
-    if (remote.length == names.length) {
-      return NETWORK_LEAVE_REASON
+  // Every question must belong to a command that needs to leave. A gh
+  // `--body-file` read or a redirect's write is a file question with no
+  // command of its own; a filter beside them could have raised it by
+  // reading a file, so a line with a filter takes none. Any other
+  // question (`git status`'s, say) keeps the line in.
+  const filters = [verb for verb in verbs if verb != "gh" && verb != "git" && verb != "cd"]
+  let kinds: string[] = []
+  for (effect in plan.effects) {
+    const kind = leaveKindOf(effect)
+    if (kind == "") {
+      const fileQuestion = effect.name == "std::read" || effect.name == "std::write"
+      if (!fileQuestion || filters.length > 0) {
+        return ""
+      }
+    } else if (!kinds.includes(kind)) {
+      kinds.push(kind)
     }
-    const worktree = [name for name in names if name == "std::git::worktreeAdd"]
-    if (worktree.length == names.length) {
-      return WORKTREE_LEAVE_REASON
-    }
   }
-  return ""
+  if (verbs.includes("gh") && !kinds.includes("gh")) {
+    kinds.push("gh")
+  }
+  const reasons = [LEAVE_REASONS[kind] for kind in LEAVE_KIND_ORDER if kinds.includes(kind)]
+  return reasons.join(" ")
+}
+
+static const LEAVE_KIND_ORDER: string[] = ["gh", "network", "worktree"]
+static const LEAVE_REASONS: Record<string, string> = {
+  gh: GH_LEAVE_REASON,
+  network: NETWORK_LEAVE_REASON,
+  worktree: WORKTREE_LEAVE_REASON
+}
+
+/* Which kind of command a question shows needs to leave, or "" for none. */
+def leaveKindOf(effect: Effect): string {
+  if (isGhEffect(effect)) {
+    return "gh"
+  }
+  return match(effect.name) {
+    "std::git::push" => "network"
+    "std::git::fetch" => "network"
+    "std::git::worktreeAdd" => "worktree"
+    _ => ""
+  }
 }
 
 /* A question a gh command asks: a std::github read or write, or the

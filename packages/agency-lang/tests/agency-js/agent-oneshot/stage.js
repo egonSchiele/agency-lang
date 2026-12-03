@@ -21,9 +21,8 @@ __setLLMClient({
     const toolResult = config.messages.find((message) => message.role === "tool");
     if (toolResult === undefined) {
       const write = new ToolCall("call-write", "write", {
-        filename: "note.txt",
+        file: `${project}/note.txt`,
         content: "hello",
-        dir: project,
       });
       return reply(null, [write]);
     }

@@ -9,7 +9,8 @@ import fs from "fs";
 import path from "path";
 import type { AgencyConfig } from "../../config/config.js";
 import type { Policy } from "../../runtime/policy.js";
-import { prepareContainedPath } from "../../stdlib/prepareContainedPath.js";
+import { NO_FILE_LIMITS } from "../../stdlib/fileLimits.js";
+import { prepareFile } from "../../stdlib/prepareFile.js";
 import type { CatalogEntry } from "../../stdlib/workflow/catalog.js";
 import { stepEffects } from "../../stdlib/workflow/effects.js";
 import { parseWorkflow } from "../../stdlib/workflow/parse.js";
@@ -309,15 +310,17 @@ export type RunCommandSettings = {
 
 /** The prompts the run node raises before the first step, spelled the way
  *  each one spells its data. loadWorkflow names the real folder, `read`
- *  names the real root and the path below it, and runWorkflow names
- *  `path.resolve(dir)` with no realpath. On macOS a temp folder under `/var`
- *  is really under `/private/var`, so the wrong spelling fails there only. */
+ *  names the module's real parent folder and its file name (as the one-path
+ *  `read` does), and runWorkflow names `path.resolve(dir)` with no realpath.
+ *  On macOS a temp folder under `/var` is really under `/private/var`, so
+ *  the wrong spelling fails there only. */
 async function startPromptsFor(prepared: PreparedWorkflow): Promise<StartPrompts> {
   const dir = path.resolve(prepared.found.dir);
   const local = prepared.plan.imports.filter((entry) => !entry.module.startsWith("std::"));
   const moduleReads = [];
   for (const entry of local) {
-    moduleReads.push(await prepareContainedPath(dir, entry.module, "read"));
+    const file = path.join(dir, entry.module);
+    moduleReads.push(await prepareFile(file, "read", false, NO_FILE_LIMITS, ""));
   }
   return {
     name: prepared.found.name,

@@ -59,9 +59,8 @@ __setLLMClient({
         return reply(/reject/i.test(told) ? "the write was refused" : "wrote the note");
       }
       const write = new ToolCall("call-write", "write", {
-        filename: "note.txt",
+        file: `${process.env.NOTE_DIR}/note.txt`,
         content: said,
-        dir: process.env.NOTE_DIR,
       });
       return reply(null, [write]);
     }

@@ -221,12 +221,15 @@ export def skillsToolFromEntries(
   @param name - Override the directory-derived tool name, with punctuation replaced by underscores and a 64-character limit.
   @param brief - List each file as one `path - description` line instead of XML.
   """
+  // The tool takes one path, and a relative one would be read from the
+  // run's working folder, so every location is listed absolute.
+  const located = [{ ...entry, location: join(dir, entry.location) } for entry in entries]
   let description = ""
   if (brief) {
-    const briefLines = [briefEntry(entry) for entry in entries]
+    const briefLines = [briefEntry(entry) for entry in located]
     description = "Read a file by passing its path as `file` to the tool. Files:\n" + briefLines.join("\n")
   } else {
-    const lines = map(entries) as entry {
+    const lines = map(located) as entry {
       return renderEntry(entry)
     }
     const header = "Read a skill file from the skills directory '${dir}' by passing its <location> as `file` to the tool. Available skills:\n<available_skills>\n"
@@ -304,7 +307,8 @@ def buildSkillsTool(
 /**
 Use this to give a model access to skills without loading every body into
 its prompt. The tool description lists each skill's name, description, and
-location. The model passes a listed location as `filename` to read it.
+location, an absolute path. The model passes a listed location as `file` to
+read it.
 
 Standard skills use `<name>/SKILL.md` with `name` and `description`
 frontmatter. A missing or empty name defaults to the directory name.

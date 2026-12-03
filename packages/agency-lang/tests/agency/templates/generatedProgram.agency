@@ -1,9 +1,10 @@
 import { loadTemplate, fill, toSource, runCode } from "std::agency"
+import { join } from "std::path"
 
 // The injection property at the level a user experiences it: a filler
 // that LOOKS like code must come out of the generated program as data.
 node main(): string {
-  const tpl = loadTemplate(__dirname, "generatedProgramTemplate.agency")
+  const tpl = loadTemplate(join(__dirname, "generatedProgramTemplate.agency"))
   if (isFailure(tpl)) {
     return "load failed"
   }

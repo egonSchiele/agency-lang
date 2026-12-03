@@ -1,14 +1,15 @@
 import { loadTemplate, fill, holesOf } from "std::agency"
+import { join } from "std::path"
 
 // A grafted fragment's still-open holes must say which fill they arrived
 // through: holesOf reports origin so a model composing templates knows
 // which sub-template each remaining hole came from.
 node main(): string {
-  const inner = loadTemplate(__dirname, "holesOfOriginInner.agency")
+  const inner = loadTemplate(join(__dirname, "holesOfOriginInner.agency"))
   if (isFailure(inner)) {
     return "inner load failed"
   }
-  const outer = loadTemplate(__dirname, "holesOfOriginOuter.agency")
+  const outer = loadTemplate(join(__dirname, "holesOfOriginOuter.agency"))
   if (isFailure(outer)) {
     return "outer load failed"
   }

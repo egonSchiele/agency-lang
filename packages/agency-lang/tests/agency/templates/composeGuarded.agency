@@ -1,14 +1,15 @@
 import { loadTemplate, fill, parseStatements, holesOf, toSource, runCode } from "std::agency"
+import { join } from "std::path"
 
 // The workflow the feature exists for, proven at the user level: two
 // template files, composed while one hole is still open, filled at the
 // end, run in a subprocess. Build the shape first, parameterize last.
 node main(): string {
-  const guardTpl = loadTemplate(__dirname, "composeGuardedGuard.agency")
+  const guardTpl = loadTemplate(join(__dirname, "composeGuardedGuard.agency"))
   if (isFailure(guardTpl)) {
     return "guard load failed"
   }
-  const mainTpl = loadTemplate(__dirname, "composeGuardedMain.agency")
+  const mainTpl = loadTemplate(join(__dirname, "composeGuardedMain.agency"))
   if (isFailure(mainTpl)) {
     return "main load failed"
   }

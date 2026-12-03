@@ -199,26 +199,39 @@ static const READ_LINE_LIMIT = 2000
 // The read tool with a default limit. `read` itself has none, because a
 // program that calls `read("data.csv")` wants the whole file.
 idempotent def readCapped(
-  filename: string,
-  dir: string = "",
+  file: string,
   offset: number = 0,
   limit: number = 0,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result {
   """
   Read the contents of a file and return it as a string. At most 2000 lines are returned unless limit says otherwise; a longer file ends with a line saying which lines were shown and how many the file has, and offset reads on from there.
 
-  @param filename - Relative path inside dir; absolute paths, ~, escapes, and symlink components are refused, except the path of output too long to return, which a notice gives. To reach another directory, pass it as dir.
-  @param dir - Base directory for filename
+  @param file - Path to the file; a relative path starts at the working directory
   @param offset - 1-indexed line to start at (0 means start of file)
   @param limit - Maximum number of lines to return (0 means 2000)
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may read, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders this tool may not read in
+  @param disallowedFiles - Files this tool may not read
   """
   let lines = limit
   if (limit == 0) {
     lines = READ_LINE_LIMIT
   }
-  // `dir` defaults to "" so `join` keeps an absolute filename (a saved
-  // output's path) whole.
-  return read(join(dir, filename), offset: offset, limit: lines, useAgentCwd: true)
+  return read(
+    file,
+    offset: offset,
+    limit: lines,
+    useAgentCwd: true,
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles,
+  )
 }
 
 // safeBash under the name models know. `cwd` is bound to the agent's

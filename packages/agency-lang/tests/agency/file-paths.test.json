@@ -153,6 +153,28 @@
           "type": "exact"
         }
       ]
+    },
+    {
+      "nodeName": "writeAstOnePath",
+      "description": "writeAST and loadTemplate take one path",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "skillsToolConfined",
+      "description": "the skills tool refuses a path outside its folder before a question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     }
   ]
 }

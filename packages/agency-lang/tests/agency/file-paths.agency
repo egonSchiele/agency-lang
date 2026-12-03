@@ -3,6 +3,8 @@ import { edit, mkdir } from "std::fs"
 import { join } from "std::path"
 import { exists } from "std::shell"
 import { keepOutput } from "std::spill"
+import { writeAST, parseAST, loadTemplate } from "std::agency"
+import { skillsToolFromEntries } from "std::skills"
 
 // The five file tools take one path. A refusal by the four limit lists
 // must happen in preparation, BEFORE any interrupt exists. The handler in
@@ -251,4 +253,42 @@ node binaryRoundTrip(): boolean {
     return content == "aGk="
   }
   return false
+}
+
+// The wrappers take one path too: an absolute path is used as given.
+node writeAstOnePath(): boolean {
+  const folder = freshDir("ast")
+  mkdir(folder) with approve
+  const file = join(folder, "fp.agency")
+  const tree = parseAST("node main() {}")
+  if (tree is failure(parseError)) {
+    return false
+  }
+  if (tree is success(ast)) {
+    const w = writeAST(ast, file) with approve
+    if (w is failure(writeError)) {
+      return false
+    }
+    const loaded = loadTemplate(file) with approve
+    if (loaded is success(template)) {
+      return true
+    }
+    return false
+  }
+  return false
+}
+
+// The skills tool is `read` confined to its folder: a path outside it is
+// refused in preparation, before any question.
+node skillsToolConfined(): string {
+  const tool = skillsToolFromEntries(join(FIXTURE, "allowed"), [])
+  handle {
+    const r = tool(join(FIXTURE, "outside/secret.txt"))
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
 }

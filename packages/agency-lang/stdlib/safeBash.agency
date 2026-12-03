@@ -6143,7 +6143,7 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -7117,6 +7117,40 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       })
       return success(null)
     }
+    "std::git::worktreeAdd" => {
+      raise std::git::worktreeAdd("Add a worktree at ${effect.payload.path}", {
+        cwd: effect.payload.cwd,
+        path: effect.payload.path,
+        target: effect.payload.target,
+        newBranch: effect.payload.newBranch,
+        startPoint: effect.payload.startPoint,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::git::push" => {
+      raise std::git::push("Push ${effect.payload.branch} to ${effect.payload.remote}", {
+        cwd: effect.payload.cwd,
+        remote: effect.payload.remote,
+        branch: effect.payload.branch,
+        setUpstream: effect.payload.setUpstream,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::git::fetch" => {
+      const fetchMessage = if (effect.payload.remote == "") then "Fetch from the default remote" else "Fetch from ${effect.payload.remote}"
+      raise std::git::fetch(fetchMessage, {
+        cwd: effect.payload.cwd,
+        remote: effect.payload.remote,
+        ref: effect.payload.ref,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
     "std::git::restore" => {
       raise std::git::restore("Take files out of the staging area", {
         cwd: effect.payload.cwd,
@@ -7252,6 +7286,21 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         query: effect.payload.query,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::prCreate" => {
+      raise std::github::prCreate("Open a pull request on ${effect.payload.owner}/${effect.payload.repo}: ${effect.payload.title}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        base: effect.payload.base,
+        head: effect.payload.head,
+        title: effect.payload.title,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        draft: effect.payload.draft,
         command: fullCommand,
         sandboxed: inSandbox
       })

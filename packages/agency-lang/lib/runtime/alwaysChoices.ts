@@ -22,8 +22,15 @@ const SHARED_SET_NAMES = Object.keys(SHARED_APPROVAL_SETS);
  *  that reach dot folders. Each entry is a decision: the folder step lets
  *  one key press widen a rule to a parent folder, so an effect such as
  *  `std::remove` must not be here. `std::exec` is, because its folder is
- *  where a program starts, and `.worktrees/x` is no riskier than `src`. */
-export const FOLDER_STEP_EFFECTS: string[] = ["std::exec"];
+ *  where a program starts, and `.worktrees/x` is no riskier than `src`.
+ *  Each git entry's folder is the repository a rule covers, so picking a
+ *  parent folder reaches its worktrees. */
+export const FOLDER_STEP_EFFECTS: string[] = [
+  "std::exec",
+  "std::git::worktreeAdd",
+  "std::git::push",
+  "std::git::fetch",
+];
 
 /** True when a rule for `effect` may be widened to a parent folder. */
 export function getsFolderStep(effect: string, sets: Record<string, EffectSetInfo>): boolean {

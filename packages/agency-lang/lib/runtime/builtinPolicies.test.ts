@@ -335,6 +335,7 @@ describe("builtinPolicy", () => {
     expect(check("std::git::worktreeAdd", { cwd: "/base/sub" })).toEqual({ type: "approve" });
     expect(check("std::git::push", { cwd: "/base/sub" })?.type).not.toBe("approve");
     expect(check("std::git::fetch", { cwd: "/base/sub" })?.type).not.toBe("approve");
+    expect(check("std::git::clone", { cwd: "/base/sub" })?.type).not.toBe("approve");
     expect(check("std::github::prCreate", { owner: "o", repo: "r" })?.type).not.toBe("approve");
     expect(BUILTIN_POLICIES.find((p) => p.name === "with-writes")?.description).toBe(
       "recommended + auto-approve file writes and local git changes (a worktree add included), scoped to the current directory and its children. Pushes, fetches and pull requests still ask.",

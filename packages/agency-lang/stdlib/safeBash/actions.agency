@@ -178,6 +178,7 @@ export type Effect =
   | { name: "std::git::worktreeAdd"; payload: GitWorktreeAddPayload; lookup: string | null }
   | { name: "std::git::push"; payload: GitPushPayload; lookup: string | null }
   | { name: "std::git::fetch"; payload: GitFetchPayload; lookup: string | null }
+  | { name: "std::git::clone"; payload: GitClonePayload; lookup: string | null }
   | { name: "std::grep"; payload: GrepPayload }
   | { name: "std::read"; payload: ReadPayload }
   | { name: "std::ls"; payload: LsPayload }
@@ -451,7 +452,17 @@ export type GitPushPayload = {
 export type GitFetchPayload = {
   cwd: string;
   remote: string;
-  ref: string
+  ref: string;
+  into: string
+}
+
+/** A clone of `url`, from `host` (lower case), into the new folder `path`,
+  absolute. */
+export type GitClonePayload = {
+  cwd: string;
+  url: string;
+  host: string;
+  path: string
 }
 
 export def gitStatusEffect(payload: GitRepoPayload): Effect {
@@ -621,6 +632,15 @@ export def gitFetchEffect(payload: GitFetchPayload, lookup: string | null = null
   }
 }
 
+export def gitCloneEffect(payload: GitClonePayload, lookup: string | null = null): Effect {
+  """Build a std::git::clone approval descriptor without raising it."""
+  return {
+    name: "std::git::clone",
+    payload: payload,
+    lookup: lookup
+  }
+}
+
 // The payloads of the std::github read effects a `gh` read raises, with
 // the fields each effect declares in `std::github`. A std::github effect
 // also carries `lookup`: when the `gh` command names no repository, owner
@@ -630,18 +650,20 @@ export def gitFetchEffect(payload: GitFetchPayload, lookup: string | null = null
 
 /** What the lookup pass found in the folder a line's commands run in. For
   gh, the repository its origin remote names ("" when no gh command needed
-  it). For git, filled only when a push, fetch, or worktree add needed them:
-  the folder looked up, whether git finds a work tree there (false for a
-  bare repository), its configured remotes (`git remote`), the real path
-  of its `core.hooksPath` ("" when unset), and the real path of its git
-  folder. The type keeps its gh name: it is the one value planning
-  carries from the lookup to every step. */
+  it). For git, filled only when a push, fetch, clone or worktree add
+  needed them: the folder looked up, whether git finds a work tree there
+  (false for a bare repository), its configured remotes (`git remote`),
+  its local branches (`git branch --list`), the real path of its
+  `core.hooksPath` ("" when unset), and the real path of its git folder.
+  The type keeps its gh name: it is the one value planning carries from
+  the lookup to every step. */
 export type GhRepo = {
   owner: string;
   repo: string;
   gitFolder?: string;
   workTree?: boolean;
   remotes?: string[];
+  branches?: string[];
   hooksPath?: string;
   gitDir?: string
 }
@@ -741,6 +763,7 @@ def lookupOf(effect: Effect): string | null {
     "std::git::worktreeAdd" => effect.lookup
     "std::git::push" => effect.lookup
     "std::git::fetch" => effect.lookup
+    "std::git::clone" => effect.lookup
     "std::grep" => null
     "std::read" => null
     "std::ls" => null
@@ -1015,7 +1038,8 @@ export type FileAccess = {
 }
 
 def accessOf(effect: Effect): FileAccess | null {
-  // Every effect that is not a file effect has no access.
+  // Every effect that is not a file effect has no access. A clone writes
+  // the folder it makes, so file limits keep it out of `.git`.
   return match(effect.name) {
     "std::read" => fileAccess("read", join(effect.payload.dir, effect.payload.filename))
     "std::grep" => fileAccess("search", grepPath(effect.payload))
@@ -1024,6 +1048,7 @@ def accessOf(effect: Effect): FileAccess | null {
     "std::write" => fileAccess("write", join(effect.payload.dir, effect.payload.filename))
     "std::remove" => fileAccess("remove", effect.payload.target)
     "std::mkdir" => fileAccess("write", effect.payload.dir)
+    "std::git::clone" => fileAccess("write", effect.payload.path)
     _ => null
   }
 }

@@ -18,7 +18,7 @@ static const GIT_WRITES = [
   "std::git::add", "std::git::commit", "std::git::checkout", "std::git::switch",
   "std::git::branchCreate", "std::git::branchDelete", "std::git::stashPush",
   "std::git::stashPop", "std::git::restore", "std::git::worktreeAdd",
-  "std::git::push", "std::git::fetch",
+  "std::git::push", "std::git::fetch", "std::git::clone",
 ]
 
 def intr(effect: string): any {

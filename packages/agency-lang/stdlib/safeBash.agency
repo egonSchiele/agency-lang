@@ -51,6 +51,7 @@ import {
   gitWorktreeAddEffect,
   gitPushEffect,
   gitFetchEffect,
+  gitCloneEffect,
   GhRepo,
   GhNumberPayload,
   GhPrCreatePayload,
@@ -107,9 +108,10 @@ import { keepOutput } from "std::spill"
 import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
 import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from "agency-lang/stdlib-lib/safeBashRemove.js"
 import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
-import { _plainBranchNameProblem, _plainRemoteNameProblem } from "agency-lang/stdlib-lib/gitNames.js"
-import { _worktreeTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
+import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder, _cloneHost } from "agency-lang/stdlib-lib/gitNames.js"
+import { _worktreeTarget, _cloneTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
 import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath } from "agency-lang/stdlib-lib/safeBashGh.js"
+import { _jqProblem } from "agency-lang/stdlib-lib/jqCheck.js"
 import { _ghResolveRepo } from "agency-lang/stdlib-lib/github/repo.js"
 import { _ghHasScopeQualifier } from "agency-lang/stdlib-lib/github/issues.js"
 import { GITHUB_MAX_PER_PAGE } from "agency-lang/stdlib-lib/github/args.js"
@@ -448,8 +450,9 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
     if (ghHasGlob(command)) {
       return failure("a glob in a gh line can expand to a flag, such as --jq")
     }
-    if (ghHasJq(command)) {
-      return failure("gh's --jq runs a program that can read the environment")
+    const jq = ghJqProblem(command)
+    if (jq != "") {
+      return failure(jq)
     }
     if (ghOwns(command)) {
       const gh = ghEffects(command, cwd, origin)?
@@ -577,8 +580,114 @@ def verbEffects(verb: string, command: SimpleCommand, line: LineState, readsStdi
     "tee" => teeEffects(command, line.cwd, readsStdin, redirects)
     "sed" => sedEffects(command, line, readsStdin, redirects)
     "find" => findEffects(command, line.cwd, redirects)
+    "test" => testEffects(command, command.args, line, redirects)
+    "[" => bracketTestEffects(command, line, redirects)
     _ => otherVerbEffects(verb, command, line, readsStdin, redirects)
   }
+}
+
+/** `test`'s operators whose next word is a file it looks at. */
+static const TEST_FILE_OPERATORS: string[] = [
+  "-e", "-f", "-d", "-r", "-w", "-x", "-s", "-L", "-h", "-b", "-c", "-p", "-S", "-g", "-u", "-k", "-O", "-G", "-N"
+]
+/** `test`'s operators that compare the files on both sides. */
+static const TEST_FILE_COMPARISONS: string[] = ["-nt", "-ot", "-ef"]
+/** `test`'s operators on strings and numbers. A word beside one may be a
+  variable (`[ -n "$x" ]`, `[ "$a" = b ]`): it can only be a value there. */
+static const TEST_VALUE_OPERATORS: string[] = ["-n", "-z", "=", "==", "!=", "-eq", "-ne", "-lt", "-le", "-gt", "-ge"]
+
+// `test` and `[` look at files and compare strings and numbers, and change
+// nothing. Each file an operator names asks the question `stat` asks for
+// it, so a test can't learn more about a file than a listing could. Bash
+// removes quotes before `test` reads its words, so `'-f'` is an operator
+// too. `-a` and `-o` have no rule: each is both a file test and "and" or
+// "or", and reading one the wrong way would skip a file's question. Nor
+// does a flag the lists don't hold (`-v` names a variable, `-t` a
+// terminal), or a word with no literal text anywhere but beside a value
+// operator, where it can't turn into one.
+@capabilities(fileRead)
+def testEffects(command: SimpleCommand, words: Word[], line: LineState, redirects: Effect[]): Result<Effect[]> {
+  """
+  Ask about each file a `test` expression looks at.
+  """
+  const texts = [testWordText(word) for word in words]
+  let paths: Word[] = []
+  let index = 0
+  while (index < words.length) {
+    const operator = texts[index] ?? ""
+    if (operator == "-a" || operator == "-o") {
+      return failure("`test` with `-a` or `-o` has no rule; use `&&` or `||`")
+    }
+    if (TEST_FILE_OPERATORS.includes(operator)) {
+      if (index + 1 >= words.length) {
+        return failure("`test ${operator}` names no file")
+      }
+      paths.push(words[index + 1])
+      index = index + 2
+      continue
+    }
+    if (TEST_FILE_COMPARISONS.includes(operator)) {
+      if (index == 0 || index + 1 >= words.length) {
+        return failure("`test ${operator}` compares two files")
+      }
+      paths.push(words[index - 1])
+      paths.push(words[index + 1])
+      index = index + 2
+      continue
+    }
+    testWordFits(texts, index)?
+    index = index + 1
+  }
+  if (paths.length == 0) {
+    return success(redirects)
+  }
+  return listEffects("stat", { ...command, args: paths }, line, LIST_VERBS["stat"], redirects)
+}
+
+/* A word that is neither a file operator nor a file: a value operator, a
+  literal value, or a value with no literal text beside a value operator. */
+def testWordFits(texts: (string | null)[], index: number): Result {
+  const text = texts[index]
+  if (text == null) {
+    const before = if (index > 0) then texts[index - 1] ?? "" else ""
+    const after = if (index + 1 < texts.length) then texts[index + 1] ?? "" else ""
+    if (TEST_VALUE_OPERATORS.includes(before) || TEST_VALUE_OPERATORS.includes(after)) {
+      return success(null)
+    }
+    return failure("a `test` word with no literal text could be an operator")
+  }
+  if (text.startsWith("-") && !TEST_VALUE_OPERATORS.includes(text)) {
+    return failure("`test` has no rule for `${text}`")
+  }
+  return success(null)
+}
+
+/* The text `test` reads for a word, or null when it isn't known before the
+  line runs (a variable). A flag word is its whole spelling. */
+def testWordText(word: Word): string | null {
+  if (word is { tag: "flag" }) {
+    if (word.flagValue != null) {
+      return renderFlag(word)
+    }
+    return word.flagName
+  }
+  return match(literalWordText(word)) {
+    success(text) => text
+    failure(_) => null
+  }
+}
+
+// `[ … ]` is `test` with a closing `]` as its last word.
+@capabilities(fileRead)
+def bracketTestEffects(command: SimpleCommand, line: LineState, redirects: Effect[]): Result<Effect[]> {
+  """
+  Ask about each file a `[ … ]` expression looks at.
+  """
+  const words = command.args
+  if (words.length == 0 || literalTextOf(words[words.length - 1]) != "]") {
+    return failure("`[` needs a closing `]` as its last word")
+  }
+  return testEffects(command, words.slice(0, words.length - 1), line, redirects)
 }
 
 @capabilities(fileRead)
@@ -2826,7 +2935,7 @@ static const GIT_VERBS: Record<string, GitVerb> = {
     names: NONE
   },
   switch: {
-    flags: { plain: ["c", "--create"], valued: [], optionsFirst: false },
+    flags: { plain: ["c", "--create", "q", "--quiet"], valued: [], optionsFirst: false },
     words: "names",
     refs: NONE,
     paths: NONE,
@@ -2853,7 +2962,9 @@ static const GIT_BRANCH_FLAGS: FlagSpec = {
 }
 static const GIT_STASH_FLAGS: FlagSpec = { plain: [], valued: ["m", "--message"], optionsFirst: false }
 static const GIT_COMMIT_FLAGS: FlagSpec = { plain: ["a", "q", "--all", "--quiet"], valued: ["m", "--message"], optionsFirst: false }
-static const GIT_NEW_BRANCH_FLAGS: FlagSpec = { plain: ["b"], valued: [], optionsFirst: false }
+static const GIT_NEW_BRANCH_FLAGS: FlagSpec = { plain: ["b", "q", "--quiet"], valued: [], optionsFirst: false }
+/** `git checkout <ref>`'s flags: only the ones that print less. */
+static const GIT_CHECKOUT_FLAGS: FlagSpec = { plain: ["q", "--quiet"], valued: [], optionsFirst: false }
 static const NO_GIT_FLAGS: FlagSpec = { plain: [], valued: [], optionsFirst: false }
 
 static const MESSAGE_FLAGS: string[] = ["m", "--message"]
@@ -2942,6 +3053,7 @@ def gitSubcommandRule(sub: string, words: Word[], cwd: string, redirects: Redire
     "worktree" => gitWorktreeRule(words, cwd, redirects, found)
     "push" => gitPushRule(words, cwd, redirects, found)
     "fetch" => gitFetchRule(words, cwd, redirects, found)
+    "clone" => gitCloneRule(words, cwd, redirects, found)
     "grep" => gitGrepRule(words, cwd, redirects)
     _ => failure("no rule for `git ${sub}`")
   }
@@ -3381,7 +3493,7 @@ def gitCheckoutNewBranch(words: Word[], cwd: string, redirects: Redirect[]): Res
 // git fail with "invalid reference" and no file is touched.
 @capabilities(fileRead)
 def gitCheckoutRef(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
-  const args = gitArgsFor("checkout", words, NO_GIT_FLAGS, "refsAndPaths", cwd)?
+  const args = gitArgsFor("checkout", words, GIT_CHECKOUT_FLAGS, "refsAndPaths", cwd)?
   if (!countFits(args.refs.length, EXACTLY_ONE) || !countFits(args.paths.length, NONE)) {
     return failure("`git checkout` takes one branch or commit here, and a path would discard its changes")
   }
@@ -3625,9 +3737,11 @@ def withoutImplicitBare(command: SimpleCommand): SimpleCommand {
   return { ...command, args: [...command.args.slice(0, fixed), ...guard, ...command.args.slice(fixed)] }
 }
 
-// `git fetch <remote>` or `git fetch <remote> <ref>`. A bare `git fetch`
-// has no rule: with no upstream and no configured `origin`, git falls back
-// to `.git/remotes/origin` or `.git/branches/origin`, which a sandboxed
+// `git fetch <remote>`, `git fetch <remote> <ref>`, or `git fetch <remote>
+// <ref>:<branch>`, which also writes the local branch `<branch>`
+// (`git fetch origin pull/143/head:pr143`). A bare `git fetch` has no
+// rule: with no upstream and no configured `origin`, git falls back to
+// `.git/remotes/origin` or `.git/branches/origin`, which a sandboxed
 // command can write and `git remote` doesn't list, so the remote must be
 // named and configured.
 @capabilities(fileRead)
@@ -3645,14 +3759,63 @@ def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
     remote = configuredRemote(remote, facts)?
   }
   const lookup = if (facts == null) then cwd else null
-  let ref = ""
+  let spec: FetchRefspec = { ref: "", into: "" }
+  let written = args
   if (args.names.length == 2) {
-    ref = plainBranchName(args.names[1].text)?
+    spec = fetchRefspec(args.names[1].text)?
+    written = { ...args, names: [args.names[0], fetchRefspecWord(spec)] }
+  }
+  if (facts != null && spec.into != "") {
+    newBranch(spec.into, facts)?
   }
   return success({
-    effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: ref }, lookup)],
-    command: withoutImplicitBare(gitCommand(["fetch"], args, "names", redirects))
+    effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: spec.ref, into: spec.into }, lookup)],
+    command: withoutImplicitBare(gitCommand(["fetch"], written, "names", redirects))
   })
+}
+
+/** What a fetch's second word asks for: the remote ref, and the local
+  branch it is written to, or "" when it is written to none. */
+type FetchRefspec = {
+  ref: string;
+  into: string
+}
+
+// Both sides must be plain branch names, so a `+` (a forced update), a
+// glob, `HEAD` or a `refs/` name has no rule. Without `+`, git refuses to
+// move the local branch unless it fast-forwards, and refuses the branch
+// that is checked out.
+def fetchRefspec(text: string): Result<FetchRefspec> {
+  const colon = text.indexOf(":")
+  if (colon < 0) {
+    return success({ ref: plainBranchName(text)?, into: "" })
+  }
+  const ref = plainBranchName(text.slice(0, colon))?
+  const into = plainBranchName(text.slice(colon + 1))?
+  return success({ ref: ref, into: into })
+}
+
+/* `name`, when no local branch has it yet (`git branch --list`, read in
+  the lookup pass). A fetch into a branch may only make one: moving an
+  existing one (`pull/143/head:main`) would change what a later `git push
+  origin main` sends, under a fetch rule that pins only the folder.
+  Compared without case, as a case-insensitive disk sees branch files. */
+def newBranch(name: string, facts: GhRepo): Result<string> {
+  const lower = name.toLowerCase()
+  for (branch in facts.branches ?? []) {
+    if (branch.toLowerCase() == lower) {
+      return failure("`git fetch` writes only a new local branch, and `${name}` exists")
+    }
+  }
+  return success(name)
+}
+
+/* The second word as it runs. A local branch is written out in full,
+  `refs/heads/<branch>`, so git writes the branch the payload names and
+  doesn't guess where in `refs/` an unqualified name belongs. */
+def fetchRefspecWord(spec: FetchRefspec): GitWord {
+  const text = if (spec.into == "") then spec.ref else "${spec.ref}:refs/heads/${spec.into}"
+  return { text: text, word: literalWordOf(text) }
 }
 
 /** The name, when it is a plain branch name: no refspec, revision syntax
@@ -3672,6 +3835,86 @@ def plainRemoteName(name: string): Result<string> {
     return failure(problem)
   }
   return success(name)
+}
+
+// Left out: `--template` (its hooks are copied in and run on the
+// checkout), `--upload-pack`/`-u` and `-c`/`--config` (each can run a
+// program), `--recurse-submodules` (more URLs), `--separate-git-dir`,
+// `--reference`, `--shared`, `--local`, `--bare` and `--mirror`.
+static const GIT_CLONE_FLAGS: FlagSpec = {
+  plain: ["q", "--quiet", "--single-branch", "--no-tags"],
+  valued: ["--depth", "b", "--branch"],
+  optionsFirst: false
+}
+
+// `git clone <url> [<folder>]`. The URL is https or `git@host:path`, and
+// the folder is checked as a new worktree's is: it doesn't exist yet, its
+// real spelling is inside the folder the command runs in, and it is not in
+// a `.git` folder, the repository's hooks folder or its git folder. With
+// no folder named, it is the one git names from the URL. The hooks path
+// comes from the lookup pass, so the first plan asks for a lookup of this
+// folder. The command runs with the real path the payload names.
+@capabilities(fileRead)
+def gitCloneRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
+  const args = gitArgsFor("clone", words, GIT_CLONE_FLAGS, "names", cwd)?
+  if (!countFits(args.names.length, ONE_OR_TWO)) {
+    return failure("`git clone` takes a URL and at most one folder")
+  }
+  const url = args.names[0].text
+  const urlProblem = _cloneUrlProblem(url)
+  if (urlProblem != "") {
+    return failure(urlProblem)
+  }
+  cloneFlagValuesFit(args.values)?
+  const named = if (args.names.length == 2) then args.names[1].text else _cloneDefaultFolder(url)
+  const facts = cloneFactsFor(cwd, found)?
+  let hooksPath = ""
+  let gitDir = ""
+  if (facts != null) {
+    hooksPath = facts.hooksPath ?? ""
+    gitDir = facts.gitDir ?? ""
+  }
+  const checked = try _cloneTarget(named, cwd, hooksPath, gitDir)
+  if (isFailure(checked)) {
+    return checked
+  }
+  if (checked.value.problem != "") {
+    return failure(checked.value.problem)
+  }
+  const path = checked.value.path
+  const lookup = if (facts == null) then cwd else null
+  const written: GitWord = { text: path, word: { tag: "singleQuoted", text: path } }
+  const withPath: GitArgs = { ...args, names: [args.names[0], written] }
+  return success({
+    effects: [gitCloneEffect({ cwd: cwd, url: url, host: _cloneHost(url), path: path }, lookup)],
+    command: gitCommand(["clone"], withPath, "names", redirects)
+  })
+}
+
+/* `--depth` is a number and `--branch` a plain branch name. */
+def cloneFlagValuesFit(values: FlagValue[]): Result {
+  for (depth in flagValues(values, ["--depth"])) {
+    if (!isDigits(depth)) {
+      return failure("`git clone --depth` takes a number")
+    }
+  }
+  for (branch in flagValues(values, ["b", "--branch"])) {
+    plainBranchName(branch)?
+  }
+  return success(null)
+}
+
+/* The lookup's facts for a clone: null before the lookup. Unlike a push,
+  a clone needs no repository here, so a folder git finds no work tree in
+  is fine: it has no hooks or git folder to keep the clone out of. */
+def cloneFactsFor(cwd: string, found: GhRepo | null): Result<GhRepo | null> {
+  if (found == null || found.remotes == null) {
+    return success(null)
+  }
+  if (found.gitFolder != cwd) {
+    return failure("the line's git commands run in more than one folder, and one lookup covers one")
+  }
+  return success(found)
 }
 
 static const GIT_GREP_FLAGS: FlagSpec = { plain: ["n", "i", "l", "w", "E", "F", "c"], valued: [], optionsFirst: false }
@@ -3956,7 +4199,9 @@ type GhVerb = {
 }
 
 static const GH_REPO_FLAGS: string[] = ["R", "--repo"]
-static const GH_JSON_FLAGS: string[] = ["--json"]
+/** `--json`, and `--jq`, which filters what it prints. ghJqProblem has
+  already checked every jq expression on the line. */
+static const GH_JSON_FLAGS: string[] = ["--json", "q", "--jq"]
 
 /** The flags whose value gh splits at commas into a list. */
 static const GH_LIST_FLAGS: string[] = ["--label", "--match"]
@@ -3992,8 +4237,9 @@ static const GH_SEARCH_ISSUE_FIELDS: string[] = [
 // shows less of it, is listed. Left out on purpose, so a line using one
 // asks std::bash:
 // - `--web` opens a browser.
-// - `--jq`/`-q` run a jq program that can read the environment, and
-//   `--template`/`-t` is another small language. `--json` covers the need.
+// - `--template`/`-t` is another small language. `--json` and `--jq`
+//   cover the need. (`--jq` is in every row with `--json`; ghJqProblem
+//   refuses an expression that could read the environment.)
 // - `--search` on a list command takes a search query, which can name
 //   another repository or contradict `--state`. `gh search issues` covers it.
 // - `--watch` keeps `gh pr checks` running until the checks finish.
@@ -4096,7 +4342,8 @@ static const GH_LONG_NAMES: Record<string, string> = {
   X: "--method",
   t: "--title",
   b: "--body",
-  F: "--body-file"
+  F: "--body-file",
+  q: "--jq"
 }
 
 /** The reads of one pull request or issue that a view can ask for. */
@@ -4169,7 +4416,7 @@ def ghIsApi(command: SimpleCommand): boolean {
 
 // Bash expands a glob after the plan is made, so on a line that would ask
 // std::exec, `*` in a folder holding a file named `--jq=env.GITHUB_TOKEN`
-// becomes that flag. Checked before ghHasJq, which cannot see through it.
+// becomes that flag. Checked before ghJqProblem, which cannot see through it.
 def ghHasGlob(command: SimpleCommand): boolean {
   for (word in command.args) {
     if (word.tag == "glob") {
@@ -4182,18 +4429,79 @@ def ghHasGlob(command: SimpleCommand): boolean {
   return false
 }
 
+static const JQ_READS_ENVIRONMENT = "gh's --jq runs a program that can read the environment"
+/** `--jq` joined to its expression in one word. */
+static const JQ_JOINED = "--jq="
+
 // gh's --jq runs a jq program inside gh, and jq reads the environment
-// (`env.GITHUB_TOKEN`). The check looks at what gh will see: a quoted
-// `'--jq'` is a quoted word to the parser and the flag to gh. A word with
-// no literal text, such as a variable, is skipped, because splitFlags or
-// execArgs refuses it; a glob was refused by ghHasGlob.
-def ghHasJq(command: SimpleCommand): boolean {
-  for (word in command.args) {
-    if (isJqFlag(ghArgText(word))) {
-      return true
+// (`env.GITHUB_TOKEN`). Each expression must pass `_jqProblem`, an
+// allowlist of the jq names that only shape data. The check looks at what
+// gh will see: a quoted `'--jq'` is a quoted word to the parser and the
+// flag to gh. An expression it can't read (a variable, a group of short
+// flags such as `-wq`, or `-q` with nothing after it) has no rule. A word
+// with no literal text, such as a variable, is skipped, because
+// splitFlags or execArgs refuses it; a glob was refused by ghHasGlob. gh
+// reads no flag after `--`: `gh repo clone o/r x -- --depth 1 -q` hands
+// `-q` to git. But gh's flag parser gives a flag that takes a value the
+// next word even when it is `--`, so `-b --` is `--branch=--` and gh goes
+// on reading flags. A `--` ends the check only when the word before it is
+// not a flag waiting for its value (`endsGhFlags`).
+def ghJqProblem(command: SimpleCommand): string {
+  const args = command.args
+  let index = 0
+  while (index < args.length) {
+    const text = ghArgText(args[index])
+    if (text == END_OF_FLAGS && endsGhFlags(args, index)) {
+      return ""
     }
+    if (isJqFlag(text)) {
+      const expression = jqExpression(args, index, text)
+      if (expression == null) {
+        return JQ_READS_ENVIRONMENT
+      }
+      const problem = _jqProblem(expression)
+      if (problem != "") {
+        return "${JQ_READS_ENVIRONMENT}, and ${problem}"
+      }
+    }
+    index = index + 1
   }
-  return false
+  return ""
+}
+
+/* Whether the `--` at `index` ends gh's flags: the word before it is not a
+  flag that could be waiting for a value. That is, it doesn't start with
+  `-`, or it holds its value already (`--branch=x`). A yes-or-no flag just
+  before `--` (`--web --`) is refused too, which costs one broader prompt. */
+def endsGhFlags(args: Word[], index: number): boolean {
+  if (index == 0) {
+    return true
+  }
+  const before = args[index - 1]
+  if (before is { tag: "flag" }) {
+    return before.flagValue != null
+  }
+  const text = ghArgText(before)
+  return !text.startsWith("-") || text.includes("=")
+}
+
+/* The jq expression a `--jq` flag at `index` gives gh, or null when it
+  can't be known before the line runs. */
+def jqExpression(args: Word[], index: number, text: string): string | null {
+  const word = args[index]
+  if (word is { tag: "flag" } && word.flagValue != null) {
+    return word.flagValue
+  }
+  if (text.startsWith(JQ_JOINED)) {
+    return text.slice(JQ_JOINED.length)
+  }
+  if ((text != "--jq" && text != "-q") || index + 1 >= args.length) {
+    return null
+  }
+  return match(literalWordText(args[index + 1])) {
+    success(next) => next
+    failure(_) => null
+  }
 }
 
 def ghArgText(word: Word): string {
@@ -4311,6 +4619,11 @@ def ghLongFlags(split: SplitArgs): Result<SplitArgs> {
 /* The checks on flag values that the payload relies on. */
 def ghCheckValues(key: string, verb: GhVerb, values: FlagValue[]): Result {
   for (entry in values) {
+    // A jq expression is checked by ghJqProblem, and quotes are part of
+    // its language (`select(.state == "OPEN")`).
+    if (entry.flag == "--jq") {
+      continue
+    }
     // gh writes filter values into a search query, where a `repo:` widens it.
     if (_ghHasScopeQualifier(entry.value)) {
       return failure("the value of `${entry.flag}` names another repository")
@@ -6515,6 +6828,7 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
       gitFolder: folder,
       workTree: facts.value.workTree,
       remotes: facts.value.remotes,
+      branches: facts.value.branches,
       hooksPath: facts.value.hooksPath,
       gitDir: facts.value.gitDir
     }
@@ -6529,7 +6843,7 @@ def waitsOnLookup(effects: Effect[], prefix: string): boolean {
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -6671,6 +6985,7 @@ def leaveKindOf(effect: Effect): string {
   return match(effect.name) {
     "std::git::push" => "network"
     "std::git::fetch" => "network"
+    "std::git::clone" => "network"
     "std::git::worktreeAdd" => "worktree"
     _ => ""
   }
@@ -7672,11 +7987,24 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       return success(null)
     }
     "std::git::fetch" => {
-      const fetchMessage = if (effect.payload.remote == "") then "Fetch from the default remote" else "Fetch from ${effect.payload.remote}"
+      const fetchFrom = if (effect.payload.remote == "") then "Fetch from the default remote" else "Fetch from ${effect.payload.remote}"
+      const fetchMessage = if (effect.payload.into == "") then fetchFrom else "${fetchFrom} into the branch ${effect.payload.into}"
       raise std::git::fetch(fetchMessage, {
         cwd: effect.payload.cwd,
         remote: effect.payload.remote,
         ref: effect.payload.ref,
+        into: effect.payload.into,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::git::clone" => {
+      raise std::git::clone("Clone ${effect.payload.url} into ${effect.payload.path}", {
+        cwd: effect.payload.cwd,
+        url: effect.payload.url,
+        host: effect.payload.host,
+        path: effect.payload.path,
         command: fullCommand,
         sandboxed: inSandbox
       })

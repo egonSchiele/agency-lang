@@ -3368,7 +3368,7 @@ node gitPushRefused() {
     planReason("git push --receive-pack=x origin fix/x"),
     planReason("git push --exec=x origin fix/x"),
     planReason("git push --repo=x origin fix/x"),
-    planReason("git fetch origin main:main"),
+    planReason("git fetch origin main:refs/heads/main"),
     planReason("git fetch origin +main"),
     planReason("git fetch --all"),
     planReason("git fetch --upload-pack=x origin"),
@@ -3380,6 +3380,149 @@ node gitPushRefused() {
     planReason("git fetch"),
     planReason("git fetch -q --prune"),
   ]
+}
+
+// `git fetch <remote> <ref>:<branch>` writes the local branch too. Both
+// sides are plain branch names, and the branch runs written out in full.
+node gitFetchIntoABranch() {
+  return [
+    gitPlan("git fetch -q origin pull/143/head:pr143"),
+    executionCommand("git fetch origin pull/143/head:pr143"),
+    planReason("git fetch origin main:+x"),
+    planReason("git fetch origin +main:x"),
+    planReason("git fetch origin main:HEAD"),
+    planReason("git fetch origin main:refs/heads/x"),
+    planReason("git fetch origin main:a..b"),
+    planReason("git fetch origin main:"),
+  ]
+}
+
+// A `test` or `[` command as the parser will give it: tarsec 0.6.1 can't
+// parse a `[`, a `!` or a `!=` yet. `-x` is a flag word and `$X` a
+// variable.
+def testCommand(verb: string, args: string[]): any {
+  let words: any[] = []
+  for (text in args) {
+    if (text.startsWith("-")) {
+      words.push({ tag: "flag", flagName: text })
+    } else if (text.startsWith("$")) {
+      words.push({ tag: "variable", name: text.slice(1) })
+    } else {
+      words.push({ tag: "literal", text: text })
+    }
+  }
+  return { tag: "simpleCommand", assignments: [], command: { tag: "literal", text: verb }, args: words, redirects: [] }
+}
+
+def bracketRow(args: string[], verb: string = "["): any {
+  const effects = effectsFor(testCommand(verb, args), WORKTREE_ROOT)
+  if (effects is failure(why)) {
+    return ["broad", why]
+  }
+  const rows = [[effect.name, effect.payload] for effect in effects.value]
+  return JSON.parse(JSON.stringify(rows).replaceAll(WORKTREE_ROOT, "F"))
+}
+
+// `test` and `[` ask about each file a file operator names, as `stat`
+// does, and nothing for strings and numbers. `-a`, `-o`, an unknown flag,
+// and a variable that could be an operator have no rule.
+node fileTests() {
+  makeWorktreeTree()
+  const rows = [
+    worktreePlan("test -f x"),
+    worktreePlan("test '-f' x"),
+    worktreePlan("test -d evil || echo no"),
+    worktreePlan("test x -nt evil"),
+    worktreePlan("test a = b"),
+    worktreePlan("test -n \"$HOME\""),
+    bracketRow(["!", "-e", "x"], "test"),
+    bracketRow(["$HOME", "!=", "x"], "test"),
+    bracketRow(["$X", "x"], "test"),
+    worktreeReason("test $X x"),
+    worktreeReason("test -f a -a -f b"),
+    worktreeReason("test -v X"),
+    worktreeReason("test -f"),
+    worktreeReason("test -nt x"),
+    bracketRow(["-d", "evil", "]"]),
+    bracketRow(["a", "=", "b", "]"]),
+    bracketRow(["-d", "evil"]),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+// gh reads no flag after `--`: the `-q` there is git's, not `--jq`. But a
+// `--` that is the value of the flag before it (`-b --`) ends nothing.
+node ghEndOfFlags() {
+  return [
+    planOutcome("gh repo clone o/r x -- --depth 50 -q"),
+    planReason("gh repo clone o/r x -q env.HOME"),
+    planReason("gh repo view -b -- --json name --jq env.GITHUB_TOKEN"),
+    planOutcome("gh repo view --branch=x -- --json name -q .name"),
+  ]
+}
+
+// After the lookup pass, a fetch into a branch must make a new one: one
+// that exists, in any letter case, has no rule, so a saved fetch rule
+// can never move a branch.
+node gitFetchIntoANewBranchOnly() {
+  makeRepoTree()
+  bash("git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m x && git branch existing", cwd: REPO_ROOT) with approve
+  const rows = [
+    repoRow("git fetch origin pull/143/head:pr143"),
+    repoRow("git fetch origin pull/143/head:existing"),
+    repoRow("git fetch origin pull/143/head:EXISTING"),
+    repoRow("git fetch origin main"),
+  ]
+  remove(REPO_TREE) with approve
+  return rows
+}
+
+// `-q` and `--quiet` print less and change nothing else.
+node gitQuietCheckout() {
+  return [
+    gitPlan("git checkout -q pr143"),
+    gitPlan("git checkout --quiet pr143"),
+    gitPlan("git checkout -q -b x"),
+    gitPlan("git switch -q x"),
+    gitPlan("git switch --quiet -c x"),
+  ]
+}
+
+// `git clone` asks std::git::clone, in a folder with no repository and in
+// one with: the URL is https or git@, and the new folder is checked as a
+// new worktree's path is.
+node gitClone() {
+  makeWorktreeTree()
+  makeRepoTree()
+  const rows = [
+    worktreePlan("git clone -q --depth 1 git@github.com:o/r.git"),
+    worktreePlan("git clone --single-branch -b main https://github.com/o/r named"),
+    worktreePlan("git clone https://GitHub.COM:8443/o/r up"),
+    repoRowIn("git clone https://github.com/o/r x", WORKTREE_ROOT),
+    repoRow("git clone https://github.com/o/r x"),
+    repoRow("git clone https://github.com/o/r .husky/x"),
+    repoRow("git clone https://github.com/o/r .GIT/x"),
+    repoRow("git clone https://github.com/o/r sub"),
+    repoRow("git clone https://github.com/o/r ../x"),
+    executionCommandIn("git clone -q https://github.com/o/r x", WORKTREE_ROOT).replaceAll(WORKTREE_ROOT, "F"),
+    worktreeReason("git clone 'ext::sh -c evil' x"),
+    worktreeReason("git clone file:///tmp/r x"),
+    worktreeReason("git clone /tmp/r x"),
+    worktreeReason("git clone git@-oProxyCommand=evil:o/r x"),
+    worktreeReason("git clone --template=t https://github.com/o/r"),
+    worktreeReason("git clone --upload-pack=x https://github.com/o/r"),
+    worktreeReason("git clone -c core.hooksPath=h https://github.com/o/r"),
+    worktreeReason("git clone --recurse-submodules https://github.com/o/r"),
+    worktreeReason("git clone --depth x https://github.com/o/r"),
+    worktreeReason("git clone -b +main https://github.com/o/r"),
+    worktreeReason("git clone https://github.com/o/r a b"),
+    // A line of clones leaves the sandbox by itself, as a fetch does.
+    leaveRow("git clone https://github.com/o/r x", WORKTREE_ROOT),
+  ]
+  remove(WORKTREE_TREE) with approve
+  remove(REPO_TREE) with approve
+  return rows
 }
 
 // The test that keeps the allowlists honest: every spelling the design
@@ -3848,17 +3991,25 @@ node ghStaysBroad() {
   ]
 }
 
-node ghJqHasNoRule() {
+node ghJqIsChecked() {
   return [
     ghBroad("gh pr view 1 --json title --jq .title"),
     ghBroad("gh pr view 1 --json title --jq=.title"),
     ghBroad("gh pr view 1 --json title -q .title"),
+    ghBroad("gh pr view 1 --json reviews -q '[.reviews[] | select(.state == \"APPROVED\")] | length'"),
     ghBroad("gh run view 5 --json jobs --jq .jobs"),
     ghBroad("gh run view 5 --json jobs --jq=.jobs"),
-    ghBroad("gh run view 5 -wq .jobs"),
     ghBroad("gh run view 5 --json jobs '--jq' '.jobs'"),
     ghBroad("gh run view 5 --json jobs \"--jq=.jobs\""),
     ghBroad("gh run view 5 --json jobs '-q' '.jobs'"),
+    executionCommand("gh pr view 1 --json title -q '.title | ascii_downcase'"),
+    ghBroad("gh pr view 1 --json title --jq env.GITHUB_TOKEN"),
+    ghBroad("gh pr view 1 --json title --jq='$ENV.GITHUB_TOKEN'"),
+    ghBroad("gh run view 5 --json jobs '-q' '.jobs | env'"),
+    ghBroad("gh pr view 1 --json title -q \"\\\\(env.X)\""),
+    ghBroad("gh run view 5 -wq .jobs"),
+    ghBroad("gh pr view 1 --json title -q $X"),
+    ghBroad("gh pr view 1 --json title -q"),
   ]
 }
 
@@ -3967,7 +4118,7 @@ node ghPrCreateFallsBack() {
     ghExecRow("gh pr create --title t --body x --body-file pr.md --head x"),
     ghExecRow("gh pr create --title t --head x"),
     planReason("gh pr create --title t --body-file - --head x"),
-    planOutcome("gh pr create --title t --body x --head x --jq .url"),
+    planOutcome("gh pr create --title t --body x --head x --jq env.GITHUB_TOKEN"),
   ]
 }
 

@@ -674,6 +674,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "gitWorktreeAddEffect",
     "gitPushEffect",
     "gitFetchEffect",
+    "gitCloneEffect",
     "pendingLookups",
     "grepExecution",
     "readPayloadOf",

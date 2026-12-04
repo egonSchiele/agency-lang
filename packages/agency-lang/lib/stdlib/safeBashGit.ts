@@ -1,6 +1,7 @@
 // What safeBash checks before a git command it lets leave the sandbox:
-// a worktree's path, and the facts the lookup pass reads from the
-// repository (its configured remotes and its core.hooksPath).
+// the folder a worktree add or a clone makes, and the facts the lookup
+// pass reads from the repository (its configured remotes and its
+// core.hooksPath).
 import path from "#path";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
@@ -15,7 +16,33 @@ export const WORKTREE_IN_HOOKS =
 export const WORKTREE_IN_GIT_DIR =
   "`git worktree add` takes no path in the repository's git folder (git rev-parse --git-common-dir)";
 
-/** A worktree path checked: its real spelling, or why it has no rule. */
+/** Why a new folder has no rule, in a command's own words. */
+type NewFolderProblems = {
+  outside: string;
+  exists: string;
+  inGit: string;
+  inHooks: string;
+  inGitDir: string;
+};
+
+const WORKTREE_PROBLEMS: NewFolderProblems = {
+  outside: WORKTREE_OUTSIDE,
+  exists: WORKTREE_EXISTS,
+  inGit: WORKTREE_IN_GIT,
+  inHooks: WORKTREE_IN_HOOKS,
+  inGitDir: WORKTREE_IN_GIT_DIR,
+};
+
+const CLONE_PROBLEMS: NewFolderProblems = {
+  outside: "`git clone` takes a folder inside the folder it runs in",
+  exists: "`git clone` takes a folder that does not exist yet",
+  inGit: "`git clone` takes no folder inside a `.git` folder",
+  inHooks: "`git clone` takes no folder in the repository's hooks folder (core.hooksPath)",
+  inGitDir:
+    "`git clone` takes no folder in the repository's git folder (git rev-parse --git-common-dir)",
+};
+
+/** A new folder checked: its real spelling, or why it has no rule. */
 export type WorktreeTarget = { path: string; problem: string };
 
 /** The repository facts a push, fetch, or worktree add is checked against.
@@ -24,11 +51,20 @@ export type WorktreeTarget = { path: string; problem: string };
 export type GitFolderFacts = {
   workTree: boolean;
   remotes: string[];
+  /** The local branches (`git branch --list`), so a fetch into a branch
+   *  can be held to one that doesn't exist yet. */
+  branches: string[];
   hooksPath: string;
   gitDir: string;
 };
 
-const NO_WORK_TREE: GitFolderFacts = { workTree: false, remotes: [], hooksPath: "", gitDir: "" };
+const NO_WORK_TREE: GitFolderFacts = {
+  workTree: false,
+  remotes: [],
+  branches: [],
+  hooksPath: "",
+  gitDir: "",
+};
 
 function refused(problem: string): WorktreeTarget {
   return { path: "", problem };
@@ -49,35 +85,61 @@ export async function _worktreeTarget(
   hooksPath: string,
   gitDir: string = "",
 ): Promise<WorktreeTarget> {
-  if (text.split("/").includes("..")) {
-    return refused(WORKTREE_OUTSIDE);
+  return newFolderTarget({ text, cwd, hooksPath, gitDir, problems: WORKTREE_PROBLEMS });
+}
+
+/**
+ * Check the folder `git clone` would make, by the rules a worktree's path
+ * follows. A clone into the repository's hooks folder would fill it with
+ * the cloned files, and git would run one named `pre-commit` outside the
+ * sandbox.
+ */
+export async function _cloneTarget(
+  text: string,
+  cwd: string,
+  hooksPath: string,
+  gitDir: string = "",
+): Promise<WorktreeTarget> {
+  return newFolderTarget({ text, cwd, hooksPath, gitDir, problems: CLONE_PROBLEMS });
+}
+
+async function newFolderTarget(args: {
+  text: string;
+  cwd: string;
+  hooksPath: string;
+  gitDir: string;
+  problems: NewFolderProblems;
+}): Promise<WorktreeTarget> {
+  const { problems } = args;
+  if (args.text.split("/").includes("..")) {
+    return refused(problems.outside);
   }
   const files = currentHost().files;
-  const folder = await files.realDir(cwd);
+  const folder = await files.realDir(args.cwd);
   let real: string;
   try {
     // Follows every link that exists, keeps the missing tail as written,
     // and fails on a dangling link.
-    real = await files.realDir(path.resolve(cwd, text));
+    real = await files.realDir(path.resolve(args.cwd, args.text));
   } catch {
-    return refused(WORKTREE_EXISTS);
+    return refused(problems.exists);
   }
   if (!isContained(real, folder) || real === folder) {
-    return refused(WORKTREE_OUTSIDE);
+    return refused(problems.outside);
   }
   if (real.split(path.sep).some((step) => step.toLowerCase() === ".git")) {
-    return refused(WORKTREE_IN_GIT);
+    return refused(problems.inGit);
   }
   if ((await files.stat(await files.root(path.dirname(real)), path.basename(real))) !== null) {
-    return refused(WORKTREE_EXISTS);
+    return refused(problems.exists);
   }
   // Compared in lower case, so a spelling in other letters can't get
   // around the hooks or git folder on a case-insensitive disk.
-  if (underFolder(real, hooksPath)) {
-    return refused(WORKTREE_IN_HOOKS);
+  if (underFolder(real, args.hooksPath)) {
+    return refused(problems.inHooks);
   }
-  if (underFolder(real, gitDir)) {
-    return refused(WORKTREE_IN_GIT_DIR);
+  if (underFolder(real, args.gitDir)) {
+    return refused(problems.inGitDir);
   }
   return { path: real, problem: "" };
 }
@@ -111,10 +173,8 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   if (bare === null || bare !== "false" || top === null) {
     return NO_WORK_TREE;
   }
-  const remotes = (await git(["remote"]))
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+  const remotes = lines(await git(["remote"]));
+  const branches = lines(await git(["branch", "--list", "--format=%(refname:short)"]));
   const configured = await configuredHooksPath(git);
   const expanded = configured.startsWith("~/")
     ? path.join(host.system.homeDir(), configured.slice(2))
@@ -122,7 +182,15 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const hooksPath = configured === "" ? "" : await host.files.realDir(path.resolve(top, expanded));
   const commonDir = (await git(["rev-parse", "--git-common-dir"])).trim();
   const gitDir = await host.files.realDir(path.resolve(cwd, commonDir));
-  return { workTree: true, remotes, hooksPath, gitDir };
+  return { workTree: true, remotes, branches, hooksPath, gitDir };
+}
+
+/** git's output, one trimmed entry per line that isn't empty. */
+function lines(output: string): string[] {
+  return output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
 }
 
 // A git question whose failure means "no work tree here" rather than an

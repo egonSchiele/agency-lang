@@ -56,31 +56,47 @@ function disallowedRefusal(realPath: string, listName: string, entry: string): s
   return `This tool may not touch \`${realPath}\` (${listName}: \`${entry}\`).`;
 }
 
-/** Why a file tool may not touch `realPath`, or null when it may. All
- *  arguments are absolute real paths; nothing is read from disk. */
+/** The path a file tool was asked about: its real path, and the absolute
+ *  path as written (links not followed). The lexical path defaults to the
+ *  real one. */
+export type CheckedPath = { realPath: string; lexicalPath?: string };
+
+/** Why a file tool may not touch the path, or null when it may. All
+ *  arguments are absolute; nothing is read from disk. The disallowed lists
+ *  are checked against both spellings, so a link named `.env` whose target
+ *  has another name is still refused; the allowed lists see only the real
+ *  path, so a link cannot reach outside them. */
 export function fileLimitsRefusal(
-  realPath: string,
+  checked: CheckedPath,
   limits: FileLimits,
   baseDir: string,
 ): string | null {
-  const dirCandidates = pathAndAncestors(realPath);
-  const fileCandidates = [realPath];
+  const { realPath } = checked;
+  const spellings = uniqueSpellings(realPath, checked.lexicalPath ?? realPath);
   const disallowedMatch = { baseDir, ignoreCase: true };
 
-  const dirHit = firstMatch(dirCandidates, limits.disallowedDirs, disallowedMatch);
+  const dirHit = firstMatch(
+    spellings.flatMap(pathAndAncestors),
+    limits.disallowedDirs,
+    disallowedMatch,
+  );
   if (dirHit !== null) return disallowedRefusal(realPath, "disallowedDirs", dirHit);
-  const fileHit = firstMatch(fileCandidates, limits.disallowedFiles, disallowedMatch);
+  const fileHit = firstMatch(spellings, limits.disallowedFiles, disallowedMatch);
   if (fileHit !== null) return disallowedRefusal(realPath, "disallowedFiles", fileHit);
 
   // The allowed lists narrow each other: each non-empty one must hold, so
   // a caller given one cannot widen it with the other.
-  if (outsideAllowed(dirCandidates, limits.allowedDirs, baseDir)) {
+  if (outsideAllowed(pathAndAncestors(realPath), limits.allowedDirs, baseDir)) {
     return notAllowedRefusal(realPath, "allowedDirs");
   }
-  if (outsideAllowed(fileCandidates, limits.allowedFiles, baseDir)) {
+  if (outsideAllowed([realPath], limits.allowedFiles, baseDir)) {
     return notAllowedRefusal(realPath, "allowedFiles");
   }
   return null;
+}
+
+function uniqueSpellings(realPath: string, lexicalPath: string): string[] {
+  return lexicalPath === realPath ? [realPath] : [realPath, lexicalPath];
 }
 
 /** Whether a non-empty allowed list leaves out every candidate. An empty

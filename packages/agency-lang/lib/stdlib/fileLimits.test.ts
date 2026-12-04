@@ -117,7 +117,7 @@ const rows: Row[] = [
 
 describe("fileLimitsRefusal", () => {
   it.each(rows)("%s", (_name, path, fileLimits, base, expected) => {
-    const result = fileLimitsRefusal(path, fileLimits, base);
+    const result = fileLimitsRefusal({ realPath: path }, fileLimits, base);
     if (expected === null) {
       expect(result).toBeNull();
       return;
@@ -125,5 +125,28 @@ describe("fileLimitsRefusal", () => {
     expect(result).not.toBeNull();
     expect(result).toContain(path);
     if (expected !== "refused") expect(result).toContain(expected);
+  });
+
+  // A link's own name counts for the disallowed lists; only its target
+  // counts for the allowed ones.
+  it("refuses by the disallowed lists when the path as written matches", () => {
+    const envLink = { realPath: "/shared/env.production", lexicalPath: "/repo/.env" };
+    expect(fileLimitsRefusal(envLink, limits({ disallowedFiles: ["**/.env"] }), "/repo")).toContain(
+      "disallowedFiles",
+    );
+    const gitLink = {
+      realPath: "/repo/gitdir/hooks/pre-commit",
+      lexicalPath: "/repo/.git/hooks/pre-commit",
+    };
+    expect(fileLimitsRefusal(gitLink, limits({ disallowedDirs: ["**/.git"] }), "/repo")).toContain(
+      "disallowedDirs",
+    );
+  });
+
+  it("judges the allowed lists by the real path only", () => {
+    const outLink = { realPath: "/elsewhere/x", lexicalPath: "/repo/out/x" };
+    expect(fileLimitsRefusal(outLink, limits({ allowedDirs: ["/repo"] }), "/repo")).toContain(
+      "allowedDirs",
+    );
   });
 });

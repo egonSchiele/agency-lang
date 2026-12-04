@@ -51,11 +51,20 @@ export type WorktreeTarget = { path: string; problem: string };
 export type GitFolderFacts = {
   workTree: boolean;
   remotes: string[];
+  /** The local branches (`git branch --list`), so a fetch into a branch
+   *  can be held to one that doesn't exist yet. */
+  branches: string[];
   hooksPath: string;
   gitDir: string;
 };
 
-const NO_WORK_TREE: GitFolderFacts = { workTree: false, remotes: [], hooksPath: "", gitDir: "" };
+const NO_WORK_TREE: GitFolderFacts = {
+  workTree: false,
+  remotes: [],
+  branches: [],
+  hooksPath: "",
+  gitDir: "",
+};
 
 function refused(problem: string): WorktreeTarget {
   return { path: "", problem };
@@ -164,10 +173,8 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   if (bare === null || bare !== "false" || top === null) {
     return NO_WORK_TREE;
   }
-  const remotes = (await git(["remote"]))
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+  const remotes = lines(await git(["remote"]));
+  const branches = lines(await git(["branch", "--list", "--format=%(refname:short)"]));
   const configured = await configuredHooksPath(git);
   const expanded = configured.startsWith("~/")
     ? path.join(host.system.homeDir(), configured.slice(2))
@@ -175,7 +182,15 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const hooksPath = configured === "" ? "" : await host.files.realDir(path.resolve(top, expanded));
   const commonDir = (await git(["rev-parse", "--git-common-dir"])).trim();
   const gitDir = await host.files.realDir(path.resolve(cwd, commonDir));
-  return { workTree: true, remotes, hooksPath, gitDir };
+  return { workTree: true, remotes, branches, hooksPath, gitDir };
+}
+
+/** git's output, one trimmed entry per line that isn't empty. */
+function lines(output: string): string[] {
+  return output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
 }
 
 // A git question whose failure means "no work tree here" rather than an

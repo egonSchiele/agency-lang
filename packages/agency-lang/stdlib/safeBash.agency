@@ -3765,6 +3765,9 @@ def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
     spec = fetchRefspec(args.names[1].text)?
     written = { ...args, names: [args.names[0], fetchRefspecWord(spec)] }
   }
+  if (facts != null && spec.into != "") {
+    newBranch(spec.into, facts)?
+  }
   return success({
     effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: spec.ref, into: spec.into }, lookup)],
     command: withoutImplicitBare(gitCommand(["fetch"], written, "names", redirects))
@@ -3790,6 +3793,21 @@ def fetchRefspec(text: string): Result<FetchRefspec> {
   const ref = plainBranchName(text.slice(0, colon))?
   const into = plainBranchName(text.slice(colon + 1))?
   return success({ ref: ref, into: into })
+}
+
+/* `name`, when no local branch has it yet (`git branch --list`, read in
+  the lookup pass). A fetch into a branch may only make one: moving an
+  existing one (`pull/143/head:main`) would change what a later `git push
+  origin main` sends, under a fetch rule that pins only the folder.
+  Compared without case, as a case-insensitive disk sees branch files. */
+def newBranch(name: string, facts: GhRepo): Result<string> {
+  const lower = name.toLowerCase()
+  for (branch in facts.branches ?? []) {
+    if (branch.toLowerCase() == lower) {
+      return failure("`git fetch` writes only a new local branch, and `${name}` exists")
+    }
+  }
+  return success(name)
 }
 
 /* The second word as it runs. A local branch is written out in full,
@@ -6810,6 +6828,7 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
       gitFolder: folder,
       workTree: facts.value.workTree,
       remotes: facts.value.remotes,
+      branches: facts.value.branches,
       hooksPath: facts.value.hooksPath,
       gitDir: facts.value.gitDir
     }

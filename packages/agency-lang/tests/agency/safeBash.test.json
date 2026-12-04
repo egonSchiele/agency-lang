@@ -1949,6 +1949,17 @@
       ]
     },
     {
+      "nodeName": "gitFetchIntoANewBranchOnly",
+      "description": "After the lookup pass in a real repository with the branch `existing`, a fetch into a new branch stays narrow, and one into `existing`, in any letter case, has no rule. A fetch with no branch is unchanged.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[\"std::git::fetch\"],[]],[\"broad\",\"`git fetch` writes only a new local branch, and `existing` exists\"],[\"broad\",\"`git fetch` writes only a new local branch, and `EXISTING` exists\"],[\"narrow\",[\"std::git::fetch\"],[]]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "gitQuietCheckout",
       "description": "`git checkout` and `git switch` take `-q` and `--quiet`, with and without a new branch.",
       "input": "",

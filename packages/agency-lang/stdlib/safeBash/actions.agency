@@ -650,18 +650,20 @@ export def gitCloneEffect(payload: GitClonePayload, lookup: string | null = null
 
 /** What the lookup pass found in the folder a line's commands run in. For
   gh, the repository its origin remote names ("" when no gh command needed
-  it). For git, filled only when a push, fetch, or worktree add needed them:
-  the folder looked up, whether git finds a work tree there (false for a
-  bare repository), its configured remotes (`git remote`), the real path
-  of its `core.hooksPath` ("" when unset), and the real path of its git
-  folder. The type keeps its gh name: it is the one value planning
-  carries from the lookup to every step. */
+  it). For git, filled only when a push, fetch, clone or worktree add
+  needed them: the folder looked up, whether git finds a work tree there
+  (false for a bare repository), its configured remotes (`git remote`),
+  its local branches (`git branch --list`), the real path of its
+  `core.hooksPath` ("" when unset), and the real path of its git folder.
+  The type keeps its gh name: it is the one value planning carries from
+  the lookup to every step. */
 export type GhRepo = {
   owner: string;
   repo: string;
   gitFolder?: string;
   workTree?: boolean;
   remotes?: string[];
+  branches?: string[];
   hooksPath?: string;
   gitDir?: string
 }

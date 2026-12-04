@@ -3462,6 +3462,22 @@ node ghEndOfFlags() {
   ]
 }
 
+// After the lookup pass, a fetch into a branch must make a new one: one
+// that exists, in any letter case, has no rule, so a saved fetch rule
+// can never move a branch.
+node gitFetchIntoANewBranchOnly() {
+  makeRepoTree()
+  bash("git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m x && git branch existing", cwd: REPO_ROOT) with approve
+  const rows = [
+    repoRow("git fetch origin pull/143/head:pr143"),
+    repoRow("git fetch origin pull/143/head:existing"),
+    repoRow("git fetch origin pull/143/head:EXISTING"),
+    repoRow("git fetch origin main"),
+  ]
+  remove(REPO_TREE) with approve
+  return rows
+}
+
 // `-q` and `--quiet` print less and change nothing else.
 node gitQuietCheckout() {
   return [

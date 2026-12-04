@@ -1845,13 +1845,15 @@ repository:
 ```
 
 **`fetch`.** The remote and ref follow push's checks. `-q` and
-`--prune` are allowed. `<ref>:<branch>` also writes the local branch
+`--prune` are allowed. `<ref>:<branch>` also makes the local branch
 (`git fetch origin pull/143/head:pr143`, how a pull request is fetched
 to review it). Both sides must be plain branch names, so a `+` (a forced
-update), `HEAD` or a `refs/` name has no rule; without `+`, git moves the
-branch only when it fast-forwards and never the one checked out. It runs
-as `<ref>:refs/heads/<branch>`, so git writes the branch the payload
-names instead of guessing where an unqualified name belongs. Left out:
+update), `HEAD` or a `refs/` name has no rule, and the branch must not
+exist yet, in any letter case (`git branch --list`, read in the lookup
+pass): `pull/143/head:main` has no rule. So a saved fetch rule can create
+a new local branch, never move one. It runs as
+`<ref>:refs/heads/<branch>`, so git writes the branch the payload names
+instead of guessing where an unqualified name belongs. Left out:
 `--all`, `--upload-pack` (names a program to run), `--depth`,
 `--unshallow`, `--recurse-submodules`, `--tags`, and a URL.
 

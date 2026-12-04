@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import ts from "typescript";
 import { parseAgency } from "../parser.js";
@@ -156,5 +158,78 @@ describe("a generated module", () => {
   it("reports a name it does not import", () => {
     // Shows that the check above can fail.
     expect(missingNames(withoutImport)).toContain("Cannot find name 'RunNodeResult'.");
+  });
+});
+
+// 3. Write the module's declaration file the way a project with
+//    `declaration` or `composite` on does, against the built package as it
+//    sits in node_modules. Where the type of a value the module exports is
+//    not written out, TypeScript names it with an `import("...")` type. A
+//    path to one of the package's entry points, such as
+//    `agency-lang/runtime`, is fine. A path into `dist/` is not one of the
+//    package's exports, and TypeScript 6 refuses the file (TS2883). That is
+//    how `patchCheckpoint` and the default-exported `graph` broke Chisel's
+//    build: the runtime did not export `PatchResult` or `SimpleMachine`.
+
+const builtRuntime = path.join(packageRoot, "dist/lib/runtime/index.d.ts");
+
+describe.skipIf(!fs.existsSync(builtRuntime))("a generated module's declarations", () => {
+  let project: string;
+
+  beforeAll(() => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), "agency-declarations-"));
+    fs.mkdirSync(path.join(project, "node_modules"));
+    fs.symlinkSync(packageRoot, path.join(project, "node_modules", "agency-lang"));
+  });
+
+  afterAll(() => {
+    fs.rmSync(project, { recursive: true, force: true });
+  });
+
+  /** The `.d.ts` text TypeScript writes for `moduleSource`. */
+  function declarationsOf(moduleSource: string): string {
+    const file = path.join(project, "agent.ts");
+    fs.writeFileSync(file, moduleSource);
+    const program = ts.createProgram([file], {
+      declaration: true,
+      emitDeclarationOnly: true,
+      skipLibCheck: true,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      // Keep the node_modules path, as a package manager's install does,
+      // instead of following the link back into this repository.
+      preserveSymlinks: true,
+      outDir: path.join(project, "out"),
+    });
+    let declarations = "";
+    program.emit(program.getSourceFile(file), (name, text) => {
+      if (name.endsWith(".d.ts")) {
+        declarations = text;
+      }
+    });
+    return declarations;
+  }
+
+  /** The declarations that name a type by a path into the package's
+   *  files rather than through one of its entry points. */
+  function pathsIntoPackage(declarations: string): string[] {
+    return declarations.split("\n").filter((line) => /import\("[^"]*\/dist\//.test(line));
+  }
+
+  const generated = asWrittenToDisk(generateModule());
+  // A value whose type the runtime does not export, made public.
+  const withInternalTypeExported =
+    generated + "\nexport const __probe = __globalCtx.statelogClient;\n";
+
+  it("names every type through the package's entry points", () => {
+    expect(pathsIntoPackage(declarationsOf(generated))).toEqual([]);
+  });
+
+  it("reports an exported value whose type only dist/ has", () => {
+    // Shows that the check above can fail.
+    expect(pathsIntoPackage(declarationsOf(withInternalTypeExported))).toEqual([
+      expect.stringContaining("__probe"),
+    ]);
   });
 });

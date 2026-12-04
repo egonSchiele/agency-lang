@@ -1,5 +1,5 @@
 import { z } from "agency-lang/zod";
-import type { Run as __Run, GraphState, Interrupt, InterruptResponse, Checkpoint, PausedCheckpoint, LLMClient, InvocationOptions, ResumeOverrides, CheckpointEdit, StopAt, RunNodeResult } from "agency-lang/runtime";
+import type { Run as __Run, GraphState, Interrupt, InterruptResponse, Checkpoint, PausedCheckpoint, LLMClient, InvocationOptions, ResumeOverrides, CheckpointEdit, StopAt, PatchResult, SimpleMachine, RunNodeResult } from "agency-lang/runtime";
 import {
   goToNode, color, nanoid, smoltalk,
   RuntimeContext, MessageThread, ThreadStore, Runner,
@@ -81,7 +81,7 @@ const __globalCtx = new RuntimeContext({
     program: "forLoop.agency"
   }
 });
-const graph = __globalCtx.graph;
+const graph: SimpleMachine<unknown> = __globalCtx.graph;
 
 // Handler result builtins and interrupt response constructors (unified types)
 export function approve(value?: any) { return { type: "approve" as const, value }; }
@@ -102,7 +102,7 @@ type __RewindOptions = { edits?: CheckpointEdit[]; at?: StopAt; metadata?: Recor
 export const rewindFrom = (checkpoint: Checkpoint, overrides: Record<string, unknown>, opts?: __RewindOptions) => _rewindFrom({ ctx: __globalCtx, checkpoint, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
 const __resumeFromCheckpoint = (checkpoint: Checkpoint, overrides?: ResumeOverrides, edits?: CheckpointEdit[]) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint, overrides, edits });
 /** A copy of `checkpoint` with `edits` applied, validated, and re-signed, or every reason one was refused. */
-export const patchCheckpoint = (checkpoint: Checkpoint, edits: CheckpointEdit[]) => _patchCheckpoint(checkpoint, edits, __globalCtx.host.settings);
+export const patchCheckpoint = (checkpoint: Checkpoint, edits: CheckpointEdit[]): PatchResult => _patchCheckpoint(checkpoint, edits, __globalCtx.host.settings);
 
 // Invoke an exported function in a node-grade execution frame. Used by
 // `agency serve` to call a function from an HTTP/MCP request — outside any

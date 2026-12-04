@@ -241,7 +241,11 @@ export {
   checkpointEditSchema,
   checkpointEditsSchema,
 } from "./state/checkpointPatch/index.js";
-export type { CheckpointEdit, StopAt } from "./state/checkpointPatch/index.js";
+export type { CheckpointEdit, StopAt, PatchResult } from "./state/checkpointPatch/index.js";
+// Generated modules name these types on the values they export, so a
+// project that writes declaration files can refer to them through
+// `agency-lang/runtime` instead of a path into `dist/` (TS2883).
+export type { SimpleMachine } from "../simplemachine/index.js";
 export { CheckpointEditError } from "./errors.js";
 
 export { debugStep } from "./debugger.js";

@@ -293,6 +293,10 @@
       "sandboxed": false
     },
     {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
       "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
       "sandboxed": false
     },
@@ -579,6 +583,10 @@
     },
     {
       "text": "gh pr view 5 --repo github.com/o/r",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {

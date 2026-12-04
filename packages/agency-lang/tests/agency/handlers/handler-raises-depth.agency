@@ -7,6 +7,8 @@
 //
 // The outer handler is the approver for the twelve reads; without it
 // they would have no approver and be refused.
+import { join } from "std::path"
+
 let seen = 0
 
 def doWork(): string {
@@ -19,7 +21,7 @@ def inner(): string {
     return doWork()
   } with (data) {
     for (i in range(0, 12)) {
-      const contents = read("handler-raises-depth.agency", __dirname)
+      const contents = read(join(__dirname, "handler-raises-depth.agency"))
       if (isSuccess(contents)) {
         seen = seen + 1
       }

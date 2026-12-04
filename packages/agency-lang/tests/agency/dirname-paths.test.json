@@ -13,7 +13,7 @@
     {
       "nodeName": "upwardRead",
       "input": "",
-      "expectedOutput": "\"REJECTED\"",
+      "expectedOutput": "\"shared\"",
       "evaluationCriteria": [
         {
           "type": "exact"

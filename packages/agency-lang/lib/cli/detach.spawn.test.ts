@@ -31,7 +31,7 @@ const WAITS = `import { exists } from "std::shell"
 
 node main() {
   print("the program is running")
-  write(filename: "marker.txt", content: "1", dir: ".") with approve
+  write(file: "marker.txt", content: "1") with approve
   let checks = 0
   while (checks < 600) {
     const go = exists("go.txt") with approve

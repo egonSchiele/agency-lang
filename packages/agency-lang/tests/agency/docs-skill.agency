@@ -5,19 +5,21 @@ import { docsSkill } from "std::skills"
 // so building out here pins the no-startup-interrupt property. Moving
 // the builds inside the handler would silently unpin it.
 //
-// The returned tools are read.partial, so the reads below still raise
-// std::read — approved by the handler. `read` returns a Result.
+// The returned tools read through `read`, so the reads below still raise
+// std::read — approved by the handler. `read` returns a Result. The tools
+// list each page relative to its section's folder, and the model passes
+// that path.
 node main() {
   const guideTool = docsSkill("guide")
   const cliTool = docsSkill("cli")
   let guideOk = false
   let cliOk = false
   handle {
-    const guidePage = guideTool(filename: "basic-syntax.md")
+    const guidePage = guideTool(file: "basic-syntax.md")
     if (guidePage is success(guideText)) {
       guideOk = guideText.includes("def")
     }
-    const cliPage = cliTool(filename: "doc.md")
+    const cliPage = cliTool(file: "doc.md")
     if (cliPage is success(cliText)) {
       cliOk = cliText.includes("agency")
     }

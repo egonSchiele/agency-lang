@@ -1,4 +1,5 @@
 import { cliPolicyHandler, flushPolicy } from "std::policy"
+import { join } from "std::path"
 import { ls, grep } from "std::shell"
 
 def outcome(name: string, failed: boolean): string {
@@ -15,7 +16,7 @@ node setWide(args: { policyFile: string, root: string }): string[] {
   let outcomes: string[] = []
   handle {
     const deep = "${args.root}/.w/a/.build"
-    const first = read("x.txt", dir: deep)
+    const first = read(join(deep, "x.txt"))
     outcomes.push(outcome("read", isFailure(first)))
     const second = ls("${args.root}/.w/b")
     outcomes.push(outcome("ls", isFailure(second)))
@@ -36,7 +37,7 @@ node oneEffect(args: { policyFile: string, root: string }): string[] {
   handle {
     const first = ls("${args.root}/.w/a")
     outcomes.push(outcome("ls", isFailure(first)))
-    const second = read("x.txt", dir: "${args.root}/.w/a/.build")
+    const second = read(join(args.root, ".w/a/.build/x.txt"))
     outcomes.push(outcome("read", isFailure(second)))
   } with handler
   flushPolicy() with approve
@@ -48,7 +49,7 @@ node readOnce(args: { policyFile: string, root: string }): string[] {
   const handler = cliPolicyHandler(file: args.policyFile)
   let outcomes: string[] = []
   handle {
-    const first = read("x.txt", dir: "${args.root}/.w/a/.build")
+    const first = read(join(args.root, ".w/a/.build/x.txt"))
     outcomes.push(outcome("read", isFailure(first)))
   } with handler
   flushPolicy() with approve

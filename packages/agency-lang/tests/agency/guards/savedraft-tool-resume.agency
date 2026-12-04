@@ -6,7 +6,7 @@
 // with the frame across the two-trip path — is still there when the
 // guard trips and the handler rejects it.
 def writeNote(): string {
-  writeBinary("sdtr-note.txt", "aGk=", "/tmp")
+  writeBinary("/tmp/sdtr-note.txt", "aGk=")
   return "note written"
 }
 

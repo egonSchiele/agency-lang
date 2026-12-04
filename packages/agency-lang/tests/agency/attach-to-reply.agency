@@ -26,7 +26,7 @@ def writeNote(): string {
   """
   Write a note file (raises the writeBinary interrupt).
   """
-  writeBinary("tra-note.txt", "aGk=", "/tmp")
+  writeBinary("/tmp/tra-note.txt", "aGk=")
   return "note written"
 }
 
@@ -45,7 +45,7 @@ def conversationText(): string {
 }
 
 node singleToolAttachment(): string {
-  writeBinary("tra-chart.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/tra-chart.png", PNG) with approve
   const reply = llm("show me the chart", { tools: [showChart] })
   const convo = conversationText()
   const hasMarker = convo.includes("[attached img_1 — delivered in the user message following these tool results]")
@@ -55,8 +55,8 @@ node singleToolAttachment(): string {
 }
 
 node parallelToolsAttribution(): string {
-  writeBinary("tra-chart.png", PNG, "/tmp") with approve
-  writeBinary("tra-map.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/tra-chart.png", PNG) with approve
+  writeBinary("/tmp/tra-map.png", PNG) with approve
   const reply = llm("show both", { tools: [showChart, showMap] })
   const convo = conversationText()
   // Each tool result carries exactly its own marker; both labels appear
@@ -72,7 +72,7 @@ node interruptMidRoundKeepsAttachment(): string {
   // showChart queues an attachment; writeNote interrupts the round
   // (std::writeBinary). `with approve` resumes — the queued attachment
   // must survive the two-trip path and still be injected exactly once.
-  writeBinary("tra-chart.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/tra-chart.png", PNG) with approve
   const reply = llm("chart and note", { tools: [showChart, writeNote] }) with approve
   const convo = conversationText()
   const marker = convo.includes("[attached img_1 — delivered in the user message following these tool results]")
@@ -82,7 +82,7 @@ node interruptMidRoundKeepsAttachment(): string {
 }
 
 node textOnlyModelSkips(): string {
-  writeBinary("tra-chart.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/tra-chart.png", PNG) with approve
   const reply = llm("show me", { tools: [showChart], model: "gpt-3.5-turbo" })
   const convo = conversationText()
   const skip = convo.includes("[attachment img_1 skipped: the current model has no image input]")
@@ -104,8 +104,8 @@ node sequentialLlmCallsAreIsolated(): string {
   // concurrent branches consume mocks nondeterministically. The
   // parallel-isolation property is structural — one runnerState per
   // runPrompt — and pinned by the "separate runnerStates" vitest unit.)
-  writeBinary("tra-chart.png", PNG, "/tmp") with approve
-  writeBinary("tra-map.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/tra-chart.png", PNG) with approve
+  writeBinary("/tmp/tra-map.png", PNG) with approve
   const left = llm("show chart", { tools: [showChart] })
   const right = llm("show map", { tools: [showMap] })
   const convo = conversationText()
@@ -151,7 +151,7 @@ def lookAtMissing(): string {
 }
 
 node viewFileAttachesImage(): string {
-  writeBinary("tra-chart.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/tra-chart.png", PNG) with approve
   const reply = llm("look at the chart", { tools: [lookAtChart] }) with approve
   const convo = conversationText()
   const queued = convo.includes("Queued tra-chart.png for attachment.")
@@ -160,7 +160,7 @@ node viewFileAttachesImage(): string {
 }
 
 node viewFileRefusesText(): string {
-  writeBinary("tra-note.txt", "aGk=", "/tmp") with approve
+  writeBinary("/tmp/tra-note.txt", "aGk=") with approve
   const reply = llm("look at the notes", { tools: [lookAtNotes] }) with approve
   const convo = conversationText()
   const refused = convo.includes("failure: viewFile cannot show a .txt")
@@ -176,7 +176,7 @@ node viewFileRefusesMissing(): string {
 }
 
 node viewFileOutsideToolFails(): string {
-  writeBinary("tra-chart.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/tra-chart.png", PNG) with approve
   const shown = viewFile("/tmp/tra-chart.png") with approve
   if (isFailure(shown)) {
     return shown.error

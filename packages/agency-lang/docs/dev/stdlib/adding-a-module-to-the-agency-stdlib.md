@@ -127,14 +127,13 @@ export idempotent def input(prompt: string): string {
 Bad:
 ```
 export idempotent def read(
-  filename: string,
-  dir: string = ".",
+  file: string,
   offset: number = 0,
   limit: number = 0,
   useAgentCwd: boolean = false,
 ): Result {
   """
-  A tool for reading the contents of a file and returning it as a string. The filename is resolved relative to dir.
+  A tool for reading the contents of a file and returning it as a string.
 
   By default the full file is returned. Pass `offset` (1-indexed) and/or
   `limit` to paginate a large file — when either is set, a truncation
@@ -146,17 +145,15 @@ export idempotent def read(
 Good:
 ```
 export idempotent def read(
-  filename: string,
-  dir: string = ".",
+  file: string,
   offset: number = 0,
   limit: number = 0,
   useAgentCwd: boolean = false,
 ): Result {
   """
-  A tool for reading the contents of a file and returning it as a string. The filename is resolved relative to dir.
+  A tool for reading the contents of a file and returning it as a string.
 
-  @param filename - The file to read
-  @param dir - The directory to resolve the filename against (defaults to ".")
+  @param file - Path to the file
   @param offset - 1-indexed line to start at (0 means start of file)
   @param limit - Maximum number of lines to return (0 means read to end of file)
 ```
@@ -166,15 +163,13 @@ export idempotent def read(
 Bad:
 ```
 export def write(
-  filename: string,
-  dir: string = ".",
+  file: string,
   mode: string = "overwrite",
 ): Result {
   """
   Write data to a file
 
-  @param filename - The file to write
-  @param dir - The directory to resolve the filename against (defaults to ".")
+  @param file - Path to the file
   @param mode - How to handle an existing file: "overwrite" | "append" | "create-only"
 
 ```
@@ -184,15 +179,13 @@ Good:
 export type WriteMode = "overwrite" | "append" | "create-only"
 
 export def write(
-  filename: string,
-  dir: string = ".",
+  file: string,
   mode: WriteMode = "overwrite",
 ): Result {
   """
   Write data to a file
 
-  @param filename - The file to write
-  @param dir - The directory to resolve the filename against (defaults to ".")
+  @param file - Path to the file
   @param mode - How to handle an existing file
 ```
 

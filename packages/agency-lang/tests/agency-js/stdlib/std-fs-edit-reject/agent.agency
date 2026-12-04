@@ -1,4 +1,5 @@
 import { edit } from "std::fs"
+import { join } from "std::path"
 
 node writeFixture(filename: string, content: string) {
   write(filename, content) with approve
@@ -11,6 +12,6 @@ node readBack(filename: string) {
 }
 
 node runEdit(filename: string, dir: string, oldText: string, newText: string, replaceAll: boolean) {
-  const result = edit(filename, [{ oldText: oldText, newText: newText, replaceAll: replaceAll }], dir)
+  const result = edit(join(dir, filename), [{ oldText: oldText, newText: newText, replaceAll: replaceAll }])
   return result
 }

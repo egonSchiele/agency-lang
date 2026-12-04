@@ -7,9 +7,11 @@ import { compile, run } from "std::agency"
 // pinned by the installRunPolicyHandler IPC-skip unit test, not this test.
 node main(args: { readDir: string, readName: string }): any {
   const source = """
+import { join } from "std::path"
+
 node main(rd: string, rn: string): any {
-  const r = read(filename: rn, dir: rd)
-  const w = write(filename: "gen-out.txt", content: "x", dir: rd)
+  const r = read(join(rd, rn))
+  const w = write(join(rd, "gen-out.txt"), "x")
   return { readOk: r is success, readVal: r, writeOk: w is success, writeVal: w }
 }
 """

@@ -37,12 +37,12 @@ def ask(): string {
 
 node main() {
   print("about to ask")
-  write(filename: "started.txt", content: "1", dir: ".") with approve
+  write(file: "started.txt", content: "1") with approve
   const answer = ask()
   if (isFailure(answer)) {
-    write(filename: "rejected.txt", content: answer.error, dir: ".") with approve
+    write(file: "rejected.txt", content: answer.error) with approve
   } else {
-    write(filename: "finished.txt", content: "1", dir: ".") with approve
+    write(file: "finished.txt", content: "1") with approve
   }
 }
 `;
@@ -54,9 +54,9 @@ export const WRITES_THREAD = `import { currentThreadId, getThread } from "std::t
 node main() {
   const thread = getThread(currentThreadId())
   if (thread is success(messages)) {
-    write(filename: "thread.json", content: JSON.stringify(messages), dir: ".") with approve
+    write(file: "thread.json", content: JSON.stringify(messages)) with approve
   } else {
-    write(filename: "thread.json", content: "no thread", dir: ".") with approve
+    write(file: "thread.json", content: "no thread") with approve
   }
 }
 `;

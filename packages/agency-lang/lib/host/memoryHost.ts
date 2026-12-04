@@ -360,6 +360,33 @@ function locateIn(
   return { dir: base, filename: full.slice(base.length + (base === "/" ? 0 : 1)) };
 }
 
+/** `locateFile` for the memory host: no links, so the path is its own real
+ *  path. Same refusals as nodeFiles.locateFileSync. */
+function locateFileIn(
+  state: MemoryHostState,
+  cwd: string,
+  target: string,
+  operation: "read" | "write",
+  mayBeMissing: boolean = false,
+): { dir: string; filename: string } {
+  if (target === undefined || target === null || target.trim() === "") {
+    throw new Error("path must not be empty.");
+  }
+  if (target.startsWith("~")) {
+    throw new Error(
+      `${operation} refused: "${target}" starts with "~", which is not expanded here. Pass an absolute path.`,
+    );
+  }
+  const full = absolute(cwd, target);
+  const folder = parentOf(full);
+  if (mayBeMissing) {
+    refuseFileOnTheWay(state, folder, operation);
+  } else if (!state.dirs[folder]) {
+    throw new Error(`${operation} refused: dir "${folder}" does not exist.`);
+  }
+  return { dir: folder, filename: baseOf(full) };
+}
+
 function memoryFiles(state: MemoryHostState, cwd: string): HostFiles {
   const store = memoryStore(state);
   const { resolve } = store;
@@ -403,6 +430,8 @@ function memoryFiles(state: MemoryHostState, cwd: string): HostFiles {
     resolvePath: async (root, target) => resolve(root, target),
     locate: async (dir, filename, operation, dirMayBeMissing) =>
       locateIn(state, store, cwd, dir, filename, operation, dirMayBeMissing),
+    locateFile: async (target, operation, mayBeMissing) =>
+      locateFileIn(state, cwd, target, operation, mayBeMissing),
     withLock: async (root, target, work) => {
       const key = resolve(root, target);
       const previous = locks[key] ?? Promise.resolve();

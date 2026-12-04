@@ -7,9 +7,8 @@ const TMP = mkdtempSync(join(tmpdir(), "agency-edit-reject-"));
 
 const path = join(TMP, "reject.txt");
 writeFileSync(path, "alpha\n");
-// dir + basename, not an absolute filename: the containment preparation
-// would refuse the absolute spelling before any interrupt, and this
-// fixture exists to exercise rejection of the std::edit interrupt itself.
+// The agent joins the two back into one path; this fixture exercises
+// rejection of the std::edit interrupt itself.
 const r = await runEdit(basename(path), dirname(path), "alpha", "OMEGA", false);
 const rejected = await respondToInterrupts(r.data, [reject()]);
 const contents = readFileSync(path, "utf8");

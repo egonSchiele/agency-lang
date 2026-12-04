@@ -1,6 +1,8 @@
 // The outer handler rejects the read the inner handler raised. The
 // rejection lands at the raise site as a failure Result and the run
 // continues. This is the users-can-always-reject guarantee, asserted.
+import { join } from "std::path"
+
 let readOutcome = "unread"
 
 def doWork(): string {
@@ -12,7 +14,7 @@ def inner(): string {
   handle {
     return doWork()
   } with (data) {
-    const contents = read("handler-raises-outer-rejects.agency", __dirname)
+    const contents = read(join(__dirname, "handler-raises-outer-rejects.agency"))
     if (isFailure(contents)) {
       readOutcome = "rejected"
     }

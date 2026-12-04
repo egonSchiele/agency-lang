@@ -1,6 +1,7 @@
 import { filter, map } from "std::array"
 import { mkdir } from "std::fs"
 import { frontmatter } from "std::markdown"
+import { isAbsolute, join } from "std::path"
 import { exists } from "std::shell"
 
 // `skillsDir` / `commandsDir` raise ONE approval interrupt up front
@@ -15,6 +16,7 @@ import { exists } from "std::shell"
 import { _read } from "agency-lang/stdlib-lib/builtins.js"
 import { _globIncludingIgnored } from "agency-lang/stdlib-lib/shell.js"
 import { _realDir } from "agency-lang/stdlib-lib/fs.js"
+import { _escapeGlob } from "agency-lang/stdlib-lib/policy.js"
 import {
   _docsDir,
   _bundledDocsDir,
@@ -220,15 +222,17 @@ export def skillsToolFromEntries(
   @param name - Override the directory-derived tool name, with punctuation replaced by underscores and a 64-character limit.
   @param brief - List each file as one `path - description` line instead of XML.
   """
+  // Locations stay relative and the folder is named once: the tool joins a
+  // relative `file` to `dir` itself.
   let description = ""
   if (brief) {
     const briefLines = [briefEntry(entry) for entry in entries]
-    description = "Read a file by passing its path as `filename` to the tool. Files:\n" + briefLines.join("\n")
+    description = "Read a file in '${dir}' by passing its path as `file` to the tool. Files:\n" + briefLines.join("\n")
   } else {
     const lines = map(entries) as entry {
       return renderEntry(entry)
     }
-    const header = "Read a skill file from the skills directory '${dir}' by passing its <location> as `filename` to the tool. Available skills:\n<available_skills>\n"
+    const header = "Read a skill file from the skills directory '${dir}' by passing its <location> as `file` to the tool. Available skills:\n<available_skills>\n"
     const footer = "\n</available_skills>"
     description = header + lines.join("\n") + footer
   }
@@ -241,7 +245,28 @@ export def skillsToolFromEntries(
       toolName = capToolName(explicit)
     }
   }
-  return read.partial(dir: dir).describe(description).rename(toolName)
+  return readInFolder.partial(dir: dir).describe(description).rename(toolName)
+}
+
+// Offered with `dir` bound. A relative `file` starts at `dir`; an absolute
+// one is used as given. Either way the read is confined to `dir`, which is
+// escaped so a `[`, `*` or `{` in its name stays literal and does not widen
+// the tool to the folder's siblings.
+@capabilities(fileRead)
+def readInFolder(dir: string, file: string, offset: number = 0, limit: number = 0): Result {
+  """
+  Read a file.
+
+  @param dir - The folder the tool reads in
+  @param file - Path to the file
+  @param offset - 1-indexed line to start at (0 means start of file)
+  @param limit - Maximum number of lines to return (0 means read to end of file)
+  """
+  let target = file
+  if (!isAbsolute(file)) {
+    target = join(dir, file)
+  }
+  return read(target, offset: offset, limit: limit, allowedDirs: [_escapeGlob(dir)])
 }
 
 // A scan's approval covers listing and reading its files, so use the
@@ -303,7 +328,8 @@ def buildSkillsTool(
 /**
 Use this to give a model access to skills without loading every body into
 its prompt. The tool description lists each skill's name, description, and
-location. The model passes a listed location as `filename` to read it.
+location, relative to `dir`. The model passes a listed location as `file` to
+read it.
 
 Standard skills use `<name>/SKILL.md` with `name` and `description`
 frontmatter. A missing or empty name defaults to the directory name.
@@ -623,7 +649,7 @@ export def writeSkill(
 
   const made = mkdir(absDir)?
   // Approval can take time; refuse a duplicate created after the initial check.
-  const wrote = write(filename, content, absDir, "create-only")?
+  const wrote = write(join(absDir, filename), content, "create-only")?
   return success({ name: name, description: description, location: filename })
 }
 

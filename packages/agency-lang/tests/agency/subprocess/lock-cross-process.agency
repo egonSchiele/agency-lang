@@ -1,20 +1,21 @@
 import { compile, run } from "std::agency"
 import { withLock } from "std::concurrency"
+import { join } from "std::path"
 
 node main() {
   const filename = "agency-withlock-cross-process.txt"
-  write(filename, "idle", "/tmp") with approve
+  write(join("/tmp", filename), "idle") with approve
 
   const source = """
 import { withLock } from "std::concurrency"
 
 node main() {
   withLock("resource") as {
-    const before = read("agency-withlock-cross-process.txt", "/tmp") with approve
+    const before = read("/tmp/agency-withlock-cross-process.txt") with approve
     if ((before catch "") == "parent") {
-      write("agency-withlock-cross-process.txt", "overlap", "/tmp") with approve
+      write("/tmp/agency-withlock-cross-process.txt", "overlap") with approve
     } else {
-      write("agency-withlock-cross-process.txt", "child", "/tmp") with approve
+      write("/tmp/agency-withlock-cross-process.txt", "child") with approve
     }
   }
   return true
@@ -29,9 +30,9 @@ node main() {
     fork([0, 1], shared: true) as branch {
       if (branch == 0) {
         withLock("resource") as {
-          write(filename, "parent", "/tmp") with approve
+          write(join("/tmp", filename), "parent") with approve
           sleep(200ms)
-          write(filename, "done", "/tmp") with approve
+          write(join("/tmp", filename), "done") with approve
         }
       } else {
         sleep(20ms)
@@ -42,6 +43,6 @@ node main() {
     return approve()
   }
 
-  const final = read(filename, "/tmp") with approve
+  const final = read(join("/tmp", filename)) with approve
   return final catch "read failed"
 }

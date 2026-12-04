@@ -3,9 +3,9 @@
   "workApproved": true,
   "noOutsideReport": true,
   "tildePrep": true,
-  "absolutePrep": true,
-  "upwardPrep": true,
-  "outLinkPrep": true,
-  "inLinkPrep": true,
+  "absoluteRejectedByPolicy": true,
+  "upwardRejectedByPolicy": true,
+  "outLinkRejectedByPolicy": true,
+  "inLinkApproved": true,
   "dirLinkRejected": true
 }

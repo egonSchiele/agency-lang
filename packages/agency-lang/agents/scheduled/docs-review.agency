@@ -62,7 +62,7 @@ node main() {
         // where the parent guard cannot see it, so all draft-keeping happens
         // here at the wave join. Salvage granularity is therefore per-wave.
         const results = fork(wave) as rel {
-          const readResult = read(rel, devDir) with approve
+          const readResult = read("${devDir}/${rel}") with approve
           let content = ""
           if (readResult is success(text)) {
             content = text
@@ -135,7 +135,7 @@ ${joined}
 
     const reportDir = "${devDir}/_reports"
     ensureDir(reportDir)
-    const writeResult = write("docs-freshness.md", report, dir: reportDir) with approve
+    const writeResult = write("${reportDir}/docs-freshness.md", report) with approve
     if (writeResult is failure(err)) {
       print("Failed to write the report: ${err}. Aborting.")
       exit(1)

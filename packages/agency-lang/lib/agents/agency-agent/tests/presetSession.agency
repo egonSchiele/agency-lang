@@ -1,3 +1,4 @@
+import { join } from "std::path"
 import { setEnv } from "std::system"
 
 import { POLICY_DIR, SETTINGS_FILE, usingDefaultAgentHome } from "../lib/config.agency"
@@ -147,7 +148,7 @@ node sameLocalModelKeepsItsOverride(): string {
     return "not sandboxed"
   }
   const settings = { capabilities: { models: { "qwen3.5-27b-mlx": { maxTokens: 30000 } } } }
-  write(SETTINGS_FILE, JSON.stringify(settings), POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), JSON.stringify(settings)) with approve
   configureLocalModel("qwen3.5-27b-mlx", "", "off")
   return "${sharedMaxTokens()}"
 }
@@ -319,14 +320,14 @@ def useSavedPresets(presets: any): boolean {
   setEnv("ANTHROPIC_API_KEY", "test-key") with approve
   setStartupModelFlags(noModelFlags(), {})
   setStartupLimitFlags({ maxToolCallRounds: null, maxToolResultChars: null })
-  write(SETTINGS_FILE, JSON.stringify({ presets: presets }), POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), JSON.stringify({ presets: presets })) with approve
   setPresetTable(readPresetTable(presets))
   switchPreset("small")
   return true
 }
 
 def settingsText(): string {
-  const text = read(SETTINGS_FILE, POLICY_DIR) with approve
+  const text = read(join(POLICY_DIR, SETTINGS_FILE)) with approve
   if (isFailure(text)) {
     return "unreadable: ${text.error}"
   }
@@ -514,7 +515,7 @@ node saveLeavesABrokenFileAlone(): string {
   if (!useSavedPresets(SAVED_PRESETS)) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, "not json{{{", POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), "not json{{{") with approve
   const lines = saveSessionPreset("", withRouterChoice())
   return "${lines[0].startsWith("Not saved:")} | ${settingsText()}"
 }
@@ -597,7 +598,7 @@ node saveRefusesAPresetDeletedElsewhere(): string {
   if (!useSavedPresets(SAVED_PRESETS)) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, JSON.stringify({ presets: { big: SAVED_PRESETS.big } }), POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), JSON.stringify({ presets: { big: SAVED_PRESETS.big } })) with approve
   const saved = refreshAndSavePreset("small", lowEffort()) with approve
   if (saved is failure(reason)) {
     return "${reason} | recreated: ${JSON.parse(settingsText()).presets.small != null}"
@@ -612,7 +613,7 @@ node refreshReadsAPresetSavedElsewhere(): string {
     return "not sandboxed"
   }
   const savedElsewhere = { ...SAVED_PRESETS, small: { provider: "anthropic", slots: { main: "claude-opus-4-8" } } }
-  write(SETTINGS_FILE, JSON.stringify({ presets: savedElsewhere }), POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), JSON.stringify({ presets: savedElsewhere })) with approve
   refreshPresetTable() with approve
   const switched = switchPreset("small")
   if (isFailure(switched)) {
@@ -626,7 +627,7 @@ node refreshKeepsTheTableWhenTheFileIsBroken(): string {
   if (!useSavedPresets(SAVED_PRESETS)) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, "not json{{{", POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), "not json{{{") with approve
   refreshPresetTable() with approve
   const switched = switchPreset("small")
   if (isFailure(switched)) {

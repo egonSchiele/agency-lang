@@ -1,6 +1,7 @@
 // write and writeBinary create the folders their path needs, after the
 // write is approved and never before.
 import { edit, mkdir } from "std::fs"
+import { join } from "std::path"
 import { safeBash } from "std::safeBash"
 import { exists } from "std::shell"
 
@@ -10,12 +11,12 @@ def freshDir(label: string): string {
   return "/tmp/agency-write-folders-${label}-${Math.floor(Math.random() * 1000000000)}"
 }
 
-// Neither `dir` nor the folders inside `filename` exist. The write makes
-// all of them and the file reads back.
+// Neither `dir` nor the folders below it exist. The write makes all of
+// them and the file reads back.
 node writeMakesMissingFolders(): any[] {
   const dir = freshDir("text")
-  const written = write("a/b/c.txt", "deep", dir) with approve
-  const back = read("a/b/c.txt", dir) with approve
+  const written = write(join(dir, "a/b/c.txt"), "deep") with approve
+  const back = read(join(dir, "a/b/c.txt")) with approve
   if (isFailure(back)) {
     return [isSuccess(written), "READ FAILED"]
   }
@@ -24,8 +25,8 @@ node writeMakesMissingFolders(): any[] {
 
 node writeBinaryMakesMissingFolders(): any[] {
   const dir = freshDir("binary")
-  const written = writeBinary("x/y.bin", "AQIDBA==", dir) with approve
-  const back = readBinary("x/y.bin", dir) with approve
+  const written = writeBinary(join(dir, "x/y.bin"), "AQIDBA==") with approve
+  const back = readBinary(join(dir, "x/y.bin")) with approve
   if (isFailure(back)) {
     return [isSuccess(written), "READ FAILED"]
   }
@@ -38,22 +39,22 @@ node rejectedWriteMakesNoFolder(): any[] {
   const dir = freshDir("rejected")
   let shown = ""
   handle {
-    write("a/b.txt", "no", dir)
+    write(join(dir, "a/b.txt"), "no")
   } with (intr) {
     shown = "${intr.data.dir}"
     return reject()
   }
-  return [shown.endsWith(dir.split("/tmp")[1]), exists(dir)]
+  return [shown.endsWith("${dir.split("/tmp")[1]}/a"), exists(dir)]
 }
 
 // A file where a folder would go is refused before anyone is asked.
 node fileInThePathIsRefusedBeforeAsking(): any[] {
   const dir = freshDir("file")
-  write("item", "a file", dir) with approve
+  write(join(dir, "item"), "a file") with approve
   let asked = false
   let message = ""
   handle {
-    const result = write("item/sub/f.txt", "x", dir)
+    const result = write(join(dir, "item/sub/f.txt"), "x")
     if (result is failure(why)) {
       message = why
     }
@@ -78,7 +79,7 @@ node redirectStillNeedsItsFolder(): any[] {
 // still refused before anyone is asked.
 node editStillRefusesAMissingFolder(): string {
   const dir = freshDir("edit")
-  const result = edit("f.txt", [{ oldText: "a", newText: "b", replaceAll: false }], dir) with approve
+  const result = edit(join(dir, "f.txt"), [{ oldText: "a", newText: "b", replaceAll: false }]) with approve
   if (result is failure(why)) {
     if (why.includes("does not exist")) {
       return "refused"

@@ -10,8 +10,8 @@ node main() {
     return { ok: false, spent: 0.0, persisted: false, tripped: false, described: "" }
   }
 
-  writeBinary("out.png", r.value.base64, "/tmp") with approve
-  const back = readBinary("out.png", "/tmp") with approve
+  writeBinary("/tmp/out.png", r.value.base64) with approve
+  const back = readBinary("/tmp/out.png") with approve
   let persisted = false
   if (isSuccess(back)) {
     persisted = back.value == r.value.base64

@@ -12,5 +12,10 @@ node main(args: { policyFile: string, missingFile: string }) {
   if (!isFailure(p2)) { return "FAIL: missing file should fail" }
   if (p2.data.status != "doesnt-exist") { return "FAIL: missing file status" }
 
+  // A `~/` path, as `--policy=~/team.json` gives it (test.js points HOME
+  // at the temp folder) → loads.
+  const p3 = parsePolicyFile("~/policy.json") with approve
+  if (isFailure(p3)) { return "FAIL: ~ path did not load: ${p3.error}" }
+
   return "pass"
 }

@@ -7,6 +7,7 @@
 import { designWorkflow, writeWorkflow, Workflow, WorkflowEntry } from "std::workflow"
 import { add, multiply } from "std::math"
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 import { exists } from "std::shell"
 import { Json } from "std::validation"
 import { saveElsewhere } from "./fixtures/saveElsewhere.js"
@@ -95,7 +96,7 @@ def doubleSum(name: string, tool: string = "add"): Workflow {
 node acceptSaves(): Json {
   const dir = outDir("accept")
   const ran = runDesign(dir, ["accept"])
-  const saved = read("workflows/doubleSum.json", dir) with approve
+  const saved = read(join(dir, "workflows/doubleSum.json")) with approve
   return [
     savedName(ran),
     ran.reviews.length,
@@ -172,7 +173,7 @@ node takenNameIsRedrafted(): Json {
   const kept: Workflow = { ...doubleSum("doubleSum"), description: "The one already saved." }
   writeWorkflow(kept, TOOLS, dir) with approve
   const ran = runDesign(dir, ["accept"])
-  const original = read("workflows/doubleSum.json", dir) with approve
+  const original = read(join(dir, "workflows/doubleSum.json")) with approve
   return [savedName(ran), ran.reviews.length, ran.reviews[0].attempts, (original catch "").includes("The one already saved.")]
 }
 
@@ -200,7 +201,7 @@ node takenNameIgnoresCase(): Json {
 node savedDuringReviewIsKept(): Json {
   const dir = outDir("savedDuringReview")
   const ran = runDesign(dir, ["saveThenAccept", "accept"])
-  const kept = read("workflows/doubleSum.json", dir) with approve
+  const kept = read(join(dir, "workflows/doubleSum.json")) with approve
   return [savedName(ran), ran.reviews.length, ran.reviews[1].round, kept catch ""]
 }
 

@@ -1,4 +1,5 @@
 import { loadTemplate, fill, parseExpr, toSource, runCode } from "std::agency"
+import { join } from "std::path"
 
 // The feature's premise: a generated program's guarded actions stay
 // governed by the PARENT's handlers. The template picks its tool via an
@@ -6,11 +7,11 @@ import { loadTemplate, fill, parseExpr, toSource, runCode } from "std::agency"
 // parseExpr escape hatch). The parent rejects the child's read, and the
 // child must come back refused.
 node main(): string {
-  const tpl = loadTemplate(__dirname, "governedTemplate.agency")
+  const tpl = loadTemplate(join(__dirname, "governedTemplate.agency"))
   if (isFailure(tpl)) {
     return "load failed"
   }
-  const call = parseExpr("try read(\"/etc/passwd\", \"/\")")
+  const call = parseExpr("try read(\"/etc/passwd\")")
   if (isFailure(call)) {
     return "parse failed: ${call.error}"
   }

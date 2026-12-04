@@ -1,4 +1,5 @@
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 import { listJobs, stopJob } from "std::jobs"
 import { planFor, outcomeOf, safeBash, startJob } from "std::safeBash"
 import { bash, grep } from "std::shell"
@@ -43,8 +44,8 @@ def restoreTemp(old: string) {
 def resetFixture() {
   remove(FIXTURE) with approve
   mkdir(TEMP) with approve
-  write("real.log", savedText(), dir: FIXTURE) with approve
-  write("a.txt", "on disk\n", dir: FIXTURE) with approve
+  write(join(FIXTURE, "real.log"), savedText()) with approve
+  write(join(FIXTURE, "a.txt"), "on disk\n") with approve
 }
 
 def text(result: Result): string {
@@ -352,7 +353,7 @@ node readToolReadsSavedOutput() {
   handle {
     results = [
       text(read(folder + name, limit: 2)),
-      text(read(name, dir: folder, offset: 2999)),
+      text(read(join(folder, name), offset: 2999)),
       text(read("${OTHER_MACHINE}${name}", offset: 3000, useAgentCwd: true)),
       // The stdlib's grep searches the store too.
       matchCount(grep("^line2999$", folder + name)),

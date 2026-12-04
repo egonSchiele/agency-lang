@@ -31,6 +31,8 @@ export const PRELUDE_NAMES: readonly string[] = [
   "_guard",
   "_budgetOutcome",
   "_pairsOf",
+  // The file tools' shared check, used by std::fs and std::agency too.
+  "_prepareFileFor",
   "read",
   "write",
   "writeBinary",

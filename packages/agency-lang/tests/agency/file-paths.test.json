@@ -1,0 +1,257 @@
+{
+  "tests": [
+    {
+      "nodeName": "skillsToolRelativeClimbRefused",
+      "description": "the skills tool joins a relative path to its folder and refuses one that climbs out of it",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeAstCreatesFolders",
+      "description": "writeAST to a path in folders that do not exist yet creates them once approved",
+      "input": "",
+      "expectedOutput": "\"true\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "roundTripOnePath",
+      "description": "a write and a read of one path round-trip",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "payloadDirIsRealParent",
+      "description": "the write question's dir is the real parent folder and filename the last part",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "disallowedDirRefusedBeforeQuestion",
+      "description": "a write into a disallowed folder fails in preparation, before any interrupt",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "refusalIsNotRejection",
+      "description": "a limits refusal carries no rejected flag",
+      "input": "",
+      "expectedOutput": "false",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeNewFolderUnderGitRefused",
+      "description": "a write that would create folders under an existing .git is refused in preparation",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "linkOutOfAllowedDirRefused",
+      "description": "a link inside an allowed folder pointing outside it is refused in preparation",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "allowedDirViaLinkAllows",
+      "description": "an allowedDirs entry named through a link allows a file in the real folder",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "allowedFilesCannotWiden",
+      "description": "a tool bound to a folder refuses a file outside it even with allowedFiles **",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "relativeFileFollowsAgentCwd",
+      "description": "a relative file and a ./ entry resolve against the agent working directory",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeCreatesMissingFolders",
+      "description": "a write asks with the folder it will create and creates it",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "readMissingFolderRefused",
+      "description": "a read in a missing folder fails in preparation",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "savedOutputIgnoresLists",
+      "description": "saved output reads with no question, whatever the lists say",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "editOnePath",
+      "description": "an edit of one path applies",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "binaryRoundTrip",
+      "description": "a binary write and read of one path round-trip",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeAstOnePath",
+      "description": "writeAST and loadTemplate take one path",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "skillsToolGlobFolderIsLiteral",
+      "description": "a skills tool bound to a folder named like a glob refuses the folder's siblings",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "editLimitsRefused",
+      "description": "edit checks its limit lists before its question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "readBinaryLimitsRefused",
+      "description": "readBinary checks its limit lists before its question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeBinaryLimitsRefused",
+      "description": "writeBinary checks its limit lists before its question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "boundListsLeaveTheSchema",
+      "description": "a read with all four lists bound has no list parameters or @param lines for them",
+      "input": "",
+      "expectedOutput": "\"file,offset,limit,useAgentCwd|false\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "skillsToolConfined",
+      "description": "the skills tool refuses a path outside its folder before a question",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

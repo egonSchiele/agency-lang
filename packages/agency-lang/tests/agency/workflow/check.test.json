@@ -142,6 +142,17 @@
           "type": "exact"
         }
       ]
+    },
+    {
+      "nodeName": "moduleOutsideDirRefused",
+      "description": "a module name with .. that leaves the workflow folder is refused before any question",
+      "input": "",
+      "expectedOutput": "\"refused\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     }
   ]
 }

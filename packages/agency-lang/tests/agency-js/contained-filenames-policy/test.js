@@ -51,22 +51,28 @@ try {
     workApproved: r.workDir.outcome === "ok"
       && readFileSync(join(work, "report.txt"), "utf8") === "cf-e2e",
     noOutsideReport: !existsSync(join(outside, "report.txt")),
-    // Escapes die in preparation: the handler never sees them.
+    // `~` forms die in preparation: the handler never sees them.
     tildePrep: r.tildeEscape.outcome === "prep-rejected" && !r.tildeEscape.reached
       && !existsSync(homeProbePath),
-    absolutePrep: r.absoluteEscape.outcome === "prep-rejected" && !r.absoluteEscape.reached
+    // One path has no `dir` to escape: an absolute path and a `..` path
+    // reach the handler with the real folder they land in, and the
+    // workdir policy rejects them.
+    absoluteRejectedByPolicy: r.absoluteEscape.outcome === "policy-rejected"
+      && r.absoluteEscape.reached && r.absoluteEscape.dir === realOutside
       && !existsSync(join(outside, "abs-escape.txt")),
-    upwardPrep: r.upwardEscape.outcome === "prep-rejected" && !r.upwardEscape.reached
+    upwardRejectedByPolicy: r.upwardEscape.outcome === "policy-rejected"
+      && r.upwardEscape.reached && r.upwardEscape.dir === realOutside
       && !existsSync(join(outside, "up-escape.txt")),
-    // Stable symlinks: an escaping one and an in-work one both die in
-    // preparation. A symlink below the approved directory is never
-    // followed, whatever it points at.
-    outLinkPrep: r.outLinkEscape.outcome === "prep-rejected" && !r.outLinkEscape.reached
+    // A symlinked folder is followed, and the interrupt reports where it
+    // really leads: out of the workdir is rejected, into it is approved.
+    outLinkRejectedByPolicy: r.outLinkEscape.outcome === "policy-rejected"
+      && r.outLinkEscape.reached && r.outLinkEscape.dir === realOutside
       && !existsSync(join(outside, "link-escape.txt")),
-    inLinkPrep: r.inLinkWrite.outcome === "prep-rejected" && !r.inLinkWrite.reached
-      && !existsSync(join(work, "real-sub", "linked.txt")),
-    // A symlink supplied AS dir: the interrupt reports the real outside
-    // path, the workdir policy rejects it, and nothing is created.
+    inLinkApproved: r.inLinkWrite.outcome === "ok"
+      && r.inLinkWrite.dir === join(realWork, "real-sub")
+      && readFileSync(join(work, "real-sub", "linked.txt"), "utf8") === "cf-e2e",
+    // A symlink in the path to the folder: the interrupt reports the real
+    // outside path, the workdir policy rejects it, and nothing is created.
     dirLinkRejected: r.dirLinkWrite.outcome === "policy-rejected"
       && r.dirLinkWrite.reached && r.dirLinkWrite.dir === realOutside
       && !existsSync(join(outside, "f.txt")),

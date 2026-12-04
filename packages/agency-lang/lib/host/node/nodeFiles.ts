@@ -46,16 +46,25 @@ export function root(dir: string, base: string = process.cwd()): Root {
 }
 
 /** The one realpath walker. Existing components are resolved through
- *  healthy symlinks. A dangling link or a loop fails closed. Only a
- *  missing component ends the walk, keeping the rest lexical, so a
- *  directory that does not exist yet still has a real spelling. */
+ *  healthy symlinks and spelled as they are on disk, so on a filesystem
+ *  that ignores case (APFS) `.GIT` comes back as `.git`. A dangling link
+ *  or a loop fails closed. Only a missing component ends the walk, keeping
+ *  the rest lexical, so a directory that does not exist yet still has a
+ *  real spelling. */
 function walkSpelling(target: string): string {
   const parsed = path.parse(target);
   const segments = target
     .slice(parsed.root.length)
     .split(path.sep)
     .filter((segment) => segment !== "");
-  let current = parsed.root;
+  const walked = walkExisting(parsed.root, segments);
+  return path.join(fs.realpathSync.native(walked.existing), ...walked.missing);
+}
+
+/** The existing part of a path with its links resolved, and the missing
+ *  segments after it, as written. */
+function walkExisting(root: string, segments: string[]): { existing: string; missing: string[] } {
+  let current = root;
   for (let i = 0; i < segments.length; i++) {
     const next = path.join(current, segments[i]);
     let info: Stats;
@@ -65,7 +74,7 @@ function walkSpelling(target: string): string {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         throw error;
       }
-      return path.join(next, ...segments.slice(i + 1));
+      return { existing: current, missing: segments.slice(i) };
     }
     if (!info.isSymbolicLink()) {
       current = next;
@@ -80,7 +89,7 @@ function walkSpelling(target: string): string {
       throw error;
     }
   }
-  return current;
+  return { existing: current, missing: [] };
 }
 
 /** Join `target` under the root and validate it: no absolute path, no `~`,
@@ -238,6 +247,48 @@ export function locateSync(
     throw new Error(dirItselfMessage(operation, filename));
   }
   return { dir: realRoot.real, filename: path.relative(realRoot.real, resolved) };
+}
+
+/** One path to its real folder and final name. An existing path becomes
+ *  its whole real path, so the final name is never a link. A missing tail is
+ *  kept as written under the deepest existing real folder. Synchronous
+ *  throughout, for the same reason as `locateSync`. */
+export function locateFileSync(
+  target: string,
+  operation: "read" | "write",
+  mayBeMissing: boolean = false,
+  base: string = process.cwd(),
+): { dir: string; filename: string } {
+  if (target === undefined || target === null || target.trim() === "") {
+    throw new Error("path must not be empty.");
+  }
+  if (target.startsWith("~")) {
+    throw new Error(
+      `${operation} refused: "${target}" starts with "~", which is not expanded here. Pass an absolute path.`,
+    );
+  }
+  const lexical = path.resolve(base, target);
+  if (mayBeMissing) {
+    refuseFileOnTheWay(path.dirname(lexical), operation);
+  }
+  const real = walkSpelling(lexical);
+  const folder = path.dirname(real);
+  if (!mayBeMissing && !isDirectory(folder)) {
+    throw new Error(`${operation} refused: dir "${folder}" does not exist.`);
+  }
+  return { dir: folder, filename: path.basename(real) };
+}
+
+function isDirectory(folder: string): boolean {
+  try {
+    return fs.statSync(folder).isDirectory();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
+    throw error;
+  }
 }
 
 /** The escape message names the operation, so the model learns "to write
@@ -890,6 +941,7 @@ export const HELPERS = [
   "wholePath",
   "fixedPath",
   "locateSync",
+  "locateFileSync",
   "_realDir",
   "_realTarget",
   "privateDirProblem",

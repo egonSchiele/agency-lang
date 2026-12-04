@@ -129,7 +129,7 @@ node mainTargetGetsAttachment(): string {
       }
     },
   )
-  writeBinary("turn-a.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/turn-a.png", PNG) with approve
   runTurn("", "look at /tmp/turn-a.png") with approve
   return "${promptShape(prompts[0])}|${promptText(prompts[0]) == "look at /tmp/turn-a.png"}"
 }
@@ -140,7 +140,7 @@ node mainTargetGetsAttachment(): string {
 // evidence that detection was bypassed.
 node namedTargetGetsBareTextWithoutReading(): string {
   setBrainName("coordinator")
-  writeBinary("turn-b.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/turn-b.png", PNG) with approve
   let reply = ""
   handle {
     underStubPolicy() {
@@ -178,7 +178,7 @@ node textOnlyModelDropsAttachment(): string {
       }
     },
   )
-  writeBinary("turn-text-only.png", PNG, "/tmp") with approve
+  writeBinary("/tmp/turn-text-only.png", PNG) with approve
   runTurn("", "look at /tmp/turn-text-only.png") with approve
   return promptShape(prompts[0])
 }

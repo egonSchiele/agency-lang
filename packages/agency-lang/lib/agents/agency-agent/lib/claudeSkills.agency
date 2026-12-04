@@ -5,11 +5,13 @@
   the coordinator as one `skill` tool, and its skills run as slash commands.
   See docs/dev/agents/claude-skills.md.
 */
+import { join } from "std::path"
 import { exists } from "std::shell"
 import { ClaudeSkillsScan, SkillCommand, SkillEntry, scanClaudeSkills, skillsToolFromEntries } from "std::skills"
 import { _folderScan, _keepFolderScan } from "agency-lang/stdlib-lib/agentFolderScans.js"
 import { _holdsManySessions } from "agency-lang/stdlib-lib/agentProcess.js"
 import { _repositoryAncestors } from "agency-lang/stdlib-lib/gitignore.js"
+import { _escapeGlob } from "agency-lang/stdlib-lib/policy.js"
 
 import { sessionFolder } from "./sessionFolder.agency"
 
@@ -150,13 +152,14 @@ def loadSkill(name: string, file: string = "SKILL.md"): Result<string> {
 }
 
 // The read raises std::read for the skill's folder, which the agent policy
-// answers.
+// answers. The folder is escaped so a glob character in its name stays
+// literal.
 def loadSkillFrom(sources: SkillSource[], name: string, file: string): Result<string> {
   for (src in sources) {
     for (entry in src.scan.entries) {
       if (entry.name == name) {
         const folder = "${src.scan.dir}/${entry.location.replace("/SKILL.md", "")}"
-        const text = read(file, dir: folder)
+        const text = read(join(folder, file), allowedDirs: [_escapeGlob(folder)])
         if (text is success(content)) {
           if (file == "SKILL.md") {
             return success("Base directory for this skill: ${folder}\n\n${content}")

@@ -254,7 +254,7 @@
           "toolCall": {
             "name": "read",
             "args": {
-              "filename": "notes.md"
+              "file": "notes.md"
             }
           }
         },

@@ -524,22 +524,27 @@ describe("summary presentations", () => {
   const start = (toolName: string, args: object) =>
     formatAgentTrace({ kind: "toolStart", toolName, args }, plain);
 
-  it("prints one line for read, with the directory and the range only when set", () => {
-    expect(start("read", { filename: "a.md" })).toBe("");
-    expect(end("read", { filename: "a.md", dir: "." }, "text", { timeTaken: 12 })).toBe(
-      "✓ Read a.md",
-    );
-    expect(end("read", { filename: "a.md", dir: "packages/x" }, "text")).toBe(
-      "✓ Read packages/x/a.md",
-    );
-    expect(end("read", { filename: "a.md", offset: 460, limit: 120 }, "t")).toBe(
+  it("prints one line for read, with the path and the range only when set", () => {
+    expect(start("read", { file: "a.md" })).toBe("");
+    expect(end("read", { file: "a.md" }, "text", { timeTaken: 12 })).toBe("✓ Read a.md");
+    expect(end("read", { file: "packages/x/a.md" }, "text")).toBe("✓ Read packages/x/a.md");
+    expect(end("read", { file: "a.md", offset: 460, limit: 120 }, "t")).toBe(
       "✓ Read a.md lines 460–579",
     );
-    expect(end("read", { filename: "a.md", offset: 0, limit: 120 }, "t")).toBe(
+    expect(end("read", { file: "a.md", offset: 0, limit: 120 }, "t")).toBe(
       "✓ Read a.md lines 1–120",
     );
-    expect(end("read", { filename: "a.md", offset: 460, limit: 0 }, "t")).toBe(
+    expect(end("read", { file: "a.md", offset: 460, limit: 0 }, "t")).toBe(
       "✓ Read a.md lines 460–end",
+    );
+  });
+
+  it("prints the file a docs or skills tool read", () => {
+    expect(end("agencyGuide", { file: "/docs/guide/llm.md" }, "text")).toBe(
+      "✓ Docs /docs/guide/llm.md",
+    );
+    expect(end("skills_coding", { file: "/skills/tdd/SKILL.md" }, "text")).toBe(
+      "✓ Skill /skills/tdd/SKILL.md",
     );
   });
 
@@ -549,7 +554,7 @@ describe("summary presentations", () => {
       "✓ Run pnpm run typecheck · 14s",
     );
     expect(end("safeBash", { command: "ls" }, "", { timeTaken: 900 })).toBe("✓ Run ls");
-    expect(end("read", { filename: "a.md" }, "t", { timeTaken: 5000 })).toBe("✓ Read a.md");
+    expect(end("read", { file: "a.md" }, "t", { timeTaken: 5000 })).toBe("✓ Read a.md");
   });
 
   it("shows only the first line of a multi-line command", () => {
@@ -595,7 +600,7 @@ describe("summary presentations", () => {
         {
           kind: "toolEnd",
           toolName: "read",
-          args: { filename: "a.md" },
+          args: { file: "a.md" },
           value: "t",
           outcome: "success",
         },
@@ -610,7 +615,7 @@ describe("summary presentations", () => {
         {
           kind: "toolEnd",
           toolName: "read",
-          args: { filename: "a.md" },
+          args: { file: "a.md" },
           value: "t",
           outcome: "plain",
         },
@@ -624,7 +629,7 @@ describe("summary presentations", () => {
     expect(text(["a", "b"])).toBe("a b");
     expect(text({ nested: true })).toBeNull();
     expect(text("")).toBeNull();
-    expect(filePath({ filename: "a.md", dir: "lib/" })).toBe("lib/a.md");
+    expect(filePath({ file: "lib/a.md" })).toBe("lib/a.md");
     expect(filePath({ dir: "lib" })).toBeNull();
     expect(lineRange({ offset: 0, limit: 0 })).toBeNull();
     expect(commandDetail("out", "err")).toBe("err");
@@ -693,10 +698,8 @@ describe("result summarizers", () => {
 
   it("reports test cases passed and failed", () => {
     const report = { pass: false, cases: [{ pass: true }, { pass: true }, { pass: false }] };
-    expect(end("testFile", { filename: "t.json" }, report)).toBe(
-      "✗ Test t.json · 2 passed, 1 failed",
-    );
-    expect(end("testFile", { filename: "t.json" }, { pass: true, cases: [{ pass: true }] })).toBe(
+    expect(end("testFile", { file: "t.json" }, report)).toBe("✗ Test t.json · 2 passed, 1 failed");
+    expect(end("testFile", { file: "t.json" }, { pass: true, cases: [{ pass: true }] })).toBe(
       "✓ Test t.json · 1 passed",
     );
   });
@@ -831,15 +834,13 @@ describe("result summarizers", () => {
   });
 
   it("sizes a write and counts edits", () => {
-    expect(end("write", { filename: "a.md", content: "x".repeat(2100) }, null)).toBe(
+    expect(end("write", { file: "a.md", content: "x".repeat(2100) }, null)).toBe(
       "✓ Write a.md · 2.1 KB",
     );
-    expect(end("write", { filename: "a.md", content: "x", mode: "append" }, null)).toBe(
+    expect(end("write", { file: "a.md", content: "x", mode: "append" }, null)).toBe(
       "✓ Write a.md append · 1 B",
     );
-    expect(end("edit", { filename: "a.ts", edits: [{}, {}, {}] }, null)).toBe(
-      "✓ Edit a.ts · 3 edits",
-    );
+    expect(end("edit", { file: "a.ts", edits: [{}, {}, {}] }, null)).toBe("✓ Edit a.ts · 3 edits");
   });
 });
 
@@ -869,10 +870,8 @@ describe("table rows", () => {
         options,
       );
     expect(end("readSpill", { filename: OUT_1 })).toBe("✓ Read output of pnpm test");
-    expect(end("read", { filename: OUT_1, limit: 50 })).toBe(
-      "✓ Read output of pnpm test lines 1–50",
-    );
-    expect(end("read", { filename: "a.ts" })).toBe("✓ Read a.ts");
+    expect(end("read", { file: OUT_1, limit: 50 })).toBe("✓ Read output of pnpm test lines 1–50");
+    expect(end("read", { file: "a.ts" })).toBe("✓ Read a.ts");
     expect(end("bash", { command: `tail -n 20 ${OUT_1}` })).toBe(
       "✓ Run tail -n 20 (output of pnpm test)",
     );

@@ -13,7 +13,7 @@ const start = startRules({
   name: "addOne",
   dir: "/p/proj",
   workflowsDir: "/real/p/proj/workflows",
-  moduleReads: [{ dir: "/real/p/proj", filename: "tools/lists.agency" }],
+  moduleReads: [{ dir: "/real/p/proj/tools", filename: "lists.agency" }],
 });
 
 const DIRS = { cwd: "/", agentHome: "/home/.agency-agent", home: "/home", agencyInstallDir: null };
@@ -93,10 +93,10 @@ describe("runPolicy", () => {
       type: "reject",
     });
     expect(
-      decide(policy, "std::read", { dir: "/real/p/proj", filename: "tools/lists.agency" }),
+      decide(policy, "std::read", { dir: "/real/p/proj/tools", filename: "lists.agency" }),
     ).toEqual({ type: "approve" });
     expect(
-      decide(policy, "std::read", { dir: "/real/p/proj", filename: "secret.txt" }),
+      decide(policy, "std::read", { dir: "/real/p/proj/tools", filename: "secret.txt" }),
     ).toMatchObject({
       type: "reject",
     });

@@ -155,8 +155,8 @@ export function _savedPathsInText(text: string): SavedPath[] {
   return savedPathsInText(text, spillFolder(currentRun().ctx.host));
 }
 
-/** The saved-output name `read(filename, dir)` points at, or null: the
- *  whole path given as `filename`, or the folder given as `dir`. */
+/** The saved-output name a path points at, or null: the whole path given
+ *  as `filename`, or `filename` under the folder `dir` (`read` passes ""). */
 export function _savedOutputAt(dir: string, filename: string): string | null {
   const parts =
     spillPathParts(filename) ?? spillPathParts(`${dir.replace(/\/+$/, "")}/${filename}`);

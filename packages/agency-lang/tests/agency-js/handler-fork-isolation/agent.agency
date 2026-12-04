@@ -17,6 +17,8 @@
 // rejected, and "A done,B done", which shows each branch's own handler
 // still answered its own kickoff. A check that skipped every handler
 // would leave the kickoffs unanswered and fail that last part.
+import { join } from "std::path"
+
 node runForkIsolation(): string {
   const results = fork(["A", "B"]) as tag {
     handle {
@@ -28,7 +30,7 @@ node runForkIsolation(): string {
         return reject()
       }
       if (data.message == "kickoff-${tag}") {
-        const contents = read("agent.agency", __dirname)
+        const contents = read(join(__dirname, "agent.agency"))
         if (isFailure(contents)) {
           print("READ ${tag} rejected")
         }

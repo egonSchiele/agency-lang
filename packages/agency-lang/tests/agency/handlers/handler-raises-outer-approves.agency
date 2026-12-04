@@ -9,6 +9,8 @@
 // handlers-are-safety-infrastructure assertion — exclusion must never
 // skip the handler for the interrupt it exists to review, and re-entry
 // would push it to 2.
+import { join } from "std::path"
+
 let reviews = 0
 let readOutcome = "unread"
 
@@ -22,7 +24,7 @@ def inner(): string {
     return doWork()
   } with (data) {
     reviews = reviews + 1
-    const contents = read("handler-raises-outer-approves.agency", __dirname)
+    const contents = read(join(__dirname, "handler-raises-outer-approves.agency"))
     if (isSuccess(contents)) {
       readOutcome = "ok"
     }

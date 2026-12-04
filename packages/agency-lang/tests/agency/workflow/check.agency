@@ -1,4 +1,4 @@
-import { checkWorkflow, Workflow, WorkflowProblem } from "std::workflow"
+import { checkWorkflow, Workflow, WorkflowProblem, _signatures } from "std::workflow"
 import { Json } from "std::validation"
 import { searchNotes, readNote, untyped } from "./fixtures/tools/notes.agency"
 import { findLists, addListItems } from "./fixtures/tools/lists.agency"
@@ -199,4 +199,21 @@ node toolWithLocalImportChecks(): Json {
     return checked.error
   }
   return checked.value
+}
+
+// A module name that climbs out of the folder is refused before the read
+// asks anything. `./../../check.agency` is this file.
+node moduleOutsideDirRefused(): string {
+  handle {
+    const described = _signatures([{ module: "./../../check.agency", name: "greetWorkflow" }], DIR)
+    if (described is failure) {
+      if ("${described.error}" =~ re/This tool may not touch/) {
+        return "refused"
+      }
+      return "other: ${described.error}"
+    }
+    return "unexpected success"
+  } with (intr) {
+    return reject("asked")
+  }
 }

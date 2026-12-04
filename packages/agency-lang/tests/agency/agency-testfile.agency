@@ -1,6 +1,7 @@
 // std::agency testFile(): gates before the read, whole-file conversion up front.
 import { testFile } from "std::agency"
 import { mkdir } from "std::fs"
+import { join } from "std::path"
 
 const SOLUTION = """
 export def add(a: number, b: number): number {
@@ -28,16 +29,16 @@ const GOOD_JSON = """
 
 def seed(dir: string, json: string) {
   mkdir(dir) with approve
-  write("solution.agency", SOLUTION, dir) with approve
-  write("harness.agency", HARNESS, dir) with approve
-  write("suite.test.json", json, dir) with approve
+  write(join(dir, "solution.agency"), SOLUTION) with approve
+  write(join(dir, "harness.agency"), HARNESS) with approve
+  write(join(dir, "suite.test.json"), json) with approve
 }
 
 export node multiCaseReport(): string {
   const dir = "./.tfl-multi"
   seed(dir, GOOD_JSON)
   handle {
-    const r = testFile(dir, "suite.test.json")
+    const r = testFile(join(dir, "suite.test.json"))
     if (r is success(report)) {
       if (!report.cases[0].pass) {
         return "case 1 should pass: ${report.cases[0].feedback}"
@@ -56,7 +57,7 @@ export node refusedFieldNamesIt(): string {
   const dir = "./.tfl-refused"
   seed(dir, "{ \"tests\": [{ \"nodeName\": \"sum\", \"expectedOutput\": \"1\", \"evaluationCriteria\": [{ \"type\": \"exact\" }], \"llmMocks\": [] }] }")
   handle {
-    const r = testFile(dir, "suite.test.json")
+    const r = testFile(join(dir, "suite.test.json"))
     if (r is failure(err)) {
       const errText = "${err}"
       if (errText.includes("llmMocks")) {
@@ -73,7 +74,7 @@ export node unquotedExpectedOutputGuidance(): string {
   const dir = "./.tfl-unquoted"
   seed(dir, "{ \"tests\": [{ \"nodeName\": \"sum\", \"args\": { \"a\": 1, \"b\": 2 }, \"expectedOutput\": \"ok\", \"evaluationCriteria\": [{ \"type\": \"exact\" }] }] }")
   handle {
-    const r = testFile(dir, "suite.test.json")
+    const r = testFile(join(dir, "suite.test.json"))
     if (r is failure(err)) {
       const errText = "${err}"
       if (errText.includes("quoted")) {
@@ -95,7 +96,7 @@ export node firstGateBlocksTheRead(): string {
   seed(dir, "{ this is not json")
   let controlError = ""
   handle {
-    const control = testFile(dir, "suite.test.json")
+    const control = testFile(join(dir, "suite.test.json"))
     if (control is failure(err)) {
       controlError = "${err}"
     }
@@ -106,7 +107,7 @@ export node firstGateBlocksTheRead(): string {
   const seenReads = []
   let r = null
   handle {
-    r = testFile(dir, "suite.test.json")
+    r = testFile(join(dir, "suite.test.json"))
   } with (intr) {
     if (intr.effect == "std::read") {
       seenReads.push(intr.data.filename)
@@ -134,7 +135,7 @@ export node cliInputStringIsRefused(): string {
   const dir = "./.tfl-input"
   seed(dir, "{ \"tests\": [{ \"nodeName\": \"sum\", \"input\": \"1, 2\", \"expectedOutput\": \"3\", \"evaluationCriteria\": [{ \"type\": \"exact\" }] }] }")
   handle {
-    const r = testFile(dir, "suite.test.json")
+    const r = testFile(join(dir, "suite.test.json"))
     if (r is failure(err)) {
       const errText = "${err}"
       if (errText.includes("args")) {
@@ -153,7 +154,7 @@ export node unknownNodeIsACaseFailure(): string {
   const dir = "./.tfl-unknown"
   seed(dir, "{ \"sourceFile\": \"harness.agency\", \"tests\": [ { \"nodeName\": \"sum\", \"args\": { \"a\": 1, \"b\": 2 }, \"expectedOutput\": \"3\", \"evaluationCriteria\": [{ \"type\": \"exact\" }] }, { \"nodeName\": \"missing\", \"expectedOutput\": \"1\", \"evaluationCriteria\": [{ \"type\": \"exact\" }] } ] }")
   handle {
-    const r = testFile(dir, "suite.test.json")
+    const r = testFile(join(dir, "suite.test.json"))
     if (r is success(report)) {
       if (!report.cases[0].pass) {
         return "case 1 should pass: ${report.cases[0].feedback}"
@@ -177,11 +178,11 @@ export node nestedSuiteUsesItsOwnDirectory(): string {
   const dir = "./.tfl-nested"
   mkdir(dir) with approve
   mkdir("${dir}/sub") with approve
-  write("solution.agency", SOLUTION, "${dir}/sub") with approve
-  write("suite.agency", HARNESS, "${dir}/sub") with approve
-  write("suite.test.json", "{ \"tests\": [{ \"nodeName\": \"sum\", \"args\": { \"a\": 3, \"b\": 4 }, \"expectedOutput\": \"7\", \"evaluationCriteria\": [{ \"type\": \"exact\" }] }] }", "${dir}/sub") with approve
+  write(join(dir, "sub/solution.agency"), SOLUTION) with approve
+  write(join(dir, "sub/suite.agency"), HARNESS) with approve
+  write(join(dir, "sub/suite.test.json"), "{ \"tests\": [{ \"nodeName\": \"sum\", \"args\": { \"a\": 3, \"b\": 4 }, \"expectedOutput\": \"7\", \"evaluationCriteria\": [{ \"type\": \"exact\" }] }] }") with approve
   handle {
-    const r = testFile(dir, "sub/suite.test.json")
+    const r = testFile(join(dir, "sub/suite.test.json"))
     if (r is success(report)) {
       if (!report.cases[0].pass) {
         return "case should pass: ${report.cases[0].feedback}"

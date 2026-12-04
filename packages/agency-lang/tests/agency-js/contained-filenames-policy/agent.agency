@@ -1,5 +1,6 @@
 import { cliPolicyHandler } from "std::policy"
 import { write } from "std::index"
+import { join } from "std::path"
 
 // Inner recording handler + outer noninteractive policy: the recorder
 // proves WHAT the policy was shown (the prepared dir), and handlerReached
@@ -15,17 +16,17 @@ def recordedDir(): string {
   return recorded.dir
 }
 
-def attempt(filename: string, dir: string): any {
+def attempt(file: string): any {
   recorded = null
   handlerReached = false
-  const r = try write(filename, "cf-e2e", dir)
+  const r = try write(file, "cf-e2e")
   let outcome = "ok"
   if (isFailure(r)) {
-    // An escape and a symlink below dir both fail in preparation.
-    if ("${r.error}" =~ re/pass that directory in dir|is a symlink/) {
-      outcome = "prep-rejected"
-    } else {
+    // A refusal in preparation (the `~` forms) never reaches the handler.
+    if (handlerReached) {
       outcome = "policy-rejected"
+    } else {
+      outcome = "prep-rejected"
     }
   }
   return {
@@ -50,14 +51,14 @@ node main(args: {
   handle {
     handle {
       results = {
-        outsideDir: attempt("report.txt", args.outsideDir),
-        workDir: attempt("report.txt", args.workDir),
-        tildeEscape: attempt(args.homeProbe, args.workDir),
-        absoluteEscape: attempt(args.outsideDir + "/abs-escape.txt", args.workDir),
-        upwardEscape: attempt("../outside/up-escape.txt", args.workDir),
-        outLinkEscape: attempt("out-link/link-escape.txt", args.workDir),
-        inLinkWrite: attempt("in-link/linked.txt", args.workDir),
-        dirLinkWrite: attempt("f.txt", args.workDir + "/../dir-link")
+        outsideDir: attempt(join(args.outsideDir, "report.txt")),
+        workDir: attempt(join(args.workDir, "report.txt")),
+        tildeEscape: attempt(args.homeProbe),
+        absoluteEscape: attempt(join(args.outsideDir, "abs-escape.txt")),
+        upwardEscape: attempt(join(args.workDir, "../outside/up-escape.txt")),
+        outLinkEscape: attempt(join(args.workDir, "out-link/link-escape.txt")),
+        inLinkWrite: attempt(join(args.workDir, "in-link/linked.txt")),
+        dirLinkWrite: attempt(join(args.workDir, "../dir-link/f.txt"))
       }
     } with (interrupt) {
       // Only the write under test: the policy handler lazily reads its

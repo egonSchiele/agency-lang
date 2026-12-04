@@ -153,13 +153,9 @@ export function prefixed(prefix: string, value: unknown): string | null {
   return shown === null ? null : prefix + shown;
 }
 
-/** `dir/filename`, with `dir` dropped when it is missing or `.`. */
+/** The `file` the call named. */
 export function filePath(args: ToolArgs): string | null {
-  const filename = text(args.filename);
-  if (filename === null) return null;
-  const dir = typeof args.dir === "string" ? args.dir : "";
-  if (dir === "" || dir === ".") return filename;
-  return `${dir.replace(/\/+$/, "")}/${filename}`;
+  return text(args.file);
 }
 
 /** The lines a read covered, by the `sliceLines` rule: `offset` is the
@@ -196,9 +192,8 @@ export function spillOutput(nameOrPath: unknown, lookup: SpillLookup): string | 
 
 /** A `read` of a saved output shows what produced it, like `readSpill`. */
 function readTarget(args: ToolArgs, lookup: SpillLookup): string | null {
-  const name = typeof args.filename === "string" ? args.filename : "";
-  const dir = typeof args.dir === "string" ? args.dir : "";
-  const saved = _savedOutputAt(dir, name);
+  const file = typeof args.file === "string" ? args.file : "";
+  const saved = _savedOutputAt("", file);
   return saved === null ? filePath(args) : spillOutput(saved, lookup);
 }
 
@@ -537,18 +532,18 @@ const TOOL_PRESENTATIONS: Record<string, ToolPresentation> = {
   // Agency
   typecheck: one("Typecheck", nothing, typecheckReport),
   parseAST: one("Parse", nothing),
-  testFile: two("Test", (a) => [text(a.filename)], testReport),
+  testFile: two("Test", (a) => [text(a.file)], testReport),
   agencyCli: two("agency", (a) => [text(a.args)], exitCode),
 
-  // Docs and skills: `read` partially applied to a directory
-  agencyGuide: one("Docs", (a) => [text(a.filename)]),
-  agencyCliDocs: one("Docs", (a) => [text(a.filename)]),
-  agencyDiagnostics: one("Docs", (a) => [text(a.filename)]),
-  agencyStdlib: one("Docs", (a) => [text(a.filename)]),
-  agencyAgent: one("Docs", (a) => [text(a.filename)]),
+  // Docs and skills: `read` confined to a folder
+  agencyGuide: one("Docs", (a) => [text(a.file)]),
+  agencyCliDocs: one("Docs", (a) => [text(a.file)]),
+  agencyDiagnostics: one("Docs", (a) => [text(a.file)]),
+  agencyStdlib: one("Docs", (a) => [text(a.file)]),
+  agencyAgent: one("Docs", (a) => [text(a.file)]),
   skill: one("Skill", (a) => [text(a.name)]),
-  coordinator_skills: one("Skill", (a) => [text(a.filename)]),
-  skills_coding: one("Skill", (a) => [text(a.filename)]),
+  coordinator_skills: one("Skill", (a) => [text(a.file)]),
+  skills_coding: one("Skill", (a) => [text(a.file)]),
 
   // Memory: remember makes a model call
   remember: two("Remember", nothing),

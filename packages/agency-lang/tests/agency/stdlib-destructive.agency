@@ -1,6 +1,7 @@
 import { write } from "std::index"
 import { read } from "std::index"
 import { edit } from "std::fs"
+import { join } from "std::path"
 
 // write is destructive; a failure after its extern started must carry
 // destructiveRan. A create-only write of a file that already exists passes
@@ -9,7 +10,7 @@ import { edit } from "std::fs"
 // cannot replace the file, so a wrong pass here would not damage it.
 node writeFails() {
   handle {
-    const r = try write("stdlib-destructive.agency", "hi", __dirname, "create-only")
+    const r = try write(join(__dirname, "stdlib-destructive.agency"), "hi", "create-only")
     if (isFailure(r)) {
       return [r.destructiveRan, r.neverStarted]
     }
@@ -26,9 +27,8 @@ node editMisses() {
   handle {
     const missing = "no-such" + "-text-xyz"
     const r = try edit(
-      "stdlib-destructive.agency",
+      join(__dirname, "stdlib-destructive.agency"),
       [{ oldText: missing, newText: "x", replaceAll: false }],
-      __dirname,
     )
     if (isFailure(r)) {
       return [r.destructiveRan, r.error.includes("oldText not found")]

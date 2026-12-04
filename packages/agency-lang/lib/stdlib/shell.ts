@@ -352,7 +352,7 @@ function joinRel(rel: string, name: string): string {
 }
 
 /** A walk result relative to the directory the caller asked about, so it
- *  composes with `read(path, dir)`. */
+ *  composes with `read(join(dir, path))`. */
 function relativeTo(dir: string, rel: string): string {
   return toPosix(path.relative(dir === "." ? "" : dir, rel));
 }
@@ -634,7 +634,7 @@ export type GrepResults = GrepMatch[] | string[];
 
 /** Search `dir` under `rootDir`, or just `file` under `dir` when one is
  *  given. Returned `file` paths are relative to `dir` so callers can hand
- *  them to `read(file, dir)` directly. */
+ *  them to `read(join(dir, file))`. */
 export async function _grep(
   rootDir: string,
   dir: string,

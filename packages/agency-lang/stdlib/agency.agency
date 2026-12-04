@@ -1,5 +1,6 @@
 import { ls, glob, grep, exec, ExecResult } from "std::shell"
 import { Json } from "std::validation"
+import { join, isAbsolute } from "std::path"
 
 import {
   _compile,
@@ -22,6 +23,7 @@ import {
   _readTestFileSandbox,
  } from "agency-lang/stdlib-lib/agency.js"
 import { _prepareContainedPath } from "agency-lang/stdlib-lib/fs.js"
+import { _prepareFileFor, FileLimits } from "std::index"
 import { _checkSpawnFile, _spawn, _spawnCount, _spawnDepth, _spawnPaths, _spawnProblem } from "agency-lang/stdlib-lib/spawn.js"
 import { _validatePolicy } from "agency-lang/stdlib-lib/policy.js"
 import {
@@ -789,29 +791,33 @@ export def test(
 
 @capabilities(fileRead)
 export def testFile(
-  dir: string,
-  filename: string,
+  file: string,
   maxCost: number | null = null,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result<TestReport> {
   """
-  Run the test cases declared in an Agency .test.json file.
+  Run the test cases declared in an Agency .test.json file. Its source file is looked up in the same folder.
 
-  @param dir - The directory containing the test file and its source file.
-  @param filename - A relative .test.json filename that stays inside dir.
+  @param file - Path to the .test.json file
   @param maxCost - The LLM spend limit in dollars for the whole batch, or null for no additional cost cap.
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may run, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders this tool may not run tests in
+  @param disallowedFiles - Files this tool may not run
   """
   // Approve the file read before passing its prepared path to TypeScript.
   // The whole file is validated and converted up front, so a malformed file
   // is a whole-call failure with zero launches.
-  const prepared = try _prepareContainedPath(dir, filename, "read")
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const limits = fileLimitsOf(allowedDirs, allowedFiles, disallowedDirs, disallowedFiles)
+  const prepared = _prepareFileFor(file, "read", false, false, limits)?
   return interrupt std::read("Read this test file?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename
+    dir: prepared.dir,
+    filename: prepared.filename
   })
-  const parsed = try _readTestFileSandbox(prepared.value.dir, prepared.value.filename)
+  const parsed = try _readTestFileSandbox(prepared.dir, prepared.filename)
   if (parsed is failure) {
     return parsed
   }
@@ -829,7 +835,7 @@ export def testFile(
       )
     }
     return test(
-      dir,
+      prepared.dir,
       wire.sourceFile,
       cases,
       wallClock: wire.defaultTimeoutMs ?? 60s,
@@ -1102,21 +1108,44 @@ type FilterImportsResult = {
   refused by `runFile`.
 */
 @capabilities(fileRead)
-export idempotent def typecheckFile(dir: string, filename: string): Result raises <std::read> {
+export idempotent def typecheckFile(
+  file: string,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
+): Result raises <std::read> {
   """
   Type-check an Agency file on disk.
 
-  @param filename - A relative Agency filename that stays inside dir.
+  @param file - Path to the Agency file
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may check, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders this tool may not check files in
+  @param disallowedFiles - Files this tool may not check
   """
-  const prepared = try _prepareContainedPath(dir, filename, "read")
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const limits = fileLimitsOf(allowedDirs, allowedFiles, disallowedDirs, disallowedFiles)
+  const prepared = _prepareFileFor(file, "read", false, false, limits)?
   return interrupt std::read("Are you sure you want to read this file?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename
+    dir: prepared.dir,
+    filename: prepared.filename
   })
-  return try _typecheckFile(prepared.value.dir, prepared.value.filename)
+  return try _typecheckFile(prepared.dir, prepared.filename)
+}
+
+// The four limit lists as the one value the file helper takes.
+def fileLimitsOf(
+  allowedDirs: string[],
+  allowedFiles: string[],
+  disallowedDirs: string[],
+  disallowedFiles: string[],
+): FileLimits {
+  return {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
+  }
 }
 
 /** A parsed Agency program, the value `parseAST` returns on success.
@@ -1145,26 +1174,31 @@ export idempotent def parseAST(source: string): Result<AST> {
 @capabilities(fileRead, fileWrite)
 export def writeAST(
   ast: AST,
-  dir: string,
-  filename: string,
+  file: string,
   overwrite: boolean = true,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::write> {
   """
   Format an Agency AST as source and write it to a file.
 
-  @param filename - A relative output filename that stays inside dir.
+  @param file - Path of the output file
   @param overwrite - If false, fail when the output file already exists.
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may write, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders this tool may not write in
+  @param disallowedFiles - Files this tool may not write
   """
-  const prepared = try _prepareContainedPath(dir, filename, "write")
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const limits = fileLimitsOf(allowedDirs, allowedFiles, disallowedDirs, disallowedFiles)
+  const prepared = _prepareFileFor(file, "write", true, false, limits)?
   return interrupt std::write("Are you sure you want to write this file?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename,
+    dir: prepared.dir,
+    filename: prepared.filename,
     overwrite: overwrite
   })
-  return try _writeAST(ast, prepared.value.dir, prepared.value.filename, overwrite)
+  return try _writeAST(ast, prepared.dir, prepared.filename, overwrite)
 }
 
 export idempotent def format(source: string): Result {
@@ -1194,21 +1228,29 @@ export type HoleInfo = {
 }
 
 @capabilities(fileRead)
-export def loadTemplate(dir: string, filename: string): Result<Code> raises <std::read> {
+export def loadTemplate(
+  file: string,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
+): Result<Code> raises <std::read> {
   """
   Read an Agency file containing template holes.
 
-  @param filename - A relative template filename that stays inside dir.
+  @param file - Path to the template file
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may read, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders this tool may not read in
+  @param disallowedFiles - Files this tool may not read
   """
-  const prepared = try _prepareContainedPath(dir, filename, "read")
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const limits = fileLimitsOf(allowedDirs, allowedFiles, disallowedDirs, disallowedFiles)
+  const prepared = _prepareFileFor(file, "read", false, false, limits)?
   return interrupt std::read("Can I read this template?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename
+    dir: prepared.dir,
+    filename: prepared.filename
   })
-  return try _loadTemplate(prepared.value.dir, prepared.value.filename)
+  return try _loadTemplate(prepared.dir, prepared.filename)
 }
 
 /**
@@ -1278,21 +1320,29 @@ export idempotent def parseStatements(source: string): Result<Code> {
 /** Read and write happen inside the same interrupt, so approving it approves both.
   If the file is already formatted, no write occurs and its mtime is preserved. */
 @capabilities(fileRead, fileWrite)
-export idempotent def formatFile(dir: string, filename: string): Result raises <std::write> {
+export idempotent def formatFile(
+  file: string,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
+): Result raises <std::write> {
   """
   Format an Agency file in place.
 
-  @param filename - A relative Agency filename that stays inside dir.
+  @param file - Path to the Agency file
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may format, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders this tool may not format files in
+  @param disallowedFiles - Files this tool may not format
   """
-  const prepared = try _prepareContainedPath(dir, filename, "write")
-  if (isFailure(prepared)) {
-    return prepared
-  }
+  const limits = fileLimitsOf(allowedDirs, allowedFiles, disallowedDirs, disallowedFiles)
+  const prepared = _prepareFileFor(file, "write", false, false, limits)?
   return interrupt std::write("Are you sure you want to format this file in place?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename
+    dir: prepared.dir,
+    filename: prepared.filename
   })
-  return try _formatFile(prepared.value.dir, prepared.value.filename)
+  return try _formatFile(prepared.dir, prepared.filename)
 }
 
 /**
@@ -1398,7 +1448,7 @@ export idempotent def getVersion(): string {
 }
 
 /** Guidance for environments where the Agency CLI is not installed. */
-export static const CLI_NOT_AVAILABLE = "The agency command line is not available here. Use the tools instead: typecheck(source) or typecheckFile(dir, filename) for type errors; testFile(dir, filename) to run a .test.json harness (write the files it tests first); runFile(dir, filename, node) to run a program; parseAST, format, describe for source analysis."
+export static const CLI_NOT_AVAILABLE = "The agency command line is not available here. Use the tools instead: typecheck(source) or typecheckFile(file) for type errors; testFile(file) to run a .test.json harness (write the files it tests first); runFile(dir, filename, node) to run a program; parseAST, format, describe for source analysis."
 
 static const CLI_SUBCOMMANDS = ["test", "typecheck", "tc", "ast", "fmt", "run"]
 
@@ -1438,15 +1488,24 @@ export def cli(args: string[], cwd: string = "."): Result<ExecResult> {
   }
 }
 
+// An absolute path from the user is used as given: joining it to the
+// folder would nest it.
+def cliPath(cwd: string, file: string): string {
+  if (isAbsolute(file)) {
+    return file
+  }
+  return join(cwd, file)
+}
+
 // Each wrapper returns the underlying failure as it is, so its data,
 // checkpoint, and origin reach the caller.
 def cliTest(cwd: string, file: string): Result<ExecResult> {
-  const report = testFile(cwd, file)?
+  const report = testFile(cliPath(cwd, file))?
   return success(renderTestReport(report))
 }
 
 def cliTypecheck(cwd: string, file: string): Result<ExecResult> {
-  const report = typecheckFile(cwd, file)?
+  const report = typecheckFile(cliPath(cwd, file))?
   return success(renderTypeCheck(report))
 }
 
@@ -1456,13 +1515,13 @@ def cliRun(cwd: string, file: string): Result<ExecResult> {
 }
 
 def cliAst(cwd: string, file: string): Result<ExecResult> {
-  const source = read(file, cwd)?
+  const source = read(cliPath(cwd, file))?
   const tree = parseAST(source)?
   return success(cliOutput(JSON.stringify(tree, null, 2)))
 }
 
 def cliFmt(cwd: string, file: string): Result<ExecResult> {
-  const source = read(file, cwd)?
+  const source = read(cliPath(cwd, file))?
   const formatted = format(source)?
   return success(cliOutput("${formatted}"))
 }

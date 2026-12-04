@@ -5,6 +5,7 @@
 // model call; no node here calls a model itself.
 import { compile, run } from "std::agency"
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 
 const OUT = __dirname + "/test-output"
 
@@ -23,7 +24,7 @@ def runLogged(source: string, logName: string): Result<any[]> {
     if (ran is failure(err)) {
       return failure("run failed: ${err}")
     }
-    const log = read(logName, OUT)
+    const log = read(join(OUT, logName))
     if (log is failure(err)) {
       return failure("read failed: ${err}")
     }
@@ -75,7 +76,7 @@ node main(): string {
   if (got is failure(err)) {
     return "${err}"
   }
-  const log = read("grandchild.jsonl", OUT) with approve
+  const log = read(join(OUT, "grandchild.jsonl")) with approve
   if (log is failure(err)) {
     return "read failed: ${err}"
   }

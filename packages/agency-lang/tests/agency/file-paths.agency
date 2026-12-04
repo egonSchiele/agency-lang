@@ -1,0 +1,406 @@
+import { write, read, writeBinary, readBinary } from "std::index"
+import { edit, mkdir } from "std::fs"
+import { join } from "std::path"
+import { exists } from "std::shell"
+import { keepOutput } from "std::spill"
+import { writeAST, parseAST, loadTemplate } from "std::agency"
+import { skillsToolFromEntries } from "std::skills"
+import { keys } from "std::object"
+
+// The five file tools take one path. A refusal by the four limit lists
+// must happen in preparation, BEFORE any interrupt exists. The handler in
+// each refusal node returns a unique rejection, so if the error classifies
+// as "handler" the question was asked and the limits did not hold, and
+// "prep" only for the limits' own refusal.
+def classify(err: string): string {
+  if (err =~ re/HANDLER_REACHED/) {
+    return "handler"
+  }
+  if (err =~ re/This tool may not touch/) {
+    return "prep"
+  }
+  return "other: ${err}"
+}
+
+// Checked-in files: `sub/x.txt`, `allowed/inside.txt`, `outside/secret.txt`,
+// and the link `allowed/out` -> `../outside`.
+static const FIXTURE = join(__dirname, "file-paths-fixture")
+
+// A folder that does not exist yet, different on every run. Nothing here
+// deletes it: the tests only ever add files under /tmp.
+def freshDir(label: string): string {
+  return "/tmp/agency-file-paths-${label}-${Math.floor(Math.random() * 1000000000)}"
+}
+
+node roundTripOnePath(): boolean {
+  const file = join(freshDir("text"), "fp-tmp.txt")
+  const w = write(file, "one path") with approve
+  const back = read(file) with approve
+  if (w is failure(e)) {
+    return false
+  }
+  if (back is success(content)) {
+    return content == "one path"
+  }
+  return false
+}
+
+// The question's `dir` is the real parent folder and `filename` the last part.
+node payloadDirIsRealParent(): boolean {
+  let dir = ""
+  let filename = ""
+  handle {
+    write(join(FIXTURE, "sub/x.txt"), "never written")
+  } with (intr) {
+    dir = intr.data.dir
+    filename = intr.data.filename
+    return reject("HANDLER_REACHED")
+  }
+  return dir == join(FIXTURE, "sub") && filename == "x.txt"
+}
+
+def gitWrite(): Result {
+  return try write(".git/x", "x", disallowedDirs: ["**/.git"])
+}
+
+node disallowedDirRefusedBeforeQuestion(): string {
+  handle {
+    const r = gitWrite()
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// A refusal is not a rejected approval: the model must not read it as one.
+node refusalIsNotRejection(): boolean {
+  handle {
+    const r = gitWrite()
+    if (isFailure(r)) {
+      return r.rejected
+    }
+    return true
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// Folders the write would create still sit under the existing `.git`.
+node writeNewFolderUnderGitRefused(): string {
+  const root = freshDir("git")
+  mkdir(join(root, ".git-fixture/.git/hooks")) with approve
+  handle {
+    const r = try write(join(root, ".git-fixture/.git/hooks/new/x"), "x", disallowedDirs: ["**/.git"])
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// The limits see the link's real target, outside the allowed folder. A
+// plain file in the allowed folder does reach the question.
+node linkOutOfAllowedDirRefused(): string {
+  const allowed = [join(FIXTURE, "allowed")]
+  let insideAsked = false
+  handle {
+    read(join(FIXTURE, "allowed/inside.txt"), allowedDirs: allowed)
+  } with (intr) {
+    insideAsked = true
+    return reject()
+  }
+  if (!insideAsked) {
+    return "inside file was not asked about"
+  }
+  handle {
+    const r = try read(join(FIXTURE, "allowed/out/secret.txt"), allowedDirs: allowed)
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// An entry named through a link (macOS `/tmp`) covers the real folder the
+// file is found in. `allowed/out` links to `outside`.
+node allowedDirViaLinkAllows(): boolean {
+  const r = read(join(FIXTURE, "allowed/out/secret.txt"), allowedDirs: [join(FIXTURE, "allowed/out")]) with approve
+  if (r is success(content)) {
+    return content == "secret\n"
+  }
+  return false
+}
+
+// A tool bound to a folder, as the skills tool is, stays there: the model
+// cannot widen it by passing allowedFiles.
+node allowedFilesCannotWiden(): string {
+  const confined = read.partial(allowedDirs: [join(FIXTURE, "sub")])
+  handle {
+    const r = try confined(join(FIXTURE, "outside/secret.txt"), allowedFiles: ["**"])
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// A relative file resolves against the agent's folder, and so does a `.`
+// entry in the lists.
+node relativeFileFollowsAgentCwd(): boolean {
+  setAgentCwd(join(FIXTURE, "sub"))
+  let dir = ""
+  handle {
+    read("x.txt", useAgentCwd: true)
+  } with (intr) {
+    dir = intr.data.dir
+    return reject()
+  }
+  let refused = false
+  handle {
+    const r = try read("x.txt", useAgentCwd: true, disallowedDirs: ["./"])
+    if (isFailure(r)) {
+      refused = classify("${r.error}") == "prep"
+    }
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+  setAgentCwd("")
+  return dir.endsWith("/sub") && refused
+}
+
+node writeCreatesMissingFolders(): boolean {
+  const root = freshDir("folders")
+  let dir = ""
+  handle {
+    write(join(root, "new/a/b.txt"), "x")
+  } with (intr) {
+    dir = intr.data.dir
+    return approve()
+  }
+  return dir.endsWith("/new/a") && exists(join(root, "new/a/b.txt"))
+}
+
+node readMissingFolderRefused(): string {
+  handle {
+    const r = try read(join(FIXTURE, "nowhere/a.txt"))
+    if (isFailure(r)) {
+      if ("${r.error}" =~ re/does not exist/) {
+        return "prep"
+      }
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+/** The path a "saved as a file" notice gives. */
+def spilledPath(notice: string): string {
+  const after = notice.split("saved as a file: ")[1]
+  return after.split(" ")[0]
+}
+
+// Saved output was already handed to the conversation, so the lists do
+// not apply to it and no question is asked.
+node savedOutputIgnoresLists(): boolean {
+  const fill = "a"
+  const path = spilledPath(keepOutput(fill.repeat(60000), 0, "cmd"))
+  let asked = false
+  let text = ""
+  handle {
+    const r = read(path, allowedDirs: ["/nowhere"])
+    if (r is success(content)) {
+      text = content
+    }
+  } with (intr) {
+    asked = true
+    return reject()
+  }
+  return !asked && text.startsWith("aaaa")
+}
+
+node editOnePath(): boolean {
+  const file = join(freshDir("edit"), "fp-tmp.txt")
+  write(file, "draft") with approve
+  const e = edit(file, [{ oldText: "draft", newText: "final", replaceAll: false }]) with approve
+  const back = read(file) with approve
+  if (e is failure(why)) {
+    return false
+  }
+  if (back is success(content)) {
+    return content == "final"
+  }
+  return false
+}
+
+node binaryRoundTrip(): boolean {
+  const file = join(freshDir("binary"), "fp-tmp.bin")
+  const w = writeBinary(file, "aGk=") with approve
+  const back = readBinary(file) with approve
+  if (w is failure(e)) {
+    return false
+  }
+  if (back is success(content)) {
+    return content == "aGk="
+  }
+  return false
+}
+
+// The wrappers take one path too: an absolute path is used as given.
+node writeAstOnePath(): boolean {
+  const folder = freshDir("ast")
+  mkdir(folder) with approve
+  const file = join(folder, "fp.agency")
+  const tree = parseAST("node main() {}")
+  if (tree is failure(parseError)) {
+    return false
+  }
+  if (tree is success(ast)) {
+    const w = writeAST(ast, file) with approve
+    if (w is failure(writeError)) {
+      return false
+    }
+    const loaded = loadTemplate(file) with approve
+    if (loaded is success(template)) {
+      return true
+    }
+    return false
+  }
+  return false
+}
+
+// writeAST asks about a path whose folders may be missing, so it creates
+// them once approved, as write does.
+node writeAstCreatesFolders(): string {
+  const file = join(freshDir("ast-new"), "new/x.agency")
+  const tree = parseAST("node main() {}")
+  if (tree is success(ast)) {
+    const w = writeAST(ast, file) with approve
+    if (w is failure(writeError)) {
+      return "failed: ${writeError}"
+    }
+    return "${exists(file)}"
+  }
+  return "parse failed"
+}
+
+// `sk[ab]` is a folder name, not a pattern: its sibling `ska` stays out,
+// and a file inside it reaches the question.
+node skillsToolGlobFolderIsLiteral(): string {
+  const tool = skillsToolFromEntries(join(FIXTURE, "sk[ab]"), [])
+  let insideAsked = false
+  handle {
+    tool(join(FIXTURE, "sk[ab]/inside.txt"))
+  } with (intr) {
+    insideAsked = true
+    return reject()
+  }
+  if (!insideAsked) {
+    return "inside file was not asked about"
+  }
+  handle {
+    const r = tool(join(FIXTURE, "ska/secret.txt"))
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// Each tool checks its own lists before its question.
+node editLimitsRefused(): string {
+  handle {
+    const r = try edit(
+      join(FIXTURE, "sub/x.txt"),
+      [{ oldText: "x", newText: "y", replaceAll: false }],
+      disallowedDirs: [join(FIXTURE, "sub")],
+    )
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+node readBinaryLimitsRefused(): string {
+  handle {
+    const r = try readBinary(join(FIXTURE, "sub/x.txt"), disallowedDirs: [join(FIXTURE, "sub")])
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+node writeBinaryLimitsRefused(): string {
+  handle {
+    const r = try writeBinary(join(FIXTURE, "sub/new.bin"), "aGk=", disallowedDirs: [join(FIXTURE, "sub")])
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (interrupt) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// Binding the lists takes them out of the tool the model sees: no list
+// parameter in the schema and no `@param` line for one.
+node boundListsLeaveTheSchema(): string {
+  const tool: any = read.partial(
+    allowedDirs: ["/tmp"],
+    allowedFiles: ["**"],
+    disallowedDirs: ["**/.git"],
+    disallowedFiles: ["**/*.pem"],
+  )
+  const params = keys(tool.toolDefinition.schema.toJSONSchema().properties)
+  const description: string = tool.toolDefinition.description
+  const listLines = description.includes("@param allowed") || description.includes("@param disallowed")
+  return "${params.join(",")}|${listLines}"
+}
+
+// The skills tool joins a relative path to its folder; one that climbs out
+// with `..` is still refused before any question.
+node skillsToolRelativeClimbRefused(): string {
+  const tool = skillsToolFromEntries(join(FIXTURE, "allowed"), [])
+  handle {
+    const r = tool("../outside/secret.txt")
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+}
+
+// The skills tool is `read` confined to its folder: a path outside it is
+// refused in preparation, before any question.
+node skillsToolConfined(): string {
+  const tool = skillsToolFromEntries(join(FIXTURE, "allowed"), [])
+  handle {
+    const r = tool(join(FIXTURE, "outside/secret.txt"))
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+}

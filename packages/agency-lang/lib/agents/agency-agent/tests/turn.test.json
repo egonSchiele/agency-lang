@@ -75,7 +75,7 @@
           "toolCalls": [
             {
               "name": "write",
-              "args": { "filename": "/tmp/turn-policy-write.txt", "content": "should not exist" }
+              "args": { "file": "/tmp/turn-policy-write.txt", "content": "should not exist" }
             }
           ]
         },

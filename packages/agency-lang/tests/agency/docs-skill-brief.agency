@@ -6,9 +6,9 @@ import {
  } from "std::skills"
 
 // A brief docs tool lists each page as one `path - description` line, with no
-// XML and no directory path, and the writer's
-// tutorial ships with the package. Both are built outside any handler, which
-// pins that neither raises an interrupt.
+// XML. The paths are relative and the folder is named once, in the header.
+// The writer's tutorial ships with the package. Both are built outside any
+// handler, which pins that neither raises an interrupt.
 node main() {
   const brief = docsSkill("guide", brief: true)
   const full = docsSkill("guide")
@@ -30,7 +30,7 @@ node main() {
   return [
     brief.description.includes("\nbasic-syntax.md - "),
     brief.description.includes("<skill>"),
-    brief.description.includes(bundledDocsDir()),
+    brief.description.split(bundledDocsDir()).length == 2,
     brief.description.length < full.description.length,
     tutorialText.includes("## Interrupts"),
     missingPrompt is failure,

@@ -32,9 +32,9 @@ const TEST_MS = 120_000;
 const ASKS_FOR_VALUE = `effect test::pick { options: string }
 
 node main() {
-  write(filename: "started.txt", content: "1", dir: ".") with approve
+  write(file: "started.txt", content: "1") with approve
   const colour = interrupt test::pick("Which colour?", { options: "any" })
-  write(filename: "answer.txt", content: "\${colour}", dir: ".") with approve
+  write(file: "answer.txt", content: "\${colour}") with approve
 }
 `;
 

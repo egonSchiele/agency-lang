@@ -1,6 +1,7 @@
 // std::agency cli(): an `agency` command line run as function calls.
 import { cli, cliHandles } from "std::agency"
 import { mkdir } from "std::fs"
+import { join } from "std::path"
 import { safeBash } from "std::safeBash"
 
 const SOLUTION = """
@@ -34,10 +35,10 @@ export def f(): number {
 
 def seed(dir: string) {
   mkdir(dir) with approve
-  write("solution.agency", SOLUTION, dir) with approve
-  write("harness.agency", HARNESS, dir) with approve
-  write("suite.test.json", SUITE, dir) with approve
-  write("bad.agency", BAD_TYPES, dir) with approve
+  write(join(dir, "solution.agency"), SOLUTION) with approve
+  write(join(dir, "harness.agency"), HARNESS) with approve
+  write(join(dir, "suite.test.json"), SUITE) with approve
+  write(join(dir, "bad.agency"), BAD_TYPES) with approve
 }
 
 export node handles(): boolean[] {

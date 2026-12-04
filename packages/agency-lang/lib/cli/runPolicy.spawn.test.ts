@@ -25,7 +25,7 @@ function rmTemp(dir: string): void {
 }
 
 const FIXTURE = `node main() {
-  const r = write(filename: "policy-spawn-out.txt", content: "x", dir: ".")
+  const r = write(file: "policy-spawn-out.txt", content: "x")
   match (r) {
     success(_) => print("WRITE_OK")
     failure(_) => print("WRITE_REJECTED")
@@ -37,7 +37,7 @@ const FIXTURE = `node main() {
 // must NOT override or prompt for an interrupt the code already settled.
 const HANDLED_FIXTURE = `node main() {
   handle {
-    const r = write(filename: "policy-spawn-out.txt", content: "x", dir: ".")
+    const r = write(file: "policy-spawn-out.txt", content: "x")
     match (r) {
       success(_) => print("WRITE_OK")
       failure(_) => print("WRITE_REJECTED")

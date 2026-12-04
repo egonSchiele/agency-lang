@@ -3,6 +3,7 @@
  * the sandbox first, so a run without the test runner's agent-home
  * override cannot touch the real file.
  */
+import { join } from "std::path"
 import { exists } from "std::shell"
 
 import {
@@ -20,12 +21,12 @@ def startFrom(text: string): boolean {
   if (usingDefaultAgentHome()) {
     return false
   }
-  write(SETTINGS_FILE, text, POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), text) with approve
   return true
 }
 
 def fileText(): string {
-  const text = read(SETTINGS_FILE, POLICY_DIR) with approve
+  const text = read(join(POLICY_DIR, SETTINGS_FILE)) with approve
   if (isFailure(text)) {
     return "unreadable"
   }

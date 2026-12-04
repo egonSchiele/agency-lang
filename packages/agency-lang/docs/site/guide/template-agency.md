@@ -42,9 +42,10 @@ You can think of the template like a mustache template – it's some pre-written
 
 ```ts
 import { loadTemplate } from "std::agency"
+import { join } from "std::path"
 
 node main() {
-  const tpl = loadTemplate(__dirname, "summarize.agency")
+  const tpl = loadTemplate(join(__dirname, "summarize.agency"))
   match(tpl) {
     success(template) => print("loaded template")
     failure(e) => print("failed to load template: ${e}")

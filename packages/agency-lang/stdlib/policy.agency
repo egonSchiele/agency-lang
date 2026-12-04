@@ -46,6 +46,7 @@ import {
   _setDefersUndecided,
   _defersUndecided,
  } from "agency-lang/stdlib-lib/policy.js"
+import { _expandHome } from "agency-lang/stdlib-lib/fs.js"
 import { describeProblem } from "agency-lang/stdlib-lib/workflow/index.js"
 
 
@@ -452,7 +453,16 @@ export def parsePolicyFile(path: string): Result<Policy, ParsePolicyFailure> {
   if (!exists(name, dir)) {
     return failure("No policy file at ${path}.", { status: "doesnt-exist" })
   }
-  const readResult = read(name, dir) with approve
+  // `exists` expands `~` and `read` refuses it, so `--policy=~/team.json`
+  // (which no shell expands) is spelled out here.
+  const expanded = try _expandHome(path)
+  if (isFailure(expanded)) {
+    return failure(
+      "Could not read the policy file at ${path}: ${expanded.error}",
+      { status: "read-error" }
+    )
+  }
+  const readResult = read(expanded.value) with approve
   if (isFailure(readResult)) {
     return failure(
       "Could not read the policy file at ${path}: ${readResult.error}",

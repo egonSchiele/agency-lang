@@ -95,7 +95,7 @@ def readFile(path: string): string raises <std::read> {
     which exceeds its declared 'raises <std::read>'.
     Add 'std::write' to the clause.
     */
-    write(filename: "myfile.txt", content: "Hello, world!")
+    write(file: "myfile.txt", content: "Hello, world!")
   } with approve
 }
 ```

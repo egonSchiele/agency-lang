@@ -3,9 +3,11 @@
 // the behavior, plus the restricted run with an independent observable.
 import { test } from "std::agency"
 import { mkdir } from "std::fs"
+import { join } from "std::path"
 
 const SOLUTION = """
 import { runCode } from "std::agency"
+import { join } from "std::path"
 
 export def fibLike(n: number): number {
   if (n < 2) {
@@ -15,7 +17,7 @@ export def fibLike(n: number): number {
 }
 
 export def writeSentinel(dir: string): string {
-  const r = write("sentinel.txt", "written", dir)
+  const r = write(join(dir, "sentinel.txt"), "written")
   if (isFailure(r)) {
     return "write rejected"
   }
@@ -83,12 +85,12 @@ export node spends(): string {
 
 def seed(dir: string) {
   mkdir(dir) with approve
-  write("solution.agency", SOLUTION, dir) with approve
-  write("harness.agency", HARNESS, dir) with approve
+  write(join(dir, "solution.agency"), SOLUTION) with approve
+  write(join(dir, "harness.agency"), HARNESS) with approve
 }
 
 def sentinelExists(dir: string): boolean {
-  const r = read("sentinel.txt", dir) with approve
+  const r = read(join(dir, "sentinel.txt")) with approve
   return isSuccess(r)
 }
 
@@ -478,8 +480,8 @@ export node unknownNodeFailsOnlyItsCase(): string {
 export node compileFailureIsWholeCallFailure(): string {
   const dir = "./.tfn-broken"
   mkdir(dir) with approve
-  write("solution.agency", "this does not parse {{{", dir) with approve
-  write("harness.agency", HARNESS, dir) with approve
+  write(join(dir, "solution.agency"), "this does not parse {{{") with approve
+  write(join(dir, "harness.agency"), HARNESS) with approve
   handle {
     const r = test(dir, "harness.agency", [{ node: "five", expected: 5 }])
     if (r is failure(err)) {
@@ -538,7 +540,7 @@ export node compilesOnceForTheWholeBatch(): string {
     }
     // Now corrupt the source and run a SECOND batch call to prove the
     // corruption bites a fresh compile (the falsifiability control) …
-    write("solution.agency", "garbage {{{", dir) with approve
+    write(join(dir, "solution.agency"), "garbage {{{") with approve
     const r2 = test(dir, "harness.agency", [{ node: "five", expected: 5 }])
     if (r2 is failure) {
       if (r is success(report)) {

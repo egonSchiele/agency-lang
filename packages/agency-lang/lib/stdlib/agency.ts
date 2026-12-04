@@ -722,10 +722,11 @@ export async function _writeAST(
 ): Promise<boolean> {
   // Delegate to _write so all writes share path resolution, sandbox
   // containment, and existence checks. `overwrite: false` maps to
-  // create-only mode.
+  // create-only mode. Missing folders are created, as `write` creates
+  // them: the path was checked and approved with its folders missing.
   const source = generateAgency(ast);
   const mode = overwrite ? "overwrite" : "create-only";
-  return _write(dir, filename, source, mode);
+  return _write(dir, filename, source, mode, true);
 }
 
 export function _format(source: string): string {

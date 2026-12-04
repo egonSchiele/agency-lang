@@ -1,4 +1,5 @@
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 import { planFor } from "std::safeBash"
 import { accessesOf } from "std::safeBash/actions"
 
@@ -16,9 +17,9 @@ def accessSummary(source: string): any {
 node fileAccesses() {
   remove(FIXTURE) with approve
   mkdir("${FIXTURE}/src") with approve
-  write("a.txt", "one\ntwo\n", dir: FIXTURE) with approve
-  write("b.txt", "three\n", dir: FIXTURE) with approve
-  write("main.py", "print(1)\n", dir: "${FIXTURE}/src") with approve
+  write(join(FIXTURE, "a.txt"), "one\ntwo\n") with approve
+  write(join(FIXTURE, "b.txt"), "three\n") with approve
+  write(join(FIXTURE, "src/main.py"), "print(1)\n") with approve
   const summaries = [
     accessSummary("cat a.txt b.txt"),
     accessSummary("wc -l a.txt"),

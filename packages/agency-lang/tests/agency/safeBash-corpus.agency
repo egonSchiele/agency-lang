@@ -1,4 +1,5 @@
 import { planFor, outcomeOf } from "std::safeBash"
+import { join } from "std::path"
 
 // The measurement for safeBash's rules: common coding lines, each with the
 // outcome and the effect names its plan has today. A change to a rule
@@ -24,7 +25,7 @@ def sameRow(a: CorpusRow, b: CorpusRow): boolean {
 }
 
 node corpusOutcomes() {
-  const text = read("safeBash-corpus.json", __dirname) with approve
+  const text = read(join(__dirname, "safeBash-corpus.json")) with approve
   if (text is failure(why)) {
     return why
   }

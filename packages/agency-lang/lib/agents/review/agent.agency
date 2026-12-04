@@ -1,8 +1,8 @@
 import { typecheckFile } from "std::agency"
-import { basename, dirname } from "std::path"
+import { join } from "std::path"
 import { args } from "std::system"
 import { systemMessage } from "std::thread"
-systemPrompt = read("prompts/system.md", __dirname)
+systemPrompt = read(join(__dirname, "prompts/system.md"))
 
 type Severity = "critical" | "warning" | "suggestion"
 
@@ -23,7 +23,7 @@ type ReviewResult = {
 // none. It runs in this process, so no second Node is started. Reading the
 // file is approved: it is the one the person asked to have reviewed.
 def typeErrorsIn(filePath: string): string {
-  const report = typecheckFile(dirname(filePath), basename(filePath)) with approve
+  const report = typecheckFile(filePath) with approve
   if (report is failure(err)) {
     return "${err}"
   }
@@ -45,9 +45,8 @@ node main() {
     return end()
   }
   let filePath = cliArgs[1]
-  // review.ts passes an absolute path, which read refuses, so it is split
-  // into a folder and a name. Approved: it is the file the person named.
-  const readResult = read(basename(filePath), dirname(filePath)) with approve
+  // Approved: it is the file the person named.
+  const readResult = read(filePath) with approve
   if (readResult is failure(err)) {
     print("Couldn't read ${filePath}: ${err}")
     return end()

@@ -4,6 +4,7 @@
  * and after.
  */
 import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
 import { bash, exists } from "std::shell"
 
 import { setAgentCwd } from "std::index"
@@ -29,7 +30,7 @@ def clearTree() {
 }
 
 def addFile(folder: string, name: string, text: string): boolean {
-  const written = write(name, text, dir: folder) with approve
+  const written = write(join(folder, name), text) with approve
   return written is success
 }
 

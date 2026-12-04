@@ -445,7 +445,7 @@ node main() {
       const names = map(kept) as tag {
         return tag.tag
       }
-      write(image.replace(".png", ".txt"), names.join(", "), "./drawings")
+      write("./drawings/${image.replace(".png", ".txt")}", names.join(", "))
     }
   }
 }

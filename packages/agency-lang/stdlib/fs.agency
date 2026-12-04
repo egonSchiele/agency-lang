@@ -1,6 +1,6 @@
-import { _multiedit, _previewEdit, _checkEdit, _applyPatch, _patchFiles, _mkdir, _copy, _move, _remove, _prepareContainedPath, _realTarget } from "agency-lang/stdlib-lib/fs.js"
+import { _multiedit, _previewEdit, _checkEdit, _applyPatch, _patchFiles, _mkdir, _copy, _move, _remove, _realTarget } from "agency-lang/stdlib-lib/fs.js"
 import { bash, glob, ls, grep } from "std::shell"
-import { applyAgentCwd } from "std::index"
+import { applyAgentCwd, _prepareFileFor } from "std::index"
 
 /** @module
   @summary Edit files and create, copy, move, or remove filesystem entries.
@@ -49,31 +49,42 @@ effect std::remove { target: string }
   `data.data.after` (e.g. `print(diff(data.data.before, data.data.after, color: true))`).
 */
 @capabilities(fileRead, fileWrite)
-export def edit(filename: string, edits: Edit[], dir: string = ".", useAgentCwd: boolean = false): Result raises <std::edit> {
+export def edit(
+  file: string,
+  edits: Edit[],
+  useAgentCwd: boolean = false,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
+): Result raises <std::edit> {
   """
   Apply text replacements in order, writing only if every edit succeeds.
   Prefer one call with multiple edits over many separate calls. Each oldText
   must match uniquely unless replaceAll is true. Use separate edits in the
   same call for distant changes, with just enough oldText to identify each match.
 
-  @param filename - Relative path within dir, without upward traversal or symlink components. To reach another directory, pass it as dir.
+  @param file - Path to the file
   @param edits - Replacements to apply in order; replaceAll replaces every occurrence.
-  @param dir - Directory containing the file.
-  @param useAgentCwd - Resolve a relative dir against the agent working directory when set.
+  @param useAgentCwd - Resolve a relative file against the agent working directory when set.
+  @param allowedDirs - Folders the file must be in; empty means any
+  @param allowedFiles - Files this tool may edit, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders this tool may not edit in
+  @param disallowedFiles - Files this tool may not edit
   """
-  if (useAgentCwd) {
-    dir = applyAgentCwd(dir)
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
   }
   // Prepared BEFORE the preview: the preview, the interrupt payload, and
   // the eventual write must all refer to the same spelling.
-  const prepared = try _prepareContainedPath(dir, filename, "write")
-  if (isFailure(prepared)) {
-    return prepared
-  }
-  const preview = _previewEdit(prepared.value.dir, prepared.value.filename, edits)
+  const prepared = _prepareFileFor(file, "write", false, useAgentCwd, limits)?
+  const preview = _previewEdit(prepared.dir, prepared.filename, edits)
   return interrupt std::edit("Are you sure you want to apply these edits?", {
-    dir: prepared.value.dir,
-    filename: prepared.value.filename,
+    dir: prepared.dir,
+    filename: prepared.filename,
     edits: edits,
     before: preview.before,
     after: preview.after
@@ -81,13 +92,13 @@ export def edit(filename: string, edits: Edit[], dir: string = ".", useAgentCwd:
 
   // Checked outside the region: an edit that does not apply wrote nothing,
   // so its failure must not say destructive work ran.
-  const checked = try _checkEdit(prepared.value.dir, prepared.value.filename, edits)
+  const checked = try _checkEdit(prepared.dir, prepared.filename, edits)
   if (isFailure(checked)) {
     return checked
   }
 
   destructive {
-    return try _multiedit(prepared.value.dir, prepared.value.filename, edits)
+    return try _multiedit(prepared.dir, prepared.filename, edits)
   }
 }
 

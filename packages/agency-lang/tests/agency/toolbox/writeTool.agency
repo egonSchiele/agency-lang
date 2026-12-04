@@ -3,6 +3,7 @@
 // publish. Every node here runs without an LLM mock, so a model call
 // anywhere in the path fails the test.
 import { remove } from "std::fs"
+import { join } from "std::path"
 import { exists, ls } from "std::shell"
 import { writeTool, listTools } from "std::toolbox"
 
@@ -11,7 +12,7 @@ const TOOLS = __dirname + "/fixtures/tools"
 const REQUEST = "{ n: number }"
 
 def goodSource(): string {
-  const source = read("good/impl.agency", TOOLS) with approve
+  const source = read(join(TOOLS, "good/impl.agency")) with approve
   return source catch ""
 }
 

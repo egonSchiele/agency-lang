@@ -6,6 +6,7 @@
  * fs interrupts that read/write/mkdir raise — the test is the user opt-in.
  */
 import { remove } from "std::fs"
+import { join } from "std::path"
 import { exists } from "std::shell"
 
 import {
@@ -61,7 +62,7 @@ node corruptFileLoadsAsEmpty(): string {
     return "not sandboxed"
   }
   // Write garbage and confirm the parse failure is swallowed.
-  write(SETTINGS_FILE, "not json{{{", POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), "not json{{{") with approve
   const loaded = loadSettings() with approve
   if (loaded.search == null || loaded.search == undefined) {
     return "empty"
@@ -145,9 +146,8 @@ node capabilitiesSanitizedOnLoad(): string {
   // Raw JSON, not a typed literal: unknown field + wrong-typed maxTokens,
   // exactly what a hand-edited settings.json can contain.
   write(
-    SETTINGS_FILE,
+    join(POLICY_DIR, SETTINGS_FILE),
     "{\"capabilities\":{\"global\":{\"memory\":\"gigantic\",\"summarize\":false,\"maxTokens\":\"2000\",\"frobnicate\":true}}}",
-    POLICY_DIR,
   ) with approve
   const loaded = loadSettings() with approve
   const caps = getCapabilitySettings(loaded)
@@ -184,9 +184,8 @@ node nullEntryAndReservedKeySurviveLoad(): string {
   // would reparent the record on assignment instead of storing. Both
   // must be dropped with the valid sibling kept.
   write(
-    SETTINGS_FILE,
+    join(POLICY_DIR, SETTINGS_FILE),
     "{\"capabilities\":{\"models\":{\"broken\":null,\"__proto__\":{\"summarize\":false},\"ok\":{\"summarize\":true}}}}",
-    POLICY_DIR,
   ) with approve
   const loaded = loadSettings() with approve
   const caps = getCapabilitySettings(loaded)
@@ -248,7 +247,7 @@ node invalidPersistedBrainFallsBack(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, "{\"brain\":42}", POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), "{\"brain\":42}") with approve
   const loaded = loadSettings() with approve
   return resolveBrainName(null, loaded)
 }
@@ -257,7 +256,7 @@ node readRefusesACorruptFile(): boolean {
   if (usingDefaultAgentHome()) {
     return false
   }
-  write(SETTINGS_FILE, "not json{{{", POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), "not json{{{") with approve
   const loaded = readSettingsFile() with approve
   return isFailure(loaded)
 }
@@ -279,13 +278,13 @@ node rawRoundTripKeepsWhatItRead(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, """{"model":{"slots":{"fast":"gpt-5.5","typo":"x"}}}""", POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), """{"model":{"slots":{"fast":"gpt-5.5","typo":"x"}}}""") with approve
   const loaded = readSettingsFile() with approve
   if (isFailure(loaded)) {
     return "failed: ${loaded.error}"
   }
   writeSettingsFile(loaded.value) with approve
-  const again = read(SETTINGS_FILE, POLICY_DIR) with approve
+  const again = read(join(POLICY_DIR, SETTINGS_FILE)) with approve
   if (isFailure(again)) {
     return "failed: ${again.error}"
   }
@@ -314,7 +313,7 @@ node oldModelKeysStillLoad(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
   }
-  write(SETTINGS_FILE, """{"model":{"price":"cheap","allowedProviders":["openai"],"slots":{"main":"gpt-5.5"}}}""", POLICY_DIR) with approve
+  write(join(POLICY_DIR, SETTINGS_FILE), """{"model":{"price":"cheap","allowedProviders":["openai"],"slots":{"main":"gpt-5.5"}}}""") with approve
   const loaded = loadSettings() with approve
   const model = getModelSettings(loaded)
   return (model.slots ?? {})["main"] ?? ""

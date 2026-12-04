@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, realpathSync, rmSync } from "fs";
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "fs";
 import os from "os";
 import path from "path";
 import type { Host } from "./host.js";
@@ -284,6 +284,69 @@ function registerFileTests(name: string, open: () => Workspace): void {
         });
         expect(ran).toBe(true);
       }));
+
+    describe("locateFile", () => {
+      it("splits an absolute existing file into its real parent and name", () =>
+        withWorkspace(async ({ host, dir }) => {
+          const root = await host.files.root(dir);
+          await host.files.writeText(root, "a.txt", "x");
+          const found = await host.files.locateFile(path.posix.join(dir, "a.txt"), "read");
+          expect(found).toEqual({ dir, filename: "a.txt" });
+        }));
+
+      it("resolves a relative file against the host's base", () =>
+        withWorkspace(async ({ host, dir }) => {
+          // The plain node host's base is the process folder, not `dir`.
+          if (name === "nodeHost") return;
+          const root = await host.files.root(dir);
+          await host.files.writeText(root, "a.txt", "x");
+          const found = await host.files.locateFile("a.txt", "read");
+          expect(found).toEqual({ dir, filename: "a.txt" });
+        }));
+
+      it.runIf(name.startsWith("nodeHost"))("follows a symlinked folder", () =>
+        withWorkspace(async ({ host, dir }) => {
+          const root = await host.files.root(dir);
+          await host.files.writeText(root, "real/x.txt", "x", { makeFolders: true });
+          symlinkSync(path.join(dir, "real"), path.join(dir, "link"));
+          const found = await host.files.locateFile(path.join(dir, "link", "x.txt"), "read");
+          expect(found).toEqual({ dir: path.join(dir, "real"), filename: "x.txt" });
+        }),
+      );
+
+      it.runIf(name.startsWith("nodeHost"))("follows a symlinked file", () =>
+        withWorkspace(async ({ host, dir }) => {
+          const root = await host.files.root(dir);
+          await host.files.writeText(root, "sub/target.txt", "x", { makeFolders: true });
+          symlinkSync(path.join(dir, "sub", "target.txt"), path.join(dir, "alias.txt"));
+          const found = await host.files.locateFile(path.join(dir, "alias.txt"), "read");
+          expect(found).toEqual({ dir: path.join(dir, "sub"), filename: "target.txt" });
+        }),
+      );
+
+      it("a write may name missing folders", () =>
+        withWorkspace(async ({ host, dir }) => {
+          const found = await host.files.locateFile(
+            path.posix.join(dir, "a/b/c.txt"),
+            "write",
+            true,
+          );
+          expect(found).toEqual({ dir: path.posix.join(dir, "a/b"), filename: "c.txt" });
+        }));
+
+      it("a read refuses missing folders", () =>
+        withWorkspace(async ({ host, dir }) => {
+          await expect(
+            host.files.locateFile(path.posix.join(dir, "a/b/c.txt"), "read", false),
+          ).rejects.toThrow("does not exist");
+        }));
+
+      it("refuses an empty path and a ~ path", () =>
+        withWorkspace(async ({ host }) => {
+          await expect(host.files.locateFile("", "read")).rejects.toThrow("path must not be empty");
+          await expect(host.files.locateFile("~/x", "read")).rejects.toThrow();
+        }));
+    });
 
     it("a host without fileWrite refuses a write and still reads", () =>
       withWorkspace(async ({ dir }) => {

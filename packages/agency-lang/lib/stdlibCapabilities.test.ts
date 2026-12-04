@@ -93,6 +93,7 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
     "recordScopedRule",
     "askUserChoices",
     "docsToolFromEntries",
+    "skillsToolFromEntries",
     "bundledDocsDir",
     "disableMemory",
     "_budgetOutcome",

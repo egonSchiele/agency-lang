@@ -6,6 +6,7 @@
 import { today } from "std::date"
 import { mkdir } from "std::fs"
 import { getAgentCwd } from "std::index"
+import { join } from "std::path"
 import { exists } from "std::shell"
 import { cwd } from "std::system"
 
@@ -33,7 +34,7 @@ export def loadAgentsMd(dir: string): string {
   """
   for (name in INSTRUCTION_FILES) {
     if (exists(name, dir)) {
-      const result = read(name, dir) with approve
+      const result = read(join(dir, name)) with approve
       if (isSuccess(result)) {
         return result.value
       }

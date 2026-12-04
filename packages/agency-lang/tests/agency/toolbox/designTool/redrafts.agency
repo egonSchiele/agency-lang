@@ -1,3 +1,4 @@
+import { join } from "std::path"
 import { designTool } from "std::toolbox"
 import { runDesign, cleanup, savedFiles } from "./helpers.agency"
 
@@ -10,7 +11,7 @@ const REQUEST = "{ n: number }"
 node wrongExportGoesBackToTheCodingAgent(): boolean {
   cleanup(OUT, "addFour")
   const result = runDesign("addFour", OUT, ["accept"])
-  const saved = read("addFour/impl.agency", OUT) with approve
+  const saved = read(join(OUT, "addFour/impl.agency")) with approve
   let cleanSource = false
   if (saved is success(source)) {
     cleanSource = !(source =~ re/compute/)
@@ -36,7 +37,7 @@ node checkerFailuresDoNotUseUpRounds(): boolean {
 node wrongRequestGoesBackToTheCodingAgent(): boolean {
   cleanup(OUT, "addFifteen")
   const result = runDesign("addFifteen", OUT, ["accept"])
-  const saved = read("addFifteen/impl.agency", OUT) with approve
+  const saved = read(join(OUT, "addFifteen/impl.agency")) with approve
   let cleanSource = false
   if (saved is success(source)) {
     cleanSource = !(source =~ re/text/)
@@ -51,7 +52,7 @@ node wrongRequestGoesBackToTheCodingAgent(): boolean {
 node nodeImportGoesBackToTheCodingAgent(): boolean {
   cleanup(OUT, "addThirteen")
   const result = runDesign("addThirteen", OUT, ["accept"])
-  const saved = read("addThirteen/impl.agency", OUT) with approve
+  const saved = read(join(OUT, "addThirteen/impl.agency")) with approve
   let cleanSource = false
   if (saved is success(source)) {
     cleanSource = !(source =~ re/stdlib-lib/)

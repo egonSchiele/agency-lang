@@ -1,9 +1,11 @@
+import { join } from "std::path"
+
 node readIt(args: { dir: string, filename: string }): any {
-  return read(filename: args.filename, dir: args.dir)
+  return read(join(args.dir, args.filename))
 }
 
 node writeIt(args: { dir: string, filename: string }): any {
-  return write(filename: args.filename, content: "WROTE_IT", dir: args.dir)
+  return write(join(args.dir, args.filename), "WROTE_IT")
 }
 
 // Input-style interrupt (effect "unknown", assignment position): under an

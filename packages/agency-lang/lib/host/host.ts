@@ -120,6 +120,17 @@ export type HostFiles = {
     operation: "read" | "write",
     dirMayBeMissing?: boolean,
   ): Promise<{ dir: string; filename: string }>;
+  /** The whole-path twin of `locate`: one path to its real folder and final
+   *  name. An existing path becomes its whole real path, links included, so
+   *  the final name is never a link. With `mayBeMissing`, a path whose
+   *  folders are missing keeps its deepest existing folder's real path plus
+   *  the rest as written; without it, a missing folder is refused. Same
+   *  single-piece rule as `locate`. */
+  locateFile(
+    path: string,
+    operation: "read" | "write",
+    mayBeMissing?: boolean,
+  ): Promise<{ dir: string; filename: string }>;
   /** Hold a lock on one path for the length of `work`. The lock belongs
    *  to the host, so it covers every run that shares it. */
   withLock<T>(root: Root, target: string, work: () => Promise<T>): Promise<T>;

@@ -19,7 +19,7 @@
 */
 import { mkdir } from "std::fs"
 import { filterEntries, keys } from "std::object"
-import { dirname, basename } from "std::path"
+import { dirname, basename, join } from "std::path"
 import { exists } from "std::shell"
 
 import { SETTINGS_PATH, POLICY_DIR, SETTINGS_FILE } from "./config.agency"
@@ -159,7 +159,7 @@ export def readSettingsFile(): Result<Settings> {
   if (!exists(SETTINGS_FILE, POLICY_DIR)) {
     return success({})
   }
-  const text = read(SETTINGS_FILE, POLICY_DIR)
+  const text = read(join(POLICY_DIR, SETTINGS_FILE))
   if (isFailure(text)) {
     return failure("could not read ${SETTINGS_PATH}: ${text.error}")
   }
@@ -178,7 +178,7 @@ export def writeSettingsFile(settings: Settings): Result<boolean> {
       return failure("could not create ${POLICY_DIR}: ${made.error}")
     }
   }
-  const written = write(SETTINGS_FILE, JSON.stringify(settings), POLICY_DIR)
+  const written = write(join(POLICY_DIR, SETTINGS_FILE), JSON.stringify(settings))
   if (isFailure(written)) {
     return failure("could not write ${SETTINGS_PATH}: ${written.error}")
   }

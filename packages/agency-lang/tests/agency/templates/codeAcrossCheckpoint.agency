@@ -1,11 +1,12 @@
 import { loadTemplate, fill, toSource } from "std::agency"
+import { join } from "std::path"
 
 // Holds a Code value across an interrupt checkpoint, so the state stack
 // must serialize and restore it, then fills it AFTER resume. Asserts on
 // the filled program's printed content — a hole count alone could be
 // satisfied by a destroyed value.
 node main(): string {
-  const tplResult = loadTemplate(__dirname, "codeAcrossCheckpointTemplate.agency")
+  const tplResult = loadTemplate(join(__dirname, "codeAcrossCheckpointTemplate.agency"))
   if (isFailure(tplResult)) {
     return "load failed: ${tplResult.error}"
   }

@@ -5,7 +5,7 @@ import * as http from "node:http";
 import { servedModelFor, startFrontDoor, type DoorLogging, type FrontDoor } from "./mlxServer.js";
 import { createModelPool, type ModelPlan, type ModelPool } from "./modelPool.js";
 import type { RequestRules } from "./requestRules.js";
-import type { Child } from "./localServe.js";
+import type { Child, ServeKind } from "./localServe.js";
 import { plainColor } from "../utils/termcolors.js";
 import { createLoader, type ServedAs } from "./loadModel.js";
 import type { ServedModel } from "../local/serveConfig.js";
@@ -74,6 +74,7 @@ type Route = {
   port: number;
   label: string;
   rules?: RequestRules | null;
+  kind?: ServeKind;
 };
 
 /** A stand-in for a model process: it exits when it is told to stop. */
@@ -93,7 +94,7 @@ async function readyPool(routes: Route[]): Promise<ModelPool> {
       model: route.model,
       upstreamModel: route.upstreamModel,
       label: route.label,
-      kind: "chat" as const,
+      kind: route.kind ?? "chat",
       rules: route.rules ?? null,
       lazy: false,
       needBytes: 0,
@@ -336,6 +337,37 @@ describe("front door", () => {
     expect(forwarded.max_tokens).toBe(16384);
     // 16384 less the answer's reserve, an eighth of the reply.
     expect(forwarded.thinking_budget_tokens).toBe(14336);
+    await capped.close();
+  });
+
+  it("adds no reply length to a request for a model that is not a chat model", async () => {
+    // The image server refuses any field it does not take, max_tokens
+    // included, so a length added here failed every local image request.
+    const capped = await startDoor(
+      0,
+      [
+        {
+          model: "org/pic",
+          upstreamModel: "/models/diffusers/pic",
+          port: a.port,
+          label: "pic",
+          kind: "image",
+        },
+      ],
+      undefined,
+      16384,
+    );
+    const res = await fetch(`http://127.0.0.1:${capped.port}/v1/images/generations`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "org/pic", prompt: "a lighthouse", n: 1 }),
+    });
+    expect(res.status).toBe(200);
+    expect(a.hits[a.hits.length - 1].body).toEqual({
+      model: "/models/diffusers/pic",
+      prompt: "a lighthouse",
+      n: 1,
+    });
     await capped.close();
   });
 

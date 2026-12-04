@@ -29,6 +29,31 @@ One directory per tool under the toolbox (default `~/.agency-agent/tools`):
 A program runs a tool with `runTool(name, request)`, or imports it
 directly: `import { tool as getNews } from ".../getNews/tool.agency"`.
 
+## The toolbox's `agency.json`
+
+`saveTool` writes an empty `agency.json` at the top of the toolbox,
+unless one is there. It is not there for its settings. A module's id is
+its path from the nearest folder with an `agency.json` or `package.json`
+(`lib/config/moduleId.ts`), and a toolbox under the home folder usually
+has neither above it. Without the file, every tool's files have the ids
+`tool.agency` and `impl.agency`, and a program that imports two tools
+directly is refused:
+
+```
+import { tool as getNews } from "~/.agency-agent/tools/getNews/tool.agency"
+import { tool as getWeather } from "~/.agency-agent/tools/getWeather/tool.agency"
+// Error: Two modules have the id "tool.agency"
+```
+
+With the file, the ids are `getNews/tool.agency` and
+`getWeather/tool.agency`. Each tool's interrupts also get their own
+origin, such as `./getNews/impl.agency`.
+
+A toolbox made before this file existed gets it the next time a tool is
+saved there. Until then the error above names the fix: an `agency.json`
+in the toolbox folder. `runTool` is not affected, because it runs one
+tool per program.
+
 ## Why a template
 
 Every fixed part of the contract (the exports, the guard and its limits,

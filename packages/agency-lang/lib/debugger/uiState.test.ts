@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { UIState } from "./uiState.js";
 import { Checkpoint } from "../runtime/state/checkpointStore.js";
 import type { StateStackJSON, StateJSON } from "../runtime/state/stateStack.js";
@@ -354,6 +357,59 @@ describe("UIState", () => {
     it("should return -1 when line is not set", () => {
       const ui = new UIState();
       expect(ui.getCurrentLine()).toBe(-1);
+    });
+  });
+
+  describe("resolveModulePath", () => {
+    // A module id is a path from the program's module root, so a debugger
+    // started in a subfolder cannot find the file by joining the id to the
+    // current folder.
+    function project(): string {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-uistate-"));
+      fs.mkdirSync(path.join(dir, "src", "lib"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "agency.json"), "{}");
+      for (const name of ["main.agency", "main.js", "lib/util.agency", "lib/util.js"]) {
+        fs.writeFileSync(path.join(dir, "src", ...name.split("/")), "");
+      }
+      return dir;
+    }
+
+    it("finds a module's source and compiled file under the program's root", () => {
+      const dir = project();
+      try {
+        const ui = new UIState();
+        ui.setProgram(path.join(dir, "src", "main.js"));
+        expect(ui.resolveModulePath("src/lib/util.agency", [".agency"])).toBe(
+          path.join(dir, "src", "lib", "util.agency"),
+        );
+        expect(ui.resolveModulePath("src/lib/util.agency", [".js", ".ts"])).toBe(
+          path.join(dir, "src", "lib", "util.js"),
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("a clone still knows the program, as when the rewind selector closes", () => {
+      const dir = project();
+      try {
+        const ui = new UIState();
+        ui.setProgram(path.join(dir, "src", "main.js"));
+        expect(ui.clone().resolveModulePath("src/lib/util.agency", [".agency"])).toBe(
+          path.join(dir, "src", "lib", "util.agency"),
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("finds nothing under the root when no program was named", () => {
+      const dir = project();
+      try {
+        expect(new UIState().resolveModulePath("src/lib/util.agency", [".agency"])).toBeNull();
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 

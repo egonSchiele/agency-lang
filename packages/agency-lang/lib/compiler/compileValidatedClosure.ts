@@ -45,6 +45,12 @@ export function compileValidatedClosure(
   const data = openValidatedClosure(closure);
   const mirrorRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agency-sandbox-"));
   fs.chmodSync(mirrorRoot, PRIVATE_DIRECTORY_MODE);
+  // A module's id is its path from the nearest folder with a root file
+  // (lib/config/moduleId.ts). The temp folder has none, so without this
+  // file every mirrored module's id would be its bare file name, and
+  // tools/util.agency and agents/util.agency would share one. Nothing in
+  // this compile reads the file as config: the config is passed in.
+  fs.writeFileSync(path.join(mirrorRoot, "agency.json"), "{}", "utf-8");
   try {
     let entrySource = "";
     let entryMirrorPath = "";

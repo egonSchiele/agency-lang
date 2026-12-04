@@ -1,3 +1,4 @@
+import { moduleIdFor } from "../config/moduleId.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -106,7 +107,10 @@ describe("decorator metadata across compilation outputs", () => {
       expect(besideSource).not.toBeNull();
       expect(relocated).toBe(path.join(workDir, "built", "source.js"));
       const original = runModule(path.resolve(besideSource!));
-      expect(original).toEqual({ id: "source.agency:selected", inToolCall: false });
+      // The id is the path from the module root, here this package's
+      // folder, and not from the current folder.
+      const moduleId = moduleIdFor(path.join(workDir, "source.agency"));
+      expect(original).toEqual({ id: `${moduleId}:selected`, inToolCall: false });
       expect(runModule(relocated!)).toEqual(original);
     } finally {
       process.chdir(previousCwd);

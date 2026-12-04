@@ -1,8 +1,9 @@
-import { describe, expect, it, afterAll, beforeAll } from "vitest";
+import { describe, expect, it, afterAll, beforeAll, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import { collectServeMetadata } from "./metadata.js";
+import { moduleIdFor } from "../config/moduleId.js";
 
 // A small self-contained agent: one exported node that raises a structured
 // interrupt effect (app::confirm). No stdlib import needed, LLM-free.
@@ -48,10 +49,28 @@ describe("collectServeMetadata", () => {
     expect(meta.exportedNodeNames).not.toContain("helper");
   });
 
-  it("returns a moduleId derived from the file path", () => {
-    const meta = collectServeMetadata({ filePath, config: {} });
-    expect(typeof meta.moduleId).toBe("string");
-    expect(meta.moduleId.length).toBeGreaterThan(0);
+  it("returns the id the compiler bakes into the compiled file, from any folder", () => {
+    // Discovery keeps a function only when its compiled `module` equals this
+    // id. A server started from a subfolder of the project must still get
+    // the path from the project's root, or it would serve no endpoints.
+    const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "serve-meta-root-"));
+    try {
+      fs.mkdirSync(path.join(projectDir, "src"));
+      fs.writeFileSync(path.join(projectDir, "package.json"), "{}");
+      const nested = path.join(projectDir, "src", "agent.agency");
+      fs.writeFileSync(nested, AGENT_SOURCE, "utf-8");
+      const cwd = vi.spyOn(process, "cwd").mockReturnValue(path.join(projectDir, "src"));
+      try {
+        expect(collectServeMetadata({ filePath: nested, config: {} }).moduleId).toBe(
+          moduleIdFor(nested),
+        );
+        expect(moduleIdFor(nested)).toBe("src/agent.agency");
+      } finally {
+        cwd.mockRestore();
+      }
+    } finally {
+      fs.rmSync(projectDir, { recursive: true, force: true });
+    }
   });
 
   it("returns an interruptEffectsByName map (main raises app::confirm)", () => {

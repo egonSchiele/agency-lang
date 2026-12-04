@@ -150,7 +150,10 @@ function checkTraceBundleRoundTrip() {
   assert(traceLines[0].type === "header", "trace header must be first");
   assert(traceLines[traceLines.length - 1].type === "footer", "trace footer must be last");
   assert(manifests.length > 0, "expected at least one trace manifest (checkpoint)");
-  assert(headers[0].program === "probe.agency", `trace program was ${headers[0].program}`);
+  // The header names the program by its module id: its path from the
+  // nearest folder with an agency.json or package.json. Here that is the
+  // installed project one level up, whatever folder the command ran in.
+  assert(headers[0].program === "trace/probe.agency", `trace program was ${headers[0].program}`);
 
   runCleanAgency(traceDir, ["trace", "log", "probe.trace", "-o", "events.json"], "trace log");
   const baselineEvents = JSON.parse(readText(join(traceDir, "events.json")));

@@ -47,6 +47,7 @@ import {
   type ManifestTracker,
 } from "./manifestTracker.js";
 import { deriveConfigKey, writeFileAtomic } from "./buildManifest.js";
+import { moduleIdFor } from "@/config/moduleId.js";
 import { dependencyFingerprint } from "./depFingerprint.js";
 import { transformSync } from "esbuild";
 import * as fs from "fs";
@@ -508,7 +509,7 @@ export class BuildSession {
       process.exit(1);
     }
 
-    const moduleId = path.relative(process.cwd(), absoluteInputFile);
+    const moduleId = moduleIdFor(absoluteInputFile);
     const absoluteOutputFile = path.resolve(outputFile);
     // Per-module init plan view — derived from the cached closure if we
     // built one. Modules not in the closure (e.g., out-of-tree stdlib

@@ -1,5 +1,5 @@
 import { compile } from "@/compiler/defaultSession.js";
-import { loadConfigSafe } from "@/config/target.js";
+import { CONFIG_FILE, loadConfigSafe } from "@/config/target.js";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -65,6 +65,13 @@ export function stageConfiguredAgent(
   process.once("exit", cleanup);
   try {
     fs.cpSync(agentDir, staged, { recursive: true });
+    // A module's id is its path from the nearest folder with a root file
+    // (lib/config/moduleId.ts), and a temp folder has none above it. Without
+    // this file each module's id would be its bare file name, and the
+    // compile refuses lib/policy.agency beside lib/slashCommands/policy.agency
+    // as two modules with one id. The compile below takes its config as an
+    // argument and does not read this file.
+    fs.writeFileSync(path.join(staged, CONFIG_FILE), "{}");
     makeTreeWritable(staged);
     const runFile = compile(config, path.join(staged, "agent.agency"), undefined, {
       freshness: "always",

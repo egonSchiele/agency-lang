@@ -85,6 +85,8 @@ node approveSavesTheTool(): boolean {
   const hasTool = exists("plainOne/tool.agency", OUT)
   const hasMeta = exists("plainOne/meta.json", OUT)
   const noCases = !exists("plainOne/tool.test.json", OUT)
+  // The toolbox's root file, so each tool's module ids start with its name.
+  const hasRoot = exists("agency.json", OUT)
   const listed = listTools(OUT) with approve
   let inCatalog = false
   if (listed is success(entries)) {
@@ -95,7 +97,7 @@ node approveSavesTheTool(): boolean {
   }
   const cleared = stagingGone()
   cleanup("plainOne")
-  return ran.result is success && ran.saves == 1 && ran.reviews == 0 && hasImpl && hasTool && hasMeta && noCases && inCatalog && cleared
+  return ran.result is success && ran.saves == 1 && ran.reviews == 0 && hasImpl && hasTool && hasMeta && noCases && hasRoot && inCatalog && cleared
 }
 
 // The save payload shows what will be published: the source as given

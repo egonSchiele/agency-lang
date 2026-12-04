@@ -209,6 +209,40 @@ describe("compileSandboxed", () => {
     }
   });
 
+  test("two modules with the same file name in different folders keep separate ids", () => {
+    // The mirror sits in the temp folder, which has no root file above it.
+    // Without a root of its own, both modules' ids would be "util.agency",
+    // and one module's global setup would replace the other's.
+    const dir = makeDir(".cs-same-name-");
+    try {
+      fs.mkdirSync(path.join(dir, "tools"));
+      fs.mkdirSync(path.join(dir, "agents"));
+      fs.writeFileSync(
+        path.join(dir, "tools", "util.agency"),
+        "let toolCount = 1\nexport def toolValue(): number { return toolCount }\n",
+      );
+      fs.writeFileSync(
+        path.join(dir, "agents", "util.agency"),
+        "let agentCount = 2\nexport def agentValue(): number { return agentCount }\n",
+      );
+      fs.writeFileSync(
+        path.join(dir, "main.agency"),
+        'import { toolValue } from "./tools/util.agency"\n' +
+          'import { agentValue } from "./agents/util.agency"\n' +
+          "export node main(): number { return toolValue() + agentValue() }\n",
+      );
+      const result = compileSandboxed({ entry: { file: "main.agency" }, dir });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const modules = result.modules ?? {};
+        expect(modules["tools/util.js"]).toContain('__registerGlobalsInit("tools/util.agency"');
+        expect(modules["agents/util.js"]).toContain('__registerGlobalsInit("agents/util.agency"');
+      }
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test("dir '' with a relative import fails from validation", () => {
     const result = compileSandboxed({
       entry: {

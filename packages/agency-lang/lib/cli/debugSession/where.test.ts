@@ -3,6 +3,8 @@
 // through a scripted IO, with the source map read from the compiled file
 // as text.
 import { describe, it, expect, beforeAll } from "vitest";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { compile } from "@/compiler/defaultSession.js";
 import { DebuggerDriver } from "@/debugger/driver.js";
@@ -161,5 +163,30 @@ describe("the readers", () => {
     expect(
       lineFor(null, { moduleId: "m", scopeName: "s", stepPath: "1", branchPath: [], depth: 0 }),
     ).toBeUndefined();
+  });
+});
+
+describe("sourcePathFor", () => {
+  it("finds a module's source from a subfolder of the program's root", () => {
+    // The id is a path from the root, so joining it to the current folder
+    // would look for src/src/main.agency.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-sourcepath-"));
+    try {
+      fs.mkdirSync(path.join(dir, "src", "lib"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "package.json"), "{}");
+      fs.writeFileSync(path.join(dir, "src", "main.agency"), "");
+      fs.writeFileSync(path.join(dir, "src", "lib", "util.agency"), "");
+      const cwd = path.join(dir, "src");
+      const program = path.join(dir, "src", "main.js");
+      expect(sourcePathFor("src/main.agency", cwd, program)).toBe(
+        path.join(dir, "src", "main.agency"),
+      );
+      expect(sourcePathFor("src/lib/util.agency", cwd, program)).toBe(
+        path.join(dir, "src", "lib", "util.agency"),
+      );
+      expect(sourcePathFor("src/missing.agency", cwd, program)).toBeNull();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -25,6 +25,7 @@ in a field can only cause an unnecessary rebuild, never a stale skip.
 | `cacheable` | `false` when dependency discovery could not fully establish the module's subtree — recorded (so `outputFor` keeps working) but never fresh. Set by the fingerprint walk for: a splice anywhere in the subtree (splices expand at compile time and may legally emit top-level imports, so raw-parse edges are not the true edges there), or an unparseable/missing reachable file (its own imports are unknowable). |
 | `compilerStamp` | Content hash of the compiled modules the compile pipeline imports: `computeCompilerStamp` follows relative imports from `dist/lib/compiler/buildSession.js` and hashes every module it reaches except those under `runtime/` (generated text does not depend on runtime internals; runtime modules are still walked, so what they import is hashed). Code the pipeline does not import, such as the logs viewer, the TUI, or the LSP, cannot change compiled output, so editing it rebuilds nothing. Before this, the stamp hashed all of `dist/lib`, and a one-line logs-viewer edit cost about 20 seconds of recompiling and doc regeneration. The compiled agents under `dist/lib/agents` are never imported; they are the agency compiler's own output, and hashing them would make every build invalidate the next. A string in compiled code that looks like an import can only add a file to the hash. If the entry file is missing (renamed or moved), a walk would reach nothing and the stamp would never change, so `computeCompilerStamp` hashes every module except `runtime/` and `agents/` instead: slow, never stale. `compilerStampEntries.test.ts` fails when an entry's source file is renamed, so that fallback is never the normal path in `dist`. Under vitest the entry is always missing and both writer and checker take the fallback. Content, not mtimes: `tsc-alias` rewrites the whole outDir every build. |
 | `configKey` | Compiled output bakes config in. Canonical because configs pass through zod (schema shape order). |
+| `moduleIdsHash` | A hash of the module's own id and each dep's id, in `deps` order. Compiled output holds the module's id, and it holds a dep's id in the call that waits for that dep's setup. An id is the file's path from the nearest folder with an `agency.json`, `agency.local.json`, or `package.json` (`lib/config/moduleId.ts`), so adding or removing one of those files changes the output while every other field stays the same. `deps` is transitive, and must stay so: a module can wait on a module it does not import directly. The freshness check shares one folder-to-root cache per tracker, so each folder is looked up once per compile. |
 | `outputPath` | Where the `.js` landed; a missing output is stale. |
 
 ## The dependency fingerprint (stdlib-resident modules)
@@ -70,7 +71,8 @@ Precise per-file freshness is guaranteed after a complete
 
 **Schema migration:** the `cacheable` field and the two-hash-flavor rule
 bumped the manifest to version 2. Old manifests are discarded on load —
-one full rebuild after upgrading, never a misread.
+one full rebuild after upgrading, never a misread. The `moduleIdsHash`
+field bumped it to version 3.
 
 ## Freshness modes and the tracker
 

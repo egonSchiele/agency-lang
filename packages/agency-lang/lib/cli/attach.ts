@@ -268,6 +268,7 @@ export async function attachCommand(options: AttachCommandOptions): Promise<numb
     return 1;
   }
   const ui = options.ui ?? terminalUI();
+  ui.setProgram(record.program);
   return await new Promise<number>((resolve) => {
     let ended = false;
     let quit = false;

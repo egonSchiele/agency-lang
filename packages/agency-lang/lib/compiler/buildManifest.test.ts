@@ -6,6 +6,7 @@ import {
   hashBytes,
   hashFile,
   computeDepsHash,
+  computeModuleIdsHash,
   loadManifest,
   saveManifest,
   computeStdlibHash,
@@ -41,13 +42,14 @@ function freshFixture(): { dir: string; manifest: BuildManifest; ctx: FreshnessC
     compilerStamp: "COMPILER",
   };
   const manifest: BuildManifest = {
-    version: 2,
+    version: 3,
     entries: {
       "main.agency": {
         ...shared,
         sourceHash: hashFile(path.join(dir, "main.agency"))!,
         deps: ["dep.agency"],
         depsHash: computeDepsHash([depHash]),
+        moduleIdsHash: computeModuleIdsHash(dir, "main.agency", ["dep.agency"], {}),
         outputPath: "main.js",
       },
       "dep.agency": {
@@ -55,6 +57,7 @@ function freshFixture(): { dir: string; manifest: BuildManifest; ctx: FreshnessC
         sourceHash: depHash,
         deps: [],
         depsHash: computeDepsHash([]),
+        moduleIdsHash: computeModuleIdsHash(dir, "dep.agency", [], {}),
         outputPath: "dep.js",
       },
     },
@@ -68,6 +71,7 @@ function freshFixture(): { dir: string; manifest: BuildManifest; ctx: FreshnessC
     stdlibDir: path.join(dir, "stdlib"),
     compilerStamp: "COMPILER",
     configKey: "{}",
+    moduleRoots: {},
   };
   return { dir, manifest, ctx };
 }
@@ -88,7 +92,7 @@ describe("manifest IO", () => {
 
   test("saveManifest round-trips atomically and leaves no tmp file", () => {
     const dir = tmp();
-    const manifest: BuildManifest = { version: 2, entries: {} };
+    const manifest: BuildManifest = { version: 3, entries: {} };
     saveManifest(dir, manifest);
     expect(loadManifest(dir)).toEqual(manifest);
     expect(fs.readdirSync(path.join(dir, MANIFEST_DIR_NAME))).toEqual(["manifest.json"]);

@@ -77,6 +77,14 @@ const TOOL_FILE = "tool.agency"
 const REQUEST_SCHEMA_NODE = "requestSchema"
 const TEST_FILE = "tool.test.json"
 const META_FILE = "meta.json"
+// Marks the toolbox as a module root. A module's id is its path from the
+// nearest folder with an agency.json or package.json. A toolbox usually
+// sits under the home folder with neither above it, and then every tool's
+// files would get the ids `tool.agency` and `impl.agency`. A program that
+// imports two tools directly would have two modules with one id, which
+// the compiler refuses. With this file a tool's ids are
+// `getNews/tool.agency` and `getNews/impl.agency`.
+const ROOT_FILE = "agency.json"
 
 // One approval covers the scan; the reads that fulfil it use the
 // non-interrupt primitive, as std::skills does.
@@ -1229,6 +1237,17 @@ def requestSchemaOf(settings: DraftSettings): Result<Json> {
   return success(ran.value.data)
 }
 
+// Write the toolbox's root file unless it has one. A file a person put
+// there is left as it is. Part of saving a tool, so it raises nothing of
+// its own: the save gate named this root.
+@capabilities(fileRead, fileWrite)
+def markToolboxRoot(root: string): Result {
+  if (exists(ROOT_FILE, root)) {
+    return success(true)
+  }
+  return try _write(root, ROOT_FILE, "{}", "overwrite")
+}
+
 // Add metadata and publish the staged directory with one rename. Recheck
 // the name because approval and model calls can take time.
 @capabilities(fileRead, fileWrite)
@@ -1255,6 +1274,7 @@ def saveTool(
   // The save gate was answered a moment ago and named this root and
   // name; the rename that fulfils it raises nothing of its own.
   const published = try _move(settings.stagingDir, "${root}/${name}")?
+  const marked = markToolboxRoot(root)?
   return interrupt std::toolbox::scan("Are you sure you want to read the saved tool?", {
     dir: "${root}/${name}"
   })

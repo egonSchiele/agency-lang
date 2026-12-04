@@ -1,6 +1,6 @@
 {
   "name": "@agency-lang/kokoro",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local text-to-speech for Agency with the Kokoro model. No API key, no native build.",
   "type": "module",
   "agency": "./index.agency",
@@ -29,7 +29,7 @@
     "test:run": "vitest run"
   },
   "peerDependencies": {
-    "agency-lang": ">=0.19.3"
+    "agency-lang": ">=0.52.1"
   },
   "dependencies": {
     "@huggingface/transformers": "3.8.1",

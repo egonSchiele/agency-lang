@@ -1,3 +1,40 @@
+## Dec 3 2026 — v0.52.0
+
+### Highlights:
+
+- The file tools take one path, and an agent can confine them with `allowedDirs`, `allowedFiles`, `disallowedDirs` and `disallowedFiles`.
+- Safe Bash recognizes `git worktree add`, `git push`, `git fetch` and `gh pr create`, so a policy can answer each one once per repository.
+
+### Breaking
+
+- **`read`, `write`, `edit`, `readBinary` and `writeBinary` take one `file` path in place of `filename` and `dir`.** So do the `std::agency` file tools, `readCapped` and the skills tool. A path can be absolute or relative, and `..` is resolved before the policy sees it.
+- **A file question's `dir` is now the file's real parent folder.** A rule that is just `dir: /p`, with no `/**`, no longer covers files in subfolders. On macOS `dir` uses the on-disk spelling, so a rule saved in another case (`~/Code` for `~/code`) stops matching.
+- **Policy folder rules now reach dot folders.** `{.,./**}` covers `.worktrees/x`, and a hand-written rule such as `/Users/me/**` covers `~/.ssh`. Check any rule saved for your home folder itself. A `.` rule in a run started in the home folder, or a folder above it, still does not reach dot folders.
+- **`matchDotFolders` is removed** from the policy schema. Old policy files still load.
+- **A program that runs with `with-writes` and binds no file limits now reaches `.git`.** Bind `disallowedDirs: ["**/.git"]` to keep it out, as `agency agent` does.
+
+### File limits
+
+- The four limit lists only ever refuse, and a refusal comes before any approval question. Paths and entries are compared by their real paths, and the disallowed lists ignore case. `FileLimits` and `NO_FILE_LIMITS` are exported from `std::index`.
+- `safeBash`, `startJob` and `startShellJob` take the same lists, and check a line's file accesses before asking anything.
+- Every stdlib agent that hands out a file or shell tool takes `fileLimits`, as do `agencyAgent` and `agencyCodingAgent`. `AgentSettings.fileLimits` and `fileLimitsOf` are new.
+
+### Safe Bash
+
+- New effects `std::git::worktreeAdd`, `std::git::push`, `std::git::fetch` (in a new `GitNetwork` set) and `std::github::prCreate`. A push runs as `refs/heads/<b>:refs/heads/<b>`, so a rule that rejects a push to `main` can't be dodged with `heads/main`.
+- A line made only of `gh`, a recognized push or fetch, or a worktree add now leaves the sandbox without a failed first try. It still raises the usual `std::bash::outsideSandbox` question.
+
+### Policies
+
+- `with-writes` approves a worktree add in its folder, and is always built on `.`. Pushes, fetches and pull requests still ask.
+- Writes, edits, git writes and the three new git effects get the folder step, so a write in `.worktrees/x` can save a rule for the repo.
+- "Always approve when" on a folder that a rule must not cover whole, such as the home folder, now pins that folder alone with no `/**`.
+- A hand-written `std::exec` list item `*` now matches an argument that starts with a dot, such as `.env`.
+
+### Fixes
+
+- `llm()` with an `any` or `string` result no longer returns the model's `{"response": ...}` JSON text as the answer. It unwraps the envelope.
+
 ## Dec 2 2026 — v0.51.1
 
 Bump smoltalk to version 0.21.3

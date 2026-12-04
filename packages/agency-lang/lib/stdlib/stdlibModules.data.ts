@@ -637,6 +637,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "bashParser",
     "resolveCwd",
     "safeBash",
+    "leaveReasonOf",
     "startJob",
     "startShellJob"
   ],
@@ -668,6 +669,9 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "gitStashPushEffect",
     "gitStashPopEffect",
     "gitRestoreEffect",
+    "gitWorktreeAddEffect",
+    "gitPushEffect",
+    "gitFetchEffect",
     "pendingLookups",
     "grepExecution",
     "readPayloadOf",

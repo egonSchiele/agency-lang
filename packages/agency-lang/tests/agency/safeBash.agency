@@ -11,7 +11,7 @@ import {
   READ_VERBS,
   FlagSpec,
  } from "std::safeBash"
-import test { splitFlags, flattenCommands, readFileVerb, verbName, ghLongFlags } from "std::safeBash"
+import test { splitFlags, flattenCommands, readFileVerb, verbName, ghLongFlags, leaveReasonOf, resolvedPlan } from "std::safeBash"
 import { pendingLookups, GhRepo, Plan } from "std::safeBash/actions"
 import { checkPolicy, recommendedAutoApprovePolicy, withWritesPolicy } from "std::policy"
 import { resolve } from "std::path"
@@ -3182,6 +3182,206 @@ node gitWrites() {
   ]
 }
 
+/** A folder of its own for the worktree rows, whose `repo` holds a link
+ to the folder above it. `.worktrees` does not exist in it. */
+static const WORKTREE_TREE = __dirname + "/stdlib/__safebash_worktree__"
+static const WORKTREE_ROOT = WORKTREE_TREE + "/repo"
+
+def makeWorktreeTree() {
+  remove(WORKTREE_TREE) with approve
+  mkdir(WORKTREE_TREE) with approve
+  bash("mkdir -p repo/evil && ln -s .. repo/link-out", cwd: WORKTREE_TREE) with approve
+}
+
+/** Like `gitPlan`, planned in `WORKTREE_ROOT`, which is written `F` so the
+  expected output does not name this checkout. */
+def worktreePlan(source: string): any {
+  const plan = planFor(source, WORKTREE_ROOT)
+  const effects: any[] = plan.effects
+  const rows = [[effect.name, effect.payload] for effect in effects]
+  return [outcomeOf(plan), JSON.parse(JSON.stringify(rows).replaceAll(WORKTREE_ROOT, "F"))]
+}
+
+def worktreeReason(source: string): any {
+  const plan = planFor(source, WORKTREE_ROOT)
+  if (plan.broadReason == null) {
+    return null
+  }
+  return [plan.broadReason.kind, plan.broadReason.detail]
+}
+
+node gitWorktreeAdd() {
+  makeWorktreeTree()
+  const rows = [
+    worktreePlan("git worktree add .worktrees/x x"),
+    worktreePlan("git worktree add -b fix/y .worktrees/y"),
+    worktreePlan("git worktree add -b fix/y .worktrees/y origin/main"),
+    worktreePlan("git worktree add -q .worktrees/x x"),
+    executionCommandIn("git worktree add .worktrees/x x", WORKTREE_ROOT).replaceAll(WORKTREE_ROOT, "F"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+/** A real repository for the rows that need the lookup pass: `origin`
+  configured, core.hooksPath at `.husky`, bare repositories a sandboxed
+  command could make (`evil.git`, which git tries for `evil`, and
+  `sub/evilbare`, with `origin` configured inside it), a link to
+  `.git/hooks`, a link out of the folder, and a `.worktrees/x` to `cd`
+  into. Beside it, `repo2`, whose `.git` file points at its git folder
+  `gd/` inside the work tree (`git init --separate-git-dir`). */
+static const REPO_TREE = __dirname + "/stdlib/__safebash_repo__"
+static const REPO_ROOT = REPO_TREE + "/repo"
+static const REPO2_ROOT = REPO_TREE + "/repo2"
+
+def makeRepoTree() {
+  remove(REPO_TREE) with approve
+  mkdir(REPO_TREE) with approve
+  const repo = "git init -q repo && cd repo && git remote add origin https://example.com/o/r.git && git config core.hooksPath .husky"
+  const folders = "mkdir -p .husky sub .worktrees/x ../elsewhere-empty"
+  const bare = "git init -q --bare evil.git && git init -q --bare sub/evilbare && git -C sub/evilbare remote add origin https://example.com/o/r.git"
+  const links = "ln -s .git/hooks h && ln -s ../elsewhere-empty o"
+  const separate = "cd .. && git init -q --separate-git-dir=\"$PWD/repo2/gd\" repo2"
+  bash("${repo} && ${folders} && ${bare} && ${links} && ${separate}", cwd: REPO_TREE) with approve
+}
+
+/** The plan after the lookup pass, as safeBash raises it: the outcome and
+  the effects, or the reason it has no rule. */
+def repoRow(source: string): any {
+  return repoRowIn(source, REPO_ROOT)
+}
+
+def repoRowIn(source: string, dir: string): any {
+  const resolved = resolvedPlan(planFor(source, dir), source, dir)
+  if (resolved is success(plan)) {
+    if (plan.broadReason != null) {
+      return ["broad", plan.broadReason.detail]
+    }
+    return [outcomeOf(plan), [effect.name for effect in plan.effects], pendingLookups(plan.effects)]
+  }
+  return ["failed", resolved.error]
+}
+
+// Every way past the worktree and remote checks a reviewer found with
+// real git, and the lines that must stay narrow.
+node gitAgainstARepo() {
+  makeRepoTree()
+  const rows = [
+    repoRow("git worktree add .GIT/hooks evil"),
+    repoRow("git worktree add .Git/hooks/new x"),
+    repoRow("git worktree add h evil"),
+    repoRow("git worktree add o x"),
+    repoRow("cd .git && git worktree add hooks evil"),
+    repoRow("git worktree add .husky/_ evil"),
+    repoRow("cd sub && git push evilbare x"),
+    repoRow("git -C sub push evilbare x"),
+    repoRow("git -C sub fetch evilbare"),
+    repoRow("git push evil x"),
+    repoRow("git fetch evil"),
+    repoRow("cd .worktrees/x && git push -u origin x"),
+    repoRow("git worktree add .worktrees/new new-branch"),
+    repoRow("git fetch origin"),
+    repoRow("git fetch"),
+    repoRow("git push"),
+    repoRow("cd sub/evilbare && git push origin x"),
+    repoRowIn("git worktree add gd/newdir x", REPO2_ROOT),
+    repoRowIn("git worktree add gd/hooks evil", REPO2_ROOT),
+  ]
+  remove(REPO_TREE) with approve
+  return rows
+}
+
+node gitWorktreeAddPaths() {
+  makeWorktreeTree()
+  const rows = [
+    worktreeReason("git worktree add ../x x"),
+    worktreeReason("git worktree add /tmp/x x"),
+    worktreeReason("git worktree add link-out/x x"),
+    worktreeReason("git worktree add -B x .worktrees/x"),
+    worktreeReason("git worktree add --force .worktrees/x x"),
+    worktreeReason("git worktree add --detach .worktrees/x x"),
+    worktreeReason("git worktree add --orphan .worktrees/x"),
+    worktreeReason("git worktree add --lock .worktrees/x x"),
+    worktreeReason("git worktree add --no-checkout .worktrees/x x"),
+    worktreeReason("git worktree add --track .worktrees/x x"),
+    worktreeReason("git worktree remove .worktrees/x"),
+    worktreeReason("git worktree add .worktrees/x"),
+    worktreeReason("git worktree add -b +x .worktrees/x"),
+    worktreeReason("git worktree list -b x"),
+    worktreeReason("git worktree add .git/hooks evil"),
+    worktreeReason("git worktree add .git/modules/x x"),
+    worktreeReason("git worktree add sub/.git/x x"),
+    worktreeReason("git worktree add .worktrees/x @"),
+    worktreeReason("git worktree add -b y .worktrees/y '@{-1}'"),
+    worktreeReason("git worktree add .worktrees/x -"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+node gitPushAndFetch() {
+  return [
+    gitPlan("git push origin fix/x"),
+    gitPlan("git push -u origin fix/x"),
+    gitPlan("git push --set-upstream origin fix/x"),
+    gitPlan("git push -q origin fix/x"),
+    gitPlan("git push origin heads/main"),
+    gitPlan("git fetch origin"),
+    gitPlan("git fetch origin main -q"),
+    gitPlan("git fetch --prune origin"),
+  ]
+}
+
+// A push runs as `refs/heads/<b>:refs/heads/<b>`, so the branch git pushes
+// is the one the payload names: `heads/main` can't resolve to `main`.
+node gitPushRebuilt() {
+  return [
+    executionCommand("git push -u origin fix/x"),
+    executionCommand("git fetch origin main"),
+  ]
+}
+
+node gitPushRefused() {
+  return [
+    planReason("git push"),
+    planReason("git push origin"),
+    planReason("git push origin main:main"),
+    planReason("git push origin +main"),
+    planReason("git push origin HEAD"),
+    planReason("git push origin refs/heads/main"),
+    planReason("git push . main"),
+    planReason("git push ../other main"),
+    planReason("git push https://github.com/o/r main"),
+    planReason("git push -f origin fix/x"),
+    planReason("git push --force origin fix/x"),
+    planReason("git push --force-with-lease origin fix/x"),
+    planReason("git push --force-if-includes origin fix/x"),
+    planReason("git push -d origin fix/x"),
+    planReason("git push --delete origin fix/x"),
+    planReason("git push --mirror origin fix/x"),
+    planReason("git push --all origin fix/x"),
+    planReason("git push --tags origin fix/x"),
+    planReason("git push --follow-tags origin fix/x"),
+    planReason("git push --prune origin fix/x"),
+    planReason("git push --no-verify origin fix/x"),
+    planReason("git push -o x origin fix/x"),
+    planReason("git push --receive-pack=x origin fix/x"),
+    planReason("git push --exec=x origin fix/x"),
+    planReason("git push --repo=x origin fix/x"),
+    planReason("git fetch origin main:main"),
+    planReason("git fetch origin +main"),
+    planReason("git fetch --all"),
+    planReason("git fetch --upload-pack=x origin"),
+    planReason("git fetch --depth 1 origin"),
+    planReason("git fetch --unshallow origin"),
+    planReason("git fetch --recurse-submodules origin"),
+    planReason("git fetch --tags origin"),
+    planReason("git fetch https://x/y"),
+    planReason("git fetch"),
+    planReason("git fetch -q --prune"),
+  ]
+}
+
 // The test that keeps the allowlists honest: every spelling the design
 // says has no rule.
 node gitStaysBroad() {
@@ -3695,6 +3895,80 @@ def ghExecRow(source: string): any {
   const plan = planFor(source, "/repo")
   const effects: any[] = plan.effects
   return [outcomeOf(plan), [[effect.name, effect.payload.command, effect.payload.args[0]] for effect in effects]]
+}
+
+/** `ghPlan` in `WORKTREE_ROOT`, which holds `pr.md`, with that folder
+  written `F`. */
+def prCreateInTree(source: string): any {
+  const row = ghPlan(source, WORKTREE_ROOT, ORIGIN_O_R)
+  return JSON.parse(JSON.stringify(row).replaceAll(WORKTREE_ROOT, "F"))
+}
+
+node ghPrCreate() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const rows = [
+    ghPlan("gh pr create --title \"Zoom\" --body \"Adds zoom.\" --head fix/x", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr create -t Zoom -b x -H fix/x -B main -d", "/repo", ORIGIN_O_R),
+    prCreateInTree("gh pr create --title t --body-file pr.md --head fix/x"),
+    ghPlan("gh pr create --title t --body 'a \"b\"\n$HOME' --head x", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr create --title t --body x --head x --repo other/repo"),
+    executionCommand("gh pr create --title \"Don't zoom\" --body x --head x --repo o/r"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+def leaveRow(source: string, cwd: string = "/repo"): string {
+  return leaveReasonOf(planFor(source, cwd))
+}
+
+// A line leaves the sandbox by itself only when every command in it is
+// one the reason covers, a `cd`, or a filter reading a pipe.
+node leaveReasons() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const rows = [
+    leaveRow("gh pr view 5 --repo o/r"),
+    leaveRow("gh run view 5"),
+    leaveRow("gh pr view 5 --repo o/r --jq .state"),
+    leaveRow("gh pr create --title t --body-file pr.md --head x --repo o/r", WORKTREE_ROOT),
+    leaveRow("git push origin fix/x"),
+    leaveRow("git fetch origin"),
+    leaveRow("cd .. && git push origin fix/x", FIXTURES),
+    leaveRow("git worktree add .worktrees/x x", WORKTREE_ROOT),
+    leaveRow("git push --force origin x"),
+    leaveRow("git status"),
+    leaveRow("pnpm test"),
+    leaveRow("gh pr view 5 --repo o/r && pnpm test"),
+    leaveRow("gh pr view 5 --repo o/r --json state | head -5"),
+    leaveRow("gh pr view 5 --repo o/r | sed -n 1p"),
+    leaveRow("gh pr view 5 --repo o/r && cat one.txt", FIXTURES),
+    leaveRow("gh pr view 5 --repo o/r --jq .state; ls"),
+    leaveRow("git push -u origin x && ./scripts/release.sh"),
+    leaveRow("git add -A && git commit -m x && git push origin x"),
+    leaveRow("git push -u origin x && gh pr create --title t --body x --head x --repo o/r"),
+    leaveRow("git fetch origin && git worktree add .worktrees/x x", WORKTREE_ROOT),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+// A spelling the row can't describe asks std::exec, as every `gh pr
+// create` did before the row, so a saved std::exec rule keeps working.
+node ghPrCreateFallsBack() {
+  return [
+    ghExecRow("gh pr create --title t --body x"),
+    ghExecRow("gh pr create --title t --body x --head owner:branch"),
+    ghExecRow("gh pr create --fill"),
+    ghExecRow("gh pr create --web"),
+    ghExecRow("gh pr create --title t --body x --head x --reviewer a"),
+    ghExecRow("gh pr create --title t --body x --head x --label x"),
+    ghExecRow("gh pr create --title t --body x --body-file pr.md --head x"),
+    ghExecRow("gh pr create --title t --head x"),
+    planReason("gh pr create --title t --body-file - --head x"),
+    planOutcome("gh pr create --title t --body x --head x --jq .url"),
+  ]
 }
 
 node ghUnownedStaysExec() {

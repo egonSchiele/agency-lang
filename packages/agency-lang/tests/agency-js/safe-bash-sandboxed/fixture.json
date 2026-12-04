@@ -121,6 +121,129 @@
       "failed": true,
       "hint": true
     },
+    "ghRead": {
+      "questions": [
+        {
+          "effect": "std::bash::outsideSandbox",
+          "message": "Let this command run outside the sandbox? Its own approvals still follow.",
+          "reason": "gh needs the network and its login, which the sandbox blocks.",
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prGet",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::issueCommentList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prReviewList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prChecks",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "ghReadWithReason": {
+      "questions": [
+        {
+          "effect": "std::bash::outsideSandbox",
+          "message": "Let this command run outside the sandbox? Its own approvals still follow.",
+          "reason": "my own reason",
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prGet",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::issueCommentList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prReviewList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prChecks",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "push": {
+      "questions": [
+        {
+          "effect": "std::bash::outsideSandbox",
+          "message": "Let this command run outside the sandbox? Its own approvals still follow.",
+          "reason": "git needs the network to reach the remote, which the sandbox blocks.",
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::git::push",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "statusStays": {
+      "questions": [
+        {
+          "effect": "std::git::status",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "ghThenTests": {
+      "questions": [
+        {
+          "effect": "std::github::prGet",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::issueCommentList",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prReviewList",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prChecks",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
     "job": [
       {
         "effect": "std::exec",
@@ -159,6 +282,30 @@
     },
     {
       "text": "fail-me",
+      "sandboxed": true
+    },
+    {
+      "text": "gh pr view 5 --repo github.com/o/r",
+      "sandboxed": false
+    },
+    {
+      "text": "gh pr view 5 --repo github.com/o/r",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "sandboxed": true
+    },
+    {
+      "text": "gh pr view 5 --repo github.com/o/r",
+      "sandboxed": true
+    },
+    {
+      "text": "pnpm test:run",
       "sandboxed": true
     }
   ],
@@ -277,6 +424,111 @@
       "failed": true,
       "hint": false
     },
+    "ghRead": {
+      "questions": [
+        {
+          "effect": "std::github::prGet",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::issueCommentList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prReviewList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prChecks",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "ghReadWithReason": {
+      "questions": [
+        {
+          "effect": "std::github::prGet",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::issueCommentList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prReviewList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prChecks",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "push": {
+      "questions": [
+        {
+          "effect": "std::git::push",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "statusStays": {
+      "questions": [
+        {
+          "effect": "std::git::status",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
+    "ghThenTests": {
+      "questions": [
+        {
+          "effect": "std::github::prGet",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::issueCommentList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prReviewList",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::github::prChecks",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false
+    },
     "job": [
       {
         "effect": "std::exec",
@@ -320,6 +572,30 @@
     {
       "text": "fail-me",
       "sandboxed": false
+    },
+    {
+      "text": "gh pr view 5 --repo github.com/o/r",
+      "sandboxed": false
+    },
+    {
+      "text": "gh pr view 5 --repo github.com/o/r",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "sandboxed": false
+    },
+    {
+      "text": "gh pr view 5 --repo github.com/o/r",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
     }
   ],
   "underSandboxRule": {
@@ -349,6 +625,21 @@
       "asked": [
         "std::bash::outsideSandbox"
       ]
+    },
+    "runs": []
+  },
+  "ghLeaveAskedByPolicy": {
+    "result": {
+      "asked": [
+        "std::bash::outsideSandbox"
+      ]
+    },
+    "runs": []
+  },
+  "ghLeaveRejectedByPolicy": {
+    "result": {
+      "error": "interrupt rejected",
+      "rejected": true
     },
     "runs": []
   }

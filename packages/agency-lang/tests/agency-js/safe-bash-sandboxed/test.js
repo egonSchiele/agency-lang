@@ -1,8 +1,34 @@
-import { main, underPolicy } from "./agent.js";
+import { main, underPolicy, ghUnderPolicy } from "./agent.js";
 import { nodeHost, withSandboxRule } from "agency-lang/runtime";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
+
+// The lookup a push, fetch or worktree add needs, answered for a repository
+// with a work tree at `cwd`, `origin` configured, no core.hooksPath and its
+// git folder at `.git`. Not recorded as a run.
+function lookupAnswer(command, cwd) {
+  if (command.kind === "shell" || command.program !== "git") {
+    return null;
+  }
+  const answer = (exitCode, stdout) => ({
+    exitCode,
+    signal: null,
+    stdout,
+    stderr: "",
+    truncated: null,
+    timedOut: false,
+    aborted: false,
+  });
+  const answers = {
+    "--is-bare-repository": answer(0, "false\n"),
+    "--show-toplevel": answer(0, `${cwd}\n`),
+    remote: answer(0, "origin\n"),
+    "core.hooksPath": answer(1, ""),
+    "--git-common-dir": answer(0, ".git\n"),
+  };
+  return answers[command.args[command.args.length - 1]] ?? null;
+}
 
 // A host that records each run and runs nothing: `fail-me` exits 1, every
 // other command exits 0 with no output. `sandbox` is what its subprocess
@@ -10,6 +36,10 @@ import { tmpdir } from "os";
 function recordingHost(cwd, sandbox, runs) {
   const base = nodeHost({ cwd });
   const run = async (command, options = {}) => {
+    const lookup = lookupAnswer(command, cwd);
+    if (lookup !== null) {
+      return lookup;
+    }
     const text =
       command.kind === "shell" ? command.script : [command.program, ...command.args].join(" ");
     runs.push({ text: text.replaceAll(cwd, "<cwd>"), sandboxed: options.sandboxed === true });
@@ -81,6 +111,17 @@ try {
   };
   const approveExec = { "std::exec": [{ action: "approve" }] };
 
+  // The gh read under a policy: the leave question Safe Bash raises by
+  // itself still answers to a reject or Ask rule on leaving.
+  const ghPolicyRun = async (policy) => {
+    const runs = [];
+    const data = (await ghUnderPolicy({ cwd }, { host: recordingHost(cwd, sandbox, runs), policy }))
+      .data;
+    const result = Array.isArray(data) ? { asked: data.map((q) => q.effect) } : data;
+    return { result, runs };
+  };
+  const approveGithub = { "std::github::prGet": [{ action: "approve" }] };
+
   writeFileSync(
     "__result.json",
     JSON.stringify(
@@ -105,6 +146,20 @@ try {
           withSandboxRule({
             ...approveExec,
             "std::bash::outsideSandbox": [{ action: "propagate" }],
+          }),
+        ),
+        // A gh read leaves by itself. An Ask rule on leaving still asks.
+        ghLeaveAskedByPolicy: await ghPolicyRun(
+          withSandboxRule({
+            ...approveGithub,
+            "std::bash::outsideSandbox": [{ action: "propagate" }],
+          }),
+        ),
+        // A reject rule stops it: a rejected failure, and nothing runs.
+        ghLeaveRejectedByPolicy: await ghPolicyRun(
+          withSandboxRule({
+            ...approveGithub,
+            "std::bash::outsideSandbox": [{ action: "reject" }],
           }),
         ),
       },

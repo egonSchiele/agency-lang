@@ -1983,9 +1983,9 @@
     },
     {
       "nodeName": "ghEndOfFlags",
-      "description": "gh reads no flag after `--`, so `gh repo clone o/r x -- --depth 50 -q` asks std::exec; a `-q` before `--` is still --jq.",
+      "description": "gh reads no flag after `--`, so `gh repo clone o/r x -- --depth 50 -q` asks std::exec; a `-q` before `--` is still --jq. A `--` right after a flag that takes a value is that flag's value (`-b --`), so the check reads on and refuses the --jq after it; after `--branch=x` it ends the flags.",
       "input": "",
-      "expectedOutput": "[\"narrow\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]]",
+      "expectedOutput": "[\"narrow\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"],[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"],\"narrow\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

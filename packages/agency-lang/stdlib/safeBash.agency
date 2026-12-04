@@ -4423,14 +4423,17 @@ static const JQ_JOINED = "--jq="
 // flags such as `-wq`, or `-q` with nothing after it) has no rule. A word
 // with no literal text, such as a variable, is skipped, because
 // splitFlags or execArgs refuses it; a glob was refused by ghHasGlob. gh
-// reads no flag after `--`: `gh repo clone o/r -- --depth 1 -q` hands
-// `-q` to git.
+// reads no flag after `--`: `gh repo clone o/r x -- --depth 1 -q` hands
+// `-q` to git. But gh's flag parser gives a flag that takes a value the
+// next word even when it is `--`, so `-b --` is `--branch=--` and gh goes
+// on reading flags. A `--` ends the check only when the word before it is
+// not a flag waiting for its value (`endsGhFlags`).
 def ghJqProblem(command: SimpleCommand): string {
   const args = command.args
   let index = 0
   while (index < args.length) {
     const text = ghArgText(args[index])
-    if (text == END_OF_FLAGS) {
+    if (text == END_OF_FLAGS && endsGhFlags(args, index)) {
       return ""
     }
     if (isJqFlag(text)) {
@@ -4446,6 +4449,22 @@ def ghJqProblem(command: SimpleCommand): string {
     index = index + 1
   }
   return ""
+}
+
+/* Whether the `--` at `index` ends gh's flags: the word before it is not a
+  flag that could be waiting for a value. That is, it doesn't start with
+  `-`, or it holds its value already (`--branch=x`). A yes-or-no flag just
+  before `--` (`--web --`) is refused too, which costs one broader prompt. */
+def endsGhFlags(args: Word[], index: number): boolean {
+  if (index == 0) {
+    return true
+  }
+  const before = args[index - 1]
+  if (before is { tag: "flag" }) {
+    return before.flagValue != null
+  }
+  const text = ghArgText(before)
+  return !text.startsWith("-") || text.includes("=")
 }
 
 /* The jq expression a `--jq` flag at `index` gives gh, or null when it

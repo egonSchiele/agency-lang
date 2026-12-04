@@ -2313,7 +2313,12 @@ The check reads the text of every argument, because `gh` reads a quoted
 `'--jq'` as the flag while the parser reads it as a quoted word. It
 counts `--jq`, `--jq=x`, and any group of short flags that holds a `q`.
 It stops at `--`, after which gh reads no flag of its own: in `gh repo
-clone o/r x -- --depth 1 -q`, the `-q` is git's. A checked `--jq` is in
+clone o/r x -- --depth 1 -q`, the `-q` is git's. But gh gives a flag that
+takes a value the next word even when it is `--`: `gh repo view -b --
+--jq env.X` reads `-b` as `--branch=--` and then runs the jq. So a `--`
+ends the check only when the word before it doesn't start with `-` or
+holds its value (`--branch=x`). A yes-or-no flag just before `--` costs
+one broader prompt. A checked `--jq` is in
 every owned row that takes `--json`, and runs as one quoted word
 (`'--jq=.title | ascii_downcase'`). `gh api` takes none.
 

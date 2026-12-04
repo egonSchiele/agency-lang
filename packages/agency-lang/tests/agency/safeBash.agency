@@ -3451,11 +3451,14 @@ node fileTests() {
   return rows
 }
 
-// gh reads no flag after `--`: the `-q` there is git's, not `--jq`.
+// gh reads no flag after `--`: the `-q` there is git's, not `--jq`. But a
+// `--` that is the value of the flag before it (`-b --`) ends nothing.
 node ghEndOfFlags() {
   return [
     planOutcome("gh repo clone o/r x -- --depth 50 -q"),
     planReason("gh repo clone o/r x -q env.HOME"),
+    planReason("gh repo view -b -- --json name --jq env.GITHUB_TOKEN"),
+    planOutcome("gh repo view --branch=x -- --json name -q .name"),
   ]
 }
 

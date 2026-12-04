@@ -121,6 +121,14 @@ copies a closure into a temp folder, which has no root file above it. It
 writes an empty `agency.json` at the top of the copy, so the copies get
 ids such as `tools/util.agency` and not bare file names.
 
+**So does the configured agent.** `agency agent --config` copies the
+bundled agent to a temp folder and compiles it there
+(`lib/cli/stageConfiguredAgent.ts`). The agent has `lib/policy.agency` and
+`lib/slashCommands/policy.agency`, so without a root file in the copy the
+duplicate check refuses it. Any new code that copies a tree of Agency
+files to a folder with no root file above it and compiles there needs the
+same file.
+
 **Turning an id back into a path** needs the program's root, so the
 debugger passes a file of the program to `sourcePathForModuleId`. A module
 under another root, such as a stdlib file, is found through the older

@@ -96,6 +96,37 @@ describe("stageConfiguredAgent", () => {
     expect(runFile.startsWith(agentDir)).toBe(false);
   });
 
+  test("two files with the same name in different folders stage with separate ids", () => {
+    // The shipped agent has lib/policy.agency and
+    // lib/slashCommands/policy.agency. A temp folder has no root file above
+    // it, so without one in the staged tree both ids would be
+    // "policy.agency" and the compile would refuse the pair.
+    const root = freshRoot();
+    const agentDir = makeAgentDir(root);
+    fs.mkdirSync(path.join(agentDir, "lib", "more"));
+    fs.writeFileSync(
+      path.join(agentDir, "lib", "more", "greet.agency"),
+      'export def greetMore(): string {\n  return "hi again"\n}\n',
+    );
+    fs.writeFileSync(
+      path.join(agentDir, "agent.agency"),
+      'import { greet } from "./lib/greet.agency"\n' +
+        'import { greetMore } from "./lib/more/greet.agency"\n\n' +
+        "node main() {\n  print(greet())\n  print(greetMore())\n}\n",
+    );
+    const cfg = path.join(root, "agency.json");
+    fs.writeFileSync(cfg, "{}");
+    const { runFile, cleanup } = stageConfiguredAgent(cfg, agentDir);
+    cleanupFns.push(cleanup);
+    const stageRoot = path.dirname(runFile);
+    expect(fs.readFileSync(path.join(stageRoot, "lib", "greet.js"), "utf8")).toContain(
+      '"lib/greet.agency"',
+    );
+    expect(fs.readFileSync(path.join(stageRoot, "lib", "more", "greet.js"), "utf8")).toContain(
+      '"lib/more/greet.agency"',
+    );
+  });
+
   test("the staged tree is owner-only: 0700 root, 0600 generated run file", () => {
     // The staged agent.js can bake credentials from the explicit config and
     // lives for the child's lifetime; on a shared machine it must not be

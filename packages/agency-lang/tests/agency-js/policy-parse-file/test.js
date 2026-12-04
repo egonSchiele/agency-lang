@@ -7,6 +7,8 @@ const dir = mkdtempSync(join(tmpdir(), "policy-parse-"));
 const policyFile = join(dir, "policy.json");
 const missingFile = join(dir, "absent.json");
 writeFileSync(policyFile, JSON.stringify({ "std::read": [{ action: "approve" }] }));
+// `~` stands for this folder, so a `~/policy.json` path needs no file in the real home.
+process.env.HOME = dir;
 
 try {
   const result = await main({ policyFile, missingFile });

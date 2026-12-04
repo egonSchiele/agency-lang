@@ -11,6 +11,13 @@ export { resolveRedirectTarget as _resolveRedirectTarget } from "./prepareContai
 export { missingTarget as _missingTarget } from "./prepareContainedPath.js";
 export { prepareFile as _prepareFile } from "./prepareFile.js";
 
+/** `~` and `~/...` spelled with the host's home folder, as `exists` and
+ *  the folder-taking tools spell them. The one-path file tools refuse `~`,
+ *  so a caller that takes a path from a person expands it first. */
+export function _expandHome(p: string): string {
+  return expandPath(p, currentHost().system.homeDir());
+}
+
 /** The real spelling of a directory, for an interrupt payload. */
 export async function _realDir(dir: string): Promise<string> {
   const host = currentHost();

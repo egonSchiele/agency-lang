@@ -412,6 +412,15 @@ they are best effort, not a wall):
 - **A recursive read or search of a folder holding `.git` reads it.**
   `grep -rn token .` reads `.git/config`. The limits guard writes into
   git's own files; they don't hide `.git` from reads.
+- **Links named like a disallowed entry.** Safe Bash resolves links while
+  it plans a line, so its limit check sees only a file's real path. A link
+  whose name matches a disallowed entry but whose target's name doesn't (a
+  `.env` linked to `../shared/env.production`, a `.git` linked to a folder
+  named `gitdir`) gets past that entry in a shell line, though the file
+  tools refuse it, because they also check the path as written. A
+  sandboxed command can't create a link named `.git`. Fixing it means
+  carrying the written path through Safe Bash's resolvers into each file
+  effect.
 
 ## What the model reads on a rejection
 

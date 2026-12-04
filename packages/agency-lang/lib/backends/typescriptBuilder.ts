@@ -4749,7 +4749,9 @@ export class TypeScriptBuilder {
 
     const runtimeCtxStatements: TsNode[] = [
       ts.constDecl("__globalCtx", ts.new(ts.id("RuntimeContext"), [ts.obj(runtimeCtxArgs)])),
-      ts.constDecl("graph", $(ts.runtime.globalCtx).prop("graph").done()),
+      // Typed so its declaration (it is the default export) names the type
+      // through agency-lang/runtime rather than a path into dist/.
+      ts.constDecl("graph", $(ts.runtime.globalCtx).prop("graph").done(), "SimpleMachine<unknown>"),
     ];
 
     // If any function has a doc string with interpolation, the tool

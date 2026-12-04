@@ -3502,8 +3502,12 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found:
     return failure("`git worktree add` takes a path and a branch, or `-b <new>` and a path")
   }
   const facts = gitFactsFor(cwd, found)?
-  const hooksPath = if (facts == null) then "" else facts.hooksPath ?? ""
-  const gitDir = if (facts == null) then "" else facts.gitDir ?? ""
+  let hooksPath = ""
+  let gitDir = ""
+  if (facts != null) {
+    hooksPath = facts.hooksPath ?? ""
+    gitDir = facts.gitDir ?? ""
+  }
   const checked = try _worktreeTarget(args.names[0].text, cwd, hooksPath, gitDir)
   if (isFailure(checked)) {
     return checked

@@ -508,8 +508,9 @@ function unloadRoute(pool: ModelPool, inProgress: Record<string, InProgress[]>):
 /** Listen on `port` (0 for any) and forward each request to the process of
  *  the model its body names. A request for a model that is not served gets
  *  a 404 and reaches no process. With `logging`, every request is printed
- *  as it ends. With `maxTokens`, a request asking for a longer reply is
- *  held to it. With `load`, the door answers `POST /v1/agency/load`. */
+ *  as it ends. With `maxTokens`, a request to a chat model asking for a
+ *  longer reply is held to it; requests to other kinds of model have no
+ *  reply length and pass as they are. With `load`, the door answers `POST /v1/agency/load`. */
 export function startFrontDoor(
   port: number,
   pool: ModelPool,
@@ -584,8 +585,11 @@ export function startFrontDoor(
     // The rules run before the model is asked for, so a request they
     // refuse never holds a model. They see the capped length, the one the
     // model will be given, so a rule that sizes something by the reply
-    // (llama-server's thinking budget) sizes it right.
-    const capped = capMaxTokens(parsed, maxTokens);
+    // (llama-server's thinking budget) sizes it right. Only chat models
+    // have a reply length: the image, speech, and vision servers refuse a
+    // field they do not take, so a max_tokens added to their requests
+    // would fail every one.
+    const capped = plan.kind === "chat" ? capMaxTokens(parsed, maxTokens) : parsed;
     const prepared =
       plan.rules === null
         ? { body: capped }

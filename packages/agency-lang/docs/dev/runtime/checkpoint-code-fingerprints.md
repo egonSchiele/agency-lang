@@ -125,7 +125,10 @@ ids such as `tools/util.agency` and not bare file names.
 bundled agent to a temp folder and compiles it there
 (`lib/cli/stageConfiguredAgent.ts`). The agent has `lib/policy.agency` and
 `lib/slashCommands/policy.agency`, so without a root file in the copy the
-duplicate check refuses it. Any new code that copies a tree of Agency
+duplicate check refuses it. The toolbox is the third such tree:
+`saveTool` in `stdlib/toolbox.agency` writes the file at the top of the
+toolbox, so two tools imported into one program have separate ids. Any
+new code that copies a tree of Agency
 files to a folder with no root file above it and compiles there needs the
 same file.
 

@@ -159,6 +159,26 @@ returns the count of `float`s. `Float32Array.ByteLength()` returns 4× that.
 We use the former in `addon.cc`. Using the latter would over-read by 4×
 into adjacent memory.
 
+### Decoding options
+
+`transcribe(pcm, opts)` reads `language`, `translate`, `vadModelPath`, and
+`beamSize` from `opts` on the JS thread and copies them into the worker:
+
+- `vadModelPath` turns on `params.vad`. The worker owns the `std::string`,
+  so the `c_str()` handed to `whisper_full` stays valid for the whole call.
+  whisper.cpp loads the VAD model once per context and reuses it. A path
+  that does not load makes `whisper_full` return non-zero, so the promise
+  rejects.
+- `beamSize` 1 means greedy decoding; 2 to 8 means beam search. whisper.cpp
+  runs at most 8 decoders (`WHISPER_MAX_DECODERS`, not in the public
+  header). Out-of-range values throw a `TypeError` before the worker is
+  queued. The range is checked before the value is converted to `int`,
+  because converting NaN or a huge double is undefined behavior.
+
+The defaults (VAD on, 5 beams) live in `transcribe.ts`, not here: with no
+options the addon still decodes greedily without VAD, which keeps the
+lifecycle tests in `addon-memory.test.ts` independent of the VAD model.
+
 ### Errors in `Execute()`
 
 `Napi::AsyncWorker::Execute()` runs off the JS thread. C++ `throw` there is
@@ -179,9 +199,21 @@ it into a JS Promise rejection on the JS thread.
       "sizeBytes": 77691713
     },
     ...
+  },
+  "vad": {
+    "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/<HF_COMMIT>/ggml-silero-v5.1.2.bin",
+    "sha256": "29940d98...",
+    "sizeBytes": 885098
   }
 }
 ```
+
+`vad` is the Silero voice-detection model. It sits apart from `models`
+because it is not a model a caller picks: `models` is what `KNOWN_MODELS`,
+`list`, and the `model` argument offer. It is v5.1.2, the version
+whisper.cpp 1.7.6 shipped with; check the newer ones against the vendored
+whisper.cpp before moving to them. `generate-lockfile.sh` only downloads
+Whisper models and carries `vad` over unchanged.
 
 URLs are pinned to a HuggingFace commit SHA, not `main`, so the byte
 contents can never change under us. The current commit at vendoring time
@@ -199,8 +231,9 @@ This ordering means if the process dies mid-download, the next run sees no
 stale `.bin` file and just re-downloads. The `.partial` cleanup at the
 start of `downloadModel` handles leftovers from a prior crashed attempt.
 
-`ensureModel(name)` is the public API: it checks if the file is already on
-disk and skips the download if so. Files that are present are trusted
+`ensureModel(name)` and `ensureVadModel()` are the public API. Both go
+through `ensureFile`, which checks if the file is already on disk and skips
+the download if so. Files that are present are trusted
 without re-hashing — if you want to verify, run `agency-whisper verify`.
 
 ### Populating the lockfile

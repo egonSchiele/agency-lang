@@ -17,7 +17,14 @@ const require = createRequire(import.meta.url);
 export type WhisperModelInstance = {
   transcribe(
     pcm: Float32Array,
-    opts?: { language?: string; translate?: boolean },
+    opts?: {
+      language?: string;
+      translate?: boolean;
+      // Turns on voice detection with this Silero model.
+      vadModelPath?: string;
+      // 1 for greedy decoding, 2 to 8 for beam search.
+      beamSize?: number;
+    },
   ): Promise<string[]>;
   free(): void;
 };

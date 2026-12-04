@@ -33,17 +33,20 @@ export function resolveModelPath(
   return path.join(dir, `ggml-${name}.bin`);
 }
 
-export async function isModelInstalled(
-  name: ModelName,
-  dir: string = resolveModelDir(),
-): Promise<boolean> {
-  const p = resolveModelPath(name, dir);
+async function isFile(p: string): Promise<boolean> {
   try {
     const st = await fs.stat(p);
     return st.isFile();
   } catch {
     return false;
   }
+}
+
+export async function isModelInstalled(
+  name: ModelName,
+  dir: string = resolveModelDir(),
+): Promise<boolean> {
+  return isFile(resolveModelPath(name, dir));
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -77,6 +80,10 @@ export function parseLockfile(text: string, source = "<inline>"): Lockfile {
         models === null ? "null" : Array.isArray(models) ? "array" : typeof models
       })`,
     );
+  }
+  const vad = (parsed as { vad?: unknown }).vad;
+  if (typeof vad !== "object" || vad === null || Array.isArray(vad)) {
+    throw new ModelManagerError(`${source} is missing a 'vad' object`);
   }
   return parsed as Lockfile;
 }
@@ -188,32 +195,52 @@ export async function downloadModel(
   await fs.rename(partial, dest);
 }
 
-export async function ensureModel(
-  name: ModelName,
-  dir: string = resolveModelDir(),
+// The voice-detection model whisper.cpp 1.7.6 ships with. Newer Silero
+// versions may need a newer whisper.cpp.
+export const VAD_MODEL_FILE = "ggml-silero-v5.1.2.bin";
+
+// Returns target if it is already on disk. Otherwise looks up its entry in
+// the lockfile with pickEntry and downloads it. Shared by the Whisper models
+// and the VAD model. The lockfile is read only when a download is needed.
+async function ensureFile(
+  label: string,
+  target: string,
+  pickEntry: (lock: Lockfile) => LockfileEntry | undefined,
 ): Promise<string> {
-  const target = resolveModelPath(name, dir);
-  if (await isModelInstalled(name, dir)) return target;
-  const lock = await loadLockfile();
-  const entry = lock.models[name];
+  if (await isFile(target)) return target;
+  const entry = pickEntry(await loadLockfile());
   if (!entry) {
-    throw new ModelManagerError(`no lockfile entry for model "${name}"`);
+    throw new ModelManagerError(`no lockfile entry for model "${label}"`);
   }
-  // Defensive: refuse to "download" a placeholder. KNOWN_MODELS is kept in
-  // sync with models.lock.json so this branch should be unreachable in
-  // shipped code; it stays as belt-and-suspenders against a future regression
-  // where a placeholder slips back into the lockfile.
+  // Defensive: refuse to "download" a placeholder. Every lockfile entry
+  // should have a real hash, so this branch should be unreachable in
+  // shipped code; it guards against a placeholder slipping back in.
   if (entry.sha256 === "0".repeat(64)) {
     throw new ModelManagerError(
-      `model "${name}" has a placeholder hash in models.lock.json. ` +
+      `model "${label}" has a placeholder hash in models.lock.json. ` +
         `The lockfile has not been populated yet (this is a setup bug).`,
     );
   }
   if (process.stderr.isTTY) {
     process.stderr.write(
-      `Downloading ${name} (~${Math.round(entry.sizeBytes / 1e6)} MB) ...\n`,
+      `Downloading ${label} (~${Math.round(entry.sizeBytes / 1e6)} MB) ...\n`,
     );
   }
   await downloadModel(entry, target);
   return target;
+}
+
+export async function ensureModel(
+  name: ModelName,
+  dir: string = resolveModelDir(),
+): Promise<string> {
+  return ensureFile(name, resolveModelPath(name, dir), (lock) => lock.models[name]);
+}
+
+// The VAD model lives beside the Whisper models, so AGENCY_WHISPER_MODELS_DIR
+// moves both.
+export async function ensureVadModel(
+  dir: string = resolveModelDir(),
+): Promise<string> {
+  return ensureFile("Silero VAD", path.join(dir, VAD_MODEL_FILE), (lock) => lock.vad);
 }

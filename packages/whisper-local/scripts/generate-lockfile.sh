@@ -61,8 +61,9 @@ done
 echo "  }" >> "$OUT_JSON"
 echo "}" >> "$OUT_JSON"
 
-# Pretty-print and write back.
-node -e "const fs=require('fs'); const p='$OUT_JSON'; fs.writeFileSync('$EXISTING', JSON.stringify(JSON.parse(fs.readFileSync(p,'utf8')), null, 2)+'\\n');"
+# Pretty-print and write back. The VAD model entry is not a Whisper model,
+# so this script never downloads it; carry it over from the existing file.
+node -e "const fs=require('fs'); const p='$OUT_JSON'; const out=JSON.parse(fs.readFileSync(p,'utf8')); out.vad=require('$EXISTING').vad; fs.writeFileSync('$EXISTING', JSON.stringify(out, null, 2)+'\\n');"
 
 echo "Lockfile written to $EXISTING"
 echo "Total download: $(du -sh $TMP 2>/dev/null | awk '{print $1}')"

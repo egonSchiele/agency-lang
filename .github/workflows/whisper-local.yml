@@ -57,7 +57,8 @@ jobs:
       # addon-memory.test.ts suite actually runs (it skips itself unless the
       # model is on disk; running unit tests first would make those tests
       # silently skip in CI, defeating the point of having them).
-      - name: Pre-download tiny.en model (so addon-memory tests can run)
+      # `pull` also fetches the Silero VAD model, which the VAD tests need.
+      - name: Pre-download tiny.en and the VAD model (so addon-memory tests can run)
         working-directory: packages/whisper-local
         run: node dist/src/cli.js pull tiny.en
         timeout-minutes: 5

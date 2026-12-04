@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../src/modelManager.js", () => ({
   ensureModel: vi.fn(),
+  ensureVadModel: vi.fn(),
   resolveModelPath: vi.fn(),
 }));
 vi.mock("../src/ffmpeg.js", () => ({
@@ -46,6 +47,9 @@ describe("transcribe", () => {
     vi.mocked(modelManager.ensureModel).mockResolvedValue(
       "/path/to/ggml-base.bin",
     );
+    vi.mocked(modelManager.ensureVadModel).mockResolvedValue(
+      "/path/to/ggml-silero.bin",
+    );
     vi.mocked(ffmpeg.decodeToPcm).mockResolvedValue(
       new Float32Array([0.1, 0.2]),
     );
@@ -59,14 +63,28 @@ describe("transcribe", () => {
     expect(out).toBe("hello world");
   });
 
-  it("forwards language and uses default model", async () => {
+  it("forwards language and uses the default model, VAD, and beam size", async () => {
     await transcribe("audio.m4a", "en");
     // toHaveBeenLastCalledWith (not toHaveBeenCalledWith) so we verify the
     // call this test made, not that "base.en" appears anywhere in history.
     expect(modelManager.ensureModel).toHaveBeenLastCalledWith("base.en");
     expect(mockInstance.transcribe).toHaveBeenLastCalledWith(
       expect.any(Float32Array),
-      { language: "en", translate: false },
+      {
+        language: "en",
+        translate: false,
+        vadModelPath: "/path/to/ggml-silero.bin",
+        beamSize: 5,
+      },
+    );
+  });
+
+  it("skips the VAD model and forwards beamSize when asked", async () => {
+    await transcribe("audio.m4a", "en", "base.en", { vad: false, beamSize: 1 });
+    expect(modelManager.ensureVadModel).not.toHaveBeenCalled();
+    expect(mockInstance.transcribe).toHaveBeenLastCalledWith(
+      expect.any(Float32Array),
+      { language: "en", translate: false, vadModelPath: undefined, beamSize: 1 },
     );
   });
 

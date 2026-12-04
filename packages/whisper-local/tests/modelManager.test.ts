@@ -55,6 +55,8 @@ describe("loadLockfile", () => {
     expect(lock.models["base.en"]).toBeDefined();
     expect(lock.models["base.en"].url).toMatch(/^https:\/\/huggingface\.co\//);
     expect(lock.models["base.en"].sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(lock.vad.url).toMatch(/^https:\/\/huggingface\.co\/.*ggml-silero-/);
+    expect(lock.vad.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 
@@ -87,9 +89,23 @@ describe("parseLockfile", () => {
   });
 
   it("accepts a minimal valid lockfile", () => {
-    const lock = parseLockfile('{"schemaVersion": 1, "models": {}}');
+    const lock = parseLockfile(
+      '{"schemaVersion": 1, "models": {}, "vad": {"url": "https://example.com/v.bin", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sizeBytes": 1}}',
+    );
     expect(lock.schemaVersion).toBe(1);
     expect(lock.models).toEqual({});
+    expect(lock.vad.sizeBytes).toBe(1);
+  });
+
+  it("rejects a lockfile missing the 'vad' object", () => {
+    // ensureVadModel reads lock.vad; without this check a broken lockfile
+    // would fail later with "cannot read properties of undefined".
+    expect(() => parseLockfile('{"schemaVersion": 1, "models": {}}')).toThrow(
+      /missing a 'vad' object/,
+    );
+    expect(() =>
+      parseLockfile('{"schemaVersion": 1, "models": {}, "vad": null}'),
+    ).toThrow(/missing a 'vad' object/);
   });
 
   it("rejects a lockfile missing the 'models' object", () => {

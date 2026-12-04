@@ -1,18 +1,30 @@
 import { decodeToPcm } from "./ffmpeg.js";
-import { ensureModel } from "./modelManager.js";
+import { ensureModel, ensureVadModel } from "./modelManager.js";
 import { loadAddon } from "./addon.js";
 import { acquireHandle, isCached } from "./handleCache.js";
 import type { ModelName } from "./types.js";
+
+export type TranscribeOptions = {
+  // Cut out silence with Silero voice detection before Whisper sees the
+  // audio. Whisper tends to make up text, often one phrase repeated, for
+  // silent stretches.
+  vad?: boolean;
+  // 1 for greedy decoding, 2 to 8 for beam search with that many beams.
+  // Beam search is slower and repeats itself less.
+  beamSize?: number;
+};
 
 export async function transcribe(
   filepath: string,
   language: string = "",
   model: ModelName = "base.en",
+  { vad = true, beamSize = 5 }: TranscribeOptions = {},
 ): Promise<string> {
   if (!filepath) {
     throw new Error("transcribe: filepath is required");
   }
   const modelPath = await ensureModel(model);
+  const vadModelPath = vad ? await ensureVadModel() : undefined;
   const instance = acquireHandle(modelPath, () => {
     const { WhisperModel } = loadAddon();
     return new WhisperModel(modelPath);
@@ -26,6 +38,8 @@ export async function transcribe(
     const segments = await instance.transcribe(pcm, {
       language,
       translate: false,
+      vadModelPath,
+      beamSize,
     });
     return segments.join("").trim();
   } finally {

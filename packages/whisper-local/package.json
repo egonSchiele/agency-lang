@@ -1,6 +1,6 @@
 {
   "name": "@agency-lang/whisper-local",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Local Whisper transcription for Agency using vendored whisper.cpp",
   "type": "module",
   "agency": "./index.agency",

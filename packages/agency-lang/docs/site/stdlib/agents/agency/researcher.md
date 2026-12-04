@@ -23,14 +23,20 @@ As an LLM tool it continues the caller's conversation. From code, use a
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return bundled documentation, project lookup, and Agency source-checking tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the tools that read files, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/researcher.agency#L43))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/researcher.agency#L44))
 
 ### agencyResearcherAgent
 
@@ -46,6 +52,7 @@ agencyResearcherAgent(
   extraTools: any[] = [],
   keepDraft: boolean = true,
   offerSaveDraft: boolean = true,
+  fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
 
@@ -65,9 +72,10 @@ Answer a question about the Agency language from the bundled documentation,
 | extraTools | `any[]` | [] | Extra tools to offer the LLM, appended to the built-in set |
 | keepDraft | `boolean` | true | False returns a budget failure even when a draft was saved. |
 | offerSaveDraft | `boolean` | true | False keeps `saveDraft` out of the model's tools, for a caller that never reads the draft. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the tools that read files, or null for none |
 
 **Returns:** `Result<string>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/researcher.agency#L70))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/researcher.agency#L74))

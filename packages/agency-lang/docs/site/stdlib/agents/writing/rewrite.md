@@ -33,6 +33,7 @@ writingRewriteAgent(
   maxTime: number = 10m,
   model: string = "",
   provider: string = "",
+  fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
 
@@ -57,9 +58,10 @@ and the original task and guidelines.
 | maxTime | `number` | 10m | Time budget in milliseconds for all rounds together. |
 | model | `string` | "" | Model override, or "" for the ambient model. |
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the reviewer's file tools, or null for none. |
 
 **Returns:** `Result<string>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/rewrite.agency#L81))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/rewrite.agency#L82))

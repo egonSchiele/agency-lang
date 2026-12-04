@@ -7,7 +7,12 @@ import {
   type PolicyDirs,
 } from "../runtime/policy.js";
 import { resolvePolicyDirs } from "../runtime/policyDirs.js";
-import { fileLimitsRefusal, type FileLimits } from "./fileLimits.js";
+import {
+  accessesRefusal,
+  fileLimitsRefusal,
+  type FileAccess,
+  type FileLimits,
+} from "./fileLimits.js";
 import type { ContainedPath, FileOperation } from "./prepareContainedPath.js";
 
 /**
@@ -50,6 +55,49 @@ type EntryContext = {
   placeholders: PolicyDirs;
   realDir: (dir: string) => Promise<string>;
 };
+
+/**
+ * Why a shell line may not touch one of its file accesses, or null. Each
+ * access's literal folders (up to its first glob) and each list entry are
+ * spelled as their real path first, the way `prepareFile` spells a tool's
+ * path, so a link (`g` → `.git`) or a change of case can't step around a
+ * disallowed entry. `baseDir` is the folder the line runs in.
+ */
+export async function realAccessesRefusal(
+  accesses: FileAccess[],
+  limits: FileLimits,
+  baseDir: string,
+): Promise<string | null> {
+  const host = currentHost();
+  const realDir = (dir: string): Promise<string> => host.files.realDir(dir);
+  const placeholders = resolvePolicyDirs(host);
+  const realBase = await realDir(baseDir === "" ? host.system.cwd() : baseDir);
+  const realLimits = await realFileLimits(limits, { realBase, placeholders, realDir });
+  const realAccesses: FileAccess[] = [];
+  for (const access of accesses) {
+    realAccesses.push({ mode: access.mode, path: await realLiteralFolders(access.path, realDir) });
+  }
+  return accessesRefusal(realAccesses, realLimits, realBase);
+}
+
+/** `accessPath` with the part before its first glob segment spelled as its
+ *  real path. A part that can't be resolved is kept as written. */
+async function realLiteralFolders(
+  accessPath: string,
+  realDir: (dir: string) => Promise<string>,
+): Promise<string> {
+  const segments = accessPath.split("/");
+  const firstGlob = segments.findIndex((segment) => /[*?[]/.test(segment));
+  const literalCount = firstGlob === -1 ? segments.length : firstGlob;
+  const literal = segments.slice(0, literalCount).join("/");
+  if (literal === "") return accessPath;
+  try {
+    const real = await realDir(literal);
+    return [real, ...segments.slice(literalCount)].join("/");
+  } catch {
+    return accessPath;
+  }
+}
 
 function withBase(file: string, baseDir: string): string {
   if (baseDir === "" || file === "" || file.startsWith("~")) {

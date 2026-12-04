@@ -4,6 +4,8 @@ import { coordinatorTools } from "std::agents/brains/coordinator"
 import { AgentSettings } from "std::agents/brains/settings"
 import { writableFileTools } from "std::agents/lib/toolkits"
 import { now } from "std::date"
+import { write } from "std::index"
+import { join } from "std::path"
 
 // Every model request, in order.
 let calls: any[] = []
@@ -97,4 +99,54 @@ node imageToolUsesTheImageModel(): string {
     return reject()
   }
   return named
+}
+
+// File limits from the brain down: the settings carry `**/.git`, and each
+// path the coordinator hands out must keep out of `.git`.
+def gitSettings(): AgentSettings {
+  return {
+    ...plainSettings(),
+    fileLimits: {
+      allowedDirs: [],
+      allowedFiles: [],
+      disallowedDirs: ["**/.git"],
+      disallowedFiles: []
+    }
+  }
+}
+
+// The image tool saves to a path the model picks, so the coordinator binds
+// the call's limits on it.
+node imageToolCarriesTheLimits(): any {
+  const tools = coordinatorTools(gitSettings(), now())
+  const imageTool = [tool for tool in tools if tool.name == "generateImageFile"][0]
+  for (param in imageTool.params) {
+    if (param.name == "fileLimits") {
+      return if (param.isBound && param.boundValue != null) then param.boundValue.disallowedDirs else "unbound"
+    }
+  }
+  return "no fileLimits parameter"
+}
+
+// The rewrite path: the coordinator's rewriteAgent -> writingRewriteAgent
+// -> writingReviewAgent, whose reviewer has write and edit. The mocks make
+// that reviewer write `.git/hooks/x`. With the limits passed all the way
+// down, the write is refused before any question; a dropped limit lets the
+// question through, and the handler sees it.
+node rewriteKeepsOutOfGit(): string {
+  write(join("/tmp/agency-limits-rewrite", ".git/config"), "[core]\n") with approve
+  const tools = coordinatorTools(gitSettings(), now())
+  const rewrite = [tool for tool in tools if tool.name == "rewriteAgent"][0]
+  let reached = "clean"
+  handle {
+    rewrite("Rewrite this: hi")
+  } with (intr) {
+    const writes = ["std::write", "std::writeBinary", "std::edit"]
+    if (writes.includes(intr.effect) && "${intr.data.dir}" =~ re/\/\.git/) {
+      reached = "reached .git"
+      return reject("HANDLER_REACHED")
+    }
+    return approve()
+  }
+  return reached
 }

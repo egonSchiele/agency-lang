@@ -46,7 +46,6 @@ const widerRule = {
     cwd: `{${escapeGlob(root)},${escapeGlob(root)}/**}`,
   },
   action: "approve",
-  matchDotFolders: true,
 };
 const holdsWiderRule = (saved) =>
   JSON.stringify(saved?.["std::exec"]) === JSON.stringify([widerRule]);

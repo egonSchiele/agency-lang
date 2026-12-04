@@ -59,7 +59,7 @@ export type AgencyAgentBrain =
   | "learntest"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L52))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L53))
 
 ### AgentExtraTools
 
@@ -76,7 +76,7 @@ export type AgentExtraTools = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L55))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L56))
 
 ### BrainInfo
 
@@ -90,7 +90,7 @@ export type BrainInfo = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L64))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L65))
 
 ## Functions
 
@@ -104,7 +104,7 @@ Return the brains `agencyAgent` can run, each with a one-line description.
 
 **Returns:** `BrainInfo[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L69))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L70))
 
 ### brainPrompt
 
@@ -124,7 +124,7 @@ Return the prompt a brain puts on the thread when no `systemPrompt` takes
 
 **Returns:** `Result<string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L101))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L102))
 
 ### agencyAgent
 
@@ -148,6 +148,7 @@ agencyAgent(
   attachments: Attachment[] = [],
   systemPrompt: string = "",
   learn: boolean = false,
+  fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
 
@@ -182,9 +183,10 @@ A negative `maxCost` or `maxTime` means no limit. A model that is given
 | attachments | `Attachment[]` | [] | Images or files sent with the task |
 | systemPrompt | `string` | "" | A prompt in place of the brain's own, or "" for the brain's own |
 | learn | `boolean` | false | Whether the main agent gets `learn`, which learns new tools as it works |
+| fileLimits | `FileLimits \| null` | null | Limits every file and shell tool the agent hands out is bound with, or null for none |
 
 **Returns:** `Result<string>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L127))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency.agency#L128))

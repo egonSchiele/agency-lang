@@ -10,7 +10,7 @@
 */
 import { _insideToolCall } from "agency-lang/stdlib-lib/thread.js"
 import { agencyResearcherAgent } from "std::agents/agency/researcher"
-import { AgentSettings } from "std::agents/brains/settings"
+import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { timeBudget } from "std::agents/brains/coordinator/budgets"
 import { memoryTools } from "std::agents/lib/toolkits"
 import { researcherAgent } from "std::agents/researcher"
@@ -63,6 +63,7 @@ export handoff def researchAgent(
       extraTools: researchTools(),
       keepDraft: false,
       offerSaveDraft: false,
+      fileLimits: fileLimitsOf(settings),
     )
   } else {
     answer = researcherAgent(
@@ -75,6 +76,7 @@ export handoff def researchAgent(
       extraTools: researchTools(),
       keepDraft: false,
       offerSaveDraft: false,
+      fileLimits: fileLimitsOf(settings),
     )
   }
   // Research never ends the coordinator's turn: it may be a first step

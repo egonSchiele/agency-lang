@@ -18,14 +18,24 @@ returns no findings, so an empty list alone does not prove the work passed.
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the verifier's file inspection, command execution, and Agency check tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on every file and shell tool, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L30))
+**Throws:** `std::readBinary`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L31))
 
 ### verifierAgent
 
@@ -39,6 +49,7 @@ verifierAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<Feedback[]>
 ```
 
@@ -57,9 +68,12 @@ Check work on disk against task criteria with tools and return findings.
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
 | session | `string` | "" | Name a conversation to reuse across calls, or "" for an isolated thread. |
 | extraTools | `any[]` | [] | Tools available to criteria generation and verification. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on every file and shell tool, or null for none. |
 
 **Returns:** `Result<Feedback[]>`
 
-**Throws:** `std::guard`
+**Throws:** `std::guard`, `std::readBinary`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L76))
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L80))

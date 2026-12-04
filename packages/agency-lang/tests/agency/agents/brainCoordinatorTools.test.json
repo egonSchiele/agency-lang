@@ -23,6 +23,37 @@
       "input": "",
       "expectedOutput": "\"google/gemini-3.1-flash-image\"",
       "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "imageToolCarriesTheLimits",
+      "description": "The coordinator binds the settings' file limits on generateImageFile, so a save to .git is refused.",
+      "input": "",
+      "expectedOutput": "[\"**/.git\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "rewriteKeepsOutOfGit",
+      "description": "The rewrite path from the coordinator down keeps out of .git: a reviewer write to .git/hooks/x is refused before any question.",
+      "input": "",
+      "expectedOutput": "\"clean\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        { "return": { "text": "hi", "task": "" } },
+        { "return": [] },
+        { "return": [] },
+        {
+          "toolCalls": [
+            {
+              "name": "write",
+              "args": { "file": "/tmp/agency-limits-rewrite/.git/hooks/x", "content": "x" }
+            }
+          ]
+        },
+        { "return": [] },
+        { "return": "summary" },
+        { "return": "summary" }
+      ]
     }
   ]
 }

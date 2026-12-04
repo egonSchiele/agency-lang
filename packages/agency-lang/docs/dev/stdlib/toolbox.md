@@ -261,10 +261,10 @@ unexpanded default would have made every generated test run fail.
 ### Publishing is one rename
 
 Every round writes into the call's own `<dir>/staging/<name>-<random>`. The staging directory is
-not a dot directory. The built-in with-writes policy (the approval
-policy that allows writes under a path glob) scopes writes with
-`base/**`, and `**` does not match a dot-led segment. A `.staging`
-directory would have prompted on every mkdir. `staging` is therefore a
+not a dot directory. A folder rule reaches dot folders, except a `.`
+rule in a run launched in the home folder (see "Rule matching" in
+`docs/dev/agents/approval-policies.md`), so a `.staging` directory there
+would prompt on every mkdir. `staging` is therefore a
 reserved tool name, and `listTools` skips it. Each call stages under
 `staging/<name>-<random>`, so two concurrent writes of one name never
 share a draft; the publish rename is the only point of contention, and

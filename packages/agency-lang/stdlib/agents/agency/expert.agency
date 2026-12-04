@@ -2,6 +2,7 @@ import { ExpertGuidance, emptyGuidance } from "std::agents/lib/expertGuidance"
 import { llmOptions, withContext } from "std::agents/lib/shared"
 import { agencyDocTools, agencyCodeTools } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
+import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 import { systemMessage, threadIsNew } from "std::thread"
 
@@ -16,11 +17,13 @@ are in `std::agents/lib/expertGuidance`.
 
 static const skills = agentSkill("agency/expert")
 
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return the Agency expert's documentation and source-checking tools.
+
+  @param fileLimits - File limits bound on the tools that read files, or null for none
   """
-  return [...agencyDocTools(), ...agencyCodeTools(), skills]
+  return [...agencyDocTools(), ...agencyCodeTools(fileLimits), skills]
 }
 
 static const systemPrompt = """You are an expert in the Agency programming language, advising a weaker coding agent that is about to attempt the task below.
@@ -39,6 +42,7 @@ def consult(
   model: string,
   provider: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
 ): ExpertGuidance {
   if (threadIsNew()) {
     systemMessage(systemPrompt)
@@ -46,7 +50,7 @@ def consult(
   // Return position so a model saveDraft propagates as partial guidance.
   return llm(
     "Task:\n${withContext(task: task, context: context)}",
-    llmOptions(model: model, provider: provider, tools: buildTools().concat(extraTools).concat([saveDraft])),
+    llmOptions(model: model, provider: provider, tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft])),
   )
 }
 
@@ -60,6 +64,7 @@ export def agencyExpertAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<ExpertGuidance> {
   """
   Consult an Agency-language specialist: return the syntax rules and
@@ -73,6 +78,7 @@ export def agencyExpertAgent(
   @param provider - Provider for the model override, ignored when model is empty.
   @param session - Session name to share a thread across calls, or "" for isolated
   @param extraTools - Extra tools to offer the LLM, appended to the built-in set
+  @param fileLimits - File limits bound on the tools that read files, or null for none
   """
   thread(label: "agencyExpertAgent", session: session) {
     return consult(
@@ -81,6 +87,7 @@ export def agencyExpertAgent(
       model: model,
       provider: provider,
       extraTools: extraTools,
+      fileLimits: fileLimits,
     )
   }
 }

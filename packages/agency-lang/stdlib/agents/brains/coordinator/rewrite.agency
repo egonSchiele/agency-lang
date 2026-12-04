@@ -4,7 +4,7 @@
   separates the prose from the request around it and adds the thread and
   memory an agent turn needs.
 */
-import { AgentSettings } from "std::agents/brains/settings"
+import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { modelOptions } from "std::llm"
 import { writingRewriteAgent } from "std::agents/writing/rewrite"
 import { setMemoryId } from "std::memory"
@@ -43,6 +43,7 @@ export def rewriteAgent(settings: AgentSettings, userMsg: string): string {
       context: settings.context,
       model: settings.model,
       provider: settings.provider,
+      fileLimits: fileLimitsOf(settings),
     )
     reply = match(rewritten) {
       success(value) => value

@@ -364,6 +364,66 @@ a line does: a caller that asks "does this line only read?" must also
 check that every effect is a file effect, as `onlyReads` in
 `stdlib/safeBash.agency` does.
 
+## File limits
+
+`safeBash`, `startJob` and `startShellJob` take the four lists the file
+tools take: `allowedDirs`, `allowedFiles`, `disallowedDirs` and
+`disallowedFiles` (`docs/dev/stdlib/contained-files.md`). An agent binds
+them, as Perry binds `disallowedDirs: ["**/.git"]`, so the model never
+sees them. The stdlib agents take them from `AgentSettings.fileLimits`
+(`agencyAgent(fileLimits:)`, read with `fileLimitsOf`): every toolkit in
+`std::agents/lib/toolkits` takes a `limits` argument and binds it on each
+file and shell tool it hands out (`limited`), and every agent that hands
+out such a tool takes `fileLimits` and passes it on. `approvedPlan` checks the line's file accesses against them
+right after the plan is final, before the leave question, the judge and
+any raise. A line with an access the lists keep out is refused: a plain
+failure, not a rejection, and nothing is asked or run.
+
+- **The accesses are `plan.effects`'**, not the raised plan's. A job turns
+  a multi-step plan into one broad `std::bash` question that names no
+  file; the plan underneath still names them.
+- **Each access is spelled as its real path first**, up to its first glob
+  (`_accessesRefusal`, in `lib/stdlib/prepareFile.ts`), and so are the
+  entries, as `prepareFile` spells a tool's path. A link (`g` → `.git`)
+  or another case (`.GIT`) does not step around `**/.git`.
+- **A path with a glob** (`cat config/*.json` asks a read of `*.json`) is
+  refused when bash could expand it to a disallowed entry, compared
+  ignoring case (`bashGlobMayName`). Under `allowedDirs` it passes only
+  when its literal folders are inside an allowed folder; under
+  `allowedFiles` it is refused, since its files are known only once bash
+  runs.
+
+Known limits, accepted (the limits keep an agent out of git's own files;
+they are best effort, not a wall):
+
+- **A broad line is not checked.** It names no file. It asks `std::bash`
+  as a whole, or in the shell sandbox the sandbox rule approves it, and the
+  sandbox keeps git's own files read-only. A glob in a folder part, such as
+  `cat .gi*/config`, makes a line broad.
+- **git's own path arguments are not accesses.** `git add .git/x` or
+  `git checkout -- file` are not checked.
+- **Programs with no file rule ask `std::exec`**, and their arguments are
+  not paths to Safe Bash: `cp -r x .git/hooks/`, `mv`, `ln`, `sed -i`.
+- **The job tools of `std::jobs`** (`start` and `shellJob`) take no
+  limits: an agent that hands them out binds none on them. The agents'
+  `startJob` (`jobTools`) does take them.
+- **`applyPatch`** follows its own `allowedPaths`.
+- **A program an agent writes and runs** (`runCode`: the planner's
+  generated program, the scripttest brain's `agencyScript`) runs in another
+  process, and the agents it composes take no limits from here.
+- **A recursive read or search of a folder holding `.git` reads it.**
+  `grep -rn token .` reads `.git/config`. The limits guard writes into
+  git's own files; they don't hide `.git` from reads.
+- **Links named like a disallowed entry.** Safe Bash resolves links while
+  it plans a line, so its limit check sees only a file's real path. A link
+  whose name matches a disallowed entry but whose target's name doesn't (a
+  `.env` linked to `../shared/env.production`, a `.git` linked to a folder
+  named `gitdir`) gets past that entry in a shell line, though the file
+  tools refuse it, because they also check the path as written. A
+  sandboxed command can't create a link named `.git`. Fixing it means
+  carrying the written path through Safe Bash's resolvers into each file
+  effect.
+
 ## What the model reads on a rejection
 
 When the broad question is rejected and the plan has a `broadReason`, the
@@ -2001,8 +2061,9 @@ On both paths the repository's own config still decides what runs for
 hooks on commit and checkout, `diff.external`, textconv filters, and
 `gpg.program`. A policy that approves a git effect in a repository
 approves whatever that repository's config names for those. That makes a
-write under `.git` the thing to guard, and `**` in a policy rule never
-matches a dot-led folder (`docs/dev/agents/approval-policies.md`).
+write under `.git` the thing to guard. A policy rule for a folder covers
+its dot folders, `.git` included, so an agent that wants `.git` kept out
+binds file limits (`disallowedDirs: ["**/.git"]`; see "File limits").
 
 Any agent that carries `safeBash` can now write to git when the policy
 approves the effect, including the agents whose own git tools are

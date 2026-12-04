@@ -12,6 +12,7 @@
 //                        run, and the policy with any rule the option saves
 //
 // See docs/dev/agents/approval-policies.md.
+import path from "#path";
 import { describeScope, folderChoices, getsFolderStep } from "./alwaysChoices.js";
 import { EXACT_PREFIX, prefixChoices, prefixPattern } from "./alwaysChoices.js";
 import { SHARED_APPROVAL_SETS, sharedApprovalSet } from "./alwaysChoices.js";
@@ -23,8 +24,8 @@ import type { PromptDecision, PromptOptionRow } from "./interruptPromptTable.js"
 import type { Intr } from "./interruptPrompts.js";
 import { approve, reject } from "./interruptResponse.js";
 import type { InterruptResponse } from "./interruptResponse.js";
-import { checkPolicy, escapeGlob, MAX_PATTERN_LENGTH } from "./policy.js";
-import type { MatchPattern, Policy, PolicyDirs, PolicyRule } from "./policy.js";
+import { checkPolicy, escapeGlob, MAX_PATTERN_LENGTH, tooBroad } from "./policy.js";
+import type { MatchPattern, Policy, PolicyDirs } from "./policy.js";
 import { insertApproveRule, insertRejectRule } from "./policyUpdate.js";
 import { failure, success } from "./result.js";
 import type { ResultFailure } from "./result.js";
@@ -160,7 +161,7 @@ export function buildScopedMatch(
   const data: Record<string, unknown> = intr.data ?? {};
   const match: Record<string, MatchPattern> = {};
   for (const spec of scopedFieldsFor(intr.effect, context)) {
-    const pattern = fieldPattern(spec, data[spec.field], prefix);
+    const pattern = fieldPattern(spec, data[spec.field], prefix, context.dirs);
     if (pattern === null) {
       return {};
     }
@@ -172,7 +173,12 @@ export function buildScopedMatch(
 /** The pattern that pins one field, or null when no rule can pin it. A
  *  list takes the list branch: a prefix field with the choice picked, and
  *  a list under plain `@always` with the whole list. */
-function fieldPattern(spec: ScopedField, value: unknown, prefix: string): MatchPattern | null {
+function fieldPattern(
+  spec: ScopedField,
+  value: unknown,
+  prefix: string,
+  dirs: PolicyDirs,
+): MatchPattern | null {
   if (value == null) {
     return null;
   }
@@ -183,8 +189,13 @@ function fieldPattern(spec: ScopedField, value: unknown, prefix: string): MatchP
   if (spec.matchSubpaths && value === "") {
     return null;
   }
-  const literal = escapeGlob(`${value as string}`);
-  const pattern = spec.matchSubpaths ? `{${literal},${literal}/**}` : literal;
+  const text = `${value as string}`;
+  const literal = escapeGlob(text);
+  // A folder a rule never covers (the home folder, the agent home, a
+  // folder holding either, a root) is pinned alone: `{~,~/**}` would reach
+  // `~/.ssh`, since every rule now reaches dot folders.
+  const wide = path.isAbsolute(text) && tooBroad(text, dirs);
+  const pattern = spec.matchSubpaths && !wide ? `{${literal},${literal}/**}` : literal;
   return fitsInRule(pattern) ? pattern : null;
 }
 
@@ -405,9 +416,9 @@ export function unrejectedEffects(args: {
  *  effect's reject rules, so no reject the user saved is overturned by a
  *  grant for a folder that holds it. `picks.folder` replaces the folder in
  *  the interrupt when a wider one was picked, and `picks.items` is how
- *  much of a list the rule pins. The rule matches dot folders only for an
- *  effect that gets the folder step (`getsFolderStep`), and a folder a rule
- *  may cover is never the home directory. */
+ *  much of a list the rule pins. Like every folder rule, it reaches the dot
+ *  folders under its folder, and a folder a rule may cover is never the
+ *  home directory. */
 function withScopedRule(args: {
   policy: Policy;
   intr: Intr;
@@ -425,11 +436,7 @@ function withScopedRule(args: {
   if (Object.keys(match).length === 0) {
     return policy;
   }
-  const rule: PolicyRule = { match, action: "approve" };
-  if (folder !== "" && getsFolderStep(intr.effect, context.sets)) {
-    rule.matchDotFolders = true;
-  }
-  return insertApproveRule(policy, effects, rule);
+  return insertApproveRule(policy, effects, { match, action: "approve" });
 }
 
 /** `policy` with the rule `decision` saves for `intr`. The same policy for

@@ -143,6 +143,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "scripttestBrain"
   ],
   "std::agents/brains/settings": [
+    "fileLimitsOf",
     "promptFor",
     "commandJudgeFor",
     "commandJudgeOf"
@@ -221,6 +222,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "llmOptions"
   ],
   "std::agents/lib/toolkits": [
+    "limited",
     "readOnlyFileTools",
     "writableFileTools",
     "shellTools",

@@ -447,7 +447,7 @@ from interrupt data, which a model can influence, so they go through
 
 `SHARED_APPROVAL_SETS` in `lib/runtime/alwaysChoices.ts` names the effect
 sets whose members only read local files. Today that is `FileRead`. An
-effect in a listed set gets three things the others do not:
+effect in a listed set gets two things the others do not:
 
 - **A set-wide answer, `as`.** "Always approve all reads in" saves the
   same scoped rule under every member of the set, so approving a read in a
@@ -456,28 +456,30 @@ effect in a listed set gets three things the others do not:
   beside it is the folder alone, "/x and below", because it follows "in".
 - **A folder step** after `ap` and `as`. The person picks the folder the
   rule covers: the one in the interrupt or a parent.
-- **Rules that match dot folders.** A rule saved for a folder from the
-  folder list sets `matchDotFolders` (see "Rule matching").
 
-The list is explicit, and a new entry has to be checked against all
-three. The GitHub review effects all share `@always(owner, repo)`, so a
+Like every folder rule, the rule saved reaches the dot folders under its
+folder (see "Rule matching"). The list is explicit, and a new entry has to
+be checked against both. The GitHub review effects all share `@always(owner, repo)`, so a
 rule that offered `as` for any set with a uniform scope would let one
 answer to a review comment also approve `std::github::prApprove`.
 
 A second list, `FOLDER_STEP_EFFECTS` in the same file, names effects
-outside a listed set that get the folder step and dot folders but not the
-set-wide answer. It holds `std::exec`, `std::git::worktreeAdd`,
-`std::git::push` and `std::git::fetch`. `getsFolderStep` is true for
-a member of a listed set and for an effect in this list, and the folder
-step and `withScopedRule` read it. Each entry is a decision. A folder step
-on `std::remove` would let one keystroke approve removals across a much
-larger folder than the interrupt named, so it is not there. `std::exec`
-is, because its folder is where a program starts, and a program started
-in `.worktrees/x` is no riskier than one started in `src`. A git effect
-is, because its folder names a repository, and picking the repository's
-folder for a push from `.worktrees/x` lets one rule cover every worktree
-of it. `ap` on every other effect saves the exact scope in the
-interrupt, with no further question.
+outside a listed set that get the folder step but not the set-wide
+answer: `std::exec`, the writes (`std::write`, `std::writeBinary`,
+`std::edit`), the git writes (`add`, `commit`, `checkout`, `switch`,
+`branchCreate`, `branchDelete`, `stashPush`, `stashPop`, `restore`) and
+the git effects that reach outside the repository (`worktreeAdd`, `push`,
+`fetch`). `getsFolderStep` is true for a member of a listed set and for an
+effect in this list, and the folder step reads it. Each entry is a
+decision. A folder step on `std::remove` would let one keystroke approve
+removals across a much larger folder than the interrupt named, so it is
+not there. `std::exec` is, because its folder is where a program starts,
+and a program started in `.worktrees/x` is no riskier than one started in
+`src`. The writes and git effects are, because a git effect's folder
+names a repository: a write, a commit or a push in `.worktrees/x` can
+save a rule for the repo the worktree belongs to, and one rule then
+covers every worktree of it. `ap` on every other effect saves the exact
+scope in the interrupt, with no further question.
 
 `as` is offered only when every member of the set has the same scope as
 the effect being asked about. Each member's scope is resolved the way
@@ -593,16 +595,10 @@ its own because `AGENCY_AGENT_HOME` can put it outside the home directory,
 and a root is checked on its own because on Windows another drive's root
 does not hold the home directory. When the list would be empty, because
 the interrupt names one of those folders, `as` is not offered and `ap`
-saves the exact scope without `matchDotFolders`, as it did before the
-folder step existed. At most eight folders are listed. `b` goes back to
-the first prompt.
-
-A rule saved for a folder from that list, picked or the only one, sets
-`matchDotFolders` only for an effect that gets the folder step
-(`getsFolderStep`). `withScopedRule`
-(`lib/runtime/interruptPromptOptions.ts`) checks both conditions, the
-folder and the effect, so the flag stays tied to the effects the two lists
-name.
+saves a rule for that folder alone, with no `/**`: every rule reaches dot
+folders now, so `{~,~/**}` would cover `~/.ssh`. `fieldPattern` applies
+the same `tooBroad` test the folder list does. At most eight folders are
+listed. `b` goes back to the first prompt.
 
 An empty folder saves no rule at all, because `{,/**}` would match every
 folder: `buildScopedMatch` returns `{}`, and "always approve when" is not
@@ -610,9 +606,8 @@ offered. The exec tool and safeBash (`resolveCwd`) both name an absolute
 folder, so this only happens for an interrupt raised some other way.
 
 A command run in the home directory itself is the case where the list is
-empty. Its rule pins `cwd` to the home directory and everything below it,
-without dot folders. That is no broader than the `std::exec` rule before
-the folder step, which pinned no folder at all.
+empty. Its rule pins `cwd` to the home directory alone, not the folders
+below it.
 
 Each step is its own `interruptChoice` call, so the log shows up to three
 prompt waits (`_logPromptWait`) for one interrupt.
@@ -674,7 +669,7 @@ give and the policy to carry on with.
   pick can never widen a rule to a folder the list leaves out, such as the
   home directory, or to a prefix of no arguments. A read whose own folder
   is the home directory can still be granted with `ap`, for that folder
-  and without dot folders.
+  alone.
 - **The terminal menu is one caller.** `askUserChoices` turns each option
   into a `ChoiceItem`: `response` becomes `tone`, and "has a step" becomes
   `followUp`. `recordAnswer` calls `policyAfterDecision`, which is what
@@ -1104,7 +1099,7 @@ under eval used that to list the home directory and read the repo's
 ## Rule matching
 
 A rule is `{ match?: Record<string, string | string[]>, action,
-rejectMessage?, matchDotFolders? }`. Each match value is a pattern tested
+rejectMessage? }`. Each match value is a pattern tested
 against the interrupt's data field of the same name (`origin` and
 `message` come from the interrupt itself). All entries must match; a rule
 with no `match` is a catch-all.
@@ -1163,8 +1158,7 @@ field, and it can only make a reject or propagate rule match more often.
 
 The value is read the way bash 3.2 expands a path: `*`, `?`, brackets,
 and `\` only, no wildcard matching a `/`, `**` the same as `*`, and a
-leading dot matched only by a plain `.`, whatever the rule's
-`matchDotFolders` says. `!x`, `{a,b}`, and `(a|b)` are plain text, so a
+leading dot matched only by a plain `.`, as bash does. `!x`, `{a,b}`, and `(a|b)` are plain text, so a
 `std::bash` command that starts with `!` does not read as "anything except
 this". The comparison is written by hand and not with picomatch, because
 the value comes from the model and a regular expression built from it can
@@ -1209,13 +1203,10 @@ most picomatch accepts. picomatch throws on a longer one, and a rule that
 threw would break every interrupt that reaches it, so `validatePolicy`
 refuses it.
 
-`matchDotFolders: true` passes picomatch's `dot` option for that rule, so
-its `**` matches path segments that start with a period (rule 3 below).
-Only the rules the prompt saves after its folder step set it. Hand-written
-rules, the built-in policies, and `recordScopedRule` leave it off. The rule
-schema drops keys it does not know, so an older Agency version that reads a
-policy file with the field ignores it: its rules then match fewer
-interrupts, never more.
+Older policy files may hold `matchDotFolders` on a rule. The field is
+gone: the schema drops keys it does not know, so such a file still loads,
+and every rule now reaches dot folders whatever the field said (rule 3
+below).
 
 A reject rule may carry a `rejectMessage`: the rejection's reason,
 handed back to whoever raised the interrupt. For a rejected tool call it
@@ -1262,32 +1253,47 @@ Three semantics to keep straight:
    `setAgentCwd` does not: a model can change the agent cwd, and this rule
    says which folder needs no approval. See "The working folder" in
    `docs/dev/runtime/host.md`.
-3. **`**` never matches a dot-led segment.** picomatch's dot rule: a glob
-   `base/**` does not reach `base/.staging/x`. Dot segments in the
-   *literal* prefix are fine — a launch directory whose own path contains
-   `.staging` works, because only the suffix is matched by `**`. A rule
-   with `matchDotFolders: true` does reach them.
+3. **`**` matches dot folders, except through a `.` rule in a run folder
+   that is too wide.** A rule for a folder covers everything under it: a
+   glob `base/**` reaches `base/.staging/x`, and `{.,./**}` reaches
+   `.worktrees/x` under the run's folder. Reject and Ask rules reach dot
+   folders too. The one exception is the `.`-resolved match of rule 2 when
+   the run's folder is the home folder, holds it, holds the agent home, or
+   is a root (`tooBroad` in `policy.ts`, the folder step's own test): there
+   `{.,./**}` does not reach dot folders, so a chat started in `~` never
+   approves `~/.ssh` or the agent home through it. A rule with an absolute
+   folder gets no such exception: a hand-written `/Users/me/**` covers
+   `~/.ssh`. The prompt never saves one, because the folder step never
+   offers such a folder.
 
-   The rule applies only to the field the glob is matched against. A file
-   effect's payload has two fields, `dir` and `filename`. The file tools
-   take one path, and `locateFile` (`lib/host/node/nodeFiles.ts`) splits it
-   into the real parent folder and the last part. So
+   `with-writes` is always built on `.` (`builtinPolicy` ignores the folder
+   it is given), so the exception covers `agency agent --policy
+   with-writes` run in `~` too: no write to `~/.ssh` or the agent home is
+   approved there.
+
+   Known limit: a rule saved before dot folders matched, for the home
+   folder itself, such as `{/Users/me,/Users/me/**}` from an "always
+   approve when" on a read in `~`, now reaches `~/.ssh` and `~/.aws`. Such
+   a rule should be edited by hand. New saves pin a folder the folder step
+   never offers to that folder alone.
+
+   A file effect's payload has two fields, `dir` and `filename`. The file
+   tools take one path, and `locateFile` (`lib/host/node/nodeFiles.ts`)
+   splits it into the real parent folder and the last part. So
    `write("/Users/me/proj/.git/hooks/pre-commit", content)` raises
    `std::write` with `{ dir: "/Users/me/proj/.git/hooks", filename:
-   "pre-commit" }`. A rule
-   `{ dir: "{/Users/me/proj,/Users/me/proj/**}" }` does not approve it,
-   because `**` does not reach `.git`. The dot folder is always part of
-   `dir`, however the path was passed.
+   "pre-commit" }`, and a rule `{ dir: "{/Users/me/proj,/Users/me/proj/**}" }`
+   approves it. An agent that wants `.git` kept out binds file limits on its
+   tools (`disallowedDirs: ["**/.git"]`, see `docs/dev/stdlib/contained-files.md`);
+   the policy does not.
 
 ## The eval case, concretely
 
 `eval run --agent-cmd` launches the agent with cwd
 `<group>/.staging/<testId>/workdir`. A static rule scoped to the repo
-cannot reach it (rule 3: the `.staging` segment would have to be matched
-by `**`). Either give the eval command `--policy with-writes`, or put a
-`{.,./**}`-scoped rule in the static file (rule 2) — both resolve to the
-staged workdir at launch, where the dot segments are literal prefix and
-match fine.
+reaches it (rule 3: `**` matches the `.staging` segment). So does
+`--policy with-writes`, or a `{.,./**}`-scoped rule in the static file
+(rule 2), which resolves to the staged workdir at launch.
 
 ## Filename containment (the contained-filename wrappers)
 

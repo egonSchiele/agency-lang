@@ -17,14 +17,20 @@ From code, wrap the call in `thread { ... }` when you want an isolated consult.
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the oracle's file, Agency-source, and web lookup tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the tools that read files, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/oracle.agency#L88))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/oracle.agency#L89))
 
 ### oracleAgent
 
@@ -38,6 +44,7 @@ oracleAgent(
   model: string = "",
   provider: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
 
@@ -62,9 +69,10 @@ Called from code, this runs on the caller's thread like any function:
 | model | `string` | "" | Model override, or "" for the ambient model. |
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
 | extraTools | `any[]` | [] | Tools to add to the built-in lookup tools. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the tools that read files, or null for none. |
 
 **Returns:** `Result<string>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/oracle.agency#L130))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/oracle.agency#L134))

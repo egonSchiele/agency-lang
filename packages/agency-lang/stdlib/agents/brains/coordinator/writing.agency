@@ -4,7 +4,7 @@
   reads the files a message names and applies fixes only when asked, so
   all that is left here is the thread and memory an agent turn needs.
 */
-import { AgentSettings } from "std::agents/brains/settings"
+import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { renderFeedback } from "std::agents/lib/feedback"
 import { writingReviewAgent } from "std::agents/writing/review"
 import { setMemoryId } from "std::memory"
@@ -28,6 +28,7 @@ export def writingAgent(settings: AgentSettings, userMsg: string): string {
       context: settings.context,
       model: settings.model,
       provider: settings.provider,
+      fileLimits: fileLimitsOf(settings),
     ))
   }
   return reply

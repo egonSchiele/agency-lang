@@ -33,6 +33,10 @@ import { buildTools as agencyReviewTools } from "std::agents/agency/review"
 import { buildTools as reviewTools } from "std::agents/review"
 import { buildTools as writingReviewTools } from "std::agents/writing/review"
 
+import { fileLimitsOf } from "std::agents/brains/settings"
+import { write } from "std::index"
+import { join } from "std::path"
+
 import { cliSettings } from "../lib/answer.agency"
 import { checkBundledSkill } from "../lib/bundledSkills.agency"
 import { cliTools, sessionJobTools } from "../lib/cliTools.agency"
@@ -285,5 +289,30 @@ node jobToolsOnlyInInteractiveSessions(): any[] {
     map(jobNames, \name -> countNamed(mainNames, name)),
     oneShotCoder.length,
     map(jobNames, \name -> countNamed(oneShotMain, name))
+  ]
+}
+
+// A folder approval reaches the dot folders under it, so the agent binds
+// `**/.git` limits on its tools (AGENT_FILE_LIMITS). Writes `.git/hooks/x`
+// in a fresh repo with a list's write tool, approving any question:
+// "refused" when the limits refused it.
+def writeHook(tools: any[], label: string): string {
+  const repo = "/tmp/agency-agent-git-limits-${label}-${Math.floor(Math.random() * 1000000000)}"
+  write(join(repo, ".git/config"), "[core]\n") with approve
+  const tool = filter(tools, \each -> each.name == "write")[0]
+  const result = tool(join(repo, ".git/hooks/x"), "x") with approve
+  if (result is failure(err)) {
+    return if ("${err}" =~ re/\*\*\/\.git/) then "refused" else "other: ${err}"
+  }
+  return "wrote"
+}
+
+// The coder's and the coordinator's write tools, built from the agent's own
+// settings, both keep out of `.git`.
+node agentKeepsOutOfGit(): string[] {
+  const settings = cliSettings()
+  return [
+    writeHook(codeTools(null, fileLimitsOf(settings)), "coder"),
+    writeHook(coordinatorTools(settings, now()), "coordinator")
   ]
 }

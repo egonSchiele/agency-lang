@@ -251,7 +251,9 @@ export def skillsToolFromEntries(
 // Offered with `dir` bound. A relative `file` starts at `dir`; an absolute
 // one is used as given. Either way the read is confined to `dir`, which is
 // escaped so a `[`, `*` or `{` in its name stays literal and does not widen
-// the tool to the folder's siblings.
+// the tool to the folder's siblings. The tool takes none of the four limit
+// lists, so the model sees only `file`, `offset` and `limit`; the other
+// three are passed empty here.
 @capabilities(fileRead)
 def readInFolder(dir: string, file: string, offset: number = 0, limit: number = 0): Result {
   """
@@ -266,7 +268,15 @@ def readInFolder(dir: string, file: string, offset: number = 0, limit: number = 
   if (!isAbsolute(file)) {
     target = join(dir, file)
   }
-  return read(target, offset: offset, limit: limit, allowedDirs: [_escapeGlob(dir)])
+  return read(
+    target,
+    offset: offset,
+    limit: limit,
+    allowedDirs: [_escapeGlob(dir)],
+    allowedFiles: [],
+    disallowedDirs: [],
+    disallowedFiles: [],
+  )
 }
 
 // A scan's approval covers listing and reading its files, so use the

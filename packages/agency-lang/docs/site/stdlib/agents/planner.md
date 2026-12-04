@@ -32,17 +32,23 @@ effect std::agents::planApprove {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L38))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L40))
 
 ## Functions
 
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the planner's project lookup, skill, and communication tools.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
 
 **Returns:** `any[]`
 
@@ -65,7 +71,7 @@ Build an instruction to generate an Agency program for a task and plan.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L77))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L79))
 
 ### renderEffects
 
@@ -83,7 +89,7 @@ Render detected interrupt effects for approval, or explain that analysis failed.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L106))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L108))
 
 ### runApproved
 
@@ -113,7 +119,7 @@ Show a generated plan and source for approval, then run and verify it if approve
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L199))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L209))
 
 ### plannerAgent
 
@@ -129,6 +135,7 @@ plannerAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<string> raises <std::agents::planApprove, std::guard, std::run>
 ```
 
@@ -148,6 +155,7 @@ Generate an Agency program that composes agents to solve a complex task,
 | provider | `string` | "" | Provider for the planning model, ignored when model is empty. |
 | session | `string` | "" | Named conversation for the planning call, unused when a seed plan is given. |
 | extraTools | `any[]` | [] | Tools added to the planning call only. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the planner's tools and the agents it calls, or null for none. The generated program runs apart and does not get them. |
 
 **Returns:** `Result<string>`
 
@@ -155,4 +163,4 @@ Generate an Agency program that composes agents to solve a complex task,
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L238))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/planner.agency#L249))

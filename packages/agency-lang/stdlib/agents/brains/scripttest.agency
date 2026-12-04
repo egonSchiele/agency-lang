@@ -21,8 +21,8 @@
 import { TypeCheckDiagnostic, runCode, typecheck } from "std::agency"
 import { agencyCodingAgent } from "std::agents/agency/coding"
 import { minimalBrain } from "std::agents/brains/minimal"
-import { AgentSettings } from "std::agents/brains/settings"
-import { getAgentCwd } from "std::index"
+import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
+import { getAgentCwd, FileLimits } from "std::index"
 import { Attachment, ensureSystemMessage } from "std::thread"
 
 static const SCRIPT_PRIMER = """
@@ -107,11 +107,12 @@ export def runAgency(source: string): Result {
   return runCode(source, cwd: getAgentCwd(), dir: getAgentCwd())
 }
 
-export def agencyScript(task: string): Result {
+export def agencyScript(task: string, fileLimits: FileLimits | null = null): Result {
   """
   Have a separate writer write a short Agency program for a task, run it, and return the program's result and its source. The writer writes Agency only, so do not ask it for Python or a shell script. Each file the program reads or writes and each command it runs asks for approval as your other tools do. The writer does not see this conversation, so the task must name every file and say what result to return.
 
   @param task - What the program should do and return, with every file path it needs
+  @param fileLimits - File limits bound on the writer's file tools, or null for none
   """
   // `strict` checks the draft against the rules the separate process
   // enforces, so a program that passes the writer's checks also compiles
@@ -121,6 +122,7 @@ export def agencyScript(task: string): Result {
     strict: true,
     maxCost: SCRIPT_MAX_COST,
     maxTime: SCRIPT_MAX_TIME,
+    fileLimits: fileLimits,
   )
   if (written is failure(err)) {
     return failure("The Agency writer could not write the program: ${err}")
@@ -150,5 +152,5 @@ export def scripttestBrain(
   @param extraTools - Tools added to the brain's own
   """
   ensureSystemMessage(SCRIPT_PRIMER)
-  return minimalBrain(prompt, settings, [runAgency, agencyScript, ...extraTools])
+  return minimalBrain(prompt, settings, [runAgency, agencyScript.partial(fileLimits: fileLimitsOf(settings)), ...extraTools])
 }

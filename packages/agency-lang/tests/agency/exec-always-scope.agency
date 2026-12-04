@@ -25,8 +25,7 @@ def decide(policy: Policy, intr: any): string {
 const PNPM_RUN_IN_PROJ: Policy = {
   "std::exec": [{
     match: { command: "pnpm", args: ["run", "**"], cwd: "{/proj,/proj/**}" },
-    action: "approve",
-    matchDotFolders: true
+    action: "approve"
   }]
 }
 

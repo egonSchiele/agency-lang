@@ -15,14 +15,20 @@ are in `std::agents/lib/expertGuidance`.
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the Agency expert's documentation and source-checking tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the tools that read files, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/expert.agency#L19))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/expert.agency#L20))
 
 ### agencyExpertAgent
 
@@ -37,6 +43,7 @@ agencyExpertAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<ExpertGuidance>
 ```
 
@@ -55,9 +62,10 @@ Consult an Agency-language specialist: return the syntax rules and
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
 | session | `string` | "" | Session name to share a thread across calls, or "" for isolated |
 | extraTools | `any[]` | [] | Extra tools to offer the LLM, appended to the built-in set |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the tools that read files, or null for none |
 
 **Returns:** `Result<ExpertGuidance>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/expert.agency#L54))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/expert.agency#L58))

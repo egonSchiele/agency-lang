@@ -4,7 +4,7 @@
   subagents. For benchmarks and sandboxed runs, where every tool definition
   and prompt line is paid for on every request.
 */
-import { AgentSettings, commandJudgeOf, promptFor } from "std::agents/brains/settings"
+import { AgentSettings, commandJudgeOf, fileLimitsOf, promptFor } from "std::agents/brains/settings"
 import { modelOptions } from "std::llm"
 import { AGENT_SPILL_OVER } from "std::agents/lib/shared"
 import { getGeneratedTools } from "std::agents/lib/learning"
@@ -26,7 +26,7 @@ export def minimalOptions(settings: AgentSettings, extraTools: any[]): any {
   return {
     ...modelOptions(settings.model, settings.provider),
     tools: [
-      ...codingFileAndShellTools(commandJudgeOf(settings)),
+      ...codingFileAndShellTools(commandJudgeOf(settings), fileLimitsOf(settings)),
       ...learnToolFor(minimalOptions, settings, extraTools),
       ...extraTools,
       ...getGeneratedTools(),

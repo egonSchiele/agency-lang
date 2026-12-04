@@ -24,10 +24,7 @@ function samePattern(a: MatchPattern, b: MatchPattern | undefined): boolean {
 
 function sameRule(a: PolicyRule, b: PolicyRule): boolean {
   return (
-    a.action === b.action &&
-    a.rejectMessage === b.rejectMessage &&
-    (a.matchDotFolders === true) === (b.matchDotFolders === true) &&
-    sameMatch(a.match, b.match)
+    a.action === b.action && a.rejectMessage === b.rejectMessage && sameMatch(a.match, b.match)
   );
 }
 

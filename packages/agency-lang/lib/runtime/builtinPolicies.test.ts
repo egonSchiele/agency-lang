@@ -6,6 +6,7 @@ import {
   BUILTIN_POLICIES,
   approveAllPolicy,
   portableBuiltinPolicy,
+  withWritesPolicy,
 } from "./builtinPolicies.js";
 import { checkPolicyExplicit, type Policy, type PolicyDirs } from "./policy.js";
 
@@ -301,7 +302,7 @@ describe("builtinPolicy", () => {
   });
 
   it("scopes 'with-writes' effects on their correct path fields", () => {
-    const p = builtinPolicy("with-writes", "/work");
+    const p = withWritesPolicy("/work");
     const scope = "{/work,/work/**}";
     // dir field. The agent home is not in scope here either: the settings
     // file is written by the same std::write, and a project scope is no
@@ -341,7 +342,7 @@ describe("builtinPolicy", () => {
   });
 
   it("scopes with-writes literally even when baseDir has glob metacharacters", () => {
-    const p = builtinPolicy("with-writes", "/a,b");
+    const p = withWritesPolicy("/a,b");
     const write = p!["std::write"];
     const pattern = write[write.length - 1].match!.dir!;
     // Inside the real directory: matches. Widened brace alternatives (/a, b): not.
@@ -504,5 +505,42 @@ describe("portableBuiltinPolicy", () => {
 
   it("portableBuiltinPolicy of an unknown name is null", () => {
     expect(portableBuiltinPolicy("nope")).toBeNull();
+  });
+});
+
+// `agency agent --policy with-writes` builds the policy with the run's
+// folder as `baseDir`. Built on `.`, the home-folder guard covers a run in
+// `~`: no write to `~/.ssh` or the agent home is approved.
+describe("with-writes in a run started in the home folder", () => {
+  const home: PolicyDirs = {
+    cwd: "/home/me",
+    agentHome: "/home/me/.agency-agent",
+    home: "/home/me",
+    agencyInstallDir: null,
+  };
+  const write = (dir: string, filename: string) => ({
+    effect: "std::write",
+    message: "m",
+    data: { dir, filename },
+    origin: "std::fs",
+  });
+  const decide = (dir: string, filename: string) =>
+    checkPolicyExplicit(builtinPolicy("with-writes", "/home/me")!, write(dir, filename), home)
+      ?.type ?? "propagate";
+
+  it("builtinPolicy builds with-writes on `.`, whatever folder it is given", () => {
+    expect(builtinPolicy("with-writes", "/home/me")).toEqual(portableBuiltinPolicy("with-writes"));
+  });
+
+  it("does not approve a write to ~/.ssh/authorized_keys", () => {
+    expect(decide("/home/me/.ssh", "authorized_keys")).not.toBe("approve");
+  });
+
+  it("does not approve a write to the agent home's settings.json", () => {
+    expect(decide("/home/me/.agency-agent", "settings.json")).not.toBe("approve");
+  });
+
+  it("still approves a write in a project folder under the home folder", () => {
+    expect(decide("/home/me/code/proj/src", "a.ts")).toBe("approve");
   });
 });

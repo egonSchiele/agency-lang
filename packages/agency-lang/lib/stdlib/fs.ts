@@ -10,6 +10,7 @@ export { prepareContainedPath as _prepareContainedPath } from "./prepareContaine
 export { resolveRedirectTarget as _resolveRedirectTarget } from "./prepareContainedPath.js";
 export { missingTarget as _missingTarget } from "./prepareContainedPath.js";
 export { prepareFile as _prepareFile } from "./prepareFile.js";
+export { realAccessesRefusal as _accessesRefusal } from "./prepareFile.js";
 
 /** `~` and `~/...` spelled with the host's home folder, as `exists` and
  *  the folder-taking tools spell them. The one-path file tools refuse `~`,

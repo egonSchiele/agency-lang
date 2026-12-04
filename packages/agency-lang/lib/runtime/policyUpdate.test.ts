@@ -97,17 +97,10 @@ describe("appendPolicyRules", () => {
     expect(missingPolicyRules(merged, recommendedAutoApprovePolicy)).toEqual({});
     expect(merged["std::read"][0]).toEqual(saved["std::read"][0]);
   });
-
-  it("treats rules that differ only in matchDotFolders as different", () => {
-    const rule = { match: { dir: "/a" }, action: "approve" as const };
-    const saved: Policy = { e: [rule] };
-    const base: Policy = { e: [{ ...rule, matchDotFolders: true }] };
-    expect(missingPolicyRules(saved, base)).toEqual(base);
-  });
 });
 
 describe("insertApproveRule", () => {
-  const rule = { match: { dir: "/a" }, action: "approve" as const, matchDotFolders: true };
+  const rule = { match: { dir: "/a" }, action: "approve" as const };
   const reject = { match: { dir: "/a/secret" }, action: "reject" as const };
   const approve = { match: { dir: "/b" }, action: "approve" as const };
   const read = (dir: string) => ({ effect: "e", message: "", data: { dir }, origin: "test" });
@@ -167,11 +160,7 @@ describe("insertApproveRule", () => {
     const dirs = resolvePolicyDirs(nodeHost());
     const readIn = (dir: string) => ({ ...read(dir), effect: "std::read" });
     expect(checkPolicy(saved, readIn("/p/src"), dirs).type).toBe("propagate");
-    const parent = {
-      match: { dir: "{/p,/p/**}" },
-      action: "approve" as const,
-      matchDotFolders: true,
-    };
+    const parent = { match: { dir: "{/p,/p/**}" }, action: "approve" as const };
     const next = insertApproveRule(saved, ["std::read"], parent);
     expect(checkPolicy(next, readIn("/p/secrets/keys"), dirs).type).toBe("reject");
     expect(checkPolicy(next, readIn("/p/src"), dirs).type).toBe("approve");

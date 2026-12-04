@@ -41,6 +41,7 @@ import {
   ghIssueLabel,
  } from "std::github"
 import { fetchMarkdown } from "std::http"
+import { FileLimits, NO_FILE_LIMITS } from "std::index"
 import { remember, recall } from "std::memory"
 import { join } from "std::path"
 import { safeBash, startJob, CommandJudge } from "std::safeBash"
@@ -115,14 +116,30 @@ static const briefDiagnosticsSkill = docsToolFromEntries("diagnostics", diagnost
 static const briefStdlibSkill = docsToolFromEntries("stdlib", stdlibEntries, brief: true).rename("agencyStdlib")
 static const briefAgentSkill = docsToolFromEntries("agent", agentEntries, brief: true).rename("agencyAgent")
 
+/** `tool` with the four file-limit lists bound to `limits`, so the model
+never sees them. Every file and shell tool a bundle hands out goes through
+it, bound even to no limits, as `commandJudge` is bound even when null.
+Pass null for no limits. */
+export def limited(tool: any, limits: FileLimits | null): any {
+  const bound = limits ?? NO_FILE_LIMITS
+  return tool.partial(
+    allowedDirs: bound.allowedDirs,
+    allowedFiles: bound.allowedFiles,
+    disallowedDirs: bound.disallowedDirs,
+    disallowedFiles: bound.disallowedFiles,
+  )
+}
+
 /** ls, glob, and grep always respect `.gitignore`. The setting is bound so
 the model cannot include ignored files by changing an argument. The model can
 still search an ignored folder by naming it as the folder to search. */
-export def readOnlyFileTools(): any[] {
+export def readOnlyFileTools(limits: FileLimits | null = null): any[] {
   """
   Return file inspection tools rooted in the agent's working directory.
+
+  @param limits - File limits to bind on the read tool, or null for none
   """
-  return [read.partial(useAgentCwd: true), ...findTools()]
+  return [limited(read.partial(useAgentCwd: true), limits), ...findTools()]
 }
 
 // The tools that list and search files. Every bundle with file tools
@@ -135,14 +152,16 @@ def findTools(): any[] {
   ]
 }
 
-export def writableFileTools(): any[] {
+export def writableFileTools(limits: FileLimits | null = null): any[] {
   """
   Return file inspection, write, and edit tools.
+
+  @param limits - File limits to bind on the read, write and edit tools, or null for none
   """
   return [
-    ...readOnlyFileTools(),
-    write.partial(useAgentCwd: true),
-    edit.partial(useAgentCwd: true),
+    ...readOnlyFileTools(limits),
+    limited(write.partial(useAgentCwd: true), limits),
+    limited(edit.partial(useAgentCwd: true), limits),
   ]
 }
 
@@ -155,11 +174,13 @@ export def writableFileTools(): any[] {
 `exec` runs one binary with arguments. Both use the agent's working directory.
 Output too long to return inline is saved, and its notice gives a path that
 `safeBash` reads like any file, so the bundle has no separate readers. */
-export def shellTools(): any[] {
+export def shellTools(limits: FileLimits | null = null): any[] {
   """
   Return command execution tools for the agent's working directory.
+
+  @param limits - File limits to bind on safeBash, or null for none
   """
-  return [modelSafeBash(null), exec.partial(useAgentCwd: true)]
+  return [modelSafeBash(null, limits), exec.partial(useAgentCwd: true)]
 }
 
 // safeBash as every agent's model gets it. `exitIsFailure` and
@@ -168,9 +189,10 @@ export def shellTools(): any[] {
 // failing test run, a grep with no match), not a tool call that failed.
 // `commandJudge` is bound even when null, so the model cannot pick a judge.
 // `outsideSandbox` is bound to "" when the host has no shell sandbox, so
-// the model sees it only when there is a sandbox to leave.
-def modelSafeBash(commandJudge: CommandJudge | null): any {
-  const bound = safeBash.partial(exitIsFailure: false, commandJudge: commandJudge)
+// the model sees it only when there is a sandbox to leave. The file limits
+// are bound too.
+def modelSafeBash(commandJudge: CommandJudge | null, limits: FileLimits | null = null): any {
+  const bound = limited(safeBash.partial(exitIsFailure: false, commandJudge: commandJudge), limits)
   if (_hasShellSandbox()) {
     return bound
   }
@@ -236,8 +258,8 @@ idempotent def readCapped(
 
 // safeBash under the name models know. `cwd` is bound to the agent's
 // working directory; a command that needs another folder starts with `cd`.
-def bashTool(commandJudge: CommandJudge | null): any {
-  return modelSafeBash(commandJudge).partial(cwd: "").rename("bash").describe(
+def bashTool(commandJudge: CommandJudge | null, limits: FileLimits | null = null): any {
+  return modelSafeBash(commandJudge, limits).partial(cwd: "").rename("bash").describe(
     "Run a bash command in the working directory. Returns stdout. When the command exits non-zero, returns stdout and stderr, then a last line `Command exited with code N`. Output is cut to its last 2000 lines or 50,000 characters; when it is cut, the full output is saved as a file, and the last line gives its path, which can be read like any file with read, tail, grep or any other command. A command still running after timeout seconds is stopped."
   )
 }
@@ -251,30 +273,32 @@ agent's working directory. There is no `ls`, `glob`, `grep`, or `exec`:
 `bash` does the listing, searching, and running, and every tool definition
 is sent with every request. An agent that uses this bundle tells the model
 so with `CODING_RULES`. */
-export def codingFileAndShellTools(commandJudge: CommandJudge | null = null): any[] {
+export def codingFileAndShellTools(commandJudge: CommandJudge | null = null, limits: FileLimits | null = null): any[] {
   """
   Return the file and shell tools for a coding agent.
 
   @param commandJudge - A decision model that may refuse a bash command too complex to review, or null for none
+  @param limits - File limits to bind on every tool, or null for none
   """
   return [
-    readCapped.rename("read"),
-    bashTool(commandJudge),
-    edit.partial(useAgentCwd: true),
-    write.partial(useAgentCwd: true, mode: "overwrite"),
+    limited(readCapped, limits).rename("read"),
+    bashTool(commandJudge, limits),
+    limited(edit.partial(useAgentCwd: true), limits),
+    limited(write.partial(useAgentCwd: true, mode: "overwrite"), limits),
   ]
 }
 
 /** Start a shell command in the background, read its output, and stop it.
 Not part of `shellTools()`: an agent that exits when its turn ends would
 stop its jobs before they finish. */
-export def jobTools(commandJudge: CommandJudge | null = null): any[] {
+export def jobTools(commandJudge: CommandJudge | null = null, limits: FileLimits | null = null): any[] {
   """
   Return the tools for running a shell command as a background job.
 
   @param commandJudge - A decision model that may refuse a command too complex to review, or null for none
+  @param limits - File limits to bind on startJob, or null for none
   """
-  return [startJob.partial(commandJudge: commandJudge), jobOutput, stopJob]
+  return [limited(startJob.partial(commandJudge: commandJudge), limits), jobOutput, stopJob]
 }
 
 /** Add these when an agent enables `spillToolResultsOver` and has neither
@@ -420,11 +444,13 @@ export def agencyDocToolsBrief(): any[] {
 
 /** `testFile` runs a saved `.test.json` harness in a subprocess.
 Use parse and typecheck for source text that has not been saved. */
-export def agencyCodeTools(): any[] {
+export def agencyCodeTools(limits: FileLimits | null = null): any[] {
   """
   Return Agency parsing, typechecking, and test-harness tools.
+
+  @param limits - File limits to bind on testFile, which reads files, or null for none
   """
-  return [typecheck, parseAST, testFile]
+  return [typecheck, parseAST, limited(testFile, limits)]
 }
 
 export def memoryTools(): any[] {

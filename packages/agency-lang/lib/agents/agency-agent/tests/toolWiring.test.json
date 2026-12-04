@@ -267,6 +267,17 @@
           "type": "exact"
         }
       ]
+    },
+    {
+      "nodeName": "agentKeepsOutOfGit",
+      "description": "The agency agent's coder and coordinator write tools, built from cliSettings, refuse a write to .git/hooks before any question.",
+      "input": "",
+      "expectedOutput": "[\"refused\",\"refused\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     }
   ]
 }

@@ -1,7 +1,7 @@
 import path from "#path";
 import { sameScopedFields, type ScopedField } from "./alwaysScope.js";
 import type { EffectSetInfo } from "./effectSets.js";
-import { escapeGlob, REST_OF_LIST } from "./policy.js";
+import { escapeGlob, REST_OF_LIST, tooBroad } from "./policy.js";
 import { isContained } from "../stdlib/isContained.js";
 
 // What the approval prompt in std::policy offers beyond "approve once":
@@ -11,22 +11,34 @@ import { isContained } from "../stdlib/isContained.js";
 
 /** Effect sets whose members only read local files, each with the words
  *  the prompt's set-wide answer uses for it: "always approve all reads in".
- *  An effect in one of them gets the set-wide answer, the folder step, and
- *  generated rules that match dot folders. Check a new entry against all
- *  three. */
+ *  An effect in one of them gets the set-wide answer and the folder step.
+ *  Check a new entry against both. */
 export const SHARED_APPROVAL_SETS: Record<string, string> = { FileRead: "all reads" };
 
 const SHARED_SET_NAMES = Object.keys(SHARED_APPROVAL_SETS);
 
-/** Effects outside a shared set that still get the folder step and rules
- *  that reach dot folders. Each entry is a decision: the folder step lets
- *  one key press widen a rule to a parent folder, so an effect such as
- *  `std::remove` must not be here. `std::exec` is, because its folder is
- *  where a program starts, and `.worktrees/x` is no riskier than `src`.
- *  Each git entry's folder is the repository a rule covers, so picking a
- *  parent folder reaches its worktrees. */
+/** Effects outside a shared set that still get the folder step. Each entry
+ *  is a decision: the folder step lets one key press widen a rule to a
+ *  parent folder, so an effect such as `std::remove` must not be here.
+ *  `std::exec` is, because its folder is where a program starts, and
+ *  `.worktrees/x` is no riskier than `src`. Writes, edits and git writes
+ *  are, so a write in `.worktrees/x` can save a rule for the repo. Each
+ *  git entry's folder is the repository a rule covers, so picking a parent
+ *  folder reaches its worktrees. Add an entry; don't reassign the list. */
 export const FOLDER_STEP_EFFECTS: string[] = [
   "std::exec",
+  "std::write",
+  "std::writeBinary",
+  "std::edit",
+  "std::git::add",
+  "std::git::commit",
+  "std::git::checkout",
+  "std::git::switch",
+  "std::git::branchCreate",
+  "std::git::branchDelete",
+  "std::git::stashPush",
+  "std::git::stashPop",
+  "std::git::restore",
   "std::git::worktreeAdd",
   "std::git::push",
   "std::git::fetch",
@@ -110,18 +122,6 @@ function withParents(folder: string): string[] {
 /** The directories `folderChoices` measures against, as the run resolved
  *  them (`PolicyDirs`). */
 export type FolderDirs = { cwd: string; home: string; agentHome: string };
-
-/** True for a folder a read grant must never cover: the home directory or
- *  the agent home, a folder holding either, or a filesystem root. A root
- *  is checked apart from the home directory because on Windows another
- *  drive's root (`D:\`) does not hold the home directory. */
-function tooBroad(folder: string, dirs: FolderDirs): boolean {
-  return (
-    isContained(dirs.home, folder) ||
-    isContained(dirs.agentHome, folder) ||
-    path.dirname(folder) === folder
-  );
-}
 
 /**
  * The folders a read rule for `value` may cover: `value`, then each parent,

@@ -586,9 +586,8 @@ describe("dot dir patterns", () => {
     expect(checkPolicy(policy, write("/somewhere/else")).type).toBe("propagate");
   });
 
-  // Not asserted: dot-led subdirectories BELOW the launch dir (`cwd/.x/...`)
-  // stay unmatched — picomatch's `**` never matches dot segments. A launch
-  // dir whose own path contains dot segments is fine (literal prefix).
+  // `**` reaches dot-led subdirectories below the launch dir too; see
+  // "dot folders" for that and for the home-folder exception.
 
   it("does not resolve `.` in non-dir fields", () => {
     const policy = {
@@ -987,31 +986,109 @@ describe("<home> dir patterns", () => {
   });
 });
 
-describe("matchDotFolders", () => {
-  const rule = (extra: object): Policy => ({
-    "std::read": [{ match: { dir: "{/p/.w,/p/.w/**}" }, action: "approve", ...extra }],
+describe("dot folders", () => {
+  const dirs = {
+    cwd: "/Users/me/perry",
+    home: "/Users/me",
+    agentHome: "/Users/me/.agency-agent",
+    agencyInstallDir: null,
+  };
+  const fileAsk = (effect: string, dir: string) => ({
+    effect,
+    message: "",
+    data: { dir },
+    origin: "",
   });
-  const read = (dir: string) => ({ effect: "std::read", message: "", data: { dir }, origin: "" });
+  const decide = (policy: Policy, interrupt: ReturnType<typeof fileAsk>, at = dirs) =>
+    checkPolicyWith(policy, interrupt, at).type;
+  const home = { ...dirs, cwd: "/Users/me" };
 
-  it("is off by default, so ** stops at a dot folder", () => {
-    expect(checkPolicy(rule({}), read("/p/.w/a/.build/x")).type).toBe("propagate");
+  it("a . rule reaches a dot folder under the run's folder", () => {
+    const policy: Policy = { "std::write": [{ match: { dir: "{.,./**}" }, action: "approve" }] };
+    expect(decide(policy, fileAsk("std::write", "/Users/me/perry/.worktrees/x/src"))).toBe(
+      "approve",
+    );
   });
 
-  it("lets ** enter dot folders when set", () => {
-    const policy = rule({ matchDotFolders: true });
-    expect(checkPolicy(policy, read("/p/.w/a/.build/x")).type).toBe("approve");
-    expect(checkPolicy(policy, read("/p/.w")).type).toBe("approve");
+  it("an absolute rule reaches a dot folder and its contents, and not its siblings", () => {
+    const policy: Policy = {
+      "std::read": [{ match: { dir: "{/p/.w,/p/.w/**}" }, action: "approve" }],
+    };
+    expect(decide(policy, fileAsk("std::read", "/p/.w/a/.build/x"))).toBe("approve");
+    expect(decide(policy, fileAsk("std::read", "/p/.wx/a"))).toBe("propagate");
   });
 
-  it("does not widen the rule sideways", () => {
-    const policy = rule({ matchDotFolders: true });
-    expect(checkPolicy(policy, read("/p/.wx/a")).type).toBe("propagate");
-    expect(checkPolicy(policy, read("/p")).type).toBe("propagate");
+  it("a reject rule reaches a dot folder", () => {
+    const policy: Policy = { "std::read": [{ match: { dir: "/p/**" }, action: "reject" }] };
+    expect(decide(policy, fileAsk("std::read", "/p/.cache/x"))).toBe("reject");
   });
 
-  it("is accepted by validatePolicy as a boolean and refused as a string", () => {
-    expect(validatePolicy(rule({ matchDotFolders: true })).success).toBe(true);
-    expect(validatePolicy(rule({ matchDotFolders: "yes" })).success).toBe(false);
+  it("a . rule in a run started in the home folder skips dot folders", () => {
+    const policy: Policy = { "std::read": [{ match: { dir: "{.,./**}" }, action: "approve" }] };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/.ssh"), home)).toBe("propagate");
+    expect(decide(policy, fileAsk("std::read", "/Users/me/code/a"), home)).toBe("approve");
+  });
+
+  it("a . rule in a run started above the home folder skips dot folders", () => {
+    const policy: Policy = { "std::read": [{ match: { dir: "{.,./**}" }, action: "approve" }] };
+    const above = { ...dirs, cwd: "/Users" };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/.ssh"), above)).toBe("propagate");
+  });
+
+  it("an absolute rule has no home exception", () => {
+    const policy: Policy = { "std::read": [{ match: { dir: "/Users/me/**" }, action: "approve" }] };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/.ssh"), home)).toBe("approve");
+  });
+
+  // Read raw, `./**` would lose its `./` and become `**`, which matches
+  // every absolute path. A pattern that names `.` is left to the `.` branch.
+  it("a ./** rule in a run started in the home folder does not reach ~/.ssh", () => {
+    const policy: Policy = { "std::read": [{ match: { dir: "./**" }, action: "approve" }] };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/.ssh/x"), home)).toBe("propagate");
+  });
+
+  it("a ./** rule covers the run's folder and nothing outside it", () => {
+    const policy: Policy = { "std::read": [{ match: { dir: "./**" }, action: "approve" }] };
+    const proj = { ...dirs, cwd: "/Users/me/proj" };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/.ssh/x"), proj)).toBe("propagate");
+    expect(decide(policy, fileAsk("std::read", "/etc"), proj)).toBe("propagate");
+    expect(decide(policy, fileAsk("std::read", "/Users/me/proj/src/a"), proj)).toBe("approve");
+  });
+
+  it("a rule that mixes . with a placeholder keeps the placeholder's alternative", () => {
+    const policy: Policy = {
+      "std::read": [{ match: { dir: "{./secrets/**,<home>/.ssh/**}" }, action: "reject" }],
+    };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/.ssh/id"))).toBe("reject");
+    expect(decide(policy, fileAsk("std::read", "/Users/me/perry/secrets/k"))).toBe("reject");
+    expect(decide(policy, fileAsk("std::read", "/Users/me/perry/src/a"))).toBe("propagate");
+  });
+
+  it("a ./sub/** rule still covers that folder of the run's folder", () => {
+    const policy: Policy = { "std::read": [{ match: { dir: "./sub/**" }, action: "approve" }] };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/perry/sub/a"))).toBe("approve");
+    expect(decide(policy, fileAsk("std::read", "/Users/me/perry/other/a"))).toBe("propagate");
+  });
+
+  it("an old rule with matchDotFolders: false still loads, and matches dot folders", () => {
+    const policy = {
+      "std::read": [{ match: { dir: "/p/**" }, action: "approve", matchDotFolders: false }],
+    };
+    expect(validatePolicy(policy).success).toBe(true);
+    expect(decide(policy as Policy, fileAsk("std::read", "/p/.cache"))).toBe("approve");
+  });
+
+  it("a list item glob matches a dot-led argument", () => {
+    const policy: Policy = {
+      "std::exec": [{ match: { command: "cat", args: ["*"] }, action: "approve" }],
+    };
+    const exec = {
+      effect: "std::exec",
+      message: "",
+      origin: "",
+      data: { command: "cat", args: [".env"] },
+    };
+    expect(checkPolicyWith(policy, exec, dirs).type).toBe("approve");
   });
 });
 
@@ -1022,13 +1099,9 @@ describe("a reject rule and a value that is a glob", () => {
     origin: "",
     data: { dir: "/proj/config", filename },
   });
-  const holed = (
-    action: "reject" | "propagate" | "approve",
-    filename: string,
-    matchDotFolders = false,
-  ): Policy => ({
+  const holed = (action: "reject" | "propagate" | "approve", filename: string): Policy => ({
     "std::read": [
-      { match: { dir: "/proj/config", filename }, action, matchDotFolders },
+      { match: { dir: "/proj/config", filename }, action },
       { match: { dir: "/proj/config" }, action: "approve" },
     ],
   });
@@ -1048,7 +1121,6 @@ describe("a reject rule and a value that is a glob", () => {
 
   it("does not let `*` name a file that starts with a dot", () => {
     expect(decide(holed("reject", ".env"), "*")).toBe("approve");
-    expect(decide(holed("reject", ".env", true), "*")).toBe("approve");
   });
 
   it("leaves an approve rule as it was", () => {

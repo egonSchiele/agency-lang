@@ -67,8 +67,9 @@ const WALL_CLOCK_HEADROOM = 30s
 const MAX_TOOL_TIME = 1h - WALL_CLOCK_HEADROOM
 
 // Drafts are built under <root>/staging/<name>-<random>, one directory
-// per designTool or writeTool call. Not a dot directory: the with-writes policy scopes
-// writes with `base/**`, and `**` does not match a dot-led segment.
+// per designTool or writeTool call. Not a dot directory: a `.` rule in a
+// run launched in the home folder does not reach dot folders, so a
+// `.staging` there would prompt on every write.
 const STAGING_DIR = "staging"
 
 const IMPL_FILE = "impl.agency"

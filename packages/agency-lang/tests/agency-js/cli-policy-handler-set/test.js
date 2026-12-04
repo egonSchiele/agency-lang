@@ -47,7 +47,6 @@ const READ_SET = ["std::read", "std::readBinary", "std::ls", "std::glob", "std::
 const parentRule = (folder) => ({
   match: { dir: `{${escapeGlob(folder)},${escapeGlob(folder)}/**}` },
   action: "approve",
-  matchDotFolders: true,
 });
 
 try {

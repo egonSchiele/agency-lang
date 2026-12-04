@@ -9,6 +9,7 @@ import {
   SAVE_DRAFT_HINT,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
+import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
 import { systemMessage } from "std::thread"
 
@@ -85,13 +86,15 @@ authoritative — consult them rather than recalling.
 
 // Read-only by design: the oracle inspects, consults, and judges, and a
 // reviewer that can edit is no longer a reviewer.
-export def buildTools(): any[] {
+export def buildTools(fileLimits: FileLimits | null = null): any[] {
   """
   Return the oracle's file, Agency-source, and web lookup tools.
+
+  @param fileLimits - File limits bound on the tools that read files, or null for none
   """
   return [
-    ...readOnlyFileTools(),
-    ...agencyCodeTools(),
+    ...readOnlyFileTools(fileLimits),
+    ...agencyCodeTools(fileLimits),
     ...agencyDocTools(),
     ...webTools(),
     ...spillTools(),
@@ -106,6 +109,7 @@ def consider(
   model: string,
   provider: string,
   extraTools: any[],
+  fileLimits: FileLimits | null,
 ): string {
   systemMessage(systemPrompt, expires: "llmCall")
   return llm(
@@ -113,7 +117,7 @@ def consider(
     llmOptions(
     model: model,
     provider: provider,
-    tools: buildTools().concat(extraTools).concat([saveDraft]),
+    tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft]),
     spillToolResultsOver: AGENT_SPILL_OVER,
     hostedTools: hostedSearchTools(model, provider),
     reasoningEffort: "high",
@@ -135,6 +139,7 @@ export handoff def oracleAgent(
   model: string = "",
   provider: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<string> {
   """
   Read the code and give a focused second opinion on a plan, design, or bug.
@@ -147,6 +152,7 @@ export handoff def oracleAgent(
   @param model - Model override, or "" for the ambient model.
   @param provider - Provider for the model override, ignored when model is empty.
   @param extraTools - Tools to add to the built-in lookup tools.
+  @param fileLimits - File limits bound on the tools that read files, or null for none.
   """
 
   // Return position: a draft the model saved reaches the guard, which
@@ -157,5 +163,6 @@ export handoff def oracleAgent(
     model: model,
     provider: provider,
     extraTools: extraTools,
+    fileLimits: fileLimits,
   )
 }

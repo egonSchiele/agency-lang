@@ -17,14 +17,20 @@ no findings, so an empty list alone does not prove the program passed.
 ### buildTools
 
 ```ts
-buildTools(): any[]
+buildTools(fileLimits: FileLimits | null = null): any[]
 ```
 
 Return the Agency verifier's file inspection and command execution tools.
 
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| fileLimits | `FileLimits \| null` | null | File limits bound on the file and shell tools, or null for none |
+
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/verifier.agency#L31))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/verifier.agency#L32))
 
 ### agencyVerifierAgent
 
@@ -38,6 +44,7 @@ agencyVerifierAgent(
   provider: string = "",
   session: string = "",
   extraTools: any[] = [],
+  fileLimits: FileLimits | null = null,
 ): Result<Feedback[]>
 ```
 
@@ -56,6 +63,7 @@ Run an Agency program and judge its result against a task.
 | provider | `string` | "" | Provider for the judgment model, ignored when model is empty. |
 | session | `string` | "" | Name a judgment conversation to reuse, or "" for an isolated thread. |
 | extraTools | `any[]` | [] | Additional tools for judging the program's result. |
+| fileLimits | `FileLimits \| null` | null | File limits bound on the file and shell tools, or null for none. |
 
 **Returns:** `Result<Feedback[]>`
 
@@ -63,4 +71,4 @@ Run an Agency program and judge its result against a task.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/verifier.agency#L94))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/verifier.agency#L100))

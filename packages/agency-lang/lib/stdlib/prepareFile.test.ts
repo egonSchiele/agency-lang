@@ -11,7 +11,7 @@ import {
 import os from "os";
 import path from "path";
 import { NO_FILE_LIMITS } from "./fileLimits.js";
-import { _prepareFile } from "./fs.js";
+import { _accessesRefusal, _prepareFile } from "./fs.js";
 
 /** Whether the temp folder's filesystem ignores case (APFS, by default). */
 function ignoresCase(): boolean {
@@ -180,5 +180,32 @@ describe("_prepareFile", () => {
     writeFileSync(path.join(fixture, "a.txt"), "x");
     const found = await _prepareFile("a.txt", "read", false, NO_FILE_LIMITS, base);
     expect(found).toEqual({ dir: fixture, filename: "a.txt" });
+  });
+});
+
+// Safe Bash's accesses are spelled through their links before the check,
+// as a file tool's path is.
+describe("_accessesRefusal", () => {
+  let fixture: string;
+  const git = { ...NO_FILE_LIMITS, disallowedDirs: ["**/.git"] };
+
+  beforeEach(() => {
+    fixture = realpathSync(mkdtempSync(path.join(os.tmpdir(), "accesses-")));
+    mkdirSync(path.join(fixture, ".git", "hooks"), { recursive: true });
+    symlinkSync(path.join(fixture, ".git"), path.join(fixture, "g"));
+  });
+
+  afterEach(() => {
+    rmSync(fixture, { recursive: true, force: true });
+  });
+
+  it("refuses a write through a link into .git", async () => {
+    const accesses = [{ mode: "write", path: path.join(fixture, "g", "hooks", "pre-commit") }];
+    expect(await _accessesRefusal(accesses, git, fixture)).toContain("disallowedDirs");
+  });
+
+  it("passes an ordinary file", async () => {
+    const accesses = [{ mode: "read", path: path.join(fixture, "README.md") }];
+    expect(await _accessesRefusal(accesses, git, fixture)).toBeNull();
   });
 });

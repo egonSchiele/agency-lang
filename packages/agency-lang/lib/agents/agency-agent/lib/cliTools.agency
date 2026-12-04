@@ -9,6 +9,7 @@ import { AgentSettings, commandJudgeFor } from "std::agents/brains/settings"
 import { coordinatorOptions } from "std::agents/brains/coordinator"
 import { learnSessionTools } from "std::agents/lib/learning"
 import { jobTools, spillTools } from "std::agents/lib/toolkits"
+import { FileLimits, NO_FILE_LIMITS } from "std::index"
 import { skillsDir } from "std::skills"
 import { endTurn } from "std::thread"
 
@@ -54,14 +55,24 @@ export def setJobToolsOn(on: boolean) {
   _jobToolsOn = on
 }
 
+/** The file limits every file and shell tool of the agent is bound with:
+  `.git` folders, at any depth, are off limits, since a folder approval now
+  covers the dot folders under it (see "File limits" in
+  docs/dev/stdlib/safe-bash.md). */
+export static const AGENT_FILE_LIMITS: FileLimits = {
+  ...NO_FILE_LIMITS,
+  disallowedDirs: ["**/.git"]
+}
+
 /** The job tools for this session: none in a one-shot run, whose model
   could never read a job it started, since its turn is the whole run. A
-  job's line is judged by the judge slot's model, when one is set. */
+  job's line is judged by the judge slot's model, when one is set. It takes
+  the constant, not `cliSettings().fileLimits`: `cliSettings` calls this. */
 export def sessionJobTools(): any[] {
   if (!_jobToolsOn) {
     return []
   }
-  return jobTools(commandJudgeFor(getJudgeModel(), getJudgeProvider()))
+  return jobTools(commandJudgeFor(getJudgeModel(), getJudgeProvider()), AGENT_FILE_LIMITS)
 }
 
 // A long job read is saved and previewed. The coordinator has no shell to

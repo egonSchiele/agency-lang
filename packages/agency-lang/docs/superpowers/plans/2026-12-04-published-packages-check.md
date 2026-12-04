@@ -439,3 +439,23 @@ compile.
   `packages/agency-lang/scripts/`. `--package` checks only that tarball,
   with the stale-entry rule off.
 - The lora follow-up is the last step of publishing, not a later chore.
+
+## As built
+
+Where the code differs from the plan above:
+
+- **The policy goes in with `--policy <file>`, not `AGENCY_RUN_POLICY`.**
+  `agency run` clears an inherited `AGENCY_RUN_POLICY` and sets its own, so
+  the variable never reaches the program.
+- **The child's `agency.json` is empty.** `generateImageLocal` sends only
+  the ControlNet's name and never reads `client.controlnetsDir`; only the
+  Python check needs the folder, and it checks the name, not the folder.
+- **The test is `lib/cli/localServeContract.spawn.test.ts`**, after the
+  other tests that run the built CLI.
+- **What it catches, checked by undoing #1616:** the image requests and all
+  five vision routes are refused for `max_tokens`. The speech check does
+  not refuse unknown fields, so for speech the no-length assertion is the
+  guard.
+- **One PR instead of three**, at your request. lora 0.0.1 is in the
+  known-broken list, and the follow-up that removes it comes after 0.0.2
+  is published.

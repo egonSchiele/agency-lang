@@ -1349,8 +1349,9 @@ function servedAsOf(entry: ServedModel, model: Planned): ServedAs {
   return { entry, kind: model.kind, backend: model.backend, runtime: model.runtime };
 }
 
-/** What the pool needs to know about a planned model. */
-function modelPlanOf(model: Planned): ModelPlan {
+/** What the pool needs to know about a planned model. Exported for the
+ *  contract test, which plans its models the way serve does. */
+export function modelPlanOf(model: Planned): ModelPlan {
   return {
     model: model.name,
     upstreamModel: model.dir,

@@ -111,6 +111,7 @@ import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
 import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder } from "agency-lang/stdlib-lib/gitNames.js"
 import { _worktreeTarget, _cloneTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
 import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath } from "agency-lang/stdlib-lib/safeBashGh.js"
+import { _jqProblem } from "agency-lang/stdlib-lib/jqCheck.js"
 import { _ghResolveRepo } from "agency-lang/stdlib-lib/github/repo.js"
 import { _ghHasScopeQualifier } from "agency-lang/stdlib-lib/github/issues.js"
 import { GITHUB_MAX_PER_PAGE } from "agency-lang/stdlib-lib/github/args.js"
@@ -449,8 +450,9 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
     if (ghHasGlob(command)) {
       return failure("a glob in a gh line can expand to a flag, such as --jq")
     }
-    if (ghHasJq(command)) {
-      return failure("gh's --jq runs a program that can read the environment")
+    const jq = ghJqProblem(command)
+    if (jq != "") {
+      return failure(jq)
     }
     if (ghOwns(command)) {
       const gh = ghEffects(command, cwd, origin)?
@@ -4179,7 +4181,9 @@ type GhVerb = {
 }
 
 static const GH_REPO_FLAGS: string[] = ["R", "--repo"]
-static const GH_JSON_FLAGS: string[] = ["--json"]
+/** `--json`, and `--jq`, which filters what it prints. ghJqProblem has
+  already checked every jq expression on the line. */
+static const GH_JSON_FLAGS: string[] = ["--json", "q", "--jq"]
 
 /** The flags whose value gh splits at commas into a list. */
 static const GH_LIST_FLAGS: string[] = ["--label", "--match"]
@@ -4215,8 +4219,9 @@ static const GH_SEARCH_ISSUE_FIELDS: string[] = [
 // shows less of it, is listed. Left out on purpose, so a line using one
 // asks std::bash:
 // - `--web` opens a browser.
-// - `--jq`/`-q` run a jq program that can read the environment, and
-//   `--template`/`-t` is another small language. `--json` covers the need.
+// - `--template`/`-t` is another small language. `--json` and `--jq`
+//   cover the need. (`--jq` is in every row with `--json`; ghJqProblem
+//   refuses an expression that could read the environment.)
 // - `--search` on a list command takes a search query, which can name
 //   another repository or contradict `--state`. `gh search issues` covers it.
 // - `--watch` keeps `gh pr checks` running until the checks finish.
@@ -4319,7 +4324,8 @@ static const GH_LONG_NAMES: Record<string, string> = {
   X: "--method",
   t: "--title",
   b: "--body",
-  F: "--body-file"
+  F: "--body-file",
+  q: "--jq"
 }
 
 /** The reads of one pull request or issue that a view can ask for. */
@@ -4392,7 +4398,7 @@ def ghIsApi(command: SimpleCommand): boolean {
 
 // Bash expands a glob after the plan is made, so on a line that would ask
 // std::exec, `*` in a folder holding a file named `--jq=env.GITHUB_TOKEN`
-// becomes that flag. Checked before ghHasJq, which cannot see through it.
+// becomes that flag. Checked before ghJqProblem, which cannot see through it.
 def ghHasGlob(command: SimpleCommand): boolean {
   for (word in command.args) {
     if (word.tag == "glob") {
@@ -4405,23 +4411,60 @@ def ghHasGlob(command: SimpleCommand): boolean {
   return false
 }
 
+static const JQ_READS_ENVIRONMENT = "gh's --jq runs a program that can read the environment"
+/** `--jq` joined to its expression in one word. */
+static const JQ_JOINED = "--jq="
+
 // gh's --jq runs a jq program inside gh, and jq reads the environment
-// (`env.GITHUB_TOKEN`). The check looks at what gh will see: a quoted
-// `'--jq'` is a quoted word to the parser and the flag to gh. A word with
-// no literal text, such as a variable, is skipped, because splitFlags or
-// execArgs refuses it; a glob was refused by ghHasGlob. gh reads no flag
-// after `--`: `gh repo clone o/r -- --depth 1 -q` hands `-q` to git.
-def ghHasJq(command: SimpleCommand): boolean {
-  for (word in command.args) {
-    const text = ghArgText(word)
+// (`env.GITHUB_TOKEN`). Each expression must pass `_jqProblem`, an
+// allowlist of the jq names that only shape data. The check looks at what
+// gh will see: a quoted `'--jq'` is a quoted word to the parser and the
+// flag to gh. An expression it can't read (a variable, a group of short
+// flags such as `-wq`, or `-q` with nothing after it) has no rule. A word
+// with no literal text, such as a variable, is skipped, because
+// splitFlags or execArgs refuses it; a glob was refused by ghHasGlob. gh
+// reads no flag after `--`: `gh repo clone o/r -- --depth 1 -q` hands
+// `-q` to git.
+def ghJqProblem(command: SimpleCommand): string {
+  const args = command.args
+  let index = 0
+  while (index < args.length) {
+    const text = ghArgText(args[index])
     if (text == END_OF_FLAGS) {
-      return false
+      return ""
     }
     if (isJqFlag(text)) {
-      return true
+      const expression = jqExpression(args, index, text)
+      if (expression == null) {
+        return JQ_READS_ENVIRONMENT
+      }
+      const problem = _jqProblem(expression)
+      if (problem != "") {
+        return "${JQ_READS_ENVIRONMENT}, and ${problem}"
+      }
     }
+    index = index + 1
   }
-  return false
+  return ""
+}
+
+/* The jq expression a `--jq` flag at `index` gives gh, or null when it
+  can't be known before the line runs. */
+def jqExpression(args: Word[], index: number, text: string): string | null {
+  const word = args[index]
+  if (word is { tag: "flag" } && word.flagValue != null) {
+    return word.flagValue
+  }
+  if (text.startsWith(JQ_JOINED)) {
+    return text.slice(JQ_JOINED.length)
+  }
+  if ((text != "--jq" && text != "-q") || index + 1 >= args.length) {
+    return null
+  }
+  return match(literalWordText(args[index + 1])) {
+    success(next) => next
+    failure(_) => null
+  }
 }
 
 def ghArgText(word: Word): string {
@@ -4539,6 +4582,11 @@ def ghLongFlags(split: SplitArgs): Result<SplitArgs> {
 /* The checks on flag values that the payload relies on. */
 def ghCheckValues(key: string, verb: GhVerb, values: FlagValue[]): Result {
   for (entry in values) {
+    // A jq expression is checked by ghJqProblem, and quotes are part of
+    // its language (`select(.state == "OPEN")`).
+    if (entry.flag == "--jq") {
+      continue
+    }
     // gh writes filter values into a search query, where a `repo:` widens it.
     if (_ghHasScopeQualifier(entry.value)) {
       return failure("the value of `${entry.flag}` names another repository")

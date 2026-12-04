@@ -3455,7 +3455,7 @@ node fileTests() {
 node ghEndOfFlags() {
   return [
     planOutcome("gh repo clone o/r x -- --depth 50 -q"),
-    planReason("gh repo clone o/r x -q y"),
+    planReason("gh repo clone o/r x -q env.HOME"),
   ]
 }
 
@@ -3971,17 +3971,25 @@ node ghStaysBroad() {
   ]
 }
 
-node ghJqHasNoRule() {
+node ghJqIsChecked() {
   return [
     ghBroad("gh pr view 1 --json title --jq .title"),
     ghBroad("gh pr view 1 --json title --jq=.title"),
     ghBroad("gh pr view 1 --json title -q .title"),
+    ghBroad("gh pr view 1 --json reviews -q '[.reviews[] | select(.state == \"APPROVED\")] | length'"),
     ghBroad("gh run view 5 --json jobs --jq .jobs"),
     ghBroad("gh run view 5 --json jobs --jq=.jobs"),
-    ghBroad("gh run view 5 -wq .jobs"),
     ghBroad("gh run view 5 --json jobs '--jq' '.jobs'"),
     ghBroad("gh run view 5 --json jobs \"--jq=.jobs\""),
     ghBroad("gh run view 5 --json jobs '-q' '.jobs'"),
+    executionCommand("gh pr view 1 --json title -q '.title | ascii_downcase'"),
+    ghBroad("gh pr view 1 --json title --jq env.GITHUB_TOKEN"),
+    ghBroad("gh pr view 1 --json title --jq='$ENV.GITHUB_TOKEN'"),
+    ghBroad("gh run view 5 --json jobs '-q' '.jobs | env'"),
+    ghBroad("gh pr view 1 --json title -q \"\\\\(env.X)\""),
+    ghBroad("gh run view 5 -wq .jobs"),
+    ghBroad("gh pr view 1 --json title -q $X"),
+    ghBroad("gh pr view 1 --json title -q"),
   ]
 }
 
@@ -4090,7 +4098,7 @@ node ghPrCreateFallsBack() {
     ghExecRow("gh pr create --title t --body x --body-file pr.md --head x"),
     ghExecRow("gh pr create --title t --head x"),
     planReason("gh pr create --title t --body-file - --head x"),
-    planOutcome("gh pr create --title t --body x --head x --jq .url"),
+    planOutcome("gh pr create --title t --body x --head x --jq env.GITHUB_TOKEN"),
   ]
 }
 

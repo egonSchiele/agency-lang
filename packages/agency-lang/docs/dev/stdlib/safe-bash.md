@@ -2285,7 +2285,7 @@ and searches every repository it names. `ghLongFlags` replaces each short
 name with its long name (`GH_LONG_NAMES`), and a long name that then
 appears twice has no rule: ``gh takes `--limit` only once``.
 
-### `--jq` and `--template` have no rule
+### `--jq` is checked against an allowlist, and `--template` has no rule
 
 `gh`'s `--jq` runs a jq program inside `gh`, and jq reads the
 environment:
@@ -2297,14 +2297,25 @@ secret-value
 
 An approved read would then print any variable, `GITHUB_TOKEN` included,
 with no `std::env` question. A check for the word `env` would be a
-denylist over a small language. So a `gh` line with `--jq` or `-q` has no
-rule, on an owned subcommand or not (`ghHasJq`). The check reads the text
-of every argument, because `gh` reads a quoted `'--jq'` as the flag while
-the parser reads it as a quoted word. It counts `--jq`, `--jq=x`, and any
-group of short flags that holds a `q`, such as `-wq`. On a subcommand
-where `-q` means something else that costs one broader prompt. It stops
-at `--`, after which gh reads no flag of its own: in `gh repo clone o/r x
--- --depth 1 -q`, the `-q` is git's.
+denylist over a small language, so the check is an allowlist instead
+(`ghJqProblem`, `_jqProblem` in `lib/stdlib/jqCheck.ts`). Every name the
+expression uses must be a field (`.title`), a key of an object it builds
+(`{title, url: .url}`), a variable bound in it (`$x`, never `$ENV` or a
+`$__…` one), an `@` format, or one of the jq builtins and keywords that
+only shape their input (`select`, `map`, `length`, `join`, `if`, …).
+String text is skipped. String interpolation (`"\(…)"`), a `#`, an
+unclosed string, and an expression that can't be read before the line
+runs (a variable, `-q` with nothing after it, or a group of short flags
+such as `-wq`) have no rule. Models write `--jq` constantly, and before
+the allowlist each such line asked about the whole line.
+
+The check reads the text of every argument, because `gh` reads a quoted
+`'--jq'` as the flag while the parser reads it as a quoted word. It
+counts `--jq`, `--jq=x`, and any group of short flags that holds a `q`.
+It stops at `--`, after which gh reads no flag of its own: in `gh repo
+clone o/r x -- --depth 1 -q`, the `-q` is git's. A checked `--jq` is in
+every owned row that takes `--json`, and runs as one quoted word
+(`'--jq=.title | ascii_downcase'`). `gh api` takes none.
 
 A `gh` line with a glob word or a glob flag value has no rule either
 (`ghHasGlob`). Bash expands the glob after the plan is made, so on a line

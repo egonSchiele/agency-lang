@@ -87,7 +87,7 @@ const __globalCtx = new RuntimeContext({
   host: __host,
   logLevel: "info",
   traceConfig: {
-    program: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency"
+    program: "index.agency"
   }
 });
 const graph = __globalCtx.graph;
@@ -143,7 +143,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", "56674ee000483910235c1a768552faab32b90072885bd42bbc4938511c034a7f");
+__registerModuleFingerprint("index.agency", "237a57aae41b7be7c9de1531537bedbece952ccda7095afe0521851776e16fd8");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -180,16 +180,16 @@ __registerTool(applyAgentCwd);
 __registerTool(Call);
 async function __initializeGlobals(__run) {
   const __ctx = __run.ctx;
-  if (__ctx.globals.isInitialized("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency")) {
+  if (__ctx.globals.isInitialized("index.agency")) {
     return;
   }
-  __ctx.globals.markInitialized("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency");
+  __ctx.globals.markInitialized("index.agency");
 }
-__registerGlobalsInit("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", __initializeGlobals);
+__registerGlobalsInit("index.agency", __initializeGlobals);
 async function __registerTopLevelCallbacks(__run) {
   const __ctx = __run.ctx;
 }
-__registerCallbacksInit("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", __registerTopLevelCallbacks);
+__registerCallbacksInit("index.agency", __registerTopLevelCallbacks);
 __functionRefReviver.registry = __toolRegistry;
 const Voice = z.object({ "id": z.string(), "name": z.string(), "language": z.string(), "gender": z.string(), "grade": z.string() });
 async function __realOutput_impl(__run, outputFile) {
@@ -201,8 +201,8 @@ async function __realOutput_impl(__run, outputFile) {
   const __ctx = __run.ctx;
   let __forked;
   let __functionCompleted = false;
-  claimFrameForScope(__stack, "realOutput", "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", __run.log);
-  if (!__run.globals.isInitialized("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency")) {
+  claimFrameForScope(__stack, "realOutput", "index.agency", __run.log);
+  if (!__run.globals.isInitialized("index.agency")) {
     await __initializeGlobals(__run);
   }
   let __funcStartTime = performance.now();
@@ -211,7 +211,7 @@ async function __realOutput_impl(__run, outputFile) {
   if (__overridden !== void 0) {
     outputFile = __stack.args["outputFile"];
   }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", scopeName: "realOutput", stack: __run.stack, threads: __setupData.threads });
+  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "realOutput", stack: __run.stack, threads: __setupData.threads });
   let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
@@ -228,7 +228,7 @@ async function __realOutput_impl(__run, outputFile) {
             args: {
               outputFile
             },
-            moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency"
+            moduleId: "index.agency"
           }
         });
       });
@@ -338,7 +338,7 @@ async function __realOutput_impl(__run, outputFile) {
 }
 const realOutput = __AgencyFunction.create({
   name: "realOutput",
-  module: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency",
+  module: "index.agency",
   sourceFile: __sourceFile,
   fn: __realOutput_impl,
   params: [{
@@ -365,8 +365,8 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
   const __ctx = __run.ctx;
   let __forked;
   let __functionCompleted = false;
-  claimFrameForScope(__stack, "speak", "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", __run.log);
-  if (!__run.globals.isInitialized("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency")) {
+  claimFrameForScope(__stack, "speak", "index.agency", __run.log);
+  if (!__run.globals.isInitialized("index.agency")) {
     await __initializeGlobals(__run);
   }
   let __funcStartTime = performance.now();
@@ -389,7 +389,7 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
     format = __stack.args["format"];
     modelsDir = __stack.args["modelsDir"];
   }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", scopeName: "speak", stack: __run.stack, threads: __setupData.threads });
+  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "speak", stack: __run.stack, threads: __setupData.threads });
   let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
@@ -413,7 +413,7 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
               format,
               modelsDir
             },
-            moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency"
+            moduleId: "index.agency"
           }
         });
       });
@@ -463,14 +463,14 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
                   "sizeBytes": __stack.locals.status.sizeBytes,
                   "source": __stack.locals.status.source,
                   "dir": __stack.locals.status.dir
-                }, "./../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency");
+                }, "./index.agency");
                 if (isRejected(__handlerResult)) {
                   runner3.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run4.ctx.checkpoints.get(__resultCheckpointId) }));
                   return;
                 }
                 if (!isApproved(__handlerResult)) {
                   __self.__interruptId_3_0 = __handlerResult[0].interruptId;
-                  const __checkpointId = __run4.ctx.checkpoints.create(__run4.stack, __ctx, { moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", scopeName: "speak", stepPath: "3.0" });
+                  const __checkpointId = __run4.ctx.checkpoints.create(__run4.stack, __ctx, { moduleId: "index.agency", scopeName: "speak", stepPath: "3.0" });
                   __handlerResult[0].checkpointId = __checkpointId;
                   __handlerResult[0].checkpoint = __run4.ctx.checkpoints.get(__checkpointId);
                   runner3.halt(__handlerResult);
@@ -523,14 +523,14 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
             "voice": __stack.args.voice,
             "outputFile": __stack.locals.out,
             "format": __stack.locals.audioFormat
-          }, "./../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency");
+          }, "./index.agency");
           if (isRejected(__handlerResult)) {
             runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.checkpoints.get(__resultCheckpointId) }));
             return;
           }
           if (!isApproved(__handlerResult)) {
             __self.__interruptId_5 = __handlerResult[0].interruptId;
-            const __checkpointId = __run3.ctx.checkpoints.create(__run3.stack, __ctx, { moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", scopeName: "speak", stepPath: "5" });
+            const __checkpointId = __run3.ctx.checkpoints.create(__run3.stack, __ctx, { moduleId: "index.agency", scopeName: "speak", stepPath: "5" });
             __handlerResult[0].checkpointId = __checkpointId;
             __handlerResult[0].checkpoint = __run3.ctx.checkpoints.get(__checkpointId);
             runner2.halt(__handlerResult);
@@ -593,7 +593,7 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
 }
 const speak = __AgencyFunction.create({
   name: "speak",
-  module: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency",
+  module: "index.agency",
   sourceFile: __sourceFile,
   fn: __speak_impl,
   params: [{
@@ -670,8 +670,8 @@ async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
   const __ctx = __run.ctx;
   let __forked;
   let __functionCompleted = false;
-  claimFrameForScope(__stack, "download", "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", __run.log);
-  if (!__run.globals.isInitialized("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency")) {
+  claimFrameForScope(__stack, "download", "index.agency", __run.log);
+  if (!__run.globals.isInitialized("index.agency")) {
     await __initializeGlobals(__run);
   }
   let __funcStartTime = performance.now();
@@ -682,7 +682,7 @@ async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
     model = __stack.args["model"];
     modelsDir = __stack.args["modelsDir"];
   }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", scopeName: "download", stack: __run.stack, threads: __setupData.threads });
+  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "download", stack: __run.stack, threads: __setupData.threads });
   let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
@@ -700,7 +700,7 @@ async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
               model,
               modelsDir
             },
-            moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency"
+            moduleId: "index.agency"
           }
         });
       });
@@ -744,14 +744,14 @@ async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
             "sizeBytes": __stack.locals.status.sizeBytes,
             "source": __stack.locals.status.source,
             "dir": __stack.locals.status.dir
-          }, "./../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency");
+          }, "./index.agency");
           if (isRejected(__handlerResult)) {
             runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.checkpoints.get(__resultCheckpointId) }));
             return;
           }
           if (!isApproved(__handlerResult)) {
             __self.__interruptId_3 = __handlerResult[0].interruptId;
-            const __checkpointId = __run3.ctx.checkpoints.create(__run3.stack, __ctx, { moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", scopeName: "download", stepPath: "3" });
+            const __checkpointId = __run3.ctx.checkpoints.create(__run3.stack, __ctx, { moduleId: "index.agency", scopeName: "download", stepPath: "3" });
             __handlerResult[0].checkpointId = __checkpointId;
             __handlerResult[0].checkpoint = __run3.ctx.checkpoints.get(__checkpointId);
             runner2.halt(__handlerResult);
@@ -825,7 +825,7 @@ async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
 }
 const download = __AgencyFunction.create({
   name: "download",
-  module: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency",
+  module: "index.agency",
   sourceFile: __sourceFile,
   fn: __download_impl,
   params: [{
@@ -860,13 +860,13 @@ async function __voices_impl(__run) {
   const __ctx = __run.ctx;
   let __forked;
   let __functionCompleted = false;
-  claimFrameForScope(__stack, "voices", "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", __run.log);
-  if (!__run.globals.isInitialized("../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency")) {
+  claimFrameForScope(__stack, "voices", "index.agency", __run.log);
+  if (!__run.globals.isInitialized("index.agency")) {
     await __initializeGlobals(__run);
   }
   let __funcStartTime = performance.now();
   __takeArgOverrides(__ctx, __stack, []);
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency", scopeName: "voices", stack: __run.stack, threads: __setupData.threads });
+  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "voices", stack: __run.stack, threads: __setupData.threads });
   let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
@@ -881,7 +881,7 @@ async function __voices_impl(__run) {
           data: {
             functionName: "voices",
             args: {},
-            moduleId: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency"
+            moduleId: "index.agency"
           }
         });
       });
@@ -940,7 +940,7 @@ async function __voices_impl(__run) {
 }
 const voices = __AgencyFunction.create({
   name: "voices",
-  module: "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency",
+  module: "index.agency",
   sourceFile: __sourceFile,
   fn: __voices_impl,
   params: [],
@@ -954,7 +954,7 @@ const voices = __AgencyFunction.create({
   returnSchema: () => z.array(Voice)
 }, __toolRegistry);
 var stdin_default = graph;
-const __sourceMap = { "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency:realOutput": { "1": { "line": 48, "col": 2 }, "2": { "line": 51, "col": 2 }, "3": { "line": 52, "col": 14 }, "4": { "line": 52, "col": 2 }, "5": { "line": 55, "col": 2 }, "1.0": { "line": 49, "col": 4 }, "4.0": { "line": 52, "col": 2 }, "4.1": { "line": 53, "col": 4 } }, "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency:speak": { "1": { "line": 91, "col": 2 }, "2": { "line": 92, "col": 2 }, "3": { "line": 93, "col": 2 }, "4": { "line": 102, "col": 2 }, "5": { "line": 103, "col": 2 }, "6": { "line": 109, "col": 2 }, "3.0": { "line": 94, "col": 4 }, "3.1": { "line": 100, "col": 4 } }, "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency:download": { "1": { "line": 124, "col": 2 }, "2": { "line": 125, "col": 2 }, "3": { "line": 128, "col": 2 }, "4": { "line": 134, "col": 2 }, "5": { "line": 135, "col": 2 }, "2.0": { "line": 126, "col": 4 } }, "../../../../../../../Users/adit/agency-lang/.worktrees/kokoro-0.1.2/packages/kokoro/index.agency:voices": { "1": { "line": 143, "col": 2 } } };
+const __sourceMap = { "index.agency:realOutput": { "1": { "line": 48, "col": 2 }, "2": { "line": 51, "col": 2 }, "3": { "line": 52, "col": 14 }, "4": { "line": 52, "col": 2 }, "5": { "line": 55, "col": 2 }, "1.0": { "line": 49, "col": 4 }, "4.0": { "line": 52, "col": 2 }, "4.1": { "line": 53, "col": 4 } }, "index.agency:speak": { "1": { "line": 91, "col": 2 }, "2": { "line": 92, "col": 2 }, "3": { "line": 93, "col": 2 }, "4": { "line": 102, "col": 2 }, "5": { "line": 103, "col": 2 }, "6": { "line": 109, "col": 2 }, "3.0": { "line": 94, "col": 4 }, "3.1": { "line": 100, "col": 4 } }, "index.agency:download": { "1": { "line": 124, "col": 2 }, "2": { "line": 125, "col": 2 }, "3": { "line": 128, "col": 2 }, "4": { "line": 134, "col": 2 }, "5": { "line": 135, "col": 2 }, "2.0": { "line": 126, "col": 4 } }, "index.agency:voices": { "1": { "line": 143, "col": 2 } } };
 export {
   __getCheckpoints,
   __getDebugger,

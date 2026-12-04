@@ -166,9 +166,12 @@ into adjacent memory.
 
 - `vadModelPath` turns on `params.vad`. The worker owns the `std::string`,
   so the `c_str()` handed to `whisper_full` stays valid for the whole call.
-  whisper.cpp loads the VAD model once per context and reuses it. A path
-  that does not load makes `whisper_full` return non-zero, so the promise
-  rejects.
+  whisper.cpp keeps the first VAD model that loads on a context
+  (`state->vad_context`) and ignores `vad_model_path` after that, for the
+  life of the handle. Until one has loaded, a path that does not load makes
+  `whisper_full` return non-zero, so the promise rejects. Today there is
+  only one VAD file, so this does not matter; a second one would need its
+  own handle, or a change to how handles are cached.
 - `beamSize` 1 means greedy decoding; 2 to 8 means beam search. whisper.cpp
   runs at most 8 decoders (`WHISPER_MAX_DECODERS`, not in the public
   header). Out-of-range values throw a `TypeError` before the worker is

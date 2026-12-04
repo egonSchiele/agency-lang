@@ -248,9 +248,19 @@ describe.skipIf(!READY)("addon: options", () => {
   });
 
   it("rejects the promise when the VAD model cannot be loaded", async () => {
-    await expect(
-      m.transcribe(ONE_SECOND_SILENCE, { vadModelPath: "/nonexistent/vad.bin" }),
-    ).rejects.toThrow(/non-zero status/);
+    // Its own handle: whisper.cpp keeps the first VAD model that loads on a
+    // context and ignores vad_model_path after that, so on the shared handle
+    // this would pass or fail depending on test order.
+    const fresh = new WhisperModel(MODEL_PATH);
+    try {
+      await expect(
+        fresh.transcribe(ONE_SECOND_SILENCE, {
+          vadModelPath: "/nonexistent/vad.bin",
+        }),
+      ).rejects.toThrow(/non-zero status/);
+    } finally {
+      fresh.free();
+    }
   }, 30_000);
 
   it.skipIf(!existsSync(VAD_MODEL_PATH))(

@@ -136,7 +136,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "adec17d9b8cddef8f01323c2a1c859f072c908c6cd4b75c4d558127b83d8c527");
+__registerModuleFingerprint("index.agency", "5b10591603c61e23b5b50789ac1612ae0a08247407165695e83b42d02d581737");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -335,14 +335,14 @@ const transcribe = __AgencyFunction.create({
   }],
   toolDefinition: {
     name: "transcribe",
-    description: "No description provided.",
-    schema: z.object({ "filepath": z.string(), "language": __paramSchema(z.string(), null, '""', true), "model": __paramSchema(z.string(), null, '"base.en"', true), "vad": __paramSchema(z.boolean(), null, "true", true), "beamSize": __paramSchema(z.number(), null, "5", true) })
+    description: `Transcribe an audio file locally with Whisper. Nothing is uploaded.`,
+    schema: z.object({ "filepath": __paramSchema(z.string(), "Path to an audio file ffmpeg can read, such as mp3, m4a, wav, or webm", null, false), "language": __paramSchema(z.string(), 'ISO 639-1 code such as "en". Leave empty to detect the language.', '""', true), "model": __paramSchema(z.string(), 'Whisper model name, such as "base.en" or "large-v3"', '"base.en"', true), "vad": __paramSchema(z.boolean(), "Cut out silence before transcribing, so Whisper does not make up text for pauses", "true", true), "beamSize": __paramSchema(z.number(), "1 for greedy decoding, or 2 to 8 for beam search with that many beams", "5", true) })
   },
   exported: true,
   returnSchema: () => z.string()
 }, __toolRegistry);
 var stdin_default = graph;
-const __sourceMap = { "index.agency:transcribe": { "1": { "line": 33, "col": 2 } } };
+const __sourceMap = { "index.agency:transcribe": { "1": { "line": 39, "col": 2 } } };
 export {
   __getCheckpoints,
   __getDebugger,

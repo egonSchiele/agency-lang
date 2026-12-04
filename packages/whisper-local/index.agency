@@ -27,9 +27,15 @@ reuse the local file with no network access.
 import { transcribe as transcribeImpl } from "./dist/src/transcribe.js"
 
 /// Transcribe an audio file locally using whisper.cpp. No network at runtime.
-/// `vad` cuts out silence before transcribing, and `beamSize` is the number
-/// of beams for beam search (1 for greedy decoding, up to 8). Both are on by
-/// default because they keep Whisper from repeating itself on pauses.
 export def transcribe(filepath: string, language: string = "", model: string = "base.en", vad: boolean = true, beamSize: number = 5): string {
+  """
+  Transcribe an audio file locally with Whisper. Nothing is uploaded.
+
+  @param filepath - Path to an audio file ffmpeg can read, such as mp3, m4a, wav, or webm
+  @param language - ISO 639-1 code such as "en". Leave empty to detect the language.
+  @param model - Whisper model name, such as "base.en" or "large-v3"
+  @param vad - Cut out silence before transcribing, so Whisper does not make up text for pauses
+  @param beamSize - 1 for greedy decoding, or 2 to 8 for beam search with that many beams
+  """
   return transcribeImpl(filepath, language, model, { vad: vad, beamSize: beamSize })
 }

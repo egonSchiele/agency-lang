@@ -222,7 +222,11 @@ On this Mac, with `large-v3` and Metal:
 
 ## After this ships: Chisel
 
-A separate Chisel PR: bump `@agency-lang/whisper-local` to `^0.0.5`, note
-in the README that the build must be run again, and check that dictation
-works. Chisel's `speech.agency` calls `transcribe(path, "en", model)`, so
+Release order: agency-lang 0.52.0 first (the regenerated `index.js`
+imports `_prepareFileFor`, which 0.51.1 does not export), then
+whisper-local 0.0.5, whose `peerDependencies` now ask for `>=0.52.0`.
+
+A separate Chisel PR: bump `agency-lang` to `^0.52.0` and
+`@agency-lang/whisper-local` to `^0.0.5`, note in the README that the
+build must be run again, and check that dictation works. Chisel's `speech.agency` calls `transcribe(path, "en", model)`, so
 it gets the new defaults with no code change.

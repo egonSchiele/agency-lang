@@ -2,7 +2,7 @@
   "tests": [
     {
       "nodeName": "main",
-      "description": "a brief docsSkill lists one line per page, by its absolute path, with no XML; the writer's tutorial is readable from the package, and a missing prompt file is a failure",
+      "description": "a brief docsSkill lists one line per page, by its relative path, with no XML and the folder named once; the writer's tutorial is readable from the package, and a missing prompt file is a failure",
       "input": "",
       "expectedOutput": "[true,false,true,true,true,true,true,false,true]",
       "evaluationCriteria": [{ "type": "exact" }]

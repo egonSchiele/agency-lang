@@ -1,6 +1,28 @@
 {
   "tests": [
     {
+      "nodeName": "skillsToolRelativeClimbRefused",
+      "description": "the skills tool joins a relative path to its folder and refuses one that climbs out of it",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeAstCreatesFolders",
+      "description": "writeAST to a path in folders that do not exist yet creates them once approved",
+      "input": "",
+      "expectedOutput": "\"true\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "roundTripOnePath",
       "description": "a write and a read of one path round-trip",
       "input": "",

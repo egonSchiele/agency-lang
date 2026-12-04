@@ -2,10 +2,6 @@ import { mkdir, remove } from "std::fs"
 import { exists, exec } from "std::shell"
 import { skillsDir, commandsDir } from "std::skills"
 
-// Each <location> is the absolute path the tool reads.
-static const STD_DIR = __dirname + "/skills-dir-fixture/std"
-static const FLAT_DIR = __dirname + "/skills-dir-fixture/flat"
-
 def stdDesc(): string {
   const tool = skillsDir(__dirname + "/skills-dir-fixture/std", "standard") with approve
   return tool.description
@@ -25,13 +21,13 @@ node standardHasNamedSkill(): boolean {
   const d = stdDesc()
   return d.includes("<name>hello-world</name>")
       && d.includes("<description>Greet the world.</description>")
-      && d.includes("<location>${STD_DIR}/hello-world/SKILL.md</location>")
+      && d.includes("<location>hello-world/SKILL.md</location>")
 }
 
 node standardFallsBackToDirNameWhenNoFrontmatter(): boolean {
   const d = stdDesc()
   return d.includes("<name>bare-skill</name>")
-      && d.includes("<location>${STD_DIR}/bare-skill/SKILL.md</location>")
+      && d.includes("<location>bare-skill/SKILL.md</location>")
 }
 
 node standardFallsBackToDirNameWhenNameAbsent(): boolean {
@@ -49,20 +45,20 @@ node standardFallsBackToDirNameWhenNameEmpty(): boolean {
 node flatHasNamedSkill(): boolean {
   const d = flatDesc()
   return d.includes("<name>greet</name>")
-      && d.includes("<location>${FLAT_DIR}/greet.md</location>")
+      && d.includes("<location>greet.md</location>")
 }
 
 node flatFallsBackToTitle(): boolean {
   const d = flatDesc()
   return d.includes("<name>vitepress-style</name>")
-      && d.includes("<location>${FLAT_DIR}/title-only.md</location>")
+      && d.includes("<location>title-only.md</location>")
 }
 
 node flatFallsBackToFilenameWhenNoFrontmatter(): boolean {
   const d = flatDesc()
   return d.includes("<name>no-frontmatter.md</name>")
       && d.includes("<description></description>")
-      && d.includes("<location>${FLAT_DIR}/no-frontmatter.md</location>")
+      && d.includes("<location>no-frontmatter.md</location>")
 }
 
 node flatXmlEscapesDescription(): boolean {

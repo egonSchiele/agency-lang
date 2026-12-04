@@ -1,7 +1,7 @@
 import { filter, map } from "std::array"
 import { mkdir } from "std::fs"
 import { frontmatter } from "std::markdown"
-import { join } from "std::path"
+import { isAbsolute, join } from "std::path"
 import { exists } from "std::shell"
 
 // `skillsDir` / `commandsDir` raise ONE approval interrupt up front
@@ -222,15 +222,14 @@ export def skillsToolFromEntries(
   @param name - Override the directory-derived tool name, with punctuation replaced by underscores and a 64-character limit.
   @param brief - List each file as one `path - description` line instead of XML.
   """
-  // The tool takes one path, and a relative one would be read from the
-  // run's working folder, so every location is listed absolute.
-  const located = [{ ...entry, location: join(dir, entry.location) } for entry in entries]
+  // Locations stay relative and the folder is named once: the tool joins a
+  // relative `file` to `dir` itself.
   let description = ""
   if (brief) {
-    const briefLines = [briefEntry(entry) for entry in located]
-    description = "Read a file by passing its path as `file` to the tool. Files:\n" + briefLines.join("\n")
+    const briefLines = [briefEntry(entry) for entry in entries]
+    description = "Read a file in '${dir}' by passing its path as `file` to the tool. Files:\n" + briefLines.join("\n")
   } else {
-    const lines = map(located) as entry {
+    const lines = map(entries) as entry {
       return renderEntry(entry)
     }
     const header = "Read a skill file from the skills directory '${dir}' by passing its <location> as `file` to the tool. Available skills:\n<available_skills>\n"
@@ -246,15 +245,38 @@ export def skillsToolFromEntries(
       toolName = capToolName(explicit)
     }
   }
-  // The folder is escaped so a `[`, `*` or `{` in its name stays literal
-  // and does not widen the tool to the folder's siblings. The other three
-  // lists are bound empty, so the model sees none of them.
-  return read.partial(
+  return readInFolder.partial(dir: dir).describe(description).rename(toolName)
+}
+
+// Offered with `dir` bound. A relative `file` starts at `dir`; an absolute
+// one is used as given. Either way the read is confined to `dir`, which is
+// escaped so a `[`, `*` or `{` in its name stays literal and does not widen
+// the tool to the folder's siblings. The tool takes none of the four limit
+// lists, so the model sees only `file`, `offset` and `limit`; the other
+// three are passed empty here.
+@capabilities(fileRead)
+def readInFolder(dir: string, file: string, offset: number = 0, limit: number = 0): Result {
+  """
+  Read a file.
+
+  @param dir - The folder the tool reads in
+  @param file - Path to the file
+  @param offset - 1-indexed line to start at (0 means start of file)
+  @param limit - Maximum number of lines to return (0 means read to end of file)
+  """
+  let target = file
+  if (!isAbsolute(file)) {
+    target = join(dir, file)
+  }
+  return read(
+    target,
+    offset: offset,
+    limit: limit,
     allowedDirs: [_escapeGlob(dir)],
     allowedFiles: [],
     disallowedDirs: [],
     disallowedFiles: [],
-  ).describe(description).rename(toolName)
+  )
 }
 
 // A scan's approval covers listing and reading its files, so use the
@@ -316,7 +338,7 @@ def buildSkillsTool(
 /**
 Use this to give a model access to skills without loading every body into
 its prompt. The tool description lists each skill's name, description, and
-location, an absolute path. The model passes a listed location as `file` to
+location, relative to `dir`. The model passes a listed location as `file` to
 read it.
 
 Standard skills use `<name>/SKILL.md` with `name` and `description`

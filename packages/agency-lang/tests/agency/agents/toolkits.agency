@@ -378,9 +378,9 @@ def boundValue(tool: any, name: string): any {
 }
 
 /** Whether a tool that takes the limit lists carries the agent's limits:
-  every list bound, and `disallowedDirs` bound to GIT_LIMITS'. A tool
-  confined to one fixed folder (the skills and docs tools, `allowedDirs`
-  bound) is exempt. A tool with no lists has nothing to carry. */
+  every list bound, and `disallowedDirs` bound to GIT_LIMITS'. A tool with
+  no lists has nothing to carry: the skills and docs tools take none, as
+  they are confined to their folder inside. */
 def carriesTheLimits(tool: any): boolean {
   let takesLists = false
   for (param in tool.params ?? []) {
@@ -393,10 +393,6 @@ def carriesTheLimits(tool: any): boolean {
   }
   if (showsALimitList(tool)) {
     return false
-  }
-  const allowed = boundValue(tool, "allowedDirs") ?? []
-  if (allowed.length > 0) {
-    return true
   }
   return JSON.stringify(boundValue(tool, "disallowedDirs")) == JSON.stringify(GIT_LIMITS.disallowedDirs)
 }

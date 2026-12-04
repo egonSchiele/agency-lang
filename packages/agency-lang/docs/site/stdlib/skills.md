@@ -64,7 +64,7 @@ export type SkillGroup = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L353))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L375))
 
 ### SkillCommand
 
@@ -80,7 +80,7 @@ export type SkillCommand = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L405))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L427))
 
 ### ClaudeSkillsScan
 
@@ -102,7 +102,7 @@ export type ClaudeSkillsScan = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L417))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L439))
 
 ## Effects
 
@@ -140,7 +140,7 @@ effect std::skills::save {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L558))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L580))
 
 ### std::skills::review
 
@@ -153,7 +153,7 @@ effect std::skills::review {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L652))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L674))
 
 ## Constants
 
@@ -212,7 +212,7 @@ Build a tool that lets an LLM list and read skills from a directory.
 
 Use this to give a model access to skills without loading every body into
 its prompt. The tool description lists each skill's name, description, and
-location, an absolute path. The model passes a listed location as `file` to
+location, relative to `dir`. The model passes a listed location as `file` to
 read it.
 
 Standard skills use `<name>/SKILL.md` with `name` and `description`
@@ -236,7 +236,7 @@ directory-derived names collide after sanitizing and shortening them.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L332))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L354))
 
 ### scanSkillsSubdirs
 
@@ -266,7 +266,7 @@ Every requested subdirectory gets a group, including empty or missing ones.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L364))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L386))
 
 ### scanClaudeSkills
 
@@ -300,7 +300,7 @@ The folder's scan approval covers both outputs, so reject
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L507))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L529))
 
 ### writeSkill
 
@@ -339,7 +339,7 @@ save approval. Use `designSkill` to collect feedback before saving.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L613))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L635))
 
 ### designSkill
 
@@ -385,7 +385,7 @@ approvals. Accepting the first draft makes no revision model call.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L760))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L782))
 
 ### docsEntries
 
@@ -408,7 +408,7 @@ and brief listings without rereading the packaged documentation.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L805))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L827))
 
 ### docsToolFromEntries
 
@@ -432,7 +432,7 @@ Reuse one scan to prepare full and brief docs tools for different context sizes.
 | entries | `SkillEntry[]` |  |  |
 | brief | `boolean` | false | List each page as one `path - description` line. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L814))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L836))
 
 ### docsSkill
 
@@ -451,7 +451,7 @@ Build a tool that lets an LLM read a section of the packaged Agency docs.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L830))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L852))
 
 ### bundledDocsDir
 
@@ -465,7 +465,7 @@ Use this directory to scope a handler or policy that approves packaged docs read
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L840))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L862))
 
 ### agentSkill
 
@@ -483,7 +483,7 @@ Build a tool that lets an LLM list and read an agent's packaged skills.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L848))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L870))
 
 ### agentPrompt
 
@@ -503,7 +503,7 @@ Read a prompt file packaged with the stdlib agents.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L861))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L883))
 
 ### commandsDir
 
@@ -539,7 +539,7 @@ Use `scanClaudeSkills` for the invocation switches in Claude Code SKILL.md files
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L910))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L932))
 
 ### expandSlash
 
@@ -573,4 +573,4 @@ only substitutes `$ARGUMENTS`; it runs no shell commands and ignores
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L955))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/skills.agency#L977))

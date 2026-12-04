@@ -66,6 +66,43 @@ describe("_prepareFile", () => {
     }
   });
 
+  it("refuses a link named in disallowedFiles whose target has another name", async () => {
+    mkdirSync(path.join(fixture, "shared"));
+    writeFileSync(path.join(fixture, "shared", "env.production"), "SECRET=1");
+    mkdirSync(path.join(fixture, "repo"));
+    symlinkSync("../shared/env.production", path.join(fixture, "repo", ".env"));
+    const limits = { ...NO_FILE_LIMITS, disallowedFiles: ["**/.env"] };
+    await expect(_prepareFile("repo/.env", "read", false, limits, base)).rejects.toThrow(
+      "disallowedFiles",
+    );
+  });
+
+  it("refuses a write through a .git link whose target has another name", async () => {
+    mkdirSync(path.join(fixture, "repo", "gitdir", "hooks"), { recursive: true });
+    symlinkSync("gitdir", path.join(fixture, "repo", ".git"));
+    const limits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/.git"] };
+    await expect(
+      _prepareFile("repo/.git/hooks/pre-commit", "write", true, limits, base),
+    ).rejects.toThrow("disallowedDirs");
+  });
+
+  it("spells <home> in an entry as a policy does", async () => {
+    const limits = { ...NO_FILE_LIMITS, disallowedDirs: ["<home>"] };
+    await expect(
+      _prepareFile(path.join(os.homedir(), "x.txt"), "write", true, limits, ""),
+    ).rejects.toThrow("disallowedDirs");
+  });
+
+  it.each([["~/.ssh"], ["secrets"], ["secrets/**"]])(
+    "throws on an entry that can match no path: %s",
+    async (entry) => {
+      const limits = { ...NO_FILE_LIMITS, disallowedDirs: [entry] };
+      await expect(_prepareFile("a.txt", "write", true, limits, base)).rejects.toThrow(
+        `disallowedDirs entry "${entry}" is not a path this check can match`,
+      );
+    },
+  );
+
   // `base` is a link to `fixture`, as macOS `/tmp` is to `/private/tmp`.
   it("allows a file in a folder an allowedDirs entry names through a link", async () => {
     writeFileSync(path.join(fixture, "a.txt"), "x");

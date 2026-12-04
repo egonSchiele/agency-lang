@@ -279,6 +279,21 @@ node writeAstOnePath(): boolean {
   return false
 }
 
+// writeAST asks about a path whose folders may be missing, so it creates
+// them once approved, as write does.
+node writeAstCreatesFolders(): string {
+  const file = join(freshDir("ast-new"), "new/x.agency")
+  const tree = parseAST("node main() {}")
+  if (tree is success(ast)) {
+    const w = writeAST(ast, file) with approve
+    if (w is failure(writeError)) {
+      return "failed: ${writeError}"
+    }
+    return "${exists(file)}"
+  }
+  return "parse failed"
+}
+
 // `sk[ab]` is a folder name, not a pattern: its sibling `ska` stays out,
 // and a file inside it reaches the question.
 node skillsToolGlobFolderIsLiteral(): string {
@@ -358,6 +373,21 @@ node boundListsLeaveTheSchema(): string {
   const description: string = tool.toolDefinition.description
   const listLines = description.includes("@param allowed") || description.includes("@param disallowed")
   return "${params.join(",")}|${listLines}"
+}
+
+// The skills tool joins a relative path to its folder; one that climbs out
+// with `..` is still refused before any question.
+node skillsToolRelativeClimbRefused(): string {
+  const tool = skillsToolFromEntries(join(FIXTURE, "allowed"), [])
+  handle {
+    const r = tool("../outside/secret.txt")
+    if (isFailure(r)) {
+      return classify("${r.error}")
+    }
+    return "unexpected success"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
 }
 
 // The skills tool is `read` confined to its folder: a path outside it is

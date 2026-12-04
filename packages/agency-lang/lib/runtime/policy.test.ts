@@ -1055,6 +1055,15 @@ describe("dot folders", () => {
     expect(decide(policy, fileAsk("std::read", "/Users/me/proj/src/a"), proj)).toBe("approve");
   });
 
+  it("a rule that mixes . with a placeholder keeps the placeholder's alternative", () => {
+    const policy: Policy = {
+      "std::read": [{ match: { dir: "{./secrets/**,<home>/.ssh/**}" }, action: "reject" }],
+    };
+    expect(decide(policy, fileAsk("std::read", "/Users/me/.ssh/id"))).toBe("reject");
+    expect(decide(policy, fileAsk("std::read", "/Users/me/perry/secrets/k"))).toBe("reject");
+    expect(decide(policy, fileAsk("std::read", "/Users/me/perry/src/a"))).toBe("propagate");
+  });
+
   it("a ./sub/** rule still covers that folder of the run's folder", () => {
     const policy: Policy = { "std::read": [{ match: { dir: "./sub/**" }, action: "approve" }] };
     expect(decide(policy, fileAsk("std::read", "/Users/me/perry/sub/a"))).toBe("approve");

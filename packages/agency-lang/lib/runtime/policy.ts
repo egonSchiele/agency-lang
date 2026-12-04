@@ -305,12 +305,17 @@ function matchesScalar(key: string, pattern: string, value: string, dirs: Policy
   // matches every absolute path, `~/.ssh` included, from any run folder.
   const dotOnly = DOT_FIELDS.includes(key) && path.isAbsolute(value) && namesDot(pattern);
   const raw = !dotOnly && matchesGlob(stripDotSlash(value), stripDotSlash(pattern));
+  // The placeholders are spelled here too, so a pattern that mixes them
+  // with `.` (`{./secrets/**,<home>/.ssh/**}`) keeps its other alternatives.
+  const dotPattern = PLACEHOLDER_FIELDS.includes(key)
+    ? substitutePlaceholders(pattern, dirs)
+    : pattern;
   const viaDot =
     !raw &&
     DOT_FIELDS.includes(key) &&
     matchesGlob(
       stripDotSlash(value),
-      stripDotSlash(substituteDot(pattern, dirs.cwd)),
+      stripDotSlash(substituteDot(dotPattern, dirs.cwd)),
       !tooBroad(dirs.cwd, dirs),
     );
   // The placeholder branch would read `./**` raw too (picomatch drops a

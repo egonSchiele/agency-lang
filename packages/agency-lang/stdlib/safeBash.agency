@@ -6688,6 +6688,14 @@ def isGhEffect(effect: Effect): boolean {
   return false
 }
 
+// Why `plan`'s file accesses break `limits`, or null. Its own function so
+// the folders it reads to spell each path as its real path are under a
+// `fileRead` tag, and approvedPlan's tag stays empty.
+@capabilities(fileRead)
+def limitRefusalOf(plan: Plan, limits: FileLimits, dir: string): Result<string | null> {
+  return try _accessesRefusal(accessesOf(plan.effects), limits, dir)
+}
+
 // Plan, refuse, and raise: everything safeBash and startJob do before a
 // command runs. Nothing runs until this returns success. `jobMs` is the
 // job's limit when the caller is startJob, and null for safeBash.
@@ -6755,7 +6763,7 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   // file, and `plan` keeps the narrow accesses. A plain failure, not a
   // rejection: the person said nothing. A broad line names no files, so it
   // is not checked (see "File limits" in docs/dev/stdlib/safe-bash.md).
-  const limitRefusal = (try _accessesRefusal(accessesOf(plan.effects), limits, dir))?
+  const limitRefusal = limitRefusalOf(plan, limits, dir)?
   if (limitRefusal != null) {
     return failure(limitRefusal)
   }

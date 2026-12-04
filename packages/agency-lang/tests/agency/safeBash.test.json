@@ -1897,7 +1897,7 @@
       "nodeName": "gitPushAndFetch",
       "description": "`git push <remote> <branch>` asks std::git::push, with `-u` as setUpstream; `heads/main` is a branch of that name. `git fetch <remote>` asks std::git::fetch with the remote and ref it names.",
       "input": "",
-      "expectedOutput": "[[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":true}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":true}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"heads/main\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"\"}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"main\"}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"\"}]]]]",
+      "expectedOutput": "[[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":true}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":true}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"heads/main\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"\",\"into\":\"\"}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"main\",\"into\":\"\"}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"\",\"into\":\"\"}]]]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -1930,7 +1930,62 @@
       "nodeName": "gitPushRefused",
       "description": "No rule for a push that doesn't name a remote and a branch, a branch that is a refspec or revision, a remote that is a path or URL, the forced, deleting and wider flags, or flags that run a program; fetch the same.",
       "input": "",
-      "expectedOutput": "[[\"unrecognized\",\"`git push` needs a remote and a branch, such as `git push -u origin my-branch`\"],[\"unrecognized\",\"`git push` needs a remote and a branch, such as `git push -u origin my-branch`\"],[\"unrecognized\",\"`main:main` is not a plain branch name\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"`HEAD` is not a plain branch name\"],[\"unrecognized\",\"`refs/heads/main` is not a plain branch name\"],[\"unrecognized\",\"`.` is not a plain remote name\"],[\"unrecognized\",\"`../other` is not a plain remote name\"],[\"unrecognized\",\"`https://github.com/o/r` is not a plain remote name\"],[\"unrecognized\",\"git push does not take `-f`\"],[\"unrecognized\",\"git push does not take `--force`\"],[\"unrecognized\",\"git push does not take `--force-with-lease`\"],[\"unrecognized\",\"git push does not take `--force-if-includes`\"],[\"unrecognized\",\"git push does not take `-d`\"],[\"unrecognized\",\"git push does not take `--delete`\"],[\"unrecognized\",\"git push does not take `--mirror`\"],[\"unrecognized\",\"git push does not take `--all`\"],[\"unrecognized\",\"git push does not take `--tags`\"],[\"unrecognized\",\"git push does not take `--follow-tags`\"],[\"unrecognized\",\"git push does not take `--prune`\"],[\"unrecognized\",\"git push does not take `--no-verify`\"],[\"unrecognized\",\"git push does not take `-o`\"],[\"unrecognized\",\"git push does not take `--receive-pack=x`\"],[\"unrecognized\",\"git push does not take `--exec=x`\"],[\"unrecognized\",\"git push does not take `--repo=x`\"],[\"unrecognized\",\"`main:main` is not a plain branch name\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"git fetch does not take `--all`\"],[\"unrecognized\",\"git fetch does not take `--upload-pack=x`\"],[\"unrecognized\",\"git fetch does not take `--depth`\"],[\"unrecognized\",\"git fetch does not take `--unshallow`\"],[\"unrecognized\",\"git fetch does not take `--recurse-submodules`\"],[\"unrecognized\",\"git fetch does not take `--tags`\"],[\"unrecognized\",\"`https://x/y` is not a plain remote name\"],[\"unrecognized\",\"`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list\"],[\"unrecognized\",\"`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list\"]]",
+      "expectedOutput": "[[\"unrecognized\",\"`git push` needs a remote and a branch, such as `git push -u origin my-branch`\"],[\"unrecognized\",\"`git push` needs a remote and a branch, such as `git push -u origin my-branch`\"],[\"unrecognized\",\"`main:main` is not a plain branch name\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"`HEAD` is not a plain branch name\"],[\"unrecognized\",\"`refs/heads/main` is not a plain branch name\"],[\"unrecognized\",\"`.` is not a plain remote name\"],[\"unrecognized\",\"`../other` is not a plain remote name\"],[\"unrecognized\",\"`https://github.com/o/r` is not a plain remote name\"],[\"unrecognized\",\"git push does not take `-f`\"],[\"unrecognized\",\"git push does not take `--force`\"],[\"unrecognized\",\"git push does not take `--force-with-lease`\"],[\"unrecognized\",\"git push does not take `--force-if-includes`\"],[\"unrecognized\",\"git push does not take `-d`\"],[\"unrecognized\",\"git push does not take `--delete`\"],[\"unrecognized\",\"git push does not take `--mirror`\"],[\"unrecognized\",\"git push does not take `--all`\"],[\"unrecognized\",\"git push does not take `--tags`\"],[\"unrecognized\",\"git push does not take `--follow-tags`\"],[\"unrecognized\",\"git push does not take `--prune`\"],[\"unrecognized\",\"git push does not take `--no-verify`\"],[\"unrecognized\",\"git push does not take `-o`\"],[\"unrecognized\",\"git push does not take `--receive-pack=x`\"],[\"unrecognized\",\"git push does not take `--exec=x`\"],[\"unrecognized\",\"git push does not take `--repo=x`\"],[\"unrecognized\",\"`refs/heads/main` is not a plain branch name\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"git fetch does not take `--all`\"],[\"unrecognized\",\"git fetch does not take `--upload-pack=x`\"],[\"unrecognized\",\"git fetch does not take `--depth`\"],[\"unrecognized\",\"git fetch does not take `--unshallow`\"],[\"unrecognized\",\"git fetch does not take `--recurse-submodules`\"],[\"unrecognized\",\"git fetch does not take `--tags`\"],[\"unrecognized\",\"`https://x/y` is not a plain remote name\"],[\"unrecognized\",\"`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list\"],[\"unrecognized\",\"`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitFetchIntoABranch",
+      "description": "`git fetch <remote> <ref>:<branch>` asks std::git::fetch with the branch as `into`, and runs with the branch written out as `refs/heads/<branch>`. A `+`, `HEAD`, a `refs/` name, `..` or an empty branch has no rule.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"pull/143/head\",\"into\":\"pr143\"}]]],\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit fetch origin pull/143/head:refs/heads/pr143\",[\"unrecognized\",\"`+x` is not a plain branch name\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"`HEAD` is not a plain branch name\"],[\"unrecognized\",\"`refs/heads/x` is not a plain branch name\"],[\"unrecognized\",\"`a..b` is not a plain branch name\"],[\"unrecognized\",\"`` is not a plain branch name\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitQuietCheckout",
+      "description": "`git checkout` and `git switch` take `-q` and `--quiet`, with and without a new branch.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::git::checkout\",{\"cwd\":\"/repo\",\"target\":\"pr143\",\"force\":false}]]],[\"narrow\",[[\"std::git::checkout\",{\"cwd\":\"/repo\",\"target\":\"pr143\",\"force\":false}]]],[\"narrow\",[[\"std::git::switch\",{\"cwd\":\"/repo\",\"branch\":\"x\",\"create\":true}]]],[\"narrow\",[[\"std::git::switch\",{\"cwd\":\"/repo\",\"branch\":\"x\",\"create\":false}]]],[\"narrow\",[[\"std::git::switch\",{\"cwd\":\"/repo\",\"branch\":\"x\",\"create\":true}]]]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitClone",
+      "description": "`git clone` asks std::git::clone with the URL and the real path of the new folder, which git names from the URL when none is given, in a folder with or without a repository. It runs with that path. A folder outside, existing, in `.git` or in the hooks folder has no rule, nor does a URL that isn't https or git@ (ext::, file://, a path, a host that starts with `-`), a flag that can run a program or reach more URLs, a depth that isn't a number, a branch that isn't plain, or a third word. A line of clones leaves the sandbox by itself.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::git::clone\",{\"cwd\":\"F\",\"url\":\"git@github.com:o/r.git\",\"path\":\"F/r\"}]]],[\"narrow\",[[\"std::git::clone\",{\"cwd\":\"F\",\"url\":\"https://github.com/o/r\",\"path\":\"F/named\"}]]],[\"narrow\",[\"std::git::clone\"],[]],[\"narrow\",[\"std::git::clone\"],[]],[\"broad\",\"`git clone` takes no folder in the repository's hooks folder (core.hooksPath)\"],[\"broad\",\"`git clone` takes no folder inside a `.git` folder\"],[\"broad\",\"`git clone` takes a folder that does not exist yet\"],[\"broad\",\"`git clone` takes a folder inside the folder it runs in\"],\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks clone -q https://github.com/o/r 'F/x'\",[\"unrecognized\",\"`ext::sh -c evil` is not an https or git@ URL `git clone` has a rule for\"],[\"unrecognized\",\"`file:///tmp/r` is not an https or git@ URL `git clone` has a rule for\"],[\"unrecognized\",\"`/tmp/r` is not an https or git@ URL `git clone` has a rule for\"],[\"unrecognized\",\"`git@-oProxyCommand=evil:o/r` is not an https or git@ URL `git clone` has a rule for\"],[\"unrecognized\",\"git clone does not take `--template=t`\"],[\"unrecognized\",\"git clone does not take `--upload-pack=x`\"],[\"unrecognized\",\"git clone does not take `-c`\"],[\"unrecognized\",\"git clone does not take `--recurse-submodules`\"],[\"unrecognized\",\"`git clone --depth` takes a number\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"`git clone` takes a URL and at most one folder\"],\"git needs the network to reach the remote, which the sandbox blocks.\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "fileTests",
+      "description": "`test` and `[` ask std::ls for the folder of each file a file operator names, quoted or not, both files of `-nt`, and nothing for strings and numbers; a variable beside `-n` or `!=` is a value. `-a`, `-o`, an unknown flag, an operator with no file, and a variable that could be an operator have no rule. `[` needs its closing `]`.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::ls\",{\"dir\":\"F/x\",\"recursive\":false,\"maxResults\":0}]]],[\"narrow\",[[\"std::ls\",{\"dir\":\"F/x\",\"recursive\":false,\"maxResults\":0}]]],[\"narrow\",[[\"std::ls\",{\"dir\":\"F/evil\",\"recursive\":false,\"maxResults\":0}]]],[\"narrow\",[[\"std::ls\",{\"dir\":\"F/x\",\"recursive\":false,\"maxResults\":0}],[\"std::ls\",{\"dir\":\"F/evil\",\"recursive\":false,\"maxResults\":0}]]],[\"narrow\",[[\"std::bash::readonly\",null]]],[\"narrow\",[[\"std::env\",{\"name\":\"HOME\"}]]],[[\"std::ls\",{\"dir\":\"F/x\",\"recursive\":false,\"maxResults\":0}]],[],[\"broad\",\"a `test` word with no literal text could be an operator\"],[\"unrecognized\",\"a `test` word with no literal text could be an operator\"],[\"unrecognized\",\"`test` with `-a` or `-o` has no rule; use `&&` or `||`\"],[\"unrecognized\",\"`test` has no rule for `-v`\"],[\"unrecognized\",\"`test -f` names no file\"],[\"unrecognized\",\"`test -nt` compares two files\"],[[\"std::ls\",{\"dir\":\"F/evil\",\"recursive\":false,\"maxResults\":0}]],[],[\"broad\",\"`[` needs a closing `]` as its last word\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghEndOfFlags",
+      "description": "gh reads no flag after `--`, so `gh repo clone o/r x -- --depth 50 -q` asks std::exec; a `-q` before `--` is still --jq.",
+      "input": "",
+      "expectedOutput": "[\"narrow\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]]",
       "evaluationCriteria": [
         {
           "type": "exact"

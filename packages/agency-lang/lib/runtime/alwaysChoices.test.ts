@@ -173,6 +173,7 @@ describe("sharedApprovalSet", () => {
     expect(getsFolderStep("std::git::worktreeAdd", sets)).toBe(true);
     expect(getsFolderStep("std::git::push", sets)).toBe(true);
     expect(getsFolderStep("std::git::fetch", sets)).toBe(true);
+    expect(getsFolderStep("std::git::clone", sets)).toBe(true);
     expect(getsFolderStep("std::github::prCreate", sets)).toBe(false);
   });
   it("says whether an effect is in a listed set", () => {

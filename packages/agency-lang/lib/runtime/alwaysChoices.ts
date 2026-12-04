@@ -42,6 +42,7 @@ export const FOLDER_STEP_EFFECTS: string[] = [
   "std::git::worktreeAdd",
   "std::git::push",
   "std::git::fetch",
+  "std::git::clone",
 ];
 
 /** True when a rule for `effect` may be widened to a parent folder. */

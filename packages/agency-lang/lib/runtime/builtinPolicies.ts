@@ -343,7 +343,7 @@ export function withWritesPolicy(baseDir: string): Policy {
     "std::git::stashPop": cwdRule,
     "std::git::restore": cwdRule,
     "std::git::worktreeAdd": cwdRule,
-    // No rule for std::git::push, std::git::fetch or std::github::prCreate:
+    // No rule for std::git::push, std::git::fetch, std::git::clone or std::github::prCreate:
     // they reach another computer, so they are left to the person even here.
   };
 }

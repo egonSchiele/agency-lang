@@ -1556,6 +1556,31 @@ with a `%n` conversion, modifiers or not, has no rule. A variable argument to
 `printf` would print what no `std::env` question named. `env` and
 `printenv` are not in the table, because they print the environment.
 
+## `test` and `[`
+
+`test` and `[ … ]` change nothing, but a file test tells the model
+whether a file exists and what it is. So each file a file operator names
+(`-e`, `-f`, `-d`, `-r`, `-w`, `-x`, `-s`, `-L` and the rest, and both
+sides of `-nt`, `-ot`, `-ef`) asks the question `stat` asks for it
+(`testEffects`). String and number tests (`=`, `!=`, `-n`, `-z`, `-eq`
+and the rest) ask nothing, and `test -d build || mkdir build` asks one
+`std::ls`.
+
+- **Bash removes quotes before `test` reads its words,** so `'-f'` is an
+  operator too.
+- **`-a` and `-o` have no rule.** Each is both a file test and "and"/"or",
+  and reading one the wrong way would skip a file's question. The model
+  can write `&&` and `||`.
+- **A word with no literal text has a rule only beside a value
+  operator** (`[ -n "$x" ]`, `[ "$a" = b ]`). Anywhere else a variable
+  could hold `-f` and name a file no question asked about.
+- **A flag not in the lists has no rule** (`-v` names a variable, `-t` a
+  terminal).
+- **`[` needs `]` as its last word.** tarsec 0.6.1 can't parse `[`, a
+  lone `]`, `!` or `!=` as words, so those lines still fail to parse and
+  ask `std::bash` until the parser is fixed; the rule for them is already
+  here, and tested on commands built by hand.
+
 ## A line that asks nothing
 
 When every command in a line is recognized and none raises an effect,
@@ -1730,6 +1755,7 @@ Writes:
 | `checkout <ref>` | `checkout { cwd, target, force: false }` |
 | `checkout -b <name>`, `switch -c <name>` | `switch { cwd, branch, create: true }` |
 | `switch <name>` | `switch { cwd, branch, create: false }` |
+| any of these three with `-q` or `--quiet` | the same |
 | `branch <name>` | `branchCreate { cwd, branch }` |
 | `branch -d <names>` | one `branchDelete { cwd, branch, force: false }` per name |
 | `stash`, `stash push`, with one `-m` | `stashPush { cwd, message }` |
@@ -1743,7 +1769,9 @@ Remote:
 | Command | Effect |
 |---|---|
 | `push [-u] <remote> <branch>` | `push { cwd, remote, branch, setUpstream }` |
-| `fetch <remote> [<ref>]` | `fetch { cwd, remote, ref }`, `ref` "" when left out |
+| `fetch <remote> [<ref>]` | `fetch { cwd, remote, ref, into: "" }`, `ref` "" when left out |
+| `fetch <remote> <ref>:<branch>` | `fetch { cwd, remote, ref, into: <branch> }` |
+| `clone <url> [<folder>]` | `clone { cwd, url, path }`, `path` the real path of the new folder |
 
 `commit -a` asks for the staging as well as the commit. The add's `all:
 true` describes staging everything, which is slightly more than `-a`
@@ -1817,17 +1845,41 @@ repository:
 ```
 
 **`fetch`.** The remote and ref follow push's checks. `-q` and
-`--prune` are allowed. Left out: `--all`, `--upload-pack` (names a
-program to run), `--depth`, `--unshallow`, `--recurse-submodules`,
-`--tags`, and a URL.
+`--prune` are allowed. `<ref>:<branch>` also writes the local branch
+(`git fetch origin pull/143/head:pr143`, how a pull request is fetched
+to review it). Both sides must be plain branch names, so a `+` (a forced
+update), `HEAD` or a `refs/` name has no rule; without `+`, git moves the
+branch only when it fast-forwards and never the one checked out. It runs
+as `<ref>:refs/heads/<branch>`, so git writes the branch the payload
+names instead of guessing where an unqualified name belongs. Left out:
+`--all`, `--upload-pack` (names a program to run), `--depth`,
+`--unshallow`, `--recurse-submodules`, `--tags`, and a URL.
 
-`push` and `fetch` are in their own effect set, `GitNetwork`, not
-`GitWrite`: they reach another computer, so a capability or a policy that
-names `GitWrite` doesn't start covering them. `with-writes` approves a
-worktree add in its folder and leaves push and fetch to the person. The
-three effects get the folder step (`approval-policies.md`), so an "always
-approve when" answer for a push from `.worktrees/x` can pick the
-repository.
+**`clone`.** The URL must be https (`https://host/owner/repo`) or
+`git@host:owner/repo` (`_cloneUrlProblem`): a local path or `file://`
+copies a repository the sandbox could have written, a transport such as
+`ext::` runs a program, and a host or step starting with `-` is an ssh
+option. The new folder is the one named, or the one git names from the
+URL, and it is checked as a worktree's path is (`_cloneTarget`, rules 1
+to 4 above): a clone into the hooks folder would fill it with the cloned
+files, and git would run one named `pre-commit` outside the sandbox. So
+a clone asks for the lookup too, but unlike a push it needs no
+repository: in a folder git finds no work tree in, there is no hooks or
+git folder to keep it out of. The folder is a file access, so file limits
+(`disallowedDirs: ["**/.git"]`) see it. Allowed: `-q`, `--quiet`,
+`--single-branch`, `--no-tags`, `--depth <n>`, and `-b`/`--branch` with a
+plain branch name. Left out: `--template` (its hooks are copied in and
+run on the checkout), `--upload-pack`/`-u` and `-c`/`--config` (each can
+run a program), `--recurse-submodules` (more URLs), `--separate-git-dir`,
+`--reference`, `--shared`, `--local`, `--bare` and `--mirror`.
+
+`push`, `fetch` and `clone` are in their own effect set, `GitNetwork`,
+not `GitWrite`: they reach another computer, so a capability or a policy
+that names `GitWrite` doesn't start covering them. `with-writes` approves
+a worktree add in its folder and leaves push, fetch and clone to the
+person. The four effects get the folder step (`approval-policies.md`),
+so an "always approve when" answer for a push from `.worktrees/x` can
+pick the repository.
 
 Not recognized, on purpose: a forced form (`branch -D`, `checkout -f`),
 `commit --amend` and `--no-verify`, a start point (`branch name start`,
@@ -2250,7 +2302,9 @@ rule, on an owned subcommand or not (`ghHasJq`). The check reads the text
 of every argument, because `gh` reads a quoted `'--jq'` as the flag while
 the parser reads it as a quoted word. It counts `--jq`, `--jq=x`, and any
 group of short flags that holds a `q`, such as `-wq`. On a subcommand
-where `-q` means something else that costs one broader prompt.
+where `-q` means something else that costs one broader prompt. It stops
+at `--`, after which gh reads no flag of its own: in `gh repo clone o/r x
+-- --depth 1 -q`, the `-q` is git's.
 
 A `gh` line with a glob word or a glob flag value has no rule either
 (`ghHasGlob`). Bash expands the glob after the plan is made, so on a line
@@ -3090,7 +3144,7 @@ does, and both `approvedPlan` (which raises the question) and
 | Commands | Reason |
 |---|---|
 | any `gh`: an owned row, `pr create`, a subcommand that asks `std::exec`, or a broad gh line (`--jq`) | `gh needs the network and its login, which the sandbox blocks.` |
-| a `git push` or `git fetch` a row recognized | `git needs the network to reach the remote, which the sandbox blocks.` |
+| a `git push`, `git fetch` or `git clone` a row recognized | `git needs the network to reach the remote, which the sandbox blocks.` |
 | a `git worktree add` its row recognized | `git worktree add writes git's own files, which the sandbox keeps read-only.` |
 
 A line leaves only when **every** command in it is one of these, a

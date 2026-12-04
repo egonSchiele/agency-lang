@@ -134,15 +134,20 @@ effect std::git::worktreeAdd  { cwd: string, path: string, target: string, newBr
 @alwaysUnder(cwd)
 effect std::git::push         { cwd: string, remote: string, branch: string, setUpstream: boolean }
 // Fetches from `remote` ("" for git's default), `ref` alone when it isn't "".
+// `into` is the local branch the ref is written to, or "" for none.
 @alwaysUnder(cwd)
-effect std::git::fetch        { cwd: string, remote: string, ref: string }
+effect std::git::fetch        { cwd: string, remote: string, ref: string, into: string }
+// Clones the repository at `url` into the new folder `path`. Git runs no
+// hook from the clone: hooks are never cloned.
+@alwaysUnder(cwd)
+effect std::git::clone        { cwd: string, url: string, path: string }
 
 /** Effects for reading repository state without changing it. */
 export effectSet GitRead = <std::git::status, std::git::log, std::git::diff, std::git::show, std::git::branchList, std::git::remoteList, std::git::blame, std::git::stashList>
 /** Effects for operations that change repository state. */
 export effectSet GitWrite = <std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd>
 /** Effects that reach a remote repository. No built-in policy approves them. */
-export effectSet GitNetwork = <std::git::push, std::git::fetch>
+export effectSet GitNetwork = <std::git::push, std::git::fetch, std::git::clone>
 /** All git effects. */
 export effectSet Git = <GitRead, GitWrite, GitNetwork>
 

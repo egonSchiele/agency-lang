@@ -178,6 +178,7 @@ export type Effect =
   | { name: "std::git::worktreeAdd"; payload: GitWorktreeAddPayload; lookup: string | null }
   | { name: "std::git::push"; payload: GitPushPayload; lookup: string | null }
   | { name: "std::git::fetch"; payload: GitFetchPayload; lookup: string | null }
+  | { name: "std::git::clone"; payload: GitClonePayload; lookup: string | null }
   | { name: "std::grep"; payload: GrepPayload }
   | { name: "std::read"; payload: ReadPayload }
   | { name: "std::ls"; payload: LsPayload }
@@ -451,7 +452,15 @@ export type GitPushPayload = {
 export type GitFetchPayload = {
   cwd: string;
   remote: string;
-  ref: string
+  ref: string;
+  into: string
+}
+
+/** A clone of `url` into the new folder `path`, absolute. */
+export type GitClonePayload = {
+  cwd: string;
+  url: string;
+  path: string
 }
 
 export def gitStatusEffect(payload: GitRepoPayload): Effect {
@@ -621,6 +630,15 @@ export def gitFetchEffect(payload: GitFetchPayload, lookup: string | null = null
   }
 }
 
+export def gitCloneEffect(payload: GitClonePayload, lookup: string | null = null): Effect {
+  """Build a std::git::clone approval descriptor without raising it."""
+  return {
+    name: "std::git::clone",
+    payload: payload,
+    lookup: lookup
+  }
+}
+
 // The payloads of the std::github read effects a `gh` read raises, with
 // the fields each effect declares in `std::github`. A std::github effect
 // also carries `lookup`: when the `gh` command names no repository, owner
@@ -741,6 +759,7 @@ def lookupOf(effect: Effect): string | null {
     "std::git::worktreeAdd" => effect.lookup
     "std::git::push" => effect.lookup
     "std::git::fetch" => effect.lookup
+    "std::git::clone" => effect.lookup
     "std::grep" => null
     "std::read" => null
     "std::ls" => null
@@ -1015,7 +1034,8 @@ export type FileAccess = {
 }
 
 def accessOf(effect: Effect): FileAccess | null {
-  // Every effect that is not a file effect has no access.
+  // Every effect that is not a file effect has no access. A clone writes
+  // the folder it makes, so file limits keep it out of `.git`.
   return match(effect.name) {
     "std::read" => fileAccess("read", join(effect.payload.dir, effect.payload.filename))
     "std::grep" => fileAccess("search", grepPath(effect.payload))
@@ -1024,6 +1044,7 @@ def accessOf(effect: Effect): FileAccess | null {
     "std::write" => fileAccess("write", join(effect.payload.dir, effect.payload.filename))
     "std::remove" => fileAccess("remove", effect.payload.target)
     "std::mkdir" => fileAccess("write", effect.payload.dir)
+    "std::git::clone" => fileAccess("write", effect.payload.path)
     _ => null
   }
 }

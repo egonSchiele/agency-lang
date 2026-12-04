@@ -22,8 +22,9 @@ const SHARED_SET_NAMES = Object.keys(SHARED_APPROVAL_SETS);
  *  parent folder, so an effect such as `std::remove` must not be here.
  *  `std::exec` is, because its folder is where a program starts, and
  *  `.worktrees/x` is no riskier than `src`. Writes, edits and git writes
- *  are, so a write in `.worktrees/x` can save a rule for the repo. Add an
- *  entry; don't reassign the list. */
+ *  are, so a write in `.worktrees/x` can save a rule for the repo. Each
+ *  git entry's folder is the repository a rule covers, so picking a parent
+ *  folder reaches its worktrees. Add an entry; don't reassign the list. */
 export const FOLDER_STEP_EFFECTS: string[] = [
   "std::exec",
   "std::write",
@@ -38,6 +39,9 @@ export const FOLDER_STEP_EFFECTS: string[] = [
   "std::git::stashPush",
   "std::git::stashPop",
   "std::git::restore",
+  "std::git::worktreeAdd",
+  "std::git::push",
+  "std::git::fetch",
 ];
 
 /** True when a rule for `effect` may be widened to a parent folder. */

@@ -466,17 +466,20 @@ answer to a review comment also approve `std::github::prApprove`.
 A second list, `FOLDER_STEP_EFFECTS` in the same file, names effects
 outside a listed set that get the folder step but not the set-wide
 answer: `std::exec`, the writes (`std::write`, `std::writeBinary`,
-`std::edit`) and the git writes (`add`, `commit`, `checkout`, `switch`,
-`branchCreate`, `branchDelete`, `stashPush`, `stashPop`, `restore`).
-`getsFolderStep` is true for a member of a listed set and for an effect in
-this list, and the folder step reads it. Each entry is a decision. A
-folder step on `std::remove` would let one keystroke approve removals
-across a much larger folder than the interrupt named, so it is not there.
-`std::exec` is, because its folder is where a program starts, and a
-program started in `.worktrees/x` is no riskier than one started in `src`.
-The writes and git writes are, so a write or a commit in `.worktrees/x`
-can save a rule for the repo the worktree belongs to. `ap` on every other
-effect saves the exact scope in the interrupt, with no further question.
+`std::edit`), the git writes (`add`, `commit`, `checkout`, `switch`,
+`branchCreate`, `branchDelete`, `stashPush`, `stashPop`, `restore`) and
+the git effects that reach outside the repository (`worktreeAdd`, `push`,
+`fetch`). `getsFolderStep` is true for a member of a listed set and for an
+effect in this list, and the folder step reads it. Each entry is a
+decision. A folder step on `std::remove` would let one keystroke approve
+removals across a much larger folder than the interrupt named, so it is
+not there. `std::exec` is, because its folder is where a program starts,
+and a program started in `.worktrees/x` is no riskier than one started in
+`src`. The writes and git effects are, because a git effect's folder
+names a repository: a write, a commit or a push in `.worktrees/x` can
+save a rule for the repo the worktree belongs to, and one rule then
+covers every worktree of it. `ap` on every other effect saves the exact
+scope in the interrupt, with no further question.
 
 `as` is offered only when every member of the set has the same scope as
 the effect being asked about. Each member's scope is resolved the way

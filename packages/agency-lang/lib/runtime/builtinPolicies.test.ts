@@ -322,6 +322,25 @@ describe("builtinPolicy", () => {
     expect(p!["std::git::commit"]).toEqual([{ match: { cwd: scope }, action: "approve" }]);
   });
 
+  it("with-writes approves a worktree add in its folder, and no push, fetch or pull request", () => {
+    const dirs: PolicyDirs = {
+      cwd: "/base",
+      agentHome: "/home/me/.agency-agent",
+      home: "/home/me",
+      agencyInstallDir: null,
+    };
+    const policy = builtinPolicy("with-writes", "/base")!;
+    const check = (effect: string, data: Record<string, string>) =>
+      checkPolicyExplicit(policy, { effect, message: "", data, origin: "test" }, dirs);
+    expect(check("std::git::worktreeAdd", { cwd: "/base/sub" })).toEqual({ type: "approve" });
+    expect(check("std::git::push", { cwd: "/base/sub" })?.type).not.toBe("approve");
+    expect(check("std::git::fetch", { cwd: "/base/sub" })?.type).not.toBe("approve");
+    expect(check("std::github::prCreate", { owner: "o", repo: "r" })?.type).not.toBe("approve");
+    expect(BUILTIN_POLICIES.find((p) => p.name === "with-writes")?.description).toBe(
+      "recommended + auto-approve file writes and local git changes (a worktree add included), scoped to the current directory and its children. Pushes, fetches and pull requests still ask.",
+    );
+  });
+
   it("scopes with-writes literally even when baseDir has glob metacharacters", () => {
     const p = withWritesPolicy("/a,b");
     const write = p!["std::write"];

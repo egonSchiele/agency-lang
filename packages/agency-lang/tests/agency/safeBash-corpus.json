@@ -71,7 +71,7 @@
   { "command": "git --no-pager log --oneline -5", "outcome": "narrow", "effects": ["std::git::log"] },
   { "command": "git -C lib status", "outcome": "narrow", "effects": ["std::git::status"] },
   { "command": "git --no-pager diff --stat", "outcome": "narrow", "effects": ["std::git::diff"] },
-  { "command": "git fetch origin", "outcome": "broad", "effects": ["std::bash"] },
+  { "command": "git fetch origin", "outcome": "narrow", "effects": ["std::git::fetch"] },
   { "command": "git log --oneline -5 && git status --short", "outcome": "narrow", "effects": ["std::git::log", "std::git::status"] },
   { "command": "pwd", "outcome": "narrow", "effects": ["std::bash::readonly"] },
   { "command": "pwd; ls", "outcome": "narrow", "effects": ["std::ls"] },

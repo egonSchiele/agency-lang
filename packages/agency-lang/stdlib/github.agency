@@ -301,6 +301,20 @@ effect std::github::issueComment {
   number: number;
   body: string
 }
+// Opens a pull request from `head` into `base` ("" for the repository's
+// default branch). Carries the text about to be posted: `body`, or the
+// file it comes from in `bodyFile`.
+@always(owner, repo)
+effect std::github::prCreate {
+  owner: string;
+  repo: string;
+  base: string;
+  head: string;
+  title: string;
+  body: string;
+  bodyFile: string;
+  draft: boolean
+}
 @always(owner, repo)
 effect std::github::issueUpdate {
   owner: string;

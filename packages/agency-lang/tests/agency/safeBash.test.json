@@ -1753,7 +1753,7 @@
       "nodeName": "programsAskStdExec",
       "description": "A program safeBash has no rule for asks std::exec, the question the exec tool asks. A verb a rule owns (git, find, tail) keeps its own answer, a bash builtin or a program that runs other programs asks std::bash, and so does a program fed by a pipe or an input redirect, and a lookup of `agency` in a chain, which a lone line refuses. A lone `cd ..` starts no shell, so it asks nothing. A lone `true` raises no effect and starts one, so it asks the quiet question.",
       "input": "",
-      "expectedOutput": "[[[\"std::exec\"],null],[[\"std::exec\"],null],[[\"std::exec\"],null],[[\"std::exec\"],null],[[\"std::exec\",\"std::write\"],null],[[\"std::exec\"],null],[[\"std::git::status\",\"std::exec\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `git push`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"find does not take `-delete`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"tail does not take `-f`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sh`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `env`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sudo`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a leading assignment of `FOO` changes what the command does\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the pnpm arguments are not literal\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the command word is not a literal\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`python3` reads a pipe, and std::exec cannot say what it reads\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`pnpm` reads an input redirect, and std::exec cannot say what it reads\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `agency`\"}],[[],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`hash` is a bash builtin, not a program\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`export` is a bash builtin, not a program\"}],[[\"std::bash::readonly\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `npx`\"}],[[\"std::exec\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`pnpm` reads a pipe, and std::exec cannot say what it reads\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a lookup of `agency` has no rule\"}]]",
+      "expectedOutput": "[[[\"std::exec\"],null],[[\"std::exec\"],null],[[\"std::exec\"],null],[[\"std::exec\"],null],[[\"std::exec\",\"std::write\"],null],[[\"std::exec\"],null],[[\"std::git::status\",\"std::exec\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"git push does not take `--force`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"find does not take `-delete`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"tail does not take `-f`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sh`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `env`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sudo`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a leading assignment of `FOO` changes what the command does\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the pnpm arguments are not literal\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the command word is not a literal\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`python3` reads a pipe, and std::exec cannot say what it reads\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`pnpm` reads an input redirect, and std::exec cannot say what it reads\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `agency`\"}],[[],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`hash` is a bash builtin, not a program\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`export` is a bash builtin, not a program\"}],[[\"std::bash::readonly\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `npx`\"}],[[\"std::exec\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"`pnpm` reads a pipe, and std::exec cannot say what it reads\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a lookup of `agency` has no rule\"}]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -1865,6 +1865,72 @@
       "description": "Each git write asks the effect its git tool raises. `commit -a` asks for the staging as well. `checkout -b` asks std::git::switch with create.",
       "input": "",
       "expectedOutput": "[[\"narrow\",[[\"std::git::add\",{\"cwd\":\"/repo\",\"paths\":[\"a.py\",\"b.py\"],\"all\":false}]]],[\"narrow\",[[\"std::git::add\",{\"cwd\":\"/repo\",\"paths\":[],\"all\":true}]]],[\"narrow\",[[\"std::git::add\",{\"cwd\":\"/repo\",\"paths\":[\".\"],\"all\":false}]]],[\"narrow\",[[\"std::git::add\",{\"cwd\":\"/repo\",\"paths\":[\"a.py\"],\"all\":false}]]],[\"narrow\",[[\"std::git::commit\",{\"cwd\":\"/repo\",\"message\":\"fix the bug\"}]]],[\"narrow\",[[\"std::git::add\",{\"cwd\":\"/repo\",\"paths\":[],\"all\":true}],[\"std::git::commit\",{\"cwd\":\"/repo\",\"message\":\"x y\"}]]],[\"narrow\",[[\"std::git::commit\",{\"cwd\":\"/repo\",\"message\":\"x\"}]]],[\"narrow\",[[\"std::git::checkout\",{\"cwd\":\"/repo\",\"target\":\"main\",\"force\":false}]]],[\"narrow\",[[\"std::git::switch\",{\"cwd\":\"/repo\",\"branch\":\"fix/x\",\"create\":true}]]],[\"narrow\",[[\"std::git::switch\",{\"cwd\":\"/repo\",\"branch\":\"main\",\"create\":false}]]],[\"narrow\",[[\"std::git::switch\",{\"cwd\":\"/repo\",\"branch\":\"fix/x\",\"create\":true}]]],[\"narrow\",[[\"std::git::branchCreate\",{\"cwd\":\"/repo\",\"branch\":\"newbranch\"}]]],[\"narrow\",[[\"std::git::branchDelete\",{\"cwd\":\"/repo\",\"branch\":\"old1\",\"force\":false}],[\"std::git::branchDelete\",{\"cwd\":\"/repo\",\"branch\":\"old2\",\"force\":false}]]],[\"narrow\",[[\"std::git::stashPush\",{\"cwd\":\"/repo\",\"message\":\"\"}]]],[\"narrow\",[[\"std::git::stashPush\",{\"cwd\":\"/repo\",\"message\":\"wip\"}]]],[\"narrow\",[[\"std::git::stashPop\",{\"cwd\":\"/repo\"}]]],[\"narrow\",[[\"std::git::restore\",{\"cwd\":\"/repo\",\"paths\":[\"a.py\",\"b.py\"],\"staged\":true}]]]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitWorktreeAdd",
+      "description": "`git worktree add` asks std::git::worktreeAdd with the path written absolute, also when `.worktrees` does not exist yet: a branch to check out, or `-b` with a new branch and an optional start point. It runs with `-c safe.bareRepository=explicit`.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/x\",\"target\":\"x\",\"newBranch\":\"\",\"startPoint\":\"\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/y\",\"target\":\"\",\"newBranch\":\"fix/y\",\"startPoint\":\"\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/y\",\"target\":\"\",\"newBranch\":\"fix/y\",\"startPoint\":\"origin/main\"}]]],[\"narrow\",[[\"std::git::worktreeAdd\",{\"cwd\":\"F\",\"path\":\"F/.worktrees/x\",\"target\":\"x\",\"newBranch\":\"\",\"startPoint\":\"\"}]]],\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit worktree add 'F/.worktrees/x' x\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitWorktreeAddPaths",
+      "description": "A worktree path outside the folder the command runs in (through `..`, an absolute path, or a link) or inside a `.git` folder has no rule, nor do the forced and other left-out flags, `worktree remove`, an add with no branch, a `-b` name that is not a plain branch name, `-b` on `list`, or a target or start point git reads as a shorthand (`@`, `@{-1}`, `-`).",
+      "input": "",
+      "expectedOutput": "[[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"unrecognized\",\"git worktree does not take `-B`\"],[\"unrecognized\",\"git worktree does not take `--force`\"],[\"unrecognized\",\"git worktree does not take `--detach`\"],[\"unrecognized\",\"git worktree does not take `--orphan`\"],[\"unrecognized\",\"git worktree does not take `--lock`\"],[\"unrecognized\",\"git worktree does not take `--no-checkout`\"],[\"unrecognized\",\"git worktree does not take `--track`\"],[\"unrecognized\",\"only `git worktree list` and `git worktree add` have a rule\"],[\"unrecognized\",\"`git worktree add` takes a path and a branch, or `-b <new>` and a path\"],[\"unrecognized\",\"`+x` is not a plain branch name\"],[\"unrecognized\",\"git worktree does not take `-b`\"],[\"unrecognized\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"unrecognized\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"unrecognized\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"unrecognized\",\"`@` is a revision shorthand, not a branch or commit `git worktree add` can name\"],[\"unrecognized\",\"`@{-1}` is a revision shorthand, not a branch or commit `git worktree add` can name\"],[\"unparseable\",\"Unexpected input after commands: \\\"-\\\"\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitPushAndFetch",
+      "description": "`git push <remote> <branch>` asks std::git::push, with `-u` as setUpstream; `heads/main` is a branch of that name. `git fetch <remote>` asks std::git::fetch with the remote and ref it names.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":true}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":true}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"fix/x\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::push\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"branch\":\"heads/main\",\"setUpstream\":false}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"\"}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"main\"}]]],[\"narrow\",[[\"std::git::fetch\",{\"cwd\":\"/repo\",\"remote\":\"origin\",\"ref\":\"\"}]]]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitAgainstARepo",
+      "description": "After the lookup pass in a real repository: a worktree path that is `.git` in any letter case, a link (to `.git/hooks` or out of the folder), inside `.git` after a `cd`, or under core.hooksPath has no rule; a push or fetch remote that is not configured (a bare repository from a subfolder, or `evil` with an `evil.git` beside it) has no rule. A push to `origin` from a subfolder, a new worktree and `git fetch origin` stay narrow. A bare `git fetch` or `git push` has no rule; nor does a push inside a bare repository, whatever git's version; nor a worktree in a git folder not named `.git` (`--separate-git-dir` inside the work tree).",
+      "input": "",
+      "expectedOutput": "[[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes a path inside the folder it runs in\"],[\"broad\",\"`git worktree add` takes no path inside a `.git` folder\"],[\"broad\",\"`git worktree add` takes no path in the repository's hooks folder (core.hooksPath)\"],[\"broad\",\"`evilbare` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evilbare` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evilbare` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evil` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"broad\",\"`evil` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL\"],[\"narrow\",[\"std::git::push\"],[]],[\"narrow\",[\"std::git::worktreeAdd\"],[]],[\"narrow\",[\"std::git::fetch\"],[]],[\"broad\",\"`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list\"],[\"broad\",\"`git push` needs a remote and a branch, such as `git push -u origin my-branch`\"],[\"broad\",\"git finds no work tree here (a bare repository, or no repository), so this git command has no rule\"],[\"broad\",\"`git worktree add` takes no path in the repository's git folder (git rev-parse --git-common-dir)\"],[\"broad\",\"`git worktree add` takes a path that does not exist yet\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitPushRebuilt",
+      "description": "A push runs with the refspec `refs/heads/<b>:refs/heads/<b>` and `-u` written as `--set-upstream`, so git pushes the branch the payload names. A fetch runs as written. Both run with `-c safe.bareRepository=explicit`, so git never takes a bare repository it finds by itself for the repository.",
+      "input": "",
+      "expectedOutput": "[\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push --set-upstream origin refs/heads/fix/x:refs/heads/fix/x\",\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit fetch origin main\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "gitPushRefused",
+      "description": "No rule for a push that doesn't name a remote and a branch, a branch that is a refspec or revision, a remote that is a path or URL, the forced, deleting and wider flags, or flags that run a program; fetch the same.",
+      "input": "",
+      "expectedOutput": "[[\"unrecognized\",\"`git push` needs a remote and a branch, such as `git push -u origin my-branch`\"],[\"unrecognized\",\"`git push` needs a remote and a branch, such as `git push -u origin my-branch`\"],[\"unrecognized\",\"`main:main` is not a plain branch name\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"`HEAD` is not a plain branch name\"],[\"unrecognized\",\"`refs/heads/main` is not a plain branch name\"],[\"unrecognized\",\"`.` is not a plain remote name\"],[\"unrecognized\",\"`../other` is not a plain remote name\"],[\"unrecognized\",\"`https://github.com/o/r` is not a plain remote name\"],[\"unrecognized\",\"git push does not take `-f`\"],[\"unrecognized\",\"git push does not take `--force`\"],[\"unrecognized\",\"git push does not take `--force-with-lease`\"],[\"unrecognized\",\"git push does not take `--force-if-includes`\"],[\"unrecognized\",\"git push does not take `-d`\"],[\"unrecognized\",\"git push does not take `--delete`\"],[\"unrecognized\",\"git push does not take `--mirror`\"],[\"unrecognized\",\"git push does not take `--all`\"],[\"unrecognized\",\"git push does not take `--tags`\"],[\"unrecognized\",\"git push does not take `--follow-tags`\"],[\"unrecognized\",\"git push does not take `--prune`\"],[\"unrecognized\",\"git push does not take `--no-verify`\"],[\"unrecognized\",\"git push does not take `-o`\"],[\"unrecognized\",\"git push does not take `--receive-pack=x`\"],[\"unrecognized\",\"git push does not take `--exec=x`\"],[\"unrecognized\",\"git push does not take `--repo=x`\"],[\"unrecognized\",\"`main:main` is not a plain branch name\"],[\"unrecognized\",\"`+main` is not a plain branch name\"],[\"unrecognized\",\"git fetch does not take `--all`\"],[\"unrecognized\",\"git fetch does not take `--upload-pack=x`\"],[\"unrecognized\",\"git fetch does not take `--depth`\"],[\"unrecognized\",\"git fetch does not take `--unshallow`\"],[\"unrecognized\",\"git fetch does not take `--recurse-submodules`\"],[\"unrecognized\",\"git fetch does not take `--tags`\"],[\"unrecognized\",\"`https://x/y` is not a plain remote name\"],[\"unrecognized\",\"`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list\"],[\"unrecognized\",\"`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list\"]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -2086,6 +2152,39 @@
       "description": "A gh subcommand the rule does not own asks std::exec, as before gh had a rule: the writes, gh run, gh pr create, and a line with a flag before the group.",
       "input": "",
       "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"-R\"]]]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPrCreate",
+      "description": "`gh pr create` with --title, --head, and one of --body or --body-file asks std::github::prCreate for the repository, with --body-file's file read as well. The command runs with long flag names, the title and body single-quoted so bash passes them unchanged, and --repo naming the host.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"\",\"head\":\"fix/x\",\"title\":\"Zoom\",\"body\":\"Adds zoom.\",\"bodyFile\":\"\",\"draft\":false}]],\"gh pr create --title 'Zoom' --body 'Adds zoom.' --head fix/x --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"main\",\"head\":\"fix/x\",\"title\":\"Zoom\",\"body\":\"x\",\"bodyFile\":\"\",\"draft\":true}]],\"gh pr create --title 'Zoom' --body 'x' --base main --head fix/x --draft --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"\",\"head\":\"fix/x\",\"title\":\"t\",\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"draft\":false}],[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}]],\"gh pr create --title 't' --body-file 'F/pr.md' --head fix/x --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"o\",\"repo\":\"r\",\"base\":\"\",\"head\":\"x\",\"title\":\"t\",\"body\":\"a \\\"b\\\"\\n$HOME\",\"bodyFile\":\"\",\"draft\":false}]],\"gh pr create --title 't' --body 'a \\\"b\\\"\\n$HOME' --head x --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prCreate\",{\"owner\":\"other\",\"repo\":\"repo\",\"base\":\"\",\"head\":\"x\",\"title\":\"t\",\"body\":\"x\",\"bodyFile\":\"\",\"draft\":false}]],\"gh pr create --title 't' --body 'x' --head x --repo github.com/other/repo\",[],null],\"gh pr create --title 'Don'\\\\''t zoom' --body 'x' --head x --repo github.com/o/r\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "leaveReasons",
+      "description": "A line leaves the sandbox by itself, with a fixed reason, only when every command in it is gh (owned, std::exec or broad), a recognized push, fetch or worktree add, a `cd`, or a filter reading a pipe; a line mixing kinds gives each kind's reason, in a fixed order. A line with any other command, a filter reading a file, or a broad git line stays in.",
+      "input": "",
+      "expectedOutput": "[\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"gh needs the network and its login, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks.\",\"git worktree add writes git's own files, which the sandbox keeps read-only.\",\"\",\"\",\"\",\"\",\"gh needs the network and its login, which the sandbox blocks.\",\"\",\"\",\"\",\"\",\"\",\"gh needs the network and its login, which the sandbox blocks. git needs the network to reach the remote, which the sandbox blocks.\",\"git needs the network to reach the remote, which the sandbox blocks. git worktree add writes git's own files, which the sandbox keeps read-only.\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPrCreateFallsBack",
+      "description": "A `gh pr create` the row can't describe asks std::exec, as before: no --head, a fork's owner:branch, --fill, --web, reviewers, labels, and both or neither body flags. A body read from stdin (`--body-file -`) is a line the parser can't read, so it stays broad, as before. --jq makes any gh line broad.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"unparseable\",\"Unexpected input after commands: \\\"- --head x\\\"\"],\"broad\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

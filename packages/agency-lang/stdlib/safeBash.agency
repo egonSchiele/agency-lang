@@ -48,8 +48,12 @@ import {
   gitStashPushEffect,
   gitStashPopEffect,
   gitRestoreEffect,
+  gitWorktreeAddEffect,
+  gitPushEffect,
+  gitFetchEffect,
   GhRepo,
   GhNumberPayload,
+  GhPrCreatePayload,
   GhPagedPayload,
   pendingLookups,
   ReadPayload,
@@ -103,6 +107,8 @@ import { keepOutput } from "std::spill"
 import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
 import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from "agency-lang/stdlib-lib/safeBashRemove.js"
 import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
+import { _plainBranchNameProblem, _plainRemoteNameProblem } from "agency-lang/stdlib-lib/gitNames.js"
+import { _worktreeTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
 import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath } from "agency-lang/stdlib-lib/safeBashGh.js"
 import { _ghResolveRepo } from "agency-lang/stdlib-lib/github/repo.js"
 import { _ghHasScopeQualifier } from "agency-lang/stdlib-lib/github/issues.js"
@@ -430,7 +436,7 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
   quietAssignments(command.assignments)?
   const redirect = redirectEffect(command.redirects, cwd)?
   if (name.text == "git") {
-    const git = gitEffects(command, cwd)?
+    const git = gitEffects(command, cwd, origin)?
     return success({ effects: [...git.effects, ...redirect], command: withAssignments(git.command, command.assignments) })
   }
   if (name.text == "grep") {
@@ -448,6 +454,13 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
     if (ghOwns(command)) {
       const gh = ghEffects(command, cwd, origin)?
       return success({ effects: [...gh.effects, ...redirect], command: withAssignments(gh.command, command.assignments) })
+    }
+    // A `gh pr create` the rule can't describe falls through to std::exec.
+    if (ghIsPrCreate(command)) {
+      const created = ghPrCreateRule(command, cwd, origin)
+      if (created is success(rule)) {
+        return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
+      }
     }
   }
   const effects = verbEffects(name.text, command, line, readsStdin, redirect)?
@@ -1733,6 +1746,7 @@ type CountRange = {
 static const ANY_NUMBER: CountRange = { least: 0, most: null }
 static const AT_MOST_ONE: CountRange = { least: 0, most: 1 }
 static const EXACTLY_TWO: CountRange = { least: 2, most: 2 }
+static const ONE_OR_TWO: CountRange = { least: 1, most: 2 }
 
 def countFits(given: number, range: CountRange): boolean {
   const most = range.most
@@ -2892,7 +2906,7 @@ type GitCount = {
 // refused a leading assignment, and worked out the redirect effects. Do
 // not add a second caller: it would skip those checks.
 @capabilities(fileRead)
-def gitEffects(command: SimpleCommand, cwd: string): Result<SimpleRule> {
+def gitEffects(command: SimpleCommand, cwd: string, found: GhRepo | null): Result<SimpleRule> {
   """
   Classify a git command: the effects it asks and the git command to run for it.
   Fail for a subcommand, flag, or word without an exact rule.
@@ -2905,7 +2919,7 @@ def gitEffects(command: SimpleCommand, cwd: string): Result<SimpleRule> {
   if (first.tag != "literal") {
     return failure("the git subcommand is not a plain word")
   }
-  const rule = gitSubcommandRule(first.text, lead.rest.slice(1), lead.cwd, command.redirects)?
+  const rule = gitSubcommandRule(first.text, lead.rest.slice(1), lead.cwd, command.redirects, found)?
   if (lead.cwd == cwd) {
     return success(rule)
   }
@@ -2913,7 +2927,7 @@ def gitEffects(command: SimpleCommand, cwd: string): Result<SimpleRule> {
 }
 
 @capabilities(fileRead)
-def gitSubcommandRule(sub: string, words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+def gitSubcommandRule(sub: string, words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
   const verb = GIT_VERBS[sub]
   if (verb != null) {
     return gitRowRule(sub, verb, words, cwd, redirects)
@@ -2925,7 +2939,9 @@ def gitSubcommandRule(sub: string, words: Word[], cwd: string, redirects: Redire
     "checkout" => gitCheckoutRule(words, cwd, redirects)
     "rev-parse" => gitRevParseRule(words, cwd, redirects)
     "ls-files" => gitLsFilesRule(words, cwd, redirects)
-    "worktree" => gitWorktreeRule(words, cwd, redirects)
+    "worktree" => gitWorktreeRule(words, cwd, redirects, found)
+    "push" => gitPushRule(words, cwd, redirects, found)
+    "fetch" => gitFetchRule(words, cwd, redirects, found)
     "grep" => gitGrepRule(words, cwd, redirects)
     _ => failure("no rule for `git ${sub}`")
   }
@@ -3430,25 +3446,232 @@ def gitLsFilesRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Si
   })
 }
 
-static const GIT_WORKTREE_FLAGS: FlagSpec = { plain: ["--porcelain"], valued: [], optionsFirst: false }
+static const GIT_WORKTREE_LIST_FLAGS: FlagSpec = { plain: ["--porcelain"], valued: [], optionsFirst: false }
+// Left out of `add`: `-B` and `-f`/`--force` (reset or reuse a branch or
+// folder), `--detach` and `--orphan` (the payload names a branch),
+// `--lock`, `--no-checkout`, and `--track`/`--no-track`.
+static const GIT_WORKTREE_ADD_FLAGS: FlagSpec = { plain: ["q", "--quiet"], valued: ["b"], optionsFirst: false }
 
 // `git worktree list` prints each branch checked out and where, which the
-// branch listing question covers. `add` and `remove` change the disk.
+// branch listing question covers. `add` makes a checkout inside the folder
+// the command runs in. `remove` deletes one and has no rule. The words are
+// split at the subcommand first, so each reads only its own flags.
 @capabilities(fileRead)
-def gitWorktreeRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+def gitWorktreeRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
   """
-  Classify `git worktree list`.
+  Classify `git worktree list` and `git worktree add`.
   """
-  const args = gitArgsFor("worktree", words, GIT_WORKTREE_FLAGS, "names", cwd)?
-  const names = textsOf(args.names)
-  if (names.length != 1 || names[0] != "list") {
-    return failure("only `git worktree list` has a rule")
+  const sub = if (words.length > 0 && words[0].tag == "literal") then words[0].text else ""
+  return match(sub) {
+    "list" => gitWorktreeListRule(words.slice(1), cwd, redirects)
+    "add" => gitWorktreeAddRule(words.slice(1), cwd, redirects, found)
+    _ => failure("only `git worktree list` and `git worktree add` have a rule")
   }
-  const flagsOnly: GitArgs = { ...args, names: [] }
+}
+
+@capabilities(fileRead)
+def gitWorktreeListRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+  const args = gitArgsFor("worktree", words, GIT_WORKTREE_LIST_FLAGS, "names", cwd)?
+  if (args.names.length > 0) {
+    return failure("`git worktree list` takes no other words")
+  }
   return success({
     effects: [gitBranchListEffect({ cwd: cwd })],
-    command: gitCommand(["worktree", "list"], flagsOnly, "names", redirects)
+    command: gitCommand(["worktree", "list"], args, "names", redirects)
   })
+}
+
+// `git worktree add <path> <target>` or `git worktree add -b <new> <path>
+// [<start>]`. The path must not exist yet, its real spelling must be inside
+// the folder the command runs in with no `.git` step in any letter case,
+// and it must not be at or under the repository's core.hooksPath: git runs
+// the branch's post-checkout from a hooks folder it filled
+// (`_worktreeTarget`). The hooks path comes from the lookup pass, so the
+// first plan asks for a lookup of this folder. The command runs with the
+// real path the payload names.
+@capabilities(fileRead)
+def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
+  const args = gitArgsFor("worktree", words, GIT_WORKTREE_ADD_FLAGS, "names", cwd)?
+  const newBranches = flagValues(args.values, ["b"])
+  let newBranch = ""
+  if (newBranches.length > 0) {
+    newBranch = plainBranchName(newBranches[0])?
+  }
+  const wanted = if (newBranch == "") then EXACTLY_TWO else ONE_OR_TWO
+  if (!countFits(args.names.length, wanted)) {
+    return failure("`git worktree add` takes a path and a branch, or `-b <new>` and a path")
+  }
+  const facts = gitFactsFor(cwd, found)?
+  let hooksPath = ""
+  let gitDir = ""
+  if (facts != null) {
+    hooksPath = facts.hooksPath ?? ""
+    gitDir = facts.gitDir ?? ""
+  }
+  const checked = try _worktreeTarget(args.names[0].text, cwd, hooksPath, gitDir)
+  if (isFailure(checked)) {
+    return checked
+  }
+  if (checked.value.problem != "") {
+    return failure(checked.value.problem)
+  }
+  const path = checked.value.path
+  const second = if (args.names.length == 2) then args.names[1].text else ""
+  // git reads `-` as the branch checked out before (`@{-1}`) and `@` as
+  // HEAD, so the payload's word would not say what is checked out.
+  if (second.startsWith("-") || second.startsWith("@")) {
+    return failure("`${second}` is a revision shorthand, not a branch or commit `git worktree add` can name")
+  }
+  const target = if (newBranch == "") then second else ""
+  const startPoint = if (newBranch == "") then "" else second
+  const lookup = if (facts == null) then cwd else null
+  const effect = gitWorktreeAddEffect({
+    cwd: cwd,
+    path: path,
+    target: target,
+    newBranch: newBranch,
+    startPoint: startPoint
+  }, lookup)
+  const written: GitWord = { text: path, word: { tag: "singleQuoted", text: path } }
+  const withPath: GitArgs = { ...args, names: [written, ...args.names.slice(1)] }
+  return success({
+    effects: [effect],
+    command: withoutImplicitBare(gitCommand(["worktree", "add"], withPath, "names", redirects))
+  })
+}
+
+/* The repository facts the lookup pass found for `cwd`: null when the line
+  has not been looked up yet, so the rule asks for a lookup of `cwd`. A
+  line gets one lookup, so a git command in another folder has no rule.
+  Nor does one where git finds no work tree: a bare repository the sandbox
+  made would run its own hooks, and `safe.bareRepository=explicit` only
+  stops that on git 2.38 and later. */
+def gitFactsFor(cwd: string, found: GhRepo | null): Result<GhRepo | null> {
+  if (found == null || found.remotes == null) {
+    return success(null)
+  }
+  if (found.gitFolder != cwd) {
+    return failure("the line's git commands run in more than one folder, and one lookup covers one")
+  }
+  if (found.workTree != true) {
+    return failure("git finds no work tree here (a bare repository, or no repository), so this git command has no rule")
+  }
+  return success(found)
+}
+
+/* A remote the repository has configured (`git remote`). Any other word
+  git reads as a path or a URL: a bare repository made in the sandbox
+  (`git init --bare evil`, or `evil.git`, which git also tries), whose
+  hooks would run on a push, outside the sandbox. */
+def configuredRemote(name: string, facts: GhRepo): Result<string> {
+  const remotes = facts.remotes ?? []
+  if (!remotes.includes(name)) {
+    return failure("`${name}` is not a remote this repository has configured (`git remote`), so git would read it as a path or URL")
+  }
+  return success(name)
+}
+
+// Left out of `push`: every forced form (`-f`, `--force`,
+// `--force-with-lease`, `--force-if-includes`), `-d`/`--delete`,
+// `--mirror`, `--all`, `--tags`, `--follow-tags`, `--prune`,
+// `--no-verify`, `-o`/`--push-option`, `--receive-pack`/`--exec` (they
+// name a program to run on the remote), and `--repo`.
+static const GIT_PUSH_FLAGS: FlagSpec = { plain: ["u", "--set-upstream", "q", "--quiet"], valued: [], optionsFirst: false }
+static const SET_UPSTREAM_FLAGS: string[] = ["u", "--set-upstream"]
+// Left out of `fetch`: `--all`, `--upload-pack` (names a program to run),
+// `--depth`, `--unshallow`, `--recurse-submodules`, and `--tags`.
+static const GIT_FETCH_FLAGS: FlagSpec = { plain: ["q", "--quiet", "--prune"], valued: [], optionsFirst: false }
+
+// `git push <remote> <branch>`, both named, so a rule can match on the
+// branch ("never push to main"). It runs as `refs/heads/<b>:refs/heads/<b>`:
+// git would read `heads/main` as `refs/heads/main`, and the payload must
+// name what is pushed. Git runs the repository's `pre-push` hook.
+@capabilities(fileRead)
+def gitPushRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
+  const args = gitArgsFor("push", words, GIT_PUSH_FLAGS, "names", cwd)?
+  if (args.names.length != 2) {
+    return failure("`git push` needs a remote and a branch, such as `git push -u origin my-branch`")
+  }
+  let remote = plainRemoteName(args.names[0].text)?
+  const facts = gitFactsFor(cwd, found)?
+  if (facts != null) {
+    remote = configuredRemote(remote, facts)?
+  }
+  const lookup = if (facts == null) then cwd else null
+  const branch = plainBranchName(args.names[1].text)?
+  const setUpstream = hasAny(args.plain, SET_UPSTREAM_FLAGS)
+  const others = [flag for flag in args.plain if !SET_UPSTREAM_FLAGS.includes(flag)]
+  const plain = if (setUpstream) then ["--set-upstream", ...others] else others
+  const refspec = "refs/heads/${branch}:refs/heads/${branch}"
+  const written: GitArgs = {
+    ...args,
+    plain: plain,
+    names: [args.names[0], { text: refspec, word: literalWordOf(refspec) }]
+  }
+  return success({
+    effects: [gitPushEffect({ cwd: cwd, remote: remote, branch: branch, setUpstream: setUpstream }, lookup)],
+    command: withoutImplicitBare(gitCommand(["push"], written, "names", redirects))
+  })
+}
+
+// `-c safe.bareRepository=explicit` stops git treating a bare repository
+// it finds by itself as the repository: a sandboxed command can make one
+// (`git init --bare`), and `cd evil && git push origin b` would then run
+// its hooks outside the sandbox. Written after the fixed flags on every
+// command that leaves the sandbox by itself: push, fetch, worktree add.
+def withoutImplicitBare(command: SimpleCommand): SimpleCommand {
+  const fixed = fixedFlagWords().length
+  const guard: Word[] = [flagWordOf("-c"), literalWordOf("safe.bareRepository=explicit")]
+  return { ...command, args: [...command.args.slice(0, fixed), ...guard, ...command.args.slice(fixed)] }
+}
+
+// `git fetch <remote>` or `git fetch <remote> <ref>`. A bare `git fetch`
+// has no rule: with no upstream and no configured `origin`, git falls back
+// to `.git/remotes/origin` or `.git/branches/origin`, which a sandboxed
+// command can write and `git remote` doesn't list, so the remote must be
+// named and configured.
+@capabilities(fileRead)
+def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
+  const args = gitArgsFor("fetch", words, GIT_FETCH_FLAGS, "names", cwd)?
+  if (args.names.length == 0) {
+    return failure("`git fetch` needs a remote, such as `git fetch origin`: with none, git can pick one `git remote` doesn't list")
+  }
+  if (args.names.length > 2) {
+    return failure("`git fetch` takes at most a remote and a ref")
+  }
+  let remote = plainRemoteName(args.names[0].text)?
+  const facts = gitFactsFor(cwd, found)?
+  if (facts != null) {
+    remote = configuredRemote(remote, facts)?
+  }
+  const lookup = if (facts == null) then cwd else null
+  let ref = ""
+  if (args.names.length == 2) {
+    ref = plainBranchName(args.names[1].text)?
+  }
+  return success({
+    effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: ref }, lookup)],
+    command: withoutImplicitBare(gitCommand(["fetch"], args, "names", redirects))
+  })
+}
+
+/** The name, when it is a plain branch name: no refspec, revision syntax
+  or glob, so a rule that matches on it sees the branch git acts on. */
+def plainBranchName(name: string): Result<string> {
+  const problem = _plainBranchNameProblem(name)
+  if (problem != "") {
+    return failure(problem)
+  }
+  return success(name)
+}
+
+/** The name, when it is a plain remote name: not a URL, a path, or `.`. */
+def plainRemoteName(name: string): Result<string> {
+  const problem = _plainRemoteNameProblem(name)
+  if (problem != "") {
+    return failure(problem)
+  }
+  return success(name)
 }
 
 static const GIT_GREP_FLAGS: FlagSpec = { plain: ["n", "i", "l", "w", "E", "F", "c"], valued: [], optionsFirst: false }
@@ -3870,7 +4093,10 @@ static const GH_LONG_NAMES: Record<string, string> = {
   e: "--exclude",
   c: "--comments",
   d: "--draft",
-  X: "--method"
+  X: "--method",
+  t: "--title",
+  b: "--body",
+  F: "--body-file"
 }
 
 /** The reads of one pull request or issue that a view can ask for. */
@@ -4164,7 +4390,8 @@ def ghRepoFor(verb: GhVerb, values: FlagValue[], target: GhTarget | null, cwd: s
   if (named != null) {
     return success({ owner: named.owner, repo: named.repo, lookup: null })
   }
-  if (origin != null) {
+  // A lookup made only for a git command leaves owner "": that is no origin.
+  if (origin != null && origin.owner != "") {
     return success({ owner: origin.owner, repo: origin.repo, lookup: null })
   }
   return success({ owner: "", repo: "", lookup: cwd })
@@ -4337,6 +4564,136 @@ def ghCommand(key: string, verb: GhVerb, split: SplitArgs, target: GhTarget | nu
   }
 }
 
+// `gh pr create` opens a pull request. Its rule needs --title, --head, and
+// one of --body or --body-file, so the payload names the branch and the
+// text about to be posted; with no --head, gh would pick the branch. It is
+// not a GH_VERBS row: any spelling this rule can't describe asks std::exec,
+// as every `gh pr create` did before the rule, so a saved std::exec rule
+// for it keeps working. Left out: --fill and its forms (the text comes
+// from commits), --web, --editor, --template, --recover, --dry-run,
+// --no-maintainer-edit, and reviewers, assignees, labels, milestones and
+// projects.
+static const GH_PR_CREATE_FLAGS: FlagSpec = {
+  plain: ["d", "--draft"],
+  valued: [...GH_REPO_FLAGS, "t", "--title", "b", "--body", "F", "--body-file", "B", "--base", "H", "--head"],
+  optionsFirst: false
+}
+static const GH_PR_CREATE_VERB: GhVerb = {
+  flags: GH_PR_CREATE_FLAGS,
+  target: "none",
+  words: NONE,
+  repoFlag: "base",
+  states: [],
+  jsonFields: [],
+  heavyFields: []
+}
+
+/* Whether the command is `gh pr create`, with both words plain. */
+def ghIsPrCreate(command: SimpleCommand): boolean {
+  const args = command.args
+  if (args.length < 2) {
+    return false
+  }
+  const group = args[0]
+  const sub = args[1]
+  return group is { tag: "literal", text: "pr" } && sub is { tag: "literal", text: "create" }
+}
+
+def ghPrCreateRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
+  """
+  Classify `gh pr create`: the std::github::prCreate it asks, and the gh command safeBash runs for it.
+  """
+  const split = ghLongFlags(splitFlags("gh pr create", gitWordsCommand(command.args.slice(2)), GH_PR_CREATE_FLAGS)?)?
+  if (split.positionals.length > 0) {
+    return failure("`gh pr create` takes no words besides its flags")
+  }
+  const values = split.values
+  const titles = flagValues(values, ["--title"])
+  const heads = flagValues(values, ["--head"])
+  const bodies = flagValues(values, ["--body"])
+  const files = flagValues(values, ["--body-file"])
+  if (titles.length != 1 || heads.length != 1 || bodies.length + files.length != 1) {
+    return failure("`gh pr create` needs --title, --head, and one of --body or --body-file")
+  }
+  const head = plainBranchName(heads[0])?
+  const bases = flagValues(values, ["--base"])
+  let base = ""
+  if (bases.length > 0) {
+    base = plainBranchName(bases[0])?
+  }
+  // The title and body are free text, written back single-quoted; only
+  // --repo goes through the value checks the reads use.
+  ghCheckValues("pr create", GH_PR_CREATE_VERB, [entry for entry in values if entry.flag == "--repo"])?
+  const repo = ghRepoFor(GH_PR_CREATE_VERB, values, null, cwd, origin)?
+  let bodyFile = ""
+  let reads: Effect[] = []
+  if (files.length == 1) {
+    const read = ghBodyFileRead(files[0], cwd)?
+    bodyFile = joinPath(read.dir, read.filename)
+    reads = [readEffect(read)]
+  }
+  const body = if (bodies.length == 1) then bodies[0] else ""
+  const payload: GhPrCreatePayload = {
+    owner: repo.owner,
+    repo: repo.repo,
+    base: base,
+    head: head,
+    title: titles[0],
+    body: body,
+    bodyFile: bodyFile,
+    draft: split.plain.includes("--draft")
+  }
+  const created: Effect = { name: "std::github::prCreate", payload: payload, lookup: repo.lookup }
+  return success({ effects: [created, ...reads], command: ghPrCreateCommand(payload, command.redirects) })
+}
+
+/* The file --body-file names, as a std::read payload. gh reads stdin for
+  `-`, and bash expands a leading `~`; neither has a rule. */
+def ghBodyFileRead(text: string, cwd: string): Result<ReadPayload> {
+  if (text == "-" || text.startsWith("~")) {
+    return failure("`--body-file` takes a file, not stdin or a path starting with `~`")
+  }
+  const word: Word = { tag: "singleQuoted", text: text }
+  const path = resolveReadPath(text, word, strictLine(freshLine(cwd)), "--body-file")?
+  return success(readPayloadOf(path.source))
+}
+
+// Assembled from the payload, as ghCommand assembles a read: long flag
+// names, the title and body single-quoted so bash passes them unchanged,
+// the body file by its resolved path, and --repo naming the host.
+def ghPrCreateCommand(payload: GhPrCreatePayload, redirects: Redirect[]): SimpleCommand {
+  const body: Word[] = if (payload.bodyFile == "") then [flagWordOf("--body"), singleQuotedOf(payload.body)] else [flagWordOf("--body-file"), singleQuotedOf(payload.bodyFile)]
+  const base: Word[] = if (payload.base == "") then [] else [flagWordOf("--base"), literalWordOf(payload.base)]
+  const draft: Word[] = if (payload.draft) then [flagWordOf("--draft")] else []
+  return {
+    tag: "simpleCommand",
+    assignments: [],
+    command: GH_WORD,
+    args: [
+      literalWordOf("pr"),
+      literalWordOf("create"),
+      flagWordOf("--title"),
+      singleQuotedOf(payload.title),
+      ...body,
+      ...base,
+      flagWordOf("--head"),
+      literalWordOf(payload.head),
+      ...draft,
+      flagWordOf("--repo"),
+      literalWordOf("github.com/${payload.owner}/${payload.repo}"),
+    ],
+    redirects: redirects
+  }
+}
+
+def flagWordOf(name: string): Word {
+  return { tag: "flag", flagName: name }
+}
+
+def singleQuotedOf(text: string): Word {
+  return { tag: "singleQuoted", text: text }
+}
+
 // `gh api` is the one gh command where the model writes the web request
 // itself. A GET of six paths has a rule (_ghParseApiPath in
 // lib/stdlib/safeBashGh.ts holds them): a pull request, its files,
@@ -4386,7 +4743,7 @@ def ghApiRepo(read: GhApiRead, cwd: string, origin: GhRepo | null): GhResolved {
   if (read.owner != "") {
     return { owner: read.owner, repo: read.repo, lookup: null }
   }
-  if (origin != null) {
+  if (origin != null && origin.owner != "") {
     return { owner: origin.owner, repo: origin.repo, lookup: null }
   }
   return { owner: "", repo: "", lookup: cwd }
@@ -6119,31 +6476,60 @@ export def resolveCwd(cwd: string): string {
 static const GH_REPO_HINT = "With gh, pass --repo OWNER/REPO."
 
 // A gh read that names no repository gets the origin remote of the folder
-// it runs in. Looking that up runs git, and planFor runs nothing, so the
-// line is planned a second time with the answer. The second plan is the
-// one raised and run, so its payloads and its command text come from one
-// pass over the same checked data. The lookup goes through _gitRun, which
-// adds the hardening flags and drops the GIT_* variables, and `git remote
-// get-url` runs no hook or pager.
+// it runs in, and a git push, fetch, or worktree add gets the remotes that
+// folder's repository has configured and its core.hooksPath. Looking these
+// up runs git, and planFor runs nothing, so the line is planned a second
+// time with the answers. The second plan is the one raised and run, so its
+// payloads and its command text come from one pass over the same checked
+// data. Each lookup goes through _gitRun, which adds the hardening flags
+// and drops the GIT_* variables; `git remote`, `git config --get`, and
+// `git rev-parse` run no hook or pager. A line gets one lookup folder.
 @capabilities(fileRead, subprocess, env)
 def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
   """
-  The plan to raise and run: `first` when it waits on no repository lookup, and otherwise the line planned again with the origin remote of the folder it named.
+  The plan to raise and run: `first` when it waits on no lookup, and otherwise the line planned again with what the lookup found in the folder it named.
   """
   const folders = pendingLookups(first.effects)
   if (folders.length == 0) {
     return success(first)
   }
-  const coord = try _ghResolveRepo("", "", folders[0])
-  if (coord is failure(why)) {
-    return failure("${why} ${GH_REPO_HINT}")
+  if (folders.length > 1) {
+    return failure("the line's commands need lookups in more than one folder; run them separately")
   }
-  return success(planFor(source, cwd, { owner: coord.value.owner, repo: coord.value.repo }))
+  const folder = folders[0]
+  let found: GhRepo = { owner: "", repo: "" }
+  if (waitsOnLookup(first.effects, "std::github::")) {
+    const coord = try _ghResolveRepo("", "", folder)
+    if (coord is failure(why)) {
+      return failure("${why} ${GH_REPO_HINT}")
+    }
+    found = { owner: coord.value.owner, repo: coord.value.repo }
+  }
+  if (waitsOnLookup(first.effects, "std::git::")) {
+    const facts = try _gitFolderFacts(folder)
+    if (facts is failure(why)) {
+      return failure("could not read the repository in ${folder}: ${why}")
+    }
+    found = {
+      ...found,
+      gitFolder: folder,
+      workTree: facts.value.workTree,
+      remotes: facts.value.remotes,
+      hooksPath: facts.value.hooksPath,
+      gitDir: facts.value.gitDir
+    }
+  }
+  return success(planFor(source, cwd, found))
+}
+
+/* Whether an effect whose name starts with `prefix` waits on a lookup. */
+def waitsOnLookup(effects: Effect[], prefix: string): boolean {
+  return pendingLookups([effect for effect in effects if effect.name.startsWith(prefix)]).length > 0
 }
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -6204,13 +6590,103 @@ def runApproved(command: string, cwd: string, timeout: number, commandJudge: Com
   if (isFailure(approved)) {
     return approved
   }
-  const inSandbox = wanted && startsShell(approved.value.execution)
+  const inSandbox = wanted && leaveReasonOf(approved.value) == "" && startsShell(approved.value.execution)
   return runPlanned(approved.value, dir, command, timeout, inSandbox)
 }
 
 // What the leave question says, when a policy rule makes it ask. It
 // approves leaving only: the command's own questions still follow.
 static const LEAVE_MESSAGE = "Let this command run outside the sandbox? Its own approvals still follow."
+
+// The reasons a line gives to leave the sandbox by itself.
+static const GH_LEAVE_REASON = "gh needs the network and its login, which the sandbox blocks."
+static const NETWORK_LEAVE_REASON = "git needs the network to reach the remote, which the sandbox blocks."
+static const WORKTREE_LEAVE_REASON = "git worktree add writes git's own files, which the sandbox keeps read-only."
+
+// The commands that may ride along when a line leaves by itself. `cd`
+// changes only the shell's folder. The filters read the pipe and raise
+// nothing; one that reads a file raises a question, which keeps the line
+// in. `tee` writes, `sed` has no rule (`sed 'w file'`, `e`), and a program
+// fed by a pipe, such as `jq`, has no rule either.
+static const LEAVE_ALONGSIDE: string[] = ["cd", "grep", "cat", "head", "tail", "tr"]
+
+/** The reason a line leaves the sandbox by itself, or "" when it stays in.
+  A line leaves only when every command in it can't work in the sandbox
+  (gh, a recognized push, fetch or worktree add), or is a `cd` or a filter
+  on a pipe: otherwise another command would run outside with it, unasked.
+  The reasons of the kinds present are joined, in a fixed order. Read from
+  the plan every time, as accessesOf is. */
+export def leaveReasonOf(plan: Plan): string {
+  const verbs = plan.verbs
+  if (verbs.length == 0) {
+    return ""
+  }
+  // A broad line names no effects to check, so it leaves only when it is
+  // all gh (a `--jq` makes a gh line broad).
+  if (plan.broadReason != null) {
+    const others = [verb for verb in verbs if verb != "gh"]
+    return if (others.length == 0) then GH_LEAVE_REASON else ""
+  }
+  const strays = [verb for verb in verbs if verb != "gh" && verb != "git" && !LEAVE_ALONGSIDE.includes(verb)]
+  if (strays.length > 0) {
+    return ""
+  }
+  // Every question must belong to a command that needs to leave. A gh
+  // `--body-file` read or a redirect's write is a file question with no
+  // command of its own; a filter beside them could have raised it by
+  // reading a file, so a line with a filter takes none. Any other
+  // question (`git status`'s, say) keeps the line in.
+  const filters = [verb for verb in verbs if verb != "gh" && verb != "git" && verb != "cd"]
+  let kinds: string[] = []
+  for (effect in plan.effects) {
+    const kind = leaveKindOf(effect)
+    if (kind == "") {
+      const fileQuestion = effect.name == "std::read" || effect.name == "std::write"
+      if (!fileQuestion || filters.length > 0) {
+        return ""
+      }
+    } else if (!kinds.includes(kind)) {
+      kinds.push(kind)
+    }
+  }
+  if (verbs.includes("gh") && !kinds.includes("gh")) {
+    kinds.push("gh")
+  }
+  const reasons = [LEAVE_REASONS[kind] for kind in LEAVE_KIND_ORDER if kinds.includes(kind)]
+  return reasons.join(" ")
+}
+
+static const LEAVE_KIND_ORDER: string[] = ["gh", "network", "worktree"]
+static const LEAVE_REASONS: Record<string, string> = {
+  gh: GH_LEAVE_REASON,
+  network: NETWORK_LEAVE_REASON,
+  worktree: WORKTREE_LEAVE_REASON
+}
+
+/* Which kind of command a question shows needs to leave, or "" for none. */
+def leaveKindOf(effect: Effect): string {
+  if (isGhEffect(effect)) {
+    return "gh"
+  }
+  return match(effect.name) {
+    "std::git::push" => "network"
+    "std::git::fetch" => "network"
+    "std::git::worktreeAdd" => "worktree"
+    _ => ""
+  }
+}
+
+/* A question a gh command asks: a std::github read or write, or the
+  std::exec of a gh subcommand with no rule. */
+def isGhEffect(effect: Effect): boolean {
+  if (effect.name.startsWith("std::github::")) {
+    return true
+  }
+  if (effect is { name: "std::exec" }) {
+    return effect.payload.command == "gh"
+  }
+  return false
+}
 
 // Plan, refuse, and raise: everything safeBash and startJob do before a
 // command runs. Nothing runs until this returns success. `jobMs` is the
@@ -6263,7 +6739,15 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
     limitMs = jobMs
   }
   const toRaise = if (asJob) then asJobPlan(plan, command) else plan
-  const inSandbox = sandboxed && !asJob && startsShell(toRaise.execution)
+
+  // The model's reason to leave, or else the line's own when every command
+  // in it can't work in the sandbox (`leaveReasonOf`). runApproved reads
+  // the same function, so the question and the run agree.
+  let leaving = leaveReason
+  if (leaving == "" && sandboxed && !asJob) {
+    leaving = leaveReasonOf(toRaise)
+  }
+  const inSandbox = sandboxed && leaving == "" && !asJob && startsShell(toRaise.execution)
 
   // The file limits, before the leave question, the judge and every raise,
   // so a refused line asks nothing. They read `plan.effects`, not
@@ -6283,15 +6767,15 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   // handler that rejects or propagates outranks this approve: a reject or
   // Ask rule, and `checkPolicy` or `cliPolicyHandler` with no rule (see
   // "Leaving" in docs/dev/stdlib/safe-bash.md). It is raised at all so that
-  // a program's handler can see the model's reason and show it. The
-  // command's own questions follow, answered as with no sandbox, and a
-  // rejection is passed on with its `rejected` flag.
-  if (leaveReason != "" && startsShell(toRaise.execution)) {
+  // a program's handler can see the reason and show it. The command's own
+  // questions follow, answered as with no sandbox, and a rejection is
+  // passed on with its `rejected` flag.
+  if (leaving != "" && startsShell(toRaise.execution)) {
     handle {
       raise std::bash::outsideSandbox(LEAVE_MESSAGE, {
         command: command,
         cwd: dir,
-        reason: leaveReason
+        reason: leaving
       })
     } with approve
   }
@@ -7156,6 +7640,40 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       })
       return success(null)
     }
+    "std::git::worktreeAdd" => {
+      raise std::git::worktreeAdd("Add a worktree at ${effect.payload.path}", {
+        cwd: effect.payload.cwd,
+        path: effect.payload.path,
+        target: effect.payload.target,
+        newBranch: effect.payload.newBranch,
+        startPoint: effect.payload.startPoint,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::git::push" => {
+      raise std::git::push("Push ${effect.payload.branch} to ${effect.payload.remote}", {
+        cwd: effect.payload.cwd,
+        remote: effect.payload.remote,
+        branch: effect.payload.branch,
+        setUpstream: effect.payload.setUpstream,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::git::fetch" => {
+      const fetchMessage = if (effect.payload.remote == "") then "Fetch from the default remote" else "Fetch from ${effect.payload.remote}"
+      raise std::git::fetch(fetchMessage, {
+        cwd: effect.payload.cwd,
+        remote: effect.payload.remote,
+        ref: effect.payload.ref,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
     "std::git::restore" => {
       raise std::git::restore("Take files out of the staging area", {
         cwd: effect.payload.cwd,
@@ -7291,6 +7809,21 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         query: effect.payload.query,
         perPage: effect.payload.perPage,
         page: effect.payload.page,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::prCreate" => {
+      raise std::github::prCreate("Open a pull request on ${effect.payload.owner}/${effect.payload.repo}: ${effect.payload.title}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        base: effect.payload.base,
+        head: effect.payload.head,
+        title: effect.payload.title,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        draft: effect.payload.draft,
         command: fullCommand,
         sandboxed: inSandbox
       })

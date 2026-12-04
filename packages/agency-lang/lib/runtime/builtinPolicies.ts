@@ -342,6 +342,9 @@ export function withWritesPolicy(baseDir: string): Policy {
     "std::git::stashPush": cwdRule,
     "std::git::stashPop": cwdRule,
     "std::git::restore": cwdRule,
+    "std::git::worktreeAdd": cwdRule,
+    // No rule for std::git::push, std::git::fetch or std::github::prCreate:
+    // they reach another computer, so they are left to the person even here.
   };
 }
 
@@ -369,7 +372,7 @@ export const BUILTIN_POLICIES: { name: string; description: string }[] = [
   {
     name: "with-writes",
     description:
-      "recommended + auto-approve file writes and git changes, scoped to the current directory and its children.",
+      "recommended + auto-approve file writes and local git changes (a worktree add included), scoped to the current directory and its children. Pushes, fetches and pull requests still ask.",
   },
   {
     name: "approve-all",

@@ -60,8 +60,26 @@ node main(args: { cwd: string }): any {
     leave: ask("pnpm test:run", cwd, "needs the registry", false),
     leaveRejected: ask("pnpm test:run", cwd, "needs the registry", true),
     failing: ask("fail-me", cwd, "", false),
+    // Lines that can't work in the sandbox leave it by themselves, with a
+    // fixed reason; the model's own reason wins. A line with another
+    // command in it stays in.
+    ghRead: ask("gh pr view 5 --repo o/r", cwd, "", false),
+    ghReadWithReason: ask("gh pr view 5 --repo o/r", cwd, "my own reason", false),
+    push: ask("git push origin fix/x", cwd, "", false),
+    statusStays: ask("git status", cwd, "", false),
+    ghThenTests: ask("gh pr view 5 --repo o/r && pnpm test:run", cwd, "", false),
     job: askJob("pnpm test:run", cwd)
   }
+}
+
+// A gh read with no handler: the run's policy alone answers the leave
+// question Safe Bash raises by itself.
+node ghUnderPolicy(args: { cwd: string }): any {
+  const ran = safeBash("gh pr view 5 --repo o/r", args.cwd)
+  if (ran is success(text)) {
+    return "ran"
+  }
+  return { error: ran.error, rejected: ran.rejected }
 }
 
 // No handler: the run's policy alone answers. `reason` is passed as

@@ -17,10 +17,12 @@ read the plan. `safeBash` then raises every effect with `raiseAll`, and
 only when all are approved does it run the execution.
 
 `safeBash` may call `planFor` a second time. A `gh` read that names no
-repository gets one from an `origin` remote, which takes running git, so
-the first plan leaves the repository empty, `safeBash` looks it up, and
-plans the line again with the answer (see "gh" below). The second plan is
-the one raised and run.
+repository gets one from an `origin` remote, and a `git push`, `git fetch
+<remote>` or `git worktree add` is checked against the remotes the
+repository has configured and its `core.hooksPath`. Each takes running
+git, so the first plan leaves them out, `safeBash` looks them up in the
+folder the command names, and plans the line again with the answers (see
+"gh" and "git" below). The second plan is the one raised and run.
 
 The parser is tarsec's bash parser (`lib/parsers/bash/` in the tarsec
 repository, re-exported by `lib/stdlib/safeBash.ts`). An unparseable
@@ -101,8 +103,8 @@ step decides for itself" below). An `agency <sub> <file>` line
 runs in-process through `std::agency`.
 
 `bash`: everything else. Narrow when every command was recognized: a git
-command with a rule, see "git" below; a `gh` read with a rule, see "gh"
-below; a grep of named files and folders, a read of named files, a listing of named folders, a find, a
+command with a rule, see "git" below; a `gh` read with a rule or a `gh
+pr create` its rule describes, see "gh" below; a grep of named files and folders, a read of named files, a listing of named folders, a find, a
 program safeBash has no rule for (`std::exec`), a redirect contributing
 `std::write` or `std::read`), broad otherwise.
 
@@ -1690,8 +1692,10 @@ command's own words. So a policy that approves the `gitCommit` tool in a
 project approves `git commit -m "..."` there, with no change to the
 policy. A read with no effect of its own asks an existing effect when
 it prints a part of what that effect already shows (see "Reads that map
-onto another effect"). A command with no such effect (`git push`, `git
-revert`, `git fetch`) has no rule and asks `std::bash`.
+onto another effect"). A command with no such effect (`git revert`, `git
+merge`, `git worktree remove`) has no rule and asks `std::bash`. `git
+push`, `git fetch` and `git worktree add` have effects of their own,
+which only Safe Bash raises (see "What is recognized").
 
 A flag is allowed only when it leaves the payload true. A flag that
 changes how the result is shown (`--oneline`, `--stat`) or shows less of
@@ -1731,10 +1735,99 @@ Writes:
 | `stash`, `stash push`, with one `-m` | `stashPush { cwd, message }` |
 | `stash pop` | `stashPop { cwd }` |
 | `restore --staged <paths>` | `restore { cwd, paths, staged: true }` |
+| `worktree add <path> <target>` | `worktreeAdd { cwd, path, target, newBranch: "", startPoint: "" }` |
+| `worktree add -b <new> <path> [<start>]` | `worktreeAdd { cwd, path, target: "", newBranch, startPoint }` |
+
+Remote:
+
+| Command | Effect |
+|---|---|
+| `push [-u] <remote> <branch>` | `push { cwd, remote, branch, setUpstream }` |
+| `fetch <remote> [<ref>]` | `fetch { cwd, remote, ref }`, `ref` "" when left out |
 
 `commit -a` asks for the staging as well as the commit. The add's `all:
 true` describes staging everything, which is slightly more than `-a`
 does, so the approval covers what happens.
+
+**`worktree add`.** `list` and `add` are split before their flags are
+read, so each takes only its own. The path has a rule only when
+(`_worktreeTarget` in `lib/stdlib/safeBashGit.ts`):
+
+1. nothing is there yet: no folder, no link, not even a dangling one, so
+   a link the sandbox made (`ln -s .git/hooks h`) can't be the target;
+2. its real spelling (existing steps resolved through links, the missing
+   tail as written, so `.worktrees` on a repository's first worktree is
+   fine) is inside the real folder the command runs in, with no `..`;
+3. no step of that spelling, from the root down and the command's folder
+   included, is `.git` in any letter case (APFS reads `.GIT` as `.git`,
+   and `cd .git && git worktree add hooks x` names git's own folder); and
+4. it is not at or under the repository's `core.hooksPath`, which the
+   lookup pass reads and resolves from the top of the work tree (husky's
+   `.husky`), nor at or under its git folder (`git rev-parse
+   --git-common-dir`), which `--separate-git-dir` or a `.git` file can put
+   inside the work tree under any name: git runs the branch's
+   post-checkout from a hooks folder it filled.
+
+The command runs with the real path the payload names. `target` means
+what git does with the word, so the payload is true without a lookup:
+the local branch of that name, else a new branch tracking a remote one of
+that name, else that commit, detached. A target or start point that git
+reads as a shorthand (`@`, `@{-1}`, anything starting with `-`) has no
+rule. The `-b` name must be a plain branch name. Left out: `-B`, `-f`/`--force`, `--detach`, `--orphan`,
+`--lock`, `--no-checkout`, `--track`/`--no-track`, and `worktree remove`.
+
+**`push`.** The remote and the branch must both be named, so a rule can
+match on the branch. A bare `git push`, or one with only a remote, has no
+rule, since git would pick the branch. The remote must be a plain name
+(`plainRemoteName`), not a path, a URL or `.`, which would push to
+another place, and it must be a remote the repository has configured
+(`git remote`, read in the lookup pass). Git reads any other word as a
+path or a URL, from the top of the work tree whatever folder the command
+runs in, and tries `<name>.git` too, so a bare repository made in the
+sandbox (`git init --bare evil` or `evil.git`) would run its own hooks on
+`git push evil b`. A bare `git fetch` has no rule either: with no upstream
+and no configured `origin`, git falls back to `.git/remotes/origin` or
+`.git/branches/origin`, which a sandboxed command can write and `git
+remote` doesn't list, so the model names a configured remote. Nor does a
+push, fetch or worktree add where git finds no work tree (`git rev-parse
+--is-bare-repository` prints `true`, or `--show-toplevel` fails): a bare
+repository the sandbox made would run its own hooks, and the
+`safe.bareRepository=explicit` safeBash adds is ignored by git older than
+2.38, so this check doesn't depend on git's version. The branch must be a plain branch name
+(`plainBranchName`): an allowlist of letters, digits, `.`, `_`, `/` and
+`-`, so no refspec (`a:b`, `+a`), no `HEAD` or `refs/…`, and nothing bash
+would read, because the name is written back into the command. The push
+runs as `push --set-upstream origin refs/heads/<b>:refs/heads/<b>`: git
+reads `heads/main` as `refs/heads/main`, so writing the full refspec keeps
+the branch git pushes the one the payload names. Left out: every forced
+form (`-f`, `--force`, `--force-with-lease`, `--force-if-includes`),
+`-d`/`--delete`, `--mirror`, `--all`, `--tags`, `--follow-tags`,
+`--prune`, `--no-verify`, `-o`/`--push-option`, `--receive-pack` and
+`--exec` (they name a program to run on the remote), and `--repo`.
+
+A policy can then keep one branch out and approve the rest in a
+repository:
+
+```json
+"std::git::push": [
+  { "match": { "branch": "main" }, "action": "reject",
+    "rejectMessage": "Never push to main. Push a branch and open a pull request." },
+  { "match": { "cwd": "{/Users/me/perry,/Users/me/perry/**}" }, "action": "approve" }
+]
+```
+
+**`fetch`.** The remote and ref follow push's checks. `-q` and
+`--prune` are allowed. Left out: `--all`, `--upload-pack` (names a
+program to run), `--depth`, `--unshallow`, `--recurse-submodules`,
+`--tags`, and a URL.
+
+`push` and `fetch` are in their own effect set, `GitNetwork`, not
+`GitWrite`: they reach another computer, so a capability or a policy that
+names `GitWrite` doesn't start covering them. `with-writes` approves a
+worktree add in its folder and leaves push and fetch to the person. The
+three effects get the folder step (`approval-policies.md`), so an "always
+approve when" answer for a push from `.worktrees/x` can pick the
+repository.
 
 Not recognized, on purpose: a forced form (`branch -D`, `checkout -f`),
 `commit --amend` and `--no-verify`, a start point (`branch name start`,
@@ -1976,6 +2069,31 @@ Any agent that carries `safeBash` can now write to git when the policy
 approves the effect, including the agents whose own git tools are
 read-only.
 
+**Hooks run outside the sandbox.** A push runs the repository's
+`pre-push` hook and a worktree add its `post-checkout`, and both leave
+the sandbox by themselves (see "Leaving by itself" under "The sandbox").
+The sandbox keeps `.git/hooks` read-only to a sandboxed command, but a
+file tool, or a command that left the sandbox earlier, can write a hook,
+and the next push or worktree add then runs it unsandboxed. So can a
+sandboxed command when `core.hooksPath` points inside a work tree the
+sandbox doesn't protect by path (husky's `.husky/` in a worktree or a
+nested repository; only the chat's own repository's hooks path is
+protected, `docs/dev/runtime/host.md`). Under `with-writes` a worktree add
+then runs that hook with no question. An agent that wants git's own
+files out of reach keeps its file tools out of `.git`; Perry does this
+with file limits (Perry's spec `2026-12-03-folder-approvals-design.md`,
+section 4).
+
+A worktree add never makes a checkout inside a `.git` folder, a hooks
+folder, or through a link (see "What is recognized"): `git worktree add
+.git/hooks evil` would fill the hooks folder with the branch's files and
+run its post-checkout from there. A bare repository made in the sandbox
+(`git init --bare evil`) is never the remote, because a push or fetch
+names only a remote the repository has configured. And push, fetch and
+worktree add run with `-c safe.bareRepository=explicit`, so it is not the
+repository after a `cd evil` either. The cost: these three fail when run
+inside a repository that is bare on purpose, where git needs `--git-dir`.
+
 ## gh
 
 ```
@@ -2000,11 +2118,29 @@ paths through `gh api` (see "gh api" below). A spelling of one of these
 that fails its rule asks `std::bash`, with the reason, such as ``gh does
 not take `--web` ``.
 
-Every other `gh` subcommand asks `std::exec`. That includes every write (`gh pr comment`, `gh pr review`, `gh
-issue create`, `gh pr create`, `gh pr merge`), and `gh run view`. The
-agents write through the typed tools in `std::github`, because a write
-effect names its repository and a person can approve writes to one
-repository once. A line with a flag before the group, such as `gh -R o/r
+`gh pr create` has a rule of its own, and it is not a row: a spelling
+it can't describe asks `std::exec`, as every `gh pr create` did before
+the rule, so a saved `std::exec` rule for it keeps working. It needs
+`--title`, `--head` (a plain branch name; with none gh would pick the
+branch), and exactly one of `--body` or `--body-file`, and takes
+`--base`, `--draft` and `--repo`. It asks `prCreate { owner, repo, base,
+head, title, body, bodyFile, draft }`, and for `--body-file` a
+`std::read` of the file as well. The repository comes from `--repo` or
+`origin`, as for the reads. The command is rebuilt with long names, the
+title and body single-quoted so bash passes them unchanged, the body file
+by its resolved path, and `--repo github.com/OWNER/REPO`. The title and
+body skip the value checks below: they are free text, neither a list nor
+a search. Left out, so asking `std::exec`: `--fill` and its forms,
+`--web`, `--editor`, `--template`, `--recover`, `--dry-run`,
+`--no-maintainer-edit`, reviewers, assignees, labels, milestones,
+projects, a fork's `owner:branch` head, and a `--body-file` starting with
+`~`. `--body-file -` is a line the parser can't read, so it stays broad.
+
+Every other `gh` subcommand asks `std::exec`. That includes the other
+writes (`gh pr comment`, `gh pr review`, `gh issue create`, `gh pr
+merge`), and `gh run view`. The agents write through the typed tools in
+`std::github`, because a write effect names its repository and a person
+can approve writes to one repository once. A line with a flag before the group, such as `gh -R o/r
 pr view 1`, is not owned either and asks `std::exec`: the rule only reads
 a line whose first two words are a row.
 
@@ -2051,10 +2187,16 @@ OWNER/REPO."
 The lookup is the one thing safeBash runs before an approval, and after
 `cd other &&` it runs in a folder the model picked. It goes through
 `_gitRun`, which puts the hardening flags on the command and removes the
-`GIT_*` variables, and `git remote get-url` runs no hook or pager.
+`GIT_*` variables, and `git remote get-url` runs no hook or pager. The
+same pass reads what a git push, fetch or worktree add needs
+(`_gitFolderFacts`: `git rev-parse --is-bare-repository` and
+`--show-toplevel`, `git remote`, `git config --get core.hooksPath`, and
+`git rev-parse --git-common-dir`), and the answers ride on the same value
+into the second plan and every step's check.
 
-A line gets one lookup. When its `gh` commands need lookups in two
-folders, as in `(cd a && gh pr view 1); gh pr view 2`, it has no rule.
+A line gets one lookup. When its commands need lookups in two folders,
+as in `(cd a && gh pr view 1); gh pr view 2` or `git -C a push origin x
+&& git -C b push origin y`, it has no rule.
 
 ### safeBash writes the gh command it runs
 
@@ -2180,6 +2322,7 @@ a search query, which can name another repository or contradict
 | `issue view N --json f` | `comments` asks `issueCommentList`, any other field `issueGet` and `prGet` | |
 | `issue list` | `issueList` with `state`, `labels`, `perPage` | `--state`, `--label`, `--limit`, `--author`, `--assignee`, `--mention`, `--milestone`, `--json` |
 | `search issues <words> --repo O/R` | `issueSearch` with `query`, `perPage` | `--state`, `--label`, `--author`, `--assignee`, `--limit`, `--sort`, `--order`, `--include-prs`, `--match`, `--json` |
+| `pr create` (not a row; misses ask `std::exec`) | `prCreate`, and `std::read` for `--body-file` | `-t`/`--title`, `-b`/`--body`, `-F`/`--body-file`, `-B`/`--base`, `-H`/`--head`, `-d`/`--draft` |
 
 A plain `pr view` asks for comments, reviews, and checks because `gh`
 2.88.1 fetches them with the pull request (`defaultFields` in
@@ -2934,6 +3077,41 @@ The line's own questions then say `sandboxed: false`, so the sandbox rule
 does not answer them, and the policy answers them as with no sandbox.
 `modelSafeBash` binds `outsideSandbox` to "" when the host has no sandbox,
 so the model sees it only when there is one.
+
+**Leaving by itself.** Some lines can't work in the sandbox, and used to
+fail there once before the model reran them outside. Such a line now
+leaves by itself: `leaveReasonOf(plan)` gives a fixed reason, and the
+same leave question is raised with it, so a reject or Ask rule still
+decides and Perry's notice shows the reason. The model's own reason wins
+when it gave one. The function reads the plan every time, as `accessesOf`
+does, and both `approvedPlan` (which raises the question) and
+`runApproved` (which runs the line) call it, so the two agree.
+
+| Commands | Reason |
+|---|---|
+| any `gh`: an owned row, `pr create`, a subcommand that asks `std::exec`, or a broad gh line (`--jq`) | `gh needs the network and its login, which the sandbox blocks.` |
+| a `git push` or `git fetch` a row recognized | `git needs the network to reach the remote, which the sandbox blocks.` |
+| a `git worktree add` its row recognized | `git worktree add writes git's own files, which the sandbox keeps read-only.` |
+
+A line leaves only when **every** command in it is one of these, a
+`cd`, or a filter reading a pipe (`grep`, `cat`, `head`, `tail`, `tr`:
+`LEAVE_ALONGSIDE`). Otherwise another command would leave with it,
+unasked: in `gh pr view 5 && pnpm test`, a saved rule for `pnpm test`
+would run the project's test script with the network. Such a line stays
+in, as before, and the model may still ask to leave with a reason. A
+line that mixes kinds (`git push -u origin x && gh pr create …`) gives
+each kind's reason, joined in the table's order. Every question must
+belong to one of these commands: a file question with no command of its
+own (gh's `--body-file` read, a redirect's write) is allowed, but not
+beside a filter, which could have raised it by reading a file. Any other
+question, such as `git status`'s, keeps the line in. `tee` writes and has
+no place in the list. `sed` has no rule (`sed 'w file'`, `e`), and a
+program fed by a pipe, such as `jq`, has none either, so a line with one
+is broad and stays in. A broad line names no effects to check, so it
+leaves only when every command in it is `gh`: a broad gh line with a
+`cd` stays in where a narrow one leaves, which only costs a failed first
+try. A broad git line (`git push --force`) stays in. A job never leaves
+by itself: its runner has a host of its own.
 
 **What leaving still allows.** A sandboxed command cannot plant a program
 for git to run later: in every repo, what git reads to decide that is

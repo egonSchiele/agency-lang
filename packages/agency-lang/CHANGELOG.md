@@ -1,3 +1,6 @@
+## Dec 3 2026 — v0.52.1
+Export some types to satisfy the typechecker.
+
 ## Dec 3 2026 — v0.52.0
 
 ### Highlights:

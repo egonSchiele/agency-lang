@@ -356,6 +356,18 @@ describe("extractStructuredResponse — envelope as JSON text (step 1.2)", () =>
     expect(r).toEqual(success(answer));
   });
 
+  it("unwraps an envelope that has extra keys beside `response`", () => {
+    const text = JSON.stringify({ response: "hi", reasoning: "short question" });
+    const r = extractStructuredResponse(text, z.object({ response: z.string() }));
+    expect(r).toEqual(success("hi"));
+  });
+
+  it("returns the parsed object when the schema is not the envelope", () => {
+    const text = JSON.stringify({ response: 1, name: "tmux" });
+    const r = extractStructuredResponse(text, z.object({ name: z.string() }));
+    expect(r).toEqual(success({ name: "tmux" }));
+  });
+
   it("keeps prose that quotes an envelope", () => {
     const prose = "The model replied:\n```json\n" + envelopeText + "\n```\nwhich is wrong.";
     const r = extractStructuredResponse(prose, z.object({ response: z.string() }));

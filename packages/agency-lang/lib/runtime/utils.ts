@@ -139,9 +139,13 @@ function stripCodeFence(s: string): string {
 }
 
 /** The `{ response: … }` envelope's value, when the text is that envelope
- *  as JSON and nothing else (a single code fence around it is allowed).
- *  Null otherwise. Unlike `stripCodeFence`, a fence must span the whole
- *  text: prose that only quotes an envelope is an answer, not an envelope. */
+ *  as JSON with no prose around it (a single code fence around it is
+ *  allowed). Null otherwise. Unlike `stripCodeFence`, a fence must span the
+ *  whole text: prose that only quotes an envelope is an answer, not an
+ *  envelope. Extra keys inside the JSON are allowed on purpose: the schema
+ *  drops them, and a model that adds `reasoning` beside `response` is still
+ *  answering inside the envelope. Like step 1, `.response` is unwrapped only
+ *  when the schema kept it. */
 function unwrapEnvelopeText(rawValue: unknown, schema: any): ResultValue | null {
   if (typeof rawValue !== "string") {
     return null;
@@ -158,7 +162,10 @@ function unwrapEnvelopeText(rawValue: unknown, schema: any): ResultValue | null 
     return null;
   }
   const matched = schema.safeParse(parsed);
-  return matched.success ? success(matched.data.response) : null;
+  if (!matched.success) {
+    return null;
+  }
+  return "response" in matched.data ? success(matched.data.response) : success(matched.data);
 }
 
 /** Strict structured-output extraction: unwrap the provider's response

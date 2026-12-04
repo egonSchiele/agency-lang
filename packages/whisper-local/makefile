@@ -1,4 +1,4 @@
-.PHONY: all build clean publish
+.PHONY: all build clean
 
 all: build
 
@@ -12,5 +12,4 @@ build:
 clean:
 	rm -rf build dist
 
-publish:
-	pnpm publish --access public --no-git-checks
+include ../publish.mk

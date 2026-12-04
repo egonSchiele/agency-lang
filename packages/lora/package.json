@@ -1,6 +1,6 @@
 {
   "name": "@agency-lang/lora",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Train LoRA adapters for local SDXL image models from Agency",
   "type": "module",
   "agency": "./index.agency",
@@ -31,10 +31,11 @@
     "agency": "agency",
     "test": "vitest",
     "test:run": "vitest run",
-    "test:agency": "vitest run tests/agencyPrograms.test.ts"
+    "test:agency": "vitest run tests/agencyPrograms.test.ts",
+    "prepublishOnly": "tsc"
   },
   "peerDependencies": {
-    "agency-lang": ">=0.26.0"
+    "agency-lang": ">=0.52.1"
   },
   "devDependencies": {
     "agency-lang": "workspace:*",

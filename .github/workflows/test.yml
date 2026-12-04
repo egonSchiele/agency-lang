@@ -155,6 +155,16 @@ jobs:
     # regenerated file.
     - name: Generated data files are committed
       run: git diff --exit-code -- packages/agency-lang/lib/runtime/effectSets.data.ts packages/agency-lang/lib/stdlib/stdlibModules.data.ts packages/agency-lang/lib/stdlib/version.ts
+    # Loads every package in packages/ that is on npm, as published, next to
+    # the agency-lang this PR builds. Catches a change that removes or moves
+    # a file a published package imports (kokoro 0.1.1, lora 0.0.1). One node
+    # version is enough. On a PR a stale known-broken entry only warns, so a
+    # package published meanwhile does not turn every open PR red; on main it
+    # fails. published-packages.yml runs the same check daily.
+    - name: Published packages load with this agency-lang
+      if: matrix.node-version == '26.x'
+      working-directory: packages/agency-lang
+      run: node scripts/check-published-packages.mjs --stale=${{ github.event_name == 'pull_request' && 'warn' || 'fail' }}
 
   # Performance regression suite. PERF_ENFORCE=1 makes a breach fail the job.
   # The bounds were calibrated from this job's uploaded results (Sep–Nov 2026,

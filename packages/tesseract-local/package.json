@@ -23,7 +23,8 @@
   "scripts": {
     "build": "tsc && node ../agency-lang/dist/scripts/agency.js compile index.agency",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "prepublishOnly": "tsc"
   },
   "peerDependencies": {
     "agency-lang": ">=0.18.2"

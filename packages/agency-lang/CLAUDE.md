@@ -348,6 +348,7 @@ Other process docs:
 - `docs/dev/stdlib/embedding.md` — `std::embedding`: `embed` and `embedMany`, how their cost is counted, and why there is no interrupt.
 - `docs/dev/stdlib/github.md` — `std::github`: why it speaks REST directly, where its token comes from, and why the token never becomes an Agency value.
 - `docs/dev/stdlib/ocr.md` — `std::ocr` and `viewFile`: their three effects, and the macOS Vision bridge behind local OCR.
+- `docs/dev/stdlib/published-packages.md` — The check that published packages still load, breaking one on purpose, and `make publish`.
 - `docs/dev/stdlib/skills-write.md` — The `std::skills` write half: writeSkill's save gate and designSkill's review-and-redraft loop.
 - `docs/dev/stdlib/spill.md` — `std::spill`: saving long tool output in the run so the model can read it back later.
 - `docs/dev/stdlib/std-agency-test.md` — `test()` and `testFile()` from `std::agency`, and the sandbox rules that are easy to get wrong.

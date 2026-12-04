@@ -138,6 +138,29 @@ function stripCodeFence(s: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+/** The `{ response: … }` envelope's value, when the text is that envelope
+ *  as JSON and nothing else (a single code fence around it is allowed).
+ *  Null otherwise. Unlike `stripCodeFence`, a fence must span the whole
+ *  text: prose that only quotes an envelope is an answer, not an envelope. */
+function unwrapEnvelopeText(rawValue: unknown, schema: any): ResultValue | null {
+  if (typeof rawValue !== "string") {
+    return null;
+  }
+  const trimmed = rawValue.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fenced ? fenced[1] : trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || !("response" in parsed)) {
+    return null;
+  }
+  const matched = schema.safeParse(parsed);
+  return matched.success ? success(matched.data.response) : null;
+}
+
 /** Strict structured-output extraction: unwrap the provider's response
  *  shape and validate against the schema. Returns success(value) with the
  *  validated value, or failure(schemaError) — never the raw content. The
@@ -154,6 +177,14 @@ export function extractStructuredResponse(rawValue: any, schema: any): ResultVal
     return success(direct.data);
   }
   const schemaError = direct.error?.message ?? "schema mismatch";
+
+  // 1.2 A string that is the whole envelope as JSON text. This must come
+  // before 1.25: for a `string` or `any` inner schema, 1.25 accepts any
+  // string, so the envelope's raw JSON would come back as the answer.
+  const envelope = unwrapEnvelopeText(rawValue, schema);
+  if (envelope) {
+    return envelope;
+  }
 
   // 1.25 Envelope-skipping recovery. The codegen always requests the
   // { response: T } envelope, and models routinely return bare T anyway.

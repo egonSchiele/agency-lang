@@ -6,7 +6,7 @@ import {
   serializableExtra,
   updateTokenStats,
 } from "./utils.js";
-import { isSuccess, isFailure } from "./result.js";
+import { isSuccess, isFailure, success } from "./result.js";
 import { z } from "zod";
 import { GlobalStore } from "./state/globalStore.js";
 
@@ -333,6 +333,44 @@ describe("extractStructuredResponse — markdown code fences (step 2)", () => {
     const r = extractStructuredResponse(s, schema);
     expect(isSuccess(r)).toBe(true);
     if (isSuccess(r)) expect(r.value).toEqual(value);
+  });
+});
+
+describe("extractStructuredResponse — envelope as JSON text (step 1.2)", () => {
+  const answer = "All three keep sessions running.\n\n| a | b |\n|---|---|";
+  const envelopeText = JSON.stringify({ response: answer });
+
+  it("unwraps the envelope's text for an `any` schema", () => {
+    const r = extractStructuredResponse(envelopeText, z.object({ response: z.any() }));
+    expect(r).toEqual(success(answer));
+  });
+
+  it("unwraps the envelope's text for a `string` schema", () => {
+    const r = extractStructuredResponse(envelopeText, z.object({ response: z.string() }));
+    expect(r).toEqual(success(answer));
+  });
+
+  it("unwraps an envelope inside one code fence", () => {
+    const fenced = "```json\n" + envelopeText + "\n```";
+    const r = extractStructuredResponse(fenced, z.object({ response: z.string() }));
+    expect(r).toEqual(success(answer));
+  });
+
+  it("keeps prose that quotes an envelope", () => {
+    const prose = "The model replied:\n```json\n" + envelopeText + "\n```\nwhich is wrong.";
+    const r = extractStructuredResponse(prose, z.object({ response: z.string() }));
+    expect(r).toEqual(success(prose));
+  });
+
+  it("keeps a JSON string with no envelope for a `string` schema", () => {
+    const json = JSON.stringify({ name: "tmux" });
+    const r = extractStructuredResponse(json, z.object({ response: z.string() }));
+    expect(r).toEqual(success(json));
+  });
+
+  it("keeps plain prose", () => {
+    const r = extractStructuredResponse(answer, z.object({ response: z.string() }));
+    expect(r).toEqual(success(answer));
   });
 });
 

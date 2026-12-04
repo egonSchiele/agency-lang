@@ -20,6 +20,7 @@
 #include <napi.h>
 #include <whisper.h>
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -27,6 +28,10 @@
 #include <vector>
 
 class WhisperModel; // forward
+
+// whisper.cpp runs at most 8 decoders (WHISPER_MAX_DECODERS in whisper.cpp,
+// which the public header does not export), so a beam can be at most 8 wide.
+static const int WHISPER_MAX_BEAM_SIZE = 8;
 
 class TranscribeWorker : public Napi::AsyncWorker {
  public:
@@ -36,7 +41,9 @@ class TranscribeWorker : public Napi::AsyncWorker {
                    WhisperModel* model,
                    std::vector<float> pcm,
                    std::string language,
-                   bool translate);
+                   bool translate,
+                   std::string vadModelPath,
+                   int beamSize);
 
   ~TranscribeWorker() override;
 
@@ -51,6 +58,11 @@ class TranscribeWorker : public Napi::AsyncWorker {
   std::vector<float> pcm_;
   std::string language_;
   bool translate_;
+  // Empty means VAD is off. The worker owns the string, so the c_str()
+  // handed to whisper_full stays valid for the whole call.
+  std::string vadModelPath_;
+  // 1 means greedy decoding; 2 to WHISPER_MAX_BEAM_SIZE means beam search.
+  int beamSize_;
   std::vector<std::string> segments_;
 };
 
@@ -158,6 +170,8 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
 
   std::string language;
   bool translate = false;
+  std::string vadModelPath;
+  int beamSize = 1;
   if (info.Length() >= 2 && info[1].IsObject()) {
     Napi::Object opts = info[1].As<Napi::Object>();
     if (opts.Has("language") && opts.Get("language").IsString()) {
@@ -165,6 +179,30 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
     }
     if (opts.Has("translate") && opts.Get("translate").IsBoolean()) {
       translate = opts.Get("translate").As<Napi::Boolean>().Value();
+    }
+    if (opts.Has("vadModelPath") && !opts.Get("vadModelPath").IsUndefined()) {
+      Napi::Value v = opts.Get("vadModelPath");
+      if (!v.IsString() || v.As<Napi::String>().Utf8Value().empty()) {
+        Napi::TypeError::New(env, "vadModelPath must be a non-empty string")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+      }
+      vadModelPath = v.As<Napi::String>().Utf8Value();
+    }
+    if (opts.Has("beamSize") && !opts.Get("beamSize").IsUndefined()) {
+      // Checked here, on the JS thread, so a bad value throws a TypeError
+      // the caller can catch instead of reaching the worker.
+      Napi::Value v = opts.Get("beamSize");
+      double d = v.IsNumber() ? v.As<Napi::Number>().DoubleValue() : 0;
+      // The range check comes first and is written so NaN fails it: casting
+      // NaN or a huge double to int is undefined behavior.
+      if (!(d >= 1 && d <= WHISPER_MAX_BEAM_SIZE) || d != std::floor(d)) {
+        Napi::TypeError::New(env, "beamSize must be a whole number from 1 to " +
+                                      std::to_string(WHISPER_MAX_BEAM_SIZE))
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+      }
+      beamSize = static_cast<int>(d);
     }
   }
 
@@ -177,7 +215,8 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
 
   auto* worker =
       new TranscribeWorker(env, deferred, std::move(modelRef), this,
-                           std::move(pcm), std::move(language), translate);
+                           std::move(pcm), std::move(language), translate,
+                           std::move(vadModelPath), beamSize);
   worker->Queue();
   return deferred.Promise();
 }
@@ -199,14 +238,18 @@ TranscribeWorker::TranscribeWorker(Napi::Env env,
                                    WhisperModel* model,
                                    std::vector<float> pcm,
                                    std::string language,
-                                   bool translate)
+                                   bool translate,
+                                   std::string vadModelPath,
+                                   int beamSize)
     : Napi::AsyncWorker(env),
       deferred_(deferred),
       modelRef_(std::move(modelRef)),
       model_(model),
       pcm_(std::move(pcm)),
       language_(std::move(language)),
-      translate_(translate) {
+      translate_(translate),
+      vadModelPath_(std::move(vadModelPath)),
+      beamSize_(beamSize) {
   model_->incInflight();
 }
 
@@ -225,8 +268,19 @@ void TranscribeWorker::Execute() {
     return;
   }
 
-  whisper_full_params params =
-      whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+  // Beam search keeps several candidate transcripts and picks the likeliest,
+  // which repeats itself less than greedy decoding does.
+  whisper_full_params params = whisper_full_default_params(
+      beamSize_ > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+  if (beamSize_ > 1) {
+    params.beam_search.beam_size = beamSize_;
+  }
+  // Voice detection drops the silence before decoding. Whisper tends to
+  // make up text, often one phrase over and over, for silent stretches.
+  if (!vadModelPath_.empty()) {
+    params.vad = true;
+    params.vad_model_path = vadModelPath_.c_str();
+  }
   params.print_progress = false;
   params.print_realtime = false;
   params.print_timestamps = false;

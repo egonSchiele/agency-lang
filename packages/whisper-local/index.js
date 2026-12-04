@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { transcribe as transcribeImpl } from "./dist/src/transcribe.js";
 import { z } from "agency-lang/zod";
 import {
@@ -34,6 +34,7 @@ import {
   runtimeFailure,
   isFailure,
   stampFailureBoundary,
+  __paramSchema,
   __takeArgOverrides,
   AgencyFunction as __AgencyFunction,
   UNSET as __UNSET,
@@ -41,10 +42,12 @@ import {
   withChildRun as __withChildRun,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
-  defaultHost as __defaultHost
+  defaultHost as __defaultHost,
+  path
 } from "agency-lang/runtime";
 const __host = __defaultHost();
 const __dirname = __host.system.moduleDir(import.meta.url);
+const __sourceFile = path.join(__dirname, "index.agency");
 const __globalCtx = new RuntimeContext({
   statelogConfig: {
     host: "",
@@ -93,9 +96,9 @@ function propagate() {
 function pass() {
   return { type: "pass" };
 }
-const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
+const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
 const __resumeFromCheckpoint = (checkpoint2, overrides, edits) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits });
 const patchCheckpoint = (checkpoint2, edits) => _patchCheckpoint(checkpoint2, edits, __globalCtx.host.settings);
 const __invokeFunction = (fn, namedArgs) => _runExportedFunction({ ctx: __globalCtx, fn, namedArgs, initializeGlobals: __initializeGlobals });
@@ -133,7 +136,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "5c2e848c3f7c326b7cb2efdb3f0fbb33f204220a040ceab58cb35d9a1d81fbdd");
+__registerModuleFingerprint("index.agency", "5b10591603c61e23b5b50789ac1612ae0a08247407165695e83b42d02d581737");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -142,6 +145,7 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
+__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -180,7 +184,7 @@ async function __registerTopLevelCallbacks(__run) {
 }
 __registerCallbacksInit("index.agency", __registerTopLevelCallbacks);
 __functionRefReviver.registry = __toolRegistry;
-async function __transcribe_impl(__run, filepath, language = __UNSET, model = __UNSET) {
+async function __transcribe_impl(__run, filepath, language = __UNSET, model = __UNSET, vad = __UNSET, beamSize = __UNSET) {
   const __setupData = setupFunction(__run);
   const __stack = __setupData.stack;
   const __step = __setupData.step;
@@ -197,11 +201,15 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
   __stack.args["filepath"] = filepath;
   __stack.args["language"] = language === __UNSET ? `` : language;
   __stack.args["model"] = model === __UNSET ? `base.en` : model;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["filepath", "language", "model"]);
+  __stack.args["vad"] = vad === __UNSET ? true : vad;
+  __stack.args["beamSize"] = beamSize === __UNSET ? 5 : beamSize;
+  const __overridden = __takeArgOverrides(__ctx, __stack, ["filepath", "language", "model", "vad", "beamSize"]);
   if (__overridden !== void 0) {
     filepath = __stack.args["filepath"];
     language = __stack.args["language"];
     model = __stack.args["model"];
+    vad = __stack.args["vad"];
+    beamSize = __stack.args["beamSize"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "transcribe", stack: __run.stack, threads: __setupData.threads });
   let __resultCheckpointId = -1;
@@ -220,7 +228,9 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
             args: {
               filepath,
               language,
-              model
+              model,
+              vad,
+              beamSize
             },
             moduleId: "index.agency"
           }
@@ -230,7 +240,10 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
         __functionCompleted = true;
         runner2.halt(await __call(__run3, transcribeImpl, {
           type: "positional",
-          args: [__stack.args.filepath, __stack.args.language, __stack.args.model]
+          args: [__stack.args.filepath, __stack.args.language, __stack.args.model, {
+            "vad": __stack.args.vad,
+            "beamSize": __stack.args.beamSize
+          }]
         }));
         return;
       });
@@ -267,7 +280,7 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -282,6 +295,7 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
 const transcribe = __AgencyFunction.create({
   name: "transcribe",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __transcribe_impl,
   params: [{
     name: "filepath",
@@ -304,16 +318,31 @@ const transcribe = __AgencyFunction.create({
     variadic: false,
     isFunctionTyped: false,
     acceptsResult: false
+  }, {
+    name: "vad",
+    hasDefault: true,
+    defaultValue: void 0,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
+  }, {
+    name: "beamSize",
+    hasDefault: true,
+    defaultValue: void 0,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
   }],
   toolDefinition: {
     name: "transcribe",
-    description: "No description provided.",
-    schema: z.object({ "filepath": z.string(), "language": z.string().nullable().describe("Default: "), "model": z.string().nullable().describe("Default: base.en") })
+    description: `Transcribe an audio file locally with Whisper. Nothing is uploaded.`,
+    schema: z.object({ "filepath": __paramSchema(z.string(), "Path to an audio file ffmpeg can read, such as mp3, m4a, wav, or webm", null, false), "language": __paramSchema(z.string(), 'ISO 639-1 code such as "en". Leave empty to detect the language.', '""', true), "model": __paramSchema(z.string(), 'Whisper model name, such as "base.en" or "large-v3"', '"base.en"', true), "vad": __paramSchema(z.boolean(), "Cut out silence before transcribing, so Whisper does not make up text for pauses", "true", true), "beamSize": __paramSchema(z.number(), "1 for greedy decoding, or 2 to 8 for beam search with that many beams", "5", true) })
   },
-  exported: true
+  exported: true,
+  returnSchema: () => z.string()
 }, __toolRegistry);
 var stdin_default = graph;
-const __sourceMap = { "index.agency:transcribe": { "1": { "line": 30, "col": 2 } } };
+const __sourceMap = { "index.agency:transcribe": { "1": { "line": 39, "col": 2 } } };
 export {
   __getCheckpoints,
   __getDebugger,

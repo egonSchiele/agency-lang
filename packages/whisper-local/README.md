@@ -48,12 +48,21 @@ The first call downloads `ggml-base.en.bin` (~150 MB) into `~/.agency/models/whi
 ## API
 
 ```
-transcribe(filepath: string, language: string = "", model: string = "base.en"): string
+transcribe(filepath: string, language: string = "", model: string = "base.en",
+           vad: boolean = true, beamSize: number = 5): string
 ```
 
 - `filepath` — any audio file ffmpeg can read (mp3, m4a, wav, flac, ogg, webm, mp4, …). Must be a regular file on the local filesystem; URLs and ffmpeg pseudo-protocols (`http://`, `concat:`, `subfile:`, …) are explicitly rejected. See [Operational notes](#operational-notes).
 - `language` — ISO 639-1 code (e.g. `"en"`, `"fr"`, `"de"`). Empty string → whisper.cpp auto-detects.
 - `model` — model name. See the table below.
+- `vad` — cut out silence with [Silero](https://github.com/snakers4/silero-vad) voice detection before transcribing. On by default.
+- `beamSize` — `1` for greedy decoding, `2` to `8` for beam search with that many beams. Default `5`.
+
+Both defaults are there to stop Whisper from inventing text during pauses. Given a recording with long silences, `large-v3` with greedy decoding and no voice detection can repeat an earlier sentence, or add lines like "Thanks for watching!", where nobody spoke. To get the old behavior back:
+
+```ts
+const text = transcribe("interview.m4a", "en", "base.en", vad: false, beamSize: 1)
+```
 
 Returns the joined transcript text. Throws on missing ffmpeg, unknown model, corrupted audio, or SHA-256 mismatch on model download.
 
@@ -73,6 +82,8 @@ All ten upstream whisper.cpp models are pinned in `models.lock.json` against Hug
 | `medium.en`      | 1.5 GB | yes | English-only variant of `medium`. |
 | `large-v3`       | 2.9 GB | no  | Best accuracy. Use only with adequate RAM (~5 GB peak). |
 | `large-v3-turbo` | 1.6 GB | no  | Approaches `large-v3` quality at ~half the size. |
+
+Voice detection uses one more file, `ggml-silero-v5.1.2.bin` (885 KB), pinned and hashed the same way and kept beside the Whisper models. `agency-whisper pull` fetches it along with the model you ask for; otherwise the first call with `vad` on downloads it.
 
 `.en` variants are slightly more accurate on English-only audio. To add a model from a newer upstream release, see [`docs/DEV.md`](./docs/DEV.md#adding-a-model).
 

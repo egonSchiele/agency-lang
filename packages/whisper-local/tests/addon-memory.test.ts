@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -29,6 +29,11 @@ const MODEL_PATH = path.join(
   ".agency/models/whisper/ggml-tiny.en.bin",
 );
 
+const VAD_MODEL_PATH = path.join(
+  os.homedir(),
+  ".agency/models/whisper/ggml-silero-v5.1.2.bin",
+);
+
 const HAVE_ADDON = existsSync(ADDON_PATH);
 const HAVE_MODEL = existsSync(MODEL_PATH);
 const READY = HAVE_ADDON && HAVE_MODEL;
@@ -36,7 +41,12 @@ const READY = HAVE_ADDON && HAVE_MODEL;
 type WhisperModelInstance = {
   transcribe(
     pcm: Float32Array,
-    opts?: { language?: string; translate?: boolean },
+    opts?: {
+      language?: string;
+      translate?: boolean;
+      vadModelPath?: string;
+      beamSize?: number;
+    },
   ): Promise<string[]>;
   free(): void;
 };
@@ -202,6 +212,69 @@ describe.skipIf(!READY)("addon: memory safety", () => {
     toFree.shift();
     expect(() => m2.transcribe(ONE_SECOND_SILENCE)).not.toThrow();
   }, 60_000);
+});
+
+describe.skipIf(!READY)("addon: options", () => {
+  let m: WhisperModelInstance;
+
+  beforeAll(() => {
+    if (!READY) return;
+    const require = createRequire(import.meta.url);
+    WhisperModel = require(ADDON_PATH).WhisperModel;
+    m = new WhisperModel(MODEL_PATH);
+  });
+
+  afterAll(() => {
+    m?.free();
+  });
+
+  it("rejects a beamSize that is not a whole number from 1 to 8", () => {
+    // Checked on the JS thread, so the TypeError throws synchronously.
+    for (const beamSize of [0, 9, 2.5, Number.NaN, 1e20, "5"]) {
+      expect(() =>
+        m.transcribe(ONE_SECOND_SILENCE, { beamSize: beamSize as number }),
+      ).toThrow(/beamSize must be a whole number from 1 to 8/);
+    }
+  });
+
+  it("rejects an empty or non-string vadModelPath", () => {
+    for (const vadModelPath of ["", 42]) {
+      expect(() =>
+        m.transcribe(ONE_SECOND_SILENCE, {
+          vadModelPath: vadModelPath as string,
+        }),
+      ).toThrow(/vadModelPath must be a non-empty string/);
+    }
+  });
+
+  it("rejects the promise when the VAD model cannot be loaded", async () => {
+    // Its own handle: whisper.cpp keeps the first VAD model that loads on a
+    // context and ignores vad_model_path after that, so on the shared handle
+    // this would pass or fail depending on test order.
+    const fresh = new WhisperModel(MODEL_PATH);
+    try {
+      await expect(
+        fresh.transcribe(ONE_SECOND_SILENCE, {
+          vadModelPath: "/nonexistent/vad.bin",
+        }),
+      ).rejects.toThrow(/non-zero status/);
+    } finally {
+      fresh.free();
+    }
+  }, 30_000);
+
+  it.skipIf(!existsSync(VAD_MODEL_PATH))(
+    "returns no segments for silence when VAD is on",
+    async () => {
+      const tenSeconds = new Float32Array(16000 * 10);
+      const segments = await m.transcribe(tenSeconds, {
+        vadModelPath: VAD_MODEL_PATH,
+        beamSize: 5,
+      });
+      expect(segments).toEqual([]);
+    },
+    30_000,
+  );
 });
 
 describe.skipIf(READY)("addon: memory safety (skipped)", () => {

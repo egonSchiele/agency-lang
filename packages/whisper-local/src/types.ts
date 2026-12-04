@@ -27,4 +27,7 @@ export type LockfileEntry = {
 export type Lockfile = {
   schemaVersion: 1;
   models: Record<ModelName, LockfileEntry>;
+  // The Silero voice-detection model. It is not one of the models a caller
+  // picks: every transcription with VAD on uses this one file.
+  vad: LockfileEntry;
 };

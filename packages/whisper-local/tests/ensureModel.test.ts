@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ensureModel, ModelManagerError } from "../src/modelManager.js";
+import {
+  ensureModel,
+  ensureVadModel,
+  ModelManagerError,
+  VAD_MODEL_FILE,
+} from "../src/modelManager.js";
 
 // ensureModel is the entry point for the download pipeline. The three
 // non-trivial branches it has are:
@@ -45,5 +50,14 @@ describe("ensureModel", () => {
     await expect(
       ensureModel("definitely-not-a-real-whisper-model" as never, tmp),
     ).rejects.toThrow(/unknown model/);
+  });
+
+  it("returns the existing VAD model without downloading", async () => {
+    // Downloading goes through downloadModel, which modelManager.test.ts
+    // covers with a local server; CI's `pull` step downloads the real file.
+    const dest = path.join(tmp, VAD_MODEL_FILE);
+    await fs.writeFile(dest, "pretend this is the VAD model");
+    expect(await ensureVadModel(tmp)).toBe(dest);
+    expect((await fs.stat(dest)).size).toBe("pretend this is the VAD model".length);
   });
 });

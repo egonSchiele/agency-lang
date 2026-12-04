@@ -5,6 +5,7 @@ import {
   resolveModelPath,
   isModelInstalled,
   ensureModel,
+  ensureVadModel,
   sha256OfFile,
   ModelManagerError,
 } from "./modelManager.js";
@@ -74,9 +75,12 @@ async function cmdBuild() {
   console.log(`Installed: ${durablePath}`);
 }
 
+// Also fetches the VAD model that transcribe() uses by default, so a pull
+// leaves nothing to download at first use.
 async function cmdPull(name: string) {
   await ensureModel(name as ModelName);
   console.log(`Installed: ${resolveModelPath(name as ModelName)}`);
+  console.log(`Installed: ${await ensureVadModel()}`);
 }
 
 async function cmdList() {
@@ -120,7 +124,9 @@ function usage() {
   console.error(
     "  build            Compile the native addon (again after upgrading this package or Node)",
   );
-  console.error("  pull <model>     Download a model (e.g. base.en)");
+  console.error(
+    "  pull <model>     Download a model (e.g. base.en) and the voice-detection model",
+  );
   console.error("  list             List supported models and installation status");
   console.error(
     "  verify <model>   Re-hash an installed model and compare to lockfile",

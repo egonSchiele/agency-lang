@@ -214,7 +214,7 @@ Each lookup needs the program's path:
 1. `sourcePathFor` already receives it. `agency debug session` passes `record.program`, the compiled file, which sits beside its source unless the project sets an output folder.
 2. `UIState` does not know it today. Add `setProgram(path)` to `DebuggerUI`, which passes it to `UIState`. `lib/cli/debug.ts` calls it with the `.agency` file it was asked to debug. `lib/cli/attach.ts` calls it with `record.program`. When it was never called, the lookups use only their existing candidates.
 
-`agency coverage` needs no change. It matches hits to source maps by id, and both come from the compiler.
+`agency coverage` matches hits to source maps by id, and both come from the compiler, so it keeps working. It has two gaps under the new ids. See "Not in this plan" item 5.
 
 ### Task 5: docs and changelog
 
@@ -263,10 +263,12 @@ Per the repo rules, let CI run the full agency suite.
 
 ## Not in this plan
 
-1. **Packages that share an id.** Every published package's entry is `index.agency` at its root, so each has the id `index.agency`. A program that imports kokoro and whisper-local loads two modules with one id, and a user's own `index.agency` makes a third. Today no package has a global, so nothing breaks. A package that adds one would have its setup skipped. A fix could prefix a package's ids with its name from `package.json`. It changes published files and interrupt `origin` for every package, so it should be its own plan. That plan would also be where `pkg::` origins come back, so it should revisit the `node_modules/<pkg>/…` branch of `moduleIdToOrigin` in `lib/runtime/origin.ts` and `isExternalModule` in `coverageCollector.ts`. Under this plan neither can match a real package, because every installed package has a `package.json`, so its ids never contain `node_modules`. They stay in place until that plan.
+1. **Packages that share an id.** Every published package's entry is `index.agency` at its root, so each has the id `index.agency`. A program that imports kokoro and whisper-local loads two modules with one id, and a user's own `index.agency` makes a third. Every module registers its globals setup, its callbacks setup, and its code fingerprint under its id, and each registry keeps the last write. The fingerprint is the one that matters: a checkpoint paused inside a package's code records the hash of whichever `index.agency` loaded last, so an edit to the package can go undetected on resume. This is already true today for a package built from its own folder. A fix could prefix a package's ids with its name from `package.json`. It changes published files and interrupt `origin` for every package, so it should be its own plan. That plan would also be where `pkg::` origins come back, so it should revisit the `node_modules/<pkg>/…` branch of `moduleIdToOrigin` in `lib/runtime/origin.ts` and `isExternalModule` in `coverageCollector.ts`. Under this plan neither can match a real package, because every installed package has a `package.json`, so its ids never contain `node_modules`. They stay in place until that plan.
 2. **A user file named like a stdlib module.** `moduleIdToOrigin` maps any id that starts with `stdlib/` to `std::…`. A user file at `<root>/stdlib/fs.agency` gets the origin `std::fs`, and a policy rule on `origin` cannot tell it from the real one. This is true today, and this plan doesn't change it. It needs its own ticket.
 3. **A publish check for packages.** The `prepublishOnly` check we discussed is separate, and works with or without this plan.
 4. **The sandboxed compile's other ids.** Its frames use absolute paths or `agency_<nanoid>` names. Its output is never written to disk or published.
+
+5. **Coverage across roots.** The coverage collector keys hits by module id and scope name. Two files under separate roots can share an id, so a report over both counts a hit in one for the other. This repo's `tests/agency-js/` folders each have an `agent.agency` under its own `agency.json`, so their `main` scopes share hits. The collector's `node_modules` filter also no longer matches an installed package's ids. Keying hits by the module's absolute source path fixes both. It means passing the source path to every `Runner` the generated code creates, which changes every generated fixture, so it is its own PR.
 
 ## Risk
 

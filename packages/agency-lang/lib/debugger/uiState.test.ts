@@ -390,6 +390,19 @@ describe("UIState", () => {
       }
     });
 
+    it("a clone still knows the program, as when the rewind selector closes", () => {
+      const dir = project();
+      try {
+        const ui = new UIState();
+        ui.setProgram(path.join(dir, "src", "main.js"));
+        expect(ui.clone().resolveModulePath("src/lib/util.agency", [".agency"])).toBe(
+          path.join(dir, "src", "lib", "util.agency"),
+        );
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it("finds nothing under the root when no program was named", () => {
       const dir = project();
       try {

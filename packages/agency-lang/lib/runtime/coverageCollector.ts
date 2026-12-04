@@ -9,8 +9,19 @@ import { randomUUID } from "crypto";
  *
  * `moduleId` is the source file's path from its module root (see
  * `moduleIdFor` in `lib/config/moduleId.ts`).
- * Modules whose path lives under a `node_modules` directory are intentionally
- * excluded from coverage — they are not user-authored code in this workspace.
+ *
+ * Two known gaps, both because an id is a path from the module's own root:
+ *
+ * - Two files under separate roots can share an id, such as
+ *   `packages/a/index.agency` and `packages/b/index.agency`. A report over
+ *   both counts a hit in one file's scope for the other file's scope of the
+ *   same name too.
+ * - `isExternalModule` below was meant to drop hits from installed
+ *   packages. An installed package has a `package.json`, so its ids are
+ *   paths from its own folder and never contain `node_modules`, and the
+ *   filter does not match them.
+ *
+ * Keying hits by the module's absolute source path would close both.
  */
 export class CoverageCollector {
   private hits: Record<string, Record<string, true>> = {};

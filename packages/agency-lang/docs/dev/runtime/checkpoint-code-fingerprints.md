@@ -88,9 +88,33 @@ id, so one would replace the other. `buildCompiledClosure` refuses the pair
 (`lib/compiler/duplicateModuleIds.ts`). It compares only files that one
 module reaches, since a compile of a whole directory holds many programs.
 It does not see `pkg::` or `std::` modules, which are compiled ahead of
-time. Two published packages therefore still share the id `index.agency`.
-That is harmless while no package has a global, and a package-name prefix
-would fix it.
+time.
+
+**Known gap: a package's entry shares an id with other files.** Every
+published package's entry is `index.agency` at its root, so its id is
+`index.agency`. So is the id of a user's own `<root>/index.agency`, and of
+every other package's entry. Each compiled module registers three things
+under its id, whether or not it has globals: its globals setup, its
+callbacks setup, and its code fingerprint. Each registry keeps the last
+write.
+
+The fingerprint is the one that matters. Take a user program whose
+`index.agency` imports a package. Imports load first, so the user's module
+registers last, and the slot for `index.agency` holds the user's hash. A
+checkpoint paused inside the package's code records that hash. On resume
+it is compared with the user's hash again and matches, so an edit to the
+package goes undetected. That is the wrong-step resume this check exists
+to prevent.
+
+The same ids give every package's interrupts the origin `./index.agency`,
+which is also the origin of a user's root `index.agency`. The
+`node_modules/` branch of `moduleIdToOrigin` cannot match an id from this
+rule, so there is no `pkg::` origin. A policy rule written for the user's
+own file also matches every package.
+
+Both were already true for a package built from its own folder. The fix
+is to prefix a package's ids with its name from `package.json`. That
+changes every package's published files, so it is a separate change.
 
 **The sandboxed compile writes its own root.** `compileValidatedClosure`
 copies a closure into a temp folder, which has no root file above it. It

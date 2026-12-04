@@ -566,6 +566,8 @@ export class UIState {
     // and an overlay drawn from a copy shows it too.
     copy.busy = this.busy;
     copy.sourceMapCache = this.sourceMapCache;
+    // Which program this is does not come from the checkpoint either.
+    copy.program = this.program;
     return copy;
   }
 

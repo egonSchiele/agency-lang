@@ -53,6 +53,19 @@ export function _cloneUrlProblem(url: string): string {
   return plain ? "" : `\`${url}\` is not an https or git@ URL \`git clone\` has a rule for`;
 }
 
+/** The host a clone URL `_cloneUrlProblem` passed reaches, in lower case:
+ *  `github.com` for `https://GitHub.com/o/r` and for `git@github.com:o/r`.
+ *  A port stays (`example.com:8443`), so a rule for a host doesn't cover
+ *  another server on it. */
+export function _cloneHost(url: string): string {
+  const https = /^https:\/\/([^/]+)/.exec(url);
+  if (https !== null) {
+    return https[1].toLowerCase();
+  }
+  const scp = /^git@([^:]+):/.exec(url);
+  return scp === null ? "" : scp[1].toLowerCase();
+}
+
 /** The folder `git clone <url>` makes when none is named: the URL's last
  *  step without `.git`, as git names it. */
 export function _cloneDefaultFolder(url: string): string {

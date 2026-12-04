@@ -108,7 +108,7 @@ import { keepOutput } from "std::spill"
 import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
 import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from "agency-lang/stdlib-lib/safeBashRemove.js"
 import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
-import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder } from "agency-lang/stdlib-lib/gitNames.js"
+import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder, _cloneHost } from "agency-lang/stdlib-lib/gitNames.js"
 import { _worktreeTarget, _cloneTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
 import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath } from "agency-lang/stdlib-lib/safeBashGh.js"
 import { _jqProblem } from "agency-lang/stdlib-lib/jqCheck.js"
@@ -3868,7 +3868,7 @@ def gitCloneRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
   const written: GitWord = { text: path, word: { tag: "singleQuoted", text: path } }
   const withPath: GitArgs = { ...args, names: [args.names[0], written] }
   return success({
-    effects: [gitCloneEffect({ cwd: cwd, url: url, path: path }, lookup)],
+    effects: [gitCloneEffect({ cwd: cwd, url: url, host: _cloneHost(url), path: path }, lookup)],
     command: gitCommand(["clone"], withPath, "names", redirects)
   })
 }
@@ -7984,6 +7984,7 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       raise std::git::clone("Clone ${effect.payload.url} into ${effect.payload.path}", {
         cwd: effect.payload.cwd,
         url: effect.payload.url,
+        host: effect.payload.host,
         path: effect.payload.path,
         command: fullCommand,
         sandboxed: inSandbox

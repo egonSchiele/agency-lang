@@ -114,7 +114,7 @@ const EXPECTED: Record<string, string[]> = {
   "std::git::worktreeAdd": ["cwd/**"],
   "std::git::push": ["cwd/**"],
   "std::git::fetch": ["cwd/**"],
-  "std::git::clone": ["cwd/**"],
+  "std::git::clone": ["host", "cwd/**"],
   "std::env": ["name"],
   "std::setEnv": ["name"],
   "std::getSecret": ["service", "key"],

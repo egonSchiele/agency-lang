@@ -1873,13 +1873,21 @@ run on the checkout), `--upload-pack`/`-u` and `-c`/`--config` (each can
 run a program), `--recurse-submodules` (more URLs), `--separate-git-dir`,
 `--reference`, `--shared`, `--local`, `--bare` and `--mirror`.
 
-`push`, `fetch` and `clone` are in their own effect set, `GitNetwork`,
-not `GitWrite`: they reach another computer, so a capability or a policy
-that names `GitWrite` doesn't start covering them. `with-writes` approves
-a worktree add in its folder and leaves push, fetch and clone to the
-person. The four effects get the folder step (`approval-policies.md`),
-so an "always approve when" answer for a push from `.worktrees/x` can
-pick the repository.
+A clone's payload has `host`, the URL's host in lower case (`github.com`
+for both URL forms), and its "always" answer pins it (`@always(host)`
+beside `@alwaysUnder(cwd)`). The model writes the URL, so a URL to
+another host could carry data out in its path: "always" means clones
+from this host into this folder.
+
+`push` and `fetch` are in their own effect set, `GitNetwork`, not
+`GitWrite`: they reach another computer, so a capability or a policy
+that names `GitWrite` doesn't start covering them. `clone` is in no set:
+push and fetch reach only a remote `git remote` lists, while a clone
+reaches any host the model names, so a rule saved for `GitNetwork` (or
+`Git`) must not cover it. `with-writes` approves a worktree add in its
+folder and leaves push, fetch and clone to the person. The four effects
+get the folder step (`approval-policies.md`), so an "always approve when"
+answer for a push from `.worktrees/x` can pick the repository.
 
 Not recognized, on purpose: a forced form (`branch -D`, `checkout -f`),
 `commit --amend` and `--no-verify`, a start point (`branch name start`,

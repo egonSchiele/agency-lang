@@ -456,10 +456,12 @@ export type GitFetchPayload = {
   into: string
 }
 
-/** A clone of `url` into the new folder `path`, absolute. */
+/** A clone of `url`, from `host` (lower case), into the new folder `path`,
+  absolute. */
 export type GitClonePayload = {
   cwd: string;
   url: string;
+  host: string;
   path: string
 }
 

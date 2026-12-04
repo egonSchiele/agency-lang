@@ -3482,6 +3482,7 @@ node gitClone() {
   const rows = [
     worktreePlan("git clone -q --depth 1 git@github.com:o/r.git"),
     worktreePlan("git clone --single-branch -b main https://github.com/o/r named"),
+    worktreePlan("git clone https://GitHub.COM:8443/o/r up"),
     repoRowIn("git clone https://github.com/o/r x", WORKTREE_ROOT),
     repoRow("git clone https://github.com/o/r x"),
     repoRow("git clone https://github.com/o/r .husky/x"),

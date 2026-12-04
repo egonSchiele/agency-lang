@@ -33,7 +33,8 @@ line, so the next line asks again.
 4. **gh**: a word after `--` is not one of gh's flags, so `-q` there is
    not `--jq`.
 5. **`git clone <url> [folder]`** asks a new effect, `std::git::clone`
-   (`cwd`, `url`, `path`). It needs the network, so a line of clones
+   (`cwd`, `url`, `host`, `path`; "always" pins `host` and `cwd`, and it
+   is in no effect set). It needs the network, so a line of clones
    leaves the sandbox by itself, as fetch does. The URL must be https or
    `git@host:owner/repo`: no `ext::`, no local path. Flags are an
    allowlist (`-q`, `--quiet`, `--depth N`, `--single-branch`,

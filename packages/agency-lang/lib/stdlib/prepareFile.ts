@@ -121,10 +121,11 @@ function unescapeGlob(segment: string): string {
  * The entry with `.` and the placeholders substituted and its leading
  * literal folders spelled as their real path, the way `locateFile` spells
  * the path it checks: a link in them is followed, and a part that does not
- * exist yet stays as written. An entry that starts with a glob (`**` +
+ * exist yet stays as written. An entry that starts with `**` (`**` +
  * `/.git`) or whose folders cannot be resolved keeps its folders as
- * written. An entry that is neither absolute nor glob-led (`~/.ssh`, a
- * bare `secrets`) would match no path, so it throws instead.
+ * written. Any other relative entry (`~/.ssh`, a bare `secrets`, `*.pem`)
+ * would match no absolute path, since only `**` crosses its leading `/`,
+ * so it throws instead.
  */
 async function realEntry(entry: string, listName: string, context: EntryContext): Promise<string> {
   const stripped = entry.length > 1 && entry.endsWith("/") ? entry.slice(0, -1) : entry;
@@ -134,7 +135,7 @@ async function realEntry(entry: string, listName: string, context: EntryContext)
   );
   const segments = spelled.split("/");
   if (!spelled.startsWith("/")) {
-    if (isGlobSegment(segments[0])) return spelled;
+    if (spelled.startsWith("**")) return spelled;
     throw new Error(unusableEntryMessage(listName, entry));
   }
   const firstGlob = segments.findIndex(isGlobSegment);
@@ -154,7 +155,7 @@ function unusableEntryMessage(listName: string, entry: string): string {
   return (
     `${listName} entry "${entry}" is not a path this check can match. Write an absolute ` +
     `path, "./..." for the working folder, "<home>/..." for the home folder, or a glob ` +
-    `such as "**/secrets".`
+    `starting with "**", such as "**/secrets" or "**/*.pem".`
   );
 }
 

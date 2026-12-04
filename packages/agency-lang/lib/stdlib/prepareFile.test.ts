@@ -93,7 +93,7 @@ describe("_prepareFile", () => {
     ).rejects.toThrow("disallowedDirs");
   });
 
-  it.each([["~/.ssh"], ["secrets"], ["secrets/**"]])(
+  it.each([["~/.ssh"], ["secrets"], ["secrets/**"], ["*.pem"], ["{**/.git,*.pem}"]])(
     "throws on an entry that can match no path: %s",
     async (entry) => {
       const limits = { ...NO_FILE_LIMITS, disallowedDirs: [entry] };
@@ -102,6 +102,13 @@ describe("_prepareFile", () => {
       );
     },
   );
+
+  it("refuses a file a **-led file glob names", async () => {
+    const limits = { ...NO_FILE_LIMITS, disallowedFiles: ["**/*.pem"] };
+    await expect(_prepareFile("k.pem", "write", true, limits, base)).rejects.toThrow(
+      "disallowedFiles",
+    );
+  });
 
   // `base` is a link to `fixture`, as macOS `/tmp` is to `/private/tmp`.
   it("allows a file in a folder an allowedDirs entry names through a link", async () => {

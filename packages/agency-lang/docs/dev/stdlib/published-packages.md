@@ -77,26 +77,15 @@ main and in the daily run.
 ## Publishing a package
 
 kokoro, lora, whisper-local and tesseract-local publish with
-`make publish`, which ships exactly the tarball it checked:
-
-```make
-publish:
-	pnpm exec tsc
-	git diff --exit-code -- index.js
-	rm -f *.tgz
-	pnpm pack
-	node ../agency-lang/scripts/check-published-packages.mjs \
-	  --agency-lang $$(npm view agency-lang version) --package $$(ls *.tgz)
-	npm publish $$(ls *.tgz) --access public $(NPM_PUBLISH_FLAGS)
-	rm -f *.tgz
-```
+`make publish`, from the shared target in `packages/publish.mk` that each
+of their makefiles includes. It ships exactly the tarball it checked:
 
 - `tsc` rebuilds `dist/`, which is gitignored. lora 0.0.1 shipped a stale
   one. Only `tsc` runs here: `index.js` is not recompiled, so what ships is
   the committed file.
-- `git diff --exit-code -- index.js` refuses an `index.js` that differs from
-  the committed one, such as one a test run rewrote (kokoro's tests compile
-  programs that import `../../index.agency`).
+- `git diff --exit-code HEAD -- index.js` refuses an `index.js` that differs
+  from the commit, staged or not, such as one a test run rewrote (kokoro's
+  tests compile programs that import `../../index.agency`).
 - The check loads the tarball against the latest **released** agency-lang,
   because that's what the peer range promises. A package that needs an
   unreleased agency-lang fails here; publish it after the release.

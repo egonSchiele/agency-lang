@@ -91,7 +91,7 @@ function firstErrorLine(text) {
   const lines = text.split("\n").map((line) => line.trim());
   const error =
     lines.find((line) => /^[A-Za-z]*Error( \[[A-Z_]+\])?: /.test(line)) ??
-    lines.find((line) => line.startsWith("npm error") && !/^npm error (code|A complete log)/.test(line)) ??
+    lines.find((line) => line.startsWith("npm error") && !/^npm error (code|syscall|errno|A complete log)\b/.test(line)) ??
     lines.find((line) => line !== "");
   return (error ?? "no output").slice(0, 300);
 }
@@ -130,10 +130,16 @@ async function publishedTargets() {
       continue;
     }
     const view = await run("npm", ["view", manifest.name, "version"], { timeout: INSTALL_TIMEOUT_MS });
-    const version = view.stdout.trim();
-    if (view.code !== 0 || version === "") {
+    // Only a 404 means "never published". Any other failure (a registry
+    // timeout, a 5xx, a rate limit) stops the check: skipping the package
+    // would pass without loading it.
+    if (view.code !== 0 && /\bE404\b/.test(view.stderr)) {
       skipped.push(manifest.name);
       continue;
+    }
+    const version = view.stdout.trim();
+    if (view.code !== 0 || version === "") {
+      throw new Error(`npm view ${manifest.name} version failed: ${firstErrorLine(view.stderr)}`);
     }
     targets.push({ name: manifest.name, version, spec: version });
   }
@@ -152,16 +158,13 @@ function entriesOf(name, manifest) {
     .map((key) => (key === "." ? name : name + key.slice(1)));
 }
 
-async function peerRange(target) {
-  if (target.manifest) {
-    return target.manifest.peerDependencies?.["agency-lang"];
-  }
-  const view = await run("npm", ["view", `${target.name}@${target.version}`, "peerDependencies", "--json"]);
-  try {
-    return JSON.parse(view.stdout)?.["agency-lang"];
-  } catch {
-    return undefined;
-  }
+/** The peer that npm could not satisfy, as npm names it, such as
+ *  `peer agency-lang@">=0.52.1" from @agency-lang/kokoro@0.1.2`. It may be a
+ *  peer other than agency-lang (mcp has one on zod). */
+function unresolvedPeer(stderr) {
+  const lines = stderr.split("\n").map((line) => line.replace(/^npm error\s*/, "").trim());
+  const at = lines.indexOf("Could not resolve dependency:");
+  return at >= 0 && lines[at + 1] ? lines[at + 1] : firstErrorLine(stderr);
 }
 
 /** Installs one package next to agency-lang and loads each of its entries.
@@ -184,8 +187,7 @@ async function check(target, agencyLang, tempRoot) {
   );
   if (install.code !== 0) {
     if (install.stderr.includes("ERESOLVE")) {
-      const range = await peerRange(target);
-      return `npm refused the install: peer agency-lang ${JSON.stringify(range ?? "?")}, installing ${agencyLang.version}`;
+      return `npm refused the install: ${unresolvedPeer(install.stderr)}, with agency-lang ${agencyLang.version}`;
     }
     return `npm install failed: ${firstErrorLine(install.stderr)}`;
   }
@@ -233,7 +235,7 @@ async function main() {
     let skipped = [];
     if (args.tarball) {
       const manifest = await readTarballPackageJson(args.tarball);
-      targets = [{ name: manifest.name, version: manifest.version, spec: `file:${args.tarball}`, manifest }];
+      targets = [{ name: manifest.name, version: manifest.version, spec: `file:${args.tarball}` }];
     } else {
       ({ targets, skipped } = await publishedTargets());
     }

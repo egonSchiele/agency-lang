@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
-import * as zlib from "node:zlib";
 import { imageServerScript, modelPlanOf, planTarget } from "./localServe.js";
 import { startFrontDoor, type FrontDoor } from "./mlxServer.js";
 import { createModelPool, type ModelPlan } from "./modelPool.js";
@@ -15,6 +14,7 @@ import {
   type CliRun,
 } from "./cliSpawnTestHelpers.js";
 import { generateImage } from "../local/calls.js";
+import { greyPng } from "./pngTestHelpers.js";
 
 // The contract between the front door of `agency local serve` and the
 // Python servers behind it. Every other test of the door uses a fake model
@@ -143,39 +143,8 @@ const POLICY = {
   "*": [{ action: "reject", rejectMessage: "not in the contract test's policy" }],
 };
 
-/** A 64x64 black PNG: big enough for the image server's size checks. */
-function png(): Buffer {
-  const table = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const crc = (bytes: Buffer) => {
-    let c = 0xffffffff;
-    for (const byte of bytes) c = table[(c ^ byte) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-  const chunk = (type: string, data: Buffer) => {
-    const typed = Buffer.concat([Buffer.from(type), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const sum = Buffer.alloc(4);
-    sum.writeUInt32BE(crc(typed));
-    return Buffer.concat([length, typed, sum]);
-  };
-  const side = 64;
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(side, 0);
-  header.writeUInt32BE(side, 4);
-  header[8] = 8; // bit depth
-  header[9] = 2; // truecolor
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", zlib.deflateSync(Buffer.alloc(side * (side * 3 + 1)))),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
+/** Big enough for the image server's size checks. */
+const PNG = greyPng(64, 64);
 
 /** The smallest reply the stdlib accepts on each route. */
 function fakeReply(route: string): { type: string; body: string | Buffer } | null {
@@ -184,7 +153,7 @@ function fakeReply(route: string): { type: string; body: string | Buffer } | nul
     return { type: "audio/pcm", body: Buffer.alloc(480) };
   }
   const replies: Record<string, unknown> = {
-    "/v1/images/generations": { data: [{ b64_json: png().toString("base64"), seed: 1 }] },
+    "/v1/images/generations": { data: [{ b64_json: PNG.toString("base64"), seed: 1 }] },
     "/v1/vision/detections": { detections: [] },
     "/v1/vision/tags": { tags: [] },
     "/v1/vision/captions": { caption: "a picture" },
@@ -262,7 +231,12 @@ describe.skipIf(!cliIsBuilt)(
     let door: FrontDoor;
     let plans: ModelPlan[];
     let run: CliRun;
+    // Every request the fake model process receives, in order.
     const recorded: Recorded[] = [];
+    // The ones the program sent, fixed at the end of beforeAll, so a later
+    // test's requests, or running the tests in another order, can't change
+    // what these tests see.
+    let programRequests: Recorded[] = [];
     const model = (name: string) => path.join(modelsDir, name);
 
     beforeAll(async () => {
@@ -320,7 +294,7 @@ describe.skipIf(!cliIsBuilt)(
       const project = path.join(root, "project");
       fs.mkdirSync(path.join(project, "home"), { recursive: true });
       fs.writeFileSync(path.join(project, "agency.json"), "{}");
-      fs.writeFileSync(path.join(project, "photo.png"), png());
+      fs.writeFileSync(path.join(project, "photo.png"), PNG);
       fs.writeFileSync(path.join(project, "policy.json"), JSON.stringify(POLICY));
       const quoted = (name: string) => JSON.stringify(model(name));
       fs.writeFileSync(
@@ -351,6 +325,7 @@ describe.skipIf(!cliIsBuilt)(
         HOME: path.join(project, "home"),
         MLX_BASE_URL: doorUrl,
       });
+      programRequests = [...recorded];
     }, 90_000);
 
     afterAll(async () => {
@@ -377,12 +352,13 @@ describe.skipIf(!cliIsBuilt)(
 
     it("sends each call to its model once, on its route", () => {
       // A call that stops reaching the door fails here, instead of leaving
-      // nothing for the checks below to look at.
-      expect(recorded.slice(0, ROUTES.length).map((r) => r.route)).toEqual(ROUTES);
+      // nothing for the checks below to look at; so does one that retries or
+      // sends an extra request.
+      expect(programRequests.map((r) => r.route)).toEqual(ROUTES);
     });
 
     it("adds no reply length to a request for a model that is not a chat model", () => {
-      for (const { body } of recorded) {
+      for (const { body } of programRequests) {
         expect(body).not.toHaveProperty("max_tokens");
         expect(body).not.toHaveProperty("max_completion_tokens");
       }
@@ -393,9 +369,7 @@ describe.skipIf(!cliIsBuilt)(
       () => {
         // The embedding server has no request check of its own; the test above
         // covers what the door could add to it.
-        const checked = recorded
-          .slice(0, ROUTES.length)
-          .filter((r) => r.route !== "/v1/embeddings");
+        const checked = programRequests.filter((r) => r.route !== "/v1/embeddings");
         const verdicts = pythonVerdicts(checked, path.join(root, "controlnets"));
         expect(checked.map((r, i) => `${r.route}: ${verdicts[i]}`)).toEqual(
           checked.map((r) => `${r.route}: accepted`),

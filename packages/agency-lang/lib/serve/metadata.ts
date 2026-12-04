@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
-import process from "process";
 import type { AgencyConfig } from "../config/config.js";
+import { moduleIdFor } from "../config/moduleId.js";
 import { SymbolTable } from "../symbolTable.js";
 import type { InterruptEffect } from "../symbolTable.js";
 import { parseAgency } from "../parser.js";
@@ -55,6 +55,8 @@ export function collectServeMetadata({
     Object.assign(interruptEffectsByName, result.interruptEffectsByFunction);
   }
 
-  const moduleId = path.relative(process.cwd(), absoluteFile);
+  // The same id the compiler bakes into the compiled file: discovery keeps
+  // an exported function only when its `module` equals this.
+  const moduleId = moduleIdFor(absoluteFile);
   return { moduleId, exportedNodeNames, exportedFunctionNames, interruptEffectsByName, errors };
 }

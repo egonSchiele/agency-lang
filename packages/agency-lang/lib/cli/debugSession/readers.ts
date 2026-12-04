@@ -3,6 +3,7 @@
 // `Checkpoint` methods the terminal's panes read too (`listThreads`,
 // `listBranches`, `listGuards`, `loopState`, `framesAlong`), so the two
 // views cannot drift. Nothing here imports the program's compiled module.
+import { sourcePathForModuleId } from "@/config/moduleId.js";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -153,10 +154,13 @@ export function lineFor(map: SourceMap | null, location: StopLocation): number |
   return entry === undefined ? undefined : entry.line + 1;
 }
 
-/** Where a module's source may be on disk: under the current directory,
- *  or beside the compiled program. */
+/** Where a module's source may be on disk: under the program's module
+ *  root, which is where the id is a path from; under the current
+ *  directory, for a module with another root, such as a stdlib file seen
+ *  from the agency-lang repo; or beside the compiled program. */
 export function sourcePathFor(moduleId: string, cwd: string, compiledPath: string): string | null {
   const candidates = [
+    sourcePathForModuleId(moduleId, compiledPath),
     path.resolve(cwd, moduleId),
     path.resolve(path.dirname(compiledPath), path.basename(moduleId)),
   ];

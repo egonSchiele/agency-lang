@@ -856,6 +856,12 @@ export class DebuggerUI implements DebuggerIO {
     this.threadDisplayId = id === active ? undefined : id;
   }
 
+  /** Name a file of the program this UI shows, so module ids resolve to
+   *  files from any folder. See `UIState.setProgram`. */
+  setProgram(program: string): void {
+    this.state.setProgram(program);
+  }
+
   /** This UI now drives the program the run described. While attached,
    *  only `q` quits (`escape` would detach by accident), and quitting
    *  tells `onQuit` listeners first. */

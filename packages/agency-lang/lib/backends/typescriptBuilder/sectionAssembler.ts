@@ -2,18 +2,17 @@ import * as path from "path";
 import type { AgencyNode, AgencyProgram } from "../../types.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
+import { moduleIdFor } from "../../config/moduleId.js";
 
 /**
- * Convert an absolute module path to one rooted at the codegen cwd
- * for readability in the generated registry-key string literals.
- * Falls back to the original string when `abs` is already relative
- * (legacy callers that supply a relative `moduleId` directly).
+ * The module id for an absolute module path, as the string the generated
+ * code uses for registry keys. A path that is already relative is an id
+ * a caller supplied, and is returned as it is.
  *
- * Safety: `register*Init` and `await*Init` both flow through this
- * function before becoming string literals in the emitted JS, so
- * registry keys still match exactly within a single compilation
- * pass — the value of `process.cwd()` at runtime is irrelevant once
- * the literals are baked in.
+ * `register*Init` and `await*Init` both go through this function. The id
+ * depends only on the file's path and the root files above it (see
+ * `lib/config/moduleId.ts`), so a module and the modules that wait for it
+ * agree on the key even when they were compiled from different folders.
  *
  * The builder also prints the module named in a `__readStatic` call
  * through this function. That id appears only in the error message for
@@ -21,7 +20,7 @@ import { ts } from "../../ir/builders.js";
  */
 export function displayModuleId(abs: string): string {
   if (!path.isAbsolute(abs)) return abs;
-  return path.relative(process.cwd(), abs);
+  return moduleIdFor(abs);
 }
 
 /**

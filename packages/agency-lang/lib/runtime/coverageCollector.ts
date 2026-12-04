@@ -7,8 +7,8 @@ import { randomUUID } from "crypto";
  *
  * Hits are keyed by `${moduleId}:${scopeName}` -> { stepPath: true }.
  *
- * `moduleId` is the source file path relative to cwd (set in
- * `lib/cli/commands.ts` via `path.relative(process.cwd(), absoluteInputFile)`).
+ * `moduleId` is the source file's path from its module root (see
+ * `moduleIdFor` in `lib/config/moduleId.ts`).
  * Modules whose path lives under a `node_modules` directory are intentionally
  * excluded from coverage — they are not user-authored code in this workspace.
  */

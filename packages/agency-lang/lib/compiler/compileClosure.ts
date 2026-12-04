@@ -37,6 +37,7 @@ import {
 } from "./initDepGraph.js";
 import { topSortInitGraph, type CycleError } from "./topSortInitGraph.js";
 import { findImportCycle, formatImportCycleError, type ImportGraph } from "./importCycle.js";
+import { findDuplicateModuleId, formatDuplicateModuleIdError } from "./duplicateModuleIds.js";
 import {
   isNonTemplatedStdlib,
   isAgencyImport,
@@ -147,9 +148,17 @@ export function buildCompiledClosure(
 
   // After the two sorts on purpose: a cycle between static vars is also an
   // import cycle, and "Circular static dependency" names the variables.
-  const importCycle = findImportCycle(importGraphOf(programs));
+  const importGraph = importGraphOf(programs);
+  const importCycle = findImportCycle(importGraph);
   if (importCycle) {
     throw new CompileClosureError(formatImportCycleError(importCycle));
+  }
+
+  // Two modules with one id would replace each other in the runtime's
+  // registries. See duplicateModuleIds.ts.
+  const duplicate = findDuplicateModuleId(importGraph);
+  if (duplicate) {
+    throw new CompileClosureError(formatDuplicateModuleIdError(duplicate));
   }
 
   // Reject intra-file use-before-def in either phase. Same-file named

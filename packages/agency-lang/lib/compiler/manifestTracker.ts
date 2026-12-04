@@ -18,6 +18,7 @@ import {
   computeStdlibNamesHash,
   deriveConfigKey,
   hashFile,
+  computeModuleIdsHash,
   isEntryFresh,
   loadManifest,
   manifestDirFor,
@@ -92,6 +93,7 @@ class RealManifestTracker implements ManifestTracker {
       stdlibDir: getStdlibDir(),
       compilerStamp: computeCompilerStamp(distLib, compilePipeline),
       configKey,
+      moduleRoots: {},
     };
   }
 
@@ -134,7 +136,8 @@ class RealManifestTracker implements ManifestTracker {
     // absolute paths can differ from sorting relative ones.
     const relDeps = fp.deps.map((d) => path.relative(this.manifestDir, d)).sort();
     const depHashes = relDeps.map((d) => hashFile(path.join(this.manifestDir, d)) ?? "");
-    this.manifest.entries[path.relative(this.manifestDir, absModule)] = {
+    const moduleRel = path.relative(this.manifestDir, absModule);
+    this.manifest.entries[moduleRel] = {
       sourceHash: hashFile(absModule) ?? "",
       deps: relDeps,
       depsHash: computeDepsHash(depHashes),
@@ -143,6 +146,12 @@ class RealManifestTracker implements ManifestTracker {
       cacheable: fp.cacheable,
       configKey: this.ctx.configKey,
       compilerStamp: this.ctx.compilerStamp,
+      moduleIdsHash: computeModuleIdsHash(
+        this.manifestDir,
+        moduleRel,
+        relDeps,
+        this.ctx.moduleRoots,
+      ),
       outputPath: path.relative(this.manifestDir, absOutput),
     };
     this.dirty = true;

@@ -160,3 +160,88 @@ describe("malformed manifest resilience", () => {
     expect(reader.isFresh(entry)).toBe(false);
   });
 });
+
+// A module's id is its path from the nearest folder with a root file, and
+// compiled output holds the module's id and its deps' ids. So a root file
+// added or removed changes the output while every source file, and the
+// manifest's own folder, stay as they were.
+describe("a root file that changes a module id makes the entry stale", () => {
+  const FP = { hasPkgImports: false, cacheable: true };
+
+  function project(files: string[]): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-tracker-ids-"));
+    for (const name of files) {
+      const file = path.join(dir, ...name.split("/"));
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, name.endsWith(".json") ? "{}" : `// ${name}`);
+    }
+    return dir;
+  }
+
+  /** Record `main` (which imports `dep`) and `dep`, as one compile does. */
+  function recordBoth(main: string, dep: string): void {
+    const writer = createManifestTracker({}, main, "incremental");
+    writer.record(dep, dep.replace(/\.agency$/, ".js"), { ...FP, deps: [] });
+    writer.record(main, main.replace(/\.agency$/, ".js"), { ...FP, deps: [dep] });
+    writer.flush();
+  }
+
+  test("an agency.json added in a subfolder: the modules under it and their dependents", () => {
+    const dir = project(["agency.json", "main.agency", "main.js", "sub/dep.agency", "sub/dep.js"]);
+    const main = path.join(dir, "main.agency");
+    const dep = path.join(dir, "sub", "dep.agency");
+    recordBoth(main, dep);
+    const before = createManifestTracker({}, main, "incremental");
+    expect(before.isFresh(main)).toBe(true);
+    expect(before.isFresh(dep)).toBe(true);
+
+    fs.writeFileSync(path.join(dir, "sub", "agency.json"), "{}"); // dep: "sub/dep.agency" → "dep.agency"
+    const after = createManifestTracker({}, main, "incremental");
+    expect(after.isFresh(dep)).toBe(false);
+    expect(after.isFresh(main)).toBe(false);
+  });
+
+  test("a root file added above a dep outside the entry's root: the dep and the entry", () => {
+    const dir = project([
+      "app/agency.json",
+      "app/main.agency",
+      "app/main.js",
+      "shared/lib/dep.agency",
+      "shared/lib/dep.js",
+    ]);
+    const main = path.join(dir, "app", "main.agency");
+    const dep = path.join(dir, "shared", "lib", "dep.agency");
+    recordBoth(main, dep);
+    expect(createManifestTracker({}, main, "incremental").isFresh(main)).toBe(true);
+
+    fs.writeFileSync(path.join(dir, "shared", "package.json"), "{}"); // dep: "dep.agency" → "lib/dep.agency"
+    const after = createManifestTracker({}, main, "incremental");
+    expect(after.isFresh(dep)).toBe(false);
+    expect(after.isFresh(main)).toBe(false);
+  });
+
+  test("a package.json added to a project with no agency.json, where the manifest does not move", () => {
+    const dir = project(["main.agency", "main.js", "lib/dep.agency", "lib/dep.js"]);
+    const main = path.join(dir, "main.agency");
+    const dep = path.join(dir, "lib", "dep.agency");
+    recordBoth(main, dep);
+    expect(createManifestTracker({}, main, "incremental").isFresh(main)).toBe(true);
+
+    fs.writeFileSync(path.join(dir, "package.json"), "{}"); // dep: "dep.agency" → "lib/dep.agency"
+    const after = createManifestTracker({}, main, "incremental");
+    expect(after.isFresh(dep)).toBe(false);
+    // main's own id is still "main.agency". It is stale because its output
+    // names the dep's id.
+    expect(after.isFresh(main)).toBe(false);
+  });
+
+  test("removing the root file again makes the entries fresh", () => {
+    const dir = project(["main.agency", "main.js", "lib/dep.agency", "lib/dep.js"]);
+    const main = path.join(dir, "main.agency");
+    recordBoth(main, path.join(dir, "lib", "dep.agency"));
+    fs.writeFileSync(path.join(dir, "package.json"), "{}");
+    expect(createManifestTracker({}, main, "incremental").isFresh(main)).toBe(false);
+    fs.unlinkSync(path.join(dir, "package.json"));
+    expect(createManifestTracker({}, main, "incremental").isFresh(main)).toBe(true);
+  });
+});

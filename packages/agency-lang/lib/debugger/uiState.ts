@@ -1,3 +1,4 @@
+import { sourcePathForModuleId } from "@/config/moduleId.js";
 import { SourceMap } from "@/backends/sourceMap.js";
 import {
   Checkpoint,
@@ -66,6 +67,8 @@ export class UIState {
   private globals: ValWithOverride[] = [];
   private stdoutContent: string[] = [];
   private sourceMapCache: Record<string, SourceMap> = {};
+  /** A file of the program being shown, when the caller named one. */
+  private program?: string;
   /** What the program is waiting on, as the run last reported it, each
    *  with the time this UI first saw it. */
   private busy: BusyShown[] = [];
@@ -86,13 +89,30 @@ export class UIState {
     return uiState;
   }
 
+  /** Tell the UI which program it shows: any file of it, source or
+   *  compiled. A module id is a path from the program's module root, so
+   *  this is what lets the UI find a module's files from any folder. */
+  setProgram(program: string): void {
+    this.program = path.resolve(program);
+  }
+
   /**
    * Resolve a moduleId (e.g., "stdlib/index.agency") to an actual file path,
    * trying the given extensions. Handles stdlib modules that live inside
    * node_modules/agency-lang/stdlib/ when running from an external project.
    */
   resolveModulePath(moduleId: string, extensions: string[]): string | null {
-    // Try the path as-is first (works when running from the agency-lang repo)
+    // The id is a path from the program's module root.
+    if (this.program !== undefined) {
+      const underRoot = sourcePathForModuleId(moduleId, this.program);
+      for (const ext of extensions) {
+        const candidate = underRoot.replace(/\.agency$/, ext);
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
+
+    // Then the id against the current folder: a module with another root,
+    // such as a stdlib file seen from the agency-lang repo.
     for (const ext of extensions) {
       const candidate = moduleId.replace(/\.agency$/, ext);
       if (fs.existsSync(candidate)) return candidate;

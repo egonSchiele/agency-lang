@@ -44,6 +44,13 @@
  *    would make every build invalidate the next. Content, not mtimes:
  *    tsc-alias rewrites the whole outDir every build.
  *  - configKey: compiled output bakes config in.
+ *  - moduleIdsHash: the module's own id and each dep's id. Compiled output
+ *    bakes both in (its own id everywhere, a dep's id in the call that
+ *    waits for the dep's setup), and an id depends on the root files
+ *    above the source (lib/config/moduleId.ts). Adding or removing an
+ *    agency.json or package.json changes ids while every other field
+ *    stays the same. `deps` is transitive on purpose: a module can wait
+ *    on a module it does not import directly.
  *
  * The MANIFEST decides whether to compile; parseCache remains an
  * intra-process memo consulted only once compilation is already happening.
@@ -52,6 +59,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { findProjectRoot } from "@/config/target.js";
+import { moduleIdFor, type ModuleRootCache } from "@/config/moduleId.js";
 
 export type ManifestEntry = {
   sourceHash: string;
@@ -66,12 +74,14 @@ export type ManifestEntry = {
   cacheable: boolean;
   configKey: string;
   compilerStamp: string;
+  /** Hash of the module's id and its deps' ids, in `deps` order. */
+  moduleIdsHash: string;
   /** Manifest-dir-relative output path. */
   outputPath: string;
 };
 
 export type BuildManifest = {
-  version: 2;
+  version: 3;
   /** Keyed by manifest-dir-relative module path. */
   entries: Record<string, ManifestEntry>;
 };
@@ -91,7 +101,7 @@ export function manifestDirFor(entryFile: string): string {
 }
 
 function emptyManifest(): BuildManifest {
-  return { version: 2, entries: Object.create(null) };
+  return { version: 3, entries: Object.create(null) };
 }
 
 export function loadManifest(manifestDir: string): BuildManifest {
@@ -101,10 +111,10 @@ export function loadManifest(manifestDir: string): BuildManifest {
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf-8"));
-    if (parsed?.version !== 2 || typeof parsed.entries !== "object" || parsed.entries === null) {
+    if (parsed?.version !== 3 || typeof parsed.entries !== "object" || parsed.entries === null) {
       return emptyManifest();
     }
-    return { version: 2, entries: Object.assign(Object.create(null), parsed.entries) };
+    return { version: 3, entries: Object.assign(Object.create(null), parsed.entries) };
   } catch (e) {
     // A corrupt manifest only costs a full rebuild; log for traceability.
     console.warn(`agency: ignoring corrupt build manifest at ${file}: ${e}`);
@@ -142,6 +152,21 @@ export function hashFile(absPath: string): string | null {
  *  (isEntryFresh) both call this; never inline the expression. */
 export function computeDepsHash(depHashes: string[]): string {
   return hashBytes(JSON.stringify(depHashes));
+}
+
+/** THE construction of moduleIdsHash. Writer (manifestTracker) and checker
+ *  (isEntryFresh) both call this with the same manifest-dir-relative paths,
+ *  the module first and then its deps in stored order. */
+export function computeModuleIdsHash(
+  manifestDir: string,
+  moduleRel: string,
+  relDeps: string[],
+  moduleRoots: ModuleRootCache,
+): string {
+  const ids = [moduleRel, ...relDeps].map((rel) =>
+    moduleIdFor(path.join(manifestDir, rel), moduleRoots),
+  );
+  return hashBytes(JSON.stringify(ids));
 }
 
 /** Canonical config identity. JSON.stringify is order-stable here because
@@ -266,6 +291,11 @@ export type FreshnessContext = {
   stdlibDir: string;
   compilerStamp: string;
   configKey: string;
+  /** One cache for the compile, so each folder's module root is looked up
+   *  once however many entries name files in it. Owned by the tracker and
+   *  never module-level: a watch process must see a root file added
+   *  between compiles. */
+  moduleRoots: ModuleRootCache;
 };
 
 /** ONE selection rule for which stdlib-hash flavor an entry carries.
@@ -309,6 +339,7 @@ function entryHasValidShape(entry: ManifestEntry): boolean {
     typeof entry.cacheable === "boolean" &&
     typeof entry.configKey === "string" &&
     typeof entry.compilerStamp === "string" &&
+    typeof entry.moduleIdsHash === "string" &&
     typeof entry.outputPath === "string"
   );
 }
@@ -357,6 +388,12 @@ export function isEntryFresh(
     }
   }
   if (computeDepsHash(depHashes) !== entry.depsHash) {
+    return false;
+  }
+  if (
+    computeModuleIdsHash(ctx.manifestDir, moduleRel, entry.deps, ctx.moduleRoots) !==
+    entry.moduleIdsHash
+  ) {
     return false;
   }
   return fs.existsSync(path.join(ctx.manifestDir, entry.outputPath));

@@ -239,7 +239,7 @@ export async function debug(
       // readline/prompts, which would conflict with TerminalInput's raw mode.
       process.stdin.removeAllListeners("data");
       delete (process.stdin as any)[Symbol.for("nodejs.readline.KEYPRESS_DECODER")];
-      return new DebuggerUI(
+      const ui = new DebuggerUI(
         new Screen({
           input: new TerminalInput(),
           output: new TerminalOutput(),
@@ -247,6 +247,8 @@ export async function debug(
           height: process.stdout.rows || 24,
         }),
       );
+      ui.setProgram(inputFile);
+      return ui;
     })(),
     checkpoints: traceCheckpoints,
     traceHeader,

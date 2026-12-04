@@ -490,3 +490,69 @@ describe("review hardening (PR #468)", () => {
     expect(out).toBeNull(); // matches the compile path directory contract
   });
 });
+
+// Module ids come from the file's path and the root files above it
+// (lib/config/moduleId.ts), never from the folder the compiler runs in.
+describe("module ids do not depend on the current folder", () => {
+  function project(): { dir: string; entry: string; output: string } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-moduleid-session-"));
+    fs.mkdirSync(path.join(dir, "src"));
+    fs.writeFileSync(path.join(dir, "agency.json"), "{}");
+    fs.writeFileSync(path.join(dir, "src", "main.agency"), TRIVIAL);
+    return {
+      dir,
+      entry: path.join(dir, "src", "main.agency"),
+      output: path.join(dir, "src", "main.js"),
+    };
+  }
+
+  test("a compile from a subfolder writes the same file as one from the root", () => {
+    const { dir, entry, output } = project();
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    createBuildSession().compile({}, { entries: [entry], quiet: true, freshness: "force" });
+    const fromRoot = fs.readFileSync(output, "utf-8");
+    expect(fromRoot).toContain('"src/main.agency"');
+
+    vi.spyOn(process, "cwd").mockReturnValue(path.join(dir, "src"));
+    createBuildSession().compile({}, { entries: [entry], quiet: true, freshness: "force" });
+    expect(fs.readFileSync(output, "utf-8")).toBe(fromRoot);
+  });
+
+  test("a compile from an unrelated folder puts no path outside the project in the output", () => {
+    const { entry, output } = project();
+    vi.spyOn(process, "cwd").mockReturnValue(os.tmpdir());
+    createBuildSession().compile({}, { entries: [entry], quiet: true, freshness: "force" });
+    const compiled = fs.readFileSync(output, "utf-8");
+    expect(compiled).toContain('"src/main.agency"');
+    expect(compiled).not.toContain("../");
+    expect(compiled).not.toContain(path.basename(path.dirname(path.dirname(entry))));
+  });
+
+  test("a skipped module and a rebuilt one agree, so the skip is correct from any folder", () => {
+    const { dir, entry, output } = project();
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    createBuildSession().compile({}, { entries: [entry], quiet: true });
+    const first = fs.readFileSync(output, "utf-8");
+    const stamped = backdate(output);
+
+    vi.spyOn(process, "cwd").mockReturnValue(path.join(dir, "src"));
+    createBuildSession().compile({}, { entries: [entry], quiet: true });
+    expect(fs.statSync(output).mtimeMs).toBe(stamped); // skipped
+    createBuildSession().compile({}, { entries: [entry], quiet: true, freshness: "force" });
+    expect(fs.readFileSync(output, "utf-8")).toBe(first); // and a rebuild writes the same bytes
+  });
+
+  test("an agency.json added in a subfolder rebuilds the modules under it", () => {
+    const { dir, entry, output } = project();
+    createBuildSession().compile({}, { entries: [entry], quiet: true });
+    expect(fs.readFileSync(output, "utf-8")).toContain('"src/main.agency"');
+    const stamped = backdate(output);
+
+    fs.writeFileSync(path.join(dir, "src", "agency.json"), "{}");
+    createBuildSession().compile({}, { entries: [entry], quiet: true });
+    expect(fs.statSync(output).mtimeMs).toBeGreaterThan(stamped);
+    const rebuilt = fs.readFileSync(output, "utf-8");
+    expect(rebuilt).toContain('"main.agency"');
+    expect(rebuilt).not.toContain('"src/main.agency"');
+  });
+});

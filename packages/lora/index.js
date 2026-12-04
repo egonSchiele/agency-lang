@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { _planTraining, _train, _loraInfo } from "./dist/src/agency.js";
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js";
 import { dirname, basename } from "agency-lang/stdlib/path.js";
@@ -45,6 +45,7 @@ import {
   isFailure,
   stampFailureBoundary,
   __tryCall,
+  __paramSchema,
   __takeArgOverrides,
   AgencyFunction as __AgencyFunction,
   UNSET as __UNSET,
@@ -52,10 +53,12 @@ import {
   withChildRun as __withChildRun,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
-  defaultHost as __defaultHost
+  defaultHost as __defaultHost,
+  path
 } from "agency-lang/runtime";
 const __host = __defaultHost();
 const __dirname = __host.system.moduleDir(import.meta.url);
+const __sourceFile = path.join(__dirname, "index.agency");
 const __globalCtx = new RuntimeContext({
   statelogConfig: {
     host: "",
@@ -104,9 +107,9 @@ function propagate() {
 function pass() {
   return { type: "pass" };
 }
-const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
+const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
 const __resumeFromCheckpoint = (checkpoint2, overrides, edits) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits });
 const patchCheckpoint = (checkpoint2, edits) => _patchCheckpoint(checkpoint2, edits, __globalCtx.host.settings);
 const __invokeFunction = (fn, namedArgs) => _runExportedFunction({ ctx: __globalCtx, fn, namedArgs, initializeGlobals: __initializeGlobals });
@@ -144,7 +147,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "b33e3b38b82bace4f5a80942ff398a08a6c56d3ced7dbaa054d7af16842f7b01");
+__registerModuleFingerprint("index.agency", "f0fb85fe1b1647d8388ae912ede3ff7cc4b7df4cecf08eff49d5781f8dbd8d6c");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -153,6 +156,7 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
+__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -301,7 +305,6 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
           args: __stack.args
         });
         if (hasInterrupts(__stack.locals.plan)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.plan);
           return;
         }
@@ -313,7 +316,6 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
       await runner.step(2, __run2, async (runner2, __run3) => {
         __stack.locals.__hoist_0 = await isFailure(__stack.locals.plan);
         if (hasInterrupts(__stack.locals.__hoist_0)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.__hoist_0);
           return;
         }
@@ -340,7 +342,6 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
           args: [__stack.locals.plan.value.outPath]
         });
         if (hasInterrupts(__stack.locals.__hoist_1)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.__hoist_1);
           return;
         }
@@ -355,7 +356,6 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
           args: [__stack.locals.plan.value.outPath]
         });
         if (hasInterrupts(__stack.locals.__hoist_2)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.__hoist_2);
           return;
         }
@@ -440,7 +440,7 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -455,6 +455,7 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
 const trainLora = __AgencyFunction.create({
   name: "trainLora",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __trainLora_impl,
   params: [{
     name: "imagesDir",
@@ -549,23 +550,11 @@ const trainLora = __AgencyFunction.create({
   on a Mac GPU and writes the adapter as a .safetensors file, plus a
   before-and-after sample grid at every sampleEvery steps beside it.
   Everything runs on this machine, with the Python agency local serve
-  uses. Returns the adapter's path and the sample grids.
-
-  @param imagesDir - The folder of training images, PNG or JPEG, with optional .txt captions beside them
-  @param trigger - The word the adapter answers to. A real phrase learns faster and keeps the base model's idea of it; a nonsense word owns the token
-  @param base - The SDXL model to train on: a catalog name, a diffusers: URI, or a model directory, already downloaded
-  @param outPath - The .safetensors file to write. It must not exist yet
-  @param steps - How long to train. Too few and the style is faint; too many and every output is a training image. Judge by the sample grids
-  @param rank - How much the adapter can hold: 8 for a style, 16 for a character, 32 for a character with a wardrobe. Doubling the rank doubles the file
-  @param learningRate - Halve it if the grids get worse after getting better
-  @param resolution - The training size. 768 trains twice as fast for a first look; 1024 for the real run
-  @param flip - Also train on mirrored copies, which doubles a small set. Off for an asymmetric character
-  @param seed - Fixes the randomness, so a run is repeatable
-  @param samplePrompts - Prompts to render before and after at each checkpoint, to judge the run. Use the trigger word in them
-  @param sampleEvery - Steps between sample grids. 0 for none`,
-    schema: z.object({ "imagesDir": z.string(), "trigger": z.string(), "base": z.string(), "outPath": z.string(), "steps": z.number().nullable().describe("Default: 1000"), "rank": z.number().nullable().describe("Default: 16"), "learningRate": z.number().nullable().describe("Default: 0.0001"), "resolution": z.number().nullable().describe("Default: 1024"), "flip": z.boolean().nullable().describe("Default: false"), "seed": z.number().nullable().describe("Default: 1"), "samplePrompts": z.array(z.string()).nullable().describe("Default: []"), "sampleEvery": z.number().nullable().describe("Default: 250") })
+  uses. Returns the adapter's path and the sample grids.`,
+    schema: z.object({ "imagesDir": __paramSchema(z.string(), "The folder of training images, PNG or JPEG, with optional .txt captions beside them", null, false), "trigger": __paramSchema(z.string(), "The word the adapter answers to. A real phrase learns faster and keeps the base model's idea of it; a nonsense word owns the token", null, false), "base": __paramSchema(z.string(), "The SDXL model to train on: a catalog name, a diffusers: URI, or a model directory, already downloaded", null, false), "outPath": __paramSchema(z.string(), "The .safetensors file to write. It must not exist yet", null, false), "steps": __paramSchema(z.number(), "How long to train. Too few and the style is faint; too many and every output is a training image. Judge by the sample grids", "1000", true), "rank": __paramSchema(z.number(), "How much the adapter can hold: 8 for a style, 16 for a character, 32 for a character with a wardrobe. Doubling the rank doubles the file", "16", true), "learningRate": __paramSchema(z.number(), "Halve it if the grids get worse after getting better", "0.0001", true), "resolution": __paramSchema(z.number(), "The training size. 768 trains twice as fast for a first look; 1024 for the real run", "1024", true), "flip": __paramSchema(z.boolean(), "Also train on mirrored copies, which doubles a small set. Off for an asymmetric character", "false", true), "seed": __paramSchema(z.number(), "Fixes the randomness, so a run is repeatable", "1", true), "samplePrompts": __paramSchema(z.array(z.string()), "Prompts to render before and after at each checkpoint, to judge the run. Use the trigger word in them", "[]", true), "sampleEvery": __paramSchema(z.number(), "Steps between sample grids. 0 for none", "250", true) })
   },
-  exported: true
+  exported: true,
+  returnSchema: () => TrainedLora
 }, __toolRegistry);
 async function __loraInfo_impl(__run, path2) {
   const __setupData = setupFunction(__run);
@@ -617,7 +606,6 @@ async function __loraInfo_impl(__run, path2) {
           args: __stack.args
         });
         if (hasInterrupts(__stack.locals.real)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.real);
           return;
         }
@@ -629,7 +617,6 @@ async function __loraInfo_impl(__run, path2) {
       await runner.step(2, __run2, async (runner2, __run3) => {
         __stack.locals.__hoist_0 = await isFailure(__stack.locals.real);
         if (hasInterrupts(__stack.locals.__hoist_0)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.__hoist_0);
           return;
         }
@@ -656,7 +643,6 @@ async function __loraInfo_impl(__run, path2) {
           args: [__stack.locals.real.value]
         });
         if (hasInterrupts(__stack.locals.__hoist_1)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.__hoist_1);
           return;
         }
@@ -671,7 +657,6 @@ async function __loraInfo_impl(__run, path2) {
           args: [__stack.locals.real.value]
         });
         if (hasInterrupts(__stack.locals.__hoist_2)) {
-          await __run3.ctx.pendingPromises.awaitAll();
           runner2.halt(__stack.locals.__hoist_2);
           return;
         }
@@ -752,7 +737,7 @@ async function __loraInfo_impl(__run, path2) {
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -767,6 +752,7 @@ async function __loraInfo_impl(__run, path2) {
 const loraInfo = __AgencyFunction.create({
   name: "loraInfo",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __loraInfo_impl,
   params: [{
     name: "path",
@@ -780,12 +766,11 @@ const loraInfo = __AgencyFunction.create({
     name: "loraInfo",
     description: `What an adapter file says about itself: the base model it was trained
   for, its trigger word, its rank, the steps it trained, and its size.
-  Reads the file's header only.
-
-  @param path - A .safetensors adapter written by trainLora`,
-    schema: z.object({ "path": z.string() })
+  Reads the file's header only.`,
+    schema: z.object({ "path": __paramSchema(z.string(), "A .safetensors adapter written by trainLora", null, false) })
   },
   exported: true,
+  returnSchema: () => LoraInfo,
   markers: {
     idempotent: true
   }

@@ -95,3 +95,6 @@ packages/whisper-local/build/*
 # Git worktrees made inside the checkout (see CLAUDE.md). Ignoring them also
 # keeps the agent's grep out of each worktree's copy of the repo.
 worktree-*/
+
+# Tarballs from `pnpm pack` / `make publish` in a package.
+packages/*/*.tgz

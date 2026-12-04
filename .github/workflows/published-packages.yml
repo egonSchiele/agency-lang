@@ -1,0 +1,50 @@
+# Security: all actions pinned to SHA. Do not use pull_request_target.
+#
+# Loads every package in packages/ that is on npm, as published. Pull
+# requests run the same check against their own build (node-build in
+# test.yml). This daily run catches what no PR can:
+#   - a broken package published to npm, which changes nothing in the repo;
+#   - a package whose peer range promises a released agency-lang it doesn't
+#     work with, such as one built against main using an export added after
+#     the release.
+name: Published packages
+
+on:
+  schedule:
+    # GitHub emails a failed scheduled run to whoever last edited this cron
+    # line, so a failure here doesn't sit unnoticed as a red badge.
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        persist-credentials: false
+    - name: Set up pnpm
+      uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      with:
+        run_install: false
+    - name: Set up Node.js
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 26.x
+        cache: 'pnpm'
+    - run: pnpm install
+    # Only the first check needs the build; the second installs agency-lang
+    # from npm.
+    - run: make
+    - name: With main's agency-lang
+      working-directory: packages/agency-lang
+      run: node scripts/check-published-packages.mjs --stale=fail
+    - name: With the latest released agency-lang
+      if: ${{ !cancelled() }}
+      working-directory: packages/agency-lang
+      run: node scripts/check-published-packages.mjs --agency-lang "$(npm view agency-lang version)" --stale=fail

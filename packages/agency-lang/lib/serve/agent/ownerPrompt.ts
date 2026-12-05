@@ -2,6 +2,7 @@
 // terminal, about each call another agent made that paused. See "Asking
 // the owner" in docs/dev/hosting/agent-connections.md.
 import type { DecideFn } from "../../runtime/interruptResolution.js";
+import { callerLabel } from "./callerLabel.js";
 import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import type { AgentHandle } from "./agentHandler.js";
 import type { OnUnansweredInterrupts, PausedCall } from "./pausedCalls.js";
@@ -21,7 +22,6 @@ export type OwnerPromptDeps = {
 function whatWasCalled(paused: PausedCall): string {
   return paused.call.type === "chat" ? "chat" : `the tool ${paused.call.name}`;
 }
-
 /**
  * The callback for `onUnansweredInterrupts` that prompts at a terminal.
  *
@@ -34,7 +34,7 @@ export function ownerPrompt(deps: OwnerPromptDeps): OnUnansweredInterrupts {
 
   async function ask(paused: PausedCall): Promise<void> {
     const agent = deps.agent();
-    const who = paused.caller.name;
+    const who = callerLabel(paused.caller);
     // Its caller left while it waited in line, so nobody would get the
     // answer.
     if (!agent.isWaiting(paused.interrupts)) {
@@ -58,7 +58,9 @@ export function ownerPrompt(deps: OwnerPromptDeps): OnUnansweredInterrupts {
     last = last
       .then(() => ask(paused))
       .catch((error) => {
-        deps.print(`Could not ask about a call from ${paused.caller.name}: ${String(error)}`);
+        deps.print(
+          `Could not ask about a call from ${callerLabel(paused.caller)}: ${String(error)}`,
+        );
       });
   };
 }

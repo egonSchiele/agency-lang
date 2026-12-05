@@ -16,7 +16,7 @@ import { isFailure, isSuccess } from "../../runtime/result.js";
 import { firstThreadMessages } from "../../runtime/seedMessages.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import type { AgentProgram } from "./agentHandler.js";
-import type { PausedCalls } from "./pausedCalls.js";
+import type { CallerWait, PausedCalls } from "./pausedCalls.js";
 import type { ConnectionStore, StoredConnection } from "./connectionStore.js";
 import {
   NOT_APPROVED,
@@ -61,7 +61,7 @@ export type ChatConfig = {
 export type Chat = (
   connection: StoredConnection,
   body: unknown,
-  signal: AbortSignal | undefined,
+  wait: CallerWait,
 ) => Promise<AgentReply>;
 
 type NodeResult = { data?: unknown; messages?: unknown };
@@ -110,7 +110,7 @@ export function createChat(config: ChatConfig): Chat {
   async function turn(
     connection: StoredConnection,
     message: string,
-    signal: AbortSignal | undefined,
+    wait: CallerWait,
   ): Promise<AgentReply> {
     const first = await program.runNode(
       CHAT_TOOL_NAME,
@@ -120,9 +120,9 @@ export function createChat(config: ChatConfig): Chat {
     );
     return pausedCalls.settle(
       {
+        ...wait,
         caller: connection.caller,
         call: { type: "chat" },
-        signal,
         finish: async (outcome) => reply(200, await finished(connection, outcome)),
         dropWhenRejected: true,
       },
@@ -130,7 +130,7 @@ export function createChat(config: ChatConfig): Chat {
     );
   }
 
-  return async (connection, body, signal) => {
+  return async (connection, body, wait) => {
     if (!program.publicNodes.includes(CHAT_TOOL_NAME)) {
       return reply(404, NO_CHAT);
     }
@@ -145,7 +145,7 @@ export function createChat(config: ChatConfig): Chat {
     // The connection stays marked while a turn waits for the owner: the
     // turn has not finished, and its conversation is not saved yet.
     try {
-      return await turn(connection, parsed.data.message, signal);
+      return await turn(connection, parsed.data.message, wait);
     } finally {
       delete answering[connection.id];
     }

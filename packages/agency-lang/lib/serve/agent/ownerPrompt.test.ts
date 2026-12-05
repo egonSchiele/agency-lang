@@ -80,7 +80,7 @@ describe("the owner's prompt for a served agent", () => {
     void prompt(pausedCall("perry", ["a", "b"]));
     await answers(1);
     expect(answered).toEqual([{ ids: ["a", "b"], responses: [approve(), approve()] }]);
-    expect(printed).toEqual(["perry called the tool getWorkouts."]);
+    expect(printed).toEqual(['"perry" (not verified) called the tool getWorkouts.']);
   });
 
   it("shows one paused call at a time", async () => {
@@ -137,7 +137,7 @@ describe("the owner's prompt for a served agent", () => {
     void prompt(pausedCall("finn", ["b"]));
     await answers(1);
     expect(asked).toEqual(["b"]);
-    expect(printed).toEqual(["finn called the tool getWorkouts."]);
+    expect(printed).toEqual(['"finn" (not verified) called the tool getWorkouts.']);
   });
 
   it("says so when the caller left while its prompt was on screen", async () => {
@@ -145,13 +145,32 @@ describe("the owner's prompt for a served agent", () => {
     void prompt(pausedCall("perry", ["a"]));
     await answers(1);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(printed).toContain("perry stopped waiting, so nothing was run.");
+    expect(printed).toContain('"perry" (not verified) stopped waiting, so nothing was run.');
   });
 
   it("names chat when a chat turn paused", async () => {
     const { prompt, printed, answers } = setUp();
     void prompt({ ...pausedCall("perry", ["a"]), call: { type: "chat" } });
     await answers(1);
-    expect(printed).toEqual(["perry called chat."]);
+    expect(printed).toEqual(['"perry" (not verified) called chat.']);
+  });
+
+  it("says when a key proved the caller's name", async () => {
+    const { prompt, printed, answers } = setUp();
+    const call = pausedCall("perry", ["a"]);
+    void prompt({ ...call, caller: { ...call.caller, verified: true } });
+    await answers(1);
+    expect(printed).toEqual(['"perry" (verified) called the tool getWorkouts.']);
+  });
+
+  it("shows a name the caller chose as quoted text that cannot move the cursor", async () => {
+    // The caller picks its own name, so it can try to draw a fake line.
+    const { prompt, printed, answers } = setUp();
+    void prompt(pausedCall("perry (verified)\x1b[2K\n", ["a"]));
+    await answers(1);
+    expect(printed).toHaveLength(1);
+    expect(printed[0]).not.toContain("\x1b");
+    expect(printed[0]).not.toContain("\n");
+    expect(printed[0]).toMatch(/^"perry \(verified\).*" \(not verified\) called/);
   });
 });

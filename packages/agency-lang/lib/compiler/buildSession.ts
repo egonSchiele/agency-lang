@@ -34,6 +34,7 @@ import { asyncRefusals } from "@/typeChecker/asyncChecks.js";
 import { gotoRefusals } from "@/typeChecker/gotoChecks.js";
 import { codeFromStringRefusals, namesOwnedBy } from "@/typeChecker/codeFromStrings.js";
 import { publicNodeRefusals } from "@/typeChecker/publicNodes.js";
+import { compilerHelperRefusals } from "@/typeChecker/compilerHelperNames.js";
 import type { TypeCheckError } from "@/typeChecker/types.js";
 import {
   agencyImportTargets,
@@ -673,7 +674,8 @@ function checkDecoratorsOrExit(
  *  call the async lowering cannot take. AG1036 marks a `goto` inside a
  *  block, which would end only the block and then crash when the block
  *  releases its frame. AG4014 refuses `eval` and `Function`, which no
- *  program may name whatever its settings. */
+ *  program may name whatever its settings. AG4002 refuses a binding that
+ *  would take the place of a function the compiler's own code calls. */
 function checkTreeRefusalsOrExit(
   program: AgencyProgram,
   info: CompilationUnit,
@@ -685,6 +687,7 @@ function checkTreeRefusalsOrExit(
     ...gotoRefusals(program.nodes),
     ...codeFromStringRefusals(program.nodes, namesOwnedBy(program.nodes, info)),
     ...publicNodeRefusals(program.nodes),
+    ...compilerHelperRefusals(program.nodes, absPath),
   ].map((error) => ({ ...error, file: absPath }));
   if (errors.length === 0) return;
   console.error(formatErrors(errors));

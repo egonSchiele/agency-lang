@@ -8,6 +8,7 @@ import type { Interrupt } from "../../runtime/interrupts.js";
 import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import type { Caller } from "../../runtime/connections/messages.js";
+import { callerLabel } from "./callerLabel.js";
 import { NOT_APPROVED, reply, type AgentReply } from "./replies.js";
 
 /** What a host is told about a paused call. */
@@ -35,12 +36,20 @@ export type AnswerOutcome =
 
 type NodeOutcome = ServedInvocationOutcome<unknown>;
 
-/** One call from another agent, from its first run to its reply. */
-export type OfferedRun = {
-  caller: Caller;
-  call: PausedCall["call"];
+/** How long a caller is waiting on its request. */
+export type CallerWait = {
   /** Aborted when the caller's connection closes. */
   signal: AbortSignal | undefined;
+  /** When the request arrived, from `Date.now()`. The caller's own limit
+   *  started then, so the wait limit is counted from here and not from
+   *  the pause. */
+  receivedAt: number;
+};
+
+/** One call from another agent, from its first run to its reply. */
+export type OfferedRun = CallerWait & {
+  caller: Caller;
+  call: PausedCall["call"];
   /** What a run that did not pause becomes on the wire. */
   finish: (outcome: NodeOutcome) => AgentReply | Promise<AgentReply>;
   /** When true, a rejection ends the call here and the run is not
@@ -65,8 +74,8 @@ export type PausedCallsConfig = {
   /** Resumes a paused run under the serving policy. */
   resume: (interrupts: Interrupt[], responses: InterruptResponse[]) => Promise<NodeOutcome>;
   onUnansweredInterrupts: OnUnansweredInterrupts | undefined;
-  /** How long a paused call is kept. The caller stops waiting after this
-   *  long, so an entry older than this has nobody to answer. */
+  /** How long after its request arrived a paused call is kept. The caller
+   *  stops waiting after this long, so a later answer has nobody to reach. */
   waitLimitMs: number;
   logger: Logger;
 };
@@ -148,28 +157,28 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
   }
 
   /** Keeps a paused call, and tells the host about it. Returns false, and
-   *  keeps nothing, when the caller has already left: the signal's
-   *  listener would never fire, and the host would be asked about a call
-   *  nobody is waiting for. */
+   *  keeps nothing, when the caller has already left or its wait limit has
+   *  passed: the signal's listener would never fire, and the host would be
+   *  asked about a call nobody is waiting for. */
   function hold(
     run: OfferedRun,
     interrupts: Interrupt[],
     answerCaller: (result: AgentReply) => void,
     deadline: number,
   ): boolean {
-    if (run.signal?.aborted) {
-      logger.info(`${describe(run)} paused after ${run.caller.name} stopped waiting`);
+    if (run.signal?.aborted || Date.now() >= deadline) {
+      logger.info(`${describe(run)} paused after ${callerLabel(run.caller)} stopped waiting`);
       answerCaller(NOT_APPROVED_REPLY);
       return false;
     }
     const id = interrupts[0].interruptId;
     const giveUp = () => {
       if (take(id) !== null) {
-        logger.info(`${describe(run)}: nobody answered in time for ${run.caller.name}`);
+        logger.info(`${describe(run)}: nobody answered in time for ${callerLabel(run.caller)}`);
         answerCaller(NOT_APPROVED_REPLY);
       }
     };
-    const timer = setTimeout(giveUp, Math.max(0, deadline - Date.now()));
+    const timer = setTimeout(giveUp, deadline - Date.now());
     run.signal?.addEventListener("abort", giveUp, { once: true });
     waiting[id] = {
       run,
@@ -217,7 +226,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     const { run, interrupts, answerCaller, deadline } = entry;
     const rejected = responses.some((response) => response.type === "reject");
     if (rejected && run.dropWhenRejected) {
-      logger.info(`${describe(run)} was not approved for ${run.caller.name}`);
+      logger.info(`${describe(run)} was not approved for ${callerLabel(run.caller)}`);
       answerCaller(NOT_APPROVED_REPLY);
       return { type: "finished" };
     }
@@ -247,9 +256,9 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     // The effect's name goes to the log and never to the caller.
     const effects = interrupts.map((each) => each.effect).join(", ");
     return new Promise<AgentReply>((answerCaller) => {
-      const deadline = Date.now() + waitLimitMs;
+      const deadline = run.receivedAt + waitLimitMs;
       if (onUnansweredInterrupts) {
-        logger.info(`${describe(run)} paused on ${effects} for ${run.caller.name}`);
+        logger.info(`${describe(run)} paused on ${effects} for ${callerLabel(run.caller)}`);
         hold(run, interrupts, answerCaller, deadline);
         return;
       }

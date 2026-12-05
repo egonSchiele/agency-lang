@@ -235,6 +235,13 @@ interrupts with their checkpoint.
 - `_invokeOffered` is a prelude function in `stdlib/index.agency`, as
   `_guard` is for the guard construct. It calls a function value with its
   arguments given by name.
+- **A program may not bind `_invokeOffered` or `_guard`.** A `def`, a
+  global, a type, or an import of either name at the top of a file would
+  be what the compiler's code calls. Keeping the prelude import does not
+  stop it: esbuild drops an import that a declaration of the same name
+  replaces. So both compile paths refuse such a program with AG4002
+  (`compilerHelperRefusals` in `lib/typeChecker/compilerHelperNames.ts`),
+  with the type checker on or off.
 - The pass runs right after `liftCallbackBlocks`, in both places that
   runs: `lib/compiler/prepareProgram.ts` and `lib/compiler/buildSession.ts`.
 - The node is not exported and is not in `__publicNodes`.
@@ -302,9 +309,13 @@ returns `nobodyWaiting`:
 - The request's `signal` fires. `agentServer.ts` aborts it when the
   caller's connection closes before the reply is written. An app with its
   own listener passes its own.
-- The handler's own limit passes. It is the same number, so an app that
-  passes no signal cannot keep entries for ever. An open request then gets
-  "The call was not approved."
+- The handler's own limit passes. It is the same number, counted from
+  when the request arrived, as the caller's is. A tool that worked for a
+  minute before it paused leaves a minute less to answer it. A call that
+  pauses after the limit has passed is not kept, and the host is not
+  told. So an app that passes no signal still runs nothing for a caller
+  that has given up. An open request then gets "The call was not
+  approved."
 
 A call that timed out may still have run: the owner can approve just
 before the limit, and the tool then finishes after the caller has gone.
@@ -321,6 +332,14 @@ terminal with the prompt `agency run --interactive` shows.
   skips a call whose caller has left.
 - Each paused call gets a decider of its own. An "always" answer covers
   that call's interrupts and no other caller's.
+- **The caller's name is shown as data.** The caller chose it, so
+  `callerLabel` replaces its control characters, quotes it, and says
+  whether a key proved it: `"perry" (verified) called the tool
+  getWorkouts.` The log lines in `pausedCalls.ts` use the same label.
+- The prompt's message can hold a caller's argument, when a tool builds
+  its message from one. `formatInterruptPrompt` replaces the message's
+  control characters for every prompt, so no message can move the cursor
+  or redraw the question.
 - With no terminal, the flag is refused at startup.
 
 ### What does not ask the owner

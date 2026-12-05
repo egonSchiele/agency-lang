@@ -39,6 +39,7 @@ import { CHAT_AS_A_TOOL, createChat } from "./agentChat.js";
 import {
   createPausedCalls,
   type AnswerOutcome,
+  type CallerWait,
   type OnUnansweredInterrupts,
 } from "./pausedCalls.js";
 import { checkOffered } from "./offeredTools.js";
@@ -116,7 +117,8 @@ export type AgentHandlerConfig = {
   /** Told when a tool or a chat turn pauses on an interrupt nobody
    *  settled. Absent means nobody can be asked, and it is rejected. */
   onUnansweredInterrupts?: OnUnansweredInterrupts;
-  /** How long a paused call is kept. Defaults to the caller's own limit. */
+  /** How long after its request arrived a paused call is kept. Defaults to
+   *  the caller's own limit. */
   waitLimitMs?: number;
 };
 
@@ -374,9 +376,10 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
   async function call(
     tool: AgencyFunction,
     caller: Caller,
-    request: AgentRequest,
+    body: unknown,
+    wait: CallerWait,
   ): Promise<AgentReply> {
-    const parsed = callRequestSchema.safeParse(request.body);
+    const parsed = callRequestSchema.safeParse(body);
     if (!parsed.success) {
       return badRequest("Not a call request", issuesOf(parsed.error));
     }
@@ -393,9 +396,9 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     );
     return pausedCalls.settle(
       {
+        ...wait,
         caller,
         call: { type: "tool", name: tool.name },
-        signal: request.signal,
         finish: (outcome) => reply(200, callReplyFor(tool.name, outcome, program, logger)),
         dropWhenRejected: false,
       },
@@ -414,6 +417,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
   }
 
   const handle: AgentHandler = async (request) => {
+    const wait: CallerWait = { signal: request.signal, receivedAt: Date.now() };
     if (request.method === "POST" && request.path === "/connect") {
       return connect(request);
     }
@@ -426,7 +430,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return reply(401, NO_CONNECTION);
     }
     if (route.kind === "chat") {
-      return chat(connection, request.body, request.signal);
+      return chat(connection, request.body, wait);
     }
     // The chat endpoint is reached under the name `chat`, and no tool may
     // have that name, so it is described here and never looked up.
@@ -448,7 +452,9 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if (!tool) {
       return notOffered(route.tool);
     }
-    return route.kind === "describe" ? describe(tool) : call(tool, connection.caller, request);
+    return route.kind === "describe"
+      ? describe(tool)
+      : call(tool, connection.caller, request.body, wait);
   };
 
   return {

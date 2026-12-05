@@ -189,6 +189,19 @@ describe("formatInterruptPrompt", () => {
     expect(out).toContain(JSON.stringify({ path: "/tmp/x", mode: "w" }, null, 2));
   });
 
+  it("replaces control characters in the message", () => {
+    // A served tool can build its message from another agent's argument.
+    const out = formatInterruptPrompt({
+      effect: "e",
+      message: "Delete notes.txt?\x1b[2K\rApproved already",
+      data: {},
+      origin: "t",
+    });
+    expect(out).not.toContain("\x1b[2K");
+    expect(out).not.toContain("\r");
+    expect(plain(out)).toContain("Delete notes.txt?");
+  });
+
   it("extends the rule to cover a long effect name", () => {
     const effect = "a".repeat(50);
     const out = plain(formatInterruptPrompt({ effect, message: "m", data: {}, origin: "t" }));

@@ -60,6 +60,7 @@ function setUp(options: Options = {}) {
     caller: { name: "perry", verified: false, address: "10.0.0.2", callback: null },
     call: { type: "tool", name: "getWorkouts" },
     signal: undefined,
+    receivedAt: Date.now(),
     finish: (outcome) => {
       const result = outcome.status === "returned" ? outcome.value : undefined;
       return reply(200, { success: true, value: (result as { data?: unknown })?.data });
@@ -86,6 +87,26 @@ describe("the calls that paused", () => {
       expect(await calls.respondToInterrupts([interrupt("a")], [approve()])).toEqual({
         type: "nobodyWaiting",
       });
+      expect(resumed).toEqual([]);
+    });
+  });
+
+  describe("the wait limit", () => {
+    // The caller's own limit started when it sent the request. A tool that
+    // worked for a while before it paused leaves less of it.
+    it("counts from when the request arrived, not from the pause", async () => {
+      const { calls, told, run } = setUp();
+      const answer = calls.settle(run({ receivedAt: Date.now() - 59_990 }), pausedOn("a"));
+      expect(told).toHaveLength(1);
+      expect((await answer).body).toEqual(NOT_APPROVED);
+      expect(calls.isWaiting([interrupt("a")])).toBe(false);
+    });
+
+    it("does not hold, or tell the host about, a call that paused after it", async () => {
+      const { calls, told, resumed, run } = setUp();
+      const answered = await calls.settle(run({ receivedAt: Date.now() - 60_000 }), pausedOn("a"));
+      expect(answered.body).toEqual(NOT_APPROVED);
+      expect(told).toEqual([]);
       expect(resumed).toEqual([]);
     });
   });

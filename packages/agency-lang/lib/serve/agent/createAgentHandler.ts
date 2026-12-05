@@ -35,7 +35,8 @@ export type AgentHandlerOptions = {
    * interrupt is rejected.
    */
   onUnansweredInterrupts?: OnUnansweredInterrupts;
-  /** How long a paused call is kept. Defaults to how long a caller waits. */
+  /** How long after its request arrived a paused call is kept. Defaults to
+   *  how long a caller waits. */
   waitLimitMs?: number;
 };
 

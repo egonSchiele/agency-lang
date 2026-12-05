@@ -143,7 +143,13 @@ When it is rejected, the tool fails at the `raise`, and the caller gets a failur
 agency serve agent bmo.agency --policy policy.json --interactive
 ```
 
-With `--interactive`, an interrupt the policy does not settle shows up as a prompt in the terminal that is serving, with the caller's name above it. Prompts are shown one at a time.
+With `--interactive`, an interrupt the policy does not settle shows up as a prompt in the terminal that is serving. Above it is the caller's name, and whether a key proved that name:
+
+```
+"perry" (verified) called the tool getWorkouts.
+```
+
+Prompts are shown one at a time.
 
 ### Asking from your own app
 
@@ -166,7 +172,19 @@ await agent.respondToInterrupts(interrupts, [{ type: "approve" }])
 
 This is the same loop as [responding to interrupts from TypeScript](/guide/interrupts-from-typescript): the run stops, you are handed its interrupts, and you resume it with one response for each. `call` says what was called: `{ type: "tool", name: "getWorkouts" }` or `{ type: "chat" }`.
 
-`agent.handle` answers one request, so your own server passes each request to it.
+`agent.handle` answers one request, so your own server passes each request to it. Your server has two more jobs, which `agency serve agent` does for you:
+
+- **Pass a `signal` that fires when the caller hangs up.** That is how the handler learns that nobody is waiting any more, so a late answer runs nothing:
+
+  ```ts
+  const gone = new AbortController()
+  res.on("close", () => {
+    if (!res.writableEnded) gone.abort()
+  })
+  const reply = await agent.handle({ method, path, body, connection, address, signal: gone.signal })
+  ```
+
+- **Check the `Host` header.** Accept only the names your agent is reached by, such as its Tailscale name. Otherwise a web page that someone on your network opens could point its own domain at your agent and open a connection through their browser.
 
 ### How long the caller waits
 

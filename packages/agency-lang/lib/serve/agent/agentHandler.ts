@@ -84,7 +84,9 @@ const DECLINED: ErrorReply = { error: "The agent declined the connection." };
 const NO_CONNECTION: ErrorReply = { error: "This request has no valid connection." };
 const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not be read." };
 const NOT_FOUND: ErrorReply = { error: "Not found" };
-const NOT_APPROVED = "The call needed an approval that nobody gave.";
+// True whether a rule rejected the interrupt or nobody answered it, and it
+// names neither the effect nor which of the two happened.
+const NOT_APPROVED = "The call was not approved.";
 const TOOL_FAILED = "The tool failed.";
 
 const reply = (status: number, body: unknown): AgentReply => ({ status, body });

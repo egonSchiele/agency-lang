@@ -3107,6 +3107,10 @@ export function createProgram(deps: CliDependencies = {}): Command {
       "Interface to bind to (default: 127.0.0.1, loopback only). Any machine that can reach the address can ask to connect.",
     )
     .option(
+      "--allowed-host <names...>",
+      "Other names callers use for this agent, such as bmo.my-tailnet.ts.net. A request must name the bound address or one of these. Required with --host 0.0.0.0.",
+    )
+    .option(
       "--policy <name|path>",
       "The serving policy: a built-in or a policy JSON file. It decides which connections are accepted and answers the interrupts the offered tools raise.",
     )

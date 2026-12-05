@@ -16,6 +16,7 @@ export type ServeAgentOptions = {
   host?: string;
   policy?: string;
   keys?: string;
+  allowedHost?: string[];
 };
 
 // An empty key is refused: it would verify any caller that sent nothing.
@@ -61,6 +62,12 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
   }
   const logger = createLogger("info");
   const handler = await createAgentHandler(compiledPath, { policy, keys, logger });
-  const server = startAgentServer({ handler, port, host: options.host, logger });
+  const server = startAgentServer({
+    handler,
+    port,
+    host: options.host,
+    allowedHosts: options.allowedHost,
+    logger,
+  });
   exitOnShutdownSignal(server);
 }

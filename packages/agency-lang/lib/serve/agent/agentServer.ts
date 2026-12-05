@@ -19,8 +19,45 @@ export type AgentServerConfig = {
   port: number;
   /** Interface to bind to. Default "127.0.0.1" (loopback only). */
   host?: string;
+  /** Other names callers use for this agent, such as a Tailscale name. A
+   *  request must name the bound address or one of these in its `Host`
+   *  header. Required when listening on every address. */
+  allowedHosts?: string[];
   logger: Logger;
 };
+
+/** The addresses that mean "every interface", which name no host. */
+const EVERY_ADDRESS = ["0.0.0.0", "::"];
+
+/** The `Host` values a request to this server may carry.
+ *
+ *  This server has no server-wide key, and `/connect` takes no credential,
+ *  so the `Host` check is what stops DNS rebinding. A web page that someone
+ *  on the network opens can point its own domain at this server's address.
+ *  Its requests carry the page's domain as `Host`. A caller that was given
+ *  this agent's address carries that address. Without the check, the page
+ *  could connect and read the reply, which carries the connection's
+ *  secret.
+ *
+ *  The list is the bound address and the names the owner gave. Listening
+ *  on every address names no host, so the owner has to give at least one. */
+export function agentAllowedHosts(host: string, extra: string[]): string[] {
+  if (isLoopbackHost(host)) {
+    return [...(defaultAllowedHosts(host) ?? []), ...extra];
+  }
+  if (EVERY_ADDRESS.includes(host)) {
+    if (extra.length === 0) {
+      throw new Error(
+        `Listening on ${host} takes requests on every address, so say which names callers use ` +
+          `for this agent with --allowed-host, for example --allowed-host bmo.my-tailnet.ts.net.`,
+      );
+    }
+    return extra;
+  }
+  // A `Host` header writes an IPv6 address in brackets.
+  const bound = host.includes(":") ? `[${host}]` : host;
+  return [bound, ...extra];
+}
 
 const BEARER = /^Bearer (.+)$/;
 
@@ -38,13 +75,15 @@ function connectionOf(req: http.IncomingMessage): AgentRequest["connection"] {
 export function startAgentServer(config: AgentServerConfig): http.Server {
   const { handler, port, logger } = config;
   const host = config.host ?? DEFAULT_HOST;
+  const allowedHosts = agentAllowedHosts(host, config.allowedHosts ?? []);
 
   const listener = makeGuardedRequestListener({
     logger,
     // No server-wide key: each connection has a secret of its own, which
-    // the handler checks.
+    // the handler checks. The `Host` check below is always on because of
+    // that.
     apiKey: undefined,
-    allowedHosts: defaultAllowedHosts(host),
+    allowedHosts,
     inner: async (req, _res, ctx) => {
       const body = ctx.method === "POST" ? await parseJsonBody(req) : undefined;
       const result = await handler({
@@ -67,6 +106,7 @@ export function startAgentServer(config: AgentServerConfig): http.Server {
       logger.info(
         `Listening on ${host}. Any machine that can reach this address can ask to connect.`,
       );
+      logger.info(`Requests must name one of: ${allowedHosts.join(", ")}`);
     }
   });
   return server;

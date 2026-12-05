@@ -307,7 +307,7 @@ describe("the agent handler", () => {
       const reply = await agent.send("POST", "/call/needsApproval", connection, { args: {} });
       expect(reply.body).toEqual({
         success: false,
-        error: "The call needed an approval that nobody gave.",
+        error: "The call was not approved.",
       });
       const text = JSON.stringify(reply);
       expect(text).not.toContain("checkpoint");
@@ -320,7 +320,7 @@ describe("the agent handler", () => {
       const reply = await agent.send("POST", "/call/needsApproval", connection, { args: {} });
       expect(reply.body).toEqual({
         success: false,
-        error: "The call needed an approval that nobody gave.",
+        error: "The call was not approved.",
       });
       // The rule rejected it. The run did not get as far as having nobody
       // to ask.

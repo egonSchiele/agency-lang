@@ -1,0 +1,113 @@
+// The HTTP listener in front of an agent handler: it reads the connection
+// from the request's headers and the caller's address from the socket.
+import http from "http";
+import type { Logger } from "../../logger.js";
+import {
+  DEFAULT_HOST,
+  defaultAllowedHosts,
+  isLoopbackHost,
+  makeGuardedRequestListener,
+  parseJsonBody,
+} from "../http/security.js";
+import type { AgentHandler, AgentRequest } from "./agentHandler.js";
+import { CONNECTION_HEADER } from "./messages.js";
+
+export const DEFAULT_AGENT_PORT = 8700;
+
+export type AgentServerConfig = {
+  handler: AgentHandler;
+  port: number;
+  /** Interface to bind to. Default "127.0.0.1" (loopback only). */
+  host?: string;
+  /** Other names callers use for this agent, such as a Tailscale name. A
+   *  request must name the bound address or one of these in its `Host`
+   *  header. Required when listening on every address. */
+  allowedHosts?: string[];
+  logger: Logger;
+};
+
+/** The addresses that mean "every interface", which name no host. */
+const EVERY_ADDRESS = ["0.0.0.0", "::"];
+
+/** The `Host` values a request to this server may carry.
+ *
+ *  This server has no server-wide key, and `/connect` takes no credential,
+ *  so the `Host` check is what stops DNS rebinding. A web page that someone
+ *  on the network opens can point its own domain at this server's address.
+ *  Its requests carry the page's domain as `Host`. A caller that was given
+ *  this agent's address carries that address. Without the check, the page
+ *  could connect and read the reply, which carries the connection's
+ *  secret.
+ *
+ *  The list is the bound address and the names the owner gave. Listening
+ *  on every address names no host, so the owner has to give at least one. */
+export function agentAllowedHosts(host: string, extra: string[]): string[] {
+  if (isLoopbackHost(host)) {
+    return [...(defaultAllowedHosts(host) ?? []), ...extra];
+  }
+  if (EVERY_ADDRESS.includes(host)) {
+    if (extra.length === 0) {
+      throw new Error(
+        `Listening on ${host} takes requests on every address, so say which names callers use ` +
+          `for this agent with --allowed-host, for example --allowed-host bmo.my-tailnet.ts.net.`,
+      );
+    }
+    return extra;
+  }
+  // A `Host` header writes an IPv6 address in brackets.
+  const bound = host.includes(":") ? `[${host}]` : host;
+  return [bound, ...extra];
+}
+
+const BEARER = /^Bearer (.+)$/;
+
+/** The connection a request names, or undefined when either header is
+ *  missing. The handler checks the pair against its store. */
+function connectionOf(req: http.IncomingMessage): AgentRequest["connection"] {
+  const id = req.headers[CONNECTION_HEADER];
+  const secret = BEARER.exec(req.headers.authorization ?? "")?.[1];
+  if (typeof id !== "string" || secret === undefined) {
+    return undefined;
+  }
+  return { id, secret };
+}
+
+export function startAgentServer(config: AgentServerConfig): http.Server {
+  const { handler, port, logger } = config;
+  const host = config.host ?? DEFAULT_HOST;
+  const allowedHosts = agentAllowedHosts(host, config.allowedHosts ?? []);
+
+  const listener = makeGuardedRequestListener({
+    logger,
+    // No server-wide key: each connection has a secret of its own, which
+    // the handler checks. The `Host` check below is always on because of
+    // that.
+    apiKey: undefined,
+    allowedHosts,
+    inner: async (req, _res, ctx) => {
+      const body = ctx.method === "POST" ? await parseJsonBody(req) : undefined;
+      const result = await handler({
+        method: ctx.method,
+        path: ctx.path,
+        body,
+        connection: connectionOf(req),
+        address: req.socket.remoteAddress ?? "",
+      });
+      ctx.sendJson(result.status, result.body);
+    },
+  });
+
+  const server = http.createServer(listener);
+  server.listen(port, host, () => {
+    const bound = server.address();
+    const actualPort = typeof bound === "object" && bound !== null ? bound.port : port;
+    logger.info(`Agent server listening on http://${host}:${actualPort}`);
+    if (!isLoopbackHost(host)) {
+      logger.info(
+        `Listening on ${host}. Any machine that can reach this address can ask to connect.`,
+      );
+      logger.info(`Requests must name one of: ${allowedHosts.join(", ")}`);
+    }
+  });
+  return server;
+}

@@ -309,6 +309,9 @@ async function runExportedFunctionCore({
   let outcome: RawOutcome<unknown>;
   try {
     await initFreshExecCtx(execCtx, { initializeGlobals, policy: resolved.policy });
+    // Set after the module's top-level code has run. A raise from there is
+    // a mistake in the program, and keeps the error that says how to fix it.
+    execCtx.cannotPause = true;
     const threadStore = ThreadStore.withDefaultActive(execCtx.rootLog);
     const value = await withRun(
       {

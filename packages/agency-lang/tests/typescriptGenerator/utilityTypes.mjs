@@ -583,6 +583,7 @@ export async function llmPatch({ messages: __invocationMessages, callbacks: __in
   });
 }
 export const __llmPatchNodeParams = [];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

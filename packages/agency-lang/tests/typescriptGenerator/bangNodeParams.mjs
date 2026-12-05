@@ -315,6 +315,7 @@ export async function main(count: number, { messages: __invocationMessages, call
   });
 }
 export const __mainNodeParams = ["count"];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

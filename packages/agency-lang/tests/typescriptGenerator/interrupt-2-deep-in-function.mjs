@@ -747,6 +747,7 @@ export async function sayHi(name: any, { messages: __invocationMessages, callbac
   });
 }
 export const __sayHiNodeParams = ["name"];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

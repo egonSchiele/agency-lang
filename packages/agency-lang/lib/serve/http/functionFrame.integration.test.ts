@@ -112,23 +112,23 @@ describe("serve http invokes exported functions inside a runtime frame", () => {
     expect(body.functions.map((f) => f.name)).toContain("greet");
   });
 
-  // Pins the real wire behavior of a served function that raises an unhandled
-  // interrupt: functions are one-shot (no checkpoint/resume), so this is NOT a
-  // node-style pause. The function fails at checkpoint creation, and the adapter
-  // wraps that failed AgencyResult in a success envelope. So `remote call
-  // --function` cannot offer a resume loop — it prints this as a normal serve
-  // result. (This is why the spec does not promise a special "unsupported"
-  // message; the wire carries only a generic failure.)
-  it("a served function raising an unhandled interrupt fails one-shot (no pause)", async () => {
+  // A served function runs one time and cannot pause, so an interrupt that
+  // no handler and no policy rule answered is rejected, as `agency run`
+  // rejects one with no approval flags. The adapter wraps the rejection, a
+  // failed AgencyResult, in a success envelope. So `remote call --function`
+  // cannot offer a resume loop, and prints this as a normal serve result.
+  it("a served function's interrupt that nobody answered is rejected", async () => {
     const result = await handler("POST", "/function/needsApproval", {});
     expect(result.status).toBe(200);
     const body = result.body as {
       success: boolean;
-      value: { __type?: string; success?: boolean; error?: string };
+      value: { __type?: string; success?: boolean; error?: string; rejected?: boolean };
     };
     expect(body.success).toBe(true);
     expect(body.value.__type).toBe("resultType");
     expect(body.value.success).toBe(false);
-    expect(body.value.error).toContain("Cannot create checkpoint");
+    expect(body.value.rejected).toBe(true);
+    expect(body.value.error).toContain("cannot pause to ask");
+    expect(body.value.error).not.toContain("checkpoint");
   });
 });

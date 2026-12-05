@@ -309,6 +309,7 @@ export async function analyzeData(input: string, { messages: __invocationMessage
   });
 }
 export const __analyzeDataNodeParams = ["input"];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

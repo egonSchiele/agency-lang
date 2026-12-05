@@ -32,6 +32,7 @@ import { unwrapRefusals } from "@/typeChecker/unwrapChecks.js";
 import { asyncRefusals } from "@/typeChecker/asyncChecks.js";
 import { gotoRefusals } from "@/typeChecker/gotoChecks.js";
 import { codeFromStringRefusals, namesOwnedBy } from "@/typeChecker/codeFromStrings.js";
+import { publicNodeRefusals } from "@/typeChecker/publicNodes.js";
 import type { TypeCheckError } from "@/typeChecker/types.js";
 import {
   agencyImportTargets,
@@ -682,6 +683,7 @@ function checkTreeRefusalsOrExit(
     ...asyncRefusals(program.nodes),
     ...gotoRefusals(program.nodes),
     ...codeFromStringRefusals(program.nodes, namesOwnedBy(program.nodes, info)),
+    ...publicNodeRefusals(program.nodes),
   ].map((error) => ({ ...error, file: absPath }));
   if (errors.length === 0) return;
   console.error(formatErrors(errors));

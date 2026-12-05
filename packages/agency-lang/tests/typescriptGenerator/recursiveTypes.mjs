@@ -440,6 +440,7 @@ export async function llmTree({ messages: __invocationMessages, callbacks: __inv
   });
 }
 export const __llmTreeNodeParams = [];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

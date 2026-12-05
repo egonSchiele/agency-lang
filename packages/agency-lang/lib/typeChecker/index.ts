@@ -48,6 +48,7 @@ import { checkMatchExhaustiveness } from "./matchExhaustiveness.js";
 import { computeMatchExprTypes } from "./matchExprTypes.js";
 import { checkDefiniteReturns } from "./definiteReturns.js";
 import { checkConflictingMarkers } from "./conflictingMarkers.js";
+import { checkPublicNodes } from "./publicNodes.js";
 import { checkParamDefaultOrder } from "./paramDefaultOrder.js";
 import { checkDecoratorDefs } from "./decoratorDefs.js";
 import { checkTemplateHoles } from "./templateHoles.js";
@@ -408,6 +409,8 @@ export class TypeChecker {
 
     // A function cannot be both destructive and idempotent.
     checkConflictingMarkers(ctx);
+    // Only `tools` and `chat` may be public, with fixed parameters.
+    checkPublicNodes(ctx);
     checkCastPositions(ctx);
     checkUnwraps(scopes, ctx);
     // Where `async f()` cannot go (AG1026 to AG1033). Tree-only, like the

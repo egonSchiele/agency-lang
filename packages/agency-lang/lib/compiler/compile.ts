@@ -18,6 +18,7 @@ import { ImportPolicy, isImportAllowed, isStdlibImport, isPkgImport } from "../i
 import { CompileStrategy } from "../importStrategy.js";
 import { getAllImports } from "@/analysis/imports.js";
 import { codeFromStringRefusals, namesOwnedBy } from "@/typeChecker/codeFromStrings.js";
+import { publicNodeRefusals } from "@/typeChecker/publicNodes.js";
 
 type CompileSuccess = {
   success: true;
@@ -187,6 +188,13 @@ export function compileSource(source: string, config: CompileSourceOptions): Com
     );
     if (codeFromStrings.length > 0) {
       return { success: false, errors: [formatErrors(codeFromStrings)] };
+    }
+
+    // So is a `public` node with a name or parameters the agent server
+    // does not know: what a program offers must not depend on a setting.
+    const publicNodes = publicNodeRefusals(liftedProgram.nodes);
+    if (publicNodes.length > 0) {
+      return { success: false, errors: [formatErrors(publicNodes)] };
     }
 
     // 5. Type check

@@ -157,6 +157,12 @@ export class RuntimeContext<T> {
    *  checkpoint, and shared by every branch of the run. See
    *  docs/dev/runtime/spawn.md. */
   spawnCount: number;
+  /** True for a function run from outside any node: a served function
+   *  call, or a host's call to a module's `__invokeFunction`. It runs one
+   *  time, with no node to pause at, so an interrupt nobody answered is
+   *  rejected instead of surfaced. Not saved: such a run takes no
+   *  checkpoint. See `renderVerdict` in `interrupts.ts`. */
+  cannotPause: boolean;
   /** The detached jobs this run holds, with what it has read of each.
    *  Saved in every checkpoint, and shared by every branch of the run: a
    *  module global is copied per branch, so a job started in a parallel
@@ -454,6 +460,7 @@ export class RuntimeContext<T> {
     this.lockOwners = {};
     this.lockWaiters = {};
     this.lockReleasers = {};
+    this.cannotPause = false;
     this.spawnCount = 0;
     this.heldJobs = [];
     this.startingJobs = 0;
@@ -654,6 +661,7 @@ export class RuntimeContext<T> {
     execCtx.lockOwners = {};
     execCtx.lockWaiters = {};
     execCtx.lockReleasers = {};
+    execCtx.cannotPause = false;
     execCtx.spawnCount = 0;
     execCtx.heldJobs = [];
     execCtx.startingJobs = 0;

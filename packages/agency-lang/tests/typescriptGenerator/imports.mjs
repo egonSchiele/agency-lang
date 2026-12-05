@@ -214,5 +214,6 @@ __functionRefReviver.registry = __toolRegistry;
 
 
 graph.merge(__graph___foo)
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {};

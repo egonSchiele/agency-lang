@@ -4832,6 +4832,16 @@ export class TypeScriptBuilder {
     return nodes;
   }
 
+  /** The nodes declared `public node`, for `createAgentHandler`. It reads
+   *  the list from the compiled file, so a host cannot serve a node that
+   *  has no `public` in front. See docs/dev/hosting/agent-connections.md. */
+  private publicNodesExport(): TsNode {
+    const names = this.compilationUnit.graphNodes
+      .filter((node) => node.public)
+      .map((node) => ts.str(declaredName(node.nodeName)));
+    return ts.export(ts.varDecl("const", "__publicNodes", ts.arr(names)));
+  }
+
   private postprocess(): TsNode[] {
     const result: TsNode[] = [];
 
@@ -4904,6 +4914,8 @@ export class TypeScriptBuilder {
         ),
       );
     }
+
+    result.push(this.publicNodesExport());
 
     if (this.compilationUnit.graphNodes.length > 0) {
       // The direct-run block starts a node by name through runNode, the same

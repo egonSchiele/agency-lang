@@ -1993,7 +1993,8 @@ export class AgencyGenerator {
   protected processGraphNode(node: GraphNodeDefinition): string {
     const tags = this.formatAttachedTags(node);
     const { body } = node;
-    const prefix = `${node.exported ? "export " : ""}node ${declaredName(node.nodeName)}`;
+    const modifiers = `${node.exported ? "export " : ""}${node.public ? "public " : ""}`;
+    const prefix = `${modifiers}node ${declaredName(node.nodeName)}`;
     const signature = this.buildSignature(prefix, node, " {", "source");
 
     let result = this.indentStr(`${signature}\n`);

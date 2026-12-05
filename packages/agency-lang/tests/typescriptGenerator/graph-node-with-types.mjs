@@ -326,6 +326,7 @@ export async function greet(name: string, { messages: __invocationMessages, call
   });
 }
 export const __greetNodeParams = ["name"];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

@@ -563,6 +563,31 @@ export async function gatherChainOutcome(
   return { outcome: local, parentDecided: false };
 }
 
+/** What a raise site is told when no handler and no policy rule answered
+ *  and the run cannot pause to ask anyone. */
+function nobodyToAsk(effect: string): string {
+  return `Nobody approved "${effect}", and this call cannot pause to ask.`;
+}
+
+/** The outcome a run that cannot pause reports for an interrupt its chain
+ *  left unsettled: a rejection. Any other outcome is returned as it is.
+ *
+ *  This is for the parent side of a subprocess. A child's raise that the
+ *  child's own chain did not settle is sent here, and this process reports
+ *  its chain's outcome for the child to merge. "No answer" from both
+ *  sides means the child pauses and hands its interrupts back, and a run
+ *  that cannot pause has nowhere to put them. Reporting a rejection makes
+ *  it final in the child, at the raise, which is what `renderVerdict` does
+ *  for a raise in this process. */
+export function outcomeForRunThatCannotPause(
+  ctx: { cannotPause: boolean },
+  effect: string,
+  outcome: HandlerChainOutcome,
+): HandlerChainOutcome {
+  const unsettled = outcome.kind === "noResponse" || outcome.kind === "propagated";
+  return ctx.cannotPause && unsettled ? { kind: "rejected", value: nobodyToAsk(effect) } : outcome;
+}
+
 /** Render a merged chain outcome into the shape `interruptWithHandlers`
  * returns, emitting the matching statelog event: approved/rejected resolve
  * in place; propagated/noResponse surface to the user as an Interrupt[].
@@ -627,6 +652,20 @@ function renderVerdict(
         `pause. Have an outer handler approve or reject this effect ` +
         `instead.`,
     };
+  }
+  // A served function call runs one time, with no node to pause at, so
+  // there is nobody to surface this to. Reject it, as `agency run` rejects
+  // an interrupt nobody answered when it has no approval flags. Every
+  // handler and the root policy have been asked by now: an approval or a
+  // rejection from any of them returned above.
+  if (ctx.cannotPause) {
+    run.log.interruptResolved({
+      interruptId,
+      outcome: "rejected",
+      resolvedBy,
+      interrupt: summary,
+    });
+    return { type: "reject", value: nobodyToAsk(effect) };
   }
   // propagated or noResponse — surface to the user. The prompt runner, a
   // batch, and the guard gate log checkpointCreated with this interrupt when

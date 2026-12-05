@@ -203,5 +203,6 @@ async function __registerTopLevelCallbacks(__run) {
 }
 __registerCallbacksInit("splat.agency", __registerTopLevelCallbacks);
 __functionRefReviver.registry = __toolRegistry;
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {};

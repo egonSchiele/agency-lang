@@ -361,6 +361,7 @@ export async function foo({ messages: __invocationMessages, callbacks: __invocat
   });
 }
 export const __fooNodeParams = [];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

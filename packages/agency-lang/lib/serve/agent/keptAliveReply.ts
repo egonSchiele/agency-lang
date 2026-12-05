@@ -7,14 +7,10 @@
 // caller reads the reply as it would have. See "A reply that takes a long
 // time" in docs/dev/hosting/agent-connections.md.
 import type http from "http";
-import type { AgentReply } from "./replies.js";
+import { COULD_NOT_ANSWER, type AgentReply } from "./replies.js";
 
 /** How often a space is sent. Far below the 300 seconds a caller waits. */
 export const KEEP_ALIVE_MS = 20_000;
-
-/** What a caller is sent when the reply cannot be given as it is, because
- *  the status went out with the headers before the result was known. */
-const COULD_NOT_ANSWER = { success: false, error: "The agent could not answer." };
 
 export type KeptAliveReply = {
   /** Call when a run has started. From then on every reply is a 200. */

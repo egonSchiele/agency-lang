@@ -8,6 +8,12 @@ export type AgentReply = { status: number; body: unknown };
  *  neither the effect nor which of the two happened. */
 export const NOT_APPROVED = "The call was not approved.";
 
+/** What a caller is sent when a run started but its reply could not be
+ *  given: the reply could not be built, or the listener had already sent
+ *  a 200 to keep the reply alive (`keptAliveReply.ts`). The reason goes
+ *  to the log and never to the caller. */
+export const COULD_NOT_ANSWER = { success: false, error: "The agent could not answer." };
+
 export const reply = (status: number, body: unknown): AgentReply => ({ status, body });
 
 /** What a schema found wrong, with the place of each problem. */

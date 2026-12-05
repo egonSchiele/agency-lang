@@ -210,7 +210,8 @@ describe("chat with an agent", () => {
         return last.role === "user" ? `re: ${last.content}` : "it went on";
       });
       const { connection } = await agent.connect("tester");
-      const say = (message: string) => agent.send("POST", "/chat", connection, { message });
+      const say = (message: string, signal?: AbortSignal) =>
+        agent.send("POST", "/chat", connection, { message }, signal);
       /** The next paused call the host is told of. */
       const paused = () =>
         new Promise<PausedCall>((resolve) => {
@@ -243,6 +244,21 @@ describe("chat with an agent", () => {
       await agent.agent.respondToInterrupts(held.interrupts, [approve()]);
       await reply;
       expect((await say("three")).status).toBe(200);
+    });
+
+    it("drops the turn of a caller that left, and takes the next message", async () => {
+      const { agent, model, say, paused } = await waiting();
+      const gone = new AbortController();
+      const next = paused();
+      const reply = say("pause please", gone.signal);
+      const held = await next;
+      gone.abort();
+      await reply;
+      expect(await agent.agent.respondToInterrupts(held.interrupts, [approve()])).toEqual({
+        type: "nobodyWaiting",
+      });
+      expect((await say("hello again")).status).toBe(200);
+      expect(model.requests[model.requests.length - 1]).not.toContain("pause please");
     });
 
     it("drops a turn the owner rejects", async () => {

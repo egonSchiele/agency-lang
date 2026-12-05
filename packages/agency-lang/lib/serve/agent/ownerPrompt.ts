@@ -11,8 +11,9 @@ export type OwnerPromptDeps = {
    *  shown, because the handle is made after this callback is. */
   agent: () => Pick<AgentHandle, "respondToInterrupts" | "isWaiting">;
   /** Makes the function that asks about one interrupt. A new one for each
-   *  paused call, so an "always" answer covers that call and no other
-   *  caller's. */
+   *  pause, so an "always" answer covers the interrupts of that pause and
+   *  nothing after it: not another caller's call, and not this call's next
+   *  pause. */
   newDecider: () => DecideFn;
   print: (line: string) => void;
 };

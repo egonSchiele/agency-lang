@@ -85,15 +85,16 @@ export function startAgentServer(config: AgentServerConfig): http.Server {
     apiKey: undefined,
     allowedHosts,
     inner: async (req, res, ctx) => {
-      const body = ctx.method === "POST" ? await parseJsonBody(req) : undefined;
       // A caller that closes its connection has stopped waiting. A call
-      // held for its owner's answer is dropped then.
+      // held for its owner's answer is dropped then. Listened for before
+      // the body is read, so a close while it arrives is not missed.
       const gone = new AbortController();
       res.on("close", () => {
         if (!res.writableEnded) {
           gone.abort();
         }
       });
+      const body = ctx.method === "POST" ? await parseJsonBody(req) : undefined;
       const result = await handler({
         method: ctx.method,
         path: ctx.path,

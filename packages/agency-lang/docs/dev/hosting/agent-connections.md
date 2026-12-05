@@ -262,9 +262,9 @@ run, so the callback is how the host learns that it stopped. The callback
 decides nothing and returns nothing the handler reads.
 
 `lib/serve/agent/pausedCalls.ts` keeps one entry for each paused call,
-keyed by the first interrupt's id. The entry holds the handler's own copy
-of the interrupts, the function that answers the caller's open request,
-and the request's signal.
+keyed by the first interrupt's id. The entry holds the interrupts the run
+returned, the function that answers the caller's open request, and the
+request's signal.
 
 - **The handler does not wait for the callback.** It stores the entry and
   then calls. `respondToInterrupts` returns `pausedAgain` as soon as a
@@ -272,8 +272,16 @@ and the request's signal.
   a time would otherwise wait on itself: the second callback for the first
   to end, the first for `respondToInterrupts`, and `respondToInterrupts`
   for the second.
-- **A resume starts from the handler's copy.** The host's array only finds
-  the entry, so the handler never resumes a checkpoint it did not produce.
+- **A resume starts from what the entry holds.** The host's array only
+  finds the entry. A host that stored the interrupts and read them back
+  passes a different array, and that array is not what gets resumed. The
+  entry's objects are the ones the callback was given, so a host that
+  edits those in place does change what is resumed.
+- **A call that pauses after its caller left is not kept.** The host is
+  not told, and nothing is resumed.
+- **A reply that cannot be built still answers the caller.** A chat turn's
+  save can fail after its resume. The caller then gets a 500, and the
+  connection's "one Chat at a time" mark is released.
 - **An entry is taken out before its resume starts.** A second answer to
   the same interrupts finds nothing and returns `nobodyWaiting`.
 - **The policy is passed again on every resume.** A checkpoint holds no

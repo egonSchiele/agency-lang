@@ -13,7 +13,9 @@ import {
   removeFixtures,
   type Fixture,
 } from "./agentTestHelpers.js";
+import type { AgentHandle } from "./agentHandler.js";
 import { createAgentHandler } from "./createAgentHandler.js";
+import { ownerPrompt } from "./ownerPrompt.js";
 import type { PausedCall } from "./pausedCalls.js";
 
 const SOURCE = [
@@ -322,6 +324,59 @@ describe("asking the owner of the offering agent", () => {
       expect(reply.body).toEqual(NOT_APPROVED);
       expect(agent.logged.join("\n")).toContain("no screen");
     });
+  });
+
+  describe("the terminal prompt, behind the real handler", () => {
+    /** An agent whose owner approves every prompt, as `--interactive`
+     *  wires it: the prompt is made first and reads the handle later. */
+    async function prompting() {
+      const asked: string[] = [];
+      const holder: { agent: AgentHandle | null } = { agent: null };
+      const test = await agentOn(fixture.compiledPath("offering"), {
+        onUnansweredInterrupts: ownerPrompt({
+          agent: () => holder.agent as AgentHandle,
+          newDecider: () => async (interrupt) => {
+            asked.push(interrupt.effect);
+            return approve();
+          },
+          print: () => {},
+        }),
+      });
+      holder.agent = test.agent;
+      const { connection } = await test.connect("perry");
+      const call = (tool: string, args: Record<string, unknown> = {}) =>
+        test.send("POST", `/call/${tool}`, connection, { args });
+      return { asked, call };
+    }
+
+    it("answers a tool that pauses twice, one prompt after the other", async () => {
+      // The second prompt is asked for while the first answer is still
+      // being given. A handler that waited for its callback would stop here.
+      const { asked, call } = await prompting();
+      expect((await call("twoEffects")).body).toEqual({ success: true, value: "both" });
+      expect(asked).toEqual(["app::first", "app::second"]);
+    });
+
+    it("answers two callers' tools", async () => {
+      const { call } = await prompting();
+      const [one, two] = await Promise.all([
+        call("needsApproval", { what: "one" }),
+        call("needsApproval", { what: "two" }),
+      ]);
+      expect(one.body).toEqual({ success: true, value: "done one" });
+      expect(two.body).toEqual({ success: true, value: "done two" });
+    });
+  });
+
+  it("never lists the node a tool is called in", async () => {
+    const agent = await agentOn(fixture.compiledPath("offering"));
+    const { connection } = await agent.connect("perry");
+    const listed = await agent.send("GET", "/tools", connection);
+    expect(JSON.stringify(listed.body)).not.toContain("__callOffered");
+    expect((await agent.send("GET", "/tools/__callOffered", connection)).status).toBe(404);
+    expect((await agent.send("POST", "/call/__callOffered", connection, { args: {} })).status).toBe(
+      404,
+    );
   });
 
   it("refuses a file compiled before a tool call could pause", async () => {

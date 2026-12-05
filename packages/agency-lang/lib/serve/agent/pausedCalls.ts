@@ -51,8 +51,8 @@ export type OfferedRun = {
 
 type WaitingCall = {
   run: OfferedRun;
-  /** The handler's own copy. A resume starts from these, never from what
-   *  the host passed back. */
+  /** What the run returned. A resume starts from these. The array the
+   *  host passes back is only used to find this entry. */
   interrupts: Interrupt[];
   answerCaller: (result: AgentReply) => void;
   /** When the handler stops waiting for an answer. */
@@ -87,6 +87,43 @@ const NOT_APPROVED_REPLY = reply(200, { success: false, error: NOT_APPROVED });
 const rejections = (interrupts: Interrupt[]): InterruptResponse[] =>
   interrupts.map(() => ({ type: "reject" }));
 
+function describe(run: OfferedRun): string {
+  return run.call.type === "chat" ? "chat" : `tool ${run.call.name}`;
+}
+
+function isResponse(value: unknown): value is InterruptResponse {
+  const type = (value as { type?: unknown } | null | undefined)?.type;
+  return type === "approve" || type === "reject";
+}
+
+/** What is wrong with a host's answer to `count` interrupts, or null. */
+function responsesProblem(count: number, responses: InterruptResponse[]): string | null {
+  if (responses.length !== count) {
+    return `${count} interrupts need ${count} responses, and ${responses.length} were given.`;
+  }
+  if (!responses.every(isResponse)) {
+    return 'every response must be { type: "approve" } or { type: "reject" }.';
+  }
+  return null;
+}
+
+/** The reply for a run that ended after a resume. Its entry is gone by
+ *  then, so a `finish` that throws must still become a reply: nothing else
+ *  would answer the caller, and a chat connection would stay marked as
+ *  answering. */
+async function finished(
+  run: OfferedRun,
+  outcome: NodeOutcome,
+  logger: Logger,
+): Promise<AgentReply> {
+  try {
+    return await run.finish(outcome);
+  } catch (error) {
+    logger.error(`${describe(run)}: the reply could not be built: ${String(error)}`);
+    return reply(500, { error: "Internal server error" });
+  }
+}
+
 export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
   const { hasInterrupts, resume, onUnansweredInterrupts, waitLimitMs, logger } = config;
   // Keyed by the first interrupt's id. No prototype: the keys are ids.
@@ -100,10 +137,6 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     return hasInterrupts(data) ? (data as Interrupt[]) : null;
   }
 
-  function describe(run: OfferedRun): string {
-    return run.call.type === "chat" ? "chat" : `tool ${run.call.name}`;
-  }
-
   /** Takes an entry out, so nothing else can answer it. */
   function take(id: string): WaitingCall | null {
     const entry = waiting[id] ?? null;
@@ -114,13 +147,21 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     return entry;
   }
 
-  /** Keeps a paused call, and tells the host about it. */
+  /** Keeps a paused call, and tells the host about it. Returns false, and
+   *  keeps nothing, when the caller has already left: the signal's
+   *  listener would never fire, and the host would be asked about a call
+   *  nobody is waiting for. */
   function hold(
     run: OfferedRun,
     interrupts: Interrupt[],
     answerCaller: (result: AgentReply) => void,
     deadline: number,
-  ): void {
+  ): boolean {
+    if (run.signal?.aborted) {
+      logger.info(`${describe(run)} paused after ${run.caller.name} stopped waiting`);
+      answerCaller(NOT_APPROVED_REPLY);
+      return false;
+    }
     const id = interrupts[0].interruptId;
     const giveUp = () => {
       if (take(id) !== null) {
@@ -141,6 +182,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
       },
     };
     tellHost(id, { caller: run.caller, call: run.call, interrupts });
+    return true;
   }
 
   /** Calls the host's callback and does not wait for it. A host whose
@@ -187,13 +229,13 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     }
     const again = pausedOn(outcome);
     if (again !== null && onUnansweredInterrupts) {
-      hold(run, again, answerCaller, deadline);
-      return { type: "pausedAgain" };
+      const held = hold(run, again, answerCaller, deadline);
+      return { type: held ? "pausedAgain" : "nobodyWaiting" };
     }
     if (again !== null) {
       return answer({ ...entry, interrupts: again }, rejections(again));
     }
-    answerCaller(await run.finish(outcome));
+    answerCaller(await finished(run, outcome, logger));
     return { type: "finished" };
   }
 
@@ -232,12 +274,11 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     if (!held) {
       return { type: "nobodyWaiting" };
     }
-    // Checked before the entry is taken: a wrong count must leave the call
-    // waiting for a right answer.
-    if (responses.length !== held.interrupts.length) {
-      throw new Error(
-        `respondToInterrupts: ${held.interrupts.length} interrupts need ${held.interrupts.length} responses, and ${responses.length} were given.`,
-      );
+    // Checked before the entry is taken: an answer that cannot be used
+    // must leave the call waiting for one that can.
+    const problem = responsesProblem(held.interrupts.length, responses);
+    if (problem !== null) {
+      throw new Error(`respondToInterrupts: ${problem}`);
     }
     const entry = take(id) as WaitingCall;
     return answer(entry, responses);

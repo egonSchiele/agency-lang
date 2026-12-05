@@ -1,6 +1,7 @@
 import { declaredName } from "../types/hole.js";
 import type { AgencyProgram } from "../types.js";
 import { getImportedNames } from "../types/importStatement.js";
+import { OFFERED_CALL_HELPER } from "../runtime/blockNames.js";
 
 /**
  * Prune auto-imported `std::index` prelude symbols that a file shadows with
@@ -29,8 +30,12 @@ import { getImportedNames } from "../types/importStatement.js";
  *  user's `_guard` — a bypass of budget metering, which is safety
  *  infrastructure. Keeping the import makes a user `_guard` a
  *  duplicate-binding error instead: fail closed. The typechecker also
- *  reserves the name (RESERVED_FUNCTION_NAMES) for a clear message. */
-const UNPRUNABLE_PRELUDE_NAMES = new Set<string>(["_guard"]);
+ *  reserves the name (RESERVED_FUNCTION_NAMES) for a clear message.
+ *
+ *  `_invokeOffered` is what the compiler's `__callOffered` node calls
+ *  (addOfferedCallNode.ts). A user's function of that name would be what
+ *  every tool another agent calls runs through. */
+const UNPRUNABLE_PRELUDE_NAMES = new Set<string>(["_guard", OFFERED_CALL_HELPER]);
 
 export function prunePreludeShadows(program: AgencyProgram): void {
   const shadowed = new Set<string>();

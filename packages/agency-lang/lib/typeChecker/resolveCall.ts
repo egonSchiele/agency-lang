@@ -42,6 +42,9 @@ export const RESERVED_FUNCTION_NAMES = new Set<string>([
   // budget metering is safety infrastructure, so the name is reserved
   // (and prunePreludeShadows refuses to prune it).
   "_guard",
+  // What the compiler's `__callOffered` node calls. A user def of this
+  // name would be what every tool another agent calls runs through.
+  "_invokeOffered",
   // Category 1 — parsed as `functionCall`, also in BUILTIN_FUNCTION_TYPES.
   "success",
   "failure",

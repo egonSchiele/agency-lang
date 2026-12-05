@@ -135,7 +135,7 @@ The caller never answers it, and is never shown it. The offering side decides, i
 2. Otherwise, the agent's owner is asked, when there is a way to ask them.
 3. Otherwise, it is rejected.
 
-A rejected call comes back to the caller as a failure with the text "The call was not approved." The caller is not told which effect was raised, or who rejected it.
+When it is rejected, the tool fails at the `raise`, and the caller gets a failure with the text "The call was not approved." The caller is not told which effect was raised, or who rejected it. A tool whose own code catches that failure and carries on returns whatever it returns.
 
 ### Asking at the terminal
 

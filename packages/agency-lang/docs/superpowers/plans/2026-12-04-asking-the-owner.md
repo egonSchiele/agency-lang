@@ -60,6 +60,18 @@ const result = await agent.respondToInterrupts(interrupts, [approve()]);
 
 It prompts in the terminal with the prompt `agency run --interactive` shows (`buildDecider` in `lib/runtime/interruptResolution.ts`), one prompt at a time, and names the caller. With no terminal the flag is refused at startup. It is built on the callback above.
 
+### 4. A guide page
+
+There is no guide page for agent connections yet. The only user-facing text is the generated reference at `docs/site/stdlib/connect.md`. This plan adds `docs/site/guide/connecting-agents.md` and lists it under "Appendix" in `docs/site/.vitepress/config.mts`. It covers the whole feature, including what merged earlier:
+
+1. Offering tools: `public node tools(caller)`, and `public node chat(caller, message)`.
+2. Serving: `agency serve agent`, its flags, and the policy rule that lets a caller connect.
+3. Calling: `connect`, `tool`, and the failure a caller gets.
+4. Who answers an interrupt: the offering side, never the caller. `--interactive` on the command line, and `onUnansweredInterrupts` with `respondToInterrupts` from TypeScript.
+5. What a caller is never sent: checkpoints, effect names, and the chat history.
+
+Each part has one short example, written in the style of `docs/site/guide/spawning-processes.md`. Every Agency example is run through `pnpm run ast` before the page is committed.
+
 ## What is left out
 
 - **`--wait-for-response`.** The held-question store holds one batch per process and throws on a second (`lib/runtime/heldQuestions.ts`). A served agent can have several callers waiting. Making it hold several changes `agency attach`, so it is a separate piece of work.
@@ -88,4 +100,5 @@ The `askOwner` experiment: `InvocationOptions.askOwner`, `askOwnerAbout` in `lib
 2. The stdlib node, and the handler's call path through it (tests 1, 2, 7).
 3. The callback and `respondToInterrupts` (tests 3 to 6).
 4. `--interactive` (test 8).
-5. The dev doc `docs/dev/hosting/agent-connections.md`, and one pull request.
+5. The guide page, and its entry under "Appendix".
+6. The dev doc `docs/dev/hosting/agent-connections.md`, and one pull request.

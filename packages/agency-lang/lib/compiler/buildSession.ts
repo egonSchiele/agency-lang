@@ -21,6 +21,7 @@ import { initPlanForModule } from "@/backends/typescriptGenerator.js";
 import { resolveImports } from "@/preprocessors/importResolver.js";
 import { resolveReExports } from "@/preprocessors/resolveReExports.js";
 import { liftCallbackBlocks } from "@/preprocessors/liftCallbacks.js";
+import { addOfferedCallNode } from "@/preprocessors/addOfferedCallNode.js";
 import { decoratorProblems } from "@/preprocessors/decoratorDesugar.js";
 import { expandSplices } from "@/preprocessors/expandSplices.js";
 import { formatSpliceDiagnostic } from "./splice/report.js";
@@ -465,7 +466,7 @@ export class BuildSession {
     // Lift `callback("onX") { ... }` block bodies to top-level defs.
     // Must run BEFORE buildCompilationUnit and typecheck so the lifted defs
     // appear in functionDefinitions and get their bodies typechecked.
-    const liftedProgram = liftCallbackBlocks(resolvedProgram);
+    const liftedProgram = addOfferedCallNode(liftCallbackBlocks(resolvedProgram));
     const info = buildCompilationUnit(liftedProgram, symbolTable, absoluteInputFile, contents);
     checkDecoratorsOrExit(liftedProgram, info, absoluteInputFile);
     checkTreeRefusalsOrExit(liftedProgram, info, absoluteInputFile);

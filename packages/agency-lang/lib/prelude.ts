@@ -31,6 +31,8 @@ export const PRELUDE_NAMES: readonly string[] = [
   "_guard",
   "_budgetOutcome",
   "_pairsOf",
+  // What the compiler's `__callOffered` node calls (addOfferedCallNode.ts).
+  "_invokeOffered",
   // The file tools' shared check, used by std::fs and std::agency too.
   "_prepareFileFor",
   "read",

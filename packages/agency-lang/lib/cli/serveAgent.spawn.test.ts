@@ -121,4 +121,16 @@ describe.skipIf(!existsSync(CLI))("agency serve agent (end-to-end)", () => {
     },
     TEST_MS,
   );
+
+  it(
+    "refuses --interactive when it has no terminal to ask at",
+    async () => {
+      // A started command's input and output are pipes, never a terminal.
+      const cli = serve(["--port", "0", "--interactive"]);
+      await cli.exited;
+      expect(cli.output()).toContain("--interactive needs a terminal to ask at");
+      expect(cli.output()).not.toContain("Agent server listening");
+    },
+    TEST_MS,
+  );
 });

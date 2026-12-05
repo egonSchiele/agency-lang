@@ -27,7 +27,7 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 // The offering side: every connection is accepted, and perry has a key.
 // It also approves the two effects its own `callBack` tool raises when it
 // connects back to a caller.
-const handler = await createAgentHandler(resolve("agent.js"), {
+const { handle: handler } = await createAgentHandler(resolve("agent.js"), {
   policy: {
     "std::incomingConnection": [{ action: "approve" }],
     "std::connect": [{ action: "approve" }],

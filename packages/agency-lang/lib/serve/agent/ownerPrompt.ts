@@ -1,0 +1,63 @@
+// `agency serve agent --interactive`: asks the agent's owner, at this
+// terminal, about each call another agent made that paused. See "Asking
+// the owner" in docs/dev/hosting/agent-connections.md.
+import type { DecideFn } from "../../runtime/interruptResolution.js";
+import type { InterruptResponse } from "../../runtime/interruptResponse.js";
+import type { AgentHandle } from "./agentHandler.js";
+import type { OnUnansweredInterrupts, PausedCall } from "./pausedCalls.js";
+
+export type OwnerPromptDeps = {
+  /** The handle whose paused calls are answered. Read when a prompt is
+   *  shown, because the handle is made after this callback is. */
+  agent: () => Pick<AgentHandle, "respondToInterrupts" | "isWaiting">;
+  /** Makes the function that asks about one interrupt. A new one for each
+   *  paused call, so an "always" answer covers that call and no other
+   *  caller's. */
+  newDecider: () => DecideFn;
+  print: (line: string) => void;
+};
+
+function whatWasCalled(paused: PausedCall): string {
+  return paused.call.type === "chat" ? "chat" : `the tool ${paused.call.name}`;
+}
+
+/**
+ * The callback for `onUnansweredInterrupts` that prompts at a terminal.
+ *
+ * One prompt at a time. Paused calls come from different runs, so the
+ * run's own lock does not cover them: each one waits here for the one
+ * before it. A call that pauses a second time joins the end.
+ */
+export function ownerPrompt(deps: OwnerPromptDeps): OnUnansweredInterrupts {
+  let last: Promise<void> = Promise.resolve();
+
+  async function ask(paused: PausedCall): Promise<void> {
+    const agent = deps.agent();
+    const who = paused.caller.name;
+    // Its caller left while it waited in line, so nobody would get the
+    // answer.
+    if (!agent.isWaiting(paused.interrupts)) {
+      return;
+    }
+    deps.print(`${who} called ${whatWasCalled(paused)}.`);
+    const decide = deps.newDecider();
+    const responses: InterruptResponse[] = [];
+    for (const interrupt of paused.interrupts) {
+      responses.push(await decide(interrupt));
+    }
+    const outcome = await agent.respondToInterrupts(paused.interrupts, responses);
+    if (outcome.type === "nobodyWaiting") {
+      deps.print(`${who} stopped waiting, so nothing was run.`);
+    }
+  }
+
+  return (paused) => {
+    // Not returned: the handler does not wait for a callback, and a
+    // prompt that fails must not stop the ones behind it.
+    last = last
+      .then(() => ask(paused))
+      .catch((error) => {
+        deps.print(`Could not ask about a call from ${paused.caller.name}: ${String(error)}`);
+      });
+  };
+}

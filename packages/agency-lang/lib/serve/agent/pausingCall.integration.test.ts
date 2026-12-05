@@ -1,16 +1,21 @@
-// An experiment, not a finished test. It asks one question: can a tool the
-// `tools` node returned be called inside a node run, so that an interrupt
-// nobody settled pauses the run and is answered the ordinary way, with
-// `respondToInterrupts`? The `callOffered` node below is written by hand.
-// It stands in for a node the compiler would add.
+// A tool another agent calls runs inside `__callOffered`, the node the
+// compiler adds to a file with `public node tools`. These tests call that
+// node the way the agent handler does, and answer what it pauses on with
+// the compiled module's own resume function.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Policy } from "../../runtime/policy.js";
+import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
 import { compileFixtures, removeFixtures, type Fixture } from "./agentTestHelpers.js";
 
 const SOURCE = [
   'import { Caller } from "std::connect"',
-  'import { _invokeLearned } from "std::agency"',
+  "",
+  "let started: string[] = []",
+  "",
+  'callback("onFunctionStart") as data {',
+  "  started.push(data.functionName)",
+  "}",
   "",
   "def needsApproval(what: string): string {",
   '  """',
@@ -47,27 +52,34 @@ const SOURCE = [
   '  return "both " + what',
   "}",
   "",
-  "public node tools(caller: Caller) {",
-  '  return [needsApproval, selfApproved, asksForAValue, twice, needsApproval.partial(what: "bound").rename("bound")]',
+  "def whoStarted(): string[] {",
+  '  """',
+  "  The functions the top-level callback has seen start.",
+  '  """',
+  "  return started",
   "}",
   "",
-  "node callOffered(tool: any, args: any) {",
-  "  return _invokeLearned(tool, args)",
+  "public node tools(caller: Caller) {",
+  '  return [needsApproval, selfApproved, asksForAValue, twice, whoStarted, needsApproval.partial(what: "bound").rename("bound")]',
   "}",
   "",
 ].join("\n");
+
+const NO_TOOLS = ["node main() {", '  return "hi"', "}", ""].join("\n");
 
 type Outcome = { status: string; value?: { data?: unknown }; error?: unknown };
 type Interrupt = { effect: string; message: string; data: Record<string, unknown> };
 type Named = { name: string };
 
-describe("experiment: a tool call that pauses", () => {
+describe("a tool call that pauses", () => {
   let fixture: Fixture;
   let exportsOf: Record<string, any>;
+  let plain: Record<string, any>;
 
   beforeAll(async () => {
-    fixture = compileFixtures("agent-pausing-call", { offering: SOURCE });
-    exportsOf = await loadCompiledModule(fixture.compiledPath("offering"), "1", "experiment");
+    fixture = compileFixtures("agent-pausing-call", { offering: SOURCE, plain: NO_TOOLS });
+    exportsOf = await loadCompiledModule(fixture.compiledPath("offering"), "1", "test");
+    plain = await loadCompiledModule(fixture.compiledPath("plain"), "1", "test");
   });
 
   afterAll(() => {
@@ -85,7 +97,7 @@ describe("experiment: a tool call that pauses", () => {
   async function call(name: string, args: Record<string, unknown>, policy: Policy = {}) {
     const tool = await offered(name, policy);
     const outcome: Outcome = await exportsOf.__invokeNodeForServe(
-      "callOffered",
+      OFFERED_CALL_NODE,
       { tool, args },
       { policy },
     );
@@ -163,5 +175,20 @@ describe("experiment: a tool call that pauses", () => {
     expect(exportsOf.hasInterrupts(second)).toBe(true);
     expect((second as Interrupt[])[0].message).toBe("second?");
     expect(await answer(second, exportsOf.approve())).toBe("both x");
+  });
+
+  it("runs the program's own top-level callbacks", async () => {
+    expect(await call("whoStarted", {})).toContain("whoStarted");
+  });
+
+  describe("the node itself", () => {
+    it("is named in the compiled file, and is not a public node", () => {
+      expect(exportsOf.__offeredCallNode).toBe(OFFERED_CALL_NODE);
+      expect(exportsOf.__publicNodes).toEqual(["tools"]);
+    });
+
+    it("is not added to a program with no public tools node", () => {
+      expect(plain.__offeredCallNode).toBeUndefined();
+    });
   });
 });

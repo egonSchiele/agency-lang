@@ -15,7 +15,8 @@ import {
 } from "./connectionStore.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
 import { DEFAULT_VERSION, createAgentHandler } from "./createAgentHandler.js";
-import type { AgentHandler, AgentRequest } from "./agentHandler.js";
+import type { AgentHandle, AgentHandler, AgentRequest } from "./agentHandler.js";
+import type { OnUnansweredInterrupts } from "./pausedCalls.js";
 
 const TMP_ROOT = path.resolve(__dirname, "../../../.agency-tmp");
 
@@ -94,6 +95,7 @@ type ConnectExtras = { key?: string; callback?: string; address?: string };
 type ConnectResult = TestReply & { connection?: ConnectionCredentials };
 
 export type TestAgent = {
+  agent: AgentHandle;
   handler: AgentHandler;
   logged: string[];
   connect: (name: string, extra?: ConnectExtras) => Promise<ConnectResult>;
@@ -102,6 +104,7 @@ export type TestAgent = {
     route: string,
     connection?: ConnectionCredentials,
     body?: unknown,
+    signal?: AbortSignal,
   ) => Promise<TestReply>;
 };
 
@@ -112,7 +115,13 @@ export function memoryStore(): ConnectionStore {
   return fileConnectionStore(host);
 }
 
-type AgentOptions = { policy?: Policy; keys?: Record<string, string>; store?: ConnectionStore };
+type AgentOptions = {
+  policy?: Policy;
+  keys?: Record<string, string>;
+  store?: ConnectionStore;
+  onUnansweredInterrupts?: OnUnansweredInterrupts;
+  waitLimitMs?: number;
+};
 
 export async function agentOn(
   compiledPath: string,
@@ -123,14 +132,24 @@ export async function agentOn(
   logger.error = (message: string) => {
     logged.push(message);
   };
-  const handler = await createAgentHandler(compiledPath, {
+  const agent = await createAgentHandler(compiledPath, {
     policy: options.policy ?? OPEN_DOOR,
     keys: options.keys,
     store: options.store ?? memoryStore(),
     logger,
+    onUnansweredInterrupts: options.onUnansweredInterrupts,
+    waitLimitMs: options.waitLimitMs,
   });
-  const send: TestAgent["send"] = (method, route, connection, body) => {
-    const request: AgentRequest = { method, path: route, body, connection, address: "10.0.0.2" };
+  const handler = agent.handle;
+  const send: TestAgent["send"] = (method, route, connection, body, signal) => {
+    const request: AgentRequest = {
+      method,
+      path: route,
+      body,
+      connection,
+      address: "10.0.0.2",
+      signal,
+    };
     return handler(request);
   };
   const connect: TestAgent["connect"] = async (name, extra = {}) => {
@@ -147,5 +166,5 @@ export async function agentOn(
         : undefined;
     return { ...reply, connection };
   };
-  return { handler, logged, connect, send };
+  return { agent, handler, logged, connect, send };
 }

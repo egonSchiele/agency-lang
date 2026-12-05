@@ -293,8 +293,17 @@ export async function describeTool(
   return { success: true, definition: fromWireTool(tool) };
 }
 
-/** The longest a call waits for the other agent. */
-export const CALL_LIMIT_MS = 600_000;
+/**
+ * The longest a call waits for the other agent: just under five minutes.
+ *
+ * It must stay below 300 seconds. Node's built-in `fetch` gives up when no
+ * response headers arrive for that long, and the caller would then read a
+ * network failure in place of this limit's own message. Measured on Node
+ * 25.1: a request whose reply was held for 330 seconds failed after 301
+ * seconds with `UND_ERR_HEADERS_TIMEOUT`. The offering side keeps a paused
+ * call for this long too (`pausedCalls.ts`).
+ */
+export const CALL_LIMIT_MS = 290_000;
 
 export type Called = { success: true; value: unknown };
 

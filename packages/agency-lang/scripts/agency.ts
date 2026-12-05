@@ -3118,6 +3118,10 @@ export function createProgram(deps: CliDependencies = {}): Command {
       "--keys <file>",
       "A JSON file of caller names to keys. A caller that sends its key is verified.",
     )
+    .option(
+      "-i, --interactive",
+      "Ask at this terminal about an interrupt a caller's tool raises that the policy does not settle. Without it, such an interrupt is rejected.",
+    )
     .action(async (file: string, options: ServeAgentOptions) => {
       await serveAgent(file, options);
     });

@@ -229,6 +229,9 @@ const EXPECTED: Record<string, string[]> = {
   "std::notes::delete": ["folder"],
   "std::question": [],
   "std::agents::planApprove": [],
+  // Pins the session asked, by its name and folder. The message is not
+  // pinned, and neither is the port, which changes when it restarts.
+  "std::agents::askAgent": ["name", "folder"],
   "std::exit": [],
   // Query-style data connectors and S3: no field worth pinning.
   "std::aws::s3::get": [],

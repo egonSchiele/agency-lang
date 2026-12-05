@@ -1,0 +1,33 @@
+// Which sessions may be started with --serve.
+import { servingProblem } from "../lib/serving.agency"
+
+// No --serve: nothing to refuse, whatever else is set.
+node notAsked(): string {
+  return servingProblem({ incognito: true, trace: "t.agencytrace" }, true)
+}
+
+// An interactive session with --serve and nothing else.
+node plainSession(): string {
+  return servingProblem({ serve: "" }, false)
+}
+
+// A named one is the same.
+node namedSession(): string {
+  return servingProblem({ serve: "billing" }, false)
+}
+
+// A one-shot run ends at once, so it has nothing to serve from.
+node oneShotRun(): string {
+  return servingProblem({ serve: "" }, true)
+}
+
+// An incognito session records nothing, and a served conversation is kept.
+node incognitoSession(): string {
+  return servingProblem({ serve: "", incognito: true }, false)
+}
+
+// The trace file is the process's, so an answering run would write into
+// the session's own.
+node tracedSession(): string {
+  return servingProblem({ serve: "", trace: "" }, false)
+}

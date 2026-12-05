@@ -12,9 +12,9 @@
     },
     {
       "nodeName": "eachBrainAnswers",
-      "description": "The minimal, simple, spawntest, scripttest, and learntest brains answer too.",
+      "description": "The minimal, simple, spawntest, scripttest, learntest, and talktest brains answer too.",
       "input": "",
-      "expectedOutput": "\"from minimal|from simple|from spawntest|from scripttest|from learntest\"",
+      "expectedOutput": "\"from minimal|from simple|from spawntest|from scripttest|from learntest|from talktest\"",
       "evaluationCriteria": [{ "type": "exact" }],
       "useTestLLMProvider": true,
       "llmMocks": [
@@ -22,14 +22,15 @@
         { "return": "from simple" },
         { "return": "from spawntest" },
         { "return": "from scripttest" },
-        { "return": "from learntest" }
+        { "return": "from learntest" },
+        { "return": "from talktest" }
       ]
     },
     {
       "nodeName": "brainCount",
-      "description": "Six brains are listed.",
+      "description": "Seven brains are listed.",
       "input": "",
-      "expectedOutput": "6",
+      "expectedOutput": "7",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {

@@ -156,6 +156,11 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "startAgent",
     "spawntestBrain"
   ],
+  "std::agents/brains/talktest": [
+    "listAgents",
+    "askAgent",
+    "talktestBrain"
+  ],
   "std::agents/coding": [
     "buildTools",
     "codingAgent"

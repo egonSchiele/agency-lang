@@ -28,6 +28,7 @@ import {
   newSessionRecord,
   resumeSession,
  } from "./lib/resume.agency"
+import { servingProblem, startServing } from "./lib/serving.agency"
 import { sessionFacts } from "./lib/sessionFacts.agency"
 import { setSessionFolder } from "./lib/sessionFolder.agency"
 import {
@@ -102,6 +103,14 @@ def checkBundles() {
   }
 }
 
+/** `--serve`: let other agents on this machine ask about this folder, and
+  say so. See docs/dev/agents/agent-serving.md. */
+def serveIfAsked(flags: any) {
+  if (flags.serve != null) {
+    print(color.dim(startServing(flags.serve)))
+  }
+}
+
 /** The interactive terminal: picks the session, and runs the REPL on it
   under its policy. A saved session is restored here: the run's state
   becomes the saved one, and it goes on from where it was saved. */
@@ -121,6 +130,10 @@ def interactive(args: any, brainName: string, startAgent: string, seedPrompt: st
     // this sitting's at its first interrupt.
     const resumed = resumedSessionPolicy(chosen.id, args.flags)
     policyAfterRestore(resumed.file, resumed.policy, answersOnly: true)
+    // Before the restore, which goes on from inside the REPL and never
+    // comes back through here. The listener is the process's, so the
+    // restore leaves it running.
+    serveIfAsked(args.flags)
     resumeSession(chosen)
     return
   }
@@ -164,6 +177,7 @@ def interactive(args: any, brainName: string, startAgent: string, seedPrompt: st
         ),
       )
     }
+    serveIfAsked(args.flags)
     startInteractive(startAgent, seedPrompt, saveHistory: !incognito)
   } with handler
   forgetUnsavedPolicy()
@@ -254,6 +268,11 @@ node main() {
         "--continue and --resume need an interactive session; one-shot runs are not saved.",
       ),
     )
+    _exit(1)
+  }
+  const cannotServe = servingProblem(args.flags, isOneShot)
+  if (cannotServe != "") {
+    print(color.red(cannotServe))
     _exit(1)
   }
   // The launcher already turned logging off; here the agent's own records

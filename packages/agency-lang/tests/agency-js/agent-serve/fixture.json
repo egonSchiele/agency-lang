@@ -1,0 +1,53 @@
+{
+  "names": [
+    "<folder>",
+    "agent-serve-2",
+    "my-billing-app"
+  ],
+  "listedWithoutItself": 0,
+  "wrongKeyRefused": true,
+  "noKeyRefused": true,
+  "offered": 0,
+  "offersChat": true,
+  "wrote": {
+    "success": true,
+    "value": "REPLY: Tool call rejected: Declined: this agent is answering a question from another agent. It may read this folder and may not change anything, and there is nobody to ask. Take an approach that does not need this."
+  },
+  "again": {
+    "success": true,
+    "value": "REPLY: 2 user messages so far"
+  },
+  "failedRun": {
+    "success": false,
+    "error": "the model exploded"
+  },
+  "afterwardsAnswered": true,
+  "askAgentTwice": {
+    "replies": [
+      "REPLY: 1 user messages so far",
+      "REPLY: 2 user messages so far"
+    ],
+    "seen": [
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall",
+      "std::agents::askAgent",
+      "std::agentCall"
+    ]
+  },
+  "connectRejected": "failed",
+  "theQuestionShows": {
+    "name": "agent-serve",
+    "hasFolder": true,
+    "message": "hello there"
+  },
+  "terminalAgentToolsOffered": [],
+  "sawTheSessionsContext": true,
+  "entryMode": "600",
+  "printedInTheSession": "",
+  "noteWritten": false,
+  "scratchFolders": [
+    "session-1"
+  ],
+  "entriesLeftAfterExit": []
+}

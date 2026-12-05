@@ -485,7 +485,10 @@ An app that calls `createAgentHandler` runs its own listener. It has to:
 - **Pass `signal`**, aborted when the caller's connection closes, so a
   call held for its owner is dropped when the caller leaves.
 - **Keep a slow reply alive after `onRunStarted`**, as above, or its
-  callers stop waiting at five minutes.
+  callers stop waiting at five minutes. A listener that does must also
+  turn a handler that throws into the 200 failure body, because by then
+  its status has gone. `handle` can throw after a run has started: a chat
+  turn's save can fail.
 
 ## Chat
 

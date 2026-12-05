@@ -202,3 +202,27 @@ The caller's request stays open while the owner decides. It waits thirty minutes
 - The conversation the offering side keeps for chat.
 
 A caller does see the text of a failure a tool returns. That includes the message of an error the tool's code threw, so a tool that might throw something private should catch it and return a failure of its own.
+
+## Asking the agent in another folder
+
+`agency agent` can offer a conversation this way with no code from you. Start a session with `--serve`:
+
+```bash
+cd ~/code/auth
+agency agent --serve
+```
+
+Other agents on the same machine can then ask questions about that folder, under the folder's name, `auth`. Give a name of your own with `--serve billing`.
+
+A new agent in that folder answers. It can read the folder and cannot change it, and it never asks you anything. Your own conversation is not part of it, and nothing is printed in your terminal. You keep working as usual.
+
+To ask, start another session with the `talktest` brain, which has the two tools for it:
+
+```bash
+agency agent --brain talktest
+> ask the auth agent how tokens get refreshed
+```
+
+Before each question goes out, you are asked, with the agent's name and folder: "Ask the agent auth, in /Users/me/code/auth?". The effect is `std::agents::askAgent`.
+
+This is an early version. The tools are in a trial brain, and only agents on the same machine, run by the same user, can connect.

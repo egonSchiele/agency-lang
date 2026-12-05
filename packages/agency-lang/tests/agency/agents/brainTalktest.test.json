@@ -1,0 +1,39 @@
+{
+  "sourceFile": "brainTalktest.agency",
+  "tests": [
+    {
+      "nodeName": "offersTheFourToolsAndTheTwo",
+      "description": "The talktest brain offers read, bash, edit, and write, then listAgents and askAgent.",
+      "input": "",
+      "expectedOutput": "[\"read\",\"bash\",\"edit\",\"write\",\"listAgents\",\"askAgent\"]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "tellsTheModelAboutOtherAgents",
+      "description": "The system prompt says when to ask another agent, and still holds the coding rules.",
+      "input": "",
+      "expectedOutput": "\"true|true\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "theModelSeesOnlyTheNameAndTheMessage",
+      "description": "askAgent's schema has the name and the message only.",
+      "input": "",
+      "expectedOutput": "[\"name\",\"message\"]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "askingAnAgentThatIsNotRunningFails",
+      "description": "Asking an agent that is not running fails with a message that names listAgents, and raises nothing.",
+      "input": "",
+      "expectedOutput": "\"No agent named no-such-agent-here is running on this machine. Call listAgents to see the ones that are.\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

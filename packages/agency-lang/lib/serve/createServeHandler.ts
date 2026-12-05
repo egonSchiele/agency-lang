@@ -1,5 +1,4 @@
-import path from "path";
-import { pathToFileURL } from "url";
+import { loadCompiledModule } from "./loadCompiledModule.js";
 import type { AgencyFunction } from "../runtime/agencyFunction.js";
 import type { InterruptEffect } from "../symbolTable.js";
 import { createLogger } from "../logger.js";
@@ -65,26 +64,9 @@ export async function createServeHandler(
     logger = createLogger("info"),
   } = options;
 
-  const baseUrl = pathToFileURL(path.resolve(compiledPath)).href;
-  const moduleUrl = `${baseUrl}?v=${encodeURIComponent(version)}`;
-  // eslint-disable-next-line no-restricted-syntax -- compiled module URL is only known at runtime
-  const mod = await import(moduleUrl);
-  const moduleExports = mod as Record<string, unknown>;
-
-  // Public boundary check: fail fast with a clear message if the target is not
-  // a compiled Agency serve module. `hasInterrupts` is called unguarded on the
-  // /node path and `__respondToInterruptsForServe` on /resume, so a non-Agency
-  // or stale bundle missing them would otherwise surface as a confusing runtime
-  // error. (discoverExports additionally requires the serve invokers.)
-  if (
-    typeof moduleExports.hasInterrupts !== "function" ||
-    typeof moduleExports.__respondToInterruptsForServe !== "function"
-  ) {
-    throw new Error(
-      `createServeHandler: ${compiledPath} is not a compiled Agency serve module ` +
-        `(missing hasInterrupts / serve exports — recompile with the current Agency).`,
-    );
-  }
+  // Also checks that the target is a compiled Agency serve module.
+  // (discoverExports additionally requires the serve invokers.)
+  const moduleExports = await loadCompiledModule(compiledPath, version, "createServeHandler");
 
   const toolRegistry = (moduleExports.__toolRegistry as Record<string, AgencyFunction>) ?? {};
 

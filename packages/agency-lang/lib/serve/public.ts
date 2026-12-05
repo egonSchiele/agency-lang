@@ -2,6 +2,13 @@
 //   import { createServeHandler, collectServeMetadata } from "agency-lang/serve";
 export { createServeHandler } from "./createServeHandler.js";
 export type { ServeHandler, CreateServeHandlerOptions } from "./createServeHandler.js";
+// Serving a program's `public` nodes to other agents
+// (docs/dev/hosting/agent-connections.md).
+export { createAgentHandler } from "./agent/createAgentHandler.js";
+export type { AgentHandlerOptions } from "./agent/createAgentHandler.js";
+export type { AgentHandler, AgentRequest, AgentReply } from "./agent/agentHandler.js";
+export type { ConnectionStore, StoredConnection } from "./agent/connectionStore.js";
+export type { Caller } from "./agent/messages.js";
 export { collectServeMetadata } from "./metadata.js";
 export type { ServeMetadata } from "./metadata.js";
 // Bind per-module log/observability config at import time (see the helper's

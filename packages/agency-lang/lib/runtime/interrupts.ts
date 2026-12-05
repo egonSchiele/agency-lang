@@ -628,6 +628,23 @@ function renderVerdict(
         `instead.`,
     };
   }
+  // A served function call runs one time, with no node to pause at, so
+  // there is nobody to surface this to. Reject it, as `agency run` rejects
+  // an interrupt nobody answered when it has no approval flags. Every
+  // handler and the root policy have been asked by now: an approval or a
+  // rejection from any of them returned above.
+  if (ctx.cannotPause) {
+    run.log.interruptResolved({
+      interruptId,
+      outcome: "rejected",
+      resolvedBy,
+      interrupt: summary,
+    });
+    return {
+      type: "reject",
+      value: `Nobody approved "${effect}", and this call cannot pause to ask.`,
+    };
+  }
   // propagated or noResponse — surface to the user. The prompt runner, a
   // batch, and the guard gate log checkpointCreated with this interrupt when
   // they take the checkpoint. An `interrupt` statement's own checkpoint

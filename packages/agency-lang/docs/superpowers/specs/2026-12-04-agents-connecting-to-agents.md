@@ -202,7 +202,7 @@ serving it. There are two ways to serve it.
 From the command line:
 
 ```
-agency serve agent bmo.agency --port 8700 --host 100.101.102.103
+agency serve agent bmo.agency --port 8700 --host 100.101.102.103 --allowed-host bmo.my-tailnet.ts.net
 ```
 
 From a TypeScript app:

@@ -563,11 +563,6 @@ export async function gatherChainOutcome(
   return { outcome: local, parentDecided: false };
 }
 
-/** Render a merged chain outcome into the shape `interruptWithHandlers`
- * returns, emitting the matching statelog event: approved/rejected resolve
- * in place; propagated/noResponse surface to the user as an Interrupt[].
- * Shared by the IPC and non-IPC decision paths so verdict rendering and
- * statelog dispatch live in exactly one place. */
 /** What a raise site is told when no handler and no policy rule answered
  *  and the run cannot pause to ask anyone. */
 function nobodyToAsk(effect: string): string {
@@ -593,6 +588,11 @@ export function outcomeForRunThatCannotPause(
   return ctx.cannotPause && unsettled ? { kind: "rejected", value: nobodyToAsk(effect) } : outcome;
 }
 
+/** Render a merged chain outcome into the shape `interruptWithHandlers`
+ * returns, emitting the matching statelog event: approved/rejected resolve
+ * in place; propagated/noResponse surface to the user as an Interrupt[].
+ * Shared by the IPC and non-IPC decision paths so verdict rendering and
+ * statelog dispatch live in exactly one place. */
 function renderVerdict(
   run: Run,
   merged: HandlerChainOutcome,
@@ -743,45 +743,7 @@ export async function interruptWithHandlers<T = any>(
     interruptId,
     opts?.eligible,
   );
-  const asked = await askOwnerAbout(run, outcome, interruptObj, interruptId);
-  return renderVerdict(
-    run,
-    asked ?? outcome,
-    interruptId,
-    interruptObj,
-    parentDecided ? "ipc" : "handler",
-  );
-}
-
-/** For a run that was given someone to ask (`InvocationOptions.askOwner`):
- *  shows them an interrupt the handler chain left unsettled, and returns
- *  their answer as the chain's outcome. Null when there is nobody to ask
- *  or nothing to ask about, and the outcome then stands.
- *
- *  This runs after the whole chain. A rejection or an approval from any
- *  handler or from the root policy is already the outcome by then, so the
- *  person is never asked about an interrupt something settled, and their
- *  answer can never overrule a handler.
- *
- *  A raise from inside a handler function is not asked about. It keeps the
- *  refusal `renderVerdict` gives it. */
-async function askOwnerAbout(
-  run: Run,
-  outcome: HandlerChainOutcome,
-  interruptObj: InterruptInfo,
-  interruptId: string,
-): Promise<HandlerChainOutcome | null> {
-  const askOwner = run.ctx.askOwner;
-  const settled = outcome.kind === "rejected" || outcome.kind === "approved";
-  if (!askOwner || settled || insideHandlerFunction(run)) {
-    return null;
-  }
-  const { effect, message, data } = interruptObj;
-  const answer = await askOwner({ effect, message, data });
-  run.log.debug(`the owner answered ${answer.type} for interrupt ${interruptId}`, { effect });
-  return answer.type === "approve"
-    ? { kind: "approved", value: answer.value }
-    : { kind: "rejected", value: answer.value ?? "The owner declined." };
+  return renderVerdict(run, outcome, interruptId, interruptObj, parentDecided ? "ipc" : "handler");
 }
 
 // A resume batch, validated before it can reach interrupt-resume execution.

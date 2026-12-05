@@ -21,6 +21,11 @@ export function isConnectionId(text: string): boolean {
   return CONNECTION_ID.test(text);
 }
 
+/** The error in a 403 reply to Connect when the serving policy refuses the
+ *  caller. A caller tells this refusal from the server's Host check, which
+ *  also answers 403, by this text. */
+export const DECLINED_ERROR = "The agent declined the connection.";
+
 /** Every message but Connect carries the connection's id in this header,
  *  and its secret as `Authorization: Bearer <secret>`. */
 export const CONNECTION_HEADER = "x-agency-connection";

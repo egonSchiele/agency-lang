@@ -126,6 +126,17 @@ describe("openConnection", () => {
     });
   });
 
+  it("does not call a refused Host name a declined connection", async () => {
+    const forbidden = { status: 403, body: { error: "Forbidden host" } };
+    const { deps } = scripted({ "POST /connect": forbidden });
+    expect(await open(deps)).toEqual({
+      success: false,
+      error:
+        `The agent at \`${ADDRESS}\` does not answer to the name \`bmo.test\`. ` +
+        `Its owner can allow that name with --allowed-host.`,
+    });
+  });
+
   it("fails when the id in the reply is not a connection id", async () => {
     const odd = { status: 200, body: { agency: 1, id: "../../x", secret: "s" } };
     const { deps } = scripted({ "POST /connect": odd });

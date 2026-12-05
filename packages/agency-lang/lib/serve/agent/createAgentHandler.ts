@@ -4,13 +4,7 @@ import { createLogger, type Logger } from "../../logger.js";
 import type { Policy } from "../../runtime/policy.js";
 import { resolvePolicyDirs } from "../../runtime/policyDirs.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
-import {
-  createAgentRequestHandler,
-  type AgentHandler,
-  type AgentHandlerConfig,
-  type AgentProgram,
-  type OwnerQuestion,
-} from "./agentHandler.js";
+import { createAgentRequestHandler, type AgentHandler, type AgentProgram } from "./agentHandler.js";
 import { fileConnectionStore, type ConnectionStore } from "./connectionStore.js";
 
 export type AgentHandlerOptions = {
@@ -28,14 +22,7 @@ export type AgentHandlerOptions = {
   logger?: Logger;
   /** The host the default store and the policy's folders are read from. */
   host?: Host;
-  /** Shows the owner one interrupt nothing settled and returns their
-   *  answer. It shows a question to a person and decides nothing itself:
-   *  rules stay in the policy. Absent means nobody can be asked, and what
-   *  no rule settles is refused. */
-  askOwner?: AgentHandlerConfig["askOwner"];
 };
-
-export type { OwnerQuestion };
 
 const RECOMPILE = "Recompile it with the current Agency.";
 
@@ -86,6 +73,5 @@ export async function createAgentHandler(
     store: options.store ?? fileConnectionStore(host),
     logger: options.logger ?? createLogger("info"),
     dirs: resolvePolicyDirs(host),
-    askOwner: options.askOwner,
   });
 }

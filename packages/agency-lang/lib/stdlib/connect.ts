@@ -1,0 +1,116 @@
+// The TypeScript side of `connect` and `tool` in std::connect. The
+// requests themselves are in lib/runtime/connections/agentClient.ts. This
+// file gives them the run's network and signal, and keeps the run's list
+// of held connections. See docs/dev/hosting/agent-connections.md.
+import type { AgencyFunction } from "../runtime/agencyFunction.js";
+import { currentRun, type Run } from "../runtime/asyncContext.js";
+import { createTool } from "../runtime/createdTool.js";
+import type { HeldConnection } from "../runtime/connections/heldConnections.js";
+import {
+  addressProblem,
+  callTool,
+  describeTool,
+  openConnection,
+  type AgentClientDeps,
+  type Connection,
+} from "../runtime/connections/agentClient.js";
+
+function depsOf(run: Run): AgentClientDeps {
+  return {
+    fetch: (input, init) => run.ctx.host.network.fetch(input, init),
+    signal: run.ctx.getAbortSignal(run.stack),
+  };
+}
+
+/** Why `address` cannot be connected to, or null. Checked before the
+ *  interrupt, so a bad address fails with nothing asked. */
+export function _addressProblem(address: string): string | null {
+  return addressProblem(address);
+}
+
+/** Connects to another agent, holds the connection on the run, and
+ *  returns the plain `Connection`. Throws the one-sentence reason when the
+ *  connection cannot be made, which the Agency wrapper turns into a
+ *  failure. The caller raised `std::connect` before this. */
+export async function _connect(
+  address: string,
+  name: string,
+  key: string,
+  callback: string,
+): Promise<Connection> {
+  const run = currentRun();
+  const opened = await openConnection(depsOf(run), { address, name, key, callback });
+  if (!opened.success) {
+    throw new Error(opened.error);
+  }
+  run.ctx.heldConnections.push(opened.held);
+  return opened.connection;
+}
+
+/** The connection the run holds under this id, or null. A `Connection`
+ *  value and a tool's bound arguments are in the checkpoint, which a
+ *  person can edit, so only the id is taken from them. The address and
+ *  the secret always come from here. */
+function heldBy(run: Run, connectionId: string): HeldConnection | null {
+  return run.ctx.heldConnections.find((each) => each.id === connectionId) ?? null;
+}
+
+/** The address of a connection the run holds, or null when it holds none
+ *  by that id. `_callAgentTool` shows it in its interrupt. */
+export function _heldAddress(connectionId: string): string | null {
+  return heldBy(currentRun(), connectionId)?.address ?? null;
+}
+
+/** Builds a callable for one tool the other agent offers. `callAgentTool`
+ *  is `_callAgentTool` from std::connect, which becomes the callable's
+ *  body with the connection and the tool's name bound. Throws the
+ *  one-sentence reason when the tool cannot be had. */
+export async function _tool(
+  connection: Connection,
+  name: string,
+  callAgentTool: AgencyFunction,
+  maxNameLength: number,
+): Promise<AgencyFunction> {
+  const run = currentRun();
+  const held = heldBy(run, connection.id);
+  if (held === null) {
+    throw new Error(`This run is not connected to \`${connection.address}\`.`);
+  }
+  const described = await describeTool(depsOf(run), held, name, maxNameLength);
+  if (!described.success) {
+    throw new Error(described.error);
+  }
+  try {
+    return createTool(
+      described.definition,
+      callAgentTool.partial({ connectionId: held.id, toolName: name }),
+    );
+  } catch (error) {
+    // The other agent wrote the schema, and the tool builder refuses some.
+    await run.log.debug(`tool ${name} from ${held.address} could not be built`, {
+      reason: String(error),
+    });
+    throw new Error(
+      `The agent at \`${held.address}\` sent a tool description this version cannot read.`,
+    );
+  }
+}
+
+/** Sends one call and returns its value. Throws the one-sentence reason
+ *  when the call fails. The caller raised `std::agentCall` before this. */
+export async function _sendAgentCall(
+  connectionId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const run = currentRun();
+  const held = heldBy(run, connectionId);
+  if (held === null) {
+    throw new Error("This run is not connected to that agent.");
+  }
+  const called = await callTool(depsOf(run), held, toolName, args);
+  if (!called.success) {
+    throw new Error(called.error);
+  }
+  return called.value;
+}

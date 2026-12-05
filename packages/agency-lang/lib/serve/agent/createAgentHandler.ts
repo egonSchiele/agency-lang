@@ -26,6 +26,9 @@ export type AgentHandlerOptions = {
 
 const RECOMPILE = "Recompile it with the current Agency.";
 
+/** The cache-bust token used when a host names none. */
+export const DEFAULT_VERSION = "0";
+
 /**
  * Builds the handler that serves a compiled program's `public` nodes to
  * other agents. The public node names are read from the compiled file,
@@ -38,7 +41,7 @@ export async function createAgentHandler(
 ): Promise<AgentHandler> {
   const moduleExports = await loadCompiledModule(
     compiledPath,
-    options.version ?? "0",
+    options.version ?? DEFAULT_VERSION,
     "createAgentHandler",
   );
   const publicNodes = moduleExports.__publicNodes;

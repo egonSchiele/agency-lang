@@ -167,6 +167,7 @@ export function makeMockCtx(
     },
     _toolCallDepth: 0,
     heldJobs: [],
+    heldConnections: [],
     startingJobs: 0,
     runId: null,
     traceConfig: {},

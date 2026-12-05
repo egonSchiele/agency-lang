@@ -1,0 +1,58 @@
+{
+  "greeted": {
+    "greeting": "Hello, Ada",
+    "offered": [
+      {
+        "name": "greet",
+        "description": "Greet someone by name."
+      }
+    ]
+  },
+  "missing": "The agent at `<address>` does not offer a tool named `secretNote`.",
+  "rejected": "no calls: greet Ada true",
+  "callsSentWhenRejected": 0,
+  "pause": {
+    "holdsSchemaOfToolNotAskedFor": false,
+    "heldCount": 1,
+    "heldFields": [
+      "address",
+      "id",
+      "secret"
+    ]
+  },
+  "resumed": {
+    "before": "Hello, Ada",
+    "after": "the note"
+  },
+  "withEditedAddress": {
+    "before": "Hello, Ada",
+    "after": "the note"
+  },
+  "withoutHeld": "This run is not connected to that agent.",
+  "model": {
+    "reply": "The agent said hello.",
+    "toolsOffered": [
+      "greet"
+    ],
+    "toolResultSeen": true
+  },
+  "pausedInsideModel": {
+    "reply": "Both were greeted.",
+    "firstGreetingSeenAfterResume": true,
+    "toolCalledAgainAfterResume": true,
+    "toolsAfterResume": [
+      "greet",
+      "askFirst"
+    ]
+  },
+  "chatted": {
+    "first": "I was given 1",
+    "second": "I was given 3"
+  },
+  "callback": {
+    "answer": "Hello, the other side",
+    "whoConnectedBack": [
+      "bmo"
+    ]
+  }
+}

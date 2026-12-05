@@ -4,7 +4,7 @@
 
 import type * as smoltalk from "smoltalk";
 import { MessageThread } from "./state/messageThread.js";
-import type { ThreadStore } from "./state/threadStore.js";
+import type { ThreadStore, ThreadStoreJSON } from "./state/threadStore.js";
 import { keepToolCalls, unansweredToolCalls } from "./threadRepair.js";
 
 /** The messages to seed a thread with: `raw` with every tool call in its
@@ -25,6 +25,24 @@ export function seedFrom(raw: unknown): smoltalk.Message[] {
   const lastAssistant = thread.getMessages().findLastIndex((m) => m.role === "assistant");
   keepToolCalls(thread, lastAssistant, (call) => !dangling.includes(call.id));
   return thread.getMessages();
+}
+
+/** The messages of a finished run's first thread, from the `messages` a
+ *  node result carries. This is the thread `seedFirstThread` seeds, so a
+ *  caller that keeps a conversation between runs saves this and seeds the
+ *  next run with it. Null when the value has no such thread, so a caller
+ *  never replaces a conversation it holds with an empty one by mistake.
+ *
+ *  Only the first thread is the conversation. Messages a program puts on a
+ *  thread it opened with a `thread` block are not in it. */
+export function firstThreadMessages(saved: unknown): smoltalk.MessageJSON[] | null {
+  const store = saved as Partial<ThreadStoreJSON> | null | undefined;
+  const threads = store?.threads ?? {};
+  const firstId = store?.activeStack?.[0] ?? Object.keys(threads)[0];
+  if (firstId === undefined || !Object.hasOwn(threads, firstId)) {
+    return null;
+  }
+  return threads[firstId].messages ?? null;
 }
 
 /** Put `raw`'s messages, after `seedFrom`, on the store's first thread. */

@@ -8,7 +8,7 @@ export { createAgentHandler } from "./agent/createAgentHandler.js";
 export type { AgentHandlerOptions } from "./agent/createAgentHandler.js";
 export type { AgentHandler, AgentRequest, AgentReply } from "./agent/agentHandler.js";
 export type { ConnectionStore, StoredConnection } from "./agent/connectionStore.js";
-export type { Caller } from "./agent/messages.js";
+export type { Caller } from "../runtime/connections/messages.js";
 export { collectServeMetadata } from "./metadata.js";
 export type { ServeMetadata } from "./metadata.js";
 // Bind per-module log/observability config at import time (see the helper's

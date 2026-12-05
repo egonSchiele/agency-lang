@@ -1,3 +1,13 @@
+import { MAX_TOOL_NAME_LEN } from "std::skills"
+
+import {
+  _addressProblem,
+  _connect,
+  _heldAddress,
+  _sendAgentCall,
+  _tool,
+ } from "agency-lang/stdlib-lib/connect.js"
+
 /** @module
   @summary Offer tools to other agents, and connect to an agent that offers them.
 
@@ -27,6 +37,22 @@
   A caller's `name` is only what the caller said. `verified` is true when
   the caller also sent the key the serving side has for that name, so check
   `verified` before trusting `name`.
+
+  Another program connects with `connect` and sees what it is offered:
+
+  ```agency
+  import { connect } from "std::connect"
+
+  node main() {
+    const bmo = connect("http://bmo.my-tailnet.ts.net:8700", name: "perry")?
+    for (offer in bmo.offered) {
+      print(offer.name + ": " + offer.description)
+    }
+  }
+  ```
+
+  Connecting adds nothing to a model's context. What another agent sends
+  back is text that agent wrote, so treat it as you would a web page.
 */
 
 /** The agent on the other end of a connection, as the offering side sees it. */
@@ -67,4 +93,92 @@ effect std::incomingConnection {
   verified: boolean;
   address: string;
   callback: string | null
+}
+
+/** One tool another agent offers, as `connect` lists it. */
+export type OfferedTool = {
+  name: string;
+  description: string
+}
+
+/**
+  A connection to another agent. Plain data: it can be saved, returned,
+  and passed around. The secret that lets this program use the connection
+  is kept by the runtime and is not in this value.
+*/
+export type Connection = {
+  address: string;
+  id: string;
+  offered: OfferedTool[];
+  chat: boolean
+}
+
+@capabilities(network)
+export def connect(
+  address | url: string,
+  name: string = "",
+  key: string = "",
+  callback: string = "",
+): Result<Connection> raises <std::connect> {
+  """
+  Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
+
+  @param address - The agent's address, such as http://bmo.local:8700.
+  @param name - What to call yourself to the other agent.
+  @param key - The key the other agent holds for your name, if it gave you one. It proves the name.
+  @param callback - An address where you are open for connections yourself, if the other agent may connect back.
+  """
+  // Before the interrupt, so nobody is asked to approve text that is not
+  // an address.
+  const problem = _addressProblem(address)
+  if (problem != null) {
+    return failure(problem)
+  }
+  let shownCallback: string | null = null
+  if (callback != "") {
+    shownCallback = callback
+  }
+  // The key is left out of the interrupt's data: it is a secret, and the
+  // data is shown to whoever answers.
+  return interrupt std::connect("Connect to the agent at ${address}?", {
+    address: address,
+    name: name,
+    callback: shownCallback
+  })
+  const connection = try _connect(address, name, key, callback)?
+  return success(connection)
+}
+
+@capabilities(network)
+export def tool(connection: Connection, name: string): Result<any> {
+  """
+  Get one tool from an agent you are connected to. Returns a function you can call or give to a model. Fails when the agent does not offer a tool by that name. When the connection's chat field is true, the name "chat" gets the agent's chat, which takes a message.
+
+  @param connection - The connection connect returned.
+  @param name - The tool's name, as listed in the connection's offered tools.
+  """
+  const made = try _tool(connection, name, _callAgentTool, MAX_TOOL_NAME_LEN)?
+  return success(made)
+}
+
+/** @hidden */
+@capabilities(network)
+export def _callAgentTool(
+  connectionId: string,
+  toolName: string,
+  args: Record<string, any> = {},
+): Result raises <std::agentCall> {
+  // The address shown to whoever answers is the one the request goes to:
+  // the run's own record of the connection, not a value in the program.
+  const address = _heldAddress(connectionId)
+  if (address == null) {
+    return failure("This run is not connected to that agent.")
+  }
+  return interrupt std::agentCall("Call ${toolName} on the agent at ${address}?", {
+    address: address,
+    tool: toolName,
+    args: args
+  })
+  const value = try _sendAgentCall(connectionId, toolName, args)?
+  return success(value)
 }

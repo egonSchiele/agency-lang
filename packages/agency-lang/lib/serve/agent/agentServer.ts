@@ -10,7 +10,7 @@ import {
   parseJsonBody,
 } from "../http/security.js";
 import type { AgentHandler, AgentRequest } from "./agentHandler.js";
-import { CONNECTION_HEADER } from "./messages.js";
+import { CONNECTION_HEADER } from "../../runtime/connections/messages.js";
 
 export const DEFAULT_AGENT_PORT = 8700;
 

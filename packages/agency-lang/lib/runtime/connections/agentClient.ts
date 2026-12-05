@@ -1,0 +1,350 @@
+// The calling side of an agent connection: the requests one agent sends
+// another, and what each reply becomes. Every function takes what it needs
+// as arguments, so it runs under a test with a scripted network. Nothing
+// here throws for a bad reply: the other agent wrote it, so a reply that
+// is not the expected shape is a failure with one sentence. See
+// docs/dev/hosting/agent-connections.md.
+import type { z } from "zod";
+import type { HostNetwork } from "../../host/host.js";
+import { toolNameProblem, type CreatedToolDefinition } from "../createdTool.js";
+import {
+  CHAT_TOOL_NAME,
+  DECLINED_ERROR,
+  PROTOCOL_VERSION,
+  callReplySchema,
+  connectReplySchema,
+  errorReplySchema,
+  isConnectionId,
+  listReplySchema,
+  wireToolSchema,
+  type ConnectRequest,
+  type OfferedTool,
+  type WireTool,
+} from "./messages.js";
+import type { HeldConnection } from "./heldConnections.js";
+import { fromWireTool } from "./wireTool.js";
+
+export type AgentClientDeps = {
+  fetch: HostNetwork["fetch"];
+  /** The run's own abort signal. A request it cancels throws, as any
+   *  cancelled work does. It is never turned into a failure. */
+  signal: AbortSignal;
+};
+
+/** How long Connect, List, and Describe wait. They do no work on the other
+ *  side beyond running its `tools` node. */
+export const HANDSHAKE_LIMIT_MS = 30_000;
+
+/** The `Connection` value Agency code holds. Plain data, with no secret. */
+export type Connection = {
+  address: string;
+  id: string;
+  offered: OfferedTool[];
+  /** Whether the other agent offers chat, which `tool` gets as "chat". */
+  chat: boolean;
+};
+
+export type ClientFailure = { success: false; error: string };
+export type Opened = { success: true; connection: Connection; held: HeldConnection };
+
+export type ConnectArgs = { address: string; name: string; key: string; callback: string };
+
+type Answer =
+  { kind: "reply"; status: number; body: unknown } | { kind: "unreachable" } | { kind: "timedOut" };
+
+type RequestOptions = {
+  method: "GET" | "POST";
+  path: string;
+  limitMs: number;
+  held?: HeldConnection;
+  body?: unknown;
+};
+
+const fail = (error: string): ClientFailure => ({ success: false, error });
+
+/** The address as a URL, or null when it is not an http or https one. */
+function webAddress(address: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    // Not a URL at all. The caller reports it as not a web address.
+    return null;
+  }
+  return url.protocol === "http:" || url.protocol === "https:" ? url : null;
+}
+
+/** Why `address` cannot be connected to, or null when it can be tried.
+ *  `connect` checks this before it raises, so nobody is asked to approve
+ *  an address that is not one. */
+export function addressProblem(address: string): string | null {
+  const url = webAddress(address);
+  if (url === null) {
+    return `\`${address}\` is not a web address.`;
+  }
+  // Every message goes to a fixed route on the host, so a path here would
+  // be dropped. The address a person approves must be where requests go.
+  if (url.pathname !== "/" || url.search !== "" || url.hash !== "") {
+    return `\`${address}\` has a path. An agent's address is a host and a port, such as ${url.origin}.`;
+  }
+  return null;
+}
+
+function headersFor(options: RequestOptions): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (options.held) {
+    headers["X-Agency-Connection"] = options.held.id;
+    headers.Authorization = `Bearer ${options.held.secret}`;
+  }
+  return headers;
+}
+
+/** Sends one request and reads the reply as JSON. A body that is not JSON
+ *  comes back as `undefined`, which no schema accepts. */
+export async function send(
+  deps: AgentClientDeps,
+  address: string,
+  options: RequestOptions,
+): Promise<Answer> {
+  const limit = AbortSignal.timeout(options.limitMs);
+  const signal = AbortSignal.any([deps.signal, limit]);
+  try {
+    const response = await deps.fetch(new URL(options.path, address).href, {
+      method: options.method,
+      headers: headersFor(options),
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal,
+      // A person approved this address. Following a redirect would let the
+      // other agent send the request, with the connection's id in its
+      // headers, to an address nobody approved. A redirect is a failure.
+      redirect: "error",
+    });
+    const text = await response.text();
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Not JSON, so not a reply from an agent. Left undefined on purpose.
+      body = undefined;
+    }
+    return { kind: "reply", status: response.status, body };
+  } catch (error) {
+    if (deps.signal.aborted) {
+      throw error;
+    }
+    return limit.aborted ? { kind: "timedOut" } : { kind: "unreachable" };
+  }
+}
+
+/** The reply's body when the request succeeded and the body has the
+ *  expected shape, otherwise null. */
+export function parsed<Schema extends z.ZodType>(
+  answer: Answer,
+  schema: Schema,
+): z.infer<Schema> | null {
+  if (answer.kind !== "reply" || answer.status !== 200) {
+    return null;
+  }
+  const result = schema.safeParse(answer.body);
+  return result.success ? result.data : null;
+}
+
+function connectRequest(args: ConnectArgs): ConnectRequest {
+  const request: ConnectRequest = { name: args.name };
+  if (args.key !== "") {
+    request.key = args.key;
+  }
+  // Left out when empty, so the offering side sees no callback at all.
+  if (args.callback !== "") {
+    request.callback = args.callback;
+  }
+  return request;
+}
+
+/** The failure for a 403 reply to Connect. The serving policy's refusal
+ *  carries `DECLINED_ERROR`. The agent server's other 403 is its Host
+ *  check, which refuses a request addressed to a name its owner did not
+ *  allow. Saying "declined" for that one would send its owner to the
+ *  policy file. */
+function connectRefusal(body: unknown, address: string): ClientFailure {
+  const refusal = errorReplySchema.safeParse(body);
+  if (refusal.success && refusal.data.error === DECLINED_ERROR) {
+    return fail(`The agent at \`${address}\` declined the connection.`);
+  }
+  const name = new URL(address).hostname;
+  return fail(
+    `The agent at \`${address}\` does not answer to the name \`${name}\`. ` +
+      `Its owner can allow that name with --allowed-host.`,
+  );
+}
+
+/** Connects to another agent and reads the names of the tools it offers. */
+export async function openConnection(
+  deps: AgentClientDeps,
+  args: ConnectArgs,
+): Promise<Opened | ClientFailure> {
+  const { address } = args;
+  const problem = addressProblem(address);
+  if (problem !== null) {
+    return fail(problem);
+  }
+  const connected = await send(deps, address, {
+    method: "POST",
+    path: "/connect",
+    limitMs: HANDSHAKE_LIMIT_MS,
+    body: connectRequest(args),
+  });
+  if (connected.kind !== "reply") {
+    return fail(`Could not reach an agent at \`${address}\`.`);
+  }
+  if (connected.status === 403) {
+    return connectRefusal(connected.body, address);
+  }
+  const reply = parsed(connected, connectReplySchema);
+  if (reply === null || !isConnectionId(reply.id)) {
+    return fail(`\`${address}\` is not an Agency agent.`);
+  }
+  if (reply.agency > PROTOCOL_VERSION) {
+    return fail(`The agent at \`${address}\` speaks a newer version of the agent protocol.`);
+  }
+  const held: HeldConnection = { id: reply.id, address, secret: reply.secret };
+  const answer = await send(deps, address, {
+    method: "GET",
+    path: "/tools",
+    limitMs: HANDSHAKE_LIMIT_MS,
+    held,
+  });
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  const listed = parsed(answer, listReplySchema);
+  if (listed === null) {
+    return fail(`The agent at \`${address}\` sent a tool list this version cannot read.`);
+  }
+  const connection: Connection = {
+    address,
+    id: reply.id,
+    offered: listed.offered,
+    chat: listed.chat,
+  };
+  return { success: true, connection, held };
+}
+
+/** The failure for an answer that every later message can get: nothing
+ *  answered, the time ran out, or the other side no longer knows the
+ *  connection. Null for any other answer. */
+function commonFailure(answer: Answer, address: string): ClientFailure | null {
+  if (answer.kind === "unreachable") {
+    return fail(`Could not reach an agent at \`${address}\`.`);
+  }
+  if (answer.kind === "timedOut") {
+    return fail(`The agent at \`${address}\` did not answer in time.`);
+  }
+  if (answer.status === 401) {
+    return fail(`The agent at \`${address}\` no longer accepts this connection. Connect again.`);
+  }
+  return null;
+}
+
+const notOffered = (address: string, name: string): ClientFailure =>
+  fail(`The agent at \`${address}\` does not offer a tool named \`${name}\`.`);
+
+export type Described = { success: true; definition: CreatedToolDefinition };
+
+/** Whether a description the other agent sent can become a tool. The
+ *  other agent wrote it, so it is checked before a tool is built from it:
+ *  the name must be the one asked for and a name a tool may have, and no
+ *  two parameters may share a name. */
+function isUsable(tool: WireTool, asked: string, maxNameLength: number): boolean {
+  const names = tool.params.map((param) => param.name);
+  const repeated = names.some((name, index) => names.indexOf(name) !== index);
+  return tool.name === asked && !repeated && toolNameProblem(tool.name, maxNameLength) === null;
+}
+
+/** Asks the other agent for one tool's full description. */
+export async function describeTool(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  name: string,
+  maxNameLength: number,
+): Promise<Described | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, {
+    method: "GET",
+    path: `/tools/${encodeURIComponent(name)}`,
+    limitMs: HANDSHAKE_LIMIT_MS,
+    held,
+  });
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  if (answer.kind === "reply" && answer.status === 404) {
+    return notOffered(address, name);
+  }
+  const tool = parsed(answer, wireToolSchema);
+  if (tool === null || !isUsable(tool, name, maxNameLength)) {
+    return fail(`The agent at \`${address}\` sent a tool description this version cannot read.`);
+  }
+  return { success: true, definition: fromWireTool(tool) };
+}
+
+/** The longest a call waits for the other agent. */
+export const CALL_LIMIT_MS = 600_000;
+
+export type Called = { success: true; value: unknown };
+
+/** The request a call sends. The chat endpoint has a route of its own. */
+function callRequest(
+  toolName: string,
+  args: Record<string, unknown>,
+  limitMs: number,
+): RequestOptions {
+  if (toolName === CHAT_TOOL_NAME) {
+    return { method: "POST", path: "/chat", limitMs, body: args };
+  }
+  const path = `/call/${encodeURIComponent(toolName)}`;
+  return { method: "POST", path, limitMs, body: { args } };
+}
+
+/** The error text of a reply that refused the request itself, such as
+ *  arguments of the wrong type. The calling model can act on it. */
+function refusalText(answer: Answer): string | null {
+  if (answer.kind !== "reply" || answer.status === 200) {
+    return null;
+  }
+  const refused = errorReplySchema.safeParse(answer.body);
+  return refused.success ? refused.data.error : null;
+}
+
+/** Calls one of the other agent's tools, or sends it a chat message. */
+export async function callTool(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  toolName: string,
+  args: Record<string, unknown>,
+  limitMs: number = CALL_LIMIT_MS,
+): Promise<Called | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, { ...callRequest(toolName, args, limitMs), held });
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  if (answer.kind === "reply" && answer.status === 404 && toolName !== CHAT_TOOL_NAME) {
+    return notOffered(address, toolName);
+  }
+  const refused = refusalText(answer);
+  if (refused !== null) {
+    return fail(refused);
+  }
+  const reply = parsed(answer, callReplySchema);
+  if (reply === null) {
+    return fail(`The agent at \`${address}\` sent a reply this version cannot read.`);
+  }
+  return reply.success ? { success: true, value: reply.value } : fail(reply.error);
+}

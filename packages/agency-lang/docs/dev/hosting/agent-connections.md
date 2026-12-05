@@ -22,24 +22,41 @@ public node tools(caller: Caller) {
 agency serve agent bmo.agency --port 8700 --policy policy.json --keys keys.json
 ```
 
-This doc covers the offering side. `agency serve http` is a different
-feature with a different trust model: see
-`how-hosted-serving-works.md`.
+Another program connects to it and uses what it offers:
+
+```agency
+import { connect, tool } from "std::connect"
+
+node main() {
+  const bmo = connect("http://bmo.my-tailnet.ts.net:8700", name: "perry")?
+  const greet = tool(bmo, "greet")?
+  return greet(name: "Ada")
+}
+```
+
+The first half of this doc covers the offering side, and "The calling
+side" covers `connect` and `tool`. `agency serve http` is a different
+feature with a different trust model: see `how-hosted-serving-works.md`.
 
 ## Where the code lives
 
 | File | What |
 | --- | --- |
 | `lib/typeChecker/publicNodes.ts` | The checks on a `public` node's name and parameters. |
-| `lib/serve/agent/messages.ts` | The zod schema of every request and reply. |
-| `lib/serve/agent/wireTool.ts` | The two functions that convert a tool's description to and from its wire shape. |
+| `lib/runtime/connections/messages.ts` | The zod schema of every request and reply. Both sides import it. |
+| `lib/runtime/connections/wireTool.ts` | The two functions that convert a tool's description to and from its wire shape. |
+| `lib/runtime/connections/agentClient.ts` | The requests the calling side sends, and what each reply becomes. |
+| `lib/runtime/connections/heldConnections.ts` | The connections a run holds, and how a checkpoint's list is merged in. |
+| `lib/stdlib/connect.ts` | The helpers `std::connect` calls, each reading the run. |
 | `lib/serve/agent/connectionStore.ts` | Where connections are kept. |
 | `lib/serve/agent/offeredTools.ts` | The checks on what a `tools` node returned. |
 | `lib/serve/agent/agentHandler.ts` | The handler: Connect, List, Describe, Call. |
+| `lib/serve/agent/agentChat.ts` | The Chat message. |
+| `lib/serve/agent/replies.ts` | What the handler and its chat part share to build a reply. |
 | `lib/serve/agent/createAgentHandler.ts` | Loads a compiled program and builds the handler. Exported from `agency-lang/serve`. |
 | `lib/serve/agent/agentServer.ts` | The HTTP listener in front of a handler. |
 | `lib/cli/serveAgent.ts` | `agency serve agent`. |
-| `stdlib/connect.agency` | `std::connect`: the `Caller` type and the three effects. |
+| `stdlib/connect.agency` | `std::connect`: `connect`, `tool`, the `Caller` and `Connection` types, and the three effects. |
 
 ## The `public` modifier
 
@@ -74,6 +91,7 @@ has no `public` in front.
 | List | `GET /tools` | Each offered tool's name and description, and whether chat is offered. |
 | Describe | `GET /tools/<name>` | One tool's full description. |
 | Call | `POST /call/<tool>` | `{ success: true, value }` or `{ success: false, error }`. |
+| Chat | `POST /chat` | The same shape as Call's reply. |
 
 Every message but Connect carries the connection in two headers,
 `X-Agency-Connection` and `Authorization: Bearer <secret>`.
@@ -273,5 +291,196 @@ one of these (`agentAllowedHosts`):
 `--host 0.0.0.0` names no host, so it is refused at startup unless at
 least one `--allowed-host` is given.
 
+The check answers a refused request with 403, as the serving policy's
+refusal of Connect does. The two bodies differ, and the policy's carries
+`DECLINED_ERROR` from `messages.ts`. `connect` reports "declined" only for
+that body. For any other 403 it says the agent does not answer to the
+name the caller used, so the owner adds the name and does not go looking
+in the policy file.
+
 An app that calls `createAgentHandler` runs its own listener and has to
 make this check itself.
+
+## Chat
+
+```agency
+public node chat(caller: Caller, message: string) {
+  return llm(message, tools: offered(caller))
+}
+```
+
+The offering side keeps each connection's conversation in the
+connection's file, and the caller sends only the new message. The Chat
+request's schema is strict, so a request that carries any other field,
+such as earlier messages, is refused. A caller has no way to change what
+was said before.
+
+For each Chat, `agentChat.ts`:
+
+1. Runs the `chat` node with `InvocationOptions.messages` set to the
+   saved conversation. `runNodeCore` puts those on the run's first thread,
+   where `agency run --messages` puts its seed. When the option is set,
+   the process's own `--messages` seed is not read, so a served process
+   never puts its own seed into a caller's conversation.
+2. Reads the first thread back from the node result's `messages`
+   (`firstThreadMessages` in `lib/runtime/seedMessages.ts`) and saves it.
+
+A turn is saved only when it finished. A `chat` node that pauses on an
+interrupt nobody answered, or returns a failure, leaves the conversation
+as it was.
+
+The conversation is the run's first thread and nothing else. A `chat`
+node that calls `llm` inside a `thread` block of its own keeps no memory
+between messages, and nothing reports that.
+
+**One Chat runs at a time on a connection.** A Chat reads the saved
+conversation, runs, and saves. Two that overlapped would both read the
+same history, and the second save would erase the first one's turn. A
+model can cause that by calling the chat tool twice in one reply. A
+second Chat on a connection that is still answering gets a 409. Other
+connections are not held up.
+
+A caller reaches chat under the tool name `chat`. Describe answers that
+name with a fixed description that takes one `message`, and
+`checkOffered` refuses a `tools` list with a function named `chat`.
+
+## The calling side
+
+`connect` and `tool` are in `stdlib/connect.agency`. The requests are in
+`lib/runtime/connections/agentClient.ts`, as functions that take a
+`fetch` and a signal, so their tests script the network with no run.
+`lib/stdlib/connect.ts` gives them the run's network and signal.
+
+Nothing on this side throws for a bad reply. The other agent wrote it, so
+a reply that is not the expected shape becomes a failure with one
+sentence. A cancel of the run is different: it throws, as cancelled work
+does everywhere.
+
+### `connect`
+
+`connect` checks that the address is an `http` or `https` URL, raises
+`std::connect`, sends Connect, and sends List. The address check comes
+before the raise, so nobody is asked to approve text that is not an
+address. The interrupt's data has the address, the name, and the
+callback. It does not have the key, which is a secret, and the data is
+shown to whoever answers.
+
+It returns a `Connection`: the address, the connection id, `offered`,
+which is the name and description of each tool, and `chat`, which says
+whether the other agent offers chat. That is plain data. Connecting adds
+nothing to a model's context.
+
+A reply whose `agency` number is above `PROTOCOL_VERSION` is refused.
+
+### The connections a run holds
+
+The connection's secret is kept on the run, in `heldConnections` on the
+`RuntimeContext`, and not on the `Connection` value, which Agency code
+sees. A held connection is three strings: the id, the address, and the
+secret. It holds no tool descriptions.
+
+The list is saved in every checkpoint and listed in `checkpointSchema`,
+for the reasons `heldJobs` is (`docs/dev/stdlib/jobs.md`): every branch of
+a run shares the context, and a resume in another process needs the list
+back. A front-end that runs each turn of a session as a resumed run would
+otherwise lose every connection at the end of a turn.
+
+On a restore, `mergeHeldConnections` keeps every connection the run holds
+and adds the checkpoint's. For a connection in both, the run's own entry
+stays. An entry whose id is not a connection id is dropped.
+
+A resume in a new execution starts with an empty list, so every entry it
+holds then comes from the checkpoint. "The run's own entry stays" applies
+only to a `restore()` inside one execution.
+
+A `run()` subprocess has a list of its own, which starts empty. A
+`Connection` passed into one cannot be used there, and a connection
+opened inside one is gone when the child ends.
+
+**The secret is in every checkpoint.** That means it is in:
+
+- the checkpoint on every interrupt handed to a TypeScript caller;
+- every step of a trace file, when tracing is on
+  (`docs/dev/runtime/trace.md`);
+- what a program served with `agency serve http` sends its own callers.
+
+A job's token is stored the same way, but it only works on the machine
+that has the job. A connection's secret works from any machine that can
+reach the other agent. Treat a trace or a checkpoint of a run that
+connected as a file that holds a password.
+
+**The address shown is the address used.** `tool` and `_callAgentTool`
+take only the connection's id from the `Connection` value and from a
+tool's bound arguments. The address in the `std::agentCall` interrupt and
+the address the request goes to both come from the held record. A run
+that does not hold the connection gets a failure. So a person approving a
+call sees where it will go.
+
+This does not make the address tamper-proof. The held record is in the
+checkpoint too. Someone who edits it there moves a resumed run's requests,
+and the secret with them, to another address. They already had the secret
+from the same file. A signed checkpoint
+(`docs/dev/runtime/checkpoint-integrity.md`) refuses the edit.
+
+**A redirect is a failure.** Every request is sent with `redirect:
+"error"`. Following one would let the other agent send a request, with
+the connection's id in its headers, to an address nobody approved.
+
+**An address is a host and a port.** `connect` refuses an address with a
+path, a query, or a fragment. Every message goes to a fixed route, so a
+path would be dropped, and the address a person approved would not be
+where the requests went.
+
+### `tool`
+
+`tool(connection, name)` sends Describe for the one name and builds a
+callable with `createTool`, the builder `learn` uses. The callable's body
+is `_callAgentTool` from `std::connect` with the connection's id and the
+tool's name bound. `tool` raises no effect: it reads a description, as
+`connect` did for the list.
+
+The description is the other agent's, so it is checked before a tool is
+built from it:
+
+- It must pass `wireToolSchema`.
+- Its name must be the name the program asked for. An agent asked for
+  `getWorkouts` cannot hand back a tool named `read`.
+- Its name must be one a tool may have (`toolNameProblem` in
+  `lib/runtime/createdTool.ts`, the rule `learn` applies).
+- No two parameters may share a name.
+- A schema `createTool` refuses becomes a failure.
+
+A created callable carries its own description into a checkpoint and is
+rebuilt from it, so a tool survives a pause, including one inside an
+`llm` call.
+
+**A tool's description is text the other agent wrote.** A tool's result
+reaches a model as a tool result. A description goes into the model's
+tool list when the program passes the tool to `llm`, which is a place
+models tend to follow instructions. The checks above cover the name and
+the schema. They do not cover what the description says, and it has no
+length limit.
+
+### A call
+
+Each call raises `std::agentCall` with the held address, the tool's name,
+and the arguments, then sends Call. A call waits ten minutes
+(`CALL_LIMIT_MS`).
+
+A 400 from the other agent, such as an argument of the wrong type, comes
+back as a failure with that agent's own text, so a calling model can
+correct itself.
+
+If a run is restored to a point before a call returned, it sends the
+call again, and the other agent runs the tool again. Describe carries
+each tool's `destructive` and `idempotent` markers, which the tool loop
+reads as it does for any tool.
+
+### Calling back
+
+`connect` takes an optional `callback`: an address where the caller is
+itself open for connections. The offering side stores it and shows it to
+its program as `caller.callback`. To call back, that program calls
+`connect(caller.callback, ...)`. This is an ordinary connection in the
+other direction, with its own `std::connect` on one side and its own
+policy check on the other. Nothing else is built for it.

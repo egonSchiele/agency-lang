@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgencyFunction } from "../runtime/agencyFunction.js";
-import { createTool, type CreatedToolDefinition } from "../runtime/createdTool.js";
+import { createTool, toolNameProblem, type CreatedToolDefinition } from "../runtime/createdTool.js";
 import { assertUniqueToolNames } from "../runtime/toolInvocation.js";
 import type { PreparedFunctions } from "./agencyFunctions.js";
 
@@ -41,13 +41,9 @@ export function _createLearnedTools(
 ): AgencyFunction[] {
   const tools = definitions.map((definition) => {
     const name = [namespace, definition.name].filter(Boolean).join("_");
-    if (name.length > maxNameLength) {
-      throw new Error(`Tool name '${name}' exceeds the ${maxNameLength}-character provider limit`);
-    }
-    if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-      throw new Error(
-        `Tool name '${name}' must contain only letters, numbers, underscores, or hyphens`,
-      );
+    const problem = toolNameProblem(name, maxNameLength);
+    if (problem !== null) {
+      throw new Error(problem);
     }
     try {
       return createTool(

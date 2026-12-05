@@ -32,6 +32,22 @@ An agent offers tools with a `public node tools`. The node receives the
   the caller also sent the key the serving side has for that name, so check
   `verified` before trusting `name`.
 
+  Another program connects with `connect` and sees what it is offered:
+
+  ```agency
+  import { connect } from "std::connect"
+
+  node main() {
+    const bmo = connect("http://bmo.my-tailnet.ts.net:8700", name: "perry")?
+    for (offer in bmo.offered) {
+      print(offer.name + ": " + offer.description)
+    }
+  }
+  ```
+
+  Connecting adds nothing to a model's context. What another agent sends
+  back is text that agent wrote, so treat it as you would a web page.
+
 ## Types
 
 ### Caller
@@ -48,7 +64,43 @@ export type Caller = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L33))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L59))
+
+### OfferedTool
+
+One tool another agent offers, as `connect` lists it.
+
+```ts
+/** One tool another agent offers, as `connect` lists it. */
+export type OfferedTool = {
+  name: string;
+  description: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L99))
+
+### Connection
+
+A connection to another agent. Plain data: it can be saved, returned,
+  and passed around. The secret that lets this program use the connection
+  is kept by the runtime and is not in this value.
+
+```ts
+/**
+  A connection to another agent. Plain data: it can be saved, returned,
+  and passed around. The secret that lets this program use the connection
+  is kept by the runtime and is not in this value.
+*/
+export type Connection = {
+  address: string;
+  id: string;
+  offered: OfferedTool[];
+  chat: boolean
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L109))
 
 ## Effects
 
@@ -66,7 +118,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L45))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L71))
 
 ### std::agentCall
 
@@ -82,7 +134,7 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L53))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L79))
 
 ### std::incomingConnection
 
@@ -106,4 +158,59 @@ effect std::incomingConnection {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L65))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L91))
+
+## Functions
+
+### connect
+
+```ts
+connect(
+  address | url: string,
+  name: string = "",
+  key: string = "",
+  callback: string = "",
+): Result<Connection> raises <std::connect>
+```
+
+Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| address (also `url`) | `string` |  | The agent's address, such as http://bmo.local:8700. |
+| name | `string` | "" | What to call yourself to the other agent. |
+| key | `string` | "" | The key the other agent holds for your name, if it gave you one. It proves the name. |
+| callback | `string` | "" | An address where you are open for connections yourself, if the other agent may connect back. |
+
+**Returns:** `Result<Connection>`
+
+**Throws:** `std::connect`
+
+**Needs:** `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L117))
+
+### tool
+
+```ts
+tool(connection: Connection, name: string): Result
+```
+
+Get one tool from an agent you are connected to. Returns a function you can call or give to a model. Fails when the agent does not offer a tool by that name. When the connection's chat field is true, the name "chat" gets the agent's chat, which takes a message.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| connection | [Connection](#connection) |  | The connection connect returned. |
+| name | `string` |  | The tool's name, as listed in the connection's offered tools. |
+
+**Returns:** `Result`
+
+**Throws:** `std::agentCall`
+
+**Needs:** `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L153))

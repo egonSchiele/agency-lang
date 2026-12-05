@@ -1,6 +1,7 @@
 import http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Logger } from "../../logger.js";
+import { openConnection } from "../../runtime/connections/agentClient.js";
 import { agentAllowedHosts, startAgentServer } from "./agentServer.js";
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -83,5 +84,18 @@ describe("the agent server's Host check on a non-loopback address", () => {
   it("refuses a request that names any other host", async () => {
     const port = await listen(["bmo.test"]);
     expect(await statusFor(port, `evil.example:${port}`)).toBe(403);
+  });
+
+  it("tells a caller that used a name it does not allow, not that it declined", async () => {
+    const port = await listen(["bmo.test"]);
+    const address = `http://127.0.0.1:${port}`;
+    const deps = { fetch: globalThis.fetch, signal: new AbortController().signal };
+    const result = await openConnection(deps, { address, name: "perry", key: "", callback: "" });
+    expect(result).toEqual({
+      success: false,
+      error:
+        `The agent at \`${address}\` does not answer to the name \`127.0.0.1\`. ` +
+        `Its owner can allow that name with --allowed-host.`,
+    });
   });
 });

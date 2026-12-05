@@ -2,7 +2,7 @@
 // its wire shape. Each copies fields by name, so a field added to the
 // runtime type stays off the wire until someone adds it here and to
 // `wireToolSchema`.
-import type { CreatedToolDefinition } from "../../runtime/createdTool.js";
+import type { CreatedToolDefinition } from "../createdTool.js";
 import type { WireTool } from "./messages.js";
 
 export function toWireTool(definition: CreatedToolDefinition): WireTool {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { heldJobSchema } from "../jobs/heldJobs.js";
+import { heldConnectionSchema } from "../connections/heldConnections.js";
 
 // MessageThreadJSON
 // Every field MessageThread.toJSON writes. zod strips keys a schema does
@@ -122,6 +123,7 @@ export const checkpointSchema = z.object({
   traceId: z.string().optional(),
   spawnCount: z.number().int().nonnegative().optional(),
   heldJobs: z.array(heldJobSchema).optional(),
+  heldConnections: z.array(heldConnectionSchema).optional(),
   signature: z.string().optional(),
 });
 

@@ -2,6 +2,7 @@
 // program and build a handler on it.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { ToolCall } from "smoltalk";
 import { compile, resetCompilationCache } from "@/compiler/defaultSession.js";
 import { memoryHost } from "../../host/memoryHost.js";
 import { createLogger } from "../../logger.js";
@@ -12,7 +13,8 @@ import {
   type ConnectionCredentials,
   type ConnectionStore,
 } from "./connectionStore.js";
-import { createAgentHandler } from "./createAgentHandler.js";
+import { loadCompiledModule } from "../loadCompiledModule.js";
+import { DEFAULT_VERSION, createAgentHandler } from "./createAgentHandler.js";
 import type { AgentHandler, AgentRequest } from "./agentHandler.js";
 
 const TMP_ROOT = path.resolve(__dirname, "../../../.agency-tmp");
@@ -37,6 +39,54 @@ export function compileFixtures(folder: string, sources: Record<string, string>)
 
 export function removeFixtures(fixture: Fixture): void {
   safeDeleteDirectoryWithin(TMP_ROOT, fixture.dir);
+}
+
+/** One reply from the scripted model: text, or the tools it calls. */
+export type ModelStep = string | { name: string; args: Record<string, unknown> }[];
+
+export type ScriptedModel = {
+  /** The messages of each request the model was sent, as JSON text. */
+  requests: string[];
+};
+
+const USAGE = { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, totalTokens: 2 };
+const COST = { inputCost: 0, outputCost: 0, totalCost: 0, currency: "USD" };
+
+/** Gives the compiled program a model that answers from `next`, so no test
+ *  calls a real one. The handler loads the program at this same URL, so
+ *  this is the module instance it runs. */
+export async function scriptModel(
+  compiledPath: string,
+  next: (request: string) => ModelStep | Promise<ModelStep>,
+): Promise<ScriptedModel> {
+  const loaded = await loadCompiledModule(compiledPath, DEFAULT_VERSION, "scriptModel");
+  const program = loaded as { __setLLMClient: (client: unknown) => void };
+  const requests: string[] = [];
+  const client = {
+    async text(config: { messages: { toJSON(): unknown }[] }) {
+      const request = JSON.stringify(config.messages.map((message) => message.toJSON()));
+      requests.push(request);
+      const step = await next(request);
+      const calls = typeof step === "string" ? [] : step;
+      const toolCalls = calls.map(
+        (call, index) => new ToolCall(`call-${requests.length}-${index}`, call.name, call.args),
+      );
+      const output = typeof step === "string" ? step : null;
+      return {
+        success: true,
+        value: { output, toolCalls, model: "test", usage: USAGE, cost: COST },
+      };
+    },
+    async *textStream(config: { messages: { toJSON(): unknown }[] }) {
+      const result = await client.text(config);
+      yield { type: "done", result: result.value };
+    },
+    async embed() {
+      return { success: false, error: "not implemented" };
+    },
+  };
+  program.__setLLMClient(client);
+  return { requests };
 }
 
 type TestReply = { status: number; body: any };

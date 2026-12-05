@@ -1,0 +1,271 @@
+// One file with both ends of an agent connection. test.js serves this
+// program's `tools` node with createAgentHandler, and then runs the nodes
+// below against that server. The two ends share no state: every message
+// the server handles is a run of its own.
+import { Caller, connect, tool } from "std::connect"
+
+// ---- The offering side ----
+
+def greet(name: string): string {
+  """
+  Greet someone by name.
+  """
+  return "Hello, " + name
+}
+
+// `passphraseHint` appears only in this tool's parameter schema, so
+// test.js can tell whether a checkpoint holds that schema.
+def secretNote(passphraseHint: string = ""): string {
+  """
+  Return a note only a known caller may read.
+  """
+  return "the note"
+}
+
+// Connects back to the address a caller gave, and greets through the
+// caller's own agent. The serving policy in test.js approves this side's
+// std::connect and std::agentCall.
+def callBack(address: string): string {
+  """
+  Connect back to the caller and ask it for a greeting.
+  """
+  const back = connect(address, name: "bmo")
+  if (back is failure(err)) {
+    return "could not connect back: ${err}"
+  }
+  const greeter = tool(back.value, "greet")
+  if (greeter is failure(err)) {
+    return "no greet tool: ${err}"
+  }
+  const greeting = greeter.value(name: "the other side")
+  if (greeting is failure(err)) {
+    return "the call back failed: ${err}"
+  }
+  return greeting.value
+}
+
+public node tools(caller: Caller) {
+  if (caller.verified && caller.name == "perry") {
+    return [greet, secretNote]
+  }
+  if (caller.callback != null) {
+    return [greet, callBack.partial(address: caller.callback)]
+  }
+  return [greet]
+}
+
+public node chat(caller: Caller, message: string) {
+  return llm(message)
+}
+
+// ---- The calling side ----
+
+effect test::wait {
+  label: string
+}
+
+// Connects, gets one tool, and calls it.
+export node callGreet(address: string) {
+  handle {
+    const other = connect(address, name: "tester")
+    if (other is failure(err)) {
+      return err
+    }
+    const greeter = tool(other.value, "greet")
+    if (greeter is failure(err)) {
+      return err
+    }
+    const greeting = greeter.value(name: "Ada")
+    if (greeting is failure(err)) {
+      return err
+    }
+    return { greeting: greeting.value, offered: other.value.offered }
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+// A tool the other agent does not offer is a failure.
+export node missingTool(address: string) {
+  handle {
+    const other = connect(address, name: "tester")
+    if (other is failure(err)) {
+      return err
+    }
+    const missing = tool(other.value, "secretNote")
+    if (missing is failure(err)) {
+      return err
+    }
+    return "got a tool"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return approve()
+    }
+  }
+}
+
+// A handler that rejects std::agentCall stops the call before it is sent.
+// The interrupt names the tool and the arguments.
+export node rejectedCall(address: string) {
+  handle {
+    const other = connect(address, name: "tester")
+    if (other is failure(err)) {
+      return err
+    }
+    const greeter = tool(other.value, "greet")
+    if (greeter is failure(err)) {
+      return err
+    }
+    const greeting = greeter.value(name: "Ada")
+    if (greeting is failure(err)) {
+      return err
+    }
+    return "the call went through"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return approve()
+    }
+    if (intr.effect == "std::agentCall") {
+      // The address shown is the one this program connected to.
+      const shownRightAddress = intr.data.address == address
+      return reject("no calls: ${intr.data.tool} ${intr.data.args.name} ${shownRightAddress}")
+    }
+  }
+}
+
+// Connects as perry, who is offered two tools, gets one, and then pauses
+// on an interrupt nothing here answers. test.js resumes the run. The tool
+// from before the pause still works, and so does a new one.
+export node pauseThenCall(address: string) {
+  handle {
+    const other = connect(address, name: "perry", key: "perry-key")
+    if (other is failure(err)) {
+      return err
+    }
+    const greeter = tool(other.value, "greet")
+    if (greeter is failure(err)) {
+      return err
+    }
+    raise test::wait("May I go on?", { label: "between" })
+    const before = greeter.value(name: "Ada")
+    if (before is failure(err)) {
+      return err
+    }
+    const note = tool(other.value, "secretNote")
+    if (note is failure(err)) {
+      return err
+    }
+    const after = note.value()
+    if (after is failure(err)) {
+      return err
+    }
+    return { before: before.value, after: after.value }
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+def askFirst(): string {
+  """
+  Ask before going on.
+  """
+  raise test::wait("May the model go on?", { label: "inside" })
+  return "asked"
+}
+
+// The model calls the remote tool and a local tool that pauses, so the run
+// is checkpointed inside the tool loop with the remote tool in its list.
+// test.js resumes it, and the model calls the remote tool again.
+export node pausedInsideModel(address: string) {
+  handle {
+    const other = connect(address, name: "tester")
+    if (other is failure(err)) {
+      return err
+    }
+    const greeter = tool(other.value, "greet")
+    if (greeter is failure(err)) {
+      return err
+    }
+    return llm("Greet Ada, then ask.", tools: [greeter.value, askFirst])
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+// Connects with a callback address. The other agent then offers a tool
+// that connects back to that address and calls this side's `greet`.
+export node withCallback(address: string, callback: string) {
+  handle {
+    const other = connect(address, name: "tester", callback: callback)
+    if (other is failure(err)) {
+      return err
+    }
+    const callBackTool = tool(other.value, "callBack")
+    if (callBackTool is failure(err)) {
+      return err
+    }
+    const answer = callBackTool.value()
+    if (answer is failure(err)) {
+      return err
+    }
+    return answer.value
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+// Gets the other agent's chat as a tool and sends it two messages. The
+// other agent keeps the conversation, so its second reply shows it saw
+// the first turn.
+export node chatTwice(address: string) {
+  handle {
+    const other = connect(address, name: "tester")
+    if (other is failure(err)) {
+      return err
+    }
+    const chat = tool(other.value, "chat")
+    if (chat is failure(err)) {
+      return err
+    }
+    const first = chat.value(message: "one")
+    if (first is failure(err)) {
+      return err
+    }
+    const second = chat.value(message: "two")
+    if (second is failure(err)) {
+      return err
+    }
+    return { first: first.value, second: second.value }
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+// Gives the remote tool to a model. test.js scripts the model to call it.
+export node viaModel(address: string) {
+  handle {
+    const other = connect(address, name: "tester")
+    if (other is failure(err)) {
+      return err
+    }
+    const greeter = tool(other.value, "greet")
+    if (greeter is failure(err)) {
+      return err
+    }
+    return llm("Greet Ada.", tools: [greeter.value])
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}

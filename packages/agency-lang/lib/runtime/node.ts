@@ -473,9 +473,14 @@ async function runNodeCore({
 
       let isResume = false;
       let threadStore = ThreadStore.withDefaultActive(execCtx.rootLog);
-      // `agency run --messages`. A `run()` child inherits its parent's
-      // environment, and must not be seeded with the parent's conversation.
-      const seed = isIpcMode(execCtx.host) ? null : takeSeedMessages();
+      // The caller's own seed (`InvocationOptions.messages`) wins, and the
+      // process's seed is then not read: a served process must never put
+      // its own `--messages` file into a caller's conversation. Otherwise
+      // the seed is `agency run --messages`. A `run()` child inherits its
+      // parent's environment, and must not be seeded with the parent's
+      // conversation.
+      const processSeed = () => (isIpcMode(execCtx.host) ? null : takeSeedMessages());
+      const seed = invocation?.messages ?? processSeed();
       if (seed !== null) {
         seedFirstThread(threadStore, seed);
       }

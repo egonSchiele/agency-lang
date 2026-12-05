@@ -139,9 +139,13 @@ describe("the calls that paused", () => {
       const answer = calls.settle(failing, pausedOn("a"));
       const outcome = await calls.respondToInterrupts([interrupt("a")], [approve()]);
       expect(outcome).toEqual({ type: "finished" });
+      // A 200: the listener may have sent the status already, to keep a
+      // long reply alive.
       const answered = await answer;
-      expect(answered.status).toBe(500);
-      expect(JSON.stringify(answered)).not.toContain("save failed");
+      expect(answered).toEqual({
+        status: 200,
+        body: { success: false, error: "The agent could not answer." },
+      });
     });
   });
 

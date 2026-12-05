@@ -67,6 +67,11 @@ export type AgentRequest = {
    *  for its owner's answer is dropped then, and a later answer runs
    *  nothing. An app with its own listener passes its own signal. */
   signal?: AbortSignal;
+  /** Called when a tool or a chat turn starts to run. Every reply after
+   *  that is a 200, so a listener may send its headers then and keep the
+   *  reply alive while the run works or waits for its owner
+   *  (`keptAliveReply.ts`). A request that is refused never calls it. */
+  onRunStarted?: () => void;
 };
 
 export type { AgentReply };
@@ -387,6 +392,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if ("problem" in checked) {
       return badRequest(`Not valid arguments for ${tool.name}`, checked.problem);
     }
+    wait.onRunStarted?.();
     // Inside the compiler's node, so an interrupt nobody settled pauses
     // the run the ordinary way and the owner can be asked.
     const first = await program.runNode(
@@ -417,7 +423,11 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
   }
 
   const handle: AgentHandler = async (request) => {
-    const wait: CallerWait = { signal: request.signal, receivedAt: Date.now() };
+    const wait: CallerWait = {
+      signal: request.signal,
+      receivedAt: Date.now(),
+      onRunStarted: request.onRunStarted,
+    };
     if (request.method === "POST" && request.path === "/connect") {
       return connect(request);
     }

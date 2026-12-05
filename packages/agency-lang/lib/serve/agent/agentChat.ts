@@ -112,6 +112,7 @@ export function createChat(config: ChatConfig): Chat {
     message: string,
     wait: CallerWait,
   ): Promise<AgentReply> {
+    wait.onRunStarted?.();
     const first = await program.runNode(
       CHAT_TOOL_NAME,
       { caller: connection.caller, message },

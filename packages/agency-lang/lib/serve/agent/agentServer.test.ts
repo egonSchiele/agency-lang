@@ -2,6 +2,7 @@ import http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Logger } from "../../logger.js";
 import { openConnection } from "../../runtime/connections/agentClient.js";
+import type { AgentHandler } from "./agentHandler.js";
 import { agentAllowedHosts, startAgentServer } from "./agentServer.js";
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -48,6 +49,89 @@ describe("agentAllowedHosts", () => {
 
   it("refuses to listen on every address with no name given", () => {
     expect(() => agentAllowedHosts("0.0.0.0", [])).toThrow("--allowed-host");
+  });
+});
+
+// Node's fetch gives up on a reply whose headers, or whose next piece of
+// body, take 300 seconds. A tool that waits for its owner, or an agent that
+// thinks for ten minutes, takes longer. So once a run has started, the
+// server sends its headers and a space at a steady beat until the reply is
+// ready. A space before JSON is still JSON.
+describe("a reply that takes a long time", () => {
+  let server: http.Server | undefined;
+
+  afterEach(() => {
+    server?.close();
+    server = undefined;
+  });
+
+  const BEAT_MS = 15;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function listen(handler: AgentHandler): Promise<string> {
+    server = startAgentServer({ handler, port: 0, logger: quiet, keepAliveMs: BEAT_MS });
+    await new Promise((ready) => server!.once("listening", ready));
+    return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  }
+
+  const post = (address: string) => fetch(`${address}/call/slow`, { method: "POST", body: "{}" });
+
+  it("is kept alive with spaces once its run has started, and still parses", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.();
+      await wait(BEAT_MS * 5);
+      return { status: 200, body: { success: true, value: "done" } };
+    });
+    const response = await post(address);
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toMatch(/^ {2,}\{/);
+    expect(JSON.parse(text)).toEqual({ success: true, value: "done" });
+  });
+
+  it("is sent as it is when it is ready before the first beat", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.();
+      return { status: 200, body: { success: true, value: "quick" } };
+    });
+    const text = await (await post(address)).text();
+    expect(text.startsWith("{")).toBe(true);
+  });
+
+  it("keeps its own status when no run started, however long it took", async () => {
+    const address = await listen(async () => {
+      await wait(BEAT_MS * 5);
+      return { status: 404, body: { error: "Not found" } };
+    });
+    const response = await post(address);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Not found" });
+  });
+
+  it("becomes a failure when the handler throws after the headers have gone", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.();
+      await wait(BEAT_MS * 5);
+      throw new Error("the disk is full");
+    });
+    const response = await post(address);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toEqual({ success: false, error: "The agent could not answer." });
+  });
+
+  it("becomes a failure when the reply has another status after the headers have gone", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.();
+      await wait(BEAT_MS * 5);
+      return { status: 500, body: { error: "secret detail" } };
+    });
+    const response = await post(address);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      success: false,
+      error: "The agent could not answer.",
+    });
   });
 });
 

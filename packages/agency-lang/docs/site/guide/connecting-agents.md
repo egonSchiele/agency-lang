@@ -188,7 +188,9 @@ This is the same loop as [responding to interrupts from TypeScript](/guide/inter
 
 ### How long the caller waits
 
-The caller's request stays open while the owner decides. It waits just under five minutes.
+The caller's request stays open while the owner decides. It waits thirty minutes.
+
+`agency serve agent` keeps the request alive that long. If your own app is the server, it has to do the same, or callers give up at five minutes: when the handler calls `request.onRunStarted()`, send the response headers and then a space every 20 seconds until the reply is ready.
 
 - An answer given after that runs nothing. `respondToInterrupts` returns `{ type: "nobodyWaiting" }`, so your app can take its card down.
 - A call that timed out may still have run. If the owner approves just before the limit, the tool can finish after the caller has stopped waiting.

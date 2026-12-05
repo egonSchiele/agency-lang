@@ -223,4 +223,6 @@ agency agent --brain talktest
 > ask the auth agent how tokens get refreshed
 ```
 
+Before each question goes out, you are asked, with the agent's name and folder: "Ask the agent auth, in /Users/me/code/auth?". The effect is `std::agents::askAgent`.
+
 This is an early version. The tools are in a trial brain, and only agents on the same machine, run by the same user, can connect.

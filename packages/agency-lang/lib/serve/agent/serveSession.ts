@@ -43,9 +43,15 @@ function servedProgram(): string {
   return fileURLToPath(new URL("../../agents/agency-agent/served.js", import.meta.url));
 }
 
+/** Where every serving session's errors go, in the serving directory. It
+ *  outlives the session, so a failed answer can be looked into after the
+ *  session has ended. */
+const ERROR_LOG = "errors.log";
+
 /** A logger that prints nothing: the session's terminal belongs to the
- *  person using it. Errors go to a file in the serving directory. */
-function quietLogger(errorFile: string): Logger {
+ *  person using it. Errors go to `ERROR_LOG`, each line naming the folder
+ *  and the process it came from. */
+function quietLogger(errorFile: string, source: string): Logger {
   const nothing = () => {};
   return {
     debug: nothing,
@@ -53,7 +59,8 @@ function quietLogger(errorFile: string): Logger {
     warn: nothing,
     error: (message: string) => {
       try {
-        fs.appendFileSync(errorFile, `${new Date().toISOString()} ${message}\n`, { mode: 0o600 });
+        const line = `${new Date().toISOString()} ${source} ${message}\n`;
+        fs.appendFileSync(errorFile, line, { mode: 0o600 });
       } catch {
         // Nowhere left to report it, and the session must not fail for it.
       }
@@ -86,8 +93,7 @@ export async function _startServing(wanted: string, settings: ServedSettings): P
   const folder = host.system.cwd();
   const pid = process.pid;
   const key = newKey();
-  const errorFile = path.join(dir, `${pid}.log`);
-  const logger = quietLogger(errorFile);
+  const logger = quietLogger(path.join(dir, ERROR_LOG), `${folder} (pid ${pid})`);
   served.set(settings);
 
   const agent = await createAgentHandler(servedProgram(), {
@@ -112,10 +118,7 @@ export async function _startServing(wanted: string, settings: ServedSettings): P
     throw error;
   }
   const { name } = entry;
-  host.system.onExit(() => {
-    removeEntry(dir, name, pid);
-    fs.rmSync(errorFile, { force: true });
-  });
+  host.system.onExit(() => removeEntry(dir, name, pid));
   return name;
 }
 

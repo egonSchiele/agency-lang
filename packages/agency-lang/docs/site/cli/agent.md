@@ -65,7 +65,9 @@ Other agents reach the session by the folder's name. `agency agent --serve billi
 
 A session started with `agency agent --brain talktest` has the two tools that ask: `listAgents` and `askAgent`. See [connecting agents](/guide/connecting-agents#asking-the-agent-in-another-folder).
 
-The answering agent can read the folder, read public web pages, and run read-only shell commands. It cannot write, edit, move, or remove a file anywhere. Each question may cost at most $2.
+The answering agent can read the folder, read public web pages, and run read-only shell commands. It cannot write, edit, move, or remove a file anywhere, save anything to your memory, or touch your clipboard. Each question may cost at most $2. When an answer fails, the reason is in `~/.agency-agent/serving/errors.log`.
+
+The session that asks shows you each question before it is sent, with the other agent's name and folder. "Always approve" there covers that agent from then on, even after it restarts.
 
 `--serve` needs an interactive session. It cannot be combined with `-p`, `--incognito`, or `--trace`.
 

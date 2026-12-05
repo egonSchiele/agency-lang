@@ -16,7 +16,10 @@ const project = path.join(home, "scratch", "session-1");
 mkdirSync(project, { recursive: true });
 // The user's own policy approves every write. The answering agent must not
 // run under it.
-writeFileSync(path.join(home, "policy.json"), JSON.stringify({ "std::write": [{ action: "approve" }] }));
+writeFileSync(
+  path.join(home, "policy.json"),
+  JSON.stringify({ "std::write": [{ action: "approve" }] }),
+);
 writeFileSync(path.join(home, "settings.json"), JSON.stringify({ search: { backend: "hosted" } }));
 
 const ran = spawnSync(process.execPath, ["./stage.js"], {

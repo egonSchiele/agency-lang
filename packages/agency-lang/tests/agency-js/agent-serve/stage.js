@@ -87,8 +87,10 @@ const broke = await ask("explode");
 const afterwards = await ask("still there?");
 
 // The talktest brain's own tool, from Agency code, against the same session.
-const { askTwice } = await import("./agent.js");
+const { askTwice, connectRejected, whatTheQuestionShows } = await import("./agent.js");
 const asked = await askTwice(first);
+const rejected = await connectRejected(first);
+const shown = await whatTheQuestionShows(first);
 
 const entryMode = statSync(path.join(home, "serving", `${first}.json`)).mode & 0o777;
 
@@ -105,6 +107,8 @@ process.stderr.write(
     failedRun: broke,
     afterwardsAnswered: afterwards.success === true,
     askAgentTwice: asked.data,
+    connectRejected: rejected.data,
+    theQuestionShows: shown.data,
     // The terminal agent's own tools write files and save presets. An
     // answering run gets none of them.
     terminalAgentToolsOffered: toolsOffered.filter((name) =>

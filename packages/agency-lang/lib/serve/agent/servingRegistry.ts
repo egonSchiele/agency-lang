@@ -213,13 +213,22 @@ function readableServingDir(host: Pick<Host, "settings" | "system">): string | n
   return "refused" in usable ? null : usable.dir;
 }
 
-/** Where a serving session listens, the name to connect under, and the
- *  key that proves it. Null when no running session has that name. For
- *  Agency code that connects, and never for a tool's result: the key is
- *  what lets a caller in. */
+/** The folder of the running session named `name`, or "" when there is
+ *  none. It carries no key: `askAgent` shows it in the question it asks
+ *  before it connects. */
+export function _servingFolder(name: string): string {
+  const dir = readableServingDir(currentHost());
+  const entry = dir === null ? undefined : liveEntries(dir).find((each) => each.name === name);
+  return entry?.folder ?? "";
+}
+
+/** Where a serving session listens, its folder, the name to connect
+ *  under, and the key that proves it. Null when no running session has
+ *  that name. For Agency code that connects, and never for a tool's
+ *  result: the key is what lets a caller in. */
 export function _servingAddress(
   name: string,
-): { address: string; caller: string; key: string } | null {
+): { address: string; folder: string; caller: string; key: string } | null {
   const dir = readableServingDir(currentHost());
   if (dir === null) {
     return null;
@@ -228,5 +237,10 @@ export function _servingAddress(
   if (!entry) {
     return null;
   }
-  return { address: `http://127.0.0.1:${entry.port}`, caller: SERVED_CALLER, key: entry.key };
+  return {
+    address: `http://127.0.0.1:${entry.port}`,
+    folder: entry.folder,
+    caller: SERVED_CALLER,
+    key: entry.key,
+  };
 }

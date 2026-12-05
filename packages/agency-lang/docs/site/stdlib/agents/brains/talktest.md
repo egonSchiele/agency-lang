@@ -31,6 +31,30 @@ export type OtherAgent = {
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L27))
 
+## Effects
+
+### std::agents::askAgent
+
+Raised before this agent asks another agent on this machine a
+  question. It names the session the way the user knows it. An "always
+  approve" pins the name and the folder, so it still holds after that
+  session restarts on another port.
+
+```ts
+/** Raised before this agent asks another agent on this machine a
+  question. It names the session the way the user knows it. An "always
+  approve" pins the name and the folder, so it still holds after that
+  session restarts on another port. */
+@always(name, folder)
+effect std::agents::askAgent {
+  name: string;
+  folder: string;
+  message: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L58))
+
 ## Functions
 
 ### listAgents
@@ -45,7 +69,7 @@ List the other agents running on this machine that can be asked a question, each
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L38))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L46))
 
 ### askAgent
 
@@ -64,11 +88,11 @@ Send a message to another agent running on this machine, and return its reply. I
 
 **Returns:** `Result<string>`
 
-**Throws:** `std::connect`
+**Throws:** `std::agents::askAgent`, `std::connect`
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L64))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L79))
 
 ### talktestBrain
 
@@ -93,8 +117,8 @@ Answer one message with the minimal brain's tool loop, plus two tools
 
 **Returns:** `Result<string>`
 
-**Throws:** `std::connect`
+**Throws:** `std::agents::askAgent`, `std::connect`
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L77))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L119))

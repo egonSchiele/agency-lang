@@ -66,16 +66,23 @@ there is no other way in. An answering run does not follow a later
 
 What an answering run runs under:
 
-- **Its own policy, and never the user's.** `ANSWERING_POLICY` is the
-  built-in `recommended` policy with every write declined: `std::write`,
-  `std::writeBinary`, `std::edit`, `std::mkdir`, `std::remove`,
-  `std::copy`, and `std::move`. The user's `policy.json` holds every
-  "always approve" they ever gave, which another agent's question must
-  not inherit. `recommended` itself approves writes in the agent's
-  scratch folders, the session's own among them, which is why the writes
-  are declined by name.
-- **What is left approved:** reads in the folder, public web reads,
-  read-only shell commands, and sandboxed code.
+- **Its own policy, and never the user's.** The user's `policy.json`
+  holds every "always approve" they ever gave, which another agent's
+  question must not inherit. The answering policy
+  (`lib/serve/agent/answeringPolicy.ts`) is the built-in `recommended`
+  policy cut down to the effects in `ANSWERING_EFFECTS`, each with
+  `recommended`'s own rules.
+- **It is a list of what to keep, not of what to decline.** `recommended`
+  approves more than reads: writes in the agent's scratch folders (the
+  session's own among them), the user's memory, the toolbox's files, the
+  clipboard, notifications, and `agency doc`, which writes its output
+  files. Those are in `NOT_FOR_ANSWERING`. A test fails when `recommended`
+  approves an effect that is in neither list, so an effect added to
+  `recommended` later reaches no answering run until someone decides it
+  should.
+- **What is left approved:** reads in the folder, git and GitHub reads,
+  public web reads, read-only shell commands inside the shell sandbox, and
+  sandboxed code, whose own effects come back through this same policy.
 - **Whatever the policy does not approve is declined** with a reason the
   model reads (`decide`). Nobody is asked. A `std::guard` interrupt is
   passed on, because a budget trip belongs to the guard that raised it.
@@ -138,8 +145,10 @@ whole process, which is not built.
 - **The directory is checked before every use** with the attach
   registry's `ensureSessionsDir`: owned by this user, with no group or
   world bits. A reader never makes the directory.
-- **Errors go to `<pid>.log` in the same directory**, which is removed
-  when the session ends. The listener's logger prints nothing.
+- **Errors go to `errors.log` in the same directory**, each line naming
+  the folder and the process it came from. The listener's logger prints
+  nothing, so this file is the only record of an answer that failed, and
+  it stays after the session ends. It holds no key.
 
 ## Who may connect
 
@@ -151,10 +160,11 @@ The serving policy approves a verified caller and nothing else. So "may
 connect" means "can read this user's agent home".
 
 The key reaches Agency code as a value (`_servingAddress`), because
-`connect` takes it as an argument. `askAgent` never returns it, and the
-`std::connect` interrupt never shows it. It is in a local variable while
-`connect` asks for approval, so a checkpoint taken there holds it, as
-every checkpoint already holds the secret of each connection the run has
+`connect` takes it as an argument. `askAgent` never returns it, and no
+interrupt shows it. `askAgent` reads it only after its own question is
+approved (below), so a question waiting for the user does not hold it.
+Once the run has connected, every checkpoint holds the connection's
+secret, as it does for every connection a run has
 (`agent-connections.md`, "The connections a run holds").
 
 ## The calling side is a trial brain
@@ -163,6 +173,24 @@ every checkpoint already holds the secret of each connection the run has
 `spawntest` is the minimal brain with `startAgent`. The coordinator does
 not have the two tools: a tool's description is sent with every request,
 and nobody has used these yet.
+
+### What the user is asked
+
+`askAgent` raises `std::agents::askAgent` with the session's name, its
+folder, and the message: "Ask the agent auth, in /Users/me/code/auth?".
+Its `@always` pins the name and the folder.
+
+Under it, `connect` raises `std::connect` and the call raises
+`std::agentCall`. Both name only the address, `http://127.0.0.1:<port>`,
+which the user cannot match to a session, and the port changes each time
+that session starts, so an "always approve" pinned to it would stop
+applying. So `askAgent` handles the two itself: it approves them when
+their address is the one the registry gave for the session just
+approved, and passes on everything else. Every other handler still sees
+both effects, and a rejection from any of them still wins. A rule that
+rejects `std::connect` stops `askAgent` as before.
+
+### Connections
 
 `askAgent` keeps the connection to each agent it has asked, by name, in a
 global of the brain's module, so a second question continues the first
@@ -181,9 +209,13 @@ serving session whose connection store was cleared while it ran.
   `recommended` would approve and the user's own policy approves, and it
   is declined. It also covers a failing run that leaves the process up,
   silence in the session's terminal, no scratch folder made, none of the
-  terminal agent's tools offered, and the entry's removal. `askTwice` in
-  its `agent.agency` is the brain's own `askAgent` against the same
-  listener.
+  terminal agent's tools offered, and the entry's removal. Its
+  `agent.agency` runs the brain's own `askAgent` against the same
+  listener: two questions with only `std::agents::askAgent` approved, a
+  rejected `std::connect` that still wins, and what the question shows.
+- `lib/serve/agent/answeringPolicy.test.ts`: every effect `recommended`
+  approves is sorted into kept or declined, and the kept ones have
+  `recommended`'s rules.
 - `lib/serve/agent/servingRegistry.test.ts`: the registry, and claiming a
   name.
 - `lib/agents/agency-agent/tests/serving.agency`: which flags can serve.

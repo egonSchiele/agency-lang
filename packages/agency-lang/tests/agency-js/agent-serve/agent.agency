@@ -4,11 +4,53 @@
 import { askAgent } from "std::agents/brains/talktest"
 
 // Two questions in one run. The second is answered on the first one's
-// connection, so the other agent has both in its conversation.
+// connection, so the other agent has both in its conversation. Only the
+// question itself is approved here: askAgent approves connecting to the
+// session and calling it, which this handler sees and stays silent on.
 node askTwice(name: string) {
+  let seen: string[] = []
   handle {
     const first = askAgent(name, "one")?
     const second = askAgent(name, "two")?
-    return [first, second]
-  } with approve
+    return { replies: [first, second], seen: seen }
+  } with (intr) {
+    seen = [...seen, intr.effect]
+    if (intr.effect == "std::agents::askAgent") {
+      return approve()
+    }
+    return pass()
+  }
+}
+
+// A rejection of the connection from outside still wins over askAgent's
+// own approval.
+node connectRejected(name: string): string {
+  handle {
+    const asked = askAgent(name, "one")
+    if (asked is failure(reason)) {
+      return "failed"
+    }
+    return "answered"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return reject("not this one")
+    }
+    return approve()
+  }
+}
+
+// What the question shows the user: the session's name and folder, and
+// the message.
+node whatTheQuestionShows(name: string): any {
+  let shown = null
+  handle {
+    askAgent(name, "hello there")
+  } with (intr) {
+    if (intr.effect == "std::agents::askAgent") {
+      shown = intr.data
+      return reject("only looking")
+    }
+    return reject("unexpected")
+  }
+  return { name: shown.name, hasFolder: shown.folder != "", message: shown.message }
 }

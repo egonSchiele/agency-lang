@@ -12,32 +12,14 @@
  */
 import { agencyAgent } from "std::agents/agency"
 import { Caller } from "std::connect"
-import { checkPolicy, recommendedAutoApprovePolicy } from "std::policy"
-import { _servedSettings } from "agency-lang/stdlib-lib/agentServe.js"
+import { checkPolicy } from "std::policy"
+import { _answeringPolicy, _servedSettings } from "agency-lang/stdlib-lib/agentServe.js"
 
 /** The most one question may cost. */
 static const QUESTION_COST = $2.00
 
 /** The longest one question may take: under the half hour a caller waits. */
 static const QUESTION_TIME = 25m
-
-static const DECLINED = [{ action: "reject" }]
-
-/** The built-in `recommended` policy, with every write declined. The
-  user's own policy is not used: it holds every "always approve" they ever
-  gave, which another agent's question must not inherit. `recommended`
-  approves writes in the agent's scratch folders, the session's own among
-  them, so those are declined here too. */
-static const ANSWERING_POLICY = {
-  ...recommendedAutoApprovePolicy,
-  "std::write": DECLINED,
-  "std::writeBinary": DECLINED,
-  "std::edit": DECLINED,
-  "std::mkdir": DECLINED,
-  "std::remove": DECLINED,
-  "std::copy": DECLINED,
-  "std::move": DECLINED
-}
 
 static const NOBODY_TO_ASK = "Declined: this agent is answering a question from another agent. It may read this folder and may not change anything, and there is nobody to ask. Take an approach that does not need this."
 
@@ -55,7 +37,11 @@ def decide(intr: any): any {
   if (intr.effect == "std::guard") {
     return pass()
   }
-  const verdict = checkPolicy(ANSWERING_POLICY, intr)
+  // The built-in `recommended` policy, cut down to the effects that read
+  // (`lib/serve/agent/answeringPolicy.ts`). The user's own policy is not
+  // used: it holds every "always approve" they ever gave, which another
+  // agent's question must not inherit.
+  const verdict = checkPolicy(_answeringPolicy(), intr)
   if (verdict.type == "approve") {
     return verdict
   }

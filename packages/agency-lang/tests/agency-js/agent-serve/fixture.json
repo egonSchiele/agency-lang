@@ -22,10 +22,25 @@
     "error": "the model exploded"
   },
   "afterwardsAnswered": true,
-  "askAgentTwice": [
-    "REPLY: 1 user messages so far",
-    "REPLY: 2 user messages so far"
-  ],
+  "askAgentTwice": {
+    "replies": [
+      "REPLY: 1 user messages so far",
+      "REPLY: 2 user messages so far"
+    ],
+    "seen": [
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall",
+      "std::agents::askAgent",
+      "std::agentCall"
+    ]
+  },
+  "connectRejected": "failed",
+  "theQuestionShows": {
+    "name": "agent-serve",
+    "hasFolder": true,
+    "message": "hello there"
+  },
   "terminalAgentToolsOffered": [],
   "sawTheSessionsContext": true,
   "entryMode": "600",

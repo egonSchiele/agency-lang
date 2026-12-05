@@ -167,6 +167,7 @@ import { startServer } from "@/lsp/index.js";
 import { startMcpServer } from "@/mcp/server.js";
 import { pathToFileURL } from "url";
 import { serveMcp, serveHttp } from "@/cli/serve.js";
+import { serveAgent, type ServeAgentOptions } from "@/cli/serveAgent.js";
 import {
   workflowCheck,
   workflowCompile,
@@ -3095,6 +3096,27 @@ export function createProgram(deps: CliDependencies = {}): Command {
         await serveHttp(file, options);
       },
     );
+
+  serveCmd
+    .command("agent")
+    .description("Serve a program's public nodes to other agents")
+    .argument("<file>", "Agency file to serve")
+    .option("--port <port>", "HTTP port (default: 8700)")
+    .option(
+      "--host <host>",
+      "Interface to bind to (default: 127.0.0.1, loopback only). Any machine that can reach the address can ask to connect.",
+    )
+    .option(
+      "--policy <name|path>",
+      "The serving policy: a built-in or a policy JSON file. It decides which connections are accepted and answers the interrupts the offered tools raise.",
+    )
+    .option(
+      "--keys <file>",
+      "A JSON file of caller names to keys. A caller that sends its key is verified.",
+    )
+    .action(async (file: string, options: ServeAgentOptions) => {
+      await serveAgent(file, options);
+    });
 
   const policyCmd = program
     .command("policy", { hidden: true })

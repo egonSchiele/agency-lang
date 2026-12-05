@@ -1,7 +1,10 @@
 # Agents connecting to agents
 
-Written 2026-12-04. Status: a draft for the owner's review. Nothing here is
-built.
+Written 2026-12-04. The plan is
+`docs/superpowers/plans/2026-12-04-agents-connecting-to-agents.md`, and
+this spec was edited to match it. The offering side is built, and
+`docs/dev/hosting/agent-connections.md` describes it. The section "Later:
+asking the owner" is not built.
 
 This spec covers one agent calling another agent's tools and chatting with
 it. Background jobs are a separate track
@@ -211,25 +214,34 @@ const handler = await createAgentHandler("/path/to/bmo.js", { policy, keys });
 ```
 
 `createAgentHandler` sits beside `createServeHandler`
-(`lib/serve/createServeHandler.ts`) and has the same shape: it takes a
-method, a path, and a body, and returns a status and a body. BMO's app
-calls it from its own web server.
+(`lib/serve/createServeHandler.ts`). It takes a request and returns a
+status and a body. BMO's app calls it from its own web server.
+
+The compiler writes the names of a program's public nodes into the
+compiled file, and `createAgentHandler` reads them from there. An app has
+only the compiled file, and a list it typed by hand would let it serve a
+node that has no `public` in front.
 
 ### 3. The messages
 
-There are four. Over HTTP each one is a route.
+There are five. Over HTTP each one is a route.
 
 | Message | Route | What it does |
 | --- | --- | --- |
 | Connect | `POST /connect` | Asks to connect. Returns a connection id and a secret. |
-| List | `GET /tools` | Returns the tools offered to this caller. |
+| List | `GET /tools` | Returns the name and description of each tool offered to this caller. |
+| Describe | `GET /tools/<name>` | Returns one tool's full description. |
 | Call | `POST /call/<tool>` | Runs one tool and returns its result. |
 | Chat | `POST /chat` | Sends one message and returns the reply. |
 
-List, Call, and Chat carry the connection's secret. A request without a
-valid secret is refused.
+Every message but Connect carries the connection's id and secret. A
+request without a valid pair is refused.
 
-A later carrier, such as a Unix socket, would carry the same four
+The messages are their own format, with a version number in the Connect
+reply. They share no type with the runtime, because two connected agents
+can run different versions of agency-lang.
+
+A later carrier, such as a Unix socket, would carry the same five
 messages.
 
 ### 4. Connecting
@@ -266,10 +278,12 @@ address and reject another. `connect` is an ordinary function, so an agent
 can be given it as a tool. A person who tells their agent "look for agents
 on these ports" approves or rejects each address the agent tries.
 
-**On the offering side,** the incoming request raises
-`std::incomingConnection` with the caller in its data. The serving policy
-can settle it. If no rule does, the owner is asked, as for any other
-interrupt (section 7).
+**On the offering side,** the incoming request is checked against the
+serving policy under the name `std::incomingConnection`, with the caller
+as its data. No run exists when the request arrives, so this is a check
+of the policy as data and not a raised interrupt. No `handle` block sees
+it. A rule approves or rejects it by the caller's name, address, or
+`verified` flag. With no matching rule the connection is refused.
 
 `connect` returns a failure when the address cannot be reached, when the
 other side is not an Agency agent, and when the other side refuses. The
@@ -278,8 +292,7 @@ failure for a refusal says only that the agent declined.
 **Proving a name.** A caller's name is only what it claims. The offering
 side may hold a list of keys, one per known caller. A caller that sends
 a matching key gets `verified: true`. Any other caller gets
-`verified: false`, and the owner's prompt says the name is unproven.
-`offered(caller)` in the example above should check `caller.verified`
+`verified: false`. `offered(caller)` in the example above should check `caller.verified`
 before it trusts `caller.name`.
 
 ### 5. The tools on a connection
@@ -307,11 +320,14 @@ function named `chat` is refused when it is served, so the name can mean
 only one thing.
 
 `connect` sends one List message. The offering side runs its `tools` node
-with this caller, in a fresh run, and describes each function in the
-returned array: its name, description, parameter schema, and markers. The
-names and descriptions go on the connection as `offered`. The schemas are
-kept on the run. `tool` builds a callable from that description, and the
-callable's body sends a Call message.
+with this caller, in a fresh run, and replies with each function's name
+and description. Those go on the connection as `offered`.
+
+`tool` sends a Describe message for the one name it was asked for. The
+reply has that tool's parameter schema and markers. `tool` builds a
+callable from it, and the callable's body sends a Call message. A
+connection holds no tool descriptions, so a checkpoint of the calling
+program does not carry the other agent's whole tool list.
 
 There is no separate step to learn a tool. A model sees only the tools the
 program passes to `llm`. Connecting to an agent with fifty tools adds
@@ -362,31 +378,39 @@ through `InvocationOptions.policy`. So:
 
 - A rule that approves the interrupt settles it. The caller never knows it
   was raised.
-- A rule that rejects it makes the tool fail. The caller gets the failure
-  the tool returns.
-- When no rule settles it, the owner is asked, on the offering side. The
-  caller's connection stays open until the owner answers.
+- A rule that rejects it makes the tool fail.
+- An interrupt nobody answers is rejected, as `agency run` rejects one
+  with no approval flags. A served function call runs one time and cannot
+  pause to ask.
 
-The caller is never sent the interrupt, its data, or the checkpoint. While
-the owner decides, the caller sees a call that has not returned yet.
-
-How the owner is asked depends on what is serving the agent:
-
-- **`agency serve agent`** shows the same approval prompt that
-  `agency run --interactive` shows, in the terminal the server runs in.
-  One prompt is shown at a time. With no terminal, the interrupt is
-  rejected.
-- **A TypeScript app** gets the pending interrupts from the handler and
-  shows them in its own way. BMO would show an alert. The app passes the
-  owner's answers back to the handler, which resumes the run. The handler
-  keeps each paused run's checkpoint in memory until then.
+For a rejected interrupt the caller gets one sentence, "The call needed an
+approval that nobody gave." The caller is never sent the interrupt, its
+data, or a checkpoint.
 
 One policy applies to every caller in this version. What differs by caller
 is the list of tools.
 
-A call waits at most ten minutes by default. `connect` takes the limit as
-an option. When the limit passes, the caller's tool returns a failure and
-the offering side drops the paused run.
+A call waits at most ten minutes. When the limit passes, the caller's tool
+returns a failure.
+
+#### Later: asking the owner
+
+This part is not built. The goal: an interrupt that no rule and no handler
+in the program settles is shown to the owner of the offering agent, and
+the caller's request stays open until the owner answers.
+
+- **`agency serve agent --interactive`** would show the approval prompt
+  that `agency run --interactive` shows, in the terminal the server runs
+  in, one prompt at a time.
+- **A TypeScript app** would be handed each question and show it in its
+  own way. BMO would show an alert.
+- An incoming connection that no rule settles would be asked about the
+  same way, and the prompt would say when a caller's name is unproven.
+
+The mechanism is not chosen. A served function cannot pause, and no
+handler sees another handler's verdict, so an outermost handler that asks
+would ask about every interrupt. The plan's Task 9 is the experiment that
+picks one.
 
 ### 8. Chat
 
@@ -406,6 +430,10 @@ For each Chat message, the offering side:
    `--messages` seeds a thread.
 3. Runs the node.
 4. Saves the thread as the connection's new conversation.
+
+Only one Chat runs at a time on a connection. A second one that arrives
+while the first is still running is refused, so two overlapping messages
+cannot erase each other's turn.
 
 The caller never sends earlier messages, so it has no way to forge what
 the offering side said before. This is the handshake from the owner's

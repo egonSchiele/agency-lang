@@ -413,6 +413,7 @@ Other process docs:
 
 ### Hosting and statelog
 
+- `docs/dev/hosting/agent-connections.md` — Offering tools to other agents: `public` nodes, `agency serve agent`, the messages, connections, and interrupts.
 - `docs/dev/hosting/hosted-agent-execution.md` — Deploying an agent to a hosted statelog instance and running it over HTTP.
 - `docs/dev/hosting/how-hosted-serving-works.md` — How serving works: deploy, compile, the four routes, and how an interrupt becomes an HTTP round trip. Read this one first.
 - `docs/dev/hosting/invocation-usage-accounting.md` — How a hosted invocation reports its full cost and token breakdown, including across a subprocess.

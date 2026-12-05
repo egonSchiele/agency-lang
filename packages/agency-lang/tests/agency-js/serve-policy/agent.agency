@@ -41,6 +41,26 @@ export node subprocessRead() {
   return r
 }
 
+// A served FUNCTION that runs a subprocess. The function cannot pause, so
+// an interrupt the child raises and nobody answers must be rejected in the
+// child, as one raised in this process is. Before that rule crossed the
+// process boundary, the child paused and this side failed with a
+// checkpoint error.
+export def subprocessAsksFn(): string {
+  """
+  Run a child program whose interrupt nobody answers, and say what came back.
+  """
+  const r = runFile(".", "asks.agency", "main", {})
+  if (r is failure(err)) {
+    return "run failed: ${err}"
+  }
+  const data = r.value.data
+  if (data is failure(err)) {
+    return "child was told: ${err}"
+  }
+  return "child returned: ${data}"
+}
+
 export def readVarFn(name: string): string | null {
   """
   Read one environment variable. Exists to prove served functions get the

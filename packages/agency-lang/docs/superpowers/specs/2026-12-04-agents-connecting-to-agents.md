@@ -383,8 +383,8 @@ through `InvocationOptions.policy`. So:
   with no approval flags. A served function call runs one time and cannot
   pause to ask.
 
-For a rejected interrupt the caller gets one sentence, "The call needed an
-approval that nobody gave." The caller is never sent the interrupt, its
+For a rejected interrupt the caller gets one sentence, "The call was not
+approved." The caller is never sent the interrupt, its
 data, or a checkpoint.
 
 One policy applies to every caller in this version. What differs by caller

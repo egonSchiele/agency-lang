@@ -3,9 +3,10 @@ import type { z } from "zod";
 
 export type AgentReply = { status: number; body: unknown };
 
-/** The one sentence a caller gets when an interrupt was rejected, by a
- *  rule or because nobody answered. It names neither the effect nor why. */
-export const NOT_APPROVED = "The call needed an approval that nobody gave.";
+/** The one sentence a caller gets when an interrupt was rejected. It is
+ *  true whether a rule rejected it or nobody answered, and it names
+ *  neither the effect nor which of the two happened. */
+export const NOT_APPROVED = "The call was not approved.";
 
 export const reply = (status: number, body: unknown): AgentReply => ({ status, body });
 

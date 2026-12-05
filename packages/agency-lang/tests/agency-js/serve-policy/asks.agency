@@ -1,0 +1,6 @@
+// Run by subprocessAsksFn in agent.agency via runFile. It raises an
+// interrupt nothing in the child answers, so the raise goes to the parent.
+export node main() {
+  raise app::confirm("go on?")
+  return "went on"
+}

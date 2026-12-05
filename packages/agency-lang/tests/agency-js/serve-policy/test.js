@@ -4,6 +4,7 @@
 // a denial, so a policy reject shows up as null, never as a failed run.
 import {
   readVarFn,
+  subprocessAsksFn,
   hasInterrupts,
   approve,
   __invokeNodeForServe,
@@ -112,6 +113,17 @@ const subprocessRead = {
   data: subprocessResult.value ? subprocessResult.value.data : subprocessResult,
 };
 
+// 8. A served FUNCTION cannot pause, so an interrupt nobody answered is
+// rejected. That holds across the process boundary: a child's raise that
+// neither process answers is rejected in the child, and the function gets
+// what the child returned. The policy approves std::run and has no rule for
+// the child's effect.
+const subprocessAsks = await __invokeFunctionForServe(
+  subprocessAsksFn,
+  {},
+  { policy: { "std::run": [{ action: "approve" }] } },
+);
+
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -128,6 +140,7 @@ writeFileSync(
       },
       controlSecondSurfaced,
       subprocessRead,
+      subprocessAsks: { status: subprocessAsks.status, value: subprocessAsks.value },
     },
     null,
     2,

@@ -10,6 +10,8 @@ import {
   parseJsonBody,
 } from "../http/security.js";
 import type { AgentHandler, AgentRequest } from "./agentHandler.js";
+import { KEEP_ALIVE_MS, keptAliveReply } from "./keptAliveReply.js";
+import type { AgentReply } from "./replies.js";
 import { CONNECTION_HEADER } from "../../runtime/connections/messages.js";
 
 export const DEFAULT_AGENT_PORT = 8700;
@@ -24,6 +26,9 @@ export type AgentServerConfig = {
    *  header. Required when listening on every address. */
   allowedHosts?: string[];
   logger: Logger;
+  /** How often a space is sent to keep a slow reply alive. Defaults to
+   *  `KEEP_ALIVE_MS`. A test passes a short one. */
+  keepAliveMs?: number;
 };
 
 /** The addresses that mean "every interface", which name no host. */
@@ -95,15 +100,37 @@ export function startAgentServer(config: AgentServerConfig): http.Server {
         }
       });
       const body = ctx.method === "POST" ? await parseJsonBody(req) : undefined;
-      const result = await handler({
-        method: ctx.method,
-        path: ctx.path,
-        body,
-        connection: connectionOf(req),
-        address: req.socket.remoteAddress ?? "",
-        signal: gone.signal,
-      });
-      ctx.sendJson(result.status, result.body);
+      const alive = keptAliveReply(res, config.keepAliveMs ?? KEEP_ALIVE_MS);
+      const keptAlive = (result: AgentReply | null): boolean => {
+        const sent = alive.finish(result);
+        if (sent) {
+          logger.info(`${ctx.method} ${ctx.path} → 200, kept alive (${Date.now() - ctx.start}ms)`);
+        }
+        return sent;
+      };
+      let result: AgentReply;
+      try {
+        result = await handler({
+          method: ctx.method,
+          path: ctx.path,
+          body,
+          connection: connectionOf(req),
+          address: req.socket.remoteAddress ?? "",
+          signal: gone.signal,
+          onRunStarted: alive.start,
+        });
+      } catch (error) {
+        // The headers may have gone, so the 500 the listener would send
+        // cannot be. The caller gets a failure in the body.
+        if (keptAlive(null)) {
+          logger.error(`${ctx.method} ${ctx.path} failed after its reply began: ${String(error)}`);
+          return;
+        }
+        throw error;
+      }
+      if (!keptAlive(result)) {
+        ctx.sendJson(result.status, result.body);
+      }
     },
   });
 

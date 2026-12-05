@@ -458,6 +458,45 @@ describe("the agent handler", () => {
     ).rejects.toThrow("This program has no public `tools` node.");
   });
 
+  describe("telling the listener that a run has started", () => {
+    /** Sends one request and says whether the handler reported a run. */
+    async function started(route: string, body: unknown, withConnection = true) {
+      const agent = await offering();
+      const { connection } = await agent.connect("tester");
+      let reported = 0;
+      const reply = await agent.handler({
+        method: "POST",
+        path: route,
+        body,
+        connection: withConnection ? connection : undefined,
+        address: "10.0.0.2",
+        onRunStarted: () => {
+          reported += 1;
+        },
+      });
+      return { reported, status: reply.status };
+    }
+
+    it("reports a tool call once", async () => {
+      expect(await started("/call/greet", { args: { name: "Ada" } })).toEqual({
+        reported: 1,
+        status: 200,
+      });
+    });
+
+    const refused = [
+      { what: "no connection", route: "/call/greet", body: { args: {} }, connected: false },
+      { what: "a tool that is not offered", route: "/call/nope", body: { args: {} } },
+      { what: "arguments the tool does not take", route: "/call/greet", body: { args: { x: 1 } } },
+    ];
+
+    it.each(refused)("reports nothing for $what", async ({ route, body, connected }) => {
+      const result = await started(route, body, connected ?? true);
+      expect(result.reported).toBe(0);
+      expect(result.status).not.toBe(200);
+    });
+  });
+
   it("answers 404 for a route it does not have", async () => {
     const agent = await offering();
     expect((await agent.send("GET", "/list")).status).toBe(404);

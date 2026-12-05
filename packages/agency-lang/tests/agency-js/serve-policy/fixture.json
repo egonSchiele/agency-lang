@@ -22,5 +22,9 @@
   "subprocessRead": {
     "success": true,
     "data": null
+  },
+  "subprocessAsks": {
+    "status": "returned",
+    "value": "child was told: Nobody approved \"app::confirm\", and this call cannot pause to ask."
   }
 }

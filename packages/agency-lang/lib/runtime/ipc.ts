@@ -22,7 +22,12 @@ import { mergeConfig } from "../config/merge.js";
 import type { RuntimeContext } from "./state/context.js";
 import { detachedRun, currentRun, withRun, type Run } from "./asyncContext.js";
 import type { SpanContext } from "../statelogClient.js";
-import { gatherChainOutcome, type HandlerChainOutcome, type Interrupt } from "./interrupts.js";
+import {
+  gatherChainOutcome,
+  outcomeForRunThatCannotPause,
+  type HandlerChainOutcome,
+  type Interrupt,
+} from "./interrupts.js";
 import { whileAnsweringSubprocess } from "./answeringSubprocess.js";
 import { runBatch } from "./runBatch.js";
 import { AgencyAbort, AgencyCancelledError } from "./errors.js";
@@ -803,7 +808,10 @@ async function handleInterruptMessage(s: RunSession, msg: any): Promise<void> {
     trySendDecision(s, {
       type: "decision",
       interruptId: msg.interruptId,
-      outcome,
+      // A run that cannot pause, such as a served function call, reports a
+      // rejection for what its chain left unsettled. Otherwise the child
+      // would pause and hand back interrupts this run has nowhere to put.
+      outcome: outcomeForRunThatCannotPause(stored.ctx, effect, outcome),
     } satisfies IpcDecisionMessage);
   } catch (err) {
     trySendDecision(s, {

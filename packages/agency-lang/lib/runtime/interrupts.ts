@@ -568,6 +568,31 @@ export async function gatherChainOutcome(
  * in place; propagated/noResponse surface to the user as an Interrupt[].
  * Shared by the IPC and non-IPC decision paths so verdict rendering and
  * statelog dispatch live in exactly one place. */
+/** What a raise site is told when no handler and no policy rule answered
+ *  and the run cannot pause to ask anyone. */
+function nobodyToAsk(effect: string): string {
+  return `Nobody approved "${effect}", and this call cannot pause to ask.`;
+}
+
+/** The outcome a run that cannot pause reports for an interrupt its chain
+ *  left unsettled: a rejection. Any other outcome is returned as it is.
+ *
+ *  This is for the parent side of a subprocess. A child's raise that the
+ *  child's own chain did not settle is sent here, and this process reports
+ *  its chain's outcome for the child to merge. "No answer" from both
+ *  sides means the child pauses and hands its interrupts back, and a run
+ *  that cannot pause has nowhere to put them. Reporting a rejection makes
+ *  it final in the child, at the raise, which is what `renderVerdict` does
+ *  for a raise in this process. */
+export function outcomeForRunThatCannotPause(
+  ctx: { cannotPause: boolean },
+  effect: string,
+  outcome: HandlerChainOutcome,
+): HandlerChainOutcome {
+  const unsettled = outcome.kind === "noResponse" || outcome.kind === "propagated";
+  return ctx.cannotPause && unsettled ? { kind: "rejected", value: nobodyToAsk(effect) } : outcome;
+}
+
 function renderVerdict(
   run: Run,
   merged: HandlerChainOutcome,
@@ -640,10 +665,7 @@ function renderVerdict(
       resolvedBy,
       interrupt: summary,
     });
-    return {
-      type: "reject",
-      value: `Nobody approved "${effect}", and this call cannot pause to ask.`,
-    };
+    return { type: "reject", value: nobodyToAsk(effect) };
   }
   // propagated or noResponse — surface to the user. The prompt runner, a
   // batch, and the guard gate log checkpointCreated with this interrupt when

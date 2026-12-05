@@ -204,14 +204,28 @@ through `InvocationOptions.policy`.
 
 The caller is never sent an interrupt, its data, or a checkpoint.
 
-**A served function call rejects what nobody answered.** A function
-served this way, or by `agency serve http`, runs one time with no node to
-pause at. `runExportedFunctionCore` sets `cannotPause` on the run's
-context once the module's top-level code has run. `renderVerdict` in
+**A function run from outside a node rejects what nobody answered.** This
+covers every host that calls an exported function: this server,
+`agency serve http`, `agency serve mcp`, and an app that calls a module's
+`__invokeFunction`. Such a call runs one time with no node to pause at.
+`runExportedFunctionCore` sets `cannotPause` on the run's context once the
+module's top-level code has run. `renderVerdict` in
 `lib/runtime/interrupts.ts` reads it after the whole handler chain has
 run: an approval or a rejection from any handler has already returned by
-then, so this changes only the case where nobody answered. The function
-gets an ordinary rejection, and its failure has `rejected: true`.
+then, so this changes only the case where nobody answered. The raise site
+gets an ordinary rejection, its failure has `rejected: true`, and the
+function's own code can carry on past it, as it can past any rejection.
+
+**The rule holds across a subprocess.** A tool can run code in a child
+process, as a learned tool does and as `run()` does. The child's raise
+that its own chain did not settle is sent to this process, which reports
+its chain's outcome for the child to merge
+(`docs/dev/runtime/subprocess-ipc.md`). "No answer" from both sides would
+make the child pause and hand its interrupts back, and a run that cannot
+pause has nowhere to put them. So `handleInterruptMessage` in
+`lib/runtime/ipc.ts` reports a rejection for what a `cannotPause` run's
+chain left unsettled (`outcomeForRunThatCannotPause`). A rejection from
+the parent is final in the child, so the child rejects at the raise.
 
 A raise from a module's top-level code happens before the flag is set. It
 keeps the error that tells the author to wrap the call in a handler.
@@ -234,7 +248,7 @@ A call's reply is one of these:
 | What happened | Reply |
 | --- | --- |
 | The tool returned a value | `{ success: true, value }` |
-| The tool's interrupt was rejected, by a rule or because nobody answered | `{ success: false, error: "The call needed an approval that nobody gave." }` |
+| The tool's interrupt was rejected, by a rule or because nobody answered | `{ success: false, error: "The call was not approved." }` |
 | The tool returned a failure | `{ success: false, error }` with the failure's message |
 
 The handler tells the second row from the third by the failure's
@@ -254,10 +268,31 @@ sends that text too.
 ## The listener
 
 `agency serve http` refuses to listen on a non-loopback address with no
-API key. `startAgentServer` has no server-wide key and does not check the
-`Host` header on a non-loopback address. Each connection's secret does
-that job for every message but Connect, and the serving policy decides
-Connect.
+API key. `startAgentServer` has no server-wide key: each connection has a
+secret of its own, and the serving policy decides Connect.
+
+**The `Host` check is always on.** `agency serve http` skips it on a
+non-loopback address, because its API key stops DNS rebinding there. This
+server has no such key, and Connect takes no credential. A web page that
+someone on the network opens can point its own domain at this server's
+address. The page could then send Connect and read the reply, which
+carries the new connection's secret. A rule that approves by `address`
+does not stop it, because the request comes from the reader's own
+machine.
+
+The page's requests carry the page's domain as `Host`. A caller that was
+given this agent's address carries that address. So a request must name
+one of these (`agentAllowedHosts`):
+
+- the bound address;
+- a name given with `--allowed-host`, such as a Tailscale name;
+- for a loopback address, the loopback names.
+
+`--host 0.0.0.0` names no host, so it is refused at startup unless at
+least one `--allowed-host` is given.
+
+An app that calls `createAgentHandler` runs its own listener and has to
+make this check itself.
 
 ## Chat
 

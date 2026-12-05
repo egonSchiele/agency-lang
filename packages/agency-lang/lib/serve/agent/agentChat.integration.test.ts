@@ -175,7 +175,7 @@ describe("chat with an agent", () => {
     const refused = await say(connection, "pause please");
     expect(refused.body).toEqual({
       success: false,
-      error: "The call needed an approval that nobody gave.",
+      error: "The call was not approved.",
     });
     const text = JSON.stringify(refused);
     expect(text).not.toContain("checkpoint");

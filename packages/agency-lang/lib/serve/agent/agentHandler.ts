@@ -5,7 +5,11 @@
 // docs/dev/hosting/agent-connections.md.
 import type { z } from "zod";
 import type { AgencyFunction } from "../../runtime/agencyFunction.js";
-import type { InvocationOptions } from "../../runtime/invocationOptions.js";
+import type {
+  InvocationOptions,
+  OwnerAnswer,
+  UnsettledInterrupt,
+} from "../../runtime/invocationOptions.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import { checkPolicyExplicit, type Policy, type PolicyDirs } from "../../runtime/policy.js";
 import { isFailure, isSuccess } from "../../runtime/result.js";
@@ -82,7 +86,14 @@ export type AgentHandlerConfig = {
   store: ConnectionStore;
   logger: Logger;
   dirs: PolicyDirs;
+  /** Shows the owner one interrupt nothing settled and returns their
+   *  answer. Absent means nobody can be asked, and it is refused. */
+  askOwner?: (question: OwnerQuestion) => Promise<OwnerAnswer>;
 };
+
+/** One interrupt as the owner of the offering agent is shown it, with
+ *  the caller whose call raised it. */
+export type OwnerQuestion = UnsettledInterrupt & { caller: Caller };
 
 type Route =
   | { kind: "list" }
@@ -99,6 +110,7 @@ const NO_CONNECTION: ErrorReply = { error: "This request has no valid connection
 const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not be read." };
 const NOT_FOUND: ErrorReply = { error: "Not found" };
 const TOOL_FAILED = "The tool failed.";
+const OWNER_DECLINED = "The agent's owner declined this call.";
 
 const notOffered = (name: string): AgentReply =>
   reply(404, { error: `This agent does not offer a tool named ${name}.` });
@@ -217,7 +229,7 @@ function callReplyFor(
 }
 
 export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandler {
-  const { program, policy, keys, store, logger, dirs } = config;
+  const { program, policy, keys, store, logger, dirs, askOwner } = config;
   const invocation: InvocationOptions = { policy };
   const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
   const chat = createChat({ program, store, logger, invocation });
@@ -316,7 +328,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     return reply(200, described);
   }
 
-  async function call(tool: AgencyFunction, body: unknown): Promise<AgentReply> {
+  async function call(tool: AgencyFunction, body: unknown, caller: Caller): Promise<AgentReply> {
     const parsed = callRequestSchema.safeParse(body);
     if (!parsed.success) {
       return badRequest("Not a call request", issuesOf(parsed.error));
@@ -325,8 +337,22 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if ("problem" in checked) {
       return badRequest(`Not valid arguments for ${tool.name}`, checked.problem);
     }
-    const outcome = await program.runFunction(tool, checked.args, invocation);
-    return reply(200, callReplyFor(tool.name, outcome, program, logger));
+    // The owner is asked from inside the run, about what its handler chain
+    // left unsettled. `declined` records that they said no, so the caller
+    // is told it was the owner and not a rule.
+    let declined = false;
+    const asking: InvocationOptions = { ...invocation };
+    if (askOwner) {
+      asking.askOwner = async (interrupt) => {
+        const answer = await askOwner({ caller, ...interrupt });
+        declined = declined || answer.type === "reject";
+        return answer;
+      };
+    }
+    const outcome = await program.runFunction(tool, checked.args, asking);
+    const result = callReplyFor(tool.name, outcome, program, logger);
+    const ownerSaidNo = declined && !result.success && result.error === NOT_APPROVED;
+    return reply(200, ownerSaidNo ? { success: false, error: OWNER_DECLINED } : result);
   }
 
   /** The connection a request names, when it is known, its secret is
@@ -374,6 +400,9 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if (!tool) {
       return notOffered(route.tool);
     }
-    return route.kind === "describe" ? describe(tool) : call(tool, request.body);
+    if (route.kind === "describe") {
+      return describe(tool);
+    }
+    return call(tool, request.body, connection.caller);
   };
 }

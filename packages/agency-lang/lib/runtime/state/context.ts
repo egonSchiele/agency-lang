@@ -47,7 +47,7 @@ import {
   getRuntimeConfigOverrides,
   type RuntimeContextConstructorArgs,
 } from "../configOverrides.js";
-import type { ResolvedInvocation } from "../invocationOptions.js";
+import type { AskOwner, ResolvedInvocation } from "../invocationOptions.js";
 import { readConfigOverrides, TRACE_ID_ENV } from "../../config/config.js";
 import type { Checkpoint } from "./checkpointStore.js";
 import { CheckpointStore, RESULT_ENTRY_LABEL } from "./checkpointStore.js";
@@ -226,6 +226,10 @@ export class RuntimeContext<T> {
    *  it through `InvocationOptions.inputOverride` on the node call and on
    *  every resume and rewind it makes. */
   inputOverride?: (prompt: string) => Promise<string>;
+  /** Who to ask about an interrupt nothing settled, from
+   *  `InvocationOptions.askOwner`. Per execution, and never saved. See
+   *  `interruptWithHandlers`. */
+  askOwner?: AskOwner;
   /** Told of each job this execution starts (`_launchJob`). Set from
    *  `InvocationOptions.onJobStarted`, per execution, and never saved. */
   onJobStarted?: (job: HeldJob) => void;
@@ -654,6 +658,7 @@ export class RuntimeContext<T> {
     execCtx.host = invocation.host ?? this.host;
     if (invocation.inputOverride) execCtx.inputOverride = invocation.inputOverride;
     if (invocation.onJobStarted) execCtx.onJobStarted = invocation.onJobStarted;
+    execCtx.askOwner = invocation.askOwner;
     // Resolved again for this run: the agent home may have been created, or
     // the variable that names it changed, since the global context was built.
     execCtx.policyDirs = resolvePolicyDirs(execCtx.host);

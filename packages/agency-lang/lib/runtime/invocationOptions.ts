@@ -85,7 +85,27 @@ export type InvocationOptions = {
    *  that serves requests must never copy a request's field into it. The
    *  agent server passes the conversation from its own store. */
   messages?: MessageJSON[];
+  /** Shows a person one interrupt that no handler and no policy rule
+   *  settled, and returns their answer. With it, the run asks and waits
+   *  where it would otherwise pause or, for a function call that cannot
+   *  pause, reject. It is asked only after the whole handler chain has
+   *  run, so it never sees an interrupt a handler approved or rejected.
+   *  It decides nothing itself: rules stay in the policy. A resume does
+   *  not remember it, so the caller passes it again. */
+  askOwner?: AskOwner;
 };
+
+/** One interrupt, as it is shown to the person who answers it. */
+export type UnsettledInterrupt = {
+  effect: string;
+  message: string;
+  data: unknown;
+};
+
+/** A person's answer to one interrupt. */
+export type OwnerAnswer = { type: "approve"; value?: unknown } | { type: "reject"; value?: string };
+
+export type AskOwner = (interrupt: UnsettledInterrupt) => Promise<OwnerAnswer>;
 
 /**
  * A fresh run or a resume, described declaratively for {@link resolveInvocation}.
@@ -155,6 +175,8 @@ export type ResolvedInvocation = {
   inputOverride?: (prompt: string) => Promise<string>;
   /** The job-start listener for this invocation, when the caller sent one. */
   onJobStarted?: (job: HeldJob) => void;
+  /** Who to ask about an unsettled interrupt, when the caller sent one. */
+  askOwner?: AskOwner;
 };
 
 /**
@@ -274,6 +296,7 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
       hostConfig,
       inputOverride,
       onJobStarted,
+      askOwner: request.options?.askOwner,
     };
   }
 
@@ -295,6 +318,7 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
     hostConfig,
     inputOverride,
     onJobStarted,
+    askOwner: request.options?.askOwner,
   };
 }
 

@@ -14,7 +14,11 @@ import {
   type ConnectionStore,
 } from "./connectionStore.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
-import { DEFAULT_VERSION, createAgentHandler } from "./createAgentHandler.js";
+import {
+  DEFAULT_VERSION,
+  createAgentHandler,
+  type AgentHandlerOptions,
+} from "./createAgentHandler.js";
 import type { AgentHandler, AgentRequest } from "./agentHandler.js";
 
 const TMP_ROOT = path.resolve(__dirname, "../../../.agency-tmp");
@@ -112,7 +116,12 @@ export function memoryStore(): ConnectionStore {
   return fileConnectionStore(host);
 }
 
-type AgentOptions = { policy?: Policy; keys?: Record<string, string>; store?: ConnectionStore };
+type AgentOptions = {
+  policy?: Policy;
+  keys?: Record<string, string>;
+  store?: ConnectionStore;
+  askOwner?: AgentHandlerOptions["askOwner"];
+};
 
 export async function agentOn(
   compiledPath: string,
@@ -127,6 +136,7 @@ export async function agentOn(
     policy: options.policy ?? OPEN_DOOR,
     keys: options.keys,
     store: options.store ?? memoryStore(),
+    askOwner: options.askOwner,
     logger,
   });
   const send: TestAgent["send"] = (method, route, connection, body) => {

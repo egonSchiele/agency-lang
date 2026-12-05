@@ -806,6 +806,88 @@ An outermost handler that asks the owner is not a candidate. Fact 7 says no hand
 - [ ] **Step 3: Try candidate B** if A fails any case, and record the same.
 - [ ] **Step 4: Write the result into this plan** as a section named "How the owner is asked", with the chosen mechanism, the cases that pass, and anything the other candidate could not do. Stop for the owner's review.
 
+#### How the owner is asked
+
+Written 2026-12-05, after the experiment. This section waits for the
+owner's review. Task 10 starts after it.
+
+**The mechanism: candidate A.** A run can be given someone to ask, as
+`InvocationOptions.askOwner`. When an interrupt's handler chain ends with
+no approval and no rejection, the runtime calls that function and waits
+for the answer, and the answer becomes the interrupt's answer.
+
+```ts
+const handler = await createAgentHandler("/path/to/bmo.js", {
+  policy,
+  askOwner: async (question) => {
+    // question.caller, question.effect, question.message, question.data
+    return showAlertAndWait(question); // { type: "approve" } or { type: "reject" }
+  },
+});
+```
+
+The code is `askOwnerAbout` in `lib/runtime/interrupts.ts`, called from
+`interruptWithHandlers` between the handler chain and `renderVerdict`.
+
+**The cases that pass.** The experiment's code and its test,
+`lib/serve/agent/agentOwner.integration.test.ts`, are on the branch
+`adit/agent-connect-owner`. All six cases pass:
+
+| Case | The owner is asked | The caller gets |
+| --- | --- | --- |
+| Nothing settled the interrupt, and the owner approves | once, with the caller, the effect, the message, and the data | the tool's value |
+| Nothing settled it, and the owner rejects | once | "The agent's owner declined this call." |
+| A `handle ... with approve` in the program settled it | no | the tool's value |
+| A policy rule rejected it | no | "The call needed an approval that nobody gave." |
+| A policy rule approved it | no | the tool's value |
+| Nothing settled it, and no `askOwner` was given | nobody to ask | "The call needed an approval that nobody gave." |
+
+**The two questions Task 9 asked about candidate A.**
+
+1. *Can the run wait there without breaking the rule that a handler never
+   pauses?* Yes. The wait is after the handler chain has finished, so no
+   handler is running. Nothing is checkpointed: the run is an ordinary
+   function waiting on a promise. A raise from inside a handler function
+   is not asked about, and keeps the refusal it gets today.
+2. *Does a reject from a handler or a policy rule still end things before
+   the owner is asked?* Yes. `askOwnerAbout` returns at once when the
+   chain's outcome is `rejected` or `approved`. The fourth and fifth cases
+   above pin this.
+
+**Candidate B was not tried.** Candidate A passed every case, and B needs
+a way to run a function the `tools` node returned inside a node run.
+
+**What this adds to the interrupt runtime.** One more place an interrupt
+can be answered. Today the order is: handlers and the root policy, then
+either a pause for whoever started the run, or a rejection. With
+`askOwner` set, the last step is "ask this function and wait". The
+function is supplied by the program that starts the run, per run, like
+`inputOverride`. It is never saved in a checkpoint.
+
+This applies to any run that is given `askOwner`, a node run as well as a
+function call. A node run given one asks and waits where it would
+otherwise pause and return a checkpoint.
+
+**What the experiment did not cover.** Task 10 has to settle these:
+
+- **The `tools` and `chat` nodes.** The experiment passes `askOwner` only
+  to a tool call. Passing it to the `tools` node and the `chat` node would
+  make an interrupt there ask the owner too, in place of today's refusal.
+- **An incoming connection that no rule settles.** It is still refused. No
+  run exists at that point, so the handler would call `askOwner` itself.
+- **Time while the owner decides.** A time budget on the run keeps running
+  while it waits, and the caller gives up after ten minutes. If the caller
+  gives up first, a later answer from the owner still resumes the tool on
+  the offering side.
+- **Several calls waiting at once.** Each calls `askOwner` on its own. An
+  app showing alerts can take them in any order. `agency serve agent
+  --interactive` has one terminal, so it has to show one prompt at a time.
+- **Telling the caller it was the owner.** The experiment tells an owner's
+  rejection from a rule's by remembering, per call, that the owner said
+  no. That works, and Task 10 should find a cleaner way.
+- **A raise that expects a value** (`const x = raise ...`). The owner's
+  approval can carry a value, and the experiment has no test for it.
+
 ### Task 10: ask the owner
 
 **Files:**

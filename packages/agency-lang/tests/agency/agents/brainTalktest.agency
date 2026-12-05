@@ -1,0 +1,76 @@
+// The talktest brain from std::agents/brains/talktest, under a scripted
+// model. No case here connects to anything: the one that asks an agent
+// names one that is not running.
+import { askAgent, talktestBrain } from "std::agents/brains/talktest"
+import { AgentSettings } from "std::agents/brains/settings"
+
+// Every model request, in order.
+let calls: any[] = []
+
+callback("onLLMCallStart") as data {
+  calls = [...calls, data]
+}
+
+def settings(): AgentSettings {
+  return {
+    context: "",
+    model: "",
+    provider: "",
+    routerModel: "",
+    routerProvider: "",
+    judgeModel: "",
+    judgeProvider: "",
+    imageModel: "",
+    imageProvider: "",
+    coderTools: []
+  }
+}
+
+def requestHasSystemText(call: any, text: string): boolean {
+  for (message in call.messages) {
+    const content = "${message.content}"
+    if (message.role == "system" && content.includes(text)) {
+      return true
+    }
+  }
+  return false
+}
+
+// The minimal brain's four tools, then the two that ask other agents.
+node offersTheFourToolsAndTheTwo(): string[] {
+  talktestBrain(["say hi"], settings(), [])
+  return [tool.name for tool in calls[0].tools]
+}
+
+// The model is told about other agents, and still gets the coding rules.
+node tellsTheModelAboutOtherAgents(): string {
+  talktestBrain(["say hi"], settings(), [])
+  const talkRules = requestHasSystemText(calls[0], "askAgent sends one a message")
+  const codingRules = requestHasSystemText(calls[0], "You are a coding assistant")
+  return "${talkRules}|${codingRules}"
+}
+
+// The model names an agent and writes a message, and sees no address or key.
+node theModelSeesOnlyTheNameAndTheMessage(): string[] {
+  talktestBrain(["say hi"], settings(), [])
+  for (tool in calls[0].tools) {
+    if (tool.name == "askAgent") {
+      return Object.keys(tool.schema.def.shape)
+    }
+  }
+  return ["no askAgent tool"]
+}
+
+// An agent that is not running is a failure the model can act on, and
+// nothing is connected to, so no interrupt is raised.
+node askingAnAgentThatIsNotRunningFails(): string {
+  handle {
+    const asked = askAgent("no-such-agent-here", "hello")
+    if (asked is failure(reason)) {
+      return reason
+    }
+    return "answered"
+  } with (intr) {
+    return reject("an interrupt was raised: ${intr.effect}")
+  }
+}

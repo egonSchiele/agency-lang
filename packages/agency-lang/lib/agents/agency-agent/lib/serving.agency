@@ -1,0 +1,18 @@
+/** @module
+  @summary `agency agent --serve`: starts the listener that lets other
+  agents on this machine ask about the session's folder.
+*/
+import { _startServing } from "agency-lang/stdlib-lib/agentServe.js"
+
+/** Start answering other agents, and return the line to show the user.
+  A session that cannot serve still runs, and the line says why. */
+export def startServing(wanted: string): string {
+  const started = try _startServing(wanted)
+  if (started is success(name)) {
+    return "Other agents on this machine can ask about this folder as \"${name}\"."
+  }
+  if (started is failure(reason)) {
+    return "This session is not serving: ${reason}"
+  }
+  return ""
+}

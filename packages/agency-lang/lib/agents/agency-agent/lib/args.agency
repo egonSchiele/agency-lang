@@ -79,6 +79,11 @@ export def parseAgentArgs() {
           type: "boolean",
           description: "Record nothing about this session: no log, saved session, or input history. Your messages still go to the model provider."
         },
+        serve: {
+          type: "string",
+          optional: true,
+          description: "Let other agents on this machine ask questions about this folder while you work. A new agent answers them, read-only; your own conversation is not touched. Give a name for other agents to use, or none for the folder's name."
+        },
         "agent-home": {
           type: "string",
           description: "Directory to use instead of ~/.agency-agent for settings, policy, and history (equivalent to the AGENCY_AGENT_HOME env var; the flag wins when both are set)"

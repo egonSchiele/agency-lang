@@ -60,6 +60,8 @@ export const NODE_ONLY = {
   "lib/stdlib/cliJobLine.ts":
     "prints a job's finish line above the REPL's readline prompt and redraws it",
   "lib/stdlib/herdr.ts": "reports the REPL's state to Herdr over its Unix socket",
+  "lib/stdlib/agentServe.ts":
+    "agency agent --serve: opens an http listener and reads the registry of serving sessions, through lib/serve/agent",
   "lib/stdlib/github/testUtils.ts": "a test helper",
   "lib/stdlib/hubClient.ts": "downloads model files to disk (local models)",
   "lib/stdlib/hubDownload.ts": "downloads model files to disk (local models)",

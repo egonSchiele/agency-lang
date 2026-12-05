@@ -57,6 +57,16 @@ You can only turn it on when the agent starts, not partway through a session. It
 alias agent-private='agency agent --incognito'
 ```
 
+## Letting other agents ask about this folder
+
+`agency agent --serve` starts a session that other agents on this machine can ask questions. A new agent in the session's folder answers them. It can read the folder and cannot change it, and it never asks you anything. Your own conversation is not part of it, nothing is printed in your terminal, and you keep working as usual.
+
+Other agents reach the session by the folder's name. `agency agent --serve billing` gives it the name `billing`. Two sessions in one folder get `auth` and `auth-2`.
+
+A session started with `agency agent --brain talktest` has the two tools that ask: `listAgents` and `askAgent`. See [connecting agents](/guide/connecting-agents#asking-the-agent-in-another-folder).
+
+`--serve` needs an interactive session. It cannot be combined with `-p` or `--incognito`.
+
 ## The agent home directory
 
 The agent keeps its state — `settings.json`, `policy.json`, and conversation history — in `~/.agency-agent`. You can point it at a different directory:

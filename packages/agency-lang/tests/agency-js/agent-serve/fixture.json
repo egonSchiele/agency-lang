@@ -1,0 +1,31 @@
+{
+  "names": [
+    "<folder>",
+    "agent-serve-2",
+    "my-billing-app"
+  ],
+  "listedWithoutItself": 0,
+  "wrongKeyRefused": true,
+  "noKeyRefused": true,
+  "offered": 0,
+  "offersChat": true,
+  "wrote": {
+    "success": true,
+    "value": "REPLY: Tool call rejected: \"std::write\" was rejected automatically: this is a non-interactive run and the approval policy has no rule for this effect, so there is no one to ask. Take an approach that does not need this permission, or the user must re-run with a policy that decides \"std::write\"."
+  },
+  "again": {
+    "success": true,
+    "value": "REPLY: 2 user messages so far"
+  },
+  "failedRunAnswered": true,
+  "afterwardsAnswered": true,
+  "askAgentTwice": [
+    "REPLY: 1 user messages so far",
+    "REPLY: 2 user messages so far"
+  ],
+  "answeringToolsIncludeAskAgent": false,
+  "entryMode": "600",
+  "printedInTheSession": "",
+  "noteWritten": false,
+  "entriesLeftAfterExit": []
+}

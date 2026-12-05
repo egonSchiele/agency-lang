@@ -16,19 +16,24 @@ import { applyToolLimits, limitFlagsFromArgs, setStartupLimitFlags } from "./too
 /** Set the run up from the command line. Returns the warnings to show,
   or the reason the run can't start. `oneShot` is `agency agent -p`: a
   run that takes one message and ends. */
-export def setUpSession(args: any, oneShot: boolean): Result<string[]> {
+export def setUpSession(
+  args: any,
+  oneShot: boolean,
+  saveSearchChoice: boolean = true,
+): Result<string[]> {
   // A one-shot run's turn is the whole run, so its model could never read
   // a job it started, and the job would outlive the run.
   setJobToolsOn(!oneShot)
 
   // The preset, then the models: the preset is one of their layers. A run
   // that names no preset, model or effort flag starts from the last
-  // settings the person chose (lastSettings.agency). This is the user's
-  // own terminal, so the search backend the run picks is saved.
+  // settings the person chose (lastSettings.agency). In the user's own
+  // terminal the search backend the run picks is saved. A run that answers
+  // another agent saves nothing (served.agency).
   const started = startPresetAndModels({
     preset: args.flags.preset ?? "",
     flags: startupModelFlags(args),
-    saveSearchChoice: true,
+    saveSearchChoice: saveSearchChoice,
     settings: loadSettings()
   })
   if (isFailure(started)) {

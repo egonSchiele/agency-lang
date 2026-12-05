@@ -13,7 +13,7 @@ import { agencyAgentBrains } from "std::agents/agency"
 import { agentNameFor } from "./lib/agentName.agency"
 import { parseAgentArgs } from "./lib/args.agency"
 import { checkCliBundles } from "./lib/cliTools.agency"
-import { finishUnfinishedTask } from "./lib/endCheck.agency"
+import { answerOneMessage } from "./lib/oneMessage.agency"
 import { mergedPalette } from "./lib/commandPalette.agency"
 import { groundingText, setGrounding } from "./lib/grounding.agency"
 import { getHeader } from "./lib/header.agency"
@@ -28,6 +28,7 @@ import {
   newSessionRecord,
   resumeSession,
  } from "./lib/resume.agency"
+import { startServing } from "./lib/serving.agency"
 import { sessionFacts } from "./lib/sessionFacts.agency"
 import { setSessionFolder } from "./lib/sessionFolder.agency"
 import {
@@ -45,11 +46,8 @@ import {
   setBrainName,
   resolveBrainName,
   resolveStartTarget,
-  runContinueTurn,
-  runTurnResult,
   startTargetsFor,
  } from "./lib/turn.agency"
-import { formatTurnFailure } from "./lib/utils.agency"
 
 /** `agency agent -p`: one message to a session that saves nothing, with
   no one to ask. What no rule decides is declined with a reason the model
@@ -60,33 +58,21 @@ def oneShot(args: any, brainName: string, target: string, prompt: string) {
   // `evalOutputRecorded` events, not from stdout.
   evalValue(prompt)
   const resolved = getPolicyForAgent(args.flags.policy ?? "", args.flags.approve ?? "", args.flags.reject ?? "", false)
-  // Before the policy handler exists, as for a session (`interactive`).
-  setGrounding(groundingText(brainName, args.flags))
-  const handler = cliPolicyHandler(
-    file: resolved.policyFile,
+  const answered = answerOneMessage({
+    brainName: brainName,
+    flags: args.flags,
+    target: target,
+    prompt: prompt,
     policy: resolved.startPolicy,
-    interactive: false,
-  )
-  let reply = ""
-  handle {
-    checkBundles()
-    const result = try runTurnResult(target, prompt)
-    // Not `match`: a match expression inside a block body keeps its value
-    // on the wrong stack, so `reply` would end up null (compiler bug).
-    if (result is success(text)) {
-      reply = text ?? ""
-      // Nobody can say "keep going" to a one-shot run, so a reply that says
-      // work remains gets more turns. A start target runs a program, not
-      // the brain, and has nothing to continue.
-      if (target == "") {
-        reply = finishUnfinishedTask(reply) as message {
-          return runContinueTurn(message)
-        }
-      }
-    } else if (result is failure(problem)) {
-      reply = formatTurnFailure("${problem}")
-    }
-  } with handler
+    policyFile: resolved.policyFile,
+    finishTask: true
+  })
+  if (answered is failure(reason)) {
+    print(color.red(reason))
+    _exit(1)
+    return
+  }
+  const reply = answered.value
   evalOutput(reply)
   print(reply)
   print(color.dim("\nSession cost: $${getCost().toFixed(4)}"))
@@ -163,6 +149,9 @@ def interactive(args: any, brainName: string, startAgent: string, seedPrompt: st
           "Incognito: nothing from this session is logged or saved. Your messages still go to the model provider.",
         ),
       )
+    }
+    if (args.flags.serve != null) {
+      print(color.dim(startServing(args.flags.serve)))
     }
     startInteractive(startAgent, seedPrompt, saveHistory: !incognito)
   } with handler
@@ -254,6 +243,12 @@ node main() {
         "--continue and --resume need an interactive session; one-shot runs are not saved.",
       ),
     )
+    _exit(1)
+  }
+  // Serving lasts as long as a session does, and an incognito session
+  // records nothing, while a served conversation is kept on disk.
+  if (args.flags.serve != null && (isOneShot || args.flags.incognito)) {
+    print(color.red("--serve needs an interactive session that is not --incognito."))
     _exit(1)
   }
   // The launcher already turned logging off; here the agent's own records

@@ -1,0 +1,67 @@
+/** @module
+  @summary Answering one message with nobody to ask: what `agency agent -p`
+  does, and what a session started with `--serve` does for another agent.
+*/
+import { cliPolicyHandler } from "std::policy"
+
+import { checkCliBundles } from "./cliTools.agency"
+import { finishUnfinishedTask } from "./endCheck.agency"
+import { groundingText, setGrounding } from "./grounding.agency"
+import { runContinueTurn, runTurnResult } from "./turn.agency"
+import { formatTurnFailure } from "./utils.agency"
+
+/** What one message is answered with. */
+export type OneMessage = {
+  brainName: string;
+  /** The run's flags, which the grounding reads. */
+  flags: any;
+  /** The `--agent` start target, or "" for the brain itself. */
+  target: string;
+  prompt: string;
+  /** The rules the turn runs under. What no rule decides is declined with
+    a reason the model reads. */
+  policy: any;
+  /** The file the policy handler is given. Nothing is saved to it: a run
+    with nobody to ask records no "always" answer. */
+  policyFile: string;
+  /** Whether a reply that says work remains gets more turns. A one-shot
+    run does this, because nobody can say "keep going". */
+  finishTask: boolean
+}
+
+/** Answer one message, and return the reply. A turn that failed is
+  returned as the text a person would be shown. A failure means the agent
+  could not start, such as a missing packaged file. */
+export def answerOneMessage(one: OneMessage): Result<string> {
+  // Before the policy handler exists, as for a session.
+  setGrounding(groundingText(one.brainName, one.flags))
+  const handler = cliPolicyHandler(file: one.policyFile, policy: one.policy, interactive: false)
+  let reply = ""
+  let problem = ""
+  handle {
+    const bundles = checkCliBundles()
+    if (bundles is failure(reason)) {
+      problem = reason
+    } else {
+      const result = try runTurnResult(one.target, one.prompt)
+      // Not `match`: a match expression inside a block body keeps its value
+      // on the wrong stack, so `reply` would end up null (compiler bug).
+      if (result is success(text)) {
+        reply = text ?? ""
+        // A start target runs a program, not the brain, and has nothing
+        // to continue.
+        if (one.finishTask && one.target == "") {
+          reply = finishUnfinishedTask(reply) as message {
+            return runContinueTurn(message)
+          }
+        }
+      } else if (result is failure(turnProblem)) {
+        reply = formatTurnFailure("${turnProblem}")
+      }
+    }
+  } with handler
+  if (problem != "") {
+    return failure(problem)
+  }
+  return success(reply)
+}

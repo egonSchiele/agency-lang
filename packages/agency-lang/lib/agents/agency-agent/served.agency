@@ -1,0 +1,73 @@
+/*
+ * What a session started with `agency agent --serve` offers other agents:
+ * a conversation with a new agent in the session's folder. The session's
+ * own agent takes no part, and its conversation is never touched. See
+ * docs/dev/agents/agent-serving.md.
+ *
+ * Every message is a run of its own, in the session's process. A run
+ * starts with none of the session's settings, so `chat` sets itself up the
+ * way `agency agent -p` does.
+ */
+import { Caller } from "std::connect"
+import { recommendedAutoApprovePolicy } from "std::policy"
+import { cwd } from "std::system"
+
+import { parseAgentArgs } from "./lib/args.agency"
+import { SESSION_POLICY_PATH } from "./lib/config.agency"
+import { answerOneMessage } from "./lib/oneMessage.agency"
+import { setSessionFolder } from "./lib/sessionFolder.agency"
+import { setUpSession } from "./lib/startup.agency"
+import { setInteractive } from "./lib/trace.agency"
+import { setSilent } from "./lib/traceSettings.agency"
+import { DEFAULT_BRAIN, setBrainName } from "./lib/turn.agency"
+
+/** The most one question may cost. */
+static const QUESTION_COST = $2.00
+
+/** The longest one question may take: under the half hour a caller waits. */
+static const QUESTION_TIME = 25m
+
+// No tools: other agents get the conversation and nothing else.
+public node tools(caller: Caller) {
+  return []
+}
+
+/** Set this run up as a one-shot run in the session's folder. Returns the
+  session's flags, or the reason the agent cannot answer. */
+def setUpAnswer(): Result<any> {
+  // The session's own command line: this run is in its process.
+  const args = parseAgentArgs()
+  // Always the default brain, whatever the session runs. A brain that can
+  // ask other agents would let two sessions ask each other without end.
+  setBrainName(DEFAULT_BRAIN)
+  setAgentCwd(cwd())
+  setSessionFolder(cwd())
+  // Nothing of this run is printed in the session's terminal.
+  setSilent(true)
+  setInteractive(false)
+  const started = setUpSession(args, true, saveSearchChoice: false)
+  if (isFailure(started)) {
+    return started
+  }
+  return success(args.flags)
+}
+
+public node chat(caller: Caller, message: string) {
+  const flags = setUpAnswer()?
+  // The built-in `recommended` policy, whatever the user's own says: their
+  // policy file holds every "always approve" they ever gave, which another
+  // agent's question should not inherit. What it does not approve is
+  // declined, and the session's user is never asked.
+  const answered = guard(cost: QUESTION_COST, time: QUESTION_TIME) {
+    return answerOneMessage({
+      brainName: DEFAULT_BRAIN,
+      flags: flags,
+      target: "",
+      prompt: message,
+      policy: recommendedAutoApprovePolicy,
+      policyFile: SESSION_POLICY_PATH,
+      finishTask: false
+    })
+  }
+  return answered
+}

@@ -1,0 +1,5 @@
+// What Agency code imports to serve an `agency agent` session to other
+// agents on the machine, and to find the sessions that are serving. The
+// work is in lib/serve/agent. See docs/dev/agents/agent-serving.md.
+export { _startServing } from "../serve/agent/serveSession.js";
+export { _servingAddress, _servingAgents } from "../serve/agent/servingRegistry.js";

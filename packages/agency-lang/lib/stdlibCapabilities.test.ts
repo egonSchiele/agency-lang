@@ -130,6 +130,7 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
     "spawntestBrain",
     "scripttestBrain",
     "learntestBrain",
+    "talktestBrain",
     "coordinatorOptions",
     "minimalOptions",
     "simpleOptions",

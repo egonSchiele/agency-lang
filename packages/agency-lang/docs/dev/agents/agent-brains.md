@@ -58,6 +58,9 @@ export def agencyAgent(
     See "The scripttest brain" below.
   - `learntest`: a trial. The minimal brain, plus a tool that learns new
     tools from Agency files on disk. See "The learntest brain" below.
+  - `talktest`: a trial. The minimal brain, plus `listAgents` and
+    `askAgent`, which ask other `agency agent` sessions on the machine
+    that were started with `--serve`. See `agent-serving.md`.
 
   `agencyAgentBrains()` lists them with a one-line description each.
 - `maxCost` and `maxTime` are the budget for the whole call. A negative
@@ -137,7 +140,7 @@ checks this.
 place of the prompt a brain puts on the thread. Missing or `""` means the
 brain's own. Each brain calls `promptFor(settings, OWN)`; the coordinator
 skips reading `coordinator.md` when one is given. A trial brain's primer is
-not its prompt: `spawntest`, `scripttest` and `learntest` keep theirs and
+not its prompt: `spawntest`, `scripttest`, `learntest` and `talktest` keep theirs and
 replace only the minimal brain's coding rules.
 
 `brainPrompt(brain)` returns a brain's own prompt, so a front-end can show

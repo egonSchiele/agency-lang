@@ -94,6 +94,15 @@ const EXPECTED: Record<string, string[]> = {
   // Pins the file being started. The policy, the limits, and the
   // arguments are not pinned.
   "std::spawn": ["dir", "filename"],
+  // Pins the agent being connected to. The name and the callback address
+  // this program gives are not pinned.
+  "std::connect": ["address"],
+  // Pins the agent and the tool. The arguments are not pinned, so one
+  // answer covers every call of that tool on that agent.
+  "std::agentCall": ["address", "tool"],
+  // Never raised: the serving policy is checked against it as data when
+  // another agent asks to connect, so no approval prompt ever offers it.
+  "std::incomingConnection": [],
   "std::git::status": ["cwd/**"],
   "std::git::log": ["cwd/**"],
   "std::git::diff": ["cwd/**"],

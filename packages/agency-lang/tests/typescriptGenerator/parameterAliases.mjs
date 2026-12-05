@@ -349,5 +349,6 @@ export const fetchLike = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {"parameterAliases.agency:fetchLike":{"1":{"line":4,"col":2}}};

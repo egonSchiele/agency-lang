@@ -879,5 +879,6 @@ export const versionedTool = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {"docstrings.agency:add":{},"docstrings.agency:greet":{},"docstrings.agency:calculateArea":{},"docstrings.agency:processData":{},"docstrings.agency:versionedTool":{}};

@@ -763,6 +763,16 @@ export const DIAGNOSTICS = {
     message:
       "Function '{name}' cannot be both destructive and idempotent — those markers are contradictory. Pick one.",
   },
+  publicNodeName: {
+    code: "AG7009",
+    severity: "error",
+    message: "Only nodes named `tools` and `chat` can be public.",
+  },
+  publicNodeParams: {
+    code: "AG7010",
+    severity: "error",
+    message: "A public `{name}` node takes {expected}.",
+  },
   valueArgNotStatic: {
     code: "AG7007",
     severity: "error",

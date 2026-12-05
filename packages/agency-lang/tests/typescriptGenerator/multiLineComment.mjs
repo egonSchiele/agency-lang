@@ -318,5 +318,6 @@ export const greet = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {"multiLineComment.agency:greet":{"1":{"line":8,"col":2}}};

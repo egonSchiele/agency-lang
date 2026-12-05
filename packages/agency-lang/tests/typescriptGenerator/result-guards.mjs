@@ -353,5 +353,6 @@ export const checkValue = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {"result-guards.agency:checkValue":{"1":{"line":1,"col":6},"2":{"line":1,"col":2},"3":{"line":4,"col":2},"2.0":{"line":2,"col":4}}};

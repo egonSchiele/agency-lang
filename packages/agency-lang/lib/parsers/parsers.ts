@@ -1426,7 +1426,8 @@ const FUNCTION_MODIFIER_KEYWORDS = ["export", ...FUNCTION_MARKER_KEYWORDS] as co
 type FunctionModifierKeyword = (typeof FUNCTION_MODIFIER_KEYWORDS)[number];
 
 // The modifiers that may precede `node`.
-const NODE_MODIFIER_KEYWORDS = ["export"] as const;
+const NODE_MODIFIER_KEYWORDS = ["export", "public"] as const;
+type NodeModifierKeyword = (typeof NODE_MODIFIER_KEYWORDS)[number];
 
 /** A declaration name: an identifier hole or a raw name. When the input
  *  starts with `#` there is NO raw-name fallback — otherwise a rejected
@@ -7813,6 +7814,33 @@ export const functionParser: Parser<FunctionDefinition> = label(
   withLoc(_functionParserInner),
 );
 
+// The modifiers that may precede `node`, in any order, each at most once.
+// `public` is a word only here: it is not reserved, so a variable named
+// `public` still parses. A modifier must be followed by a space, and the
+// node parser then needs `node`, so `public = 1` fails here and backtracks.
+const nodeModifiersParser: Parser<Record<NodeModifierKeyword, boolean>> = (input: string) => {
+  let rest = input;
+  const seen = Object.fromEntries(
+    NODE_MODIFIER_KEYWORDS.map((keyword) => [keyword, false]),
+  ) as Record<NodeModifierKeyword, boolean>;
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const keyword of NODE_MODIFIER_KEYWORDS) {
+      if (seen[keyword]) {
+        continue;
+      }
+      const parsed = modifierKeywordParser(keyword)(rest);
+      if (parsed.success && parsed.result) {
+        seen[keyword] = true;
+        rest = parsed.rest;
+        progressed = true;
+      }
+    }
+  }
+  return success(seen, rest);
+};
+
 export const graphNodeParser: Parser<GraphNodeDefinition> = label(
   "a node definition",
   withLoc(
@@ -7821,7 +7849,7 @@ export const graphNodeParser: Parser<GraphNodeDefinition> = label(
       map(
         seqC(
           set("type", "graphNode"),
-          capture(exportKeywordParser, "exported"),
+          capture(nodeModifiersParser, "modifiers"),
           optionalSpaces,
           str("node"),
           many1(space),
@@ -7862,9 +7890,10 @@ export const graphNodeParser: Parser<GraphNodeDefinition> = label(
           ),
         ),
         (result: any) => {
-          const { returnTypeValidated: _rtv, exported: _exp, raises: _raises, ...rest } = result;
+          const { returnTypeValidated: _rtv, modifiers, raises: _raises, ...rest } = result;
           if (_rtv) rest.returnTypeValidated = true;
-          if (_exp) rest.exported = true;
+          if (modifiers.export) rest.exported = true;
+          if (modifiers.public) rest.public = true;
           // Only attach `raises` when a clause was present (optional() yields null).
           if (_raises) rest.raises = _raises;
           return rest;

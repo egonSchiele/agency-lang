@@ -342,5 +342,6 @@ export const checkAge = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {"result-basic.agency:checkAge":{"1":{"line":1,"col":2},"2":{"line":4,"col":2},"1.0":{"line":2,"col":4}}};

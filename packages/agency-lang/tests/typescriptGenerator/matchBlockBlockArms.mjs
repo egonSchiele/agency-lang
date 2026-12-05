@@ -356,6 +356,7 @@ export async function main(x: string, { messages: __invocationMessages, callback
   });
 }
 export const __mainNodeParams = ["x"];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

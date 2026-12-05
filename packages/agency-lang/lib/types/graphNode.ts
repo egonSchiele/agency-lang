@@ -19,6 +19,10 @@ export type GraphNodeDefinition = BaseNode & {
   returnType?: VariableType | null;
   returnTypeValidated?: boolean;
   exported?: boolean;
+  /** `public node`: another agent can reach this node once the program is
+   *  served with `agency serve agent`. See
+   *  docs/dev/hosting/agent-connections.md. */
+  public?: boolean;
   tags?: Tag[];
   docComment?: AgencyMultiLineComment;
   docString?: MultiLineStringLiteral;

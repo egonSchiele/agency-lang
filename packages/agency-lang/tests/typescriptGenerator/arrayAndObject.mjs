@@ -268,5 +268,6 @@ __functionRefReviver.registry = __toolRegistry;
 //  Nested object
 //  Array access
 //  Object property access
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {};

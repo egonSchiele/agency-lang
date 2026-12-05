@@ -325,6 +325,7 @@ export async function main(input: any, { messages: __invocationMessages, callbac
   });
 }
 export const __mainNodeParams = ["input"];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

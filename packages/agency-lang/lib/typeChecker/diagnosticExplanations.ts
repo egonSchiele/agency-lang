@@ -726,6 +726,26 @@ This is the same problem as writing \`interrupt\` directly in the initializer, o
 
 **How to fix:** keep the one marker that describes the function and remove the other.`,
 
+  publicNodeName: `A node was marked \`public\`, but only two public nodes have a meaning. \`public node tools\` returns the functions another agent may call, and \`public node chat\` answers a message from another agent. A program served with \`agency serve agent\` reaches no other node.
+
+**How to fix:** rename the node to \`tools\` or \`chat\`, or remove \`public\`.`,
+
+  publicNodeParams: `A \`public\` node has the wrong parameters. The agent server calls these nodes itself and passes fixed arguments: \`tools\` gets the caller, and \`chat\` gets the caller and the message.
+
+\`\`\`agency
+import { Caller } from "std::connect"
+
+public node tools(caller: Caller) {
+  return []
+}
+
+public node chat(caller: Caller, message: string) {
+  return llm(message)
+}
+\`\`\`
+
+**How to fix:** declare the parameters as shown above.`,
+
   valueArgNotStatic: `A value-parameterized type was instantiated with a plain top-level variable, a parameter, or a local. The validator the compiler generates for a type is module-level JavaScript, and it names a value argument as a bare identifier. A \`static const\` and an imported name are identifiers there. A plain top-level variable lives in the global store and a parameter or local lives on the stack frame, so the generated code cannot reach them and the program would crash at validation time. What works is a literal, a \`static const\`, an imported name, or a value parameter of the enclosing type alias (\`type Above(floor: number) = GreaterThan(floor)\`). A value parameter's default follows the same rule, and may also name an earlier parameter of the same alias.
 
 Mark the variable \`static const\`, or pass a literal:

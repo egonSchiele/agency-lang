@@ -1589,6 +1589,7 @@ export async function main({ messages: __invocationMessages, callbacks: __invoca
   });
 }
 export const __mainNodeParams = [];
+export const __publicNodes = [];
 if (__host.system.isMainModule(import.meta.url)) {
   try {
     const initialState = {

@@ -362,5 +362,6 @@ export const greet = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
+export const __publicNodes = [];
 export default graph
 export const __sourceMap = {"namedArgs.agency:greet":{"1":{"line":1,"col":2}}};

@@ -9,7 +9,7 @@ import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import type { Caller } from "../../runtime/connections/messages.js";
 import { callerLabel } from "./callerLabel.js";
-import { NOT_APPROVED, reply, type AgentReply } from "./replies.js";
+import { COULD_NOT_ANSWER, NOT_APPROVED, reply, type AgentReply } from "./replies.js";
 
 /** What a host is told about a paused call. */
 export type PausedCall = {
@@ -133,7 +133,7 @@ async function finished(
     // A 200 with a failure, and not a 500: the listener may have sent the
     // status already, to keep a long reply alive.
     logger.error(`${describe(run)}: the reply could not be built: ${String(error)}`);
-    return reply(200, { success: false, error: "The agent could not answer." });
+    return reply(200, COULD_NOT_ANSWER);
   }
 }
 

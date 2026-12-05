@@ -7,7 +7,11 @@ import { memoryHost } from "../../host/memoryHost.js";
 import { createLogger } from "../../logger.js";
 import type { Policy } from "../../runtime/policy.js";
 import { safeDeleteDirectoryWithin } from "../../utils.js";
-import { fileConnectionStore, type ConnectionCredentials } from "./connectionStore.js";
+import {
+  fileConnectionStore,
+  type ConnectionCredentials,
+  type ConnectionStore,
+} from "./connectionStore.js";
 import { createAgentHandler } from "./createAgentHandler.js";
 import type { AgentHandler, AgentRequest } from "./agentHandler.js";
 
@@ -51,11 +55,19 @@ export type TestAgent = {
   ) => Promise<TestReply>;
 };
 
+/** A store in memory. Two agents given the same one stand for one server
+ *  before and after a restart. */
+export function memoryStore(): ConnectionStore {
+  const host = memoryHost({ variables: { AGENCY_HOME: "/home/me/.agency" }, files: {} });
+  return fileConnectionStore(host);
+}
+
+type AgentOptions = { policy?: Policy; keys?: Record<string, string>; store?: ConnectionStore };
+
 export async function agentOn(
   compiledPath: string,
-  options: { policy?: Policy; keys?: Record<string, string> } = {},
+  options: AgentOptions = {},
 ): Promise<TestAgent> {
-  const host = memoryHost({ variables: { AGENCY_HOME: "/home/me/.agency" }, files: {} });
   const logged: string[] = [];
   const logger = createLogger("error");
   logger.error = (message: string) => {
@@ -64,7 +76,7 @@ export async function agentOn(
   const handler = await createAgentHandler(compiledPath, {
     policy: options.policy ?? OPEN_DOOR,
     keys: options.keys,
-    store: fileConnectionStore(host),
+    store: options.store ?? memoryStore(),
     logger,
   });
   const send: TestAgent["send"] = (method, route, connection, body) => {

@@ -1,6 +1,7 @@
 // Serves a program's `public` nodes to other agents: Connect, List,
 // Describe, and Call. Each message is a fresh run. The caller is never
-// sent an interrupt, a checkpoint, or an error's detail. See
+// sent an interrupt or a checkpoint. A failure a tool returns is sent as
+// written, and an exception a tool's body threw is such a failure. See
 // docs/dev/hosting/agent-connections.md.
 import type { z } from "zod";
 import type { AgencyFunction } from "../../runtime/agencyFunction.js";
@@ -28,6 +29,7 @@ import {
   type WireTool,
 } from "./messages.js";
 import { CHAT_TOOL_NAME, checkOffered } from "./offeredTools.js";
+import { heldKeyHash, provesName } from "./provesName.js";
 import { toWireTool } from "./wireTool.js";
 
 export type AgentRequest = {
@@ -72,6 +74,8 @@ export type AgentHandlerConfig = {
   dirs: PolicyDirs;
 };
 
+type Route = { kind: "list" } | { kind: "describe"; tool: string } | { kind: "call"; tool: string };
+
 const TOOLS_NODE = "tools";
 const DESCRIBE_ROUTE = /^\/tools\/([^/]+)$/;
 const CALL_ROUTE = /^\/call\/([^/]+)$/;
@@ -79,62 +83,161 @@ const CALL_ROUTE = /^\/call\/([^/]+)$/;
 const DECLINED: ErrorReply = { error: "The agent declined the connection." };
 const NO_CONNECTION: ErrorReply = { error: "This request has no valid connection." };
 const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not be read." };
+const NOT_FOUND: ErrorReply = { error: "Not found" };
 const NOT_APPROVED = "The call needed an approval that nobody gave.";
 const TOOL_FAILED = "The tool failed.";
 
 const reply = (status: number, body: unknown): AgentReply => ({ status, body });
 const notOffered = (name: string): AgentReply =>
   reply(404, { error: `This agent does not offer a tool named ${name}.` });
-const badRequest = (what: string, error: z.ZodError): AgentReply =>
-  reply(400, { error: `${what}: ${error.issues.map((issue) => issue.message).join("; ")}` });
 
-/** True when `key` is the key the serving side holds for `name`. The
- *  caller picks `name`, so the lookup must not find `Object`'s own
- *  members: `keys["constructor"]` is a function. */
-function provesName(keys: Record<string, string>, name: string, key: string | undefined): boolean {
-  if (key === undefined || !Object.hasOwn(keys, name)) {
-    return false;
+/** What a schema found wrong, with the place of each problem. */
+function issuesOf(error: z.ZodError): string {
+  const issues = error.issues.map((issue) => {
+    const where = issue.path.join(".");
+    return where === "" ? issue.message : `${where}: ${issue.message}`;
+  });
+  return issues.join("; ");
+}
+
+/** A 400 that names what is wrong with the caller's own request. */
+const badRequest = (what: string, problem: string): AgentReply =>
+  reply(400, { error: `${what}: ${problem}` });
+
+/** The tool name in a route, or null when it is not valid
+ *  percent-encoding. The caller wrote it, so it must not throw. */
+function decodedName(text: string): string | null {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    // Not valid percent-encoding, so it names no tool.
+    return null;
   }
-  const held = keys[name];
-  return typeof held === "string" && constantTimeStringEqual(held, key);
+}
+
+function routeOf(method: string, path: string): Route | null {
+  if (method === "GET" && path === "/tools") {
+    return { kind: "list" };
+  }
+  const describeMatch = method === "GET" ? path.match(DESCRIBE_ROUTE) : null;
+  const callMatch = method === "POST" ? path.match(CALL_ROUTE) : null;
+  const match = describeMatch ?? callMatch;
+  const tool = match ? decodedName(match[1]) : null;
+  if (tool === null) {
+    return null;
+  }
+  return { kind: describeMatch ? "describe" : "call", tool };
 }
 
 function errorText(error: unknown): string {
   return typeof error === "string" ? error : JSON.stringify(error);
 }
 
+type CheckedArgs = { args: Record<string, unknown> } | { problem: string };
+
+/** The caller's arguments under each parameter's own name, or what is
+ *  wrong with them. Another agent wrote them, so they are checked here,
+ *  before the tool runs:
+ *
+ *  - An alias is renamed to its parameter, as it is for any call from
+ *    outside the program.
+ *  - A name the tool does not take is refused. That includes an argument
+ *    the program bound with `.partial(...)`, which a caller must not set.
+ *  - The values are checked against the tool's own schema. */
+function checkedArgs(tool: AgencyFunction, sent: Record<string, unknown>): CheckedArgs {
+  const params = tool.getUnboundParams();
+  const args: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(sent)) {
+    const param = params.find((each) => each.name === name || each.aliases?.includes(name));
+    if (!param) {
+      return { problem: `${name}: ${tool.name} takes no argument by that name` };
+    }
+    args[param.name] = value;
+  }
+  const schema = tool.toolDefinition?.schema as { safeParse?: unknown } | undefined;
+  if (typeof schema?.safeParse !== "function") {
+    return { args };
+  }
+  const checked = (schema as z.ZodType).safeParse(args);
+  return checked.success ? { args } : { problem: issuesOf(checked.error) };
+}
+
+function listOf(tools: AgencyFunction[], chat: boolean): ListReply {
+  return {
+    offered: tools.map((tool) => ({
+      name: tool.name,
+      description: tool.toolDefinition?.description ?? "",
+    })),
+    chat,
+  };
+}
+
+/** One tool's full description. Throws when the tool has no schema a
+ *  model can be given. */
+function describedTool(tool: AgencyFunction): WireTool {
+  const definition = _describeLearnedFunctions([tool], [tool.name])[0];
+  // The schema already leaves out an argument the program bound with
+  // `.partial(...)`. The parameter list must leave it out too.
+  const unbound = tool.getUnboundParams().map((param) => param.name);
+  const params = definition.params.filter((param) => unbound.includes(param.name));
+  return toWireTool({ ...definition, params });
+}
+
 export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandler {
   const { program, policy, keys, store, logger, dirs } = config;
   const invocation: InvocationOptions = { policy };
 
-  async function connect(request: AgentRequest): Promise<AgentReply> {
-    const parsed = connectRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return badRequest("Not a connect request", parsed.error);
-    }
-    const { name, key, callback } = parsed.data;
-    const caller: Caller = {
-      name,
-      verified: provesName(keys, name, key),
-      address: request.address,
-      callback: callback ?? null,
-    };
-    // Checked as data: no run exists yet, so there is nowhere to raise an
-    // interrupt. A `"*"` rule matches this as it matches any effect.
+  /** Whether the serving policy approves a connection from this caller.
+   *  Checked as data: no run exists when a connection is made, so there is
+   *  nowhere to raise an interrupt. A `"*"` rule matches this as it
+   *  matches any effect. */
+  function admits(caller: Caller): boolean {
     const decision = checkPolicyExplicit(
       policy,
       {
         effect: "std::incomingConnection",
-        message: `${name} wants to connect.`,
+        message: `${caller.name} wants to connect.`,
         data: caller,
         origin: "",
       },
       dirs,
     );
-    if (decision?.type !== "approve") {
+    return decision?.type === "approve";
+  }
+
+  /** Whether a stored connection would still be made today. A connection
+   *  outlives the server that made it, and the keys and the policy can
+   *  change in between. A caller verified by a key that is gone or
+   *  changed, and a caller the policy no longer approves, must connect
+   *  again. */
+  function stillWelcome(connection: StoredConnection): boolean {
+    const { caller, keyHash } = connection;
+    if (caller.verified) {
+      const current = heldKeyHash(keys, caller.name);
+      if (current === null || keyHash === null || !constantTimeStringEqual(current, keyHash)) {
+        return false;
+      }
+    }
+    return admits(caller);
+  }
+
+  async function connect(request: AgentRequest): Promise<AgentReply> {
+    const parsed = connectRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return badRequest("Not a connect request", issuesOf(parsed.error));
+    }
+    const { name, key, callback } = parsed.data;
+    const verified = provesName(keys, name, key);
+    const caller: Caller = {
+      name,
+      verified,
+      address: request.address,
+      callback: callback ?? null,
+    };
+    if (!admits(caller)) {
       return reply(403, DECLINED);
     }
-    const made = await store.create(caller);
+    const made = await store.create(caller, verified ? heldKeyHash(keys, name) : null);
     const body: ConnectReply = { agency: PROTOCOL_VERSION, id: made.id, secret: made.secret };
     return reply(200, body);
   }
@@ -167,61 +270,28 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     return checked.tools;
   }
 
-  async function list(connection: StoredConnection): Promise<AgentReply> {
-    const tools = await offeredTo(connection.caller);
-    if (tools === null) {
-      return reply(500, UNREADABLE_TOOLS);
-    }
-    const body: ListReply = {
-      offered: tools.map((tool) => ({
-        name: tool.name,
-        description: tool.toolDefinition?.description ?? "",
-      })),
-      chat: program.publicNodes.includes(CHAT_TOOL_NAME),
-    };
-    return reply(200, body);
-  }
-
-  async function describe(connection: StoredConnection, name: string): Promise<AgentReply> {
-    const tools = await offeredTo(connection.caller);
-    if (tools === null) {
-      return reply(500, UNREADABLE_TOOLS);
-    }
-    const tool = tools.find((each) => each.name === name);
-    if (!tool) {
-      return notOffered(name);
-    }
+  function describe(tool: AgencyFunction): AgentReply {
     let described: WireTool;
     try {
-      described = toWireTool(_describeLearnedFunctions([tool], [name])[0]);
+      described = describedTool(tool);
     } catch (error) {
-      logger.error(`tool ${name} cannot be described: ${String(error)}`);
+      logger.error(`tool ${tool.name} cannot be described: ${String(error)}`);
       return reply(500, UNREADABLE_TOOLS);
     }
     return reply(200, described);
   }
 
-  async function call(
-    connection: StoredConnection,
-    name: string,
-    body: unknown,
-  ): Promise<AgentReply> {
+  async function call(tool: AgencyFunction, body: unknown): Promise<AgentReply> {
     const parsed = callRequestSchema.safeParse(body);
     if (!parsed.success) {
-      return badRequest("Not a call request", parsed.error);
+      return badRequest("Not a call request", issuesOf(parsed.error));
     }
-    const tools = await offeredTo(connection.caller);
-    if (tools === null) {
-      return reply(500, UNREADABLE_TOOLS);
+    const checked = checkedArgs(tool, parsed.data.args);
+    if ("problem" in checked) {
+      return badRequest(`Not valid arguments for ${tool.name}`, checked.problem);
     }
-    // Looked up in what `tools` returned for this caller just now, so a
-    // caller can only run what it is offered at this moment.
-    const tool = tools.find((each) => each.name === name);
-    if (!tool) {
-      return notOffered(name);
-    }
-    const outcome = await program.runFunction(tool, parsed.data.args, invocation);
-    return reply(200, callReplyFor(name, outcome));
+    const outcome = await program.runFunction(tool, checked.args, invocation);
+    return reply(200, callReplyFor(tool.name, outcome));
   }
 
   function callReplyFor(name: string, outcome: ServedInvocationOutcome<unknown>): CallReply {
@@ -230,40 +300,64 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return { success: false, error: TOOL_FAILED };
     }
     const value = outcome.value;
-    if (isFailure(value)) {
-      if (value.rejected) {
-        // The rejection's own message can name the effect, so it stays here.
-        logger.error(`tool ${name} was not approved: ${errorText(value.error)}`);
-        return { success: false, error: NOT_APPROVED };
-      }
-      return { success: false, error: errorText(value.error) };
+    if (program.hasInterrupts(value)) {
+      // A served function call rejects what nobody answered, so this
+      // should not happen. If it ever does, the interrupts carry a
+      // checkpoint, and they stay here.
+      logger.error(`tool ${name} returned interrupts, which were not sent`);
+      return { success: false, error: NOT_APPROVED };
     }
-    return { success: true, value: isSuccess(value) ? value.value : value };
+    if (!isFailure(value)) {
+      return { success: true, value: isSuccess(value) ? value.value : value };
+    }
+    if (value.rejected) {
+      // The rejection's own message can name the effect, so it stays here.
+      logger.error(`tool ${name} was not approved: ${errorText(value.error)}`);
+      return { success: false, error: NOT_APPROVED };
+    }
+    // Any other failure is sent as written. That includes the message of an
+    // exception the tool's body threw: the runtime turns one into a failure
+    // that nothing here can tell from `failure("no workouts")`. See "What
+    // a caller is sent" in the dev doc.
+    return { success: false, error: errorText(value.error) };
+  }
+
+  /** The connection a request names, when it is known, its secret is
+   *  right, and it would still be made today. */
+  async function connectionOf(request: AgentRequest): Promise<StoredConnection | null> {
+    if (!request.connection) {
+      return null;
+    }
+    const connection = await store.open(request.connection.id, request.connection.secret);
+    return connection !== null && stillWelcome(connection) ? connection : null;
   }
 
   return async (request) => {
-    const { method, path } = request;
-    if (method === "POST" && path === "/connect") {
+    if (request.method === "POST" && request.path === "/connect") {
       return connect(request);
     }
-    const describeMatch = method === "GET" ? path.match(DESCRIBE_ROUTE) : null;
-    const callMatch = method === "POST" ? path.match(CALL_ROUTE) : null;
-    const isList = method === "GET" && path === "/tools";
-    if (!isList && !describeMatch && !callMatch) {
-      return reply(404, { error: "Not found" });
+    const route = routeOf(request.method, request.path);
+    if (route === null) {
+      return reply(404, NOT_FOUND);
     }
-    const connection = request.connection
-      ? await store.open(request.connection.id, request.connection.secret)
-      : null;
+    const connection = await connectionOf(request);
     if (connection === null) {
       return reply(401, NO_CONNECTION);
     }
-    if (isList) {
-      return list(connection);
+    // `tools` runs again for every message, and a tool is looked up in what
+    // it returned for this caller just now. A caller can only list,
+    // describe, or run what it is offered at this moment.
+    const tools = await offeredTo(connection.caller);
+    if (tools === null) {
+      return reply(500, UNREADABLE_TOOLS);
     }
-    if (describeMatch) {
-      return describe(connection, decodeURIComponent(describeMatch[1]));
+    if (route.kind === "list") {
+      return reply(200, listOf(tools, program.publicNodes.includes(CHAT_TOOL_NAME)));
     }
-    return call(connection, decodeURIComponent(callMatch![1]), request.body);
+    const tool = tools.find((each) => each.name === route.tool);
+    if (!tool) {
+      return notOffered(route.tool);
+    }
+    return route.kind === "describe" ? describe(tool) : call(tool, request.body);
   };
 }

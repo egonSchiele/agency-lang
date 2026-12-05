@@ -18,7 +18,8 @@ export type ServeAgentOptions = {
   keys?: string;
 };
 
-const keysSchema = z.record(z.string(), z.string());
+// An empty key is refused: it would verify any caller that sent nothing.
+const keysSchema = z.record(z.string(), z.string().min(1));
 
 /** The keys file: one key per known caller, by name. */
 function readKeys(file: string | undefined): Record<string, string> {
@@ -33,7 +34,7 @@ function readKeys(file: string | undefined): Record<string, string> {
   }
   const keys = keysSchema.safeParse(parsed);
   if (!keys.success) {
-    throw new Error(`the keys file ${file} must be a JSON object of names to keys`);
+    throw new Error(`the keys file ${file} must be a JSON object of names to keys, none empty`);
   }
   return keys.data;
 }

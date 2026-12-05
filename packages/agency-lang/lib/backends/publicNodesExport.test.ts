@@ -26,3 +26,21 @@ describe("the compiled module lists its public nodes", () => {
     expect(publicNodesLine("node tools() {\n  return []\n}\n")).toBe("const__publicNodes=[];");
   });
 });
+
+// The type checker is off by default. What a program offers to other
+// agents must not depend on that setting, so these are refused anyway.
+describe("a public node the agent server does not know is refused with the checker off", () => {
+  const errorsOf = (source: string): string => {
+    const result = compileSource(CALLER + source, {});
+    if (result.success) throw new Error("the program compiled");
+    return result.errors.join("\n");
+  };
+
+  it("refuses a public node with another name", () => {
+    expect(errorsOf("public node admin(caller: Caller) {\n  return 1\n}\n")).toContain("AG7009");
+  });
+
+  it("refuses a public tools node with no caller", () => {
+    expect(errorsOf("public node tools() {\n  return []\n}\n")).toContain("AG7010");
+  });
+});

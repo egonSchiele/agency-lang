@@ -69,8 +69,6 @@ export type NodeSymbol = {
   returnType: VariableType | null;
   returnTypeValidated?: boolean;
   exported?: boolean;
-  /** Declared `public node`. */
-  public?: boolean;
   interruptEffects?: InterruptEffect[];
   /** The subset of `interruptEffects` that nothing inside the callable answers
    *  with a handler. See `collectUnansweredFacts`. */
@@ -460,7 +458,6 @@ export function classifySymbols(program: AgencyProgram): FileSymbols {
           returnType: node.returnType ?? null,
           returnTypeValidated: node.returnTypeValidated,
           exported: !!node.exported,
-          public: !!node.public,
           interruptEffects: collectDirectInterruptEffects(declaredName(node.nodeName), node.body),
           unansweredEffects: collectDirectUnansweredEffects(declaredName(node.nodeName), node.body),
           capabilities: declaredCapabilities[declaredName(node.nodeName)] ?? [],

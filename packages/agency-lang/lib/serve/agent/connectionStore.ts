@@ -22,6 +22,10 @@ const storedConnectionSchema = z.object({
   id: z.string(),
   secretHash: z.string(),
   caller: callerSchema,
+  /** A hash of the key that verified the caller, or null for a caller
+   *  that proved no name. The handler checks it against the keys it holds
+   *  now, so removing or changing a key ends the connections it made. */
+  keyHash: z.string().nullable(),
   createdAt: z.number(),
   messages: z.array(z.unknown()),
 });
@@ -34,7 +38,8 @@ export type StoredConnection = Omit<z.infer<typeof storedConnectionSchema>, "mes
 export type ConnectionCredentials = { id: string; secret: string };
 
 export type ConnectionStore = {
-  create(caller: Caller): Promise<ConnectionCredentials>;
+  /** `keyHash` is a hash of the key that verified the caller, or null. */
+  create(caller: Caller, keyHash: string | null): Promise<ConnectionCredentials>;
   /** The connection, or null when the id is unknown or the secret is wrong. */
   open(id: string, secret: string): Promise<StoredConnection | null>;
   saveMessages(id: string, messages: MessageJSON[]): Promise<void>;
@@ -89,9 +94,16 @@ export function fileConnectionStore(host: Host): ConnectionStore {
     if ((await host.files.stat(root, CONNECTION_FILE)) === null) {
       return null;
     }
-    const parsed = storedConnectionSchema.safeParse(
-      JSON.parse(await host.files.readText(root, CONNECTION_FILE)),
-    );
+    let stored: unknown;
+    try {
+      stored = JSON.parse(await host.files.readText(root, CONNECTION_FILE));
+    } catch {
+      // A file that is not JSON is not a connection this code wrote. The
+      // schema below refuses `undefined`, so the caller gets the same
+      // answer as for an unknown id.
+      stored = undefined;
+    }
+    const parsed = storedConnectionSchema.safeParse(stored);
     return parsed.success ? (parsed.data as StoredConnection) : null;
   }
 
@@ -101,7 +113,7 @@ export function fileConnectionStore(host: Host): ConnectionStore {
   }
 
   return {
-    async create(caller) {
+    async create(caller, keyHash) {
       const id = await newFolder(await openConnectionsDir());
       const secret = toHex(host.random.bytes(CONNECTION_SECRET_BYTES));
       // The store keeps the hash and not the secret, so a copy of the
@@ -110,6 +122,7 @@ export function fileConnectionStore(host: Host): ConnectionStore {
         id,
         secretHash: sha256Hex(secret),
         caller,
+        keyHash,
         createdAt: host.clock.now(),
         messages: [],
       });

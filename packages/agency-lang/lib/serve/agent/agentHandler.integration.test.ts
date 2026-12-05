@@ -4,6 +4,7 @@ import {
   OPEN_DOOR,
   agentOn,
   compileFixtures,
+  memoryStore,
   removeFixtures,
   type Fixture,
 } from "./agentTestHelpers.js";
@@ -57,12 +58,20 @@ const OFFERING =
     '  return failure("no workouts")',
     "}",
     "",
+    "def crash(): string {",
+    '  """',
+    "  Throw, the way a tool with a bug does.",
+    '  """',
+    "  const nothing: any = null",
+    "  return nothing.secretField.more",
+    "}",
+    "",
     "def offered(caller: Caller): any[] {",
     '  if (caller.address == "" || caller.callback == "refuse") {',
     "    return []",
     "  }",
     '  if (caller.verified && caller.name == "perry") {',
-    "    return [greet, secretNote, needsApproval, selfApproved]",
+    "    return [greet, secretNote, needsApproval, selfApproved, crash]",
     "  }",
     '  if (caller.name == "bound") {',
     '    return [greet.partial(name: "Ada")]',
@@ -148,15 +157,11 @@ describe("the agent handler", () => {
       expect((await agent.connect("anyone")).status).toBe(200);
     });
 
-    it("does not verify a name that is a member of Object", async () => {
-      const agent = await offering();
-      const { connection } = await agent.connect("constructor", { key: "anything" });
-      // An unverified caller is offered the two public tools, not perry's.
+    it("does not verify a name whose key is empty", async () => {
+      const agent = await offering({ keys: { perry: "" } });
+      const { connection } = await agent.connect("perry", { key: "" });
       const list = await agent.send("GET", "/tools", connection);
-      expect(list.body.offered.map((each: { name: string }) => each.name)).toEqual([
-        "greet",
-        "noWorkouts",
-      ]);
+      expect(list.body.offered).toHaveLength(2);
     });
 
     it("refuses a body that is not a connect request", async () => {
@@ -188,7 +193,22 @@ describe("the agent handler", () => {
       const agent = await offering();
       const { connection } = await agent.connect("perry", { key: "perry-key" });
       const list = await agent.send("GET", "/tools", connection);
-      expect(list.body.offered).toHaveLength(4);
+      expect(list.body.offered).toHaveLength(5);
+    });
+
+    it("describes a tool with a bound argument without that argument", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("bound");
+      const described = await agent.send("GET", "/tools/greet", connection);
+      expect(described.body.params).toEqual([]);
+      expect(described.body.inputSchema.properties).toEqual({});
+    });
+
+    it("answers 404 for a tool name that is not valid percent-encoding", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("tester");
+      const described = await agent.send("GET", "/tools/%E0%A4%A", connection);
+      expect(described.status).toBe(404);
     });
 
     it("does not verify a known name sent with the wrong key", async () => {
@@ -302,6 +322,48 @@ describe("the agent handler", () => {
         success: false,
         error: "The call needed an approval that nobody gave.",
       });
+      // The rule rejected it. The run did not get as far as having nobody
+      // to ask.
+      expect(agent.logged.join("\n")).not.toContain("cannot pause to ask");
+    });
+
+    // Pinned on purpose. The runtime turns an exception in a tool's body
+    // into a failure that looks like one the tool returned, so its message
+    // reaches the caller. The dev doc says so under "What a caller is
+    // sent". A change here should be a decision.
+    it("sends the message of an exception a tool threw, as it sends any failure", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("perry", { key: "perry-key" });
+      const reply = await agent.send("POST", "/call/crash", connection, { args: {} });
+      expect(reply.body.success).toBe(false);
+      expect(reply.body.error).toContain("secretField");
+    });
+
+    it("refuses an argument of the wrong type, and says which", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("tester");
+      const reply = await agent.send("POST", "/call/greet", connection, {
+        args: { name: { a: 1 } },
+      });
+      expect(reply.status).toBe(400);
+      expect(reply.body.error).toContain("name");
+    });
+
+    it("refuses a call with a missing argument, and says which", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("tester");
+      const reply = await agent.send("POST", "/call/greet", connection, { args: {} });
+      expect(reply.status).toBe(400);
+      expect(reply.body.error).toContain("name");
+    });
+
+    it("refuses an argument the program already bound", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("bound");
+      const reply = await agent.send("POST", "/call/greet", connection, {
+        args: { name: "Mallory" },
+      });
+      expect(reply.status).toBe(400);
     });
 
     it("does not overrule an approval from the program's own handler", async () => {
@@ -322,14 +384,19 @@ describe("the agent handler", () => {
   describe("a tool list the handler cannot use", () => {
     const unreadable = { error: "This agent's tool list could not be read." };
 
-    for (const name of ["duplicates", "notAList", "namedChat"]) {
+    const refused = [
+      { name: "duplicates", why: 'two functions named "greet"' },
+      { name: "notAList", why: "did not return a list" },
+      { name: "namedChat", why: 'a function named "chat"' },
+    ];
+    for (const { name, why } of refused) {
       it(`refuses ${name} and logs why`, async () => {
         const agent = await agentOn(fixture.compiledPath(name));
         const { connection } = await agent.connect("tester");
         const list = await agent.send("GET", "/tools", connection);
         expect(list.status).toBe(500);
         expect(list.body).toEqual(unreadable);
-        expect(agent.logged.join("\n")).not.toBe("");
+        expect(agent.logged.join("\n")).toContain(why);
       });
     }
 
@@ -343,6 +410,45 @@ describe("the agent handler", () => {
       expect(text).not.toContain("checkpoint");
       expect(text).not.toContain("app::confirm");
       expect(agent.logged.join("\n")).toContain("app::confirm");
+    });
+  });
+
+  describe("a connection made before the server's settings changed", () => {
+    it("is refused once the caller's key is removed", async () => {
+      const store = memoryStore();
+      const before = await offering({ store });
+      const { connection } = await before.connect("perry", { key: "perry-key" });
+      expect((await before.send("GET", "/tools", connection)).status).toBe(200);
+
+      const after = await offering({ store, keys: {} });
+      expect((await after.send("GET", "/tools", connection)).status).toBe(401);
+    });
+
+    it("is refused once the caller's key is changed", async () => {
+      const store = memoryStore();
+      const before = await offering({ store });
+      const { connection } = await before.connect("perry", { key: "perry-key" });
+
+      const after = await offering({ store, keys: { perry: "a-new-key" } });
+      expect((await after.send("GET", "/tools", connection)).status).toBe(401);
+    });
+
+    it("is refused once the policy no longer approves the caller", async () => {
+      const store = memoryStore();
+      const before = await offering({ store });
+      const { connection } = await before.connect("tester");
+
+      const after = await offering({ store, policy: {} });
+      expect((await after.send("GET", "/tools", connection)).status).toBe(401);
+    });
+
+    it("still works for an unverified caller when the keys change", async () => {
+      const store = memoryStore();
+      const before = await offering({ store });
+      const { connection } = await before.connect("tester");
+
+      const after = await offering({ store, keys: {} });
+      expect((await after.send("GET", "/tools", connection)).status).toBe(200);
     });
   });
 

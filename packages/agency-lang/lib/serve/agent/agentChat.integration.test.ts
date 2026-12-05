@@ -7,6 +7,8 @@ import {
   type Fixture,
   type ModelStep,
 } from "./agentTestHelpers.js";
+import { approve, reject } from "../../runtime/interruptResponse.js";
+import type { PausedCall } from "./pausedCalls.js";
 
 const HEAD = [
   'import { Caller } from "std::connect"',
@@ -184,6 +186,92 @@ describe("chat with an agent", () => {
 
     await say(connection, "hello again");
     expect(model.requests[model.requests.length - 1]).not.toContain("pause please");
+  });
+
+  describe("a turn that waits for the owner", () => {
+    /** A chatty agent whose host records each paused call. The model calls
+     *  `askFirst` when told to pause, and otherwise answers "re: <message>". */
+    async function waiting() {
+      const compiled = fixture.compiledPath("chatty");
+      const seen: PausedCall[] = [];
+      let told: () => void = () => {};
+      const agent = await agentOn(compiled, {
+        onUnansweredInterrupts: (paused) => {
+          seen.push(paused);
+          told();
+        },
+      });
+      const model = await scriptModel(compiled, (request) => {
+        const messages = JSON.parse(request) as { role: string; content: string }[];
+        const last = messages[messages.length - 1];
+        if (last.role === "user" && last.content === "pause please") {
+          return [{ name: "askFirst", args: {} }];
+        }
+        return last.role === "user" ? `re: ${last.content}` : "it went on";
+      });
+      const { connection } = await agent.connect("tester");
+      const say = (message: string, signal?: AbortSignal) =>
+        agent.send("POST", "/chat", connection, { message }, signal);
+      /** The next paused call the host is told of. */
+      const paused = () =>
+        new Promise<PausedCall>((resolve) => {
+          told = () => resolve(seen[seen.length - 1]);
+        });
+      return { agent, model, say, paused };
+    }
+
+    it("replies once the owner approves, and remembers the turn", async () => {
+      const { agent, model, say, paused } = await waiting();
+      const next = paused();
+      const reply = say("pause please");
+      const held = await next;
+      expect(held.call).toEqual({ type: "chat" });
+      expect(held.interrupts[0].effect).toBe("app::confirm");
+      await agent.agent.respondToInterrupts(held.interrupts, [approve()]);
+      expect((await reply).body).toEqual({ success: true, value: "it went on" });
+
+      await say("hello again");
+      expect(model.requests[model.requests.length - 1]).toContain("pause please");
+    });
+
+    it("refuses another message while the turn waits", async () => {
+      const { agent, say, paused } = await waiting();
+      const next = paused();
+      const reply = say("pause please");
+      const held = await next;
+      const second = await say("two");
+      expect(second.status).toBe(409);
+      await agent.agent.respondToInterrupts(held.interrupts, [approve()]);
+      await reply;
+      expect((await say("three")).status).toBe(200);
+    });
+
+    it("drops the turn of a caller that left, and takes the next message", async () => {
+      const { agent, model, say, paused } = await waiting();
+      const gone = new AbortController();
+      const next = paused();
+      const reply = say("pause please", gone.signal);
+      const held = await next;
+      gone.abort();
+      await reply;
+      expect(await agent.agent.respondToInterrupts(held.interrupts, [approve()])).toEqual({
+        type: "nobodyWaiting",
+      });
+      expect((await say("hello again")).status).toBe(200);
+      expect(model.requests[model.requests.length - 1]).not.toContain("pause please");
+    });
+
+    it("drops a turn the owner rejects", async () => {
+      const { agent, model, say, paused } = await waiting();
+      const next = paused();
+      const reply = say("pause please");
+      const held = await next;
+      await agent.agent.respondToInterrupts(held.interrupts, [reject()]);
+      expect((await reply).body).toEqual({ success: false, error: "The call was not approved." });
+
+      await say("hello again");
+      expect(model.requests[model.requests.length - 1]).not.toContain("pause please");
+    });
   });
 
   describe("a program with no chat node", () => {

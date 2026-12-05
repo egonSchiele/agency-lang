@@ -8,6 +8,7 @@
 
 import { defaultHost } from "#default-host";
 import { color } from "@/utils/termcolors.js";
+import { stripControlCharacters } from "@/utils/controlCharacters.js";
 import { EFFECT_WIDE_ROWS } from "./interruptPromptTable.js";
 import type { PromptDecision, PromptOptionRow } from "./interruptPromptTable.js";
 import { approve, reject } from "./interruptResponse.js";
@@ -106,9 +107,15 @@ export function parseValueAnswer(raw: string): InterruptResponse {
 // effect name over a horizontal rule (both cyan), then the message in bold,
 // then the interrupt's data pretty-printed — omitted entirely when there is
 // none (null/undefined or an empty object). Exported for unit tests.
+//
+// The message can hold text from outside the program, such as an argument
+// another agent sent to a served tool. Its control characters are replaced,
+// so it cannot move the cursor or redraw the question. The data is already
+// safe: JSON escapes them.
 export function formatInterruptPrompt(intr: Intr): string {
   const rule = "─".repeat(Math.max(intr.effect.length, 36));
-  const lines = ["", color.cyan(intr.effect), color.cyan(rule), "", color.bold(intr.message)];
+  const message = stripControlCharacters(intr.message);
+  const lines = ["", color.cyan(intr.effect), color.cyan(rule), "", color.bold(message)];
   const hasData =
     intr.data != null && !(typeof intr.data === "object" && Object.keys(intr.data).length === 0);
   if (hasData) {

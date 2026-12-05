@@ -21,6 +21,7 @@ import { initPlanForModule } from "@/backends/typescriptGenerator.js";
 import { resolveImports } from "@/preprocessors/importResolver.js";
 import { resolveReExports } from "@/preprocessors/resolveReExports.js";
 import { liftCallbackBlocks } from "@/preprocessors/liftCallbacks.js";
+import { addOfferedCallNode } from "@/preprocessors/addOfferedCallNode.js";
 import { decoratorProblems } from "@/preprocessors/decoratorDesugar.js";
 import { expandSplices } from "@/preprocessors/expandSplices.js";
 import { formatSpliceDiagnostic } from "./splice/report.js";
@@ -33,6 +34,7 @@ import { asyncRefusals } from "@/typeChecker/asyncChecks.js";
 import { gotoRefusals } from "@/typeChecker/gotoChecks.js";
 import { codeFromStringRefusals, namesOwnedBy } from "@/typeChecker/codeFromStrings.js";
 import { publicNodeRefusals } from "@/typeChecker/publicNodes.js";
+import { compilerHelperRefusals } from "@/typeChecker/compilerHelperNames.js";
 import type { TypeCheckError } from "@/typeChecker/types.js";
 import {
   agencyImportTargets,
@@ -465,7 +467,7 @@ export class BuildSession {
     // Lift `callback("onX") { ... }` block bodies to top-level defs.
     // Must run BEFORE buildCompilationUnit and typecheck so the lifted defs
     // appear in functionDefinitions and get their bodies typechecked.
-    const liftedProgram = liftCallbackBlocks(resolvedProgram);
+    const liftedProgram = addOfferedCallNode(liftCallbackBlocks(resolvedProgram));
     const info = buildCompilationUnit(liftedProgram, symbolTable, absoluteInputFile, contents);
     checkDecoratorsOrExit(liftedProgram, info, absoluteInputFile);
     checkTreeRefusalsOrExit(liftedProgram, info, absoluteInputFile);
@@ -672,7 +674,8 @@ function checkDecoratorsOrExit(
  *  call the async lowering cannot take. AG1036 marks a `goto` inside a
  *  block, which would end only the block and then crash when the block
  *  releases its frame. AG4014 refuses `eval` and `Function`, which no
- *  program may name whatever its settings. */
+ *  program may name whatever its settings. AG4002 refuses a binding that
+ *  would take the place of a function the compiler's own code calls. */
 function checkTreeRefusalsOrExit(
   program: AgencyProgram,
   info: CompilationUnit,
@@ -684,6 +687,7 @@ function checkTreeRefusalsOrExit(
     ...gotoRefusals(program.nodes),
     ...codeFromStringRefusals(program.nodes, namesOwnedBy(program.nodes, info)),
     ...publicNodeRefusals(program.nodes),
+    ...compilerHelperRefusals(program.nodes, absPath),
   ].map((error) => ({ ...error, file: absPath }));
   if (errors.length === 0) return;
   console.error(formatErrors(errors));

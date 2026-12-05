@@ -52,6 +52,9 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/serve/agent/offeredTools.ts` | The checks on what a `tools` node returned. |
 | `lib/serve/agent/agentHandler.ts` | The handler: Connect, List, Describe, Call. |
 | `lib/serve/agent/agentChat.ts` | The Chat message. |
+| `lib/preprocessors/addOfferedCallNode.ts` | Adds the node a tool another agent called runs in. |
+| `lib/serve/agent/pausedCalls.ts` | The calls that paused, the host's callback, and `respondToInterrupts`. |
+| `lib/serve/agent/ownerPrompt.ts` | The terminal prompt behind `--interactive`. |
 | `lib/serve/agent/replies.ts` | What the handler and its chat part share to build a reply. |
 | `lib/serve/agent/createAgentHandler.ts` | Loads a compiled program and builds the handler. Exported from `agency-lang/serve`. |
 | `lib/serve/agent/agentServer.ts` | The HTTP listener in front of a handler. |
@@ -107,7 +110,8 @@ Connect reply carries as `agency`.
 ## Each message is a fresh run
 
 List, Describe, and Call each run the `tools` node, and Call then runs one
-function. Each is its own run with its own copy of every global
+function, inside a second run. Each is its own run with its own copy of
+every global
 (`docs/site/guide/state-isolation.md`). Two callers never share state, and
 two calls from one caller do not either.
 
@@ -200,14 +204,160 @@ through `InvocationOptions.policy`.
 - A rule that approves an interrupt settles it. The caller never learns
   it was raised.
 - A rule that rejects it makes the tool fail.
-- An interrupt nobody answers is rejected.
+- An interrupt that no handler and no rule settles goes to the agent's
+  owner, when the host can ask them. See "Asking the owner". With nobody
+  to ask, it is rejected.
 
 The caller is never sent an interrupt, its data, or a checkpoint.
 
-**A function run from outside a node rejects what nobody answered.** This
-covers every host that calls an exported function: this server,
-`agency serve http`, `agency serve mcp`, and an app that calls a module's
-`__invokeFunction`. Such a call runs one time with no node to pause at.
+## Asking the owner
+
+### A tool runs inside a node
+
+A function run from outside a node cannot pause, because a checkpoint
+names the node to restart. So the compiler adds one node to every file
+that has `public node tools` (`lib/preprocessors/addOfferedCallNode.ts`):
+
+```agency
+node __callOffered(tool: any, args: any) {
+  return _invokeOffered(tool, args)
+}
+```
+
+The handler runs a tool another agent called with
+`program.runNode("__callOffered", { tool, args })`. An interrupt nobody
+settled then pauses the run the ordinary way, and the node returns its
+interrupts with their checkpoint.
+
+- The node is built as a tree. The parser refuses every name that starts
+  with `__` (`docs/dev/language/reserved-names.md`), so text would not
+  parse, and no program can define this node itself.
+- `_invokeOffered` is a prelude function in `stdlib/index.agency`, as
+  `_guard` is for the guard construct. It calls a function value with its
+  arguments given by name.
+- **A program may not bind `_invokeOffered` or `_guard`.** A `def`, a
+  global, a type, or an import of either name at the top of a file would
+  be what the compiler's code calls. Keeping the prelude import does not
+  stop it: esbuild drops an import that a declaration of the same name
+  replaces. So both compile paths refuse such a program with AG4002
+  (`compilerHelperRefusals` in `lib/typeChecker/compilerHelperNames.ts`),
+  with the type checker on or off.
+- The pass runs right after `liftCallbackBlocks`, in both places that
+  runs: `lib/compiler/prepareProgram.ts` and `lib/compiler/buildSession.ts`.
+- The node is not exported and is not in `__publicNodes`.
+- The compiled file exports `__offeredCallNode` when the node was added.
+  `createAgentHandler` refuses a file without it and says to recompile.
+
+### The host is told, and answers later
+
+```ts
+const agent = await createAgentHandler("dist/agent/agent.js", {
+  policy,
+  onUnansweredInterrupts: async ({ caller, call, interrupts }) => {
+    await showCard({ caller, call, interrupts });
+  },
+});
+
+// when the person answers:
+await agent.respondToInterrupts(interrupts, [approve()]);
+```
+
+This is the way any TypeScript host answers an interrupt: the run stops,
+its interrupts come back as data, and the host resumes it
+(`docs/site/guide/interrupts-from-typescript.md`). The handler started the
+run, so the callback is how the host learns that it stopped. The callback
+decides nothing and returns nothing the handler reads.
+
+`lib/serve/agent/pausedCalls.ts` keeps one entry for each paused call,
+keyed by the first interrupt's id. The entry holds the interrupts the run
+returned, the function that answers the caller's open request, and the
+request's signal.
+
+- **The handler does not wait for the callback.** It stores the entry and
+  then calls. `respondToInterrupts` returns `pausedAgain` as soon as a
+  second pause is stored. A host whose callback answers one paused call at
+  a time would otherwise wait on itself: the second callback for the first
+  to end, the first for `respondToInterrupts`, and `respondToInterrupts`
+  for the second.
+- **A resume starts from what the entry holds.** The host's array only
+  finds the entry. A host that stored the interrupts and read them back
+  passes a different array, and that array is not what gets resumed. The
+  entry's objects are the ones the callback was given, so a host that
+  edits those in place does change what is resumed.
+- **A call that pauses after its caller left is not kept.** The host is
+  not told, and nothing is resumed.
+- **A reply that cannot be built still answers the caller.** A chat turn's
+  save can fail after its resume. The caller then gets a 500, and the
+  connection's "one Chat at a time" mark is released.
+- **An entry is taken out before its resume starts.** A second answer to
+  the same interrupts finds nothing and returns `nobodyWaiting`.
+- **The policy is passed again on every resume.** A checkpoint holds no
+  handlers, so a resume without it would run the rest of the call under no
+  policy.
+- **A callback that fails is no callback.** One that throws, or whose
+  promise rejects, is logged, and the interrupts are rejected.
+- **With no callback, the handler resumes with a rejection for each
+  interrupt.** The raise site gets an ordinary rejection, and the tool's
+  own code can carry on past it.
+
+### When the caller stops waiting
+
+A caller waits `CALL_LIMIT_MS`, just under five minutes. Two things take
+an entry out, and after either one `respondToInterrupts` runs nothing and
+returns `nobodyWaiting`:
+
+- The request's `signal` fires. `agentServer.ts` aborts it when the
+  caller's connection closes before the reply is written. An app with its
+  own listener passes its own.
+- The handler's own limit passes. It is the same number, counted from
+  when the request arrived, as the caller's is. A tool that worked for a
+  minute before it paused leaves a minute less to answer it. A call that
+  pauses after the limit has passed is not kept, and the host is not
+  told. So an app that passes no signal still runs nothing for a caller
+  that has given up. An open request then gets "The call was not
+  approved."
+
+A call that timed out may still have run: the owner can approve just
+before the limit, and the tool then finishes after the caller has gone.
+
+### `agency serve agent --interactive`
+
+`lib/serve/agent/ownerPrompt.ts` is a callback that prompts at the
+terminal with the prompt `agency run --interactive` shows.
+
+- Paused calls come from different runs, so the run's own lock does not
+  cover them. The callback keeps one promise chain, and each paused call
+  waits for the one before it.
+- Before a queued prompt is shown, the callback checks `isWaiting`, and
+  skips a call whose caller has left.
+- Each paused call gets a decider of its own. An "always" answer covers
+  that call's interrupts and no other caller's.
+- **The caller's name is shown as data.** The caller chose it, so
+  `callerLabel` replaces its control characters, quotes it, and says
+  whether a key proved it: `"perry" (verified) called the tool
+  getWorkouts.` The log lines in `pausedCalls.ts` use the same label.
+- The prompt's message can hold a caller's argument, when a tool builds
+  its message from one. `formatInterruptPrompt` replaces the message's
+  control characters for every prompt, so no message can move the cursor
+  or redraw the question.
+- With no terminal, the flag is refused at startup.
+
+### What does not ask the owner
+
+- **The `tools` node.** It is a node, so an interrupt nobody answers there
+  returns a checkpoint. The handler logs the effect, drops the checkpoint,
+  and replies that the tool list could not be read. This node runs for
+  List and Describe as well as Call, and it exists to pick tools from the
+  caller's name.
+- **An incoming connection.** The serving policy alone decides it.
+
+## A function run from outside a node
+
+**It rejects what nobody answered.** This covers every host that calls an
+exported function: `agency serve http`, `agency serve mcp`, and an app
+that calls a module's `__invokeFunction`. This server no longer does,
+because it calls a tool inside a node. Such a call runs one time with no
+node to pause at.
 `runExportedFunctionCore` sets `cannotPause` on the run's context once the
 module's top-level code has run. `renderVerdict` in
 `lib/runtime/interrupts.ts` reads it after the whole handler chain has
@@ -230,10 +380,6 @@ the parent is final in the child, so the child rejects at the raise.
 A raise from a module's top-level code happens before the flag is set. It
 keeps the error that tells the author to wrap the call in a handler.
 
-**The `tools` node can pause.** It is a node, so an interrupt nobody
-answers there returns a checkpoint. The handler logs the effect, drops
-the checkpoint, and replies that the tool list could not be read.
-
 ## What a caller is sent
 
 A caller's arguments are checked before a tool runs (`checkedArgs`). An
@@ -248,7 +394,7 @@ A call's reply is one of these:
 | What happened | Reply |
 | --- | --- |
 | The tool returned a value | `{ success: true, value }` |
-| The tool's interrupt was rejected, by a rule or because nobody answered | `{ success: false, error: "The call was not approved." }` |
+| The tool's interrupt was rejected: by a rule, by the owner, or because nobody could be asked or answered in time | `{ success: false, error: "The call was not approved." }` |
 | The tool returned a failure | `{ success: false, error }` with the failure's message |
 
 The handler tells the second row from the third by the failure's
@@ -325,9 +471,20 @@ For each Chat, `agentChat.ts`:
 2. Reads the first thread back from the node result's `messages`
    (`firstThreadMessages` in `lib/runtime/seedMessages.ts`) and saves it.
 
-A turn is saved only when it finished. A `chat` node that pauses on an
-interrupt nobody answered, or returns a failure, leaves the conversation
-as it was.
+A turn is saved only when it finished. A `chat` node that returns a
+failure leaves the conversation as it was.
+
+A `chat` node that pauses on an interrupt nobody settled waits for the
+owner, as a tool does ("Asking the owner"), with `call: { type: "chat" }`.
+Two things differ from a tool:
+
+- The connection keeps its "one Chat at a time" mark while the turn
+  waits, because the turn has not finished. Another Chat on it gets the
+  409 below.
+- A turn that is not approved is dropped and never resumed, so the
+  conversation stays as it was. That covers a rejection from the owner
+  and the case with nobody to ask. An approved turn is saved from the
+  resumed run's result.
 
 The conversation is the run's first thread and nothing else. A `chat`
 node that calls `llm` inside a `thread` block of its own keeps no memory
@@ -464,8 +621,11 @@ length limit.
 ### A call
 
 Each call raises `std::agentCall` with the held address, the tool's name,
-and the arguments, then sends Call. A call waits ten minutes
-(`CALL_LIMIT_MS`).
+and the arguments, then sends Call. A call waits just under five minutes
+(`CALL_LIMIT_MS`). The number must stay below 300 seconds: Node's built-in
+`fetch` gives up when no response headers arrive for that long, and the
+caller would then read a network failure in place of this limit's own
+message.
 
 A 400 from the other agent, such as an argument of the wrong type, comes
 back as a failure with that agent's own text, so a calling model can

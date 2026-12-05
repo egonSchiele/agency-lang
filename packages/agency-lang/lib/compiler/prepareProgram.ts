@@ -17,6 +17,7 @@ import { PRELUDE_NAMES } from "@/prelude.js";
 import { expandSplices } from "@/preprocessors/expandSplices.js";
 import { resolveImports } from "@/preprocessors/importResolver.js";
 import { CallbackLiftError, liftCallbackBlocks } from "@/preprocessors/liftCallbacks.js";
+import { addOfferedCallNode } from "@/preprocessors/addOfferedCallNode.js";
 import { decoratorProblems } from "@/preprocessors/decoratorDesugar.js";
 import { prunePreludeShadows } from "@/preprocessors/prunePreludeShadows.js";
 import { resolveReExports } from "@/preprocessors/resolveReExports.js";
@@ -269,6 +270,7 @@ export function prepareProgram(
     }
     diagnostics.push(failure);
   }
+  program = addOfferedCallNode(program);
   const info = buildCompilationUnit(program, symbolTable, filePath, source);
 
   // A decorator is reported here, not by the type checker, because the

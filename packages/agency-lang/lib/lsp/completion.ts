@@ -17,6 +17,7 @@ import { offsetOfLine } from "./util.js";
 import { getStdlibFiles, stdlibModuleName } from "../importPaths.js";
 import { docStringText } from "../utils/docStringText.js";
 import { AgencyGenerator } from "../backends/agencyGenerator.js";
+import { OFFERED_CALL_NODE } from "../runtime/blockNames.js";
 
 function formatParams(params: FunctionParameter[]): string {
   return params
@@ -78,8 +79,13 @@ export function getCompletions(
   }
 
   for (const node of info.graphNodes) {
+    const name = declaredName(node.nodeName);
+    // The compiler's own node, which no program can name.
+    if (name === OFFERED_CALL_NODE) {
+      continue;
+    }
     const detail = formatDetail(node.parameters, node.returnType);
-    add(declaredName(node.nodeName), CompletionItemKind.Module, detail);
+    add(name, CompletionItemKind.Module, detail);
   }
 
   const globalAliases = info.typeAliases.get(GLOBAL_SCOPE_KEY);

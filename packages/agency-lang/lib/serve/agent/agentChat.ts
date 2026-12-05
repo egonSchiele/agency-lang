@@ -14,7 +14,9 @@ import {
 import type { InvocationOptions } from "../../runtime/invocationOptions.js";
 import { isFailure, isSuccess } from "../../runtime/result.js";
 import { firstThreadMessages } from "../../runtime/seedMessages.js";
+import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import type { AgentProgram } from "./agentHandler.js";
+import type { CallerWait, PausedCalls } from "./pausedCalls.js";
 import type { ConnectionStore, StoredConnection } from "./connectionStore.js";
 import {
   NOT_APPROVED,
@@ -52,14 +54,20 @@ export type ChatConfig = {
   logger: Logger;
   /** The options every run gets: the serving policy. */
   invocation: InvocationOptions;
+  /** Holds a turn that paused, and asks the host about it. */
+  pausedCalls: PausedCalls;
 };
 
-export type Chat = (connection: StoredConnection, body: unknown) => Promise<AgentReply>;
+export type Chat = (
+  connection: StoredConnection,
+  body: unknown,
+  wait: CallerWait,
+) => Promise<AgentReply>;
 
 type NodeResult = { data?: unknown; messages?: unknown };
 
 export function createChat(config: ChatConfig): Chat {
-  const { program, store, logger, invocation } = config;
+  const { program, store, logger, invocation, pausedCalls } = config;
   // The connections with a Chat in progress. A Chat reads the saved
   // conversation, runs, and saves. Two that overlapped on one connection
   // would both read the same history, and the second save would erase the
@@ -67,28 +75,17 @@ export function createChat(config: ChatConfig): Chat {
   // in one reply. No prototype: the keys are connection ids.
   const answering: Record<string, boolean> = Object.create(null);
 
-  /** Runs the `chat` node on the saved conversation. Saves the new
-   *  conversation only for a turn that finished. */
-  async function turn(connection: StoredConnection, message: string): Promise<CallReply> {
-    const outcome = await program.runNode(
-      CHAT_TOOL_NAME,
-      { caller: connection.caller, message },
-      // From this server's own store, never from the request.
-      { ...invocation, messages: connection.messages },
-    );
+  /** What a `chat` run that did not pause becomes on the wire. Saves the
+   *  new conversation only for a turn that finished. */
+  async function finished(
+    connection: StoredConnection,
+    outcome: ServedInvocationOutcome<unknown>,
+  ): Promise<CallReply> {
     if (outcome.status === "threw") {
       logger.error(`chat node threw: ${String(outcome.error)}`);
       return { success: false, error: CHAT_FAILED };
     }
     const result = (outcome.value ?? {}) as NodeResult;
-    if (program.hasInterrupts(result.data)) {
-      // The node paused on an interrupt nobody answered and returned its
-      // checkpoint. Nobody here can answer it, so the checkpoint is dropped
-      // and the turn is not saved.
-      const effects = (result.data as { effect?: string }[]).map((each) => each.effect).join(", ");
-      logger.error(`chat node raised an interrupt nobody answered: ${effects}`);
-      return { success: false, error: NOT_APPROVED };
-    }
     if (isFailure(result.data)) {
       if (result.data.rejected) {
         logger.error(`chat was not approved: ${errorText(result.data.error)}`);
@@ -107,7 +104,33 @@ export function createChat(config: ChatConfig): Chat {
     return { success: true, value };
   }
 
-  return async (connection, body) => {
+  /** Runs the `chat` node on the saved conversation. A turn that pauses
+   *  on an interrupt nobody settled waits for the owner. A turn that is
+   *  not approved is dropped, and the saved conversation stays as it was. */
+  async function turn(
+    connection: StoredConnection,
+    message: string,
+    wait: CallerWait,
+  ): Promise<AgentReply> {
+    const first = await program.runNode(
+      CHAT_TOOL_NAME,
+      { caller: connection.caller, message },
+      // From this server's own store, never from the request.
+      { ...invocation, messages: connection.messages },
+    );
+    return pausedCalls.settle(
+      {
+        ...wait,
+        caller: connection.caller,
+        call: { type: "chat" },
+        finish: async (outcome) => reply(200, await finished(connection, outcome)),
+        dropWhenRejected: true,
+      },
+      first,
+    );
+  }
+
+  return async (connection, body, wait) => {
     if (!program.publicNodes.includes(CHAT_TOOL_NAME)) {
       return reply(404, NO_CHAT);
     }
@@ -119,8 +142,10 @@ export function createChat(config: ChatConfig): Chat {
       return reply(409, STILL_ANSWERING);
     }
     answering[connection.id] = true;
+    // The connection stays marked while a turn waits for the owner: the
+    // turn has not finished, and its conversation is not saved yet.
     try {
-      return reply(200, await turn(connection, parsed.data.message));
+      return await turn(connection, parsed.data.message, wait);
     } finally {
       delete answering[connection.id];
     }

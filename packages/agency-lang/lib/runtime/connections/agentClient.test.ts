@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openConnection, type AgentClientDeps } from "./agentClient.js";
+import { CALL_LIMIT_MS, openConnection, type AgentClientDeps } from "./agentClient.js";
 import { scripted } from "./scriptedNetwork.js";
 
 const ADDRESS = "http://bmo.test:8700";
@@ -208,5 +208,13 @@ describe("openConnection", () => {
     const { deps } = scripted({ "POST /connect": CONNECTED, "GET /tools": withChat });
     const result = await open(deps);
     expect(result.success && result.connection.chat).toBe(true);
+  });
+});
+
+describe("the limit on a call", () => {
+  it("is below the 300 seconds Node's fetch waits for response headers", () => {
+    // Raising it past that makes a slow call fail as a network error, not
+    // with the limit's own message. See the comment on the constant.
+    expect(CALL_LIMIT_MS).toBeLessThan(300_000);
   });
 });

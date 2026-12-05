@@ -222,6 +222,7 @@ export default defineConfig({
             },
             { text: "MCP", link: "/guide/mcp" },
             { text: "Serving Agency Code", link: "/guide/serving" },
+            { text: "Connecting Agents", link: "/guide/connecting-agents" },
             { text: "Build Integration", link: "/guide/build-integration" },
             {
               text: "Custom Providers",

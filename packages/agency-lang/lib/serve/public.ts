@@ -6,7 +6,8 @@ export type { ServeHandler, CreateServeHandlerOptions } from "./createServeHandl
 // (docs/dev/hosting/agent-connections.md).
 export { createAgentHandler } from "./agent/createAgentHandler.js";
 export type { AgentHandlerOptions } from "./agent/createAgentHandler.js";
-export type { AgentHandler, AgentRequest, AgentReply } from "./agent/agentHandler.js";
+export type { AgentHandle, AgentHandler, AgentRequest, AgentReply } from "./agent/agentHandler.js";
+export type { AnswerOutcome, OnUnansweredInterrupts, PausedCall } from "./agent/pausedCalls.js";
 export type { ConnectionStore, StoredConnection } from "./agent/connectionStore.js";
 export type { Caller } from "../runtime/connections/messages.js";
 export { collectServeMetadata } from "./metadata.js";

@@ -337,6 +337,34 @@ describe("compileAgencyOnly", () => {
     }
   });
 
+  test("compiles a program that offers tools to other agents", () => {
+    // The compiler adds a node to such a program, and what that node
+    // calls must be allowed here too.
+    const dir = makeDir(".aoc-offer-");
+    try {
+      const source = [
+        'import { Caller } from "std::connect"',
+        "def greet(name: string): string {",
+        '  """',
+        "  Greet someone by name.",
+        '  """',
+        '  return "Hello, " + name',
+        "}",
+        "public node tools(caller: Caller) {",
+        "  return [greet]",
+        "}",
+        "",
+      ].join("\n");
+      fs.writeFileSync(path.join(dir, "main.agency"), source);
+      const result = compileAgencyOnly(path.join(dir, "main.agency"));
+      expect(result).toEqual({ ok: true, scriptPath: path.join(dir, "main.js") });
+      const compiled = fs.readFileSync(path.join(dir, "main.js"), "utf-8");
+      expect(compiled).toContain('__offeredCallNode = "__callOffered"');
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test("a refusal comes back as errors and writes nothing", () => {
     const dir = makeDir(".aoc-fs-");
     try {

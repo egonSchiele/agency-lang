@@ -1,0 +1,198 @@
+// The paused-call store against a scripted program: each resume returns the
+// next outcome in a list. The integration tests cover the same store
+// behind a real compiled program.
+import { describe, expect, it } from "vitest";
+import type { Interrupt } from "../../runtime/interrupts.js";
+import { approve, type InterruptResponse } from "../../runtime/interruptResponse.js";
+import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
+import { createPausedCalls, type OfferedRun, type PausedCall } from "./pausedCalls.js";
+import { reply, type AgentReply } from "./replies.js";
+
+type Outcome = ServedInvocationOutcome<unknown>;
+
+const NOT_APPROVED = { success: false, error: "The call was not approved." };
+const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+
+function interrupt(id: string): Interrupt {
+  return {
+    type: "interrupt",
+    effect: "app::confirm",
+    message: "proceed?",
+    origin: "",
+    interruptId: id,
+    data: {},
+    runId: "run",
+  };
+}
+
+const pausedOn = (...ids: string[]): Outcome =>
+  ({ status: "returned", value: { data: ids.map(interrupt) } }) as Outcome;
+const returned = (value: unknown): Outcome =>
+  ({ status: "returned", value: { data: value } }) as Outcome;
+
+type Options = {
+  /** What each resume returns, in order. */
+  resumes?: Outcome[];
+  callback?: (paused: PausedCall) => void | Promise<void>;
+  /** Runs inside a resume, before it returns. */
+  duringResume?: () => void;
+};
+
+function setUp(options: Options = {}) {
+  const told: PausedCall[] = [];
+  const resumed: InterruptResponse[][] = [];
+  const remaining = [...(options.resumes ?? [])];
+  const calls = createPausedCalls({
+    hasInterrupts: (data) => Array.isArray(data),
+    resume: async (_interrupts, responses) => {
+      resumed.push(responses);
+      options.duringResume?.();
+      return remaining.shift() ?? returned("done");
+    },
+    onUnansweredInterrupts: (paused) => {
+      told.push(paused);
+      return options.callback?.(paused);
+    },
+    waitLimitMs: 60_000,
+    logger: quiet,
+  });
+  const run = (overrides: Partial<OfferedRun> = {}): OfferedRun => ({
+    caller: { name: "perry", verified: false, address: "10.0.0.2", callback: null },
+    call: { type: "tool", name: "getWorkouts" },
+    signal: undefined,
+    receivedAt: Date.now(),
+    finish: (outcome) => {
+      const result = outcome.status === "returned" ? outcome.value : undefined;
+      return reply(200, { success: true, value: (result as { data?: unknown })?.data });
+    },
+    dropWhenRejected: false,
+    ...overrides,
+  });
+  return { calls, told, resumed, run };
+}
+
+/** Lets promise callbacks that are already queued run. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("the calls that paused", () => {
+  describe("a caller that left before the call paused", () => {
+    it("is not held, and its host is not told", async () => {
+      const { calls, told, resumed, run } = setUp();
+      const gone = new AbortController();
+      gone.abort();
+      const answered = await calls.settle(run({ signal: gone.signal }), pausedOn("a"));
+      expect(answered.body).toEqual(NOT_APPROVED);
+      expect(told).toEqual([]);
+      expect(calls.isWaiting([interrupt("a")])).toBe(false);
+      expect(await calls.respondToInterrupts([interrupt("a")], [approve()])).toEqual({
+        type: "nobodyWaiting",
+      });
+      expect(resumed).toEqual([]);
+    });
+  });
+
+  describe("the wait limit", () => {
+    // The caller's own limit started when it sent the request. A tool that
+    // worked for a while before it paused leaves less of it.
+    it("counts from when the request arrived, not from the pause", async () => {
+      const { calls, told, run } = setUp();
+      const answer = calls.settle(run({ receivedAt: Date.now() - 59_990 }), pausedOn("a"));
+      expect(told).toHaveLength(1);
+      expect((await answer).body).toEqual(NOT_APPROVED);
+      expect(calls.isWaiting([interrupt("a")])).toBe(false);
+    });
+
+    it("does not hold, or tell the host about, a call that paused after it", async () => {
+      const { calls, told, resumed, run } = setUp();
+      const answered = await calls.settle(run({ receivedAt: Date.now() - 60_000 }), pausedOn("a"));
+      expect(answered.body).toEqual(NOT_APPROVED);
+      expect(told).toEqual([]);
+      expect(resumed).toEqual([]);
+    });
+  });
+
+  describe("a caller that leaves while its call is being resumed", () => {
+    it("is not held again when the run pauses a second time", async () => {
+      const gone = new AbortController();
+      const { calls, told, resumed, run } = setUp({
+        resumes: [pausedOn("b")],
+        duringResume: () => gone.abort(),
+      });
+      const answer = calls.settle(run({ signal: gone.signal }), pausedOn("a"));
+      const outcome = await calls.respondToInterrupts([interrupt("a")], [approve()]);
+      expect(outcome).toEqual({ type: "nobodyWaiting" });
+      expect((await answer).body).toEqual(NOT_APPROVED);
+      expect(told).toHaveLength(1);
+      expect(calls.isWaiting([interrupt("b")])).toBe(false);
+      expect(resumed).toHaveLength(1);
+    });
+  });
+
+  describe("a reply that cannot be built after a resume", () => {
+    it("still answers the caller, and does not fail the host's answer", async () => {
+      const { calls, run } = setUp();
+      const failing = run({
+        finish: () => {
+          throw new Error("save failed");
+        },
+      });
+      const answer = calls.settle(failing, pausedOn("a"));
+      const outcome = await calls.respondToInterrupts([interrupt("a")], [approve()]);
+      expect(outcome).toEqual({ type: "finished" });
+      const answered = await answer;
+      expect(answered.status).toBe(500);
+      expect(JSON.stringify(answered)).not.toContain("save failed");
+    });
+  });
+
+  describe("an answer that is not one response for each interrupt", () => {
+    const malformed: { what: string; responses: unknown[] }[] = [
+      { what: "too few", responses: [] },
+      { what: "a missing response", responses: [undefined] },
+      { what: "a response of no known type", responses: [{ type: "maybe" }] },
+    ];
+
+    it.each(malformed)("leaves the call waiting: $what", async ({ responses }) => {
+      const { calls, run } = setUp();
+      const answer = calls.settle(run(), pausedOn("a"));
+      await expect(
+        calls.respondToInterrupts([interrupt("a")], responses as InterruptResponse[]),
+      ).rejects.toThrow("respondToInterrupts");
+      expect(calls.isWaiting([interrupt("a")])).toBe(true);
+      await calls.respondToInterrupts([interrupt("a")], [approve()]);
+      expect((await answer).body).toEqual({ success: true, value: "done" });
+    });
+  });
+
+  describe("a host whose callback has not finished", () => {
+    it("does not hold up the answer to an earlier pause", async () => {
+      // The callback for the second pause never finishes. A store that
+      // waited for it would never return from the first answer.
+      const never = new Promise<void>(() => {});
+      let calledTimes = 0;
+      const { calls, told, run } = setUp({
+        resumes: [pausedOn("b")],
+        callback: () => {
+          calledTimes += 1;
+          return calledTimes === 2 ? never : undefined;
+        },
+      });
+      const answer = calls.settle(run(), pausedOn("a"));
+      const first = await calls.respondToInterrupts([interrupt("a")], [approve()]);
+      expect(first).toEqual({ type: "pausedAgain" });
+      expect(told).toHaveLength(2);
+      await calls.respondToInterrupts([interrupt("b")], [approve()]);
+      expect((await answer).body).toEqual({ success: true, value: "done" });
+    });
+
+    it("does not hold up the caller's request either", async () => {
+      const never = new Promise<void>(() => {});
+      const { calls, run } = setUp({ callback: () => never });
+      const answer = calls.settle(run(), pausedOn("a"));
+      await settled();
+      await calls.respondToInterrupts([interrupt("a")], [approve()]);
+      const answered: AgentReply = await answer;
+      expect(answered.body).toEqual({ success: true, value: "done" });
+    });
+  });
+});

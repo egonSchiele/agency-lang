@@ -39,9 +39,12 @@ const anyArray = { type: "arrayType", elementType: ANY_T } as const;
 export const RESERVED_FUNCTION_NAMES = new Set<string>([
   // The guard construct's desugar target: a user def named `_guard`
   // would be what every `guard(...) { }` in the file binds to —
-  // budget metering is safety infrastructure, so the name is reserved
-  // (and prunePreludeShadows refuses to prune it).
+  // budget metering is safety infrastructure, so the name is reserved.
+  // A compile refuses it with the checker off too (compilerHelperNames.ts).
   "_guard",
+  // What the compiler's `__callOffered` node calls. A user def of this
+  // name would be what every tool another agent calls runs through.
+  "_invokeOffered",
   // Category 1 — parsed as `functionCall`, also in BUILTIN_FUNCTION_TYPES.
   "success",
   "failure",

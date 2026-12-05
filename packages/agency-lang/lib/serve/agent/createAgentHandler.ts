@@ -4,7 +4,9 @@ import { createLogger, type Logger } from "../../logger.js";
 import type { Policy } from "../../runtime/policy.js";
 import { resolvePolicyDirs } from "../../runtime/policyDirs.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
-import { createAgentRequestHandler, type AgentHandler, type AgentProgram } from "./agentHandler.js";
+import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
+import { createAgentRequestHandler, type AgentHandle, type AgentProgram } from "./agentHandler.js";
+import type { OnUnansweredInterrupts } from "./pausedCalls.js";
 import { fileConnectionStore, type ConnectionStore } from "./connectionStore.js";
 
 export type AgentHandlerOptions = {
@@ -22,6 +24,20 @@ export type AgentHandlerOptions = {
   logger?: Logger;
   /** The host the default store and the policy's folders are read from. */
   host?: Host;
+  /**
+   * Called when a tool or a chat turn another agent started pauses on an
+   * interrupt that no handler and no policy rule settled. Show the
+   * interrupts to the agent's owner, then give them back to
+   * `respondToInterrupts` with one response each. The caller's request
+   * stays open until then, and the caller never sees the interrupts.
+   *
+   * The handler does not wait for this function. With none, such an
+   * interrupt is rejected.
+   */
+  onUnansweredInterrupts?: OnUnansweredInterrupts;
+  /** How long after its request arrived a paused call is kept. Defaults to
+   *  how long a caller waits. */
+  waitLimitMs?: number;
 };
 
 const RECOMPILE = "Recompile it with the current Agency.";
@@ -38,7 +54,7 @@ export const DEFAULT_VERSION = "0";
 export async function createAgentHandler(
   compiledPath: string,
   options: AgentHandlerOptions,
-): Promise<AgentHandler> {
+): Promise<AgentHandle> {
   const moduleExports = await loadCompiledModule(
     compiledPath,
     options.version ?? DEFAULT_VERSION,
@@ -46,11 +62,11 @@ export async function createAgentHandler(
   );
   const publicNodes = moduleExports.__publicNodes;
   const runNode = moduleExports.__invokeNodeForServe;
-  const runFunction = moduleExports.__invokeFunctionForServe;
+  const respondToInterrupts = moduleExports.__respondToInterruptsForServe;
   if (
     !Array.isArray(publicNodes) ||
     typeof runNode !== "function" ||
-    typeof runFunction !== "function"
+    typeof respondToInterrupts !== "function"
   ) {
     throw new Error(
       `createAgentHandler: ${compiledPath} was compiled before agents could be served. ${RECOMPILE}`,
@@ -59,11 +75,18 @@ export async function createAgentHandler(
   if (!publicNodes.includes("tools")) {
     throw new Error("This program has no public `tools` node.");
   }
+  // The node a tool is called in. A file compiled before the compiler
+  // added it has none, and every call would fail on an unknown node.
+  if (moduleExports.__offeredCallNode !== OFFERED_CALL_NODE) {
+    throw new Error(
+      `createAgentHandler: ${compiledPath} was compiled before a tool call could pause. ${RECOMPILE}`,
+    );
+  }
   const host = options.host ?? nodeHost();
   const program: AgentProgram = {
     publicNodes: publicNodes as string[],
     runNode: runNode as AgentProgram["runNode"],
-    runFunction: runFunction as AgentProgram["runFunction"],
+    respondToInterrupts: respondToInterrupts as AgentProgram["respondToInterrupts"],
     hasInterrupts: moduleExports.hasInterrupts as AgentProgram["hasInterrupts"],
   };
   return createAgentRequestHandler({
@@ -73,5 +96,7 @@ export async function createAgentHandler(
     store: options.store ?? fileConnectionStore(host),
     logger: options.logger ?? createLogger("info"),
     dirs: resolvePolicyDirs(host),
+    onUnansweredInterrupts: options.onUnansweredInterrupts,
+    waitLimitMs: options.waitLimitMs,
   });
 }

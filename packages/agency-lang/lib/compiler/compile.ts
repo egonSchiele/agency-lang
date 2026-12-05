@@ -19,6 +19,7 @@ import { CompileStrategy } from "../importStrategy.js";
 import { getAllImports } from "@/analysis/imports.js";
 import { codeFromStringRefusals, namesOwnedBy } from "@/typeChecker/codeFromStrings.js";
 import { publicNodeRefusals } from "@/typeChecker/publicNodes.js";
+import { compilerHelperRefusals } from "@/typeChecker/compilerHelperNames.js";
 
 type CompileSuccess = {
   success: true;
@@ -195,6 +196,13 @@ export function compileSource(source: string, config: CompileSourceOptions): Com
     const publicNodes = publicNodeRefusals(liftedProgram.nodes);
     if (publicNodes.length > 0) {
       return { success: false, errors: [formatErrors(publicNodes)] };
+    }
+
+    // And so is a binding that would take the place of a function the
+    // compiler's own code calls, such as the one every guard lowers to.
+    const helpers = compilerHelperRefusals(liftedProgram.nodes, path.resolve(syntheticPath));
+    if (helpers.length > 0) {
+      return { success: false, errors: [formatErrors(helpers)] };
     }
 
     // 5. Type check

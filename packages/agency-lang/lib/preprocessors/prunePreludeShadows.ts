@@ -1,5 +1,5 @@
 import { declaredName } from "../types/hole.js";
-import type { AgencyProgram } from "../types.js";
+import type { AgencyNode, AgencyProgram } from "../types.js";
 import { getImportedNames } from "../types/importStatement.js";
 
 /**
@@ -23,42 +23,36 @@ import { getImportedNames } from "../types/importStatement.js";
  * are touched; the TS builder derives both the emitted import and its
  * `__registerTool(...)` call from these specifiers, so pruning removes both.
  */
-/** Prelude names a user shadow must NEVER displace. `_guard` is the
- *  guard construct's desugar target (guardDesugar.ts): pruning it
- *  would silently rebind every `guard(...) { }` in the file to the
- *  user's `_guard` — a bypass of budget metering, which is safety
- *  infrastructure. Keeping the import makes a user `_guard` a
- *  duplicate-binding error instead: fail closed. The typechecker also
- *  reserves the name (RESERVED_FUNCTION_NAMES) for a clear message. */
-const UNPRUNABLE_PRELUDE_NAMES = new Set<string>(["_guard"]);
+/** The module-level names one top-level node binds. A name here takes the
+ *  place of a prelude name with the same spelling. A program that binds
+ *  one of the names compiler-generated code calls is refused instead
+ *  (`compilerHelperRefusals`). */
+export function namesBoundBy(node: AgencyNode): string[] {
+  if (node.type === "function") {
+    return [declaredName(node.functionName)];
+  }
+  if (node.type === "graphNode") {
+    return [declaredName(node.nodeName)];
+  }
+  if (node.type === "assignment" && node.declKind) {
+    // Top-level `let`/`const` global. `declKind` is absent on a bare
+    // re-assignment (`x = 1`), which is not a new binding.
+    return [node.variableName];
+  }
+  if (node.type === "typeAlias") {
+    // A type compiles to a runtime value (`const Call = z.object(...)`),
+    // so it collides with a prelude type of the same name, such as `Call`.
+    return [node.aliasName];
+  }
+  if (node.type === "importStatement" && node.modulePath !== "std::index") {
+    // `import { Call } from "./types.agency"` is a binding of its own.
+    return node.importedNames.flatMap((spec) => getImportedNames(spec));
+  }
+  return [];
+}
 
 export function prunePreludeShadows(program: AgencyProgram): void {
-  const shadowed = new Set<string>();
-  for (const node of program.nodes) {
-    if (node.type === "function") {
-      shadowed.add(declaredName(node.functionName));
-    } else if (node.type === "graphNode") {
-      shadowed.add(declaredName(node.nodeName));
-    } else if (node.type === "assignment" && node.declKind) {
-      // Top-level `let`/`const` global. `declKind` is absent on a bare
-      // re-assignment (`x = 1`), which is not a new binding.
-      shadowed.add(node.variableName);
-    } else if (node.type === "typeAlias") {
-      // A type compiles to a runtime value (`const Call = z.object(...)`),
-      // so it collides with a prelude type of the same name, such as `Call`.
-      shadowed.add(node.aliasName);
-    } else if (node.type === "importStatement" && node.modulePath !== "std::index") {
-      // `import { Call } from "./types.agency"` is a binding of its own.
-      for (const spec of node.importedNames) {
-        for (const name of getImportedNames(spec)) {
-          shadowed.add(name);
-        }
-      }
-    }
-  }
-  for (const name of UNPRUNABLE_PRELUDE_NAMES) {
-    shadowed.delete(name);
-  }
+  const shadowed = new Set<string>(program.nodes.flatMap(namesBoundBy));
   if (shadowed.size === 0) return;
 
   for (const node of program.nodes) {

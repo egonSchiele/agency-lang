@@ -41,3 +41,12 @@ export const LIFTED_CALLBACK_PREFIX = "__cb";
 export function isLiftedCallbackName(name: string): boolean {
   return /^__cb_.+_\d+$/.test(name);
 }
+
+/** The node the compiler adds to a file with `public node tools`
+ *  (lib/preprocessors/addOfferedCallNode.ts). The agent handler runs a
+ *  tool another agent called inside it, so the call can pause on an
+ *  interrupt. See docs/dev/hosting/agent-connections.md. */
+export const OFFERED_CALL_NODE = "__callOffered";
+
+/** The prelude function that node calls, from `stdlib/index.agency`. */
+export const OFFERED_CALL_HELPER = "_invokeOffered";

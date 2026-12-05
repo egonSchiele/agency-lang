@@ -33,6 +33,20 @@ describe("compileSource", () => {
     expect(result.errors.join("\n")).toContain("AG4014");
   });
 
+  // Each would be what the code the compiler writes calls: every guard, or
+  // every tool another agent calls. The type checker reports it too, but
+  // its errors stop a compile only under --strict.
+  it.each([
+    ["a def named _invokeOffered", `def _invokeOffered(tool: any, args: any): any { return 1 }`],
+    ["a def named _guard", `def _guard(x: any): any { return 1 }`],
+    ["a global named _invokeOffered", `let _invokeOffered = 1`],
+  ])("refuses %s with the type checker off", (_name, source) => {
+    const result = compileSource(`${source}\nnode main() { return 1 }\n`, {});
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.errors.join("\n")).toContain("AG4002");
+  });
+
   describe("sourcePath — resolving relative imports", () => {
     const HELPERS = `export def helper(x: string): string {\n  """h"""\n  return x\n}\n`;
     const MAIN = `import { helper } from "./helpers.agency"\n\nexport node main(x: string) {\n  return helper(x)\n}\n`;

@@ -87,6 +87,7 @@ import { WhileLoop } from "../types/whileLoop.js";
 import { NewExpression } from "../types/newExpression.js";
 import { InterruptStatement } from "../types/interruptStatement.js";
 import { moduleIdToOrigin } from "../runtime/origin.js";
+import { OFFERED_CALL_NODE } from "../runtime/blockNames.js";
 import { PROVIDER_KEY_VARIABLES } from "../runtime/llmClient.js";
 import { escape } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
@@ -4842,6 +4843,19 @@ export class TypeScriptBuilder {
     return ts.export(ts.varDecl("const", "__publicNodes", ts.arr(names)));
   }
 
+  /** The name of the node tools are called in, for a file the compiler
+   *  added one to, and nothing for any other file. `createAgentHandler`
+   *  reads it to refuse a file compiled before that node existed. */
+  private offeredCallNodeExport(): TsNode[] {
+    const added = this.compilationUnit.graphNodes.some(
+      (node) => node.nodeName === OFFERED_CALL_NODE,
+    );
+    if (!added) {
+      return [];
+    }
+    return [ts.export(ts.varDecl("const", "__offeredCallNode", ts.str(OFFERED_CALL_NODE)))];
+  }
+
   private postprocess(): TsNode[] {
     const result: TsNode[] = [];
 
@@ -4916,6 +4930,7 @@ export class TypeScriptBuilder {
     }
 
     result.push(this.publicNodesExport());
+    result.push(...this.offeredCallNodeExport());
 
     if (this.compilationUnit.graphNodes.length > 0) {
       // The direct-run block starts a node by name through runNode, the same

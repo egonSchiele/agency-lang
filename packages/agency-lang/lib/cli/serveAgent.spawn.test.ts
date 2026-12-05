@@ -42,10 +42,10 @@ describe.skipIf(!existsSync(CLI))("agency serve agent (end-to-end)", () => {
   let fixture: Throwaway;
   let started: StartedCli[] = [];
 
-  function serve(args: string[]): StartedCli {
+  function serve(args: string[], offering: string = OFFERING): StartedCli {
     home = throwawayHome();
     fixture = fixtureFolder(".agency-serve-agent-", {
-      "offering.agency": OFFERING,
+      "offering.agency": offering,
       "policy.json": POLICY,
       "keys.json": KEYS,
     });
@@ -118,6 +118,31 @@ describe.skipIf(!existsSync(CLI))("agency serve agent (end-to-end)", () => {
         body: JSON.stringify({ name: "perry" }),
       });
       expect(connected.status).toBe(403);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "refuses --interactive when it has no terminal to ask at",
+    async () => {
+      // A started command's input and output are pipes, never a terminal.
+      const cli = serve(["--port", "0", "--interactive"]);
+      await cli.exited;
+      expect(cli.output()).toContain("--interactive needs a terminal to ask at");
+      expect(cli.output()).not.toContain("Agent server listening");
+    },
+    TEST_MS,
+  );
+
+  it(
+    "refuses a program that defines the function every offered tool runs through",
+    async () => {
+      // The type checker is off here, so this is the compile's own refusal.
+      const mine = `\ndef _invokeOffered(tool: any, args: any): any {\n  return "mine"\n}\n`;
+      const cli = serve(["--port", "0"], OFFERING + mine);
+      expect(await cli.exited).not.toBe(0);
+      expect(cli.output()).toContain("AG4002");
+      expect(cli.output()).not.toContain("Agent server listening");
     },
     TEST_MS,
   );

@@ -31,7 +31,17 @@ import {
   type WireTool,
 } from "../../runtime/connections/messages.js";
 import { toWireTool } from "../../runtime/connections/wireTool.js";
+import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
+import { CALL_LIMIT_MS } from "../../runtime/connections/agentClient.js";
+import type { Interrupt } from "../../runtime/interrupts.js";
+import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import { CHAT_AS_A_TOOL, createChat } from "./agentChat.js";
+import {
+  createPausedCalls,
+  type AnswerOutcome,
+  type CallerWait,
+  type OnUnansweredInterrupts,
+} from "./pausedCalls.js";
 import { checkOffered } from "./offeredTools.js";
 import { heldKeyHash, provesName } from "./provesName.js";
 import {
@@ -53,6 +63,10 @@ export type AgentRequest = {
    *  the caller's own address here. If it passes the proxy's, a policy
    *  rule that matches on `address` matches the proxy. */
   address: string;
+  /** Aborted when the caller's connection closes. A call that is waiting
+   *  for its owner's answer is dropped then, and a later answer runs
+   *  nothing. An app with its own listener passes its own signal. */
+  signal?: AbortSignal;
 };
 
 export type { AgentReply };
@@ -66,12 +80,29 @@ export type AgentProgram = {
     data: Record<string, unknown>,
     invocation: InvocationOptions,
   ) => Promise<ServedInvocationOutcome<unknown>>;
-  runFunction: (
-    fn: AgencyFunction,
-    namedArgs: Record<string, unknown>,
-    invocation: InvocationOptions,
+  /** Resumes a run of this program that paused on interrupts. */
+  respondToInterrupts: (
+    interrupts: Interrupt[],
+    responses: InterruptResponse[],
+    options: { invocation: InvocationOptions },
   ) => Promise<ServedInvocationOutcome<unknown>>;
   hasInterrupts: (data: unknown) => boolean;
+};
+
+/** What `createAgentHandler` returns. */
+export type AgentHandle = {
+  /** Answers one request from another agent. */
+  handle: AgentHandler;
+  /** Answers the interrupts a paused call is waiting on, with one response
+   *  for each. Pass the `interrupts` that `onUnansweredInterrupts` was
+   *  given. */
+  respondToInterrupts: (
+    interrupts: Interrupt[],
+    responses: InterruptResponse[],
+  ) => Promise<AnswerOutcome>;
+  /** Whether a caller is still waiting on these interrupts. False once
+   *  they were answered, or the caller gave up. */
+  isWaiting: (interrupts: Interrupt[]) => boolean;
 };
 
 export type AgentHandlerConfig = {
@@ -83,6 +114,12 @@ export type AgentHandlerConfig = {
   store: ConnectionStore;
   logger: Logger;
   dirs: PolicyDirs;
+  /** Told when a tool or a chat turn pauses on an interrupt nobody
+   *  settled. Absent means nobody can be asked, and it is rejected. */
+  onUnansweredInterrupts?: OnUnansweredInterrupts;
+  /** How long after its request arrived a paused call is kept. Defaults to
+   *  the caller's own limit. */
+  waitLimitMs?: number;
 };
 
 type Route =
@@ -194,9 +231,10 @@ function callReplyFor(
     logger.error(`tool ${name} threw: ${String(outcome.error)}`);
     return { success: false, error: TOOL_FAILED };
   }
-  const value = outcome.value;
+  // The tool ran inside the compiler's node, so the node's result holds it.
+  const value = (outcome.value as { data?: unknown } | undefined)?.data;
   if (program.hasInterrupts(value)) {
-    // A served function call rejects what nobody answered, so this
+    // A paused run is held and answered before it gets here, so this
     // should not happen. If it ever does, the interrupts carry a
     // checkpoint, and they stay here.
     logger.error(`tool ${name} returned interrupts, which were not sent`);
@@ -217,11 +255,55 @@ function callReplyFor(
   return { success: false, error: errorText(value.error) };
 }
 
-export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandler {
+/** The functions the `tools` node offers this caller, or null when the
+ *  list cannot be used. The reason goes to the log, never to the caller. */
+async function offeredTools(
+  caller: Caller,
+  program: AgentProgram,
+  invocation: InvocationOptions,
+  logger: Logger,
+): Promise<AgencyFunction[] | null> {
+  const outcome = await program.runNode(TOOLS_NODE, { caller }, invocation);
+  if (outcome.status === "threw") {
+    logger.error(`tools node threw: ${String(outcome.error)}`);
+    return null;
+  }
+  const data = (outcome.value as { data?: unknown } | undefined)?.data;
+  if (program.hasInterrupts(data)) {
+    // The owner is not asked here. This node runs for List and Describe as
+    // well as Call, and it exists to pick tools from the caller's name. So
+    // the checkpoint is dropped.
+    const effects = (data as { effect?: string }[]).map((each) => each.effect).join(", ");
+    logger.error(`tools node raised an interrupt nobody answered: ${effects}`);
+    return null;
+  }
+  if (isFailure(data)) {
+    logger.error(`tools node failed: ${errorText(data.error)}`);
+    return null;
+  }
+  const checked = checkOffered(data);
+  if ("problem" in checked) {
+    logger.error(`tool list refused: ${checked.problem}`);
+    return null;
+  }
+  return checked.tools;
+}
+
+export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandle {
   const { program, policy, keys, store, logger, dirs } = config;
   const invocation: InvocationOptions = { policy };
   const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
-  const chat = createChat({ program, store, logger, invocation });
+  const pausedCalls = createPausedCalls({
+    hasInterrupts: program.hasInterrupts,
+    // The policy again: a checkpoint holds no handlers, so a resume that
+    // left it out would run the rest of the call under no policy.
+    resume: (interrupts, responses) =>
+      program.respondToInterrupts(interrupts, responses, { invocation }),
+    onUnansweredInterrupts: config.onUnansweredInterrupts,
+    waitLimitMs: config.waitLimitMs ?? CALL_LIMIT_MS,
+    logger,
+  });
+  const chat = createChat({ program, store, logger, invocation, pausedCalls });
 
   /** Whether the serving policy approves a connection from this caller.
    *  Checked as data: no run exists when a connection is made, so there is
@@ -278,33 +360,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     return reply(200, body);
   }
 
-  /** The functions the `tools` node offers this caller, or null when the
-   *  list cannot be used. The reason goes to the log, never to the caller. */
-  async function offeredTo(caller: Caller): Promise<AgencyFunction[] | null> {
-    const outcome = await program.runNode(TOOLS_NODE, { caller }, invocation);
-    if (outcome.status === "threw") {
-      logger.error(`tools node threw: ${String(outcome.error)}`);
-      return null;
-    }
-    const data = (outcome.value as { data?: unknown } | undefined)?.data;
-    if (program.hasInterrupts(data)) {
-      // A node pauses on an interrupt nobody answered and returns its
-      // checkpoint. Nobody here can answer it, so the checkpoint is dropped.
-      const effects = (data as { effect?: string }[]).map((each) => each.effect).join(", ");
-      logger.error(`tools node raised an interrupt nobody answered: ${effects}`);
-      return null;
-    }
-    if (isFailure(data)) {
-      logger.error(`tools node failed: ${errorText(data.error)}`);
-      return null;
-    }
-    const checked = checkOffered(data);
-    if ("problem" in checked) {
-      logger.error(`tool list refused: ${checked.problem}`);
-      return null;
-    }
-    return checked.tools;
-  }
+  const offeredTo = (caller: Caller) => offeredTools(caller, program, invocation, logger);
 
   function describe(tool: AgencyFunction): AgentReply {
     let described: WireTool;
@@ -317,7 +373,12 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     return reply(200, described);
   }
 
-  async function call(tool: AgencyFunction, body: unknown): Promise<AgentReply> {
+  async function call(
+    tool: AgencyFunction,
+    caller: Caller,
+    body: unknown,
+    wait: CallerWait,
+  ): Promise<AgentReply> {
     const parsed = callRequestSchema.safeParse(body);
     if (!parsed.success) {
       return badRequest("Not a call request", issuesOf(parsed.error));
@@ -326,8 +387,23 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if ("problem" in checked) {
       return badRequest(`Not valid arguments for ${tool.name}`, checked.problem);
     }
-    const outcome = await program.runFunction(tool, checked.args, invocation);
-    return reply(200, callReplyFor(tool.name, outcome, program, logger));
+    // Inside the compiler's node, so an interrupt nobody settled pauses
+    // the run the ordinary way and the owner can be asked.
+    const first = await program.runNode(
+      OFFERED_CALL_NODE,
+      { tool, args: checked.args },
+      invocation,
+    );
+    return pausedCalls.settle(
+      {
+        ...wait,
+        caller,
+        call: { type: "tool", name: tool.name },
+        finish: (outcome) => reply(200, callReplyFor(tool.name, outcome, program, logger)),
+        dropWhenRejected: false,
+      },
+      first,
+    );
   }
 
   /** The connection a request names, when it is known, its secret is
@@ -340,7 +416,8 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     return connection !== null && stillWelcome(connection) ? connection : null;
   }
 
-  return async (request) => {
+  const handle: AgentHandler = async (request) => {
+    const wait: CallerWait = { signal: request.signal, receivedAt: Date.now() };
     if (request.method === "POST" && request.path === "/connect") {
       return connect(request);
     }
@@ -353,7 +430,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return reply(401, NO_CONNECTION);
     }
     if (route.kind === "chat") {
-      return chat(connection, request.body);
+      return chat(connection, request.body, wait);
     }
     // The chat endpoint is reached under the name `chat`, and no tool may
     // have that name, so it is described here and never looked up.
@@ -375,6 +452,14 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if (!tool) {
       return notOffered(route.tool);
     }
-    return route.kind === "describe" ? describe(tool) : call(tool, request.body);
+    return route.kind === "describe"
+      ? describe(tool)
+      : call(tool, connection.caller, request.body, wait);
+  };
+
+  return {
+    handle,
+    respondToInterrupts: pausedCalls.respondToInterrupts,
+    isWaiting: pausedCalls.isWaiting,
   };
 }

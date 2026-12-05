@@ -15,6 +15,7 @@ import { _resolve } from "agency-lang/stdlib-lib/path.js"
 import { _prepareFile } from "agency-lang/stdlib-lib/fs.js"
 import { _savedOutputAt, _readSavedOutput } from "agency-lang/stdlib-lib/spill.js"
 import { _formatDuration } from "agency-lang/stdlib-lib/date.js"
+import { invokeLearnedFunction as _invokeOfferedImpl } from "agency-lang/runtime"
 import {
   syntaxHighlight as _syntaxHighlight,
  } from "agency-lang/stdlib-lib/syntax.js"
@@ -789,4 +790,16 @@ export def _budgetOutcome(
     limit: trip.limit,
     draft: draft
   })
+}
+
+/** Calls a function value with its arguments given by name. The compiler
+  adds a node to every file with `public node tools`, and that node calls
+  this, so a tool another agent calls runs inside a node and can pause.
+  See docs/dev/hosting/agent-connections.md. */
+export def _invokeOffered(tool: any, args: Record<string, any>): any {
+  """
+  Internal: call a tool another agent asked for. Use `agency serve agent`,
+  not this function.
+  """
+  return _invokeOfferedImpl(tool, args)
 }

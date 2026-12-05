@@ -195,10 +195,11 @@ describe("runDiagnostics — shadowing a prelude name", () => {
     }
   });
 
-  // `_guard` is exempt from pruning (UNPRUNABLE_PRELUDE_NAMES): letting a
-  // user `_guard` displace the real one would silently rebind every
-  // `guard(...) { }` in the file and bypass budget metering. The editor
-  // must keep reporting that, not go quiet along with the shadow warnings.
+  // A user `_guard` would be what every `guard(...) { }` in the file calls,
+  // which bypasses budget metering. Its prelude import is pruned like any
+  // other shadowed name, so there is no shadow warning, but the editor must
+  // still report the reserved name: a compile refuses it too
+  // (compilerHelperNames.ts).
   it("still reports a user def named _guard", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-lsp-guardshadow-"));
     try {
@@ -220,9 +221,6 @@ describe("runDiagnostics — shadowing a prelude name", () => {
 
       expect(program).not.toBeNull();
       const messages = diagnostics.map((d) => d.message);
-      // The shadow warning must survive the pruning pass for this name
-      // specifically, and the reserved-name error rides alongside it.
-      expect(messages).toContain("'_guard' shadows an imported function.");
       expect(messages).toContain("'_guard' is a reserved built-in; cannot be redefined.");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

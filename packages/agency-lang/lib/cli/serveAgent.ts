@@ -5,7 +5,10 @@ import process from "process";
 import { z } from "zod";
 import { compile } from "@/compiler/defaultSession.js";
 import { createLogger } from "../logger.js";
+import { buildDecider } from "../runtime/interruptResolution.js";
+import type { AgentHandle } from "../serve/agent/agentHandler.js";
 import { createAgentHandler } from "../serve/agent/createAgentHandler.js";
+import { ownerPrompt } from "../serve/agent/ownerPrompt.js";
 import { DEFAULT_AGENT_PORT, startAgentServer } from "../serve/agent/agentServer.js";
 import { exitOnShutdownSignal } from "../serve/shutdown.js";
 import { loadConfig } from "./commands.js";
@@ -17,6 +20,7 @@ export type ServeAgentOptions = {
   policy?: string;
   keys?: string;
   allowedHost?: string[];
+  interactive?: boolean;
 };
 
 // An empty key is refused: it would verify any caller that sent nothing.
@@ -49,7 +53,27 @@ function parsePort(text: string | undefined): number {
   return port;
 }
 
+/** Refuses `--interactive` with no terminal. The prompt rejects every
+ *  question when it cannot read an answer, and the owner asked to be
+ *  asked. */
+export function interactiveProblem(
+  interactive: boolean | undefined,
+  terminal: { input: boolean; output: boolean },
+): string | null {
+  if (!interactive || (terminal.input && terminal.output)) {
+    return null;
+  }
+  return "--interactive needs a terminal to ask at, and this command has none.";
+}
+
 export async function serveAgent(file: string, options: ServeAgentOptions): Promise<void> {
+  const problem = interactiveProblem(options.interactive, {
+    input: process.stdin.isTTY === true,
+    output: process.stderr.isTTY === true,
+  });
+  if (problem !== null) {
+    throw new Error(problem);
+  }
   const port = parsePort(options.port);
   const keys = readKeys(options.keys);
   // With no policy no rule approves an incoming connection, so every
@@ -61,9 +85,23 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
     throw new Error(`Compilation failed for ${file}`);
   }
   const logger = createLogger("info");
-  const handler = await createAgentHandler(compiledPath, { policy, keys, logger });
+  // The prompt needs the handle, and the handle is made with the prompt.
+  let agent: AgentHandle | null = null;
+  const onUnansweredInterrupts = options.interactive
+    ? ownerPrompt({
+        agent: () => agent as AgentHandle,
+        newDecider: () => buildDecider({ interactive: true }),
+        print: (line) => process.stderr.write(`${line}\n`),
+      })
+    : undefined;
+  agent = await createAgentHandler(compiledPath, {
+    policy,
+    keys,
+    logger,
+    onUnansweredInterrupts,
+  });
   const server = startAgentServer({
-    handler,
+    handler: agent.handle,
     port,
     host: options.host,
     allowedHosts: options.allowedHost,

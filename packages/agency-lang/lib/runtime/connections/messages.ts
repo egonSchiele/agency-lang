@@ -9,6 +9,15 @@ import { z } from "zod";
  *  number does not know the format and refuses the connection. */
 export const PROTOCOL_VERSION = 1;
 
+const CONNECTION_ID = /^conn-[0-9a-f]{12}$/;
+
+/** A connection id is `conn-` and twelve hex digits. Both sides check an
+ *  id with this before using it: the offering side before it becomes a
+ *  path, and the calling side before it holds one. */
+export function isConnectionId(text: string): boolean {
+  return CONNECTION_ID.test(text);
+}
+
 /** The two headers every message but Connect carries. */
 export const CONNECTION_HEADER = "x-agency-connection";
 export const AUTHORIZATION_HEADER = "authorization";

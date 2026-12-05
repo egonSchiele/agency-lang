@@ -16,6 +16,7 @@ import type { MessageThreadJSON, QueuedMessage } from "./messageThread.js";
 import type { StateStack } from "./stateStack.js";
 import type { RunUsage } from "../invocationUsage.js";
 import { copyHeldJob, type HeldJob } from "../jobs/heldJobs.js";
+import { copyHeldConnection, type HeldConnection } from "../connections/heldConnections.js";
 
 /** Label used for pinned checkpoints created at function entry for Result error handling. */
 export const RESULT_ENTRY_LABEL = "result-entry";
@@ -183,6 +184,7 @@ export type CheckpointArgs = {
   traceId?: string;
   spawnCount?: number;
   heldJobs?: HeldJob[];
+  heldConnections?: HeldConnection[];
   signature?: string;
 };
 
@@ -210,6 +212,8 @@ export type CheckpointJSON = {
   spawnCount?: number;
   /** Present only when the run held a detached job, for the same reason. */
   heldJobs?: HeldJob[];
+  /** Present only when the run held a connection to another agent. */
+  heldConnections?: HeldConnection[];
   signature?: string;
 };
 
@@ -321,6 +325,9 @@ export class Checkpoint implements SourceLocation {
   /** The detached jobs the run held, with what it had read of each.
    *  Absent when it held none. See docs/dev/stdlib/jobs.md. */
   public heldJobs?: HeldJob[];
+  /** The connections to other agents the run held, each with its secret.
+   *  Absent when it held none. See docs/dev/hosting/agent-connections.md. */
+  public heldConnections?: HeldConnection[];
   /** HMAC checksum embedded at creation when a signing key is configured.
    *  Absent on unsigned checkpoints. See lib/runtime/checkpointChecksum.ts. */
   public signature?: string;
@@ -342,6 +349,7 @@ export class Checkpoint implements SourceLocation {
     this.traceId = args.traceId;
     this.spawnCount = args.spawnCount;
     this.heldJobs = args.heldJobs;
+    this.heldConnections = args.heldConnections;
     this.signature = args.signature;
   }
 
@@ -803,6 +811,9 @@ export class Checkpoint implements SourceLocation {
     if (this.heldJobs !== undefined) {
       json.heldJobs = this.heldJobs;
     }
+    if (this.heldConnections !== undefined) {
+      json.heldConnections = this.heldConnections;
+    }
     if (this.signature !== undefined) {
       json.signature = this.signature;
     }
@@ -862,6 +873,9 @@ export class Checkpoint implements SourceLocation {
     }
     if (ctx.heldJobs.length > 0) {
       args.heldJobs = ctx.heldJobs.map(copyHeldJob);
+    }
+    if (ctx.heldConnections.length > 0) {
+      args.heldConnections = ctx.heldConnections.map(copyHeldConnection);
     }
     const checkpoint = new Checkpoint(args);
     // Keep this the last statement: the signature must cover every field,

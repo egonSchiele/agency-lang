@@ -1,0 +1,74 @@
+// std::connect connect(): the checks that need no other agent. The cases
+// that talk to a real agent are in tests/agency-js/agent-connect.
+import { connect } from "std::connect"
+
+// Nothing listens on port 1, so a request that was sent comes back as
+// "Could not reach". A rejected connect must not get that far.
+const NOWHERE = "http://127.0.0.1:1"
+
+// A handler that rejects std::connect stops the connection before any
+// request is sent. This is the test that the approval cannot be skipped.
+export node rejectedConnectSendsNothing(): string {
+  handle {
+    const result = connect(NOWHERE, name: "tester")
+    if (result is failure(err)) {
+      if (err.includes("no agents today")) {
+        return "rejected, nothing sent"
+      }
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return reject("no agents today")
+    }
+  }
+}
+
+// The interrupt names the address and the name, and never the key.
+export node interruptShowsAddressAndNotKey(): string {
+  handle {
+    const result = connect(NOWHERE, name: "tester", key: "sekrit")
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      const shown = JSON.stringify(intr.data)
+      if (shown.includes("sekrit")) {
+        return reject("the key was shown")
+      }
+      return reject("${intr.data.address} as ${intr.data.name}")
+    }
+  }
+}
+
+// Text that is not a web address fails before anything is asked.
+export node badAddressFailsBeforeAsking(): string {
+  handle {
+    const result = connect("not a url")
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    return reject("an interrupt was raised")
+  }
+}
+
+// An approved connect to an address with nothing behind it is a failure,
+// not a crash.
+export node unreachableAddressIsAFailure(): string {
+  handle {
+    const result = connect(NOWHERE, name: "tester")
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return approve()
+    }
+  }
+}

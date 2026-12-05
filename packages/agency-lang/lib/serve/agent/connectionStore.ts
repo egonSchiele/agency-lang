@@ -8,11 +8,10 @@ import type { Host, Root } from "../../host/host.js";
 import { agencyHomeDir } from "../../runtime/agencyHome.js";
 import { sha256Hex, toHex } from "../../utils/hash.js";
 import { constantTimeStringEqual } from "../http/auth.js";
-import { callerSchema, type Caller } from "./messages.js";
+import { callerSchema, isConnectionId, type Caller } from "../../runtime/connections/messages.js";
 
 const CONNECTIONS_DIR = "connections";
 const CONNECTION_FILE = "connection.json";
-const CONNECTION_ID = /^conn-[0-9a-f]{12}$/;
 const ID_BYTES = 6;
 /** A secret too long to guess: 128 bits. */
 export const CONNECTION_SECRET_BYTES = 16;
@@ -40,9 +39,7 @@ export type ConnectionStore = {
   saveMessages(id: string, messages: MessageJSON[]): Promise<void>;
 };
 
-export function isConnectionId(text: string): boolean {
-  return CONNECTION_ID.test(text);
-}
+export { isConnectionId };
 
 /** A store that keeps each connection in `<agency home>/connections/<id>/`. */
 export function fileConnectionStore(host: Host): ConnectionStore {

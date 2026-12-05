@@ -26,9 +26,9 @@ import {
   type ErrorReply,
   type ListReply,
   type WireTool,
-} from "./messages.js";
+} from "../../runtime/connections/messages.js";
+import { toWireTool } from "../../runtime/connections/wireTool.js";
 import { CHAT_TOOL_NAME, checkOffered } from "./offeredTools.js";
-import { toWireTool } from "./wireTool.js";
 
 export type AgentRequest = {
   method: string;

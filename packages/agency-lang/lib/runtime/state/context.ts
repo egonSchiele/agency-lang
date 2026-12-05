@@ -38,6 +38,7 @@ import { GlobalStore } from "../state/globalStore.js";
 import { StateStack } from "../state/stateStack.js";
 import { TraceWriter } from "../trace/traceWriter.js";
 import { mergeHeldJobs, type HeldJob } from "../jobs/heldJobs.js";
+import { mergeHeldConnections, type HeldConnection } from "../connections/heldConnections.js";
 import type { TraceConfig } from "../trace/types.js";
 import type { HandlerEntry, HandlerFn, RunHandlerFn } from "../types.js";
 import { callPlain } from "../asyncContext.js";
@@ -168,6 +169,10 @@ export class RuntimeContext<T> {
    *  tool call would be forgotten when the branch ended. See
    *  docs/dev/stdlib/jobs.md. */
   heldJobs: HeldJob[];
+  /** The connections this run holds to other agents, each with its
+   *  secret. Saved in every checkpoint and shared by every branch, for the
+   *  reasons `heldJobs` is. See docs/dev/hosting/agent-connections.md. */
+  heldConnections: HeldConnection[];
   /** Job starts that passed the limit check and have not finished, so two
    *  parallel starts cannot both pass it. Not saved: a start in progress
    *  does not survive a pause. */
@@ -462,6 +467,7 @@ export class RuntimeContext<T> {
     this.cannotPause = false;
     this.spawnCount = 0;
     this.heldJobs = [];
+    this.heldConnections = [];
     this.startingJobs = 0;
     // After a debugger rewind, the first debug step would write a duplicate
     // checkpoint to the trace (the user already saw the rewound checkpoint).
@@ -663,6 +669,7 @@ export class RuntimeContext<T> {
     execCtx.cannotPause = false;
     execCtx.spawnCount = 0;
     execCtx.heldJobs = [];
+    execCtx.heldConnections = [];
     execCtx.startingJobs = 0;
     execCtx._skipNextCheckpoint = false;
     execCtx.beforeCheckpoint = [];
@@ -1000,6 +1007,9 @@ export class RuntimeContext<T> {
     this.invocationUsage.resumeFrom(checkpoint.usage);
     this.adoptSpawnCount(checkpoint.spawnCount);
     this.adoptHeldJobs(checkpoint.heldJobs);
+    // As for held jobs: the run keeps every connection it holds and adds
+    // the checkpoint's.
+    this.heldConnections = mergeHeldConnections(this.heldConnections, checkpoint.heldConnections);
   }
 
   /** Take the held jobs a checkpoint saved. Like the spawn count, this is

@@ -330,7 +330,9 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "withLock",
     "concurrencyPool"
   ],
-  "std::connect": [],
+  "std::connect": [
+    "connect"
+  ],
   "std::data/connector": [
     "connectorFetch",
     "connectorError",

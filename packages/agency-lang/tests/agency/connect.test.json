@@ -1,0 +1,33 @@
+{
+  "sourceFile": "connect.agency",
+  "tests": [
+    {
+      "nodeName": "rejectedConnectSendsNothing",
+      "description": "A rejected std::connect sends no request",
+      "input": "",
+      "expectedOutput": "\"rejected, nothing sent\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "interruptShowsAddressAndNotKey",
+      "description": "The std::connect interrupt shows the address and name, never the key",
+      "input": "",
+      "expectedOutput": "\"http://127.0.0.1:1 as tester\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "badAddressFailsBeforeAsking",
+      "description": "Text that is not a web address fails with no interrupt raised",
+      "input": "",
+      "expectedOutput": "\"`not a url` is not a web address.\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "unreachableAddressIsAFailure",
+      "description": "An approved connect to nothing returns a failure",
+      "input": "",
+      "expectedOutput": "\"Could not reach an agent at `http://127.0.0.1:1`.\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

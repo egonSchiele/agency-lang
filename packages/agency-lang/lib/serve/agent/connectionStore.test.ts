@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { memoryHost } from "../../host/memoryHost.js";
 import { fileConnectionStore, isConnectionId } from "./connectionStore.js";
-import type { Caller } from "./messages.js";
+import type { Caller } from "../../runtime/connections/messages.js";
 
 const HOME = "/home/me/.agency";
 

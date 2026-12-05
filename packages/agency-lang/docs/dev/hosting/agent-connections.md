@@ -31,8 +31,11 @@ feature with a different trust model: see
 | File | What |
 | --- | --- |
 | `lib/typeChecker/publicNodes.ts` | The checks on a `public` node's name and parameters. |
-| `lib/serve/agent/messages.ts` | The zod schema of every request and reply. |
-| `lib/serve/agent/wireTool.ts` | The two functions that convert a tool's description to and from its wire shape. |
+| `lib/runtime/connections/messages.ts` | The zod schema of every request and reply. Both sides import it. |
+| `lib/runtime/connections/wireTool.ts` | The two functions that convert a tool's description to and from its wire shape. |
+| `lib/runtime/connections/agentClient.ts` | The requests the calling side sends, and what each reply becomes. |
+| `lib/runtime/connections/heldConnections.ts` | The connections a run holds, and how a checkpoint's list is merged in. |
+| `lib/stdlib/connect.ts` | The helpers `std::connect` calls, each reading the run. |
 | `lib/serve/agent/connectionStore.ts` | Where connections are kept. |
 | `lib/serve/agent/offeredTools.ts` | The checks on what a `tools` node returned. |
 | `lib/serve/agent/agentHandler.ts` | The handler: Connect, List, Describe, Call. |

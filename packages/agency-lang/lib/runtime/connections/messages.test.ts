@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CreatedToolDefinition } from "../../runtime/createdTool.js";
+import type { CreatedToolDefinition } from "../createdTool.js";
 import {
   PROTOCOL_VERSION,
   chatRequestSchema,

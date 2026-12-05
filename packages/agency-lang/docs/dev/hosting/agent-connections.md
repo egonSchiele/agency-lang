@@ -302,7 +302,7 @@ request's signal.
 
 ### When the caller stops waiting
 
-A caller waits `CALL_LIMIT_MS`, just under five minutes. Two things take
+A caller waits `CALL_LIMIT_MS`, thirty minutes. Two things take
 an entry out, and after either one `respondToInterrupts` runs nothing and
 returns `nobodyWaiting`:
 
@@ -444,8 +444,48 @@ that body. For any other 403 it says the agent does not answer to the
 name the caller used, so the owner adds the name and does not go looking
 in the policy file.
 
-An app that calls `createAgentHandler` runs its own listener and has to
-make this check itself.
+### A reply that takes a long time
+
+Node's built-in `fetch` gives up on a reply whose headers take 300
+seconds to arrive, and again when its body is silent for 300 seconds. A
+tool that waits for its owner, or an agent that works for ten minutes,
+takes longer. Measured on Node 25.1: a reply held for 330 seconds failed
+at 301 seconds with `UND_ERR_HEADERS_TIMEOUT`.
+
+So `startAgentServer` keeps a slow reply alive (`keptAliveReply.ts`):
+
+1. The handler calls `request.onRunStarted()` when a tool or a chat turn
+   starts to run. A request that is refused never calls it.
+2. From then on, every 20 seconds, the server sends a space. The first
+   one is preceded by the response's headers, with status 200.
+3. When the reply is ready it is written after the spaces. A space before
+   JSON is still JSON, so `response.json()` on the calling side reads it
+   as it would have. The same 330-second reply sent this way was read
+   correctly.
+
+Two rules follow from sending the status before the result is known:
+
+- **Every reply after a run has started is a 200.** A tool's result, a
+  chat's, and "The call was not approved." already were. A reply that
+  could not be built is `{ success: false, error: "The agent could not
+  answer." }` with a 200, where it was a 500.
+- **A reply that is ready before the first space is sent as it is**, with
+  its own status and no spaces. So a request that is refused keeps its
+  401, 404, 400, or 409.
+
+If the handler throws, or returns another status, after the headers have
+gone, the caller gets that same failure body and the reason goes to the
+log.
+
+### What a listener of an app's own must do
+
+An app that calls `createAgentHandler` runs its own listener. It has to:
+
+- **Check the `Host` header**, as above.
+- **Pass `signal`**, aborted when the caller's connection closes, so a
+  call held for its owner is dropped when the caller leaves.
+- **Keep a slow reply alive after `onRunStarted`**, as above, or its
+  callers stop waiting at five minutes.
 
 ## Chat
 
@@ -621,11 +661,11 @@ length limit.
 ### A call
 
 Each call raises `std::agentCall` with the held address, the tool's name,
-and the arguments, then sends Call. A call waits just under five minutes
-(`CALL_LIMIT_MS`). The number must stay below 300 seconds: Node's built-in
-`fetch` gives up when no response headers arrive for that long, and the
-caller would then read a network failure in place of this limit's own
-message.
+and the arguments, then sends Call. A call waits thirty minutes
+(`CALL_LIMIT_MS`). That is one number for every call, so a tool on an
+agent that has hung holds its caller that long. A wait past five minutes
+depends on the offering side keeping its reply alive: see "A reply that
+takes a long time".
 
 A 400 from the other agent, such as an argument of the wrong type, comes
 back as a failure with that agent's own text, so a calling model can

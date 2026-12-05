@@ -212,9 +212,10 @@ describe("openConnection", () => {
 });
 
 describe("the limit on a call", () => {
-  it("is below the 300 seconds Node's fetch waits for response headers", () => {
-    // Raising it past that makes a slow call fail as a network error, not
-    // with the limit's own message. See the comment on the constant.
-    expect(CALL_LIMIT_MS).toBeLessThan(300_000);
+  it("is thirty minutes", () => {
+    // Long enough for an agent's whole turn, or for an owner to answer.
+    // The offering side keeps the reply alive that long. See the comment
+    // on the constant.
+    expect(CALL_LIMIT_MS).toBe(30 * 60 * 1000);
   });
 });

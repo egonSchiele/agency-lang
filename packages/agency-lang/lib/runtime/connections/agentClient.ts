@@ -294,16 +294,23 @@ export async function describeTool(
 }
 
 /**
- * The longest a call waits for the other agent: just under five minutes.
+ * The longest a call waits for the other agent: thirty minutes. That is
+ * long enough for an agent's whole turn, or for an owner to answer an
+ * approval. The offering side keeps a paused call for this long too
+ * (`pausedCalls.ts`).
  *
- * It must stay below 300 seconds. Node's built-in `fetch` gives up when no
- * response headers arrive for that long, and the caller would then read a
- * network failure in place of this limit's own message. Measured on Node
- * 25.1: a request whose reply was held for 330 seconds failed after 301
- * seconds with `UND_ERR_HEADERS_TIMEOUT`. The offering side keeps a paused
- * call for this long too (`pausedCalls.ts`).
+ * Node's built-in `fetch` gives up when no response headers arrive for
+ * 300 seconds, and again when the body is silent for 300 seconds. So a
+ * wait this long depends on the offering side: `agency serve agent` sends
+ * its headers once the run has started and a space every 20 seconds until
+ * the reply is ready (`lib/serve/agent/keptAliveReply.ts`). Measured on
+ * Node 25.1: a reply sent that way after 330 seconds was read correctly,
+ * and the same reply with nothing before it failed after 301 seconds with
+ * `UND_ERR_HEADERS_TIMEOUT`. An agent served by something that does not
+ * keep its replies alive still ends a call at 300 seconds, as a network
+ * failure.
  */
-export const CALL_LIMIT_MS = 290_000;
+export const CALL_LIMIT_MS = 30 * 60 * 1000;
 
 export type Called = { success: true; value: unknown };
 

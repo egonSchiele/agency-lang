@@ -9,6 +9,7 @@ import type { HostNetwork } from "../../host/host.js";
 import { toolNameProblem, type CreatedToolDefinition } from "../createdTool.js";
 import {
   CHAT_TOOL_NAME,
+  DECLINED_ERROR,
   PROTOCOL_VERSION,
   callReplySchema,
   connectReplySchema,
@@ -163,6 +164,23 @@ function connectRequest(args: ConnectArgs): ConnectRequest {
   return request;
 }
 
+/** The failure for a 403 reply to Connect. The serving policy's refusal
+ *  carries `DECLINED_ERROR`. The agent server's other 403 is its Host
+ *  check, which refuses a request addressed to a name its owner did not
+ *  allow. Saying "declined" for that one would send its owner to the
+ *  policy file. */
+function connectRefusal(body: unknown, address: string): ClientFailure {
+  const refusal = errorReplySchema.safeParse(body);
+  if (refusal.success && refusal.data.error === DECLINED_ERROR) {
+    return fail(`The agent at \`${address}\` declined the connection.`);
+  }
+  const name = new URL(address).hostname;
+  return fail(
+    `The agent at \`${address}\` does not answer to the name \`${name}\`. ` +
+      `Its owner can allow that name with --allowed-host.`,
+  );
+}
+
 /** Connects to another agent and reads the names of the tools it offers. */
 export async function openConnection(
   deps: AgentClientDeps,
@@ -183,7 +201,7 @@ export async function openConnection(
     return fail(`Could not reach an agent at \`${address}\`.`);
   }
   if (connected.status === 403) {
-    return fail(`The agent at \`${address}\` declined the connection.`);
+    return connectRefusal(connected.body, address);
   }
   const reply = parsed(connected, connectReplySchema);
   if (reply === null || !isConnectionId(reply.id)) {

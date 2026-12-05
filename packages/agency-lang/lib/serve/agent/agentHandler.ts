@@ -19,6 +19,7 @@ import type {
 } from "./connectionStore.js";
 import {
   CHAT_TOOL_NAME,
+  DECLINED_ERROR,
   PROTOCOL_VERSION,
   callRequestSchema,
   connectRequestSchema,
@@ -94,7 +95,7 @@ const TOOLS_NODE = "tools";
 const DESCRIBE_ROUTE = /^\/tools\/([^/]+)$/;
 const CALL_ROUTE = /^\/call\/([^/]+)$/;
 
-const DECLINED: ErrorReply = { error: "The agent declined the connection." };
+const DECLINED: ErrorReply = { error: DECLINED_ERROR };
 const NO_CONNECTION: ErrorReply = { error: "This request has no valid connection." };
 const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not be read." };
 const NOT_FOUND: ErrorReply = { error: "Not found" };

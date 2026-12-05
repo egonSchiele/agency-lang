@@ -291,6 +291,13 @@ one of these (`agentAllowedHosts`):
 `--host 0.0.0.0` names no host, so it is refused at startup unless at
 least one `--allowed-host` is given.
 
+The check answers a refused request with 403, as the serving policy's
+refusal of Connect does. The two bodies differ, and the policy's carries
+`DECLINED_ERROR` from `messages.ts`. `connect` reports "declined" only for
+that body. For any other 403 it says the agent does not answer to the
+name the caller used, so the owner adds the name and does not go looking
+in the policy file.
+
 An app that calls `createAgentHandler` runs its own listener and has to
 make this check itself.
 

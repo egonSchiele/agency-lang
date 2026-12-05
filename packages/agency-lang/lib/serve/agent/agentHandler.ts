@@ -11,7 +11,11 @@ import { isFailure, isSuccess } from "../../runtime/result.js";
 import { _describeLearnedFunctions } from "../../stdlib/learnFunctions.js";
 import type { Logger } from "../../logger.js";
 import { constantTimeStringEqual } from "../http/auth.js";
-import type { ConnectionStore, StoredConnection } from "./connectionStore.js";
+import type {
+  ConnectionCredentials,
+  ConnectionStore,
+  StoredConnection,
+} from "./connectionStore.js";
 import {
   PROTOCOL_VERSION,
   callRequestSchema,
@@ -31,7 +35,7 @@ export type AgentRequest = {
   path: string;
   body: unknown;
   /** The connection id and secret, from the request's headers. */
-  connection?: { id: string; secret: string };
+  connection?: ConnectionCredentials;
   /** Where the request came from. An app behind a reverse proxy must pass
    *  the caller's own address here. If it passes the proxy's, a policy
    *  rule that matches on `address` matches the proxy. */

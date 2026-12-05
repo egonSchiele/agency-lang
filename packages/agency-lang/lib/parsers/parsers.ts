@@ -7721,17 +7721,22 @@ type FunctionModifiers = {
   markers: FunctionMarkers;
 };
 
-function parseFunctionModifiers(
+/** Reads the modifiers in front of a declaration: any of `keywords`, in
+ *  any order, each at most once. Returns which were present and the input
+ *  after them. It never fails: no modifier at all is a valid result. */
+function parseModifierKeywords<Keyword extends string>(
+  keywords: readonly Keyword[],
   input: string,
-): { success: true; rest: string; modifiers: FunctionModifiers } | { success: false } {
+): { seen: Record<Keyword, boolean>; rest: string } {
   let rest = input;
-  const seen = Object.fromEntries(
-    FUNCTION_MODIFIER_KEYWORDS.map((keyword) => [keyword, false]),
-  ) as Record<FunctionModifierKeyword, boolean>;
+  const seen = Object.fromEntries(keywords.map((keyword) => [keyword, false])) as Record<
+    Keyword,
+    boolean
+  >;
   let progressed = true;
   while (progressed) {
     progressed = false;
-    for (const keyword of FUNCTION_MODIFIER_KEYWORDS) {
+    for (const keyword of keywords) {
       if (seen[keyword]) {
         continue;
       }
@@ -7743,6 +7748,13 @@ function parseFunctionModifiers(
       }
     }
   }
+  return { seen, rest };
+}
+
+function parseFunctionModifiers(
+  input: string,
+): { success: true; rest: string; modifiers: FunctionModifiers } | { success: false } {
+  const { seen, rest } = parseModifierKeywords(FUNCTION_MODIFIER_KEYWORDS, input);
 
   // `destructive` and `idempotent` are mutually exclusive, but we do NOT
   // reject the conflict here: both are set on the AST and the type checker
@@ -7819,25 +7831,7 @@ export const functionParser: Parser<FunctionDefinition> = label(
 // `public` still parses. A modifier must be followed by a space, and the
 // node parser then needs `node`, so `public = 1` fails here and backtracks.
 const nodeModifiersParser: Parser<Record<NodeModifierKeyword, boolean>> = (input: string) => {
-  let rest = input;
-  const seen = Object.fromEntries(
-    NODE_MODIFIER_KEYWORDS.map((keyword) => [keyword, false]),
-  ) as Record<NodeModifierKeyword, boolean>;
-  let progressed = true;
-  while (progressed) {
-    progressed = false;
-    for (const keyword of NODE_MODIFIER_KEYWORDS) {
-      if (seen[keyword]) {
-        continue;
-      }
-      const parsed = modifierKeywordParser(keyword)(rest);
-      if (parsed.success && parsed.result) {
-        seen[keyword] = true;
-        rest = parsed.rest;
-        progressed = true;
-      }
-    }
-  }
+  const { seen, rest } = parseModifierKeywords(NODE_MODIFIER_KEYWORDS, input);
   return success(seen, rest);
 };
 

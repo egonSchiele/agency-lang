@@ -1,12 +1,12 @@
 // Where the offering side keeps each connection: who the caller is, a hash
 // of the connection's secret, and the chat so far. See
 // docs/dev/hosting/agent-connections.md.
-import { createHash } from "crypto";
 import path from "path";
 import type { MessageJSON } from "smoltalk";
 import { z } from "zod";
 import type { Host, Root } from "../../host/host.js";
 import { agencyHomeDir } from "../../runtime/agencyHome.js";
+import { sha256Hex, toHex } from "../../utils/hash.js";
 import { constantTimeStringEqual } from "../http/auth.js";
 import { callerSchema, type Caller } from "./messages.js";
 
@@ -30,8 +30,11 @@ export type StoredConnection = Omit<z.infer<typeof storedConnectionSchema>, "mes
   messages: MessageJSON[];
 };
 
+/** What a caller sends to use a connection. */
+export type ConnectionCredentials = { id: string; secret: string };
+
 export type ConnectionStore = {
-  create(caller: Caller): Promise<{ id: string; secret: string }>;
+  create(caller: Caller): Promise<ConnectionCredentials>;
   /** The connection, or null when the id is unknown or the secret is wrong. */
   open(id: string, secret: string): Promise<StoredConnection | null>;
   saveMessages(id: string, messages: MessageJSON[]): Promise<void>;
@@ -39,16 +42,6 @@ export type ConnectionStore = {
 
 export function isConnectionId(text: string): boolean {
   return CONNECTION_ID.test(text);
-}
-
-function hexOf(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-/** The store keeps this and not the secret, so a copy of the folder does
- *  not let its reader use a connection. */
-function hashOf(secret: string): string {
-  return createHash("sha256").update(secret).digest("hex");
 }
 
 /** A store that keeps each connection in `<agency home>/connections/<id>/`. */
@@ -66,7 +59,7 @@ export function fileConnectionStore(host: Host): ConnectionStore {
 
   async function newFolder(connectionsRoot: Root): Promise<string> {
     for (let attempt = 0; attempt < ID_ATTEMPTS; attempt++) {
-      const id = `conn-${hexOf(host.random.bytes(ID_BYTES))}`;
+      const id = `conn-${toHex(host.random.bytes(ID_BYTES))}`;
       try {
         await host.files.privateDir(connectionsRoot, id, { mustBeNew: true });
         return id;
@@ -89,6 +82,8 @@ export function fileConnectionStore(host: Host): ConnectionStore {
     try {
       root = await host.files.root(path.join(connectionsDir, id));
     } catch {
+      // No folder for this id: an unknown connection, which the caller
+      // answers the same way as a wrong secret. Nothing to log.
       return null;
     }
     if ((await host.files.stat(root, CONNECTION_FILE)) === null) {
@@ -108,10 +103,12 @@ export function fileConnectionStore(host: Host): ConnectionStore {
   return {
     async create(caller) {
       const id = await newFolder(await openConnectionsDir());
-      const secret = hexOf(host.random.bytes(CONNECTION_SECRET_BYTES));
+      const secret = toHex(host.random.bytes(CONNECTION_SECRET_BYTES));
+      // The store keeps the hash and not the secret, so a copy of the
+      // folder does not let its reader use a connection.
       await write({
         id,
-        secretHash: hashOf(secret),
+        secretHash: sha256Hex(secret),
         caller,
         createdAt: host.clock.now(),
         messages: [],
@@ -121,10 +118,11 @@ export function fileConnectionStore(host: Host): ConnectionStore {
 
     async open(id, secret) {
       const connection = await read(id);
-      if (connection === null || !constantTimeStringEqual(connection.secretHash, hashOf(secret))) {
+      if (connection === null) {
         return null;
       }
-      return connection;
+      const matches = constantTimeStringEqual(connection.secretHash, sha256Hex(secret));
+      return matches ? connection : null;
     },
 
     async saveMessages(id, messages) {

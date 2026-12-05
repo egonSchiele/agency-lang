@@ -23,9 +23,12 @@ const PUBLIC_NODES: Record<string, { params: ExpectedParam[]; expected: string }
 
 function typeNameOf(param: FunctionParameter): string | null {
   const hint = param.typeHint;
-  if (!hint) return null;
-  if (hint.type === "typeAliasVariable") return hint.aliasName;
-  if (hint.type === "primitiveType") return hint.value;
+  if (hint?.type === "typeAliasVariable") {
+    return hint.aliasName;
+  }
+  if (hint?.type === "primitiveType") {
+    return hint.value;
+  }
   return null;
 }
 

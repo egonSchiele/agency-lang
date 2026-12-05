@@ -7,7 +7,7 @@ import { memoryHost } from "../../host/memoryHost.js";
 import { createLogger } from "../../logger.js";
 import type { Policy } from "../../runtime/policy.js";
 import { safeDeleteDirectoryWithin } from "../../utils.js";
-import { fileConnectionStore } from "./connectionStore.js";
+import { fileConnectionStore, type ConnectionCredentials } from "./connectionStore.js";
 import { createAgentHandler } from "./createAgentHandler.js";
 import type { AgentHandler, AgentRequest } from "./agentHandler.js";
 
@@ -35,19 +35,20 @@ export function removeFixtures(fixture: Fixture): void {
   safeDeleteDirectoryWithin(TMP_ROOT, fixture.dir);
 }
 
+type TestReply = { status: number; body: any };
+type ConnectExtras = { key?: string; callback?: string; address?: string };
+type ConnectResult = TestReply & { connection?: ConnectionCredentials };
+
 export type TestAgent = {
   handler: AgentHandler;
   logged: string[];
-  connect: (
-    name: string,
-    extra?: { key?: string; callback?: string; address?: string },
-  ) => Promise<{ status: number; body: any; connection?: { id: string; secret: string } }>;
+  connect: (name: string, extra?: ConnectExtras) => Promise<ConnectResult>;
   send: (
     method: string,
     route: string,
-    connection?: { id: string; secret: string },
+    connection?: ConnectionCredentials,
     body?: unknown,
-  ) => Promise<{ status: number; body: any }>;
+  ) => Promise<TestReply>;
 };
 
 export async function agentOn(

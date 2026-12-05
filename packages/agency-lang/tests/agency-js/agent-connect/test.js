@@ -3,6 +3,7 @@
 // calling program, run as ordinary nodes against that server.
 import {
   callGreet,
+  chatTwice,
   missingTool,
   rejectedCall,
   pauseThenCall,
@@ -15,6 +16,7 @@ import {
 } from "./agent.js";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { ToolCall } from "smoltalk";
 import { createAgentHandler } from "../../../dist/lib/serve/agent/createAgentHandler.js";
 import { startAgentServer } from "../../../dist/lib/serve/agent/agentServer.js";
@@ -134,6 +136,26 @@ if (!hasInterrupts(pausedInside)) {
 const insideReply = (await respondToInterrupts(pausedInside, [approve()])).data;
 const seenIn = (index, text) => JSON.stringify(requests[index]?.messages ?? []).includes(text);
 
+// 8. Chat. The server runs its own copy of this program, loaded at the
+// address below, so that copy gets a model of its own. It answers with how
+// many messages it was given: one for the first turn, and three for the
+// second, which are the first message, its reply, and the new message.
+const served = await import(`${pathToFileURL(resolve("agent.js")).href}?v=0`);
+served.__setLLMClient({
+  async text(config) {
+    const output = `I was given ${config.messages.length}`;
+    return { success: true, value: { output, toolCalls: [], model: "test", usage, cost } };
+  },
+  async *textStream(config) {
+    const result = await this.text(config);
+    yield { type: "done", result: result.value };
+  },
+  async embed() {
+    return { success: false, error: "not implemented" };
+  },
+});
+const chatted = (await chatTwice(address)).data;
+
 server.close();
 
 writeFileSync(
@@ -162,6 +184,7 @@ writeFileSync(
         toolCalledAgainAfterResume: seenIn(4, "Hello, Grace"),
         toolsAfterResume: requests[3]?.tools,
       },
+      chatted,
     },
     null,
     2,

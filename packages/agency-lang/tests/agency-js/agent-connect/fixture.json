@@ -44,5 +44,9 @@
       "greet",
       "askFirst"
     ]
+  },
+  "chatted": {
+    "first": "I was given 1",
+    "second": "I was given 3"
   }
 }

@@ -29,6 +29,10 @@ public node tools(caller: Caller) {
   return [greet]
 }
 
+public node chat(caller: Caller, message: string) {
+  return llm(message)
+}
+
 // ---- The calling side ----
 
 effect test::wait {
@@ -160,6 +164,35 @@ export node pausedInsideModel(address: string) {
       return err
     }
     return llm("Greet Ada, then ask.", tools: [greeter.value, askFirst])
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+// Gets the other agent's chat as a tool and sends it two messages. The
+// other agent keeps the conversation, so its second reply shows it saw
+// the first turn.
+export node chatTwice(address: string) {
+  handle {
+    const other = connect(address, name: "tester")
+    if (other is failure(err)) {
+      return err
+    }
+    const chat = tool(other.value, "chat")
+    if (chat is failure(err)) {
+      return err
+    }
+    const first = chat.value(message: "one")
+    if (first is failure(err)) {
+      return err
+    }
+    const second = chat.value(message: "two")
+    if (second is failure(err)) {
+      return err
+    }
+    return { first: first.value, second: second.value }
   } with (intr) {
     if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
       return approve()

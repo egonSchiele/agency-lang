@@ -30,8 +30,17 @@ import {
   type WireTool,
 } from "../../runtime/connections/messages.js";
 import { toWireTool } from "../../runtime/connections/wireTool.js";
+import { CHAT_AS_A_TOOL, createChat } from "./agentChat.js";
 import { checkOffered } from "./offeredTools.js";
 import { heldKeyHash, provesName } from "./provesName.js";
+import {
+  NOT_APPROVED,
+  badRequest,
+  errorText,
+  issuesOf,
+  reply,
+  type AgentReply,
+} from "./replies.js";
 
 export type AgentRequest = {
   method: string;
@@ -45,7 +54,7 @@ export type AgentRequest = {
   address: string;
 };
 
-export type AgentReply = { status: number; body: unknown };
+export type { AgentReply };
 export type AgentHandler = (request: AgentRequest) => Promise<AgentReply>;
 
 /** The compiled program, as the handler uses it. */
@@ -75,7 +84,11 @@ export type AgentHandlerConfig = {
   dirs: PolicyDirs;
 };
 
-type Route = { kind: "list" } | { kind: "describe"; tool: string } | { kind: "call"; tool: string };
+type Route =
+  | { kind: "list" }
+  | { kind: "chat" }
+  | { kind: "describe"; tool: string }
+  | { kind: "call"; tool: string };
 
 const TOOLS_NODE = "tools";
 const DESCRIBE_ROUTE = /^\/tools\/([^/]+)$/;
@@ -85,25 +98,10 @@ const DECLINED: ErrorReply = { error: "The agent declined the connection." };
 const NO_CONNECTION: ErrorReply = { error: "This request has no valid connection." };
 const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not be read." };
 const NOT_FOUND: ErrorReply = { error: "Not found" };
-const NOT_APPROVED = "The call needed an approval that nobody gave.";
 const TOOL_FAILED = "The tool failed.";
 
-const reply = (status: number, body: unknown): AgentReply => ({ status, body });
 const notOffered = (name: string): AgentReply =>
   reply(404, { error: `This agent does not offer a tool named ${name}.` });
-
-/** What a schema found wrong, with the place of each problem. */
-function issuesOf(error: z.ZodError): string {
-  const issues = error.issues.map((issue) => {
-    const where = issue.path.join(".");
-    return where === "" ? issue.message : `${where}: ${issue.message}`;
-  });
-  return issues.join("; ");
-}
-
-/** A 400 that names what is wrong with the caller's own request. */
-const badRequest = (what: string, problem: string): AgentReply =>
-  reply(400, { error: `${what}: ${problem}` });
 
 /** The tool name in a route, or null when it is not valid
  *  percent-encoding. The caller wrote it, so it must not throw. */
@@ -120,6 +118,9 @@ function routeOf(method: string, path: string): Route | null {
   if (method === "GET" && path === "/tools") {
     return { kind: "list" };
   }
+  if (method === "POST" && path === "/chat") {
+    return { kind: "chat" };
+  }
   const describeMatch = method === "GET" ? path.match(DESCRIBE_ROUTE) : null;
   const callMatch = method === "POST" ? path.match(CALL_ROUTE) : null;
   const match = describeMatch ?? callMatch;
@@ -128,10 +129,6 @@ function routeOf(method: string, path: string): Route | null {
     return null;
   }
   return { kind: describeMatch ? "describe" : "call", tool };
-}
-
-function errorText(error: unknown): string {
-  return typeof error === "string" ? error : JSON.stringify(error);
 }
 
 type CheckedArgs = { args: Record<string, unknown> } | { problem: string };
@@ -184,9 +181,46 @@ function describedTool(tool: AgencyFunction): WireTool {
   return toWireTool({ ...definition, params });
 }
 
+/** What a finished tool run becomes on the wire. The reason for a refusal
+ *  goes to the log, never to the caller. */
+function callReplyFor(
+  name: string,
+  outcome: ServedInvocationOutcome<unknown>,
+  program: AgentProgram,
+  logger: Logger,
+): CallReply {
+  if (outcome.status === "threw") {
+    logger.error(`tool ${name} threw: ${String(outcome.error)}`);
+    return { success: false, error: TOOL_FAILED };
+  }
+  const value = outcome.value;
+  if (program.hasInterrupts(value)) {
+    // A served function call rejects what nobody answered, so this
+    // should not happen. If it ever does, the interrupts carry a
+    // checkpoint, and they stay here.
+    logger.error(`tool ${name} returned interrupts, which were not sent`);
+    return { success: false, error: NOT_APPROVED };
+  }
+  if (!isFailure(value)) {
+    return { success: true, value: isSuccess(value) ? value.value : value };
+  }
+  if (value.rejected) {
+    // The rejection's own message can name the effect, so it stays here.
+    logger.error(`tool ${name} was not approved: ${errorText(value.error)}`);
+    return { success: false, error: NOT_APPROVED };
+  }
+  // Any other failure is sent as written. That includes the message of an
+  // exception the tool's body threw: the runtime turns one into a failure
+  // that nothing here can tell from `failure("no workouts")`. See "What
+  // a caller is sent" in the dev doc.
+  return { success: false, error: errorText(value.error) };
+}
+
 export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandler {
   const { program, policy, keys, store, logger, dirs } = config;
   const invocation: InvocationOptions = { policy };
+  const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
+  const chat = createChat({ program, store, logger, invocation });
 
   /** Whether the serving policy approves a connection from this caller.
    *  Checked as data: no run exists when a connection is made, so there is
@@ -292,35 +326,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return badRequest(`Not valid arguments for ${tool.name}`, checked.problem);
     }
     const outcome = await program.runFunction(tool, checked.args, invocation);
-    return reply(200, callReplyFor(tool.name, outcome));
-  }
-
-  function callReplyFor(name: string, outcome: ServedInvocationOutcome<unknown>): CallReply {
-    if (outcome.status === "threw") {
-      logger.error(`tool ${name} threw: ${String(outcome.error)}`);
-      return { success: false, error: TOOL_FAILED };
-    }
-    const value = outcome.value;
-    if (program.hasInterrupts(value)) {
-      // A served function call rejects what nobody answered, so this
-      // should not happen. If it ever does, the interrupts carry a
-      // checkpoint, and they stay here.
-      logger.error(`tool ${name} returned interrupts, which were not sent`);
-      return { success: false, error: NOT_APPROVED };
-    }
-    if (!isFailure(value)) {
-      return { success: true, value: isSuccess(value) ? value.value : value };
-    }
-    if (value.rejected) {
-      // The rejection's own message can name the effect, so it stays here.
-      logger.error(`tool ${name} was not approved: ${errorText(value.error)}`);
-      return { success: false, error: NOT_APPROVED };
-    }
-    // Any other failure is sent as written. That includes the message of an
-    // exception the tool's body threw: the runtime turns one into a failure
-    // that nothing here can tell from `failure("no workouts")`. See "What
-    // a caller is sent" in the dev doc.
-    return { success: false, error: errorText(value.error) };
+    return reply(200, callReplyFor(tool.name, outcome, program, logger));
   }
 
   /** The connection a request names, when it is known, its secret is
@@ -345,6 +351,15 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if (connection === null) {
       return reply(401, NO_CONNECTION);
     }
+    if (route.kind === "chat") {
+      return chat(connection, request.body);
+    }
+    // The chat endpoint is reached under the name `chat`, and no tool may
+    // have that name, so it is described here and never looked up.
+    if (route.kind !== "list" && route.tool === CHAT_TOOL_NAME) {
+      const described = route.kind === "describe" && offersChat;
+      return described ? reply(200, CHAT_AS_A_TOOL) : notOffered(CHAT_TOOL_NAME);
+    }
     // `tools` runs again for every message, and a tool is looked up in what
     // it returned for this caller just now. A caller can only list,
     // describe, or run what it is offered at this moment.
@@ -353,7 +368,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return reply(500, UNREADABLE_TOOLS);
     }
     if (route.kind === "list") {
-      return reply(200, listOf(tools, program.publicNodes.includes(CHAT_TOOL_NAME)));
+      return reply(200, listOf(tools, offersChat));
     }
     const tool = tools.find((each) => each.name === route.tool);
     if (!tool) {

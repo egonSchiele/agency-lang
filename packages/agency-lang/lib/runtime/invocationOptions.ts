@@ -1,4 +1,5 @@
 import { nanoid } from "nanoid";
+import type { MessageJSON } from "smoltalk";
 import type { AgencyConfig } from "../config/config.js";
 import type { Host } from "../host/host.js";
 import type { HeldJob } from "./jobs/heldJobs.js";
@@ -74,6 +75,16 @@ export type InvocationOptions = {
    *  Agency callback. Per execution: a resume does not remember it, so
    *  the caller passes it again. */
   onJobStarted?: (job: HeldJob) => void;
+  /** The messages a fresh node run starts its first thread with, as
+   *  `agency run --messages` gives a program. When set, the process's own
+   *  `--messages` seed is not read for this run. A resume ignores it: a
+   *  resumed program's threads come from its checkpoint.
+   *
+   *  Trusted, like `logFile`: these become the conversation the model
+   *  sees. Only the program that starts the run sets this option. A host
+   *  that serves requests must never copy a request's field into it. The
+   *  agent server passes the conversation from its own store. */
+  messages?: MessageJSON[];
 };
 
 /**

@@ -287,6 +287,10 @@ A turn is saved only when it finished. A `chat` node that pauses on an
 interrupt nobody answered, or returns a failure, leaves the conversation
 as it was.
 
+The conversation is the run's first thread and nothing else. A `chat`
+node that calls `llm` inside a `thread` block of its own keeps no memory
+between messages, and nothing reports that.
+
 **One Chat runs at a time on a connection.** A Chat reads the saved
 conversation, runs, and saves. Two that overlapped would both read the
 same history, and the second save would erase the first one's turn. A
@@ -319,8 +323,9 @@ address. The interrupt's data has the address, the name, and the
 callback. It does not have the key, which is a secret, and the data is
 shown to whoever answers.
 
-It returns a `Connection`: the address, the connection id, and `offered`,
-the name and description of each tool. That is plain data. Connecting adds
+It returns a `Connection`: the address, the connection id, `offered`,
+which is the name and description of each tool, and `chat`, which says
+whether the other agent offers chat. That is plain data. Connecting adds
 nothing to a model's context.
 
 A reply whose `agency` number is above `PROTOCOL_VERSION` is refused.
@@ -342,16 +347,47 @@ On a restore, `mergeHeldConnections` keeps every connection the run holds
 and adds the checkpoint's. For a connection in both, the run's own entry
 stays. An entry whose id is not a connection id is dropped.
 
-**The secret is in the checkpoint.** A program served with
-`agency serve http` hands its checkpoints to its callers, so it hands
-them the secrets of the connections it opened.
+A resume in a new execution starts with an empty list, so every entry it
+holds then comes from the checkpoint. "The run's own entry stays" applies
+only to a `restore()` inside one execution.
 
-**The address always comes from the held connection.** `tool` and
-`_callAgentTool` take only the connection's id from the `Connection`
-value and from a tool's bound arguments. Both of those are in the
-checkpoint, which a person can edit. The address shown in the
-`std::agentCall` interrupt, and the address the request goes to, are the
-held one. A run that does not hold the connection gets a failure.
+A `run()` subprocess has a list of its own, which starts empty. A
+`Connection` passed into one cannot be used there, and a connection
+opened inside one is gone when the child ends.
+
+**The secret is in every checkpoint.** That means it is in:
+
+- the checkpoint on every interrupt handed to a TypeScript caller;
+- every step of a trace file, when tracing is on
+  (`docs/dev/runtime/trace.md`);
+- what a program served with `agency serve http` sends its own callers.
+
+A job's token is stored the same way, but it only works on the machine
+that has the job. A connection's secret works from any machine that can
+reach the other agent. Treat a trace or a checkpoint of a run that
+connected as a file that holds a password.
+
+**The address shown is the address used.** `tool` and `_callAgentTool`
+take only the connection's id from the `Connection` value and from a
+tool's bound arguments. The address in the `std::agentCall` interrupt and
+the address the request goes to both come from the held record. A run
+that does not hold the connection gets a failure. So a person approving a
+call sees where it will go.
+
+This does not make the address tamper-proof. The held record is in the
+checkpoint too. Someone who edits it there moves a resumed run's requests,
+and the secret with them, to another address. They already had the secret
+from the same file. A signed checkpoint
+(`docs/dev/runtime/checkpoint-integrity.md`) refuses the edit.
+
+**A redirect is a failure.** Every request is sent with `redirect:
+"error"`. Following one would let the other agent send a request, with
+the connection's id in its headers, to an address nobody approved.
+
+**An address is a host and a port.** `connect` refuses an address with a
+path, a query, or a fragment. Every message goes to a fixed route, so a
+path would be dropped, and the address a person approved would not be
+where the requests went.
 
 ### `tool`
 

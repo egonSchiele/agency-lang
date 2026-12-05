@@ -9,7 +9,7 @@
     ]
   },
   "missing": "The agent at `<address>` does not offer a tool named `secretNote`.",
-  "rejected": "no calls: greet Ada",
+  "rejected": "no calls: greet Ada true",
   "callsSentWhenRejected": 0,
   "pause": {
     "holdsSchemaOfToolNotAskedFor": false,

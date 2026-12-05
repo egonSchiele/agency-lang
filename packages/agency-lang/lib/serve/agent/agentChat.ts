@@ -96,7 +96,13 @@ export function createChat(config: ChatConfig): Chat {
       }
       return { success: false, error: errorText(result.data.error) };
     }
-    await store.saveMessages(connection.id, firstThreadMessages(result.messages));
+    const conversation = firstThreadMessages(result.messages);
+    if (conversation === null) {
+      // Nothing to read back, so the saved conversation is left as it was.
+      logger.error("chat node returned no thread to save");
+    } else {
+      await store.saveMessages(connection.id, conversation);
+    }
     const value = isSuccess(result.data) ? result.data.value : result.data;
     return { success: true, value };
   }

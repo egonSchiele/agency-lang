@@ -8,6 +8,8 @@ export type SeenRequest = {
   method: string;
   headers: Record<string, string>;
   body: unknown;
+  /** What the request said to do with a redirect. */
+  redirect: string | undefined;
 };
 
 export type ScriptedNetwork = { deps: AgentClientDeps; seen: SeenRequest[] };
@@ -31,6 +33,7 @@ export function scripted(routes: Record<string, ScriptedRoute>): ScriptedNetwork
         method,
         headers: (init?.headers ?? {}) as Record<string, string>,
         body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        redirect: init?.redirect,
       });
       const route = routes[`${method} ${new URL(url).pathname}`];
       if (route === "hangs") {

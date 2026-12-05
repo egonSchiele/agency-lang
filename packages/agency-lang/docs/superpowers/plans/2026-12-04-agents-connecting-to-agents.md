@@ -396,7 +396,7 @@ How each message is handled:
 - **Call.** Open the connection, run `tools`, check the value, and find the function by name. Run it through `__invokeFunctionForServe` with the arguments and the policy. The outcome becomes a `callReplySchema` reply in one of three ways:
   - A plain value becomes `{ success: true, value }`.
   - A failed `Result`, which arrives as `{ __type: "resultType", success: false, error }`, becomes `{ success: false, error }` with the tool's own message.
-  - A failed `Result` whose `rejected` flag is true becomes `{ success: false, error: "The call needed an approval that nobody gave." }`. The handler does not send the rejection's own message, which can name the effect.
+  - A failed `Result` whose `rejected` flag is true becomes `{ success: false, error: "The call was not approved." }`. The handler does not send the rejection's own message, which can name the effect.
 
 **When `tools` itself pauses.** `tools` is a node, and a node whose interrupt nothing settles returns its interrupts and a checkpoint. List, Describe, and Call treat that as a failed tool list: reply 500 with `{ error: "This agent's tool list could not be read." }`, log the effect's name, and drop the checkpoint (Review 6).
 
@@ -494,7 +494,7 @@ Check that it parses and type-checks with `pnpm run ast` and the type checker be
   - Call `greet` with `{ args: { name: "Ada" } }` returns `{ success: true, value: "Hello, Ada" }`.
   - Call `secretNote` as an unverified caller returns the same 404 as Describe. (Review Focus 1.)
   - Call `needsApproval` as `perry` under a policy with an approve rule for `app::confirm` returns "done".
-  - Call `needsApproval` as `perry` under a policy with no rule for `app::confirm` returns `{ success: false, error: "The call needed an approval that nobody gave." }`. The reply contains neither "checkpoint" nor "app::confirm".
+  - Call `needsApproval` as `perry` under a policy with no rule for `app::confirm` returns `{ success: false, error: "The call was not approved." }`. The reply contains neither "checkpoint" nor "app::confirm".
   - Call `needsApproval` as `perry` under a policy with a reject rule for `app::confirm` returns the same reply.
   - A fixture tool that wraps the same raise in `handle { ... } with approve` returns "done" under a policy with no rule for the effect. The new rejection must not overrule the program's own approval.
   - A second fixture whose `tools` returns `[greet, greet]`, one that returns `"greet"`, and one that returns a function named `chat` each make List return 500 with `{ error: "This agent's tool list could not be read." }`. The problem's full text goes to the handler's logger. (Review Focus 4.)
@@ -726,7 +726,7 @@ The doc comment on the new field says what the comments on `logFile` and `hostCo
 
 After the run, the handler reads the conversation from the node result's `messages`, which `createReturnObject` puts there (`lib/runtime/utils.ts`), and saves it to the store.
 
-**When `chat` pauses.** `chat` is a node. If the model picks a tool whose interrupt nothing settles, the run pauses and returns a checkpoint. The handler replies `{ success: false, error: "The call needed an approval that nobody gave." }`, logs the effect's name, drops the checkpoint, and does not save the conversation (Review 6).
+**When `chat` pauses.** `chat` is a node. If the model picks a tool whose interrupt nothing settles, the run pauses and returns a checkpoint. The handler replies `{ success: false, error: "The call was not approved." }`, logs the effect's name, drops the checkpoint, and does not save the conversation (Review 6).
 
 **One Chat at a time on a connection.** A Chat reads the saved conversation, runs, and saves. Two that overlap would both read the same history, and the second save would erase the first one's turn. A model can cause this by calling the `chat` tool twice in one reply. The handler value keeps an object of the connection ids that have a Chat in progress. A second Chat on one of those ids gets 409 with `{ error: "This agent is still answering an earlier message." }` (Review 9). The id is removed when the Chat ends, whether it returned, failed, or threw.
 
@@ -838,9 +838,9 @@ The code is `askOwnerAbout` in `lib/runtime/interrupts.ts`, called from
 | Nothing settled the interrupt, and the owner approves | once, with the caller, the effect, the message, and the data | the tool's value |
 | Nothing settled it, and the owner rejects | once | "The agent's owner declined this call." |
 | A `handle ... with approve` in the program settled it | no | the tool's value |
-| A policy rule rejected it | no | "The call needed an approval that nobody gave." |
+| A policy rule rejected it | no | "The call was not approved." |
 | A policy rule approved it | no | the tool's value |
-| Nothing settled it, and no `askOwner` was given | nobody to ask | "The call needed an approval that nobody gave." |
+| Nothing settled it, and no `askOwner` was given | nobody to ask | "The call was not approved." |
 
 **The two questions Task 9 asked about candidate A.**
 

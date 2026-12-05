@@ -36,7 +36,7 @@ const SOURCE = [
   "",
 ].join("\n");
 
-const NOT_APPROVED = { success: false, error: "The call needed an approval that nobody gave." };
+const NOT_APPROVED = { success: false, error: "The call was not approved." };
 
 /** An owner who gives one answer to everything, and records what they
  *  were asked. */

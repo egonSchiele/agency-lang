@@ -68,18 +68,21 @@ const checkpointText = JSON.stringify(paused[0].checkpoint);
 const held = paused[0].checkpoint.heldConnections ?? [];
 const resumed = (await respondToInterrupts(paused, [approve()])).data;
 
-// 5. The checkpoint edited to name a connection this run does not hold.
-// The run that resumes is a fresh one in this process, so it holds only
-// what the checkpoint gives it: removing the held entry leaves none.
+// 5. A run that does not hold the connection cannot use it. A resumed run
+// holds only what its checkpoint gives it, so removing the held entry
+// leaves it with a `Connection` value, a tool bound to that id, and no
+// record of the connection. The tool's call is refused.
 const pausedAgain = (await pauseThenCall(address)).data;
 const stripped = JSON.parse(JSON.stringify(pausedAgain));
 stripped[0].checkpoint.heldConnections = [];
 const withoutHeld = (await respondToInterrupts(stripped, [approve()])).data;
 
 // 5b. The checkpoint edited so every copy of the address in the program's
-// own values points somewhere else, with the run's held record left as it
-// was. The calls still reach this server, because the address a request
-// goes to is the held one.
+// own values points somewhere else, with the held record left as it was.
+// The calls still reach this server: the address a request goes to is the
+// held record's, never the `Connection` value's. This does not make the
+// held record tamper-proof. It is in the checkpoint too, and an edit to
+// it would move both the address shown and the address used.
 const pausedOnceMore = (await pauseThenCall(address)).data;
 const redirected = JSON.parse(
   JSON.stringify(pausedOnceMore).split(address).join("http://127.0.0.1:1"),

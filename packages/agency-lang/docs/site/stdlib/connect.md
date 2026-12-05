@@ -95,7 +95,8 @@ A connection to another agent. Plain data: it can be saved, returned,
 export type Connection = {
   address: string;
   id: string;
-  offered: OfferedTool[]
+  offered: OfferedTool[];
+  chat: boolean
 }
 ```
 
@@ -189,7 +190,7 @@ Connect to another Agency agent at a web address. Returns the connection and the
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L116))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L117))
 
 ### tool
 
@@ -197,7 +198,7 @@ Connect to another Agency agent at a web address. Returns the connection and the
 tool(connection: Connection, name: string): Result
 ```
 
-Get one tool from an agent you are connected to. Returns a function you can call or give to a model. Fails when the agent does not offer a tool by that name. The name "chat" gets the agent's chat, which takes a message.
+Get one tool from an agent you are connected to. Returns a function you can call or give to a model. Fails when the agent does not offer a tool by that name. When the connection's chat field is true, the name "chat" gets the agent's chat, which takes a message.
 
 **Parameters:**
 
@@ -212,4 +213,4 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L152))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L153))

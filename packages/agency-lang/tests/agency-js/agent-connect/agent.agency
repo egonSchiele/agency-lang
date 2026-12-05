@@ -128,7 +128,9 @@ export node rejectedCall(address: string) {
       return approve()
     }
     if (intr.effect == "std::agentCall") {
-      return reject("no calls: ${intr.data.tool} ${intr.data.args.name}")
+      // The address shown is the one this program connected to.
+      const shownRightAddress = intr.data.address == address
+      return reject("no calls: ${intr.data.tool} ${intr.data.args.name} ${shownRightAddress}")
     }
   }
 }

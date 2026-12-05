@@ -19,11 +19,14 @@ describe("openConnection", () => {
   it("returns a connection without the secret, and holds the secret", async () => {
     const { deps } = scripted({ "POST /connect": CONNECTED, "GET /tools": LISTED });
     const result = await open(deps);
-    if (!result.success) throw new Error(result.error);
+    if (!result.success) {
+      throw new Error(result.error);
+    }
     expect(result.connection).toEqual({
       address: ADDRESS,
       id: "conn-0123456789ab",
       offered: [{ name: "greet", description: "Greet someone." }],
+      chat: false,
     });
     expect(JSON.stringify(result.connection)).not.toContain("the-secret");
     expect(result.held).toEqual({
@@ -141,5 +144,58 @@ describe("openConnection", () => {
       success: false,
       error: `The agent at \`${ADDRESS}\` sent a tool list this version cannot read.`,
     });
+  });
+
+  it("says nothing answered when the tool list cannot be fetched", async () => {
+    const { deps } = scripted({ "POST /connect": CONNECTED, "GET /tools": "unreachable" });
+    expect(await open(deps)).toEqual({
+      success: false,
+      error: `Could not reach an agent at \`${ADDRESS}\`.`,
+    });
+  });
+
+  // The person approved one address. A redirect would let the other agent
+  // send the request, with the connection's id in its headers, to an
+  // address nobody approved.
+  it("tells the network never to follow a redirect", async () => {
+    const { deps, seen } = scripted({ "POST /connect": CONNECTED, "GET /tools": LISTED });
+    await open(deps);
+    expect(seen.map((request) => request.redirect)).toEqual(["error", "error"]);
+  });
+
+  // `new URL("/connect", "http://host/bmo")` drops the `/bmo`, so the
+  // address shown to whoever approves would not be where requests go.
+  it("refuses an address with a path, and sends nothing", async () => {
+    const { deps, seen } = scripted({});
+    const result = await openConnection(deps, {
+      address: "http://bmo.test:8700/bmo",
+      name: "perry",
+      key: "",
+      callback: "",
+    });
+    expect(result).toEqual({
+      success: false,
+      error:
+        "`http://bmo.test:8700/bmo` has a path. An agent's address is a host and a port, such as http://bmo.test:8700.",
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("accepts an address that ends in a slash", async () => {
+    const { deps } = scripted({ "POST /connect": CONNECTED, "GET /tools": LISTED });
+    const result = await openConnection(deps, {
+      address: `${ADDRESS}/`,
+      name: "perry",
+      key: "",
+      callback: "",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("says whether the other agent offers chat", async () => {
+    const withChat = { status: 200, body: { offered: [], chat: true } };
+    const { deps } = scripted({ "POST /connect": CONNECTED, "GET /tools": withChat });
+    const result = await open(deps);
+    expect(result.success && result.connection.chat).toBe(true);
   });
 });

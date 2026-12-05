@@ -158,6 +158,12 @@ describe("callTool", () => {
     expect(seen[0].body).toEqual({ message: "hi" });
   });
 
+  it("tells the network never to follow a redirect", async () => {
+    const { result, seen } = call(ok({ success: true, value: 1 }));
+    await result;
+    expect(seen[0].redirect).toBe("error");
+  });
+
   it("throws when the run itself is cancelled", async () => {
     const controller = new AbortController();
     const { deps } = scripted({ "POST /call/getWorkouts": "hangs" });

@@ -52,8 +52,14 @@ feature with a different trust model: see
   may use.
 - `public node chat(caller: Caller, message: string)` answers a message.
 
-Any other public node, and either of these with other parameters, is a
-type error (`AG7009`, `AG7010`).
+Any other public node, and either of these with other parameters, is
+refused (`AG7009`, `AG7010`). The check reads only the tree, so every
+compile runs it, with the type checker on or off
+(`publicNodeRefusals` in `lib/typeChecker/publicNodes.ts`). What a program
+offers must not depend on a setting.
+
+The parameter check compares type names. It accepts any type the program
+calls `Caller`, including one the program declared itself.
 
 `public` is a word only in front of `node`. It is not reserved, so a
 variable named `public` still compiles.
@@ -143,6 +149,34 @@ An id is `conn-` and twelve hex digits. `isConnectionId` is checked
 before an id becomes a path. An unknown id, a wrong secret, and a request
 with no headers all get the same 401.
 
+**A connection is checked again on every message.** A connection outlives
+the server that made it, and the keys and the policy can change in
+between. `stillWelcome` in `agentHandler.ts` refuses a connection that
+would not be made today:
+
+- A caller verified by a key is refused once that key is removed or
+  changed. The connection stores a hash of the key that verified it.
+- A caller the policy no longer approves is refused.
+
+Both get the same 401, and the caller has to connect again.
+
+Nothing removes a connection's folder, and a connection has no age limit.
+Under a policy that approves broadly, each Connect adds one.
+
+### Writing rules for `std::incomingConnection`
+
+Three things about how a policy rule matches a caller:
+
+- A pattern is a string, so a rule on the flag is `"verified": "true"`.
+  A policy file with `true` fails validation. A policy object an app
+  passes to `createAgentHandler` is not validated, and a boolean there
+  never matches.
+- A server bound to `::` sees an IPv4 caller as `::ffff:10.0.0.2`. A rule
+  on `address: "10.0.0.2"` does not match it.
+- A name is what the caller said, and patterns are case-sensitive. A rule
+  that rejects `mallory` does not stop `Mallory`. Approve the callers you
+  know by `verified` and name, and reject the rest.
+
 ## Interrupts
 
 Every run the handler starts has the serving policy as its root handler,
@@ -167,11 +201,45 @@ gets an ordinary rejection, and its failure has `rejected: true`.
 A raise from a module's top-level code happens before the flag is set. It
 keeps the error that tells the author to wrap the call in a handler.
 
-The handler reads the `rejected` flag. A rejected call replies "The call
-needed an approval that nobody gave." and logs the rejection's own
-message, which can name the effect. Any other failure is the tool's own
-and is sent as written.
-
 **The `tools` node can pause.** It is a node, so an interrupt nobody
 answers there returns a checkpoint. The handler logs the effect, drops
 the checkpoint, and replies that the tool list could not be read.
+
+## What a caller is sent
+
+A caller's arguments are checked before a tool runs (`checkedArgs`). An
+alias is renamed to its parameter. A name the tool does not take is
+refused, and that includes an argument the program bound with
+`.partial(...)`. The values are checked against the tool's own schema. A
+refusal is a 400 that names the argument, so a calling model can correct
+itself.
+
+A call's reply is one of these:
+
+| What happened | Reply |
+| --- | --- |
+| The tool returned a value | `{ success: true, value }` |
+| The tool's interrupt was rejected, by a rule or because nobody answered | `{ success: false, error: "The call needed an approval that nobody gave." }` |
+| The tool returned a failure | `{ success: false, error }` with the failure's message |
+
+The handler tells the second row from the third by the failure's
+`rejected` flag. It logs the rejection's own message, which can name the
+effect.
+
+**An exception's message reaches the caller.** When a tool's body throws,
+the runtime turns the exception into a failure. That failure has the same
+fields as one the tool returned with `failure("no workouts")`, so the
+handler cannot tell them apart, and it sends the message. An exception
+can hold a file path or another service's reply. A tool that can throw
+text a caller should not see has to catch it and return its own failure.
+
+A tool that catches a rejection and builds a new failure from its text
+sends that text too.
+
+## The listener
+
+`agency serve http` refuses to listen on a non-loopback address with no
+API key. `startAgentServer` has no server-wide key and does not check the
+`Host` header on a non-loopback address. Each connection's secret does
+that job for every message but Connect, and the serving policy decides
+Connect.

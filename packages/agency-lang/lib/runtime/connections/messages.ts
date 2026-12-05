@@ -18,9 +18,9 @@ export function isConnectionId(text: string): boolean {
   return CONNECTION_ID.test(text);
 }
 
-/** The two headers every message but Connect carries. */
+/** Every message but Connect carries the connection's id in this header,
+ *  and its secret as `Authorization: Bearer <secret>`. */
 export const CONNECTION_HEADER = "x-agency-connection";
-export const AUTHORIZATION_HEADER = "authorization";
 
 export const callerSchema = z
   .object({

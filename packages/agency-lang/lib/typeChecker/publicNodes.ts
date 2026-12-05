@@ -1,7 +1,8 @@
 import { declaredName } from "../types/hole.js";
 import type { FunctionParameter } from "../types/function.js";
+import type { AgencyNode } from "../types.js";
 import { diagnostic } from "./diagnostics.js";
-import type { TypeCheckerContext } from "./types.js";
+import type { TypeCheckError, TypeCheckerContext } from "./types.js";
 
 type ExpectedParam = { name: string; typeName: string };
 
@@ -46,20 +47,30 @@ function paramsMatch(actual: FunctionParameter[], expected: ExpectedParam[]): bo
  * A `public` node is an entry point another agent can call. Only `tools`
  * and `chat` have a meaning, and the handler passes each a fixed set of
  * arguments, so both the name and the parameters are checked here.
+ *
+ * This needs only the tree, so the compile paths call it before codegen
+ * even when the type checker is off, as they do for `unwrapRefusals`. What
+ * a program offers to other agents must not depend on a setting.
  */
-export function checkPublicNodes(ctx: TypeCheckerContext): void {
-  for (const node of ctx.programNodes) {
+export function publicNodeRefusals(programNodes: AgencyNode[]): TypeCheckError[] {
+  const refusals: TypeCheckError[] = [];
+  for (const node of programNodes) {
     if (node.type !== "graphNode" || !node.public) {
       continue;
     }
     const name = declaredName(node.nodeName);
     const shape = Object.hasOwn(PUBLIC_NODES, name) ? PUBLIC_NODES[name] : null;
     if (!shape) {
-      ctx.errors.push(diagnostic("publicNodeName", {}, node.loc ?? null));
+      refusals.push(diagnostic("publicNodeName", {}, node.loc ?? null));
     } else if (!paramsMatch(node.parameters, shape.params)) {
-      ctx.errors.push(
+      refusals.push(
         diagnostic("publicNodeParams", { name, expected: shape.expected }, node.loc ?? null),
       );
     }
   }
+  return refusals;
+}
+
+export function checkPublicNodes(ctx: TypeCheckerContext): void {
+  ctx.errors.push(...publicNodeRefusals(ctx.programNodes));
 }

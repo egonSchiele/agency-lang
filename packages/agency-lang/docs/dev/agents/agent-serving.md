@@ -28,48 +28,76 @@ adds to it.
 | File | What |
 | --- | --- |
 | `lib/agents/agency-agent/served.agency` | The program that answers: `public node tools` and `public node chat`. |
-| `lib/agents/agency-agent/lib/oneMessage.agency` | `answerOneMessage`, which `-p` and `chat` both call. |
-| `lib/agents/agency-agent/lib/serving.agency` | `startServing`, which the session calls at startup. |
-| `lib/serve/agent/serveSession.ts` | Opens the listener and writes the registry entry. |
+| `lib/agents/agency-agent/lib/serving.agency` | `startServing`, which the session calls at startup, and `servingProblem`, which refuses the flags that cannot serve. |
+| `lib/serve/agent/serveSession.ts` | Opens the listener, claims the name, and holds what answering runs are given. |
 | `lib/serve/agent/servingRegistry.ts` | The registry: names, entries, and the sweep of dead ones. |
 | `lib/stdlib/agentServe.ts` | What Agency code imports. It only re-exports. |
 | `stdlib/agents/brains/talktest.agency` | The trial brain with `listAgents` and `askAgent`. |
 
-## The answering run is a one-shot run
-
-`answerOneMessage` is what `agency agent -p` does for its one message: it
-sets the grounding, installs `cliPolicyHandler(interactive: false)`, and
-runs a turn. `oneShot` in `agent.agency` calls it and prints the reply.
-`chat` in `served.agency` calls it and returns the reply.
+## The answering run uses none of the terminal agent's code
 
 Each message from another agent is a run of its own, in the session's
-process. A run starts with none of the session's settings: the working
-directory, the models, and the policy handler are globals of the REPL's
-run. So `setUpAnswer` sets the run up the way `main` sets up a `-p` run,
-from the session's own command line, which it can read because it is in
-the same process. It does not follow a later `/model`, `/preset`, or a
-moved working directory.
+process, for a caller that is another program. `chat` in `served.agency`
+answers it by calling `agencyAgent` from `std::agents/agency`, which reads
+none of the user's files, installs no handler, and prints nothing
+(`agent-brains.md`).
 
-Four things differ from `-p`:
+**`served.agency` imports nothing from `lib/agents/agency-agent/lib/`, and
+must not.** That code was written for a person at a terminal. Run again
+for each question, it does these things to the person using the session:
 
-- **The policy is the built-in `recommended` one, whatever the user's
-  says.** A `-p` run with no flag uses the user's `policy.json`
-  (`getPolicyForAgent`), and that file holds every "always approve" the
-  user ever gave, which can include writes. Another agent's question does
-  not inherit those. What `recommended` does not approve is declined with
-  a reason the model reads, and the session's user is never asked.
-- **The brain is always the default one**, whatever the session runs. A
-  brain that can ask other agents would let two sessions ask each other
-  without end.
-- **The run is silent.** `setSilent(true)` in `traceSettings.agency`
-  turns off every line the trace callbacks print, including the notices
-  and the router's failure line, which a `-p` run does print. The
-  session's terminal belongs to the person using it.
-- **A reply that says work remains gets no more turns**
-  (`finishTask: false`). A question is not a task.
+- `setUpSession` reaches `pickGuidedLocalModel` for a session started with
+  a bare `--local`. It opens a model menu in the middle of the REPL, and
+  `_exit`s the process when the menu is cancelled.
+- `configureSearch` and the `loadSettings` checks print a warning for a
+  search backend with no key, or an old setting, once per question.
+- `groundingText` makes a scratch folder under the agent home for each
+  run, and nothing removes it.
+- A turn goes through `expandSlash` and `checkForAttachments`, so the
+  caller's message could run the user's slash commands and attach files.
 
-Each question has a budget of $2 and 25 minutes, under the half hour a
-caller waits. Both are constants in `served.agency`.
+So the session hands over what an answering run needs as plain data, once,
+when it starts to serve. `answeringSettings` in `serving.agency` takes the
+main model the session resolved and the user's instructions.
+`_startServing` keeps them in a process slot, and `chat` reads them with
+`_servedSettings()`. A node is given only the caller and the message, so
+there is no other way in. An answering run does not follow a later
+`/model` or `/preset`.
+
+What an answering run runs under:
+
+- **Its own policy, and never the user's.** `ANSWERING_POLICY` is the
+  built-in `recommended` policy with every write declined: `std::write`,
+  `std::writeBinary`, `std::edit`, `std::mkdir`, `std::remove`,
+  `std::copy`, and `std::move`. The user's `policy.json` holds every
+  "always approve" they ever gave, which another agent's question must
+  not inherit. `recommended` itself approves writes in the agent's
+  scratch folders, the session's own among them, which is why the writes
+  are declined by name.
+- **What is left approved:** reads in the folder, public web reads,
+  read-only shell commands, and sandboxed code.
+- **Whatever the policy does not approve is declined** with a reason the
+  model reads (`decide`). Nobody is asked. A `std::guard` interrupt is
+  passed on, because a budget trip belongs to the guard that raised it.
+- **The default brain**, with none of the terminal agent's own tools. It
+  has no tool that asks another agent, so two sessions cannot ask each
+  other without end.
+- **A budget** of $2 and 25 minutes for each question, under the half
+  hour a caller waits. Both are constants in `served.agency`.
+
+## Which sessions can serve
+
+`servingProblem` refuses `--serve` with:
+
+- `-p`, because a one-shot run ends at once;
+- `--incognito`, because a served conversation is kept on disk;
+- `--trace`, because the trace setting is the process's, and an answering
+  run would write into the session's own trace file.
+
+A resumed session serves too. `serveIfAsked` runs before `resumeSession`,
+because a restore goes on from inside the REPL and never comes back
+through `interactive`. The listener is the process's, so the restore
+leaves it running.
 
 ## Why the answering run never prompts
 
@@ -95,6 +123,12 @@ whole process, which is not built.
 - **The name** is the folder's name, or what the user gave with
   `--serve <name>`, as a file name can hold it (`servingName`). A name a
   running session already has gets a number: `auth-2`.
+- **A name is taken and its entry written in one step** (`claimEntry`).
+  The entry is written beside its place and linked in, and a link fails
+  when the name is taken. Two sessions started together in one folder
+  both want the folder's name. Checking first and writing afterwards
+  would give both the same one, and the second entry would replace the
+  first.
 - **The entry is removed when the session ends**, by its own process and
   only if the entry is still its own. A session ended by a signal never
   runs its exit hook, so every reader drops and removes an entry whose
@@ -104,8 +138,8 @@ whole process, which is not built.
 - **The directory is checked before every use** with the attach
   registry's `ensureSessionsDir`: owned by this user, with no group or
   world bits. A reader never makes the directory.
-- **Errors go to `<name>.log` beside the entry.** The listener's logger
-  prints nothing.
+- **Errors go to `<pid>.log` in the same directory**, which is removed
+  when the session ends. The listener's logger prints nothing.
 
 ## Who may connect
 
@@ -118,7 +152,10 @@ connect" means "can read this user's agent home".
 
 The key reaches Agency code as a value (`_servingAddress`), because
 `connect` takes it as an argument. `askAgent` never returns it, and the
-`std::connect` interrupt never shows it.
+`std::connect` interrupt never shows it. It is in a local variable while
+`connect` asks for approval, so a checkpoint taken there holds it, as
+every checkpoint already holds the secret of each connection the run has
+(`agent-connections.md`, "The connections a run holds").
 
 ## The calling side is a trial brain
 
@@ -131,19 +168,27 @@ and nobody has used these yet.
 global of the brain's module, so a second question continues the first
 one's conversation. A session that was restarted listens somewhere new,
 so a kept connection is used only while its address is still the one the
-registry gives for that name.
+registry gives for that name. It does not connect again when the other
+side stops accepting a connection at the same address. That takes a
+serving session whose connection store was cleared while it ran.
 
 ## Tests
 
 - `tests/agency-js/agent-serve`: a session's listener and a caller in one
   process, with a scripted model. It covers the names, the key, the
-  conversation, a write that is declined though the user's own policy
-  approves it, a failing run, silence in the session's terminal, and the
-  entry's removal. `askTwice` in its `agent.agency` is the brain's own
-  `askAgent` against the same listener.
-- `lib/serve/agent/servingRegistry.test.ts`: the registry.
+  conversation, and the session's context reaching the model. The model
+  tries a write in the serving session's scratch folder, which
+  `recommended` would approve and the user's own policy approves, and it
+  is declined. It also covers a failing run that leaves the process up,
+  silence in the session's terminal, no scratch folder made, none of the
+  terminal agent's tools offered, and the entry's removal. `askTwice` in
+  its `agent.agency` is the brain's own `askAgent` against the same
+  listener.
+- `lib/serve/agent/servingRegistry.test.ts`: the registry, and claiming a
+  name.
+- `lib/agents/agency-agent/tests/serving.agency`: which flags can serve.
 - `tests/agency/agents/brainTalktest.agency`: the brain.
-- `tests/agency-js/agent-oneshot` covers `oneShot` after the split.
 
-No test starts two real `agency agent` processes: a session that serves
-needs a terminal.
+No test starts a real `agency agent --serve`: a session that serves needs
+a terminal. So the call in `agent.agency`, on the fresh path and the
+resume path, is not covered.

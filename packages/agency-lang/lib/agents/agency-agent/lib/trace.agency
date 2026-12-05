@@ -15,7 +15,6 @@ import { setJobToolsOn } from "./cliTools.agency"
 import {
   isDebug as debugOn,
   isInteractive as interactiveOn,
-  isSilent as silentOn,
   isVerbose as verboseOn,
   setDebug as setDebugOn,
   setInteractive as setInteractiveOn,
@@ -34,12 +33,7 @@ import { renderLLMCallResponse } from "./utils/renderLLMCallResponse.agency"
 // const: it reads globals that `main()` sets after module init, so the
 // value must be computed per call.
 export def isTraceEnabled(): boolean {
-  return !silentOn() && (interactiveOn() || verboseOn() || debugOn())
-}
-
-// Whether the debug and verbose lines print. Never in a silent run.
-def showsModelCalls(): boolean {
-  return !silentOn() && (debugOn() || verboseOn())
+  return interactiveOn() || verboseOn() || debugOn()
 }
 
 // Which tools print, and how, is the renderer's table (TOOL_PRESENTATIONS in
@@ -69,7 +63,7 @@ callback("onToolCallEnd") as data {
 }
 
 callback("onLLMCallStart") as data {
-  if (showsModelCalls()) {
+  if (debugOn() || verboseOn()) {
     pushMessage(color.green.dim("💬 [${data.model}] ${data.prompt}"))
   }
 }
@@ -80,7 +74,7 @@ callback("onLLMCallEnd") as data {
       _printAgentTrace({ kind: "hostedSearch", result: result })
     }
   }
-  if (showsModelCalls()) {
+  if (debugOn() || verboseOn()) {
     pushMessage(
       color.green.dim("💬 [${data.model}] ${renderLLMCallResponse(data.result)}"),
     )
@@ -106,9 +100,6 @@ def printNotice(text: string, level: string) {
 // router call from std::agents/agency, and the session's notices and
 // budget stops. Any other event prints nothing.
 callback("onEmit") as data {
-  if (silentOn()) {
-    return
-  }
   if (isPlainObject(data) && data.type == "agencyAgent.subagentStart" && isTraceEnabled()) {
     _printAgentTrace({ kind: "agentStart", toolName: data.agent, message: data.message })
   } else if (isPlainObject(data) && data.type == "agencyAgent.routerFailed") {

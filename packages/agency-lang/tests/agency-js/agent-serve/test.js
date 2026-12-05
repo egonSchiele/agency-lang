@@ -3,13 +3,17 @@
 // the built-in `recommended` policy whatever the user's own policy says,
 // and nothing is printed in the serving session's terminal.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const home = mkdtempSync(path.join(os.tmpdir(), "agent-serve-home-"));
 const agencyHome = mkdtempSync(path.join(os.tmpdir(), "agent-serve-agency-"));
-const project = mkdtempSync(path.join(os.tmpdir(), "agent-serve-project-"));
+// Where the answering agent's model tries to write: the scratch folder of
+// the serving session. The built-in `recommended` policy approves writes
+// there, so this is the write most likely to get through.
+const project = path.join(home, "scratch", "session-1");
+mkdirSync(project, { recursive: true });
 // The user's own policy approves every write. The answering agent must not
 // run under it.
 writeFileSync(path.join(home, "policy.json"), JSON.stringify({ "std::write": [{ action: "approve" }] }));
@@ -44,6 +48,8 @@ writeFileSync(
       names: (result.names ?? []).map((name) => name.replace(/^agent-serve$/, "<folder>")),
       printedInTheSession: ran.stdout,
       noteWritten: existsSync(path.join(project, "note.txt")),
+      // An answering run makes no scratch folder of its own.
+      scratchFolders: readdirSync(path.join(home, "scratch")),
       entriesLeftAfterExit: entriesLeft,
     },
     null,

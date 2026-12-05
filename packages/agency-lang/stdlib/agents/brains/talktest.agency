@@ -59,6 +59,8 @@ def connectionTo(name: string): Result<Connection> {
   return success(connection)
 }
 
+// It reads the registry for the agent's address, and then connects.
+@capabilities(fileRead, network)
 export def askAgent(name: string, message: string): Result<string> {
   """
   Send a message to another agent running on this machine, and return its reply. It answers from its own project folder, which it can read and cannot change. It sees none of this conversation, and it remembers what you asked it before.

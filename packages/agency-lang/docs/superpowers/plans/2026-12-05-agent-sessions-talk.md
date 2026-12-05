@@ -40,7 +40,11 @@ B keeps working as normal the whole time. Nothing appears in B's terminal.
 
 Any process on the machine can reach a local port. The registry entry holds a random key, and the file is readable by its owner only. A calling agent reads the key and sends it with Connect, which is the existing way a caller proves its name. B accepts verified callers and refuses the rest. So "may connect" means "can read this user's agent home". The server listens on `127.0.0.1` only.
 
-## The answering agent is the one-shot agent
+## The answering agent
+
+**What was built differs from this section, and the section below it is kept as the record of what was planned.** The answering run calls `agencyAgent` from the stdlib and uses none of the terminal agent's code. Building on `oneShot` was tried first and a review of the branch found it unsafe: run again for each question, the terminal agent's startup can open a model menu in the session's terminal and end the process, prints warnings, and makes a scratch folder. `docs/dev/agents/agent-serving.md` has the design as built.
+
+### As planned: the one-shot agent
 
 `oneShot` in `lib/agents/agency-agent/agent.agency` already answers one message with nobody to ask: it sets the grounding, installs `cliPolicyHandler(interactive: false)`, and runs a turn. It is split in two:
 

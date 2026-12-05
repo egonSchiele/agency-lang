@@ -66,9 +66,9 @@ Send a message to another agent running on this machine, and return its reply. I
 
 **Throws:** `std::connect`
 
-**Needs:** `network`
+**Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L62))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L64))
 
 ### talktestBrain
 
@@ -97,4 +97,4 @@ Answer one message with the minimal brain's tool loop, plus two tools
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L75))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/talktest.agency#L77))

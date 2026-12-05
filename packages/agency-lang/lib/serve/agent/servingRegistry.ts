@@ -101,31 +101,67 @@ export function liveEntries(dir: string): ServingEntry[] {
   return live;
 }
 
-/** `wanted`, or `wanted-2`, `wanted-3`, and so on: the first that no
- *  running session has. */
-export function freeName(wanted: string, taken: string[]): string {
-  if (!taken.includes(wanted)) {
-    return wanted;
-  }
-  let count = 2;
-  while (taken.includes(`${wanted}-${count}`)) {
-    count += 1;
-  }
-  return `${wanted}-${count}`;
-}
-
 export function newKey(): string {
   return crypto.randomBytes(24).toString("hex");
 }
 
-/** Write an entry. It is written to a new file beside it and renamed into
- *  place, so a reader never finds it half written. */
-export function writeEntry(dir: string, entry: ServingEntry): void {
-  const file = entryFile(dir, entry.name);
-  const draft = `${file}${DRAFT_SUFFIX}`;
+/** How many names are tried before giving up: `auth`, `auth-2`, and on. */
+const MOST_NAMES = 50;
+
+/** `wanted` for the first try, then `wanted-2`, `wanted-3`, and so on. */
+function candidateName(wanted: string, attempt: number): string {
+  return attempt === 1 ? wanted : `${wanted}-${attempt}`;
+}
+
+/** Puts a whole entry file at `file` if nothing is there, and says whether
+ *  it did. The entry is written beside it and linked into place: a link
+ *  fails when the name is taken, where a rename would replace the other
+ *  session's entry, and a reader never finds the file half written. */
+function placeEntry(file: string, entry: ServingEntry): boolean {
+  const draft = `${file}.${entry.pid}${DRAFT_SUFFIX}`;
   fs.rmSync(draft, { force: true });
   fs.writeFileSync(draft, JSON.stringify(entry) + "\n", { mode: 0o600, flag: "wx" });
-  fs.renameSync(draft, file);
+  try {
+    fs.linkSync(draft, file);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      return false;
+    }
+    throw error;
+  } finally {
+    fs.rmSync(draft, { force: true });
+  }
+}
+
+/**
+ * Take a name for a session and write its entry, in one step. Returns the
+ * entry as written. The name is `wanted`, or `wanted-2`, `wanted-3`, and
+ * so on: the first that no running session holds.
+ *
+ * Two sessions started together in one folder both want the folder's
+ * name. Checking which names are free and writing afterwards would give
+ * both the same one, and the second entry would replace the first.
+ */
+export function claimEntry(
+  dir: string,
+  wanted: string,
+  entryNamed: (name: string) => ServingEntry,
+): ServingEntry {
+  for (let attempt = 1; attempt <= MOST_NAMES; attempt += 1) {
+    const name = candidateName(wanted, attempt);
+    const entry = entryNamed(name);
+    if (placeEntry(entryFile(dir, name), entry)) {
+      return entry;
+    }
+    // Taken. An entry whose process has gone is swept, and then the name
+    // is free to try once more.
+    const holders = liveEntries(dir).map((each) => each.name);
+    if (!holders.includes(name) && placeEntry(entryFile(dir, name), entry)) {
+      return entry;
+    }
+  }
+  throw new Error(`every name from ${wanted} to ${wanted}-${MOST_NAMES} is taken`);
 }
 
 /** Remove a session's own entry. The path is built here from the
@@ -143,6 +179,10 @@ export function removeEntry(dir: string, name: string, pid: number): void {
 export function usableServingDir(
   host: Pick<Host, "settings" | "system">,
 ): { dir: string } | { refused: string } {
+  // `ensureSessionsDir` refuses Windows too, in words about the debugger.
+  if (process.platform === "win32") {
+    return { refused: "serving keeps its keys in private files, which Windows lacks" };
+  }
   const dir = servingDir(host);
   const refusal = ensureSessionsDir(dir);
   return refusal === null ? { dir } : refusal;

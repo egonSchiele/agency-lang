@@ -15,8 +15,8 @@ import {
 
 const project = process.env.SERVE_PROJECT;
 const home = process.env.AGENCY_AGENT_HOME;
-// The answering run reads the session's own command line.
-process.argv = [process.argv[0], "agent", "--serve"];
+// What a session hands its answering runs when it starts to serve.
+const settings = { model: "", provider: "", context: "Answer in one line." };
 
 // The copy of the program the handler loads: the same file, under the
 // handler's own cache-bust token.
@@ -33,9 +33,13 @@ const textOf = (message) =>
   typeof message.content === "string" ? message.content : JSON.stringify(message.content);
 
 let toolsOffered = [];
+let sawTheContext = false;
 program.__setLLMClient({
   async text(config) {
     toolsOffered = (config.tools ?? []).map((tool) => tool.name);
+    sawTheContext ||= config.messages.some((message) =>
+      textOf(message).includes("Answer in one line."),
+    );
     const users = config.messages.filter((message) => message.role === "user");
     const last = config.messages[config.messages.length - 1];
     if (last.role === "tool") {
@@ -62,9 +66,9 @@ program.__setLLMClient({
   },
 });
 
-const first = await _startServing("");
-const second = await _startServing("");
-const named = await _startServing("My Billing App!");
+const first = await _startServing("", settings);
+const second = await _startServing("", settings);
+const named = await _startServing("My Billing App!", settings);
 
 const where = _servingAddress(first);
 const deps = { fetch: globalThis.fetch, signal: new AbortController().signal };
@@ -98,10 +102,15 @@ process.stderr.write(
     offersChat: opened.success ? opened.connection.chat : false,
     wrote,
     again,
-    failedRunAnswered: typeof broke.success === "boolean",
+    failedRun: broke,
     afterwardsAnswered: afterwards.success === true,
     askAgentTwice: asked.data,
-    answeringToolsIncludeAskAgent: toolsOffered.includes("askAgent"),
+    // The terminal agent's own tools write files and save presets. An
+    // answering run gets none of them.
+    terminalAgentToolsOffered: toolsOffered.filter((name) =>
+      ["learnSkill", "writeToolFor", "savePreset", "askAgent"].includes(name),
+    ),
+    sawTheSessionsContext: sawTheContext,
     entryMode: entryMode.toString(8),
   })}\n`,
 );

@@ -62,24 +62,3 @@ export def setInteractive(on: boolean) {
   """
   interactiveOn = on
 }
-
-// A run that answers another agent shares its process's terminal with a
-// person who is using it for something else (served.agency). Such a run
-// prints nothing at all, whatever the other settings say.
-let silentOn: boolean = false
-
-export def isSilent(): boolean {
-  """
-  Whether this run must print nothing.
-  """
-  return silentOn
-}
-
-export def setSilent(on: boolean) {
-  """
-  Make this run print nothing: no trace, no notice, and no debug line.
-
-  @param on - Whether the run is silent
-  """
-  silentOn = on
-}

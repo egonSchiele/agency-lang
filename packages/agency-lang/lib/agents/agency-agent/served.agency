@@ -4,22 +4,16 @@
  * own agent takes no part, and its conversation is never touched. See
  * docs/dev/agents/agent-serving.md.
  *
- * Every message is a run of its own, in the session's process. A run
- * starts with none of the session's settings, so `chat` sets itself up the
- * way `agency agent -p` does.
+ * Every message is a run of its own, in the session's process, for a
+ * caller that is another program. So this file imports nothing of the
+ * terminal agent's own: that code prints, prompts, and can end the
+ * process, and here all three would happen to the person using the
+ * session. It calls `agencyAgent`, which does none of them.
  */
+import { agencyAgent } from "std::agents/agency"
 import { Caller } from "std::connect"
-import { recommendedAutoApprovePolicy } from "std::policy"
-import { cwd } from "std::system"
-
-import { parseAgentArgs } from "./lib/args.agency"
-import { SESSION_POLICY_PATH } from "./lib/config.agency"
-import { answerOneMessage } from "./lib/oneMessage.agency"
-import { setSessionFolder } from "./lib/sessionFolder.agency"
-import { setUpSession } from "./lib/startup.agency"
-import { setInteractive } from "./lib/trace.agency"
-import { setSilent } from "./lib/traceSettings.agency"
-import { DEFAULT_BRAIN, setBrainName } from "./lib/turn.agency"
+import { checkPolicy, recommendedAutoApprovePolicy } from "std::policy"
+import { _servedSettings } from "agency-lang/stdlib-lib/agentServe.js"
 
 /** The most one question may cost. */
 static const QUESTION_COST = $2.00
@@ -27,47 +21,61 @@ static const QUESTION_COST = $2.00
 /** The longest one question may take: under the half hour a caller waits. */
 static const QUESTION_TIME = 25m
 
+static const DECLINED = [{ action: "reject" }]
+
+/** The built-in `recommended` policy, with every write declined. The
+  user's own policy is not used: it holds every "always approve" they ever
+  gave, which another agent's question must not inherit. `recommended`
+  approves writes in the agent's scratch folders, the session's own among
+  them, so those are declined here too. */
+static const ANSWERING_POLICY = {
+  ...recommendedAutoApprovePolicy,
+  "std::write": DECLINED,
+  "std::writeBinary": DECLINED,
+  "std::edit": DECLINED,
+  "std::mkdir": DECLINED,
+  "std::remove": DECLINED,
+  "std::copy": DECLINED,
+  "std::move": DECLINED
+}
+
+static const NOBODY_TO_ASK = "Declined: this agent is answering a question from another agent. It may read this folder and may not change anything, and there is nobody to ask. Take an approach that does not need this."
+
 // No tools: other agents get the conversation and nothing else.
 public node tools(caller: Caller) {
   return []
 }
 
-/** Set this run up as a one-shot run in the session's folder. Returns the
-  session's flags, or the reason the agent cannot answer. */
-def setUpAnswer(): Result<any> {
-  // The session's own command line: this run is in its process.
-  const args = parseAgentArgs()
-  // Always the default brain, whatever the session runs. A brain that can
-  // ask other agents would let two sessions ask each other without end.
-  setBrainName(DEFAULT_BRAIN)
-  setAgentCwd(cwd())
-  setSessionFolder(cwd())
-  // Nothing of this run is printed in the session's terminal.
-  setSilent(true)
-  setInteractive(false)
-  const started = setUpSession(args, true, saveSearchChoice: false)
-  if (isFailure(started)) {
-    return started
+/** The answer to an interrupt an answering run raises. Whatever the policy
+  does not approve is declined with a reason the model reads. Nobody is
+  ever asked: the session's user is busy with something else. */
+def decide(intr: any): any {
+  // A budget trip belongs to the guard that raised it. See `_handler` in
+  // std::policy.
+  if (intr.effect == "std::guard") {
+    return pass()
   }
-  return success(args.flags)
+  const verdict = checkPolicy(ANSWERING_POLICY, intr)
+  if (verdict.type == "approve") {
+    return verdict
+  }
+  return reject(NOBODY_TO_ASK)
 }
 
 public node chat(caller: Caller, message: string) {
-  const flags = setUpAnswer()?
-  // The built-in `recommended` policy, whatever the user's own says: their
-  // policy file holds every "always approve" they ever gave, which another
-  // agent's question should not inherit. What it does not approve is
-  // declined, and the session's user is never asked.
-  const answered = guard(cost: QUESTION_COST, time: QUESTION_TIME) {
-    return answerOneMessage({
-      brainName: DEFAULT_BRAIN,
-      flags: flags,
-      target: "",
-      prompt: message,
-      policy: recommendedAutoApprovePolicy,
-      policyFile: SESSION_POLICY_PATH,
-      finishTask: false
-    })
+  // What the session resolved when it started. This run cannot work it out
+  // again: the session's startup can prompt and can end the process.
+  const settings = _servedSettings()
+  handle {
+    return agencyAgent(
+      message,
+      context: settings.context,
+      model: settings.model,
+      provider: settings.provider,
+      maxCost: QUESTION_COST,
+      maxTime: QUESTION_TIME,
+    )
+  } with (intr) {
+    return decide(intr)
   }
-  return answered
 }

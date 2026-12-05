@@ -65,7 +65,9 @@ Other agents reach the session by the folder's name. `agency agent --serve billi
 
 A session started with `agency agent --brain talktest` has the two tools that ask: `listAgents` and `askAgent`. See [connecting agents](/guide/connecting-agents#asking-the-agent-in-another-folder).
 
-`--serve` needs an interactive session. It cannot be combined with `-p` or `--incognito`.
+The answering agent can read the folder, read public web pages, and run read-only shell commands. It cannot write, edit, move, or remove a file anywhere. Each question may cost at most $2.
+
+`--serve` needs an interactive session. It cannot be combined with `-p`, `--incognito`, or `--trace`.
 
 ## The agent home directory
 

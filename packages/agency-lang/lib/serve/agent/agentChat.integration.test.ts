@@ -149,6 +149,42 @@ describe("chat with an agent", () => {
     expect((await say(connection, "three")).status).toBe(200);
   });
 
+  // A listener sends its response headers when a run starts, to keep a long
+  // reply alive, and the status goes out with them. So a turn must report
+  // its start, and a message that is refused must not.
+  describe("telling the listener that a turn has started", () => {
+    it("reports a turn once, and reports nothing for a message it refuses", async () => {
+      const waiting = gate();
+      let asked = 0;
+      const { agent } = await chatty(async () => {
+        asked += 1;
+        if (asked === 1) {
+          await waiting.opened;
+        }
+        return "done";
+      });
+      const { connection } = await agent.connect("tester");
+      const started = { first: 0, second: 0 };
+      const chat = (message: string, which: "first" | "second") =>
+        agent.handler({
+          method: "POST",
+          path: "/chat",
+          body: { message },
+          connection,
+          address: "10.0.0.2",
+          onRunStarted: () => {
+            started[which] += 1;
+          },
+        });
+      const first = chat("one", "first");
+      const second = await chat("two", "second");
+      expect(second.status).toBe(409);
+      waiting.open();
+      expect((await first).status).toBe(200);
+      expect(started).toEqual({ first: 1, second: 0 });
+    });
+  });
+
   it("does not hold up another connection", async () => {
     const waiting = gate();
     let asked = 0;

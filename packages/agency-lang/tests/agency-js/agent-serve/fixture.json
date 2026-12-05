@@ -11,21 +11,28 @@
   "offersChat": true,
   "wrote": {
     "success": true,
-    "value": "REPLY: Tool call rejected: \"std::write\" was rejected automatically: this is a non-interactive run and the approval policy has no rule for this effect, so there is no one to ask. Take an approach that does not need this permission, or the user must re-run with a policy that decides \"std::write\"."
+    "value": "REPLY: Tool call rejected: Declined: this agent is answering a question from another agent. It may read this folder and may not change anything, and there is nobody to ask. Take an approach that does not need this."
   },
   "again": {
     "success": true,
     "value": "REPLY: 2 user messages so far"
   },
-  "failedRunAnswered": true,
+  "failedRun": {
+    "success": false,
+    "error": "the model exploded"
+  },
   "afterwardsAnswered": true,
   "askAgentTwice": [
     "REPLY: 1 user messages so far",
     "REPLY: 2 user messages so far"
   ],
-  "answeringToolsIncludeAskAgent": false,
+  "terminalAgentToolsOffered": [],
+  "sawTheSessionsContext": true,
   "entryMode": "600",
   "printedInTheSession": "",
   "noteWritten": false,
+  "scratchFolders": [
+    "session-1"
+  ],
   "entriesLeftAfterExit": []
 }

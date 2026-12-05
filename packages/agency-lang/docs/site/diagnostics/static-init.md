@@ -90,3 +90,35 @@ A `static` initializer calls a function that can raise an interrupt. A static in
 This is the same problem as writing `interrupt` directly in the initializer, one call away.
 
 **How to fix:** move the call into a node body, or answer the interrupt where it is raised: `static const home = env("HOME") with approve`.
+
+<a id="ag7009"></a>
+
+## AG7009 — Only nodes named `tools` and `chat` can be public.
+
+*Default severity: error.*
+
+A node was marked `public`, but only two public nodes have a meaning. `public node tools` returns the functions another agent may call, and `public node chat` answers a message from another agent. A program served with `agency serve agent` reaches no other node.
+
+**How to fix:** rename the node to `tools` or `chat`, or remove `public`.
+
+<a id="ag7010"></a>
+
+## AG7010 — A public `&#123;name&#125;` node takes &#123;expected&#125;.
+
+*Default severity: error.*
+
+A `public` node has the wrong parameters. The agent server calls these nodes itself and passes fixed arguments: `tools` gets the caller, and `chat` gets the caller and the message.
+
+```agency
+import { Caller } from "std::connect"
+
+public node tools(caller: Caller) {
+  return []
+}
+
+public node chat(caller: Caller, message: string) {
+  return llm(message)
+}
+```
+
+**How to fix:** declare the parameters as shown above.

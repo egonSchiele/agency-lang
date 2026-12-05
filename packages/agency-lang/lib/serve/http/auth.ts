@@ -18,7 +18,7 @@ export function checkAuth(
  * require a different cryptographic primitive). For equal-length inputs the
  * comparison time does not depend on the position of the first differing byte.
  */
-function constantTimeStringEqual(a: string, b: string): boolean {
+export function constantTimeStringEqual(a: string, b: string): boolean {
   const aBuf = Buffer.from(a, "utf-8");
   const bBuf = Buffer.from(b, "utf-8");
   if (aBuf.length !== bBuf.length) return false;

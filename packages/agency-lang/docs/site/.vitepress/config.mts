@@ -386,6 +386,7 @@ export default defineConfig({
             { text: "calendar", link: "/stdlib/calendar" },
             { text: "clipboard", link: "/stdlib/clipboard" },
             { text: "concurrency", link: "/stdlib/concurrency" },
+            { text: "connect", link: "/stdlib/connect" },
             {
               text: "data",
               collapsed: true,

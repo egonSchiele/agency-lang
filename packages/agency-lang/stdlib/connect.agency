@@ -1,4 +1,12 @@
-import { _addressProblem, _connect } from "agency-lang/stdlib-lib/connect.js"
+import { MAX_TOOL_NAME_LEN } from "std::skills"
+
+import {
+  _addressProblem,
+  _connect,
+  _heldAddress,
+  _sendAgentCall,
+  _tool,
+ } from "agency-lang/stdlib-lib/connect.js"
 
 /** @module
   @summary Offer tools to other agents, and connect to an agent that offers them.
@@ -138,4 +146,38 @@ export def connect(
   })
   const connection = try _connect(address, name, key, callback)?
   return success(connection)
+}
+
+@capabilities(network)
+export def tool(connection: Connection, name: string): Result<any> {
+  """
+  Get one tool from an agent you are connected to. Returns a function you can call or give to a model. Fails when the agent does not offer a tool by that name. The name "chat" gets the agent's chat, which takes a message.
+
+  @param connection - The connection connect returned.
+  @param name - The tool's name, as listed in the connection's offered tools.
+  """
+  const made = try _tool(connection, name, _callAgentTool, MAX_TOOL_NAME_LEN)?
+  return success(made)
+}
+
+/** @hidden */
+@capabilities(network)
+export def _callAgentTool(
+  connectionId: string,
+  toolName: string,
+  args: Record<string, any> = {},
+): Result raises <std::agentCall> {
+  // The address shown to whoever answers is the one the request goes to:
+  // the run's own record of the connection, not a value in the program.
+  const address = _heldAddress(connectionId)
+  if (address == null) {
+    return failure("This run is not connected to that agent.")
+  }
+  return interrupt std::agentCall("Call ${toolName} on the agent at ${address}?", {
+    address: address,
+    tool: toolName,
+    args: args
+  })
+  const value = try _sendAgentCall(connectionId, toolName, args)?
+  return success(value)
 }

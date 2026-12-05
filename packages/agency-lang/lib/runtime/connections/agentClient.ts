@@ -6,15 +6,22 @@
 // docs/dev/hosting/agent-connections.md.
 import type { z } from "zod";
 import type { HostNetwork } from "../../host/host.js";
+import { toolNameProblem, type CreatedToolDefinition } from "../createdTool.js";
 import {
+  CHAT_TOOL_NAME,
   PROTOCOL_VERSION,
+  callReplySchema,
   connectReplySchema,
+  errorReplySchema,
   isConnectionId,
   listReplySchema,
+  wireToolSchema,
   type ConnectRequest,
   type OfferedTool,
+  type WireTool,
 } from "./messages.js";
 import type { HeldConnection } from "./heldConnections.js";
+import { fromWireTool } from "./wireTool.js";
 
 export type AgentClientDeps = {
   fetch: HostNetwork["fetch"];
@@ -181,4 +188,124 @@ export async function openConnection(
   }
   const connection: Connection = { address, id: reply.id, offered: listed.offered };
   return { success: true, connection, held };
+}
+
+/** The failure for an answer that every later message can get: nothing
+ *  answered, the time ran out, or the other side no longer knows the
+ *  connection. Null for any other answer. */
+function commonFailure(answer: Answer, address: string): ClientFailure | null {
+  if (answer.kind === "unreachable") {
+    return fail(`Could not reach an agent at \`${address}\`.`);
+  }
+  if (answer.kind === "timedOut") {
+    return fail(`The agent at \`${address}\` did not answer in time.`);
+  }
+  if (answer.status === 401) {
+    return fail(`The agent at \`${address}\` no longer accepts this connection. Connect again.`);
+  }
+  return null;
+}
+
+const notOffered = (address: string, name: string): ClientFailure =>
+  fail(`The agent at \`${address}\` does not offer a tool named \`${name}\`.`);
+
+export type Described = { success: true; definition: CreatedToolDefinition };
+
+/** What is wrong with a description the other agent sent, or null. The
+ *  other agent wrote it, so it is checked before a tool is built from it:
+ *  the name must be the one asked for and a name a tool may have, and no
+ *  two parameters may share a name. */
+function descriptionProblem(tool: WireTool, asked: string, maxNameLength: number): string | null {
+  if (tool.name !== asked) {
+    return `asked for ${asked}, was sent ${tool.name}`;
+  }
+  const names = tool.params.map((param) => param.name);
+  if (names.some((name, index) => names.indexOf(name) !== index)) {
+    return "two parameters share a name";
+  }
+  return toolNameProblem(tool.name, maxNameLength);
+}
+
+/** Asks the other agent for one tool's full description. */
+export async function describeTool(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  name: string,
+  maxNameLength: number,
+): Promise<Described | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, {
+    method: "GET",
+    path: `/tools/${encodeURIComponent(name)}`,
+    limitMs: HANDSHAKE_LIMIT_MS,
+    held,
+  });
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  if (answer.kind === "reply" && answer.status === 404) {
+    return notOffered(address, name);
+  }
+  const tool = parsed(answer, wireToolSchema);
+  if (tool === null || descriptionProblem(tool, name, maxNameLength) !== null) {
+    return fail(`The agent at \`${address}\` sent a tool description this version cannot read.`);
+  }
+  return { success: true, definition: fromWireTool(tool) };
+}
+
+/** The longest a call waits for the other agent. */
+export const CALL_LIMIT_MS = 600_000;
+
+export type Called = { success: true; value: unknown };
+
+/** The request a call sends. The chat endpoint has a route of its own. */
+function callRequest(toolName: string, args: Record<string, unknown>): RequestOptions {
+  if (toolName === CHAT_TOOL_NAME) {
+    return { method: "POST", path: "/chat", limitMs: CALL_LIMIT_MS, body: args };
+  }
+  return {
+    method: "POST",
+    path: `/call/${encodeURIComponent(toolName)}`,
+    limitMs: CALL_LIMIT_MS,
+    body: { args },
+  };
+}
+
+/** The error text of a reply that refused the request itself, such as
+ *  arguments of the wrong type. The calling model can act on it. */
+function refusalText(answer: Answer): string | null {
+  if (answer.kind !== "reply" || answer.status === 200) {
+    return null;
+  }
+  const refused = errorReplySchema.safeParse(answer.body);
+  return refused.success ? refused.data.error : null;
+}
+
+/** Calls one of the other agent's tools, or sends it a chat message. */
+export async function callTool(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  toolName: string,
+  args: Record<string, unknown>,
+  limitMs: number = CALL_LIMIT_MS,
+): Promise<Called | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, { ...callRequest(toolName, args), limitMs, held });
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  if (answer.kind === "reply" && answer.status === 404 && toolName !== CHAT_TOOL_NAME) {
+    return notOffered(address, toolName);
+  }
+  const refused = refusalText(answer);
+  if (refused !== null) {
+    return fail(refused);
+  }
+  const reply = parsed(answer, callReplySchema);
+  if (reply === null) {
+    return fail(`The agent at \`${address}\` sent a reply this version cannot read.`);
+  }
+  return reply.success ? { success: true, value: reply.value } : fail(reply.error);
 }

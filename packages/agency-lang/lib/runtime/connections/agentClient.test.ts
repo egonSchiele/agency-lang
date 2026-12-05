@@ -1,33 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openConnection, type AgentClientDeps } from "./agentClient.js";
-
-type Route = { status: number; body: unknown } | "unreachable";
-type Seen = { url: string; method: string; headers: Record<string, string>; body: unknown };
-
-/** A network that answers each "METHOD path" from a table, and records
- *  what it was sent. */
-function scripted(routes: Record<string, Route>) {
-  const seen: Seen[] = [];
-  const deps: AgentClientDeps = {
-    signal: new AbortController().signal,
-    fetch: async (input, init) => {
-      const url = String(input);
-      const method = init?.method ?? "GET";
-      seen.push({
-        url,
-        method,
-        headers: (init?.headers ?? {}) as Record<string, string>,
-        body: init?.body ? JSON.parse(String(init.body)) : undefined,
-      });
-      const route = routes[`${method} ${new URL(url).pathname}`];
-      if (route === undefined || route === "unreachable") {
-        throw new TypeError("fetch failed");
-      }
-      return new Response(JSON.stringify(route.body), { status: route.status });
-    },
-  };
-  return { deps, seen };
-}
+import { scripted } from "./scriptedNetwork.js";
 
 const ADDRESS = "http://bmo.test:8700";
 const CONNECTED = {

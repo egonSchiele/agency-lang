@@ -9,6 +9,9 @@ import { z } from "zod";
  *  number does not know the format and refuses the connection. */
 export const PROTOCOL_VERSION = 1;
 
+/** The name the chat endpoint is reached under, so no tool may have it. */
+export const CHAT_TOOL_NAME = "chat";
+
 const CONNECTION_ID = /^conn-[0-9a-f]{12}$/;
 
 /** A connection id is `conn-` and twelve hex digits. Both sides check an

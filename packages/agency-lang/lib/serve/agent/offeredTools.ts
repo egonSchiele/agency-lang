@@ -1,7 +1,5 @@
 import { AgencyFunction } from "../../runtime/agencyFunction.js";
-
-/** The name the chat endpoint is reached under, so no tool may have it. */
-export const CHAT_TOOL_NAME = "chat";
+import { CHAT_TOOL_NAME } from "../../runtime/connections/messages.js";
 
 /** The functions a `tools` node returned, or the reason they cannot be
  *  offered. The value comes from the program, by way of the copy every

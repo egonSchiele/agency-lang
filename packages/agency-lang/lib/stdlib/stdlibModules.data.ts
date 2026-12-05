@@ -331,7 +331,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "concurrencyPool"
   ],
   "std::connect": [
-    "connect"
+    "connect",
+    "tool"
   ],
   "std::data/connector": [
     "connectorFetch",

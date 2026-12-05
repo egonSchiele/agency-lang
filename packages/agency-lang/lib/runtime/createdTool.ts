@@ -14,6 +14,21 @@ export type CreatedTool = {
   executor: AgencyFunction;
 };
 
+const TOOL_NAME = /^[a-zA-Z0-9_-]+$/;
+
+/** Why `name` cannot be a created tool's name, or null when it can. A
+ *  model provider refuses a tool whose name is too long or has other
+ *  characters. */
+export function toolNameProblem(name: string, maxLength: number): string | null {
+  if (name.length > maxLength) {
+    return `Tool name '${name}' exceeds the ${maxLength}-character provider limit`;
+  }
+  if (!TOOL_NAME.test(name)) {
+    return `Tool name '${name}' must contain only letters, numbers, underscores, or hyphens`;
+  }
+  return null;
+}
+
 /** Build a callable from compiled metadata and a registered executor that
  *  accepts the resolved arguments as one record. */
 export function createTool(

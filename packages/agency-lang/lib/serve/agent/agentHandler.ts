@@ -18,6 +18,7 @@ import type {
   StoredConnection,
 } from "./connectionStore.js";
 import {
+  CHAT_TOOL_NAME,
   PROTOCOL_VERSION,
   callRequestSchema,
   connectRequestSchema,
@@ -29,7 +30,7 @@ import {
   type WireTool,
 } from "../../runtime/connections/messages.js";
 import { toWireTool } from "../../runtime/connections/wireTool.js";
-import { CHAT_TOOL_NAME, checkOffered } from "./offeredTools.js";
+import { checkOffered } from "./offeredTools.js";
 import { heldKeyHash, provesName } from "./provesName.js";
 
 export type AgentRequest = {

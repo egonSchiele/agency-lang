@@ -9,6 +9,7 @@ import {
   pauseThenCall,
   pausedInsideModel,
   viaModel,
+  withCallback,
   hasInterrupts,
   approve,
   respondToInterrupts,
@@ -24,8 +25,14 @@ import { startAgentServer } from "../../../dist/lib/serve/agent/agentServer.js";
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
 // The offering side: every connection is accepted, and perry has a key.
+// It also approves the two effects its own `callBack` tool raises when it
+// connects back to a caller.
 const handler = await createAgentHandler(resolve("agent.js"), {
-  policy: { "std::incomingConnection": [{ action: "approve" }] },
+  policy: {
+    "std::incomingConnection": [{ action: "approve" }],
+    "std::connect": [{ action: "approve" }],
+    "std::agentCall": [{ action: "approve" }],
+  },
   keys: { perry: "perry-key" },
   logger: quiet,
 });
@@ -156,6 +163,25 @@ served.__setLLMClient({
 });
 const chatted = (await chatTwice(address)).data;
 
+// 9. Calling back. A second server stands for the caller's own agent. The
+// first server's `callBack` tool connects to it and calls its `greet`, so
+// each side has been both the caller and the one called.
+const connectsSeen = [];
+const callerSide = startAgentServer({
+  handler: (request) => {
+    if (request.path === "/connect") {
+      connectsSeen.push(request.body.name);
+    }
+    return handler(request);
+  },
+  port: 0,
+  logger: quiet,
+});
+await new Promise((ready) => callerSide.once("listening", ready));
+const callbackAddress = `http://127.0.0.1:${callerSide.address().port}`;
+const calledBack = (await withCallback(address, callbackAddress)).data;
+callerSide.close();
+
 server.close();
 
 writeFileSync(
@@ -185,6 +211,7 @@ writeFileSync(
         toolsAfterResume: requests[3]?.tools,
       },
       chatted,
+      callback: { answer: calledBack, whoConnectedBack: connectsSeen },
     },
     null,
     2,

@@ -48,5 +48,11 @@
   "chatted": {
     "first": "I was given 1",
     "second": "I was given 3"
+  },
+  "callback": {
+    "answer": "Hello, the other side",
+    "whoConnectedBack": [
+      "bmo"
+    ]
   }
 }

@@ -22,9 +22,34 @@ def secretNote(passphraseHint: string = ""): string {
   return "the note"
 }
 
+// Connects back to the address a caller gave, and greets through the
+// caller's own agent. The serving policy in test.js approves this side's
+// std::connect and std::agentCall.
+def callBack(address: string): string {
+  """
+  Connect back to the caller and ask it for a greeting.
+  """
+  const back = connect(address, name: "bmo")
+  if (back is failure(err)) {
+    return "could not connect back: ${err}"
+  }
+  const greeter = tool(back.value, "greet")
+  if (greeter is failure(err)) {
+    return "no greet tool: ${err}"
+  }
+  const greeting = greeter.value(name: "the other side")
+  if (greeting is failure(err)) {
+    return "the call back failed: ${err}"
+  }
+  return greeting.value
+}
+
 public node tools(caller: Caller) {
   if (caller.verified && caller.name == "perry") {
     return [greet, secretNote]
+  }
+  if (caller.callback != null) {
+    return [greet, callBack.partial(address: caller.callback)]
   }
   return [greet]
 }
@@ -164,6 +189,30 @@ export node pausedInsideModel(address: string) {
       return err
     }
     return llm("Greet Ada, then ask.", tools: [greeter.value, askFirst])
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+// Connects with a callback address. The other agent then offers a tool
+// that connects back to that address and calls this side's `greet`.
+export node withCallback(address: string, callback: string) {
+  handle {
+    const other = connect(address, name: "tester", callback: callback)
+    if (other is failure(err)) {
+      return err
+    }
+    const callBackTool = tool(other.value, "callBack")
+    if (callBackTool is failure(err)) {
+      return err
+    }
+    const answer = callBackTool.value()
+    if (answer is failure(err)) {
+      return err
+    }
+    return answer.value
   } with (intr) {
     if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
       return approve()

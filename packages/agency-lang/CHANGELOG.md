@@ -1,3 +1,55 @@
+## Dec 6 2026 — v0.53.0
+
+### Highlights:
+
+- Agents can connect to other agents.
+- Streams no longer wait on each other, and every `onStream` chunk holds an id for which call and thread it came from.
+
+### Breaking
+
+- **Module ids no longer depend on the folder you compile from.**
+- **Two modules with the same id in one program is now a compile error.** The usual fix is an `agency.json` in the script's folder.
+- **`onStreamLock` is removed.** Two `llm()` calls streaming at once now deliver their chunks interleaved, and you can tell them apart by `callId`.
+- **A stream with nothing listening no longer prints to stdout,** and a provider error in that case now fails the call instead of returning an empty success.
+- **An exported function run from outside a node now rejects an interrupt that nobody can respond to.** This covers `agency serve http`, `agency serve mcp` and `__invokeFunction`. Before, it failed with a confusing checkpoint error.
+- **A top-level `def`, global, type or import named `_invokeOffered` or `_guard` is refused** with AG4002.
+
+### Connecting agents
+
+Agents can now talk to other agents. You can define two custom nodes:
+
+- `public node tools(caller)` (note the `public`) returns an array of tools that other agents may call.
+- `public node chat(caller, message)` - if an agent wants to send a generic chat message, it gets answered by this node. This node is optional.
+- `agency listen <file>` starts an agent in a mode open to connections from other agents. Connections are currently made over HTTP.
+
+
+- Both connecting to another agent and having another agent connect to you raise interrupts. Eg `connect` raises `std::connect` and returns a `Connection`.
+- `tool(connection, name)` returns a function that raises `std::agentCall` on each call. You can call this like a regular function, or pass it in to an agent to use as a tool.
+- `checkConnection` reports whether a connection is `"accepted"`, `"refused"` or `"unreachable"`.
+- If agent A calls a tool on agent B, and that tool raises an interrupt, agent A never sees that interrupt. Agent B must respond to that interrupt. When a called tool raises an interrupt that no handler or policy settles, the owner is asked through `onUnansweredInterrupts` and `respondToInterrupts`, or at the terminal with `agency listen --interactive`. If neither is available, the interrupt is rejected.
+
+### Streaming
+
+- Every `onStream` chunk carries `callId`, `threadId` and `threadIdentity`. `currentThreadIdentity()` in `std::thread` returns the value to compare against.
+- `setLlmOptions({ stream: true })` streams every later call, typed calls included.
+- Tool calls that a client sends only in its final `done` chunk are no longer lost when streaming is on.
+
+### Jobs
+
+- `agency jobs output <id>` prints a job's output.
+- `agency-lang/stdlib-lib/agentDriver/jobControl.js` exposes `sessionJobOutput`, `machineJobs`, `machineJob`, `machineJobOutput`, `stopMachineJob` and `removeEndedMachineJobs`, for apps that show background jobs and want a TypeScript API to access them.
+
+### Safe Bash
+
+- `test` and `[ … ]` ask about the files they check, so `test -d build || mkdir build` asks one `std::ls`.
+- `git checkout -q`, `git switch -q`, and `git fetch <remote> <ref>:<branch>` into a new branch are recognized. The fetch adds an `into` field to `std::git::fetch`.
+- `git clone` asks a new effect, `std::git::clone`, for https and `git@host:owner/repo` URLs only. Its "always" answer pins the host and the folder.
+- `gh --jq` is allowed when its expression uses only fields, keys and an allowlist of data-shaping builtins. `gh` no longer reads flags after `--`.
+
+### Fixes
+
+- `agency local serve` adds a reply length only to chat requests. In 0.52.1 every local image and vision request failed with "max_tokens is not a setting of this server".
+
 ## Dec 3 2026 — v0.52.1
 Export some types to satisfy the typechecker.
 

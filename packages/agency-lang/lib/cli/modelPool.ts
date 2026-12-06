@@ -66,6 +66,9 @@ export type ModelRecord = {
 /** One model as `status()` and `GET /v1/agency/status` report it. */
 export type ModelStatus = {
   model: string;
+  /** What the model is for (chat, image, vision, ...), so a client can
+   *  sort what a shared server serves without reading its disk. */
+  kind: ServeKind;
   state: ModelState["state"];
   error: string | null;
   requestsInProgress: number;
@@ -225,6 +228,7 @@ function runningOf(record: ModelRecord): Running | null {
 function statusOf(record: ModelRecord): ModelStatus {
   return {
     model: record.plan.model,
+    kind: record.plan.kind,
     state: record.current.state,
     error: record.current.state === "failed" ? record.current.error : null,
     requestsInProgress: record.requestsInProgress,

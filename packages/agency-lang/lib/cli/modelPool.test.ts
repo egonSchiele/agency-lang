@@ -112,8 +112,22 @@ describe("createModelPool", () => {
   it("lists its models in plan order, all stopped at first", () => {
     expect(pool.models()).toEqual(["a", "b"]);
     expect(pool.status()).toEqual([
-      { model: "a", state: "stopped", error: null, requestsInProgress: 0, lastUsedAt: null },
-      { model: "b", state: "stopped", error: null, requestsInProgress: 0, lastUsedAt: null },
+      {
+        model: "a",
+        kind: "chat",
+        state: "stopped",
+        error: null,
+        requestsInProgress: 0,
+        lastUsedAt: null,
+      },
+      {
+        model: "b",
+        kind: "chat",
+        state: "stopped",
+        error: null,
+        requestsInProgress: 0,
+        lastUsedAt: null,
+      },
     ]);
   });
 
@@ -126,6 +140,7 @@ describe("createModelPool", () => {
     await loading;
     expect(pool.status()[0]).toEqual({
       model: "a",
+      kind: "chat",
       state: "ready",
       error: null,
       requestsInProgress: 0,

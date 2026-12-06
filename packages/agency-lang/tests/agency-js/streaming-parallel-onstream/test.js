@@ -1,23 +1,24 @@
 import { main, __setLLMClient } from "./agent.js";
 import { writeFileSync } from "fs";
 
-// Each stream yields one text chunk, then waits until both streams have
-// delivered their first chunk, then finishes. If one stream had to wait for
-// the other to finish, neither would get past the wait: after a short limit
-// the stream yields an error instead, and the result shows it.
+// The listener stays busy on each stream's first chunk until both streams
+// have delivered one, so the two callbacks run at the same time. If one
+// stream had to wait for the other, the listener gives up after a short
+// limit and records it. If the two calls shared one run, the second
+// callback would throw RunInUseError and the run would fail.
 const USAGE = { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, totalTokens: 2 };
 const COST = { inputCost: 0, outputCost: 0, totalCost: 0, currency: "USD" };
 const DONE = { output: "ok", toolCalls: [], model: "test", usage: USAGE, cost: COST };
 const WAIT_LIMIT_MS = 2000;
 
-let delivered = 0;
-let bothDelivered;
+let arrived = 0;
+let bothArrived;
 const bothFirstChunks = new Promise((resolve) => {
-  bothDelivered = resolve;
+  bothArrived = resolve;
 });
 
 function waitedTooLong() {
-  return new Promise((resolve) => setTimeout(() => resolve("timeout"), WAIT_LIMIT_MS));
+  return new Promise((resolve) => setTimeout(() => resolve("waited"), WAIT_LIMIT_MS));
 }
 
 const client = {
@@ -26,14 +27,6 @@ const client = {
   },
   async *textStream() {
     yield { type: "text", text: "hello" };
-    // The consumer asks for the next chunk only after the first was delivered.
-    delivered += 1;
-    if (delivered === 2) bothDelivered("both");
-    const outcome = await Promise.race([bothFirstChunks, waitedTooLong()]);
-    if (outcome === "timeout") {
-      yield { type: "error", error: "the streams waited on each other" };
-      return;
-    }
     yield { type: "done", result: DONE };
   },
   async embed() {
@@ -44,23 +37,38 @@ const client = {
 __setLLMClient(client);
 
 // The order of the two streams' chunks varies, so the result is each call's
-// own sequence, in sorted order, and the number of calls.
+// own sequence, in sorted order.
 const byCall = {};
-await main({
+const threadsByCall = {};
+const result = await main({
   callbacks: {
-    onStream: (data) => {
-      byCall[data.callId] = [...(byCall[data.callId] ?? []), data.type];
+    onStream: async (data) => {
+      let entry = data.type;
+      if (data.type === "text") {
+        arrived += 1;
+        if (arrived === 2) bothArrived("together");
+        entry = await Promise.race([bothFirstChunks, waitedTooLong()]);
+      }
+      byCall[data.callId] = [...(byCall[data.callId] ?? []), entry];
+      threadsByCall[data.callId] = data.threadId;
     },
   },
 });
+
+// Each branch's thread, as `currentThreadId()` gave it there, is the thread
+// its stream's chunks named.
+const branchThreads = [...result.data].sort();
+const chunkThreads = Object.values(threadsByCall).sort();
 writeFileSync(
   "__result.json",
   JSON.stringify(
     {
       calls: Object.keys(byCall).length,
       sequences: Object.values(byCall)
-        .map((types) => types.join(","))
+        .map((entries) => entries.join(","))
         .sort(),
+      threadsAreSlugs: chunkThreads.every((id) => /^t\d+$/.test(id)),
+      threadsMatchBranches: JSON.stringify(chunkThreads) === JSON.stringify(branchThreads),
     },
     null,
     2,

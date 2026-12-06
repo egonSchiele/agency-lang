@@ -130,6 +130,19 @@ describe("handleStreamingResponse", () => {
     expect(result).toEqual({ success: true, value: { completion: DONE, toolCalls: [toolCall] } });
   });
 
+  it("a stream whose done chunk alone carries the tool calls keeps them", async () => {
+    const toolCall = { id: "c1", name: "look", arguments: {} } as any;
+    const done = { ...DONE, toolCalls: [toolCall] };
+    for (const ctx of [quietCtx(), listeningCtx([])]) {
+      const { result } = await stream({
+        ctx,
+        threads: storeWithActiveThread(),
+        list: [{ type: "done", result: done }],
+      });
+      expect(result).toEqual({ success: true, value: { completion: done, toolCalls: [toolCall] } });
+    }
+  });
+
   it("a stream with no listener fails with the provider's error", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(console, "log").mockImplementation(() => undefined);

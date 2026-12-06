@@ -92,7 +92,15 @@ async function consumeStream(
         break;
       case "done":
         await deliver({ type: "done", result: chunk.result });
-        return { success: true, value: { completion: chunk.result, toolCalls } };
+        // Some clients (the mock client, the browser's) send no tool_call
+        // chunks, only the calls in `done`. A real stream has them in both.
+        return {
+          success: true,
+          value: {
+            completion: chunk.result,
+            toolCalls: toolCalls.length > 0 ? toolCalls : (chunk.result.toolCalls ?? []),
+          },
+        };
       case "error":
         streamError = chunk.error;
         await deliver({ type: "error", error: chunk.error });

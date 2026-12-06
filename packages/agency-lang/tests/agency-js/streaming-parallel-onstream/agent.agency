@@ -1,10 +1,20 @@
+import { currentThreadId } from "std::thread"
+
 // Two `parallel` branches stream at once. The test passes one `onStream`
-// callback from TypeScript, and the test's client holds each stream after its
-// first chunk until both first chunks have been delivered, so the streams must
-// not wait for each other.
-node main() {
+// callback from TypeScript that stays busy until both streams have delivered
+// a chunk, so the streams must not wait for each other, and each must run on
+// its own run. Each branch returns the thread it ran on, for the test to
+// compare with the chunks' `threadId`.
+node main(): string[] {
   parallel {
-    const one = llm("first", stream: true)
-    const two = llm("second", stream: true)
+    seq {
+      const one = llm("first", stream: true)
+      const firstThread = currentThreadId()
+    }
+    seq {
+      const two = llm("second", stream: true)
+      const secondThread = currentThreadId()
+    }
   }
+  return [firstThread, secondThread]
 }

@@ -101,22 +101,30 @@ Each of these raises an [interrupt](/guide/interrupts) on the calling side, whic
 
 ### When a connection stops working
 
-The other agent can stop accepting a connection: its owner changed your key, or its policy no longer approves you. Every call on the connection then fails. A call can also fail because the tool itself failed, and the two failures look alike. `isConnected` tells them apart:
+The other agent can stop accepting a connection: its owner changed your key, or its policy no longer approves you. Every call on the connection then fails. A call can also fail because the tool itself failed, and the two failures look alike. `checkConnection` tells them apart:
 
 ```ts
-import { connect, isConnected, tool } from "std::connect"
+import { checkConnection, connect, tool } from "std::connect"
 
 node main() {
   let bmo = connect("http://bmo.my-tailnet.ts.net:8700", name: "perry", key: key)?
   const getWorkouts = tool(bmo, "getWorkouts")?
   const week = getWorkouts(days: 7)
-  if (isFailure(week) && !isConnected(bmo)) {
+  if (isFailure(week) && checkConnection(bmo) == "refused") {
     bmo = connect("http://bmo.my-tailnet.ts.net:8700", name: "perry", key: key)?
   }
 }
 ```
 
-`isConnected` returns false when the other agent refuses the connection. It returns true when the agent cannot be reached at all, because connecting again would not help. It raises no interrupt. A tool you got from the old connection stays tied to it, so get the tool again from the new one.
+`checkConnection` returns one of three answers:
+
+| Answer | What it means | What to do |
+| --- | --- | --- |
+| `"accepted"` | The other agent still takes your calls. | The failure was the tool's own. |
+| `"refused"` | The other agent no longer accepts the connection. | Connect again. |
+| `"unreachable"` | The other agent did not answer. | Try later. Connecting again would not help. |
+
+It raises no interrupt, and it runs nothing on the other agent. A tool you got from the old connection stays tied to it, so get the tool again from the new one.
 
 ## Chat
 
@@ -235,8 +243,9 @@ const agent = await createAgentHandler("dist/bmo.js", { policy, keyHashes })
 ```
 
 - Make the key yourself, at random. `hashKey` is a plain SHA-256, which protects a long random key and does not protect one a person typed.
+- Store what `hashKey` returns. The handler refuses to start when a value in `keyHashes` is not a hash, which catches a key stored there by mistake.
 - The handler reads `keys` and `keyHashes` on every message. To add or remove a caller while the app runs, change the object you passed. Removing an entry ends the connections it verified.
-- A name goes in `keys` or in `keyHashes`. The handler refuses to start with a name in both.
+- A name goes in `keys` or in `keyHashes`. The handler refuses to start with a name in both. Both checks run when the handler starts, and not on entries you add later.
 
 ### How long the caller waits
 

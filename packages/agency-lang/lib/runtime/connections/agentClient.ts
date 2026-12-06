@@ -15,6 +15,7 @@ import {
   connectReplySchema,
   errorReplySchema,
   isConnectionId,
+  checkReplySchema,
   listReplySchema,
   wireToolSchema,
   type ConnectRequest,
@@ -250,19 +251,31 @@ function commonFailure(answer: Answer, address: string): ClientFailure | null {
   return null;
 }
 
-/** Whether the other agent still accepts this connection. It sends List,
- *  and only a 401 means no: that is the answer for a connection the other
- *  side forgot, or one whose key or policy changed. No answer at all is
- *  not a refusal, and connecting again would not help, so it counts as
- *  still connected. */
-export async function stillAccepted(deps: AgentClientDeps, held: HeldConnection): Promise<boolean> {
+/** What the other agent says about a connection:
+ *  - `accepted`: it still takes messages on it.
+ *  - `refused`: it no longer does. It forgot the connection, or the
+ *    caller's key or its policy changed. Connecting again is the fix.
+ *  - `unreachable`: nothing answered in time, or what answered was not an
+ *    agent's reply. Connecting again would not help. */
+export type ConnectionStatus = "accepted" | "refused" | "unreachable";
+
+/** Asks the other agent whether it still accepts this connection. It
+ *  sends Check, which the other side answers from the connection alone,
+ *  with no run. */
+export async function connectionStatus(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+): Promise<ConnectionStatus> {
   const answer = await send(deps, held.address, {
     method: "GET",
-    path: "/tools",
+    path: "/connection",
     limitMs: HANDSHAKE_LIMIT_MS,
     held,
   });
-  return !(answer.kind === "reply" && answer.status === 401);
+  if (answer.kind === "reply" && answer.status === 401) {
+    return "refused";
+  }
+  return parsed(answer, checkReplySchema) === null ? "unreachable" : "accepted";
 }
 
 const notOffered = (address: string, name: string): ClientFailure =>

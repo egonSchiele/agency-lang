@@ -349,6 +349,21 @@ What stays:
 
 `/listen` inside a running session is not in this plan.
 
+## Changed in review
+
+The review of the PR changed four things in the sections above.
+
+- **`isConnected` became `checkConnection`,** which returns `"accepted"`,
+  `"refused"` or `"unreachable"`. The boolean answered true for an agent
+  that could not be reached, which its name did not say.
+- **It sends a new message, Check (`GET /connection`),** and no longer
+  List. List runs the other agent's `tools` node. Check is answered from
+  the connection alone.
+- **A page of output ends at a line break,** and `maxChars` must be a
+  whole number above zero.
+- **A value in `keyHashes` must be a hash,** checked when the handler is
+  made.
+
 ## Decided by the owner on 2026-12-06
 
 1. PR 1 includes the machine-wide functions, and the command line gets

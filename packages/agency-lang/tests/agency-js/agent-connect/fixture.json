@@ -56,10 +56,10 @@
     ]
   },
   "lostConnection": {
-    "connectedBefore": true,
+    "before": "accepted",
     "callFailed": true,
-    "connectedAfter": false,
-    "connectedAgain": true,
+    "after": "refused",
+    "again": "accepted",
     "greeting": "Hello, Ada"
   }
 }

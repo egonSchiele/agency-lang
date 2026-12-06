@@ -169,6 +169,12 @@ describe("the agent handler", () => {
       expect(await tools(wrong)).toBe(2);
     });
 
+    it("refuses to be made with a key where a key hash belongs", async () => {
+      await expect(offering({ keys: {}, keyHashes: { perry: "perry-key" } })).rejects.toThrow(
+        "the key hash for perry is not a hash",
+      );
+    });
+
     it("refuses to be made with a key and a key hash for one name", async () => {
       await expect(
         offering({ keys: KEYS, keyHashes: { perry: hashKey("perry-key") } }),
@@ -428,6 +434,37 @@ describe("the agent handler", () => {
       expect(text).not.toContain("checkpoint");
       expect(text).not.toContain("app::confirm");
       expect(agent.logged.join("\n")).toContain("app::confirm");
+    });
+  });
+
+  describe("Check", () => {
+    it("says a connection is good without running the tools node", async () => {
+      // This program's `tools` node cannot finish, so List fails. Check
+      // answers from the connection alone.
+      const agent = await agentOn(fixture.compiledPath("pausingTools"));
+      const { connection } = await agent.connect("tester");
+      expect((await agent.send("GET", "/tools", connection)).status).toBe(500);
+      const check = await agent.send("GET", "/connection", connection);
+      expect(check.status).toBe(200);
+      expect(check.body).toEqual({ connected: true });
+    });
+
+    it("refuses a request with no connection, and one with a wrong secret", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("tester");
+      expect((await agent.send("GET", "/connection", undefined)).status).toBe(401);
+      const wrong = { id: connection!.id, secret: "0".repeat(32) };
+      expect((await agent.send("GET", "/connection", wrong)).status).toBe(401);
+    });
+
+    it("refuses a connection whose key was removed", async () => {
+      const store = memoryStore();
+      const before = await offering({ store });
+      const { connection } = await before.connect("perry", { key: "perry-key" });
+      expect((await before.send("GET", "/connection", connection)).status).toBe(200);
+
+      const after = await offering({ store, keys: {} });
+      expect((await after.send("GET", "/connection", connection)).status).toBe(401);
     });
   });
 

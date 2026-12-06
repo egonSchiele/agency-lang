@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { hashKey, heldKeyHash, namesHeldTwice, provesName, type HeldKeys } from "./provesName.js";
+import {
+  hashKey,
+  heldKeyHash,
+  namesHeldTwice,
+  namesWithoutAHash,
+  provesName,
+  type HeldKeys,
+} from "./provesName.js";
 
 describe("provesName", () => {
   const keys: HeldKeys = { keys: { perry: "perry-key" }, keyHashes: {} };
@@ -69,5 +76,16 @@ describe("namesHeldTwice", () => {
   it("names a caller with both a key and a hash", () => {
     const held = { keys: { perry: "k", bmo: "k2" }, keyHashes: { perry: hashKey("k") } };
     expect(namesHeldTwice(held)).toEqual(["perry"]);
+  });
+});
+
+describe("namesWithoutAHash", () => {
+  it("names a caller whose value is a key, and not one whose value is a hash", () => {
+    const keyHashes = { perry: "perry-key", bmo: hashKey("bmo-key"), empty: "" };
+    expect(namesWithoutAHash(keyHashes)).toEqual(["perry", "empty"]);
+  });
+
+  it("refuses a hash written in capitals, which would never match", () => {
+    expect(namesWithoutAHash({ perry: hashKey("k").toUpperCase() })).toEqual(["perry"]);
   });
 });

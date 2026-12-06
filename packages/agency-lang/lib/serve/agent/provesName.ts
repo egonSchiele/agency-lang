@@ -57,3 +57,13 @@ export function provesName(held: HeldKeys, name: string, key: string | undefined
 export function namesHeldTwice(held: HeldKeys): string[] {
   return Object.keys(held.keys).filter((name) => Object.hasOwn(held.keyHashes, name));
 }
+
+/** What `hashKey` returns: a SHA-256 as 64 lowercase hex digits. */
+const KEY_HASH = /^[0-9a-f]{64}$/;
+
+/** The names whose value in `keyHashes` is not a hash. A host that put
+ *  the key itself there would otherwise verify nobody, with nothing to
+ *  say why, and every rule on `verified` would stop matching. */
+export function namesWithoutAHash(keyHashes: Record<string, string>): string[] {
+  return Object.keys(keyHashes).filter((name) => !KEY_HASH.test(String(keyHashes[name])));
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CALL_LIMIT_MS,
   openConnection,
-  stillAccepted,
+  connectionStatus,
   type AgentClientDeps,
 } from "./agentClient.js";
 import { scripted } from "./scriptedNetwork.js";
@@ -216,23 +216,31 @@ describe("openConnection", () => {
   });
 });
 
-describe("stillAccepted", () => {
+describe("connectionStatus", () => {
   const held = { id: "conn-0123456789ab", address: ADDRESS, secret: "the-secret" };
 
-  it("is true when the other agent answers the list", async () => {
-    const { deps, seen } = scripted({ "GET /tools": LISTED });
-    expect(await stillAccepted(deps, held)).toBe(true);
+  it("is accepted when the other agent says the connection is good", async () => {
+    const { deps, seen } = scripted({
+      "GET /connection": { status: 200, body: { connected: true } },
+    });
+    expect(await connectionStatus(deps, held)).toBe("accepted");
+    expect(seen[0].headers["X-Agency-Connection"]).toBe("conn-0123456789ab");
     expect(seen[0].headers.Authorization).toBe("Bearer the-secret");
   });
 
-  it("is false when the other agent no longer knows the connection", async () => {
-    const { deps } = scripted({ "GET /tools": { status: 401, body: { error: "no" } } });
-    expect(await stillAccepted(deps, held)).toBe(false);
+  it("is refused when the other agent no longer knows the connection", async () => {
+    const { deps } = scripted({ "GET /connection": { status: 401, body: { error: "no" } } });
+    expect(await connectionStatus(deps, held)).toBe("refused");
   });
 
-  it("is true when nothing answers, since connecting again would not help", async () => {
-    const { deps } = scripted({ "GET /tools": "unreachable" });
-    expect(await stillAccepted(deps, held)).toBe(true);
+  it("is unreachable when nothing answers", async () => {
+    const { deps } = scripted({ "GET /connection": "unreachable" });
+    expect(await connectionStatus(deps, held)).toBe("unreachable");
+  });
+
+  it("is unreachable when what answers is not an agent's reply", async () => {
+    const { deps } = scripted({ "GET /connection": { status: 404, body: { error: "Not found" } } });
+    expect(await connectionStatus(deps, held)).toBe("unreachable");
   });
 });
 

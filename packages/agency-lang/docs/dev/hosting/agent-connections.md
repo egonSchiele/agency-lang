@@ -92,6 +92,7 @@ has no `public` in front.
 | Message | Route | Reply |
 | --- | --- | --- |
 | Connect | `POST /connect` | The protocol version, a connection id, and a secret. |
+| Check | `GET /connection` | `{ connected: true }`, or the 401 every message gets for a connection that is not accepted. |
 | List | `GET /tools` | Each offered tool's name and description, and whether chat is offered. |
 | Describe | `GET /tools/<name>` | One tool's full description. |
 | Call | `POST /call/<tool>` | `{ success: true, value }` or `{ success: false, error }`. |
@@ -210,8 +211,12 @@ const agent = await createAgentHandler(compiledPath, { policy, keyHashes });
 - **The handler holds the host's own two objects.** They are read at every
   Connect and on every message. A host adds a caller by adding an entry,
   and ends a caller's connections by removing one, with no new handler.
-- **A name in both is refused when the handler is made.** An entry added to
-  both later is not caught, and the key counts.
+- **Two checks run when the handler is made, and not again.** Every value
+  in `keyHashes` must be 64 lowercase hex digits, which is what `hashKey`
+  writes. A host that stored the key itself there would verify nobody,
+  with nothing to say why, and every rule on `verified` would stop
+  matching. And no name may be in both objects. An entry added later is
+  not checked, and a name later added to both uses its key.
 - **`agency listen --keys` reads plain keys.** Its file is written by a
   person, who has the keys anyway.
 
@@ -672,20 +677,39 @@ path, a query, or a fragment. Every message goes to a fixed route, so a
 path would be dropped, and the address a person approved would not be
 where the requests went.
 
-### `isConnected`
+### `checkConnection`
 
 When the offering side stops accepting a connection, every later message
 fails with one sentence, and Agency code sees only the sentence. A tool
-that returned a failure looks the same. `isConnected(connection)` tells
-the two apart, so a program knows when to connect again.
+that returned a failure looks the same. `checkConnection(connection)`
+tells the two apart, so a program knows when to connect again.
 
-It sends List on the held connection (`stillAccepted` in
-`agentClient.ts`). A 401 is false. So is a connection this run does not
-hold. Every other answer is true, including no answer: an agent that
-cannot be reached has not refused the connection, and connecting again
-would not help. It raises no effect, as `tool` raises none.
+```agency
+if (isFailure(week) && checkConnection(bmo) == "refused") {
+  bmo = connect(address, name: "perry", key: key)?
+}
+```
 
-List runs the other agent's `tools` node, so each check is one run there.
+It sends Check and returns one of three strings (`connectionStatus` in
+`agentClient.ts`):
+
+| Answer | When |
+| --- | --- |
+| `accepted` | The reply is a 200 with `{ connected: true }`. |
+| `refused` | The reply is a 401, or this run does not hold the connection. |
+| `unreachable` | Nothing answered in time, or the reply was anything else. |
+
+- **Three answers, not a yes or no.** An agent that cannot be reached has
+  not refused the connection, and connecting again would not help. A
+  boolean named for "connected" would have to call that case true, and
+  code that read it as "the agent is there" would be wrong.
+- **Check runs nothing on the offering side.** The handler answers it
+  from `connectionOf` alone: the stored connection, its secret, and
+  `stillWelcome`. List would give the same 401, but it runs the `tools`
+  node first, which can be slow or call a model, and a `tools` node
+  slower than the handshake limit would read as unreachable.
+- **It raises no effect,** as `tool` raises none. It reads from an
+  address the run already connected to.
 
 ### `tool`
 

@@ -225,6 +225,20 @@ describe("machineJobOutput", () => {
   });
 });
 
+describe("a page size that is not a whole number above zero", () => {
+  it("is refused by both readers", async () => {
+    const { host } = setUp();
+    await place(host, record("job-000001"), "one\n");
+    const jobs = [held("job-000001")];
+    await expect(
+      sessionJobOutput({ host, jobs, id: "job-000001", from: START, maxChars: 0 }),
+    ).rejects.toThrow("maxChars");
+    await expect(
+      machineJobOutput({ host, id: "job-000001", from: START, maxChars: Number.NaN }),
+    ).rejects.toThrow("maxChars");
+  });
+});
+
 describe("stopMachineJob", () => {
   it("returns a job that had already ended as it is, and writes no stop file", async () => {
     const { host } = setUp();

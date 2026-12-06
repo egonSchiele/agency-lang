@@ -9,11 +9,12 @@ import type { HeldConnection } from "../runtime/connections/heldConnections.js";
 import {
   addressProblem,
   callTool,
+  connectionStatus,
   describeTool,
   openConnection,
-  stillAccepted,
   type AgentClientDeps,
   type Connection,
+  type ConnectionStatus,
 } from "../runtime/connections/agentClient.js";
 
 function depsOf(run: Run): AgentClientDeps {
@@ -62,15 +63,16 @@ export function _heldAddress(connectionId: string): string | null {
   return heldBy(currentRun(), connectionId)?.address ?? null;
 }
 
-/** Whether the other agent still accepts a connection. False for a
- *  connection this run does not hold. See `stillAccepted`. */
-export async function _isConnected(connection: Connection): Promise<boolean> {
+/** What the other agent says about a connection. A connection this run
+ *  does not hold is `refused`: no call on it can be sent, and connecting
+ *  again is the fix. See `connectionStatus`. */
+export async function _checkConnection(connection: Connection): Promise<ConnectionStatus> {
   const run = currentRun();
   const held = heldBy(run, connection.id);
   if (held === null) {
-    return false;
+    return "refused";
   }
-  return stillAccepted(depsOf(run), held);
+  return connectionStatus(depsOf(run), held);
 }
 
 /** Builds a callable for one tool the other agent offers. `callAgentTool`

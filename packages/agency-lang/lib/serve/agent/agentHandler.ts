@@ -27,6 +27,7 @@ import {
   type Caller,
   type ConnectReply,
   type ErrorReply,
+  type CheckReply,
   type ListReply,
   type WireTool,
 } from "../../runtime/connections/messages.js";
@@ -131,6 +132,7 @@ export type AgentHandlerConfig = {
 };
 
 type Route =
+  | { kind: "check" }
   | { kind: "list" }
   | { kind: "chat" }
   | { kind: "describe"; tool: string }
@@ -144,6 +146,8 @@ const DECLINED: ErrorReply = { error: DECLINED_ERROR };
 const NO_CONNECTION: ErrorReply = { error: "This request has no valid connection." };
 const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not be read." };
 const NOT_FOUND: ErrorReply = { error: "Not found" };
+const CONNECTED: CheckReply = { connected: true };
+const CHECK_ROUTE = "/connection";
 const TOOL_FAILED = "The tool failed.";
 
 const notOffered = (name: string): AgentReply =>
@@ -160,7 +164,20 @@ function decodedName(text: string): string | null {
   }
 }
 
+/** How long this request's caller has waited, and how to learn that it
+ *  left. */
+function waitOf(request: AgentRequest): CallerWait {
+  return {
+    signal: request.signal,
+    receivedAt: Date.now(),
+    onRunStarted: request.onRunStarted,
+  };
+}
+
 function routeOf(method: string, path: string): Route | null {
+  if (method === "GET" && path === CHECK_ROUTE) {
+    return { kind: "check" };
+  }
   if (method === "GET" && path === "/tools") {
     return { kind: "list" };
   }
@@ -426,11 +443,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
   }
 
   const handle: AgentHandler = async (request) => {
-    const wait: CallerWait = {
-      signal: request.signal,
-      receivedAt: Date.now(),
-      onRunStarted: request.onRunStarted,
-    };
+    const wait = waitOf(request);
     if (request.method === "POST" && request.path === "/connect") {
       return connect(request);
     }
@@ -441,6 +454,11 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     const connection = await connectionOf(request);
     if (connection === null) {
       return reply(401, NO_CONNECTION);
+    }
+    // Check answers from the connection alone. It runs no node, so a
+    // caller can ask it often, and a slow `tools` node cannot delay it.
+    if (route.kind === "check") {
+      return reply(200, CONNECTED);
     }
     if (route.kind === "chat") {
       return chat(connection, request.body, wait);

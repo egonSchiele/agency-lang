@@ -337,7 +337,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   ],
   "std::connect": [
     "connect",
-    "isConnected",
+    "checkConnection",
     "tool"
   ],
   "std::data/connector": [

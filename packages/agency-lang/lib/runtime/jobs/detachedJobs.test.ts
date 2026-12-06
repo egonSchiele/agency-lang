@@ -12,6 +12,7 @@ import {
   jobStatus,
   launchJob,
   listJobRecords,
+  pageFrom,
   removeEndedJobs,
   requestStop,
   runnerScriptPath,
@@ -349,6 +350,46 @@ describe("heldJobStatus", () => {
   });
 });
 
+describe("pageFrom", () => {
+  it("returns everything after the position when it fits", () => {
+    expect(pageFrom("one\ntwo", 4, 10)).toEqual({ text: "two", end: 7 });
+  });
+
+  it("ends a page after its last newline", () => {
+    expect(pageFrom("one\ntwo\nthree\n", 0, 10)).toEqual({ text: "one\ntwo\n", end: 8 });
+  });
+
+  it("does not let a page boundary change how a progress bar collapses", () => {
+    const whole = "start\n10%\r20%\ndone\n";
+    // A cut at 10 would fall after "10%\r", in the middle of the bar's line.
+    const first = pageFrom(whole, 0, 10);
+    const second = pageFrom(whole, first.end, 100);
+    expect(first).toEqual({ text: "start\n", end: 6 });
+    expect(second.text).toBe("10%\r20%\ndone\n");
+  });
+
+  it("cuts a line longer than a page at the page's size", () => {
+    expect(pageFrom("abcdefgh", 0, 3)).toEqual({ text: "abc", end: 3 });
+    expect(pageFrom("abcdefgh", 3, 3)).toEqual({ text: "def", end: 6 });
+  });
+
+  it("never cuts between the two halves of a character", () => {
+    const whole = "ab😀cd";
+    const first = pageFrom(whole, 0, 3);
+    expect(first).toEqual({ text: "ab", end: 2 });
+    const second = pageFrom(whole, first.end, 3);
+    expect(second.text).toBe("😀c");
+    // A page of one unit still moves forward, by the whole character.
+    expect(pageFrom(whole, 2, 1)).toEqual({ text: "😀", end: 4 });
+  });
+
+  it("reads from the start for a position that is not one", () => {
+    expect(pageFrom("abc", Number.NaN, 10)).toEqual({ text: "abc", end: 3 });
+    expect(pageFrom("abc", -5, 10)).toEqual({ text: "abc", end: 3 });
+    expect(pageFrom("abc", 99, 10)).toEqual({ text: "", end: 3 });
+  });
+});
+
 describe("jobOutputSince", () => {
   it("returns only text after the positions, and the new positions", async () => {
     const { host } = setUp();
@@ -364,6 +405,15 @@ describe("jobOutputSince", () => {
     expect(later.stdout).toBe("two\n");
     const again = await jobOutputSince(host, "job-000001", { stdout: 4, stderr: 0 });
     expect(again.stdout).toBe("two\n");
+  });
+
+  it("refuses a page size that is not a whole number above zero", async () => {
+    const { host } = setUp();
+    await place(host, record("job-000001"));
+    const from = { stdout: 0, stderr: 0 };
+    await expect(jobOutputSince(host, "job-000001", from, 0)).rejects.toThrow("maxChars");
+    await expect(jobOutputSince(host, "job-000001", from, Number.NaN)).rejects.toThrow("maxChars");
+    await expect(jobOutputSince(host, "job-000001", from, 1.5)).rejects.toThrow("maxChars");
   });
 
   it("collapses carriage returns", async () => {

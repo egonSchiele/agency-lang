@@ -369,6 +369,16 @@ reachable from Agency code, so a run still acts only on the jobs it holds.
   positions to pass next time. The run's own read position is in its held
   job, so the model's next `jobOutput` still returns everything the model
   has not read.
+- **A page ends at a line break.** A stream longer than `maxChars` comes
+  back a page at a time, and each page's carriage returns are collapsed by
+  themselves. So `pageFrom` in `detachedJobs.ts` ends a page after its
+  last newline. A page that ended inside a line would show a progress
+  bar's old state joined to its new one: `10%\r20%\n` cut after the `\r`
+  reads as `10%` and then `20%`. A line longer than a page is cut at
+  `maxChars`, but never between the two halves of one character.
+- **`maxChars` must be a whole number above zero.** Both readers throw for
+  anything else. A page of nothing would never move the positions, and a
+  NaN would come back as the next position.
 - **`maxChars` caps what is returned, not what is read.** `jobOutputSince`
   reads the whole file and slices it. A front-end that asks once a second
   about a job with 10 MiB of output reads 10 MiB a second while that job

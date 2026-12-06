@@ -28,7 +28,7 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 // The offering side: every connection is accepted, and perry has a key.
 // It also approves the two effects its own `callBack` tool raises when it
 // connects back to a caller.
-// The handler reads this object on every message, so case 9 changes
+// The handler reads this object on every message, so case 10 changes
 // perry's key in place.
 const keys = { perry: "perry-key" };
 const { handle: handler } = await createAgentHandler(resolve("agent.js"), {

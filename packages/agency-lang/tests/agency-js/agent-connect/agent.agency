@@ -2,7 +2,7 @@
 // program's `tools` node with createAgentHandler, and then runs the nodes
 // below against that server. The two ends share no state: every message
 // the server handles is a run of its own.
-import { Caller, connect, isConnected, tool } from "std::connect"
+import { Caller, checkConnection, connect, tool } from "std::connect"
 
 // ---- The offering side ----
 
@@ -171,7 +171,7 @@ export node pauseThenCall(address: string) {
 
 // Connects as perry and pauses. While it is paused, test.js changes the
 // key the offering side holds for perry, so the connection is no longer
-// accepted. After the resume, a call fails, `isConnected` says why, and a
+// accepted. After the resume, a call fails, `checkConnection` says why, and a
 // new connection with the new key works.
 export node lostConnection(address: string) {
   handle {
@@ -183,10 +183,10 @@ export node lostConnection(address: string) {
     if (greeter is failure(err)) {
       return err
     }
-    const connectedBefore = isConnected(other.value)
+    const before = checkConnection(other.value)
     raise test::wait("May I go on?", { label: "key changes" })
     const refused = greeter.value(name: "Ada")
-    const connectedAfter = isConnected(other.value)
+    const after = checkConnection(other.value)
     const again = connect(address, name: "perry", key: "perry-new-key")
     if (again is failure(err)) {
       return err
@@ -200,10 +200,10 @@ export node lostConnection(address: string) {
       return err
     }
     return {
-      connectedBefore: connectedBefore,
+      before: before,
       callFailed: isFailure(refused),
-      connectedAfter: connectedAfter,
-      connectedAgain: isConnected(again.value),
+      after: after,
+      again: checkConnection(again.value),
       greeting: greeting.value
     }
   } with (intr) {

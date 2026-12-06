@@ -8,7 +8,7 @@ import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
 import { createAgentRequestHandler, type AgentHandle, type AgentProgram } from "./agentHandler.js";
 import type { OnUnansweredInterrupts } from "./pausedCalls.js";
 import { fileConnectionStore, type ConnectionStore } from "./connectionStore.js";
-import { namesHeldTwice } from "./provesName.js";
+import { namesHeldTwice, namesWithoutAHash } from "./provesName.js";
 
 export type AgentHandlerOptions = {
   /** The serving policy. It checks incoming connections and is the root
@@ -21,7 +21,12 @@ export type AgentHandlerOptions = {
    *  themselves: `hashKey(key)` for each known caller, by name. Use it
    *  only for keys the host made at random. The handler reads both
    *  objects on every message, so a host adds and removes entries while
-   *  it runs. A name may be in one of the two, not both. */
+   *  it runs.
+   *
+   *  Two things are checked when the handler is made, and not again:
+   *  every value here must be a hash as `hashKey` writes one, and no name
+   *  may be in both objects. An entry added later is not checked. A name
+   *  later added to both uses its key. */
   keyHashes?: Record<string, string>;
   /** Where connections are kept. Defaults to the agency home. */
   store?: ConnectionStore;
@@ -91,6 +96,12 @@ export async function createAgentHandler(
   }
   const keys = options.keys ?? {};
   const keyHashes = options.keyHashes ?? {};
+  const notHashes = namesWithoutAHash(keyHashes);
+  if (notHashes.length > 0) {
+    throw new Error(
+      `createAgentHandler: the key hash for ${notHashes.join(", ")} is not a hash. Store hashKey(key), not the key.`,
+    );
+  }
   const twice = namesHeldTwice({ keys, keyHashes });
   if (twice.length > 0) {
     throw new Error(

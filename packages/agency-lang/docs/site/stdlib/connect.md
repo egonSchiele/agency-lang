@@ -102,6 +102,25 @@ export type Connection = {
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L110))
 
+### ConnectionStatus
+
+What the other agent says about a connection.
+  - `accepted`: it still takes your calls.
+  - `refused`: it no longer does. Connect again.
+  - `unreachable`: it did not answer. Connecting again would not help.
+
+```ts
+/**
+  What the other agent says about a connection.
+  - `accepted`: it still takes your calls.
+  - `refused`: it no longer does. Connect again.
+  - `unreachable`: it did not answer. Connecting again would not help.
+*/
+export type ConnectionStatus = "accepted" | "refused" | "unreachable"
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L159))
+
 ## Effects
 
 ### std::connect
@@ -192,13 +211,13 @@ Connect to another Agency agent at a web address. Returns the connection and the
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L118))
 
-### isConnected
+### checkConnection
 
 ```ts
-isConnected(connection: Connection): boolean
+checkConnection(connection: Connection): ConnectionStatus
 ```
 
-Check whether the other agent still accepts a connection. Returns false when that agent no longer knows the connection, or its key or its rules changed since you connected. Connect again in that case. Returns true when the agent cannot be reached at all, since connecting again would not help.
+Ask the other agent whether it still accepts a connection. Use it after a call fails, to tell a connection that stopped working from a tool that failed. Returns "accepted" when the agent still takes your calls. Returns "refused" when it no longer knows the connection, or its key or its rules changed since you connected: connect again. Returns "unreachable" when the agent did not answer, in which case connecting again would not help.
 
 **Parameters:**
 
@@ -206,11 +225,11 @@ Check whether the other agent still accepts a connection. Returns false when tha
 |---|---|---|---|
 | connection | [Connection](#connection) |  | The connection connect returned. |
 
-**Returns:** `boolean`
+**Returns:** [ConnectionStatus](#connectionstatus)
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L154))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L162))
 
 ### tool
 
@@ -233,4 +252,4 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L164))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L172))

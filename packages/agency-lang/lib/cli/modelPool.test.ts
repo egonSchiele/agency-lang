@@ -64,7 +64,7 @@ describe("createModelPool", () => {
     nextPort = 9000;
     clock = 1000;
     loads = {};
-    pool = createModelPool([planOf("a"), planOf("b")], {
+    pool = createModelPool([planOf("a"), planOf("b", { kind: "image" })], {
       ...poolDeps(),
       availableMemory: async () => ROOMY,
     });
@@ -112,9 +112,33 @@ describe("createModelPool", () => {
   it("lists its models in plan order, all stopped at first", () => {
     expect(pool.models()).toEqual(["a", "b"]);
     expect(pool.status()).toEqual([
-      { model: "a", state: "stopped", error: null, requestsInProgress: 0, lastUsedAt: null },
-      { model: "b", state: "stopped", error: null, requestsInProgress: 0, lastUsedAt: null },
+      {
+        model: "a",
+        kind: "chat",
+        lazy: false,
+        state: "stopped",
+        error: null,
+        requestsInProgress: 0,
+        lastUsedAt: null,
+      },
+      {
+        model: "b",
+        kind: "image",
+        lazy: false,
+        state: "stopped",
+        error: null,
+        requestsInProgress: 0,
+        lastUsedAt: null,
+      },
     ]);
+  });
+
+  it("reports a lazy model as lazy", () => {
+    const lazyPool = createModelPool([planOf("c", { lazy: true })], {
+      ...poolDeps(),
+      availableMemory: async () => ROOMY,
+    });
+    expect(lazyPool.status()[0]).toMatchObject({ model: "c", lazy: true });
   });
 
   it("moves a model from stopped through loading to ready, and stamps when it was loaded", async () => {
@@ -126,6 +150,8 @@ describe("createModelPool", () => {
     await loading;
     expect(pool.status()[0]).toEqual({
       model: "a",
+      kind: "chat",
+      lazy: false,
       state: "ready",
       error: null,
       requestsInProgress: 0,

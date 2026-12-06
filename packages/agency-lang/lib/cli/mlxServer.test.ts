@@ -807,7 +807,12 @@ describe("front door over a pool", () => {
       ["org/a", "ready"],
       ["org/dead", "ready"],
     ]);
-    expect(body.models[0]).toMatchObject({ error: null, requestsInProgress: 0 });
+    expect(body.models[0]).toMatchObject({
+      kind: "chat",
+      lazy: false,
+      error: null,
+      requestsInProgress: 0,
+    });
   });
 
   it("refuses the status route to a request made under another hostname", async () => {

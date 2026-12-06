@@ -729,13 +729,13 @@ The server it returns can stop and start one model while the others keep running
 
 ```ts
 await server.unload("z-image-turbo");   // frees its memory
-server.status();                         // [{ model: "Tongyi-MAI/Z-Image-Turbo", state: "stopped", ... }, ...]
+server.status();                         // [{ model: "Tongyi-MAI/Z-Image-Turbo", kind: "image", lazy: false, state: "stopped", ... }, ...]
 await server.load("z-image-turbo");     // resolves when it is ready again
 ```
 
 `load`, `unload` and `cancel` take the name you served a model by, such as a catalog name, or the name the server lists it under. A request for an unloaded model fails with a message that says to load it. `server.failure` is a promise that resolves with a message if a model process dies.
 
-Any client can read the same status at `GET /v1/agency/status` on the server's address.
+Any client on the server's machine can read the same status at `GET /v1/agency/status`. Each row also has the model's `kind` (`chat`, `image`, `vision`, `embedding`, `speech`, or `controlnet`), so an app sharing the server can tell which of its models make images. Each row also says whether the model is `lazy`, which tells an app whether it can use the model right now. A lazy model loads on the next request, whatever its state. A model that isn't lazy refuses requests while it is `stopped` or `failed`, until someone loads it.
 
 ### Serve more models than fit in memory
 

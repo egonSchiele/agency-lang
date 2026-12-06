@@ -2,7 +2,7 @@
 // program's `tools` node with createAgentHandler, and then runs the nodes
 // below against that server. The two ends share no state: every message
 // the server handles is a run of its own.
-import { Caller, connect, tool } from "std::connect"
+import { Caller, connect, isConnected, tool } from "std::connect"
 
 // ---- The offering side ----
 
@@ -162,6 +162,50 @@ export node pauseThenCall(address: string) {
       return err
     }
     return { before: before.value, after: after.value }
+  } with (intr) {
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
+      return approve()
+    }
+  }
+}
+
+// Connects as perry and pauses. While it is paused, test.js changes the
+// key the offering side holds for perry, so the connection is no longer
+// accepted. After the resume, a call fails, `isConnected` says why, and a
+// new connection with the new key works.
+export node lostConnection(address: string) {
+  handle {
+    const other = connect(address, name: "perry", key: "perry-key")
+    if (other is failure(err)) {
+      return err
+    }
+    const greeter = tool(other.value, "greet")
+    if (greeter is failure(err)) {
+      return err
+    }
+    const connectedBefore = isConnected(other.value)
+    raise test::wait("May I go on?", { label: "key changes" })
+    const refused = greeter.value(name: "Ada")
+    const connectedAfter = isConnected(other.value)
+    const again = connect(address, name: "perry", key: "perry-new-key")
+    if (again is failure(err)) {
+      return err
+    }
+    const greeterAgain = tool(again.value, "greet")
+    if (greeterAgain is failure(err)) {
+      return err
+    }
+    const greeting = greeterAgain.value(name: "Ada")
+    if (greeting is failure(err)) {
+      return err
+    }
+    return {
+      connectedBefore: connectedBefore,
+      callFailed: isFailure(refused),
+      connectedAfter: connectedAfter,
+      connectedAgain: isConnected(again.value),
+      greeting: greeting.value
+    }
   } with (intr) {
     if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
       return approve()

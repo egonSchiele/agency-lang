@@ -11,6 +11,7 @@ import {
   callTool,
   describeTool,
   openConnection,
+  stillAccepted,
   type AgentClientDeps,
   type Connection,
 } from "../runtime/connections/agentClient.js";
@@ -59,6 +60,17 @@ function heldBy(run: Run, connectionId: string): HeldConnection | null {
  *  by that id. `_callAgentTool` shows it in its interrupt. */
 export function _heldAddress(connectionId: string): string | null {
   return heldBy(currentRun(), connectionId)?.address ?? null;
+}
+
+/** Whether the other agent still accepts a connection. False for a
+ *  connection this run does not hold. See `stillAccepted`. */
+export async function _isConnected(connection: Connection): Promise<boolean> {
+  const run = currentRun();
+  const held = heldBy(run, connection.id);
+  if (held === null) {
+    return false;
+  }
+  return stillAccepted(depsOf(run), held);
 }
 
 /** Builds a callable for one tool the other agent offers. `callAgentTool`

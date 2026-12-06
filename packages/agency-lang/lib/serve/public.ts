@@ -10,6 +10,14 @@ export type { AgentHandle, AgentHandler, AgentRequest, AgentReply } from "./agen
 export type { AnswerOutcome, OnUnansweredInterrupts, PausedCall } from "./agent/pausedCalls.js";
 export type { ConnectionStore, StoredConnection } from "./agent/connectionStore.js";
 export type { Caller } from "../runtime/connections/messages.js";
+// The HTTP listener in front of an agent handler, for an app that makes
+// the handler itself. It does the three things such a listener must: the
+// `Host` check, dropping a call whose caller left, and keeping a slow
+// reply alive.
+export { startListener, DEFAULT_AGENT_PORT } from "./agent/agentServer.js";
+export type { ListenerConfig } from "./agent/agentServer.js";
+// What a host stores in `keyHashes` for a key it made.
+export { hashKey } from "./agent/provesName.js";
 export { collectServeMetadata } from "./metadata.js";
 export type { ServeMetadata } from "./metadata.js";
 // Bind per-module log/observability config at import time (see the helper's

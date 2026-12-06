@@ -250,6 +250,21 @@ function commonFailure(answer: Answer, address: string): ClientFailure | null {
   return null;
 }
 
+/** Whether the other agent still accepts this connection. It sends List,
+ *  and only a 401 means no: that is the answer for a connection the other
+ *  side forgot, or one whose key or policy changed. No answer at all is
+ *  not a refusal, and connecting again would not help, so it counts as
+ *  still connected. */
+export async function stillAccepted(deps: AgentClientDeps, held: HeldConnection): Promise<boolean> {
+  const answer = await send(deps, held.address, {
+    method: "GET",
+    path: "/tools",
+    limitMs: HANDSHAKE_LIMIT_MS,
+    held,
+  });
+  return !(answer.kind === "reply" && answer.status === 401);
+}
+
 const notOffered = (address: string, name: string): ClientFailure =>
   fail(`The agent at \`${address}\` does not offer a tool named \`${name}\`.`);
 
@@ -301,7 +316,7 @@ export async function describeTool(
  *
  * Node's built-in `fetch` gives up when no response headers arrive for
  * 300 seconds, and again when the body is silent for 300 seconds. So a
- * wait this long depends on the offering side: `agency serve agent` sends
+ * wait this long depends on the offering side: `agency listen` sends
  * its headers once the run has started and a space every 20 seconds until
  * the reply is ready (`lib/serve/agent/keptAliveReply.ts`). Measured on
  * Node 25.1: a reply sent that way after 330 seconds was read correctly,

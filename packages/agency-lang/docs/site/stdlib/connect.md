@@ -24,7 +24,7 @@ An agent offers tools with a `public node tools`. The node receives the
   }
   ```
 
-  Serve the program with `agency serve agent bmo.agency`. Nothing else in
+  Serve the program with `agency listen bmo.agency`. Nothing else in
   the program can be reached, and a node named `tools` with no `public` in
   front is an ordinary node.
 
@@ -64,7 +64,7 @@ export type Caller = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L59))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L60))
 
 ### OfferedTool
 
@@ -78,7 +78,7 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L99))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L100))
 
 ### Connection
 
@@ -100,7 +100,7 @@ export type Connection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L109))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L110))
 
 ## Effects
 
@@ -118,7 +118,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L71))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L72))
 
 ### std::agentCall
 
@@ -134,20 +134,20 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L79))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L80))
 
 ### std::incomingConnection
 
 Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
-  file given to `agency serve agent` approves or rejects it by the
+  file given to `agency listen` approves or rejects it by the
   caller's name, address, or `verified` flag.
 
 ```ts
 /**
   Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
-  file given to `agency serve agent` approves or rejects it by the
+  file given to `agency listen` approves or rejects it by the
   caller's name, address, or `verified` flag.
 */
 effect std::incomingConnection {
@@ -158,7 +158,7 @@ effect std::incomingConnection {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L91))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L92))
 
 ## Functions
 
@@ -190,7 +190,27 @@ Connect to another Agency agent at a web address. Returns the connection and the
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L117))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L118))
+
+### isConnected
+
+```ts
+isConnected(connection: Connection): boolean
+```
+
+Check whether the other agent still accepts a connection. Returns false when that agent no longer knows the connection, or its key or its rules changed since you connected. Connect again in that case. Returns true when the agent cannot be reached at all, since connecting again would not help.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| connection | [Connection](#connection) |  | The connection connect returned. |
+
+**Returns:** `boolean`
+
+**Needs:** `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L154))
 
 ### tool
 
@@ -213,4 +233,4 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L153))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L164))

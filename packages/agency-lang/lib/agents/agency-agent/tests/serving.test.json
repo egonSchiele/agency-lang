@@ -4,8 +4,8 @@
     { "nodeName": "notAsked", "input": "", "expectedOutput": "\"\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "plainSession", "input": "", "expectedOutput": "\"\"", "evaluationCriteria": [{ "type": "exact" }] },
     { "nodeName": "namedSession", "input": "", "expectedOutput": "\"\"", "evaluationCriteria": [{ "type": "exact" }] },
-    { "nodeName": "oneShotRun", "input": "", "expectedOutput": "\"--serve needs an interactive session that is not --incognito.\"", "evaluationCriteria": [{ "type": "exact" }] },
-    { "nodeName": "incognitoSession", "input": "", "expectedOutput": "\"--serve needs an interactive session that is not --incognito.\"", "evaluationCriteria": [{ "type": "exact" }] },
-    { "nodeName": "tracedSession", "input": "", "expectedOutput": "\"--serve cannot be combined with --trace.\"", "evaluationCriteria": [{ "type": "exact" }] }
+    { "nodeName": "oneShotRun", "input": "", "expectedOutput": "\"--listen needs an interactive session that is not --incognito.\"", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "incognitoSession", "input": "", "expectedOutput": "\"--listen needs an interactive session that is not --incognito.\"", "evaluationCriteria": [{ "type": "exact" }] },
+    { "nodeName": "tracedSession", "input": "", "expectedOutput": "\"--listen cannot be combined with --trace.\"", "evaluationCriteria": [{ "type": "exact" }] }
   ]
 }

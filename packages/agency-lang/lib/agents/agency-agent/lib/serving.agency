@@ -1,5 +1,5 @@
 /** @module
-  @summary `agency agent --serve`: starts the listener that lets other
+  @summary `agency agent --listen`: starts the listener that lets other
   agents on this machine ask about the session's folder.
 */
 import { _startServing } from "agency-lang/stdlib-lib/agentServe.js"
@@ -22,16 +22,16 @@ def answeringSettings(): any {
 
 /** Why a session with these flags cannot serve, or "" when it can. */
 export def servingProblem(flags: any, oneShot: boolean): string {
-  if (flags.serve == null) {
+  if (flags.listen == null) {
     return ""
   }
   if (oneShot || flags.incognito) {
-    return "--serve needs an interactive session that is not --incognito."
+    return "--listen needs an interactive session that is not --incognito."
   }
   // The trace setting is the process's, so an answering run would write
   // into the session's own trace file.
   if (flags.trace != null) {
-    return "--serve cannot be combined with --trace."
+    return "--listen cannot be combined with --trace."
   }
   return ""
 }
@@ -44,7 +44,7 @@ export def startServing(wanted: string): string {
     return "Other agents on this machine can ask about this folder as \"${name}\". A separate, read-only agent answers them."
   }
   if (started is failure(reason)) {
-    return "This session is not serving: ${reason}"
+    return "This session is not listening: ${reason}"
   }
   return ""
 }

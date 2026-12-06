@@ -1,4 +1,4 @@
-// End to end: `agency serve agent <file>`, reached over real HTTP. Each
+// End to end: `agency listen <file>`, reached over real HTTP. Each
 // server is stopped through the handle the test started it with, and has
 // a deadline of its own.
 import { existsSync } from "node:fs";
@@ -37,7 +37,7 @@ public node tools(caller: Caller) {
 const POLICY = JSON.stringify({ "std::incomingConnection": [{ action: "approve" }] });
 const KEYS = JSON.stringify({ perry: "perry-key" });
 
-describe.skipIf(!existsSync(CLI))("agency serve agent (end-to-end)", () => {
+describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
   let home: Throwaway;
   let fixture: Throwaway;
   let started: StartedCli[] = [];
@@ -49,11 +49,11 @@ describe.skipIf(!existsSync(CLI))("agency serve agent (end-to-end)", () => {
       "policy.json": POLICY,
       "keys.json": KEYS,
     });
-    const cli = startCli(fixture.dir, ["serve", "agent", "offering.agency", ...args], {
+    const cli = startCli(fixture.dir, ["listen", "offering.agency", ...args], {
       AGENCY_HOME: home.dir,
     });
     started.push(cli);
-    onTestFailed(() => console.log(`agency serve agent wrote:\n${cli.output()}`));
+    onTestFailed(() => console.log(`agency listen wrote:\n${cli.output()}`));
     return cli;
   }
 

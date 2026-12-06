@@ -1,11 +1,17 @@
-// `agency jobs`: list the background jobs on this machine, stop one, or
-// remove the folders of the ones that have ended. A job is a folder under
+// `agency jobs`: list the background jobs on this machine, print what one
+// has written, stop one, or remove the folders of the ones that have ended. A job is a folder under
 // `<agency home>/jobs/` (docs/dev/stdlib/jobs.md); this reads and writes
 // those folders and runs no Agency code, so it needs no run and no policy.
 // Stopping a job here is a person's action at their own terminal.
 import { EXIT_CODE_USAGE_ERROR } from "@/constants.js";
 import type { Host } from "@/host/host.js";
-import { listJobRecords, removeEndedJobs, requestStop } from "@/runtime/jobs/detachedJobs.js";
+import {
+  jobOutputSince,
+  jobStatus,
+  listJobRecords,
+  removeEndedJobs,
+  requestStop,
+} from "@/runtime/jobs/detachedJobs.js";
 import { describeJobState, isJobId, type JobRecord } from "@/runtime/jobs/jobRecord.js";
 import { formatElapsed } from "@/utils/formatElapsed.js";
 
@@ -73,4 +79,40 @@ export async function cleanJobsCommand(host: Host): Promise<JobsCommandResult> {
   const removed = await removeEndedJobs(host);
   const noun = removed.length === 1 ? "job" : "jobs";
   return { text: `Removed ${removed.length} ended ${noun}.`, exitCode: 0 };
+}
+
+/** What `agency jobs output <id>` prints: the job's two streams, or why
+ *  there is nothing to print. */
+export type JobOutputResult =
+  { found: true; stdout: string; stderr: string } | { found: false; text: string };
+
+/** `agency jobs output <id>`: everything the job has written so far. It
+ *  moves no run's read position. Text that is not a job id is never used
+ *  as a path. */
+export async function outputJobCommand(host: Host, id: string): Promise<JobOutputResult> {
+  if (!isJobId(id) || (await jobStatus(host, id)) === null) {
+    return { found: false, text: `There is no job ${id}.` };
+  }
+  const output = await jobOutputSince(host, id, { stdout: 0, stderr: 0 });
+  return { found: true, stdout: output.stdout, stderr: output.stderr };
+}
+
+/** Writes `text` and resolves once the stream has taken it. */
+function written(stream: NodeJS.WriteStream, text: string): Promise<void> {
+  return new Promise((resolve) => {
+    stream.write(text, () => resolve());
+  });
+}
+
+/** Prints a job's output, each stream on its own. It sets the exit code
+ *  and does not exit: a job's output can be megabytes, and an exit right
+ *  after a write to a pipe cuts the output short. */
+export async function printJobOutput(result: JobOutputResult): Promise<void> {
+  if (!result.found) {
+    console.error(result.text);
+    process.exitCode = EXIT_CODE_USAGE_ERROR;
+    return;
+  }
+  await written(process.stdout, result.stdout);
+  await written(process.stderr, result.stderr);
 }

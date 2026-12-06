@@ -190,22 +190,32 @@ export async function heldJobStatus(
 
 /** Output after `from` on each stream, carriage returns collapsed, and
  *  the positions to pass next time. Moves nothing on disk, so two readers
- *  of one job never move each other's place. */
+ *  of one job never move each other's place. With `maxChars`, at most that
+ *  many characters of each stream are returned, and the positions stop
+ *  where the text does, so a reader that is behind asks again. */
 export async function jobOutputSince(
   host: Host,
   id: string,
   from: ReadPositions,
+  maxChars: number = Number.POSITIVE_INFINITY,
 ): Promise<JobOutput> {
   const dir = jobDir(host, id);
   await openJobsDir(host);
   const root = await host.files.root(dir);
-  const stdout = await readIfThere(host, root, STDOUT_FILE);
-  const stderr = await readIfThere(host, root, STDERR_FILE);
+  const stdout = textFrom(await readIfThere(host, root, STDOUT_FILE), from.stdout, maxChars);
+  const stderr = textFrom(await readIfThere(host, root, STDERR_FILE), from.stderr, maxChars);
   return {
-    stdout: collapseCarriageReturns(stdout.slice(from.stdout)),
-    stderr: collapseCarriageReturns(stderr.slice(from.stderr)),
-    positions: { stdout: stdout.length, stderr: stderr.length },
+    stdout: collapseCarriageReturns(stdout.text),
+    stderr: collapseCarriageReturns(stderr.text),
+    positions: { stdout: stdout.end, stderr: stderr.end },
   };
+}
+
+/** At most `maxChars` of `whole` after `from`, and where that text ends. */
+function textFrom(whole: string, from: number, maxChars: number): { text: string; end: number } {
+  const start = Math.min(Math.max(from, 0), whole.length);
+  const end = Math.min(whole.length, start + maxChars);
+  return { text: whole.slice(start, end), end };
 }
 
 /** Writes the stop file and resolves with the record once the job is no

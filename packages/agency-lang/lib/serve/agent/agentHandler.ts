@@ -43,7 +43,7 @@ import {
   type OnUnansweredInterrupts,
 } from "./pausedCalls.js";
 import { checkOffered } from "./offeredTools.js";
-import { heldKeyHash, provesName } from "./provesName.js";
+import { heldKeyHash, provesName, type HeldKeys } from "./provesName.js";
 import {
   NOT_APPROVED,
   badRequest,
@@ -114,8 +114,11 @@ export type AgentHandlerConfig = {
   program: AgentProgram;
   /** Checks incoming connections, and is the root policy of every run. */
   policy: Policy;
-  /** One key per known caller, by name. */
-  keys: Record<string, string>;
+  /** Each known caller's key, or a hash of it, by name. These are the
+   *  host's own two objects, not copies: they are read at every Connect
+   *  and on every message, so a host adds and removes a caller's key
+   *  while the handler runs. */
+  heldKeys: HeldKeys;
   store: ConnectionStore;
   logger: Logger;
   dirs: PolicyDirs;
@@ -295,7 +298,7 @@ async function offeredTools(
 }
 
 export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandle {
-  const { program, policy, keys, store, logger, dirs } = config;
+  const { program, policy, heldKeys: held, store, logger, dirs } = config;
   const invocation: InvocationOptions = { policy };
   const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
   const pausedCalls = createPausedCalls({
@@ -336,7 +339,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
   function stillWelcome(connection: StoredConnection): boolean {
     const { caller, keyHash } = connection;
     if (caller.verified) {
-      const current = heldKeyHash(keys, caller.name);
+      const current = heldKeyHash(held, caller.name);
       if (current === null || keyHash === null || !constantTimeStringEqual(current, keyHash)) {
         return false;
       }
@@ -350,7 +353,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return badRequest("Not a connect request", issuesOf(parsed.error));
     }
     const { name, key, callback } = parsed.data;
-    const verified = provesName(keys, name, key);
+    const verified = provesName(held, name, key);
     const caller: Caller = {
       name,
       verified,
@@ -360,7 +363,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if (!admits(caller)) {
       return reply(403, DECLINED);
     }
-    const made = await store.create(caller, verified ? heldKeyHash(keys, name) : null);
+    const made = await store.create(caller, verified ? heldKeyHash(held, name) : null);
     const body: ConnectReply = { agency: PROTOCOL_VERSION, id: made.id, secret: made.secret };
     return reply(200, body);
   }

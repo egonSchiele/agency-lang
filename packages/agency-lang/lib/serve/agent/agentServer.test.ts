@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Logger } from "../../logger.js";
 import { openConnection } from "../../runtime/connections/agentClient.js";
 import type { AgentHandler } from "./agentHandler.js";
-import { agentAllowedHosts, startAgentServer } from "./agentServer.js";
+import { agentAllowedHosts, startListener } from "./agentServer.js";
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -69,7 +69,7 @@ describe("a reply that takes a long time", () => {
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function listen(handler: AgentHandler): Promise<string> {
-    server = startAgentServer({ handler, port: 0, logger: quiet, keepAliveMs: BEAT_MS });
+    server = startListener({ handler, port: 0, logger: quiet, keepAliveMs: BEAT_MS });
     await new Promise((ready) => server!.once("listening", ready));
     return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   }
@@ -149,7 +149,7 @@ describe("the agent server's Host check on a non-loopback address", () => {
   });
 
   async function listen(allowedHosts: string[]): Promise<number> {
-    server = startAgentServer({
+    server = startListener({
       handler: async () => ({ status: 200, body: { reached: true } }),
       port: 0,
       host: "0.0.0.0",

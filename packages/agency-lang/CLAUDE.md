@@ -305,7 +305,7 @@ Other process docs:
 - `docs/dev/agents/herdr.md` — Reporting a `repl()` program's idle, working, and blocked states to Herdr, the terminal workspace manager.
 - `docs/dev/agents/claude-skills.md` — How `agency agent` finds and loads the user's Claude Code skills, and which frontmatter fields it supports.
 - `docs/dev/agents/agent-sessions.md` — Save, resume, and `/fork` for `agency agent` sessions, and the `searchSessions` tool.
-- `docs/dev/agents/agent-serving.md` — `agency agent --serve`: other agents asking about a session's folder, the registry of names and keys, and the `talktest` brain.
+- `docs/dev/agents/agent-listening.md` — `agency agent --listen`: other agents asking about a session's folder, the registry of names and keys, and the `talktest` brain.
 - `docs/dev/agents/agent-mcp.md` — How `agency agent` connects to MCP servers, the `/mcp` menu's login and log out, and where server state lives.
 - `docs/dev/agents/user-commands.md` — What the user can type at the agent prompt besides a message: slash commands, `!command`, `@file`, and `/image`.
 - `docs/dev/agents/agent-compaction.md` — Compaction in `agency agent`: when it runs, which part of the thread it summarizes, and what a failed summary does.
@@ -414,7 +414,7 @@ Other process docs:
 
 ### Hosting and statelog
 
-- `docs/dev/hosting/agent-connections.md` — Offering tools to other agents: `public` nodes, `agency serve agent`, the messages, connections, and interrupts.
+- `docs/dev/hosting/agent-connections.md` — Offering tools to other agents: `public` nodes, `agency listen`, the messages, connections, and interrupts.
 - `docs/dev/hosting/hosted-agent-execution.md` — Deploying an agent to a hosted statelog instance and running it over HTTP.
 - `docs/dev/hosting/how-hosted-serving-works.md` — How serving works: deploy, compile, the four routes, and how an interrupt becomes an HTTP round trip. Read this one first.
 - `docs/dev/hosting/invocation-usage-accounting.md` — How a hosted invocation reports its full cost and token breakdown, including across a subprocess.

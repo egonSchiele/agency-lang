@@ -1,4 +1,4 @@
-// `agency agent --serve`: another agent on the machine connects with the
+// `agency agent --listen`: another agent on the machine connects with the
 // key from the registry and asks a question. A new agent answers it, under
 // the built-in `recommended` policy whatever the user's own policy says,
 // and nothing is printed in the serving session's terminal.

@@ -1,4 +1,4 @@
-// Stands for a session started with `agency agent --serve`: it opens the
+// Stands for a session started with `agency agent --listen`: it opens the
 // listener in this process, and then asks it questions the way another
 // agent would. The model is scripted. Its first act is to try a write,
 // and its reply is what the write tool told it.

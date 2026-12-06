@@ -1,8 +1,8 @@
-// The policy an answering run of `agency agent --serve` works under. It is
+// The policy an answering run of `agency agent --listen` works under. It is
 // the built-in `recommended` policy cut down to the effects that read: an
 // answering run reads the session's folder for another agent and changes
 // nothing. Whatever this policy does not approve is declined, and nobody
-// is asked (`served.agency`). See docs/dev/agents/agent-serving.md.
+// is asked (`served.agency`). See docs/dev/agents/agent-listening.md.
 import { recommendedAutoApprovePolicy } from "../../runtime/builtinPolicies.js";
 import type { Policy } from "../../runtime/policy.js";
 

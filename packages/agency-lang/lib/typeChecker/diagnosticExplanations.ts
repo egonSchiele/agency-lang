@@ -726,7 +726,7 @@ This is the same problem as writing \`interrupt\` directly in the initializer, o
 
 **How to fix:** keep the one marker that describes the function and remove the other.`,
 
-  publicNodeName: `A node was marked \`public\`, but only two public nodes have a meaning. \`public node tools\` returns the functions another agent may call, and \`public node chat\` answers a message from another agent. A program served with \`agency serve agent\` reaches no other node.
+  publicNodeName: `A node was marked \`public\`, but only two public nodes have a meaning. \`public node tools\` returns the functions another agent may call, and \`public node chat\` answers a message from another agent. A program served with \`agency listen\` reaches no other node.
 
 **How to fix:** rename the node to \`tools\` or \`chat\`, or remove \`public\`.`,
 

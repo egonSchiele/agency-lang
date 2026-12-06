@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CALL_LIMIT_MS, openConnection, type AgentClientDeps } from "./agentClient.js";
+import {
+  CALL_LIMIT_MS,
+  openConnection,
+  stillAccepted,
+  type AgentClientDeps,
+} from "./agentClient.js";
 import { scripted } from "./scriptedNetwork.js";
 
 const ADDRESS = "http://bmo.test:8700";
@@ -208,6 +213,26 @@ describe("openConnection", () => {
     const { deps } = scripted({ "POST /connect": CONNECTED, "GET /tools": withChat });
     const result = await open(deps);
     expect(result.success && result.connection.chat).toBe(true);
+  });
+});
+
+describe("stillAccepted", () => {
+  const held = { id: "conn-0123456789ab", address: ADDRESS, secret: "the-secret" };
+
+  it("is true when the other agent answers the list", async () => {
+    const { deps, seen } = scripted({ "GET /tools": LISTED });
+    expect(await stillAccepted(deps, held)).toBe(true);
+    expect(seen[0].headers.Authorization).toBe("Bearer the-secret");
+  });
+
+  it("is false when the other agent no longer knows the connection", async () => {
+    const { deps } = scripted({ "GET /tools": { status: 401, body: { error: "no" } } });
+    expect(await stillAccepted(deps, held)).toBe(false);
+  });
+
+  it("is true when nothing answers, since connecting again would not help", async () => {
+    const { deps } = scripted({ "GET /tools": "unreachable" });
+    expect(await stillAccepted(deps, held)).toBe(true);
   });
 });
 

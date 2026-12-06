@@ -376,6 +376,14 @@ reachable from Agency code, so a run still acts only on the jobs it holds.
   bar's old state joined to its new one: `10%\r20%\n` cut after the `\r`
   reads as `10%` and then `20%`. A line longer than a page is cut at
   `maxChars`, but never between the two halves of one character.
+- **The end of a running job's output can be half a line.** The newline
+  rule covers the boundary between two pages. It does not cover the end of
+  the file, where a running job is often in the middle of a line. A
+  front-end that polls a live progress bar reads `10%\r` on one poll and
+  `20%\r` on the next, and joined they read `10%20%`. Holding back a
+  partial last line is no fix, since a bar that never prints a newline
+  would never show. A screen that shows live output has to treat its last
+  line as one the next poll may replace. Nothing here does that for it.
 - **`maxChars` must be a whole number above zero.** Both readers throw for
   anything else. A page of nothing would never move the positions, and a
   NaN would come back as the next position.

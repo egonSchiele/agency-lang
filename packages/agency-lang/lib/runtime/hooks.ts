@@ -21,9 +21,15 @@ import type { RunNodeResult } from "./types.js";
 /** Where a streamed chunk came from. `callId` is new for each streaming
  *  model call, a retry included. `threadId` is the call's thread in the
  *  form `currentThreadId()` gives (`"t0"`), or null when there is none.
- *  A tool call's threads are numbered from 0 again, so the id is unique
- *  only within one thread store. See callback-hooks.md. */
-export type StreamSource = { callId: string; threadId: string | null };
+ *  A tool call's threads are numbered from 0 again, so that id is unique
+ *  only within one thread store. `threadIdentity` is the same thread as
+ *  `currentThreadIdentity()` gives it, and is unique in the run. See
+ *  callback-hooks.md. */
+export type StreamSource = {
+  callId: string;
+  threadId: string | null;
+  threadIdentity: string | null;
+};
 
 /** What a streamed chunk carries. */
 export type StreamEvent =

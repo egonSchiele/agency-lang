@@ -1,0 +1,36 @@
+import { currentThreadIdentity } from "std::thread"
+
+// The main call streams, and its reply calls both tools, so the tools run at
+// the same time. Each tool opens its own thread and streams from it. A
+// function called as a tool numbers its threads from 0 again, so the thread
+// ids collide. The test compares each chunk's `threadIdentity` with the
+// identity its own thread reported here.
+def alpha(): string {
+  """
+  Streams from its own thread and returns that thread's identity.
+  """
+  let identity = ""
+  thread {
+    identity = currentThreadIdentity()
+    const reply = llm("alpha", stream: true)
+  }
+  return identity
+}
+
+def beta(): string {
+  """
+  Streams from its own thread and returns that thread's identity.
+  """
+  let identity = ""
+  thread {
+    identity = currentThreadIdentity()
+    const reply = llm("beta", stream: true)
+  }
+  return identity
+}
+
+node main(): string {
+  const identity = currentThreadIdentity()
+  const reply = llm("main", tools: [alpha, beta], stream: true)
+  return identity
+}

@@ -246,6 +246,13 @@ const threadsCurrent = (): string | undefined => {
   return id !== undefined ? threadSlug(id) : undefined;
 };
 
+/** The active thread's identity (`MessageThread.id`), or `undefined` when
+ *  no thread is active. Unlike the slug, it is unique across thread
+ *  stores. See "Message-thread identity" in docs/dev/runtime/threads.md. */
+const threadsCurrentIdentity = (): string | undefined => {
+  return threadStoreMaybe()?.active()?.id;
+};
+
 // ---- Checkpoints -------------------------------------------------------
 
 /** Capture a checkpoint of the current execution state. The recorded
@@ -524,6 +531,7 @@ export const agency = {
     list: threadsList,
     get: threadsGet,
     current: threadsCurrent,
+    currentIdentity: threadsCurrentIdentity,
   },
 
   withTestContext,

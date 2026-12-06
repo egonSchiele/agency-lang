@@ -159,7 +159,7 @@ at the join.
 
 ## `onStream`: which call a chunk came from
 
-Every `onStream` chunk carries `callId` and `threadId`
+Every `onStream` chunk carries `callId`, `threadId` and `threadIdentity`
 (`handleStreamingResponse` in `streaming.ts`).
 
 - `callId` is a new `nanoid()` for each streaming model call. A retry
@@ -175,8 +175,12 @@ Every `onStream` chunk carries `callId` and `threadId`
   So a chunk from the main conversation and a chunk from a `thread` block
   inside a tool can both say `"t0"`. `fork`, `parallel` and `async`
   branches share their parent's numbering, so their ids do not collide.
-  The id that is unique across stores is `MessageThread.id` (see
-  `threads.md`), which Agency code cannot read today.
+- `threadIdentity` is the same thread's `MessageThread.id` (see
+  "Message-thread identity" in `threads.md`), which is unique across
+  stores. Agency code reads its own with `currentThreadIdentity()` from
+  `std::thread`. A listener that wants one conversation's text compares
+  this field, because `threadId` cannot tell the main conversation from a
+  subagent called as a tool.
 - Streams that run at once deliver as they come, so their chunks
   interleave. There is no lock. Two streams never share a run: every
   branch of a `fork`, `parallel`, `async` or tool dispatch gets its own

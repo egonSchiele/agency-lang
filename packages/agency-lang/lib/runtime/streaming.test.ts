@@ -4,7 +4,7 @@ import { handleStreamingResponse } from "./streaming.js";
 import { runInTestContext } from "./asyncContext.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { makeMockCtx } from "./__tests__/testHelpers.js";
-import { _currentThreadId } from "../stdlib/threads.js";
+import { _currentThreadId, _currentThreadIdentity } from "../stdlib/threads.js";
 import type { CallbackMap } from "./hooks.js";
 
 type StreamData = CallbackMap["onStream"];
@@ -25,22 +25,24 @@ function storeWithActiveThread(): ThreadStore {
 }
 
 /** Stream `list` on a run whose threads are `threads`. Returns what
- *  `onStream` received, the result, and the thread id Agency code on that
- *  run reads with `currentThreadId()`. */
+ *  `onStream` received, the result, and the thread id and identity Agency
+ *  code on that run reads with `currentThreadId()` and
+ *  `currentThreadIdentity()`. */
 async function stream(args: {
   ctx: any;
   threads: ThreadStore;
   list: StreamChunk[];
-}): Promise<{ result: any; expectedThread: string }> {
+}): Promise<{ result: any; expectedThread: string; expectedIdentity: string }> {
   return runInTestContext(args.ctx, args.ctx.stateStack, args.threads, async (run) => {
     const expectedThread = _currentThreadId();
+    const expectedIdentity = _currentThreadIdentity();
     const result = await handleStreamingResponse({
       run,
       ctx: args.ctx,
       completion: chunks(args.list),
       prompt: "p",
     });
-    return { result, expectedThread };
+    return { result, expectedThread, expectedIdentity };
   });
 }
 
@@ -109,6 +111,26 @@ describe("handleStreamingResponse", () => {
     expect(seen.slice(2).map((chunk) => chunk.threadId)).toEqual([
       inBranch.expectedThread,
       inBranch.expectedThread,
+    ]);
+  });
+
+  it("two stores' threads share an id and differ in identity", async () => {
+    // What a tool call gets: a new store, whose first thread is "t0" again.
+    const seen: StreamData[] = [];
+    const ctx = listeningCtx(seen);
+    const list: StreamChunk[] = [{ type: "done", result: DONE }];
+    const caller = await stream({ ctx, threads: storeWithActiveThread(), list });
+    const tool = await stream({ ctx, threads: storeWithActiveThread(), list });
+
+    expect(seen.map((chunk) => chunk.threadId)).toEqual([
+      caller.expectedThread,
+      caller.expectedThread,
+    ]);
+    expect(caller.expectedIdentity).not.toBe("");
+    expect(tool.expectedIdentity).not.toBe(caller.expectedIdentity);
+    expect(seen.map((chunk) => chunk.threadIdentity)).toEqual([
+      caller.expectedIdentity,
+      tool.expectedIdentity,
     ]);
   });
 

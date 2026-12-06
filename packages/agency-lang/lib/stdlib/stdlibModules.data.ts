@@ -806,6 +806,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "listThreads",
     "sessionThreadId",
     "currentThreadId",
+    "currentThreadIdentity",
     "getThread"
   ],
   "std::toolbox": [

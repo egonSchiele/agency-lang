@@ -55,7 +55,11 @@ export async function handleStreamingResponse(args: {
   // are delivered as they come: nothing makes one stream wait for another.
   // Each call in flight runs on its own run (runBatch gives every branch
   // one), so two streams never fire callbacks on the same run.
-  const source: StreamSource = { callId: nanoid(), threadId: activeThreadSlug(run) };
+  const source: StreamSource = {
+    callId: nanoid(),
+    threadId: activeThreadSlug(run),
+    threadIdentity: run.threads.active()?.id ?? null,
+  };
   // Awaited, so a chunk is delivered before the next is read.
   return consumeStream(args.completion, (event) =>
     invokeCallbacks(run, { name: "onStream", data: { ...source, ...event }, stateStack }),

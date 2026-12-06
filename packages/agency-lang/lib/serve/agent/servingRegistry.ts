@@ -2,7 +2,7 @@
 // machine can ask: `<agent home>/serving/<name>.json`, one file per
 // serving session. An entry holds the port the session listens on and a
 // key a caller must send, so the files are readable by their owner only.
-// See docs/dev/agents/agent-serving.md.
+// See docs/dev/agents/agent-listening.md.
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";

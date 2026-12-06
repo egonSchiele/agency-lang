@@ -24,7 +24,7 @@ An agent offers tools with a `public node tools`. The node receives the
   }
   ```
 
-  Serve the program with `agency serve agent bmo.agency`. Nothing else in
+  Serve the program with `agency listen bmo.agency`. Nothing else in
   the program can be reached, and a node named `tools` with no `public` in
   front is an ordinary node.
 
@@ -64,7 +64,7 @@ export type Caller = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L59))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L60))
 
 ### OfferedTool
 
@@ -78,7 +78,7 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L99))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L100))
 
 ### Connection
 
@@ -100,7 +100,26 @@ export type Connection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L109))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L110))
+
+### ConnectionStatus
+
+What the other agent says about a connection.
+  - `accepted`: it still takes your calls.
+  - `refused`: it no longer does. Connect again.
+  - `unreachable`: it did not answer. Connecting again would not help.
+
+```ts
+/**
+  What the other agent says about a connection.
+  - `accepted`: it still takes your calls.
+  - `refused`: it no longer does. Connect again.
+  - `unreachable`: it did not answer. Connecting again would not help.
+*/
+export type ConnectionStatus = "accepted" | "refused" | "unreachable"
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L159))
 
 ## Effects
 
@@ -118,7 +137,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L71))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L72))
 
 ### std::agentCall
 
@@ -134,20 +153,20 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L79))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L80))
 
 ### std::incomingConnection
 
 Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
-  file given to `agency serve agent` approves or rejects it by the
+  file given to `agency listen` approves or rejects it by the
   caller's name, address, or `verified` flag.
 
 ```ts
 /**
   Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
-  file given to `agency serve agent` approves or rejects it by the
+  file given to `agency listen` approves or rejects it by the
   caller's name, address, or `verified` flag.
 */
 effect std::incomingConnection {
@@ -158,7 +177,7 @@ effect std::incomingConnection {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L91))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L92))
 
 ## Functions
 
@@ -190,7 +209,27 @@ Connect to another Agency agent at a web address. Returns the connection and the
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L117))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L118))
+
+### checkConnection
+
+```ts
+checkConnection(connection: Connection): ConnectionStatus
+```
+
+Ask the other agent whether it still accepts a connection. Use it after a call fails, to tell a connection that stopped working from a tool that failed. Returns "accepted" when the agent still takes your calls. Returns "refused" when it no longer knows the connection, or its key or its rules changed since you connected: connect again. Returns "unreachable" when the agent did not answer, in which case connecting again would not help.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| connection | [Connection](#connection) |  | The connection connect returned. |
+
+**Returns:** [ConnectionStatus](#connectionstatus)
+
+**Needs:** `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L162))
 
 ### tool
 
@@ -213,4 +252,4 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L153))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L172))

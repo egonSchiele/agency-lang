@@ -798,7 +798,7 @@ export def _budgetOutcome(
   See docs/dev/hosting/agent-connections.md. */
 export def _invokeOffered(tool: any, args: Record<string, any>): any {
   """
-  Internal: call a tool another agent asked for. Use `agency serve agent`,
+  Internal: call a tool another agent asked for. Use `agency listen`,
   not this function.
   """
   return _invokeOfferedImpl(tool, args)

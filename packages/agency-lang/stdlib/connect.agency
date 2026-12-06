@@ -2,6 +2,7 @@ import { MAX_TOOL_NAME_LEN } from "std::skills"
 
 import {
   _addressProblem,
+  _checkConnection,
   _connect,
   _heldAddress,
   _sendAgentCall,
@@ -30,7 +31,7 @@ import {
   }
   ```
 
-  Serve the program with `agency serve agent bmo.agency`. Nothing else in
+  Serve the program with `agency listen bmo.agency`. Nothing else in
   the program can be reached, and a node named `tools` with no `public` in
   front is an ordinary node.
 
@@ -85,7 +86,7 @@ effect std::agentCall {
 /**
   Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
-  file given to `agency serve agent` approves or rejects it by the
+  file given to `agency listen` approves or rejects it by the
   caller's name, address, or `verified` flag.
 */
 effect std::incomingConnection {
@@ -147,6 +148,24 @@ export def connect(
   })
   const connection = try _connect(address, name, key, callback)?
   return success(connection)
+}
+
+/**
+  What the other agent says about a connection.
+  - `accepted`: it still takes your calls.
+  - `refused`: it no longer does. Connect again.
+  - `unreachable`: it did not answer. Connecting again would not help.
+*/
+export type ConnectionStatus = "accepted" | "refused" | "unreachable"
+
+@capabilities(network)
+export def checkConnection(connection: Connection): ConnectionStatus {
+  """
+  Ask the other agent whether it still accepts a connection. Use it after a call fails, to tell a connection that stopped working from a tool that failed. Returns "accepted" when the agent still takes your calls. Returns "refused" when it no longer knows the connection, or its key or its rules changed since you connected: connect again. Returns "unreachable" when the agent did not answer, in which case connecting again would not help.
+
+  @param connection - The connection connect returned.
+  """
+  return _checkConnection(connection)
 }
 
 @capabilities(network)

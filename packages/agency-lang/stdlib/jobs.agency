@@ -49,7 +49,8 @@ import {
   A job's output is saved under `~/.agency/jobs/`, and stays there after
   the job ends, until `agency jobs clean` removes it. Anything secret a
   command prints stays on disk until then. `agency jobs` lists every job
-  on the machine.
+  on the machine, and `agency jobs output <id>` prints what one has
+  written.
 
   None of these functions raises an interrupt. A job exists only because
   its command was approved when it started, and its output is what

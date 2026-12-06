@@ -27,6 +27,7 @@ import {
   type Caller,
   type ConnectReply,
   type ErrorReply,
+  type CheckReply,
   type ListReply,
   type WireTool,
 } from "../../runtime/connections/messages.js";
@@ -43,7 +44,7 @@ import {
   type OnUnansweredInterrupts,
 } from "./pausedCalls.js";
 import { checkOffered } from "./offeredTools.js";
-import { heldKeyHash, provesName } from "./provesName.js";
+import { heldKeyHash, provesName, type HeldKeys } from "./provesName.js";
 import {
   NOT_APPROVED,
   badRequest,
@@ -114,8 +115,11 @@ export type AgentHandlerConfig = {
   program: AgentProgram;
   /** Checks incoming connections, and is the root policy of every run. */
   policy: Policy;
-  /** One key per known caller, by name. */
-  keys: Record<string, string>;
+  /** Each known caller's key, or a hash of it, by name. These are the
+   *  host's own two objects, not copies: they are read at every Connect
+   *  and on every message, so a host adds and removes a caller's key
+   *  while the handler runs. */
+  heldKeys: HeldKeys;
   store: ConnectionStore;
   logger: Logger;
   dirs: PolicyDirs;
@@ -128,6 +132,7 @@ export type AgentHandlerConfig = {
 };
 
 type Route =
+  | { kind: "check" }
   | { kind: "list" }
   | { kind: "chat" }
   | { kind: "describe"; tool: string }
@@ -141,6 +146,8 @@ const DECLINED: ErrorReply = { error: DECLINED_ERROR };
 const NO_CONNECTION: ErrorReply = { error: "This request has no valid connection." };
 const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not be read." };
 const NOT_FOUND: ErrorReply = { error: "Not found" };
+const CONNECTED: CheckReply = { connected: true };
+const CHECK_ROUTE = "/connection";
 const TOOL_FAILED = "The tool failed.";
 
 const notOffered = (name: string): AgentReply =>
@@ -157,7 +164,20 @@ function decodedName(text: string): string | null {
   }
 }
 
+/** How long this request's caller has waited, and how to learn that it
+ *  left. */
+function waitOf(request: AgentRequest): CallerWait {
+  return {
+    signal: request.signal,
+    receivedAt: Date.now(),
+    onRunStarted: request.onRunStarted,
+  };
+}
+
 function routeOf(method: string, path: string): Route | null {
+  if (method === "GET" && path === CHECK_ROUTE) {
+    return { kind: "check" };
+  }
   if (method === "GET" && path === "/tools") {
     return { kind: "list" };
   }
@@ -295,7 +315,7 @@ async function offeredTools(
 }
 
 export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandle {
-  const { program, policy, keys, store, logger, dirs } = config;
+  const { program, policy, heldKeys: held, store, logger, dirs } = config;
   const invocation: InvocationOptions = { policy };
   const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
   const pausedCalls = createPausedCalls({
@@ -336,7 +356,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
   function stillWelcome(connection: StoredConnection): boolean {
     const { caller, keyHash } = connection;
     if (caller.verified) {
-      const current = heldKeyHash(keys, caller.name);
+      const current = heldKeyHash(held, caller.name);
       if (current === null || keyHash === null || !constantTimeStringEqual(current, keyHash)) {
         return false;
       }
@@ -350,7 +370,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return badRequest("Not a connect request", issuesOf(parsed.error));
     }
     const { name, key, callback } = parsed.data;
-    const verified = provesName(keys, name, key);
+    const verified = provesName(held, name, key);
     const caller: Caller = {
       name,
       verified,
@@ -360,7 +380,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if (!admits(caller)) {
       return reply(403, DECLINED);
     }
-    const made = await store.create(caller, verified ? heldKeyHash(keys, name) : null);
+    const made = await store.create(caller, verified ? heldKeyHash(held, name) : null);
     const body: ConnectReply = { agency: PROTOCOL_VERSION, id: made.id, secret: made.secret };
     return reply(200, body);
   }
@@ -423,11 +443,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
   }
 
   const handle: AgentHandler = async (request) => {
-    const wait: CallerWait = {
-      signal: request.signal,
-      receivedAt: Date.now(),
-      onRunStarted: request.onRunStarted,
-    };
+    const wait = waitOf(request);
     if (request.method === "POST" && request.path === "/connect") {
       return connect(request);
     }
@@ -438,6 +454,11 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     const connection = await connectionOf(request);
     if (connection === null) {
       return reply(401, NO_CONNECTION);
+    }
+    // Check answers from the connection alone. It runs no node, so a
+    // caller can ask it often, and a slow `tools` node cannot delay it.
+    if (route.kind === "check") {
+      return reply(200, CONNECTED);
     }
     if (route.kind === "chat") {
       return chat(connection, request.body, wait);

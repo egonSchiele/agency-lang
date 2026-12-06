@@ -1,7 +1,7 @@
 # Agent connections
 
 One Agency agent can offer tools to another. The offering program marks a
-node `public`, and `agency serve agent` or `createAgentHandler` serves it.
+node `public`, and `agency listen` or `createAgentHandler` serves it.
 
 ```agency
 import { Caller } from "std::connect"
@@ -19,7 +19,7 @@ public node tools(caller: Caller) {
 ```
 
 ```
-agency serve agent bmo.agency --port 8700 --policy policy.json --keys keys.json
+agency listen bmo.agency --port 8700 --policy policy.json --keys keys.json
 ```
 
 Another program connects to it and uses what it offers:
@@ -57,8 +57,9 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/serve/agent/ownerPrompt.ts` | The terminal prompt behind `--interactive`. |
 | `lib/serve/agent/replies.ts` | What the handler and its chat part share to build a reply. |
 | `lib/serve/agent/createAgentHandler.ts` | Loads a compiled program and builds the handler. Exported from `agency-lang/serve`. |
-| `lib/serve/agent/agentServer.ts` | The HTTP listener in front of a handler. |
-| `lib/cli/serveAgent.ts` | `agency serve agent`. |
+| `lib/serve/agent/agentServer.ts` | The HTTP listener in front of a handler, `startListener`. Exported from `agency-lang/serve`. |
+| `lib/serve/agent/provesName.ts` | Checking a caller's key against a held key or a held hash. |
+| `lib/cli/serveAgent.ts` | `agency listen`. |
 | `stdlib/connect.agency` | `std::connect`: `connect`, `tool`, the `Caller` and `Connection` types, and the three effects. |
 
 ## The `public` modifier
@@ -91,6 +92,7 @@ has no `public` in front.
 | Message | Route | Reply |
 | --- | --- | --- |
 | Connect | `POST /connect` | The protocol version, a connection id, and a secret. |
+| Check | `GET /connection` | `{ connected: true }`, or the 401 every message gets for a connection that is not accepted. |
 | List | `GET /tools` | Each offered tool's name and description, and whether chat is offered. |
 | Describe | `GET /tools/<name>` | One tool's full description. |
 | Call | `POST /call/<tool>` | `{ success: true, value }` or `{ success: false, error }`. |
@@ -139,6 +141,8 @@ Connect builds a `Caller`:
 - `verified` is true when the serving side holds a key for that name and
   the caller sent it. The lookup uses `Object.hasOwn`, because the caller
   picks the name and `keys["constructor"]` is a function.
+  The serving side holds a key in `keys`, or a hash of one in `keyHashes`.
+  See "Keys and key hashes".
 - `address` is where the request came from. An app behind a reverse proxy
   must pass the caller's own address in `AgentRequest.address`.
 - `callback` is an address the caller gave, or `null`.
@@ -181,6 +185,40 @@ Both get the same 401, and the caller has to connect again.
 
 Nothing removes a connection's folder, and a connection has no age limit.
 Under a policy that approves broadly, each Connect adds one.
+
+### Keys and key hashes
+
+`createAgentHandler` takes each known caller's key in `keys`, by name. A
+host that makes keys for its users would then store every key as plain
+text, and anyone who could read that store could connect as the caller.
+So it can pass `keyHashes` in place of `keys`:
+
+```ts
+import { createAgentHandler, hashKey } from "agency-lang/serve";
+
+const keyHashes = { perry: hashKey(key) };   // the host keeps only this
+const agent = await createAgentHandler(compiledPath, { policy, keyHashes });
+```
+
+- **Both are compared as hashes** (`lib/serve/agent/provesName.ts`).
+  `provesName` hashes the key the caller sent and compares it, in constant
+  time, with `heldKeyHash`: the hash of the held key, or the held hash
+  itself. A connection already stored `heldKeyHash` for the key that
+  verified it, so `stillWelcome` works the same for both.
+- **`hashKey` is a plain SHA-256 with no salt.** That protects a long
+  random key and nothing shorter. A host makes the key itself and never
+  stores the hash of one a person typed.
+- **The handler holds the host's own two objects.** They are read at every
+  Connect and on every message. A host adds a caller by adding an entry,
+  and ends a caller's connections by removing one, with no new handler.
+- **Two checks run when the handler is made, and not again.** Every value
+  in `keyHashes` must be 64 lowercase hex digits, which is what `hashKey`
+  writes. A host that stored the key itself there would verify nobody,
+  with nothing to say why, and every rule on `verified` would stop
+  matching. And no name may be in both objects. An entry added later is
+  not checked, and a name later added to both uses its key.
+- **`agency listen --keys` reads plain keys.** Its file is written by a
+  person, who has the keys anyway.
 
 ### Writing rules for `std::incomingConnection`
 
@@ -320,7 +358,7 @@ returns `nobodyWaiting`:
 A call that timed out may still have run: the owner can approve just
 before the limit, and the tool then finishes after the caller has gone.
 
-### `agency serve agent --interactive`
+### `agency listen --interactive`
 
 `lib/serve/agent/ownerPrompt.ts` is a callback that prompts at the
 terminal with the prompt `agency run --interactive` shows.
@@ -414,7 +452,7 @@ sends that text too.
 ## The listener
 
 `agency serve http` refuses to listen on a non-loopback address with no
-API key. `startAgentServer` has no server-wide key: each connection has a
+API key. `startListener` has no server-wide key: each connection has a
 secret of its own, and the serving policy decides Connect.
 
 **The `Host` check is always on.** `agency serve http` skips it on a
@@ -452,7 +490,7 @@ tool that waits for its owner, or an agent that works for ten minutes,
 takes longer. Measured on Node 25.1: a reply held for 330 seconds failed
 at 301 seconds with `UND_ERR_HEADERS_TIMEOUT`.
 
-So `startAgentServer` keeps a slow reply alive (`keptAliveReply.ts`):
+So `startListener` keeps a slow reply alive (`keptAliveReply.ts`):
 
 1. The handler calls `request.onRunStarted()` when a tool or a chat turn
    starts to run. A request that is refused never calls it.
@@ -479,7 +517,15 @@ log.
 
 ### What a listener of an app's own must do
 
-An app that calls `createAgentHandler` runs its own listener. It has to:
+An app that calls `createAgentHandler` needs a listener. It can start the
+one `agency listen` uses, which `agency-lang/serve` exports:
+
+```ts
+startListener({ handler: agent.handle, port: 8700, allowedHosts, logger });
+```
+
+An app that passes requests to `agent.handle` from a server of its own has
+to do what that listener does:
 
 - **Check the `Host` header**, as above.
 - **Pass `signal`**, aborted when the caller's connection closes, so a
@@ -630,6 +676,40 @@ the connection's id in its headers, to an address nobody approved.
 path, a query, or a fragment. Every message goes to a fixed route, so a
 path would be dropped, and the address a person approved would not be
 where the requests went.
+
+### `checkConnection`
+
+When the offering side stops accepting a connection, every later message
+fails with one sentence, and Agency code sees only the sentence. A tool
+that returned a failure looks the same. `checkConnection(connection)`
+tells the two apart, so a program knows when to connect again.
+
+```agency
+if (isFailure(week) && checkConnection(bmo) == "refused") {
+  bmo = connect(address, name: "perry", key: key)?
+}
+```
+
+It sends Check and returns one of three strings (`connectionStatus` in
+`agentClient.ts`):
+
+| Answer | When |
+| --- | --- |
+| `accepted` | The reply is a 200 with `{ connected: true }`. |
+| `refused` | The reply is a 401, or this run does not hold the connection. |
+| `unreachable` | Nothing answered in time, or the reply was anything else. |
+
+- **Three answers, not a yes or no.** An agent that cannot be reached has
+  not refused the connection, and connecting again would not help. A
+  boolean named for "connected" would have to call that case true, and
+  code that read it as "the agent is there" would be wrong.
+- **Check runs nothing on the offering side.** The handler answers it
+  from `connectionOf` alone: the stored connection, its secret, and
+  `stillWelcome`. List would give the same 401, but it runs the `tools`
+  node first, which can be slow or call a model, and a `tools` node
+  slower than the handshake limit would read as unreachable.
+- **It raises no effect,** as `tool` raises none. It reads from an
+  address the run already connected to.
 
 ### `tool`
 

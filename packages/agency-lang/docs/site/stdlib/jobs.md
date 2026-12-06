@@ -42,7 +42,8 @@ A background job is a shell command that keeps running while the program
   A job's output is saved under `~/.agency/jobs/`, and stays there after
   the job ends, until `agency jobs clean` removes it. Anything secret a
   command prints stays on disk until then. `agency jobs` lists every job
-  on the machine.
+  on the machine, and `agency jobs output <id>` prints what one has
+  written.
 
   None of these functions raises an interrupt. A job exists only because
   its command was approved when it started, and its output is what
@@ -75,7 +76,7 @@ export type JobReport = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L70))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L71))
 
 ### JobSummary
 
@@ -91,7 +92,7 @@ export type JobSummary = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L82))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L83))
 
 ### JobDescription
 
@@ -106,7 +107,7 @@ export type JobDescription = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L140))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L141))
 
 ### ShellJob
 
@@ -117,7 +118,7 @@ A shell command to run as a job.
 export type ShellJob = JobDescription & { command: string; cwd: string }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L147))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L148))
 
 ## Functions
 
@@ -140,7 +141,7 @@ Read what a background job has printed since you last read it, and its state. Ea
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L103))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L104))
 
 ### stopJob
 
@@ -160,7 +161,7 @@ Stop a background job and everything it started, and return its last output.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L121))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L122))
 
 ### listJobs
 
@@ -174,7 +175,7 @@ List the background jobs this session started: each one's id, command, state, an
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L132))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L133))
 
 ### shellJob
 
@@ -207,7 +208,7 @@ Describes a shell command to run as a job. Starts nothing: pass the
 
 **Returns:** [ShellJob](#shelljob)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L159))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L160))
 
 ### start
 
@@ -229,7 +230,7 @@ Start a background job and return its handle. It asks the approvals running the 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L184))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L185))
 
 ### status
 
@@ -249,7 +250,7 @@ The state of a job this program started: running, ended, stopped, or timed out, 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L204))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L205))
 
 ### output
 
@@ -269,7 +270,7 @@ What a job this program started has printed since the last read, and its state.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L215))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L216))
 
 ### stop
 
@@ -289,4 +290,4 @@ Stop a job this program started, and everything it started, and return its last 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L226))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L227))

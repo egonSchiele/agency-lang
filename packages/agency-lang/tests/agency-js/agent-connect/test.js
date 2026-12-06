@@ -5,6 +5,7 @@ import {
   callGreet,
   chatTwice,
   missingTool,
+  lostConnection,
   rejectedCall,
   pauseThenCall,
   pausedInsideModel,
@@ -20,20 +21,23 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ToolCall } from "smoltalk";
 import { createAgentHandler } from "../../../dist/lib/serve/agent/createAgentHandler.js";
-import { startAgentServer } from "../../../dist/lib/serve/agent/agentServer.js";
+import { startListener } from "../../../dist/lib/serve/agent/agentServer.js";
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
 // The offering side: every connection is accepted, and perry has a key.
 // It also approves the two effects its own `callBack` tool raises when it
 // connects back to a caller.
+// The handler reads this object on every message, so case 10 changes
+// perry's key in place.
+const keys = { perry: "perry-key" };
 const { handle: handler } = await createAgentHandler(resolve("agent.js"), {
   policy: {
     "std::incomingConnection": [{ action: "approve" }],
     "std::connect": [{ action: "approve" }],
     "std::agentCall": [{ action: "approve" }],
   },
-  keys: { perry: "perry-key" },
+  keys,
   logger: quiet,
 });
 // Counts the calls that reach the server, to show a rejected call sent none.
@@ -44,7 +48,7 @@ const counting = (request) => {
   }
   return handler(request);
 };
-const server = startAgentServer({ handler: counting, port: 0, logger: quiet });
+const server = startListener({ handler: counting, port: 0, logger: quiet });
 await new Promise((ready) => server.once("listening", ready));
 const address = `http://127.0.0.1:${server.address().port}`;
 
@@ -170,7 +174,7 @@ const chatted = (await chatTwice(address)).data;
 // first server's `callBack` tool connects to it and calls its `greet`, so
 // each side has been both the caller and the one called.
 const connectsSeen = [];
-const callerSide = startAgentServer({
+const callerSide = startListener({
   handler: (request) => {
     if (request.path === "/connect") {
       connectsSeen.push(request.body.name);
@@ -184,6 +188,15 @@ await new Promise((ready) => callerSide.once("listening", ready));
 const callbackAddress = `http://127.0.0.1:${callerSide.address().port}`;
 const calledBack = (await withCallback(address, callbackAddress)).data;
 callerSide.close();
+
+// 10. A connection the other side stops accepting. The key changes while
+// the run is paused. Last, since it changes the key the cases above use.
+const beforeKeyChange = (await lostConnection(address)).data;
+if (!hasInterrupts(beforeKeyChange)) {
+  throw new Error(`expected lostConnection to pause: ${JSON.stringify(beforeKeyChange)}`);
+}
+keys.perry = "perry-new-key";
+const lost = (await respondToInterrupts(beforeKeyChange, [approve()])).data;
 
 server.close();
 
@@ -215,6 +228,7 @@ writeFileSync(
       },
       chatted,
       callback: { answer: calledBack, whoConnectedBack: connectsSeen },
+      lostConnection: lost,
     },
     null,
     2,

@@ -1,4 +1,4 @@
-// `agency serve agent --interactive`: asks the agent's owner, at this
+// `agency listen --interactive`: asks the agent's owner, at this
 // terminal, about each call another agent made that paused. See "Asking
 // the owner" in docs/dev/hosting/agent-connections.md.
 import type { DecideFn } from "../../runtime/interruptResolution.js";

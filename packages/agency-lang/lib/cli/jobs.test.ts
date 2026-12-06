@@ -4,7 +4,13 @@ import { memoryHost, type MemoryHost } from "@/host/memoryHost.js";
 import { FakeClock } from "@/runtime/clock.js";
 import { jobDir, writeRecord, type JobRecord } from "@/runtime/jobs/jobRecord.js";
 import { scriptedSubprocess } from "@/runtime/jobs/__tests__/scriptedSubprocess.js";
-import { cleanJobsCommand, jobsListing, listJobsCommand, stopJobCommand } from "./jobs.js";
+import {
+  cleanJobsCommand,
+  jobsListing,
+  listJobsCommand,
+  outputJobCommand,
+  stopJobCommand,
+} from "./jobs.js";
 
 const HOME = "/home/me/.agency";
 const MINUTE = 60_000;
@@ -150,5 +156,44 @@ describe("agency jobs clean", () => {
     const result = await cleanJobsCommand(host);
     expect(result).toEqual({ text: "Removed 2 ended jobs.", exitCode: 0 });
     expect(Object.keys(snapshot(host)).every((name) => name.includes("job-000001"))).toBe(true);
+  });
+});
+
+describe("agency jobs output", () => {
+  it("returns both streams whole, and changes no file", async () => {
+    const { host } = setUp();
+    const dir = await place(host, record("job-000001"));
+    host.state.files[`${dir}/stdout.log`] = new TextEncoder().encode("one\ntwo\n");
+    host.state.files[`${dir}/stderr.log`] = new TextEncoder().encode("warning\n");
+    const before = snapshot(host);
+    const result = await outputJobCommand(host, "job-000001");
+    expect(result).toEqual({ found: true, stdout: "one\ntwo\n", stderr: "warning\n" });
+    expect(snapshot(host)).toEqual(before);
+  });
+
+  it("returns empty streams for a job that has written nothing", async () => {
+    const { host } = setUp();
+    await place(host, record("job-000001"));
+    expect(await outputJobCommand(host, "job-000001")).toEqual({
+      found: true,
+      stdout: "",
+      stderr: "",
+    });
+  });
+
+  it("reports text that is not a job id, and builds no path from it", async () => {
+    const { host } = setUp();
+    expect(await outputJobCommand(host, "../../x")).toEqual({
+      found: false,
+      text: "There is no job ../../x.",
+    });
+  });
+
+  it("reports an id with no folder", async () => {
+    const { host } = setUp();
+    expect(await outputJobCommand(host, "job-0000ff")).toEqual({
+      found: false,
+      text: "There is no job job-0000ff.",
+    });
   });
 });

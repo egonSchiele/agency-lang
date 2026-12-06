@@ -12,7 +12,7 @@ import { OFFERED_CALL_HELPER, OFFERED_CALL_NODE } from "@/runtime/blockNames.js"
  *
  * Why: the tools that node returns are functions, and a function run from
  * outside a node cannot pause, because a checkpoint names the node to
- * restart. `agency serve agent` runs a tool another agent called inside
+ * restart. `agency listen` runs a tool another agent called inside
  * this node, so an interrupt nobody settled pauses the run the ordinary
  * way. See docs/dev/hosting/agent-connections.md.
  *

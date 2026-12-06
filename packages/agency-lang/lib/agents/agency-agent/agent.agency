@@ -103,11 +103,11 @@ def checkBundles() {
   }
 }
 
-/** `--serve`: let other agents on this machine ask about this folder, and
-  say so. See docs/dev/agents/agent-serving.md. */
+/** `--listen`: let other agents on this machine ask about this folder, and
+  say so. See docs/dev/agents/agent-listening.md. */
 def serveIfAsked(flags: any) {
-  if (flags.serve != null) {
-    print(color.dim(startServing(flags.serve)))
+  if (flags.listen != null) {
+    print(color.dim(startServing(flags.listen)))
   }
 }
 

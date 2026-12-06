@@ -8,7 +8,7 @@ description: "A trial brain: the minimal brain plus two tools that ask other age
 A brain of the Agency agent for work that needs something from another
   project. It is the minimal brain with two more tools: `listAgents`, which
   names the `agency agent` sessions on this machine that were started with
-  `--serve`, and `askAgent`, which sends one of them a message and returns
+  `--listen`, and `askAgent`, which sends one of them a message and returns
   its reply.
 
   The reply comes from a new agent in that session's folder. It can read

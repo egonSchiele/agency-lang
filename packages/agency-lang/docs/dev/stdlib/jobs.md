@@ -34,7 +34,8 @@ job has ended, the report has its exit code.
 | `lib/stdlib/jobs.ts` | The helpers the Agency side calls, each reading the run. |
 | `stdlib/jobs.agency` | `std::jobs`: `shellJob`, `start`, `status`, `output`, `stop`, and the tools `jobOutput`, `stopJob`, `listJobs`. |
 | `stdlib/safeBash.agency` | `JobHandle`, `startShellJob`, and `startJob`, beside `safeBash`, because all go through `approvedPlan`. |
-| `lib/cli/jobs.ts` | `agency jobs`, `agency jobs stop <id>`, and `agency jobs clean`. |
+| `lib/cli/jobs.ts` | `agency jobs`, `agency jobs output <id>`, `agency jobs stop <id>`, and `agency jobs clean`. |
+| `lib/stdlib/agentDriver/jobControl.ts` | What a front-end outside any run calls: a session's jobs, and every job on the machine. |
 | `lib/stdlib/cliJobLine.ts` | The line the REPL prints when a job ends. |
 
 ## The folder
@@ -288,8 +289,9 @@ dropped turn. Two files are kept for it, which nothing in this package
 calls. `lib/stdlib/agentDriver/jobs.ts` reads the jobs a run holds from
 the checkpoints of the interrupts it paused on (`heldJobsOf`, which merges
 all of them, since two parallel tool calls can pause at different times).
-`lib/stdlib/agentDriver/jobControl.ts` lists and stops them
-(`sessionJobs`, `stopSessionJob`, `stopDroppedJobs`). `agency agent` needs
+`lib/stdlib/agentDriver/jobControl.ts` lists, reads and stops them
+(`sessionJobs`, `sessionJobOutput`, `stopSessionJob`, `stopDroppedJobs`).
+See "A front-end outside any run". `agency agent` needs
 neither: its session is one run, which holds its own jobs. A program that starts a job
 and returns exits at once and leaves the job running, so nothing in the
 standard library may start a timer that outlives its call: the host
@@ -310,9 +312,85 @@ Escape and a guard trip do not stop a job either. They do end a
 `agency jobs` lists every job on the machine, newest first, with its state,
 running time, and label. `agency jobs stop <id>` stops one, and refuses
 text that is not a job id. `agency jobs clean` removes the folders of the
-jobs that are not running. None of them runs Agency code, so they need no
-run and no policy. A listing reads each job as any reader does, so it ends
-a job whose runner has died, and stops its command.
+jobs that are not running. `agency jobs output <id>` prints everything a
+job has written so far, standard output to standard output and standard
+error to standard error, and exits. It does not follow a running job, and
+it moves no run's read position. None of them runs Agency code, so they
+need no run and no policy. A listing reads each job as any reader does, so
+it ends a job whose runner has died, and stops its command.
+
+`printJobOutput` sets the exit code and does not call `process.exit`. A
+job's output can be megabytes, and an exit right after a write to a pipe
+cuts the output short.
+
+## A front-end outside any run
+
+`std::jobs` is for code inside a run: each of its functions acts on the
+jobs the calling run holds. A program that drives runs from TypeScript,
+such as an app with a jobs screen, is outside every run. It imports
+`agency-lang/stdlib-lib/agentDriver/jobControl.js`, which has two groups
+of functions.
+
+```ts
+const result = await main(start);            // the run pauses and returns
+const jobs = heldJobsOf(result.interrupts);  // the checkpoint's `heldJobs`
+
+await sessionJobs(host, jobs);
+await sessionJobOutput({ host, jobs, id, from: { stdout: 0, stderr: 0 }, maxChars: 65_536 });
+await stopSessionJob({ host, jobs, id });
+```
+
+**The `session*` functions act on the jobs a session holds.** The
+front-end passes the list of held jobs, which it reads from a paused run
+with `heldJobsOf`. Each function checks the job's token, as the run does,
+so a list built from an edited checkpoint reaches no one else's job.
+
+```ts
+await machineJobs(host);
+await machineJob(host, id);
+await machineJobOutput({ host, id, from, maxChars });
+await stopMachineJob(host, id);
+await removeEndedMachineJobs(host);
+```
+
+**The `machine*` functions act on any job on the machine.** They do what
+the `agency jobs` commands do, and they take no token for the same reason:
+they are a person's actions at their own screen. Nothing in this file is
+reachable from Agency code, so a run still acts only on the jobs it holds.
+
+- **`MachineJob` is built field by field from the record.** The token and
+  the process ids never leave, and a field added to the record later is
+  not sent until someone adds it to `machineJobOf`.
+- **An id is checked before it is a path.** Each `machine*` function
+  returns null for text that is not a job id. `jobDir` throws for such
+  text, and a front-end's route should not have to catch that.
+- **Reading output moves nothing.** `sessionJobOutput` and
+  `machineJobOutput` take the positions to read from and return the
+  positions to pass next time. The run's own read position is in its held
+  job, so the model's next `jobOutput` still returns everything the model
+  has not read.
+- **A page ends at a line break.** A stream longer than `maxChars` comes
+  back a page at a time, and each page's carriage returns are collapsed by
+  themselves. So `pageFrom` in `detachedJobs.ts` ends a page after its
+  last newline. A page that ended inside a line would show a progress
+  bar's old state joined to its new one: `10%\r20%\n` cut after the `\r`
+  reads as `10%` and then `20%`. A line longer than a page is cut at
+  `maxChars`, but never between the two halves of one character.
+- **The end of a running job's output can be half a line.** The newline
+  rule covers the boundary between two pages. It does not cover the end of
+  the file, where a running job is often in the middle of a line. A
+  front-end that polls a live progress bar reads `10%\r` on one poll and
+  `20%\r` on the next, and joined they read `10%20%`. Holding back a
+  partial last line is no fix, since a bar that never prints a newline
+  would never show. A screen that shows live output has to treat its last
+  line as one the next poll may replace. Nothing here does that for it.
+- **`maxChars` must be a whole number above zero.** Both readers throw for
+  anything else. A page of nothing would never move the positions, and a
+  NaN would come back as the next position.
+- **`maxChars` caps what is returned, not what is read.** `jobOutputSince`
+  reads the whole file and slices it. A front-end that asks once a second
+  about a job with 10 MiB of output reads 10 MiB a second while that job
+  is on screen.
 
 ## The agent
 

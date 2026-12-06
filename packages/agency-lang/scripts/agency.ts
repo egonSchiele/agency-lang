@@ -151,7 +151,14 @@ import { debug } from "@/cli/debug.js";
 import { attachTarget, invocationFromRunFlags, type DebugRunFlags } from "@/cli/debugFlags.js";
 import { attachCommand } from "@/cli/attach.js";
 import { nodeHost } from "@/host/node/nodeHost.js";
-import { cleanJobsCommand, listJobsCommand, printJobsResult, stopJobCommand } from "@/cli/jobs.js";
+import {
+  cleanJobsCommand,
+  listJobsCommand,
+  outputJobCommand,
+  printJobOutput,
+  printJobsResult,
+  stopJobCommand,
+} from "@/cli/jobs.js";
 import { attachWatchCommand } from "@/cli/attachWatch.js";
 import { runLaunchFrom } from "@/cli/runLaunch.js";
 import { EXIT_CODE_USAGE_ERROR } from "@/constants.js";
@@ -2282,6 +2289,13 @@ export function createProgram(deps: CliDependencies = {}): Command {
       printJobsResult(await stopJobCommand(nodeHost(), id));
     });
   jobsCmd
+    .command("output")
+    .description("Print what a background job has written so far")
+    .argument("<id>", "The job's id, such as job-3fa9c1")
+    .action(async (id: string) => {
+      await printJobOutput(await outputJobCommand(nodeHost(), id));
+    });
+  jobsCmd
     .command("clean")
     .description("Remove the folders of the jobs that have ended, with their output")
     .action(async () => {
@@ -3097,10 +3111,10 @@ export function createProgram(deps: CliDependencies = {}): Command {
       },
     );
 
-  serveCmd
-    .command("agent")
-    .description("Serve a program's public nodes to other agents")
-    .argument("<file>", "Agency file to serve")
+  program
+    .command("listen")
+    .description("Open a program's public nodes for connections from other agents")
+    .argument("<file>", "Agency file whose public nodes other agents may reach")
     .option("--port <port>", "HTTP port (default: 8700)")
     .option(
       "--host <host>",

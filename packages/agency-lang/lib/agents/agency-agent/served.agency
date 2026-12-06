@@ -1,8 +1,8 @@
 /*
- * What a session started with `agency agent --serve` offers other agents:
+ * What a session started with `agency agent --listen` offers other agents:
  * a conversation with a new agent in the session's folder. The session's
  * own agent takes no part, and its conversation is never touched. See
- * docs/dev/agents/agent-serving.md.
+ * docs/dev/agents/agent-listening.md.
  *
  * Every message is a run of its own, in the session's process, for a
  * caller that is another program. So this file imports nothing of the

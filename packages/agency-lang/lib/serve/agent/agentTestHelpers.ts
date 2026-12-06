@@ -118,6 +118,7 @@ export function memoryStore(): ConnectionStore {
 type AgentOptions = {
   policy?: Policy;
   keys?: Record<string, string>;
+  keyHashes?: Record<string, string>;
   store?: ConnectionStore;
   onUnansweredInterrupts?: OnUnansweredInterrupts;
   waitLimitMs?: number;
@@ -135,6 +136,7 @@ export async function agentOn(
   const agent = await createAgentHandler(compiledPath, {
     policy: options.policy ?? OPEN_DOOR,
     keys: options.keys,
+    keyHashes: options.keyHashes,
     store: options.store ?? memoryStore(),
     logger,
     onUnansweredInterrupts: options.onUnansweredInterrupts,

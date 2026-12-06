@@ -54,5 +54,12 @@
     "whoConnectedBack": [
       "bmo"
     ]
+  },
+  "lostConnection": {
+    "before": "accepted",
+    "callFailed": true,
+    "after": "refused",
+    "again": "accepted",
+    "greeting": "Hello, Ada"
   }
 }

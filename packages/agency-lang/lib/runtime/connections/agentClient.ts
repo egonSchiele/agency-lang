@@ -15,6 +15,7 @@ import {
   connectReplySchema,
   errorReplySchema,
   isConnectionId,
+  checkReplySchema,
   listReplySchema,
   wireToolSchema,
   type ConnectRequest,
@@ -250,6 +251,33 @@ function commonFailure(answer: Answer, address: string): ClientFailure | null {
   return null;
 }
 
+/** What the other agent says about a connection:
+ *  - `accepted`: it still takes messages on it.
+ *  - `refused`: it no longer does. It forgot the connection, or the
+ *    caller's key or its policy changed. Connecting again is the fix.
+ *  - `unreachable`: nothing answered in time, or what answered was not an
+ *    agent's reply. Connecting again would not help. */
+export type ConnectionStatus = "accepted" | "refused" | "unreachable";
+
+/** Asks the other agent whether it still accepts this connection. It
+ *  sends Check, which the other side answers from the connection alone,
+ *  with no run. */
+export async function connectionStatus(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+): Promise<ConnectionStatus> {
+  const answer = await send(deps, held.address, {
+    method: "GET",
+    path: "/connection",
+    limitMs: HANDSHAKE_LIMIT_MS,
+    held,
+  });
+  if (answer.kind === "reply" && answer.status === 401) {
+    return "refused";
+  }
+  return parsed(answer, checkReplySchema) === null ? "unreachable" : "accepted";
+}
+
 const notOffered = (address: string, name: string): ClientFailure =>
   fail(`The agent at \`${address}\` does not offer a tool named \`${name}\`.`);
 
@@ -301,7 +329,7 @@ export async function describeTool(
  *
  * Node's built-in `fetch` gives up when no response headers arrive for
  * 300 seconds, and again when the body is silent for 300 seconds. So a
- * wait this long depends on the offering side: `agency serve agent` sends
+ * wait this long depends on the offering side: `agency listen` sends
  * its headers once the run has started and a space every 20 seconds until
  * the reply is ready (`lib/serve/agent/keptAliveReply.ts`). Measured on
  * Node 25.1: a reply sent that way after 330 seconds was read correctly,

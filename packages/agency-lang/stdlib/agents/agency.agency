@@ -99,7 +99,7 @@ export def agencyAgentBrains(): BrainInfo[] {
     },
     {
       name: "talktest",
-      description: "A trial: the minimal brain, plus tools that ask other agents running on this machine (agency agent --serve)"
+      description: "A trial: the minimal brain, plus tools that ask other agents running on this machine (agency agent --listen)"
     },
   ]
 }

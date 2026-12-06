@@ -60,7 +60,7 @@ export def agencyAgent(
     tools from Agency files on disk. See "The learntest brain" below.
   - `talktest`: a trial. The minimal brain, plus `listAgents` and
     `askAgent`, which ask other `agency agent` sessions on the machine
-    that were started with `--serve`. See `agent-serving.md`.
+    that were started with `--listen`. See `agent-listening.md`.
 
   `agencyAgentBrains()` lists them with a one-line description each.
 - `maxCost` and `maxTime` are the budget for the whole call. A negative

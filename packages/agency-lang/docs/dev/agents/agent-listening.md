@@ -1,12 +1,12 @@
-# `agency agent --serve`: other agents asking about a session's folder
+# `agency agent --listen`: other agents asking about a session's folder
 
-A session started with `--serve` lets other agents on the machine ask
+A session started with `--listen` lets other agents on the machine ask
 questions about its folder. A new agent in that folder answers each
 caller, in a conversation of its own.
 
 ```
 # terminal B, in ~/code/auth
-agency agent --serve
+agency agent --listen
   Other agents on this machine can ask about this folder as "auth".
 
 # terminal A
@@ -94,7 +94,7 @@ What an answering run runs under:
 
 ## Which sessions can serve
 
-`servingProblem` refuses `--serve` with:
+`servingProblem` refuses `--listen` with:
 
 - `-p`, because a one-shot run ends at once;
 - `--incognito`, because a served conversation is kept on disk;
@@ -128,7 +128,7 @@ whole process, which is not built.
   `127.0.0.1` only. It is `unref`ed, so it never keeps a finished
   session's process alive.
 - **The name** is the folder's name, or what the user gave with
-  `--serve <name>`, as a file name can hold it (`servingName`). A name a
+  `--listen <name>`, as a file name can hold it (`servingName`). A name a
   running session already has gets a number: `auth-2`.
 - **A name is taken and its entry written in one step** (`claimEntry`).
   The entry is written beside its place and linked in, and a link fails
@@ -221,6 +221,6 @@ serving session whose connection store was cleared while it ran.
 - `lib/agents/agency-agent/tests/serving.agency`: which flags can serve.
 - `tests/agency/agents/brainTalktest.agency`: the brain.
 
-No test starts a real `agency agent --serve`: a session that serves needs
+No test starts a real `agency agent --listen`: a session that serves needs
 a terminal. So the call in `agent.agency`, on the fresh path and the
 resume path, is not covered.

@@ -69,6 +69,11 @@ export const listReplySchema = z.object({
 });
 export type ListReply = z.infer<typeof listReplySchema>;
 
+/** The reply to Check for a connection that is still accepted. One that
+ *  is not gets the 401 every message gets. */
+export const checkReplySchema = z.object({ connected: z.literal(true) });
+export type CheckReply = z.infer<typeof checkReplySchema>;
+
 /** One tool's full description. The parameter schema is a JSON Schema
  *  whose top level is an object, because a tool takes named arguments. */
 export const wireToolSchema = z

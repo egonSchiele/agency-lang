@@ -190,22 +190,78 @@ export async function heldJobStatus(
 
 /** Output after `from` on each stream, carriage returns collapsed, and
  *  the positions to pass next time. Moves nothing on disk, so two readers
- *  of one job never move each other's place. */
+ *  of one job never move each other's place.
+ *
+ *  With `maxChars`, a stream longer than that is returned a page at a
+ *  time, and the positions stop where the page does, so a reader that is
+ *  behind asks again. `maxChars` must be a whole number above zero: a
+ *  page of nothing would never move the positions. See `pageFrom` for
+ *  where a page ends. */
 export async function jobOutputSince(
   host: Host,
   id: string,
   from: ReadPositions,
+  maxChars: number = Number.POSITIVE_INFINITY,
 ): Promise<JobOutput> {
+  if (maxChars !== Number.POSITIVE_INFINITY && !(Number.isInteger(maxChars) && maxChars > 0)) {
+    throw new Error(`maxChars must be a whole number above zero, and it is ${maxChars}.`);
+  }
   const dir = jobDir(host, id);
   await openJobsDir(host);
   const root = await host.files.root(dir);
-  const stdout = await readIfThere(host, root, STDOUT_FILE);
-  const stderr = await readIfThere(host, root, STDERR_FILE);
+  const stdout = pageFrom(await readIfThere(host, root, STDOUT_FILE), from.stdout, maxChars);
+  const stderr = pageFrom(await readIfThere(host, root, STDERR_FILE), from.stderr, maxChars);
   return {
-    stdout: collapseCarriageReturns(stdout.slice(from.stdout)),
-    stderr: collapseCarriageReturns(stderr.slice(from.stderr)),
-    positions: { stdout: stdout.length, stderr: stderr.length },
+    stdout: collapseCarriageReturns(stdout.text),
+    stderr: collapseCarriageReturns(stderr.text),
+    positions: { stdout: stdout.end, stderr: stderr.end },
   };
+}
+
+const NEWLINE = "\n";
+const HIGH_SURROGATE_FIRST = 0xd800;
+const HIGH_SURROGATE_LAST = 0xdbff;
+
+/** The text of `whole` after `from`, and where it ends: all of it when it
+ *  fits in `maxChars`, otherwise one page. `from` is a position an earlier
+ *  read returned. One that is not a position in the text, such as a
+ *  negative number or NaN, reads from the start.
+ *
+ *  A page ends after its last newline, when it has one. Each page's
+ *  carriage returns are collapsed by themselves, so a page that ended in
+ *  the middle of a line would show a progress bar's old state joined to
+ *  its new one, and could split a `\r\n` in two. A line longer than a
+ *  page is cut at `maxChars`, but never between the two halves of one
+ *  character: a front-end that sent each page as JSON would get a
+ *  replacement character on each side of the cut. */
+export function pageFrom(
+  whole: string,
+  from: number,
+  maxChars: number,
+): { text: string; end: number } {
+  const start = Number.isInteger(from) ? Math.min(Math.max(from, 0), whole.length) : 0;
+  if (whole.length - start <= maxChars) {
+    return { text: whole.slice(start), end: whole.length };
+  }
+  const limit = start + maxChars;
+  const lastNewline = whole.lastIndexOf(NEWLINE, limit - 1);
+  if (lastNewline >= start) {
+    return { text: whole.slice(start, lastNewline + 1), end: lastNewline + 1 };
+  }
+  const end = endOfCut(whole, start, limit);
+  return { text: whole.slice(start, end), end };
+}
+
+/** Where a page with no newline ends: at `limit`, moved off the middle of
+ *  a character. It moves back, so the page stays within its size, unless
+ *  that would leave the page empty. */
+function endOfCut(whole: string, start: number, limit: number): number {
+  const last = whole.charCodeAt(limit - 1);
+  const splitsACharacter = last >= HIGH_SURROGATE_FIRST && last <= HIGH_SURROGATE_LAST;
+  if (!splitsACharacter) {
+    return limit;
+  }
+  return limit - 1 > start ? limit - 1 : limit + 1;
 }
 
 /** Writes the stop file and resolves with the record once the job is no

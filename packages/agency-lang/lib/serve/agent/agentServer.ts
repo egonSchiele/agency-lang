@@ -16,7 +16,7 @@ import { CONNECTION_HEADER } from "../../runtime/connections/messages.js";
 
 export const DEFAULT_AGENT_PORT = 8700;
 
-export type AgentServerConfig = {
+export type ListenerConfig = {
   handler: AgentHandler;
   port: number;
   /** Interface to bind to. Default "127.0.0.1" (loopback only). */
@@ -77,7 +77,7 @@ function connectionOf(req: http.IncomingMessage): AgentRequest["connection"] {
   return { id, secret };
 }
 
-export function startAgentServer(config: AgentServerConfig): http.Server {
+export function startListener(config: ListenerConfig): http.Server {
   const { handler, port, logger } = config;
   const host = config.host ?? DEFAULT_HOST;
   const allowedHosts = agentAllowedHosts(host, config.allowedHosts ?? []);

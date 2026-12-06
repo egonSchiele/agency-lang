@@ -9,6 +9,7 @@ import {
   type Fixture,
 } from "./agentTestHelpers.js";
 import { createAgentHandler } from "./createAgentHandler.js";
+import { hashKey } from "./provesName.js";
 
 const IMPORTS = 'import { Caller } from "std::connect"\n\n';
 
@@ -155,6 +156,29 @@ describe("the agent handler", () => {
     it("is approved for anyone by a wildcard approve rule", async () => {
       const agent = await offering({ policy: { "*": [{ action: "approve" }] } });
       expect((await agent.connect("anyone")).status).toBe(200);
+    });
+
+    it("verifies a caller whose key hash it holds, and no other key", async () => {
+      const agent = await offering({ keys: {}, keyHashes: { perry: hashKey("perry-key") } });
+      const right = await agent.connect("perry", { key: "perry-key" });
+      const wrong = await agent.connect("perry", { key: "another-key" });
+      const tools = async (reply: typeof right) =>
+        (await agent.send("GET", "/tools", reply.connection)).body.offered.length;
+      // `offering` gives a verified perry five tools, and anyone else two.
+      expect(await tools(right)).toBe(5);
+      expect(await tools(wrong)).toBe(2);
+    });
+
+    it("refuses to be made with a key where a key hash belongs", async () => {
+      await expect(offering({ keys: {}, keyHashes: { perry: "perry-key" } })).rejects.toThrow(
+        "the key hash for perry is not a hash",
+      );
+    });
+
+    it("refuses to be made with a key and a key hash for one name", async () => {
+      await expect(
+        offering({ keys: KEYS, keyHashes: { perry: hashKey("perry-key") } }),
+      ).rejects.toThrow("perry has both a key and a key hash");
     });
 
     it("does not verify a name whose key is empty", async () => {
@@ -413,6 +437,37 @@ describe("the agent handler", () => {
     });
   });
 
+  describe("Check", () => {
+    it("says a connection is good without running the tools node", async () => {
+      // This program's `tools` node cannot finish, so List fails. Check
+      // answers from the connection alone.
+      const agent = await agentOn(fixture.compiledPath("pausingTools"));
+      const { connection } = await agent.connect("tester");
+      expect((await agent.send("GET", "/tools", connection)).status).toBe(500);
+      const check = await agent.send("GET", "/connection", connection);
+      expect(check.status).toBe(200);
+      expect(check.body).toEqual({ connected: true });
+    });
+
+    it("refuses a request with no connection, and one with a wrong secret", async () => {
+      const agent = await offering();
+      const { connection } = await agent.connect("tester");
+      expect((await agent.send("GET", "/connection", undefined)).status).toBe(401);
+      const wrong = { id: connection!.id, secret: "0".repeat(32) };
+      expect((await agent.send("GET", "/connection", wrong)).status).toBe(401);
+    });
+
+    it("refuses a connection whose key was removed", async () => {
+      const store = memoryStore();
+      const before = await offering({ store });
+      const { connection } = await before.connect("perry", { key: "perry-key" });
+      expect((await before.send("GET", "/connection", connection)).status).toBe(200);
+
+      const after = await offering({ store, keys: {} });
+      expect((await after.send("GET", "/connection", connection)).status).toBe(401);
+    });
+  });
+
   describe("a connection made before the server's settings changed", () => {
     it("is refused once the caller's key is removed", async () => {
       const store = memoryStore();
@@ -431,6 +486,30 @@ describe("the agent handler", () => {
 
       const after = await offering({ store, keys: { perry: "a-new-key" } });
       expect((await after.send("GET", "/tools", connection)).status).toBe(401);
+    });
+
+    it("is refused once the caller's key hash is removed while the handler runs", async () => {
+      const keyHashes: Record<string, string> = { perry: hashKey("perry-key") };
+      const agent = await offering({ keys: {}, keyHashes });
+      const { connection } = await agent.connect("perry", { key: "perry-key" });
+      expect((await agent.send("GET", "/tools", connection)).status).toBe(200);
+
+      // The host's own object, changed in place: no new handler is made.
+      delete keyHashes.perry;
+      expect((await agent.send("GET", "/tools", connection)).status).toBe(401);
+    });
+
+    it("keeps working when a key is replaced by that key's hash", async () => {
+      const store = memoryStore();
+      const before = await offering({ store });
+      const { connection } = await before.connect("perry", { key: "perry-key" });
+
+      const after = await offering({
+        store,
+        keys: {},
+        keyHashes: { perry: hashKey("perry-key") },
+      });
+      expect((await after.send("GET", "/tools", connection)).status).toBe(200);
     });
 
     it("is refused once the policy no longer approves the caller", async () => {

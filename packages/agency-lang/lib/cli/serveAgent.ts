@@ -1,4 +1,4 @@
-// `agency serve agent <file>`: serves a program's `public` nodes to other
+// `agency listen <file>`: serves a program's `public` nodes to other
 // agents. See docs/dev/hosting/agent-connections.md.
 import fs from "fs";
 import process from "process";
@@ -9,7 +9,7 @@ import { buildDecider } from "../runtime/interruptResolution.js";
 import type { AgentHandle } from "../serve/agent/agentHandler.js";
 import { createAgentHandler } from "../serve/agent/createAgentHandler.js";
 import { ownerPrompt } from "../serve/agent/ownerPrompt.js";
-import { DEFAULT_AGENT_PORT, startAgentServer } from "../serve/agent/agentServer.js";
+import { DEFAULT_AGENT_PORT, startListener } from "../serve/agent/agentServer.js";
 import { exitOnShutdownSignal } from "../serve/shutdown.js";
 import { loadConfig } from "./commands.js";
 import { resolveRunPolicy } from "./runPolicy.js";
@@ -100,7 +100,7 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
     logger,
     onUnansweredInterrupts,
   });
-  const server = startAgentServer({
+  const server = startListener({
     handler: agent.handle,
     port,
     host: options.host,

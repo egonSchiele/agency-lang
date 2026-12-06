@@ -1,6 +1,6 @@
-// `agency agent --serve`: the listener a session opens so that other agents
+// `agency agent --listen`: the listener a session opens so that other agents
 // on this machine can ask about its folder. See
-// docs/dev/agents/agent-serving.md.
+// docs/dev/agents/agent-listening.md.
 import * as fs from "fs";
 import type http from "http";
 import * as path from "path";
@@ -10,7 +10,7 @@ import type { Logger } from "../../logger.js";
 import { currentHost } from "../../runtime/currentHost.js";
 import type { Policy } from "../../runtime/policy.js";
 import { processSlot } from "../../runtime/processSlot.js";
-import { startAgentServer } from "./agentServer.js";
+import { startListener } from "./agentServer.js";
 import { createAgentHandler } from "./createAgentHandler.js";
 import {
   SERVED_CALLER,
@@ -103,7 +103,7 @@ export async function _startServing(wanted: string, settings: ServedSettings): P
     host,
   });
   // Port 0: the system picks a free one. Loopback only.
-  const server = startAgentServer({ handler: agent.handle, port: 0, logger });
+  const server = startListener({ handler: agent.handle, port: 0, logger });
   const port = await listening(server);
   // The listener must not keep a finished session's process alive.
   server.unref();

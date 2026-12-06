@@ -27,7 +27,7 @@
     "prepublishOnly": "tsc"
   },
   "peerDependencies": {
-    "agency-lang": ">=0.18.2"
+    "agency-lang": ">=0.52.1"
   },
   "dependencies": {
     "tesseract.js": "7.0.0"

@@ -80,34 +80,49 @@ kokoro, lora, whisper-local and tesseract-local publish with
 `make publish`, a target each of their makefiles includes from
 `packages/publish.mk`. It runs `packages/publish.sh`:
 
-1. `tsc` rebuilds `dist/`, which is gitignored. lora 0.0.1 shipped a stale
+1. It refuses a package folder with uncommitted changes, untracked files
+   included, since what ships is packed from the working tree.
+   `index.js` is the exception: step 4 replaces it.
+2. `tsc` rebuilds `dist/`, which is gitignored. lora 0.0.1 shipped a stale
    one.
-2. `pnpm pack` makes the tarball, which is then unpacked in a temp folder.
-3. `index.js` there is compiled again by the latest **released**
-   agency-lang (`npx agency-lang@<release> agency compile`), and the folder
-   is packed again.
-4. The check loads that tarball against the same release.
-5. `npm publish <tarball>` ships it. A tarball runs no lifecycle scripts,
+3. `pnpm pack` makes the tarball, which is then unpacked in a temp folder.
+4. `index.js` there is compiled again by the **oldest** agency-lang the
+   peer range allows, and the folder is packed again. The peer range must
+   be `>=X.Y.Z`; that version's compiler is installed in a temp folder
+   with `npm install --ignore-scripts`, because this runs where the npm
+   publish token is.
+5. The check loads that tarball against the oldest version and against the
+   latest release.
+6. `npm publish <tarball>` ships it. A tarball runs no lifecycle scripts,
    so what ships is byte for byte what was checked.
 
 `make publish NPM_PUBLISH_FLAGS=--dry-run` does all of it without the
 upload.
 
-**Why the release compiles `index.js`.** Compiled code imports helpers
-from agency-lang's standard library, and the compiler on main can emit an
-import the release doesn't have yet. lora 0.0.2 was nearly published
-with an `index.js` compiled on main after #1619, which imports
+**Why the oldest version compiles `index.js`.** Compiled code imports
+helpers from agency-lang's standard library, and a newer compiler can
+emit an import an older runtime doesn't have. lora 0.0.2 was nearly
+published with an `index.js` compiled on main after #1619, which imports
 `_invokeOffered`; on 0.52.1 it failed with:
 
 ```
 SyntaxError: The requested module 'agency-lang/stdlib/index.js' does not provide an export named '_invokeOffered'
 ```
 
-The peer range promises the release, so the release's compiler builds
-what ships. The committed `index.js` is for this repo: `make` compiles it
-with this checkout's compiler, and nothing published uses it. A package
-that needs an unreleased agency-lang fails at step 3 or 4; publish it
-after the release.
+The same happens with any compiler newer than the range's floor, release
+or not. A range of `>=0.52.1` promises 0.52.1 and everything after it, so
+0.52.1's compiler builds what ships, and the check shows that the result
+also loads on the latest release.
+
+The committed `index.js` is for this repo: `make` compiles it with this
+checkout's compiler, and nothing published uses it.
+
+**When the check fails at the floor,** the range claims more than the
+package can do. Raise the floor to the oldest release it loads with.
+tesseract-local's range said `>=0.18.2`, but its `dist/` imports
+`agency-lang/host-lib/node/nodeFiles.js`, which 0.18.2 doesn't export; its
+floor is now 0.52.1. A package that needs an unreleased agency-lang can't
+be published until that release is out.
 
 To publish: bump the version (and the peer range, if the package now needs
 a newer agency-lang), merge, then run `make publish` from an up-to-date
@@ -115,4 +130,4 @@ main after `pnpm install`.
 
 Each of these packages also has `"prepublishOnly": "tsc"`, for anyone who
 publishes from the folder instead. That builds `dist/` and ships the
-committed `index.js` as it is, which skips step 3; use `make publish`.
+committed `index.js` as it is, which skips step 4; use `make publish`.

@@ -77,27 +77,42 @@ main and in the daily run.
 ## Publishing a package
 
 kokoro, lora, whisper-local and tesseract-local publish with
-`make publish`, from the shared target in `packages/publish.mk` that each
-of their makefiles includes. It ships exactly the tarball it checked:
+`make publish`, a target each of their makefiles includes from
+`packages/publish.mk`. It runs `packages/publish.sh`:
 
-- `tsc` rebuilds `dist/`, which is gitignored. lora 0.0.1 shipped a stale
-  one. Only `tsc` runs here: `index.js` is not recompiled, so what ships is
-  the committed file.
-- `git diff --exit-code HEAD -- index.js` refuses an `index.js` that differs
-  from the commit, staged or not, such as one a test run rewrote (kokoro's
-  tests compile programs that import `../../index.agency`).
-- The check loads the tarball against the latest **released** agency-lang,
-  because that's what the peer range promises. A package that needs an
-  unreleased agency-lang fails here; publish it after the release.
-- `npm publish <tarball>` runs no lifecycle scripts, so what ships is byte
-  for byte what was checked.
-- `make publish NPM_PUBLISH_FLAGS=--dry-run` runs the whole target without
-  publishing.
+1. `tsc` rebuilds `dist/`, which is gitignored. lora 0.0.1 shipped a stale
+   one.
+2. `pnpm pack` makes the tarball, which is then unpacked in a temp folder.
+3. `index.js` there is compiled again by the latest **released**
+   agency-lang (`npx agency-lang@<release> agency compile`), and the folder
+   is packed again.
+4. The check loads that tarball against the same release.
+5. `npm publish <tarball>` ships it. A tarball runs no lifecycle scripts,
+   so what ships is byte for byte what was checked.
+
+`make publish NPM_PUBLISH_FLAGS=--dry-run` does all of it without the
+upload.
+
+**Why the release compiles `index.js`.** Compiled code imports helpers
+from agency-lang's standard library, and the compiler on main can emit an
+import the release doesn't have yet. lora 0.0.2 was nearly published
+with an `index.js` compiled on main after #1619, which imports
+`_invokeOffered`; on 0.52.1 it failed with:
+
+```
+SyntaxError: The requested module 'agency-lang/stdlib/index.js' does not provide an export named '_invokeOffered'
+```
+
+The peer range promises the release, so the release's compiler builds
+what ships. The committed `index.js` is for this repo: `make` compiles it
+with this checkout's compiler, and nothing published uses it. A package
+that needs an unreleased agency-lang fails at step 3 or 4; publish it
+after the release.
 
 To publish: bump the version (and the peer range, if the package now needs
-a newer agency-lang), rebuild and commit `index.js` with `make`, merge, then
-run `make publish` from an up-to-date main after `pnpm install`.
+a newer agency-lang), merge, then run `make publish` from an up-to-date
+main after `pnpm install`.
 
 Each of these packages also has `"prepublishOnly": "tsc"`, for anyone who
-publishes from the folder instead. It builds `dist/` and leaves `index.js`
-alone.
+publishes from the folder instead. That builds `dist/` and ships the
+committed `index.js` as it is, which skips step 3; use `make publish`.

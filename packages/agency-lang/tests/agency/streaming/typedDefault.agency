@@ -1,0 +1,9 @@
+import { setLlmOptions } from "std::llm"
+
+// With streaming on as the default, a typed call streams and its value
+// still parses.
+node main() {
+  setLlmOptions({ stream: true })
+  const isPrime: boolean = llm("Is 7 a prime number?")
+  return isPrime
+}

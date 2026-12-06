@@ -234,6 +234,14 @@ describe("llm() validationRetries option", () => {
     const unknown = errors.filter((e) => e.message.includes("Unknown property"));
     expect(unknown).toHaveLength(0);
   });
+
+  it("accepts stream on setLlmOptions", () => {
+    const errors = errorsFrom(
+      `import { setLlmOptions } from "std::llm"\nnode main() {\n  setLlmOptions({ stream: true })\n}`,
+    );
+    const unknown = errors.filter((e) => e.message.includes("Unknown property"));
+    expect(unknown).toHaveLength(0);
+  });
 });
 
 describe("builtin named-arg validation (the type option)", () => {

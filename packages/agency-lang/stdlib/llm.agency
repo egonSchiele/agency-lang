@@ -116,6 +116,10 @@ export type LlmBaseUrls = {
    replaces this one whole. A provider it leaves out uses the URL from
    `agency.json`, or its default.
 
+   `stream: true` makes every later call stream, typed calls included,
+   and the `onStream` callback receives the chunks. A call's own `stream`
+   option wins.
+
    Setting a field to `null` removes it, so the value `agency.json` gives
    it, if any, applies again. To turn OpenRouter routing off entirely,
    pass `openRouter: {}`. */
@@ -134,6 +138,7 @@ export type LlmDefaults = {
   openRouter?: OpenRouterOptions;
   baseUrl?: LlmBaseUrls;
   rawAttributes?: any;
+  stream?: boolean;
   retries?: number;
   timeout?: number;
   validationRetries?: number

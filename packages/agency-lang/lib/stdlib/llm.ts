@@ -61,6 +61,8 @@ export type LlmDefaults = RetryConfig & {
   baseUrl?: LlmBaseUrls;
   /** Spread into the provider's request body as given. */
   rawAttributes?: Record<string, unknown>;
+  /** Stream every later call; `onStream` receives the chunks. */
+  stream?: boolean;
 };
 
 /** The `LlmDefaults` fields a later `setLlmOptions` call merges into,

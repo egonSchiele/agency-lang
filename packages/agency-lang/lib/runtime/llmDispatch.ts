@@ -71,9 +71,6 @@ export async function dispatchLLMRequest({
       prompt,
       stateStack,
     });
-    if (!response) {
-      throw new Error(`No completion returned from streaming LLM call! This shouldn't happen.`);
-    }
     if (!response.success) {
       throw new Error(`Error getting completion from streaming response: ${response.error}`);
     }

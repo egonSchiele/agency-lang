@@ -201,6 +201,7 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
     "listThreads",
     "sessionThreadId",
     "currentThreadId",
+    "currentThreadIdentity",
     "getThread",
     "setAgentName",
     "setTraceTitle",

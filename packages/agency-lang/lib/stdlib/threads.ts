@@ -120,6 +120,11 @@ export function _currentThreadId(): string {
   return agency.threads.current() ?? "";
 }
 
+/** The active thread's identity, or `""` when no thread is active. */
+export function _currentThreadIdentity(): string {
+  return agency.threads.currentIdentity() ?? "";
+}
+
 /** Stash a freshly-computed summary on the underlying `MessageThread`
  *  so subsequent `listThreads()` calls read it back without
  *  re-prompting. Called by the Agency-side `summaryFor()` helper after

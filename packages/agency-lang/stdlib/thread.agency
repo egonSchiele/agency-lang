@@ -34,6 +34,7 @@ import {
   _getThread,
   _setThreadSummary,
   _currentThreadId,
+  _currentThreadIdentity,
   _sessionThreadId,
 } from "agency-lang/stdlib-lib/threads.js"
 
@@ -629,6 +630,33 @@ export def currentThreadId(): string {
   Return the active thread id, such as "t3", or "" outside a runtime frame.
   """
   return _currentThreadId()
+}
+
+/** A thread id such as "t0" is only unique among the threads one function
+call can see: a function called as a tool numbers its threads from 0 again.
+The identity is different for every thread in the run. Each `onStream`
+chunk carries it as `threadIdentity`, so a listener can keep the text of
+one conversation:
+
+```ts
+thread {
+  const mine = currentThreadIdentity()
+  callback("onStream") as chunk {
+    if (chunk.threadIdentity == mine && chunk.type == "text") {
+      print(chunk.text)
+    }
+  }
+  const reply = llm("Write a haiku.", stream: true)
+}
+```
+
+The identity cannot be passed to `getThread` or `thread(continue: ...)`.
+Use `currentThreadId` for those. */
+export def currentThreadIdentity(): string {
+  """
+  Return an identifier for the active thread that no other thread in the run shares, or "" when no thread is active.
+  """
+  return _currentThreadIdentity()
 }
 
 /** Success holds a `ThreadMessage[]` slice. Tool calls and structured content

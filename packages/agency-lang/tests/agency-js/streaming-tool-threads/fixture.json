@@ -1,0 +1,9 @@
+{
+  "toolWaits": ["together", "together"],
+  "toolThreadIdsCollide": true,
+  "identitiesAreSet": true,
+  "identitiesDiffer": true,
+  "mainMatches": true,
+  "alphaMatches": true,
+  "betaMatches": true
+}

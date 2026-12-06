@@ -1,3 +1,4 @@
+import { nanoid } from "nanoid";
 import {
   PromptResult,
   Result,
@@ -6,13 +7,19 @@ import {
   UserContentInput,
   redactAttachments,
 } from "smoltalk";
-import { builtinSleep } from "./builtins.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
+import { threadSlug } from "./state/threadStore.js";
 import type { Run } from "./asyncContext.js";
 import { GraphState } from "./types.js";
-import { isAbortError } from "./errors.js";
-import { hasCallbackConsumer, invokeCallbacks, type CallbackMap } from "./hooks.js";
+import {
+  hasCallbackConsumer,
+  invokeCallbacks,
+  type StreamEvent,
+  type StreamSource,
+} from "./hooks.js";
+
+type StreamOutcome = Result<{ completion: PromptResult; toolCalls: ToolCallJSON[] }>;
 
 export function isGenerator(variable: any): boolean {
   const toString = Object.prototype.toString.call(variable);
@@ -28,111 +35,86 @@ export async function handleStreamingResponse(args: {
    *  Used to discover scoped `callback("onStream")` registrations on the
    *  right frame chain — passed straight through to the callback machinery. */
   stateStack?: StateStack;
-}): Promise<Result<{ completion: PromptResult; toolCalls: ToolCallJSON[] }> | undefined> {
-  const { ctx, completion, prompt, stateStack } = args;
-  const toolCalls: ToolCallJSON[] = [];
+}): Promise<StreamOutcome> {
+  const { run, ctx, prompt, stateStack } = args;
 
   // Resolve `onStream` through the shared callback machinery so a callback
   // registered via the Agency `callback("onStream")` builtin — scoped inside a
   // node or at module top level — is found, not just a TS-passed one on
   // `ctx.callbacks`. See gatherCallbacks / invokeCallbacks in hooks.ts.
   if (!hasCallbackConsumer(ctx, "onStream", stateStack)) {
-    console.log(
-      "No onStream callback provided for streaming response, returning response synchronously",
-    );
-    args.run.log.debug(
-      "Got streaming response but no onStream callback provided, returning response synchronously",
-      {
-        prompt: redactAttachments(prompt),
-        callbacks: Object.keys(ctx.callbacks),
-      },
-    );
-    let syncResult: PromptResult;
-    try {
-      for await (const chunk of completion) {
-        switch (chunk.type) {
-          case "tool_call":
-            toolCalls.push(chunk.toolCall);
-            break;
-          case "done":
-            syncResult = chunk.result;
-            break;
-          case "error":
-            console.error(`Error in LLM response stream: ${chunk.error}`);
-            break;
-          default:
-            break;
-        }
-      }
-    } catch (error) {
-      if (isAbortError(error)) throw error;
-      console.error("Unexpected error consuming LLM stream:", error);
-      throw error;
-    }
-    return { success: true, value: { completion: syncResult!, toolCalls } };
-  } else {
-    // Fire every registered onStream consumer for this chunk. Awaited because
-    // Agency-registered callbacks are AgencyFunctions invoked through the
-    // runtime (async); this also applies natural backpressure — we finish
-    // delivering a chunk before pulling the next.
-    const emit = (data: CallbackMap["onStream"]) =>
-      invokeCallbacks(args.run, { name: "onStream", data, stateStack });
-    // try to acquire lock
-    let count = 0;
-    // wait 60 seconds to acquire lock
-    while (ctx.onStreamLock && count < 10 * 60) {
-      await builtinSleep(0.1);
-      count++;
-    }
-    if (ctx.onStreamLock) {
-      console.log(`Couldn't acquire lock, ${count}`);
-    }
-    ctx.onStreamLock = true;
+    run.log.debug("Got a streaming response with no onStream callback; reading it without one", {
+      prompt: redactAttachments(prompt),
+      callbacks: Object.keys(ctx.callbacks),
+    });
+    return consumeStream(args.completion, async () => undefined);
+  }
 
-    try {
-      let streamError: unknown = undefined;
-      for await (const chunk of completion) {
-        switch (chunk.type) {
-          case "text":
-            await emit({ type: "text", text: chunk.text });
-            break;
-          case "tool_call":
-            toolCalls.push(chunk.toolCall);
-            await emit({
-              type: "tool_call",
-              toolCall: chunk.toolCall,
-            });
-            break;
-          case "done":
-            await emit({ type: "done", result: chunk.result });
-            return {
-              success: true,
-              value: { completion: chunk.result, toolCalls },
-            };
-          case "error":
-            streamError = chunk.error;
-            await emit({ type: "error", error: chunk.error });
-            break;
-        }
-      }
-      // Stream ended without a `done` chunk. If the provider signaled an
-      // `error` chunk, surface THAT so the real failure reaches the caller
-      // (dispatchLLMRequest turns a failure Result into a throw carrying the
-      // message) instead of a generic "No completion returned". Mirrors the
-      // sync-fallback branch, which never masks the error either.
-      return {
-        success: false,
-        error:
-          streamError !== undefined
-            ? String(streamError)
-            : "Streaming response ended without a completion.",
-      };
-    } catch (error) {
-      if (isAbortError(error)) throw error;
-      console.error("Unexpected error consuming LLM stream:", error);
-      throw error;
-    } finally {
-      ctx.onStreamLock = false;
+  // Every chunk of this call names it, so a listener can tell apart streams
+  // that run at once, and a retry, which comes back here with a new id. They
+  // are delivered as they come: nothing makes one stream wait for another.
+  // Each call in flight runs on its own run (runBatch gives every branch
+  // one), so two streams never fire callbacks on the same run.
+  const source: StreamSource = {
+    callId: nanoid(),
+    threadId: activeThreadSlug(run),
+    threadIdentity: run.threads.active()?.id ?? null,
+  };
+  // Awaited, so a chunk is delivered before the next is read.
+  return consumeStream(args.completion, (event) =>
+    invokeCallbacks(run, { name: "onStream", data: { ...source, ...event }, stateStack }),
+  );
+}
+
+/** The run's active thread in the form `currentThreadId()` gives, or null. */
+function activeThreadSlug(run: Run): string | null {
+  const id = run.threads.activeId();
+  return id === undefined ? null : threadSlug(id);
+}
+
+/** Reads the stream to its `done` chunk, handing each chunk to `deliver`.
+ *  A stream that ends without one fails with the provider's error if it
+ *  sent one, so the real failure reaches the caller (dispatchLLMRequest
+ *  turns a failure into a throw carrying the message). */
+async function consumeStream(
+  completion: AsyncGenerator<StreamChunk>,
+  deliver: (event: StreamEvent) => Promise<void>,
+): Promise<StreamOutcome> {
+  const toolCalls: ToolCallJSON[] = [];
+  let streamError: unknown = undefined;
+  for await (const chunk of completion) {
+    switch (chunk.type) {
+      case "text":
+        await deliver({ type: "text", text: chunk.text });
+        break;
+      case "tool_call":
+        toolCalls.push(chunk.toolCall);
+        await deliver({ type: "tool_call", toolCall: chunk.toolCall });
+        break;
+      case "done":
+        await deliver({ type: "done", result: chunk.result });
+        // Some clients (the mock client, the browser's) send no tool_call
+        // chunks, only the calls in `done`. A real stream has them in both.
+        return {
+          success: true,
+          value: {
+            completion: chunk.result,
+            toolCalls: toolCalls.length > 0 ? toolCalls : (chunk.result.toolCalls ?? []),
+          },
+        };
+      case "error":
+        streamError = chunk.error;
+        await deliver({ type: "error", error: chunk.error });
+        break;
+      default:
+        break;
     }
   }
+  return {
+    success: false,
+    error:
+      streamError !== undefined
+        ? String(streamError)
+        : "Streaming response ended without a completion.",
+  };
 }

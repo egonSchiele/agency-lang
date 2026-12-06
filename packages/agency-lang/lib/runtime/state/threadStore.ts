@@ -14,6 +14,13 @@ export type ThreadStoreJSON = {
 
 export type MessageThreadID = string;
 
+/** Convert an internal counter string id (`"0"`, `"1"`, ...) to the
+ *  public slug form (`"t0"`, `"t1"`, ...), the form `currentThreadId()`
+ *  gives Agency code. */
+export function threadSlug(rawId: MessageThreadID): string {
+  return `t${rawId}`;
+}
+
 /**
  * Long-lived state that is shared between a parent `ThreadStore` and
  * every per-branch view forked from it. See `ThreadStore.forkBranchView`

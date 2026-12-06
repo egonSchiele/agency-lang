@@ -1,0 +1,7 @@
+{
+  "calls": 2,
+  "sequences": ["together,done", "together,done"],
+  "threadsAreSlugs": true,
+  "branchThreadsDiffer": true,
+  "threadsMatchBranches": true
+}

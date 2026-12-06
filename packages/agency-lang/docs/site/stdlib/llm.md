@@ -150,6 +150,10 @@ Default options for `llm()` calls. Every field is optional; only the
    replaces this one whole. A provider it leaves out uses the URL from
    `agency.json`, or its default.
 
+   `stream: true` makes every later call stream, typed calls included,
+   and the `onStream` callback receives the chunks. A call's own `stream`
+   option wins.
+
    Setting a field to `null` removes it, so the value `agency.json` gives
    it, if any, applies again. To turn OpenRouter routing off entirely,
    pass `openRouter: {}`.
@@ -199,6 +203,10 @@ Default options for `llm()` calls. Every field is optional; only the
    replaces this one whole. A provider it leaves out uses the URL from
    `agency.json`, or its default.
 
+   `stream: true` makes every later call stream, typed calls included,
+   and the `onStream` callback receives the chunks. A call's own `stream`
+   option wins.
+
    Setting a field to `null` removes it, so the value `agency.json` gives
    it, if any, applies again. To turn OpenRouter routing off entirely,
    pass `openRouter: {}`. */
@@ -217,13 +225,14 @@ export type LlmDefaults = {
   openRouter?: OpenRouterOptions;
   baseUrl?: LlmBaseUrls;
   rawAttributes?: any;
+  stream?: boolean;
   retries?: number;
   timeout?: number;
   validationRetries?: number
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L122))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L126))
 
 ### HostedModelInfo
 
@@ -240,7 +249,7 @@ export type HostedModelInfo = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L263))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L268))
 
 ## Effects
 
@@ -253,7 +262,7 @@ effect std::llm::registerProvider {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L241))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L246))
 
 ### std::read
 
@@ -265,7 +274,7 @@ effect std::read {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L309))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L314))
 
 ## Functions
 
@@ -284,7 +293,7 @@ Set default options for subsequent llm() calls. Only the fields you
 |---|---|---|---|
 | opts | [LlmDefaults](#llmdefaults) |  | The default LLM options to merge in |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L142))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L147))
 
 ### setModel
 
@@ -300,7 +309,7 @@ Set the default model for subsequent llm() calls.
 |---|---|---|
 | name | `string` |  |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L152))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L157))
 
 ### modelOptions
 
@@ -321,7 +330,7 @@ Return the `llm()` options that pick `model` and `provider`, or no
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L159))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L164))
 
 ### envVarFor
 
@@ -342,7 +351,7 @@ needs LITELLM_BASE_URL; this helper returns only its API-key variable name.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L186))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L191))
 
 ### pickProvider
 
@@ -369,7 +378,7 @@ Return the first provider in `order` whose API-key environment variable
 
 **Needs:** `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L208))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L213))
 
 ### registerProviderModule
 
@@ -392,7 +401,7 @@ Load a provider module by path at runtime and register its custom provider
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L244))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L249))
 
 ### listHostedModels
 
@@ -405,7 +414,7 @@ Return all known hosted text models (the built-in catalog plus any
 
 **Returns:** `HostedModelInfo[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L274))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L279))
 
 ### hostedModelInfo
 
@@ -424,7 +433,7 @@ Metadata for one hosted model by name, or null if the name is unknown or
 
 **Returns:** `HostedModelInfo | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L282))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L287))
 
 ### modelSupportsInput
 
@@ -446,7 +455,7 @@ answer means the catalog has no information; it does not prove incompatibility.
 
 **Returns:** `boolean | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L296))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L301))
 
 ### loadModelData
 
@@ -473,4 +482,4 @@ for this file, not the accumulated catalog.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L322))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/llm.agency#L327))

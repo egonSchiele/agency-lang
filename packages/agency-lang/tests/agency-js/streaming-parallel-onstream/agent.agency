@@ -1,0 +1,10 @@
+// Two `parallel` branches stream at once. The test passes one `onStream`
+// callback from TypeScript, and the test's client holds each stream after its
+// first chunk until both first chunks have been delivered, so the streams must
+// not wait for each other.
+node main() {
+  parallel {
+    const one = llm("first", stream: true)
+    const two = llm("second", stream: true)
+  }
+}

@@ -118,7 +118,6 @@ export class RuntimeContext<T> {
   globals: GlobalStore;
   checkpoints: CheckpointStore;
   callbacks: AgencyCallbacks;
-  onStreamLock: boolean;
   handlers: HandlerEntry[];
   /** The platform this run is on: files, the terminal, environment
    *  variables, the clock, and the rest. See docs/dev/runtime/host.md. The
@@ -460,7 +459,6 @@ export class RuntimeContext<T> {
     this.checkpoints = new CheckpointStore(this.maxRestores);
     this.handlers = [];
     this.callbacks = {};
-    this.onStreamLock = false;
     this.locks = {};
     this.lockOwners = {};
     this.lockWaiters = {};
@@ -662,7 +660,6 @@ export class RuntimeContext<T> {
     execCtx.handlers = [];
     execCtx.callbacks = {};
     execCtx.topLevelCallbacks = [];
-    execCtx.onStreamLock = false;
     execCtx.locks = {};
     execCtx.lockOwners = {};
     execCtx.lockWaiters = {};
@@ -1042,7 +1039,6 @@ export class RuntimeContext<T> {
     return {
       stateStack: this.stateStack.toJSON(),
       callbacks: Object.keys(this.callbacks),
-      onStreamLock: this.onStreamLock,
       graph: this.graph.toJSON(),
       statelogClient: "redacted",
       smoltalkDefaults: "redacted",

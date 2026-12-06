@@ -63,7 +63,7 @@ import type { Checkpoint } from "./state/checkpointStore.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { MessageThread } from "./state/messageThread.js";
-import type { ThreadStore } from "./state/threadStore.js";
+import { threadSlug, type ThreadStore } from "./state/threadStore.js";
 import type { HandlerFn } from "./types.js";
 import type { MemoryConfig } from "./memory/types.js";
 import {
@@ -175,10 +175,6 @@ export type ThreadInfoTS = {
   summary: string | null;
 };
 
-/** Convert an internal counter string id (`"0"`, `"1"`, ...) to the
- *  public slug form (`"t0"`, `"t1"`, ...). */
-const toSlug = (rawId: string): string => `t${rawId}`;
-
 /** Strip the leading `t` from a public slug to get the internal
  *  counter string id. Only strips when the input matches the
  *  canonical `t<digits>` shape — non-numeric ids (test mocks, ids
@@ -209,8 +205,8 @@ const threadsList = (): ThreadInfoTS[] => {
   for (const [rawId, thread] of Object.entries(store.threads)) {
     if (thread.hidden) continue;
     out.push({
-      id: toSlug(rawId),
-      parentId: thread.parentId ? toSlug(thread.parentId) : null,
+      id: threadSlug(rawId),
+      parentId: thread.parentId ? threadSlug(thread.parentId) : null,
       threadType: thread.parentId ? "subthread" : "thread",
       messageCount: thread.messages.length,
       isActive: rawId === activeId,
@@ -247,7 +243,7 @@ const threadsGet = (id: string, offset = 0, limit = 50): smoltalk.MessageJSON[] 
 const threadsCurrent = (): string | undefined => {
   const store = threadStoreMaybe();
   const id = store?.activeId();
-  return id !== undefined ? toSlug(id) : undefined;
+  return id !== undefined ? threadSlug(id) : undefined;
 };
 
 // ---- Checkpoints -------------------------------------------------------

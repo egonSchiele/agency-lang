@@ -157,6 +157,27 @@ without invoking the tool again. Failure and rejection bookkeeping stays
 inside `.invoke`, before the end hook. The batch clears completed branches
 at the join.
 
+## `onStream`: which call a chunk came from
+
+Every `onStream` chunk carries `callId` and `threadId`
+(`handleStreamingResponse` in `streaming.ts`).
+
+- `callId` is a new `nanoid()` for each streaming model call. A retry
+  after `streamInterrupted` and each round of a tool loop are new calls,
+  so each gets a new id. A listener uses it to start the text over.
+- `threadId` is the call's thread as a slug (`"t0"`), the form
+  `currentThreadId()` gives Agency code, so a program can compare it with
+  a thread it recorded. `onLLMCallStart` and the prompt events send the
+  raw id (`"0"`) instead.
+- Streams that run at once deliver as they come, so their chunks
+  interleave. There is no lock. Two streams never share a run: every
+  branch of a `fork`, `parallel`, `async` or tool dispatch gets its own
+  from `runBatch`. A shared run would throw `RunInUseError` on the second
+  callback.
+- A stream with no listener is read the same way, without delivering, and
+  writes nothing to the console. With no `done` it fails with the
+  provider's error, as it does with a listener.
+
 ## `onCheckpoint`: one statement checkpoint per event
 
 A host that runs long jobs needs a checkpoint between yields, so a run

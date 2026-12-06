@@ -69,6 +69,10 @@ export type ModelStatus = {
   /** What the model is for (chat, image, vision, ...), so a client can
    *  sort what a shared server serves without reading its disk. */
   kind: ServeKind;
+  /** Whether a request loads the model when it is stopped. A model that
+   *  is not lazy and is stopped or failed refuses requests until someone
+   *  loads it, so a client can tell which models it can use now. */
+  lazy: boolean;
   state: ModelState["state"];
   error: string | null;
   requestsInProgress: number;
@@ -229,6 +233,7 @@ function statusOf(record: ModelRecord): ModelStatus {
   return {
     model: record.plan.model,
     kind: record.plan.kind,
+    lazy: record.plan.lazy,
     state: record.current.state,
     error: record.current.state === "failed" ? record.current.error : null,
     requestsInProgress: record.requestsInProgress,

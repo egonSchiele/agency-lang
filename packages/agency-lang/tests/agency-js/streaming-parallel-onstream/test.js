@@ -25,8 +25,10 @@ const client = {
   async text() {
     return { success: true, value: DONE };
   },
-  async *textStream() {
-    yield { type: "text", text: "hello" };
+  // Each stream sends its own prompt ("first" or "second") as its text, so
+  // the listener knows which branch a chunk belongs to.
+  async *textStream(config) {
+    yield { type: "text", text: config.messages[config.messages.length - 1].content };
     yield { type: "done", result: DONE };
   },
   async embed() {
@@ -40,11 +42,13 @@ __setLLMClient(client);
 // own sequence, in sorted order.
 const byCall = {};
 const threadsByCall = {};
+const threadByPrompt = {};
 const result = await main({
   callbacks: {
     onStream: async (data) => {
       let entry = data.type;
       if (data.type === "text") {
+        threadByPrompt[data.text] = data.threadId;
         arrived += 1;
         if (arrived === 2) bothArrived("together");
         entry = await Promise.race([bothFirstChunks, waitedTooLong()]);
@@ -56,9 +60,9 @@ const result = await main({
 });
 
 // Each branch's thread, as `currentThreadId()` gave it there, is the thread
-// its stream's chunks named.
-const branchThreads = [...result.data].sort();
-const chunkThreads = Object.values(threadsByCall).sort();
+// its own stream's chunks named. The two branches run on different threads.
+const [firstThread, secondThread] = result.data;
+const chunkThreads = Object.values(threadsByCall);
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -68,7 +72,9 @@ writeFileSync(
         .map((entries) => entries.join(","))
         .sort(),
       threadsAreSlugs: chunkThreads.every((id) => /^t\d+$/.test(id)),
-      threadsMatchBranches: JSON.stringify(chunkThreads) === JSON.stringify(branchThreads),
+      branchThreadsDiffer: firstThread !== secondThread,
+      threadsMatchBranches:
+        threadByPrompt.first === firstThread && threadByPrompt.second === secondThread,
     },
     null,
     2,

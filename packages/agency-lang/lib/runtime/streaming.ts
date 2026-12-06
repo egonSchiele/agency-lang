@@ -21,9 +21,6 @@ import {
 
 type StreamOutcome = Result<{ completion: PromptResult; toolCalls: ToolCallJSON[] }>;
 
-/** Hands one chunk to whoever listens. */
-type Deliver = (event: StreamEvent) => Promise<void>;
-
 export function isGenerator(variable: any): boolean {
   const toString = Object.prototype.toString.call(variable);
   return toString === "[object Generator]" || toString === "[object AsyncGenerator]";
@@ -38,7 +35,7 @@ export async function handleStreamingResponse(args: {
    *  Used to discover scoped `callback("onStream")` registrations on the
    *  right frame chain — passed straight through to the callback machinery. */
   stateStack?: StateStack;
-}): Promise<StreamOutcome | undefined> {
+}): Promise<StreamOutcome> {
   const { run, ctx, prompt, stateStack } = args;
 
   // Resolve `onStream` through the shared callback machinery so a callback
@@ -77,7 +74,7 @@ function activeThreadSlug(run: Run): string | null {
  *  turns a failure into a throw carrying the message). */
 async function consumeStream(
   completion: AsyncGenerator<StreamChunk>,
-  deliver: Deliver,
+  deliver: (event: StreamEvent) => Promise<void>,
 ): Promise<StreamOutcome> {
   const toolCalls: ToolCallJSON[] = [];
   let streamError: unknown = undefined;

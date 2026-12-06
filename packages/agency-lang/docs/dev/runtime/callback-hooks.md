@@ -169,6 +169,14 @@ Every `onStream` chunk carries `callId` and `threadId`
   `currentThreadId()` gives Agency code, so a program can compare it with
   a thread it recorded. `onLLMCallStart` and the prompt events send the
   raw id (`"0"`) instead.
+- A `threadId` is unique only among the threads of one thread store. A
+  function called as a tool runs on a new, empty store
+  (`invokeOnFreshThreadStore`), and its thread numbers start again at 0.
+  So a chunk from the main conversation and a chunk from a `thread` block
+  inside a tool can both say `"t0"`. `fork`, `parallel` and `async`
+  branches share their parent's numbering, so their ids do not collide.
+  The id that is unique across stores is `MessageThread.id` (see
+  `threads.md`), which Agency code cannot read today.
 - Streams that run at once deliver as they come, so their chunks
   interleave. There is no lock. Two streams never share a run: every
   branch of a `fork`, `parallel`, `async` or tool dispatch gets its own

@@ -1,3 +1,1 @@
-{
-  "@agency-lang/lora@0.0.1": "imports agency-lang/stdlib-lib/contained.js, removed in 0.52. 0.0.2 is rebuilt for 0.52."
-}
+{}

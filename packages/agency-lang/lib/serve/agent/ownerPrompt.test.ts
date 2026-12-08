@@ -21,6 +21,7 @@ function pausedCall(name: string, ids: string[], tool = "getWorkouts"): PausedCa
     caller: { name, verified: false, sameUser: false, address: "10.0.0.2", callback: null },
     call: { type: "tool", name: tool },
     interrupts: ids.map(interrupt),
+    deadline: 0,
   };
 }
 

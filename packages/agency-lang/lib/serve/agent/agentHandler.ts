@@ -40,6 +40,7 @@ import {
   createPausedCalls,
   type AnswerOutcome,
   type CallerWait,
+  type OnPausedCallEnded,
   type OnUnansweredInterrupts,
 } from "./pausedCalls.js";
 import { checkOffered } from "./offeredTools.js";
@@ -125,6 +126,9 @@ export type AgentHandlerConfig = {
   /** Told when a tool or a chat turn pauses on an interrupt nobody
    *  settled. Absent means nobody can be asked, and it is rejected. */
   onUnansweredInterrupts?: OnUnansweredInterrupts;
+  /** Told when a paused call the host was told about ends with no answer:
+   *  the caller left, or the wait limit passed. */
+  onPausedCallEnded?: OnPausedCallEnded;
   /** How long after its request arrived a paused call is kept. Defaults to
    *  the caller's own limit. */
   waitLimitMs?: number;
@@ -324,6 +328,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     resume: (interrupts, responses) =>
       program.respondToInterrupts(interrupts, responses, { invocation }),
     onUnansweredInterrupts: config.onUnansweredInterrupts,
+    onPausedCallEnded: config.onPausedCallEnded,
     waitLimitMs: config.waitLimitMs ?? CALL_LIMIT_MS,
     logger,
   });

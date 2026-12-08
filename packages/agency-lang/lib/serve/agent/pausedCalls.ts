@@ -19,7 +19,22 @@ export type PausedCall = {
   /** The array the paused run returned, unchanged. Give it back to
    *  `respondToInterrupts` with one response for each interrupt. */
   interrupts: Interrupt[];
+  /** When the caller stops waiting, in milliseconds since the Unix epoch:
+   *  the time its request arrived plus the wait limit. An answer after
+   *  this runs nothing. */
+  deadline: number;
 };
+
+/** Why a paused call ended with no answer. `callerLeft`: the caller closed
+ *  its request. `deadline`: the wait limit passed. */
+export type PausedCallEndReason = "callerLeft" | "deadline";
+
+/** Called when a paused call ends with no answer, so a host can take down
+ *  what it showed its owner. Not called for a call that was answered. */
+export type OnPausedCallEnded = (
+  call: PausedCall,
+  reason: PausedCallEndReason,
+) => void | Promise<void>;
 
 /** Called when a run another agent started pauses. It decides nothing: the
  *  host shows the interrupts to someone and later calls
@@ -76,6 +91,8 @@ export type PausedCallsConfig = {
   /** Resumes a paused run under the serving policy. */
   resume: (interrupts: Interrupt[], responses: InterruptResponse[]) => Promise<NodeOutcome>;
   onUnansweredInterrupts: OnUnansweredInterrupts | undefined;
+  /** Told when a call the host was told about ends with no answer. */
+  onPausedCallEnded?: OnPausedCallEnded;
   /** How long after its request arrived a paused call is kept. The caller
    *  stops waiting after this long, so a later answer has nobody to reach. */
   waitLimitMs: number;
@@ -137,8 +154,29 @@ async function finished(
   }
 }
 
+/** Tells the host a call it was shown ended with no answer, and does not
+ *  wait. A callback that fails is logged: the call is over either way. */
+function tellEnded(args: {
+  callback: OnPausedCallEnded | undefined;
+  logger: Logger;
+  paused: PausedCall;
+  reason: PausedCallEndReason;
+}): void {
+  const { callback, logger, paused, reason } = args;
+  if (!callback) {
+    return;
+  }
+  const failed = (error: unknown) => logger.error(`onPausedCallEnded failed: ${String(error)}`);
+  try {
+    Promise.resolve(callback(paused, reason)).catch(failed);
+  } catch (error) {
+    failed(error);
+  }
+}
+
 export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
-  const { hasInterrupts, resume, onUnansweredInterrupts, waitLimitMs, logger } = config;
+  const { hasInterrupts, resume, onUnansweredInterrupts, onPausedCallEnded, waitLimitMs, logger } =
+    config;
   // Keyed by the first interrupt's id. No prototype: the keys are ids.
   const waiting: Record<string, WaitingCall> = Object.create(null);
 
@@ -176,10 +214,13 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
       return false;
     }
     const id = interrupts[0].interruptId;
+    const paused: PausedCall = { caller: run.caller, call: run.call, interrupts, deadline };
     const giveUp = () => {
       if (take(id) !== null) {
+        const reason: PausedCallEndReason = run.signal?.aborted ? "callerLeft" : "deadline";
         logger.info(`${describe(run)}: nobody answered in time for ${callerLabel(run.caller)}`);
         answerCaller(NOT_APPROVED_REPLY);
+        tellEnded({ callback: onPausedCallEnded, logger, paused, reason });
       }
     };
     const timer = setTimeout(giveUp, deadline - Date.now());
@@ -194,7 +235,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
         run.signal?.removeEventListener("abort", giveUp);
       },
     };
-    tellHost(id, { caller: run.caller, call: run.call, interrupts });
+    tellHost(id, paused);
     return true;
   }
 

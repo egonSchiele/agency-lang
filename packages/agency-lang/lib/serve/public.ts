@@ -7,7 +7,13 @@ export type { ServeHandler, CreateServeHandlerOptions } from "./createServeHandl
 export { createAgentHandler } from "./agent/createAgentHandler.js";
 export type { AgentHandlerOptions } from "./agent/createAgentHandler.js";
 export type { AgentHandle, AgentHandler, AgentRequest, AgentReply } from "./agent/agentHandler.js";
-export type { AnswerOutcome, OnUnansweredInterrupts, PausedCall } from "./agent/pausedCalls.js";
+export type {
+  AnswerOutcome,
+  OnPausedCallEnded,
+  OnUnansweredInterrupts,
+  PausedCall,
+  PausedCallEndReason,
+} from "./agent/pausedCalls.js";
 export type { ConnectionStore, StoredConnection } from "./agent/connectionStore.js";
 export type { Caller } from "../runtime/connections/messages.js";
 // The HTTP listener in front of an agent handler, for an app that makes

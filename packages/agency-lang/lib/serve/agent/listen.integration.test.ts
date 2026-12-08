@@ -144,6 +144,14 @@ describe("listen", () => {
     expect(again.name).toBe("bmo");
   });
 
+  it("closes once, and a second close leaves a newer entry alone", async () => {
+    const first = await start();
+    first.close();
+    const second = await start({ port: 0 });
+    first.close();
+    expect(entryOf("bmo").port).toBe(second.port);
+  });
+
   it("makes a new key each start without keepKey", async () => {
     const first = await start();
     const key = entryOf("bmo").key;
@@ -180,13 +188,16 @@ describe("listen", () => {
   });
 
   it("refuses the list key for a name that has a key of its own", async () => {
-    const bmo = await start({ keys: { perry: "perry-key" } });
+    // The policy lets in every caller, so only the list key's own check
+    // can refuse perry.
+    const bmo = await start({
+      keys: { perry: "perry-key" },
+      policy: { "std::incomingConnection": [{ action: "approve" }] },
+    });
     const key = entryOf("bmo").key;
     expect((await connectAs(bmo, "perry", key)).success).toBe(false);
-    // The name's own key still proves it. No rule approves a verified
-    // caller here, so the connection is declined, but not as same user.
-    const own = await connectAs(bmo, "perry", "perry-key");
-    expect(own.success).toBe(false);
+    expect((await connectAs(bmo, "finn", key)).success).toBe(true);
+    expect((await connectAs(bmo, "perry", "perry-key")).success).toBe(true);
   });
 
   it("lets a name's own key in under a policy that approves verified callers", async () => {

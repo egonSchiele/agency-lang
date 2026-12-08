@@ -51,6 +51,14 @@ describe("reading the list of agents through the host", () => {
     ]);
   });
 
+  it("cleans the description and the folder it reads", async () => {
+    fs.mkdirSync(agents(), { mode: 0o700 });
+    write("bmo", { description: "BMO\n\x1b[2J  here", folder: "/code/\nbmo\x07" });
+    expect(await otherAgents(nodeHost())).toEqual([
+      { name: "bmo", description: "BMO \uFFFD[2J here", folder: "/code/ bmo\uFFFD" },
+    ]);
+  });
+
   it("drops and removes the entry of a process that has gone", async () => {
     fs.mkdirSync(agents(), { mode: 0o700 });
     write("old", { pid: GONE_PID });

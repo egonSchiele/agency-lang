@@ -13,7 +13,7 @@ import type { Policy, PolicyRule } from "../../runtime/policy.js";
 import type { AgentHandle } from "./agentHandler.js";
 import { startListener } from "./agentServer.js";
 import { createAgentHandlerWith } from "./createAgentHandler.js";
-import type { OnUnansweredInterrupts } from "./pausedCalls.js";
+import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js";
 import {
   claimEntry,
   entryDescription,
@@ -49,6 +49,7 @@ export type ListenOptions = {
   /** As `startListener` takes them. */
   allowedHosts?: string[];
   onUnansweredInterrupts?: OnUnansweredInterrupts;
+  onPausedCallEnded?: OnPausedCallEnded;
   logger?: Logger;
 };
 
@@ -173,6 +174,7 @@ export async function startListening(
       keys: options.keys,
       keyHashes: options.keyHashes,
       onUnansweredInterrupts: options.onUnansweredInterrupts,
+      onPausedCallEnded: options.onPausedCallEnded,
       logger,
       host,
     },
@@ -206,12 +208,25 @@ export async function startListening(
     server.close();
     throw error;
   }
-  const removeOwnEntry = () => removeEntry(dir, name, pid);
-  host.system.onExit(removeOwnEntry);
+  // Runs once. A second `close()`, or the exit hook after `close()`, does
+  // nothing, so it cannot remove an entry a later `listen` in this process
+  // wrote under the same name. The host cannot remove an exit hook, so
+  // each `listen` leaves one small hook behind after `close()`.
+  let closed = false;
   const close = () => {
-    removeOwnEntry();
+    if (closed) {
+      return;
+    }
+    closed = true;
+    removeEntry(dir, name, pid);
     server.close();
   };
+  host.system.onExit(() => {
+    if (!closed) {
+      closed = true;
+      removeEntry(dir, name, pid);
+    }
+  });
   return { listening: { ...agent, name, port, close }, server };
 }
 

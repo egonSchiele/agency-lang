@@ -53,9 +53,17 @@ export function entryDescription(text: string): string {
     .join("");
 }
 
+/** A folder as a reader shows it: control characters replaced, and on one
+ *  line. */
+function shownFolder(text: string): string {
+  return stripControlCharacters(text).replace(/[\n\t]/g, " ");
+}
+
 /** The entry in a file named `fileName` holding `text`, or null when it is
  *  not an entry, or its name is not the file's: an entry is only trusted
- *  to say what its file name says. */
+ *  to say what its file name says. The description and the folder are
+ *  cleaned again here, because a model and an approval show them, and any
+ *  program run by this user can write the file. */
 export function parseEntry(fileName: string, text: string): ServingEntry | null {
   if (!ENTRY_FILE.test(fileName)) {
     return null;
@@ -68,5 +76,12 @@ export function parseEntry(fileName: string, text: string): ServingEntry | null 
     return null;
   }
   const parsed = ServingEntrySchema.safeParse(json);
-  return parsed.success && `${parsed.data.name}.json` === fileName ? parsed.data : null;
+  if (!parsed.success || `${parsed.data.name}.json` !== fileName) {
+    return null;
+  }
+  return {
+    ...parsed.data,
+    description: entryDescription(parsed.data.description),
+    folder: shownFolder(parsed.data.folder),
+  };
 }

@@ -32,6 +32,9 @@ export type ServeAgentOptions = {
   name?: string;
   /** What the program is for, in the list of agents. */
   description?: string;
+  /** False with `--no-list`: listen on 127.0.0.1 without joining the list
+   *  of agents. */
+  list?: boolean;
 };
 
 // An empty key is refused: it would verify any caller that sent nothing.
@@ -121,11 +124,12 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
 }
 
 /** Whether `agency listen` adds the program to the list of agents on this
- *  machine: when it listens on 127.0.0.1, the default. A program on
- *  another address works as before and is in no list. Windows has no
+ *  machine: when it listens on 127.0.0.1, the default, and was not given
+ *  `--no-list`. A program on another address is in no list. Windows has no
  *  private files to keep the list's keys in. */
-export function listsItself(host: string | undefined): boolean {
-  return (host === undefined || host === DEFAULT_HOST) && process.platform !== "win32";
+export function listsItself(options: Pick<ServeAgentOptions, "host" | "list">): boolean {
+  const loopback = options.host === undefined || options.host === DEFAULT_HOST;
+  return loopback && options.list !== false && process.platform !== "win32";
 }
 
 type ServerArgs = {
@@ -143,7 +147,7 @@ type ServerArgs = {
  *  and on its own on any other address. */
 async function startServer(args: ServerArgs): Promise<{ agent: AgentHandle; server: http.Server }> {
   const { options, port, policy, keys, logger, onUnansweredInterrupts } = args;
-  if (listsItself(options.host)) {
+  if (listsItself(options)) {
     const name = options.name ?? path.basename(args.file, ".agency");
     const { listening, server } = await startListening(args.compiledPath, {
       name,

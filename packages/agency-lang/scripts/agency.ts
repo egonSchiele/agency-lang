@@ -3144,6 +3144,10 @@ export function createProgram(deps: CliDependencies = {}): Command {
       "--description <text>",
       "One line about what the program is for, which the model of an agent that lists it reads. Only on 127.0.0.1.",
     )
+    .option(
+      "--no-list",
+      "Listen on 127.0.0.1 without joining the list of agents on this machine, so only the policy decides who connects.",
+    )
     .action(async (file: string, options: ServeAgentOptions) => {
       await serveAgent(file, options);
     });

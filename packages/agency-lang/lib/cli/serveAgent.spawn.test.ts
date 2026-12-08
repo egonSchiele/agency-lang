@@ -205,6 +205,17 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
   );
 
   it(
+    "is in no list with --no-list, and refuses a caller the policy does not approve",
+    async () => {
+      const cli = serve(["--port", "0", "--no-list"]);
+      const address = await addressOf(cli);
+      expect(existsSync(path.join(home.dir, "agents"))).toBe(false);
+      expect(await connectStatus(address, "perry", "any-key")).toBe(403);
+    },
+    TEST_MS,
+  );
+
+  it(
     "is in no list when it listens on another address",
     async () => {
       const cli = serve([

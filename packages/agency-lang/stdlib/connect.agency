@@ -8,7 +8,7 @@ import {
   _sendAgentCall,
   _tool,
  } from "agency-lang/stdlib-lib/connect.js"
-import { _listEntry, _servingAgents } from "agency-lang/stdlib-lib/agentList.js"
+import { _listEntry, _listedAgent, _servingAgents } from "agency-lang/stdlib-lib/agentList.js"
 
 /** @module
   @summary Offer tools to other agents, and connect to an agent that offers them.
@@ -258,6 +258,7 @@ export def chat(connection: Connection, message: string): Result<string> raises 
 type ListEntry = {
   name: string;
   folder: string;
+  pid: number;
   address: string;
   key: string
 }
@@ -320,9 +321,9 @@ export static const talkRules = """
 Other agents may be running on this machine. listAgents names them and says what each is for. askAgent sends one a message and returns its reply. Use them when the user names another agent, or asks about something another agent's description covers.
 """
 
-// The connection to each agent asked so far, by name, so a second
-// question continues the first one's conversation. A global of the run,
-// so it is in the run's checkpoints.
+// The connection to each agent asked so far, by the agent's name and the
+// caller's name, so a second question continues the first one's
+// conversation. A global of the run, so it is in the run's checkpoints.
 let connections: Record<string, Connection> = {}
 
 /** Sends `message` to the agent in `entry` on the kept connection, or on a
@@ -330,19 +331,28 @@ let connections: Record<string, Connection> = {}
   When the agent no longer takes the kept connection, because its key
   changed or it lost its connections, this connects again once. */
 def sendTo(entry: ListEntry, message: string, callerName: string): Result<string> {
-  let connection = connections[entry.name]
+  // An agent's name has no spaces, so this names one agent and one caller.
+  const kept = "${entry.name} ${callerName}"
+  let connection = connections[kept]
   if (connection == null || connection.address != entry.address) {
     connection = connectTo(entry, callerName)?
-    connections[entry.name] = connection
+    connections[kept] = connection
   }
   const reply = chat(connection, message)
-  if (isSuccess(reply) || checkConnection(connection) != "refused") {
-    return reply
+  if (reply is failure) {
+    // The user said no to the call, so nothing more is sent.
+    if (reply.rejected) {
+      return reply
+    }
+    if (checkConnection(connection) != "refused") {
+      return reply
+    }
+    const fresh = connectTo(entry, callerName)?
+    connections[kept] = fresh
+    const again = chat(fresh, message)?
+    return success("${entry.name} did not have this chat's earlier questions, so it started over.\n\n${again}")
   }
-  const fresh = connectTo(entry, callerName)?
-  connections[entry.name] = fresh
-  const again = chat(fresh, message)?
-  return success("${entry.name} did not have this chat's earlier questions, so it started over.\n\n${again}")
+  return reply
 }
 
 /** The tool to give a model. `callerName` is your program's own name, as
@@ -354,9 +364,11 @@ def sendTo(entry: ListEntry, message: string, callerName: string): Result<string
   ```
 
   It asks the user first with `std::agents::askAgent`, which names the
-  agent and its folder. It keeps one connection per agent for the rest of
-  the run, so the other agent remembers earlier questions. It reads the
-  list for the agent's address, and then connects. */
+  agent and its folder. Once you approve, it reads the list again, and
+  goes on only if the same process still has that name in the same folder.
+  So a question that waited a long time is never sent to a port the agent
+  left. It keeps one connection per agent and caller name for the rest of
+  the run, so the other agent remembers earlier questions. */
 @capabilities(fileRead, network)
 export def askAgent(agent: string, message: string, callerName: string = "agency-agent"): Result<string> {
   """
@@ -365,17 +377,24 @@ export def askAgent(agent: string, message: string, callerName: string = "agency
   @param agent - The agent's name, from listAgents
   @param message - What to ask, with everything the other agent needs to know
   """
-  // One read of the entry: the folder shown, the address checked, and the
-  // key sent all come from it.
-  const entry = _listEntry(agent)
-  if (entry == null) {
-    return failure("No agent named ${agent} is running on this machine. Call listAgents to see the ones that are.")
+  const notRunning = "No agent named ${agent} is running on this machine. Call listAgents to see the ones that are."
+  // What the question shows, and the process it names. No key: a
+  // checkpoint taken while the question waits holds only these.
+  const listed = _listedAgent(agent)
+  if (listed == null) {
+    return failure(notRunning)
   }
   return interrupt std::agents::askAgent("Ask the agent ${agent}?", {
     name: agent,
-    folder: entry.folder,
+    folder: listed.folder,
     message: message
   })
+  // Read again now that it is approved. The answer can come much later,
+  // and the agent may have restarted, or left its port to another program.
+  const entry = _listEntry(agent)
+  if (entry == null || entry.folder != listed.folder || entry.pid != listed.pid) {
+    return failure(notRunning)
+  }
   handle {
     return sendTo(entry, message, callerName)
   } with (intr) {

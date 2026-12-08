@@ -1,12 +1,14 @@
 // Serves agent.js with `listen` and runs its calling nodes against it, in
 // the agency home test.js gives this process.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 import { listen } from "../../../dist/lib/serve/agent/listen.js";
 import {
   approve,
   askAcrossRestart,
+  askAsTwoNames,
+  askWaiting,
   byName,
   byNameMissing,
   hasInterrupts,
@@ -83,6 +85,37 @@ const unreachable = await acrossChange(async () => {
   writeFileSync(file, entry, { mode: 0o600 });
 });
 
+// A question waits while the agent moves to another port. The old port is
+// held by a listener that counts what reaches it. The entry the last case
+// wrote back goes first.
+rmSync(path.join(agentsDir, "bmo.json"));
+bmo = await start();
+const keyBefore = JSON.parse(readFileSync(path.join(agentsDir, "bmo.json"), "utf8")).key;
+const waiting = (await askWaiting("bmo")).data;
+const keyInCheckpoint = JSON.stringify(waiting).includes(keyBefore);
+let reachedOldPort = 0;
+const oldPort = bmo.port;
+bmo.close();
+const oldPortHolder = createServer((socket) => {
+  reachedOldPort += 1;
+  socket.destroy();
+});
+await new Promise((ready) => oldPortHolder.listen(oldPort, "127.0.0.1", ready));
+bmo = await start();
+const moved = (await respondToInterrupts(waiting, [approve()])).data;
+
+// A question waits while another process takes the name.
+const waitingAgain = (await askWaiting("bmo")).data;
+const file = path.join(agentsDir, "bmo.json");
+const taken = { ...JSON.parse(readFileSync(file, "utf8")), pid: process.ppid };
+writeFileSync(file, JSON.stringify(taken), { mode: 0o600 });
+const otherProcess = (await respondToInterrupts(waitingAgain, [approve()])).data;
+oldPortHolder.close();
+
+// Two caller names in one run.
+writeFileSync(file, JSON.stringify({ ...taken, pid: process.pid }), { mode: 0o600 });
+const twoNames = (await askAsTwoNames("bmo")).data;
+
 process.stderr.write(
   `RESULT=${JSON.stringify({
     listed: listedAgents,
@@ -92,6 +125,9 @@ process.stderr.write(
     newPort,
     refused,
     unreachable,
+    movedWhileWaiting: { keyInCheckpoint, reachedOldPort, ...moved },
+    otherProcessWhileWaiting: otherProcess,
+    twoNames,
   })}\n`,
 );
 process.exit(0);

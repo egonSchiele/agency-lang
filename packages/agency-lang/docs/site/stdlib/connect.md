@@ -165,7 +165,7 @@ export type OtherAgent = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L291))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L292))
 
 ## Effects
 
@@ -246,7 +246,7 @@ effect std::agents::askAgent {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L312))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L313))
 
 ## Constants
 
@@ -261,7 +261,7 @@ Other agents may be running on this machine. listAgents names them and says what
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L319))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L320))
 
 ## Functions
 
@@ -395,7 +395,7 @@ Connect to an agent in the list on this machine, by the agent's name.
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L275))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L276))
 
 ### listAgents
 
@@ -412,7 +412,7 @@ The list a model reads to choose which agent to ask. It never holds a
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L300))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L301))
 
 ### askAgent
 
@@ -435,9 +435,11 @@ The tool to give a model. `callerName` is your program's own name, as
   ```
 
   It asks the user first with `std::agents::askAgent`, which names the
-  agent and its folder. It keeps one connection per agent for the rest of
-  the run, so the other agent remembers earlier questions. It reads the
-  list for the agent's address, and then connects.
+  agent and its folder. Once you approve, it reads the list again, and
+  goes on only if the same process still has that name in the same folder.
+  So a question that waited a long time is never sent to a port the agent
+  left. It keeps one connection per agent and caller name for the rest of
+  the run, so the other agent remembers earlier questions.
 
 **Parameters:**
 
@@ -453,4 +455,4 @@ The tool to give a model. `callerName` is your program's own name, as
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L361))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L373))

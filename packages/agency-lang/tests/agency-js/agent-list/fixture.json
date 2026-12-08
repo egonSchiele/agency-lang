@@ -54,5 +54,25 @@
       "test::wait",
       "std::agents::askAgent"
     ]
-  }
+  },
+  "movedWhileWaiting": {
+    "keyInCheckpoint": false,
+    "reachedOldPort": 0,
+    "reply": "REPLY waited (caller perry, sameUser true)",
+    "seen": [
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall"
+    ]
+  },
+  "otherProcessWhileWaiting": {
+    "reply": "failed: No agent named bmo is running on this machine. Call listAgents to see the ones that are.",
+    "seen": [
+      "std::agents::askAgent"
+    ]
+  },
+  "twoNames": [
+    "REPLY one (caller perry, sameUser true)",
+    "REPLY two (caller finn, sameUser true)"
+  ]
 }

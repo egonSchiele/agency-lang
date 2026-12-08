@@ -99,3 +99,36 @@ node askAcrossRestart(agent: string) {
     return pass()
   }
 }
+
+// Asks once, and leaves the question to stage.js, which changes the list
+// while it waits and then approves it.
+node askWaiting(agent: string) {
+  let seen: string[] = []
+  handle {
+    const asked = askAgent(agent, "waited", callerName: "perry")
+    if (asked is success(text)) {
+      return { reply: text, seen: seen }
+    }
+    if (asked is failure(reason)) {
+      return { reply: "failed: ${reason}", seen: seen }
+    }
+    return { reply: "nothing", seen: seen }
+  } with (intr) {
+    seen = [...seen, intr.effect]
+    return pass()
+  }
+}
+
+// Two callers in one run each get their own connection.
+node askAsTwoNames(agent: string) {
+  handle {
+    const first = askAgent(agent, "one", callerName: "perry")?
+    const second = askAgent(agent, "two", callerName: "finn")?
+    return [first, second]
+  } with (intr) {
+    if (intr.effect == "std::agents::askAgent") {
+      return approve()
+    }
+    return pass()
+  }
+}

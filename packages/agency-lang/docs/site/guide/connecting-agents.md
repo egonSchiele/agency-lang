@@ -1,6 +1,6 @@
 ---
 name: Connecting agents
-description: Explains how one Agency agent offers tools and a chat endpoint to another with `public` nodes and `agency listen`, how a caller uses them with `connect` and `tool`, and who answers the interrupts those tools raise.
+description: Explains how one Agency agent offers tools and a chat endpoint to another with `public` nodes and `agency listen`, how a caller uses them with `connect` and `tool`, who answers the interrupts those tools raise, and how agents on one machine find each other with `listen` and `connectByName`.
 ---
 
 # Connecting agents
@@ -33,10 +33,11 @@ public node tools(caller: Caller) {
 
 `tools` runs again for every request, so the list can differ by caller. A caller can only see, describe, and run what the node returns for it at that moment.
 
-A `Caller` has four fields:
+A `Caller` has five fields:
 
 - `name`: the name the caller gave.
 - `verified`: true when the caller proved that name with a key. An unverified name is only what the caller said.
+- `sameUser`: true when the caller sent the key from your program's entry in the list of agents on this machine. See [Agents on the same machine](#agents-on-the-same-machine).
 - `address`: where the request came from.
 - `callback`: an address the caller can be reached at, or `null`.
 
@@ -136,12 +137,15 @@ public node chat(caller: Caller, message: string) {
 }
 ```
 
-The caller reaches it as a tool named `chat` that takes one `message`:
+The caller sends it a message with `chat` from `std::connect`:
 
 ```ts
-const chat = tool(bmo, "chat")?
-const reply = chat(message: "How was my week?")
+import { chat } from "std::connect"
+
+const reply = chat(bmo, "How was my week?")?
 ```
+
+`chat` fails, and sends nothing, when the connection's `chat` field is false. The same endpoint is also a tool named `chat` that takes one `message`, so `tool(bmo, "chat")` gives you a function to hand to `llm`.
 
 The offering side keeps the conversation for each connection. The caller sends only the new message, so it cannot change what was said before. One message is answered at a time on a connection.
 
@@ -264,9 +268,136 @@ The caller's request stays open while the owner decides. It waits thirty minutes
 
 A caller does see the text of a failure a tool returns. That includes the message of an error the tool's code threw, so a tool that might throw something private should catch it and return a failure of its own.
 
-## Asking the agent in another folder
+## Agents on the same machine
 
-`agency agent` can offer a conversation this way with no code from you. Start a session with `--listen`:
+Programs that run on the same machine, as the same user, can find each other by name. Nobody types an address or a key.
+
+### Joining the list
+
+```ts
+import { listen } from "agency-lang/serve";
+
+const bmo = await listen(new URL("./served.js", import.meta.url), {
+  name: "bmo",
+  description: "BMO, the household assistant: workouts, lists, meals, recipes.",
+  port: 8701,
+  keepKey: true,
+});
+```
+
+`listen` serves the compiled program's public nodes on 127.0.0.1, here on port 8701. It never listens on another address.
+
+It also writes this file, which only you can read:
+
+```json
+// ~/.agency/agents/bmo.json
+{
+  "name": "bmo",
+  "description": "BMO, the household assistant: workouts, lists, meals, recipes.",
+  "port": 8701,
+  "pid": 4242,
+  "folder": "/Users/me/bmo",
+  "key": "9f2c…"
+}
+```
+
+The folder is `~/.agency/agents`, or `agents` under `AGENCY_HOME` when you set it. `listen` deletes the file when the process exits, and when you call `bmo.close()`. If the process crashes, the next program that reads the list deletes it.
+
+If a running program already has the name `bmo`, the second one gets `bmo-2`. `bmo.name` says which name it got.
+
+`listen` takes these options:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `name` | | The name other agents use. |
+| `description` | | One line, at most 200 characters, about what the program is for. |
+| `folder` | the current folder | The folder the entry names. |
+| `port` | 0, any free port | The port on 127.0.0.1. |
+| `keepKey` | false | Keep the key in `~/.agency/agents/<name>.key` across restarts. |
+| `policy`, `keys`, `keyHashes`, `onUnansweredInterrupts`, `logger` | | As `createAgentHandler` takes them. |
+| `allowedHosts` | | As `startListener` takes them. |
+
+**The description is for another agent's model.** That model reads it to decide which agent to ask, so say what your program knows about.
+
+**`keepKey` keeps saved connections working.** With `keepKey: true`, the first start saves a new key in `~/.agency/agents/bmo.key`, and every later start reads it. A caller that saved its connection can still use it after BMO restarts on the same port. Without `keepKey`, each start makes a new key, and callers connect again.
+
+`agency listen` joins the list too, when it listens on 127.0.0.1, which is the default:
+
+```bash
+agency listen bmo.agency --name bmo --description "BMO, the household assistant."
+```
+
+Without `--name`, the name is the file's base name: `bmo` for `bmo.agency`. With `--host` set to another address, the program is not added to the list.
+
+### Who may connect
+
+A caller that sends the key from `bmo.json` arrives like this:
+
+```ts
+{ name: "perry", verified: false, sameUser: true, address: "127.0.0.1", callback: null }
+```
+
+`sameUser: true` means the caller could read `~/.agency/agents/`. So it runs as the same user, on the same machine. The name is still only what the caller said. Any program you run could send the name `perry`.
+
+`listen` adds one rule after your policy's own `std::incomingConnection` rules:
+
+```json
+{ "match": { "sameUser": "true" }, "action": "approve" }
+```
+
+The first rule that matches decides. So a rule of yours that rejects the name `perry` still rejects `perry`. With no policy, the rule lets in every `sameUser` caller and nobody else.
+
+A caller that sends the key from the list under a name that has its own key in `keys` or `keyHashes` is refused. That name has to send its own key.
+
+### Asking an agent in the list
+
+```ts
+import { chat, connectByName, listAgents } from "std::connect"
+
+node main() {
+  for (agent in listAgents()) {
+    print(agent.name + ": " + agent.description)
+  }
+  const bmo = connectByName("bmo", callerName: "perry")?
+  return chat(bmo, "How many workouts did I do this week?")
+}
+```
+
+`listAgents` returns the name, the description and the folder of each program in the list that is running. It never returns a key. It leaves out the program that calls it.
+
+`connectByName` reads the port and the key from `bmo.json`, and calls `connect` with them. So it raises `std::connect`, with the address. When no program named `bmo` is running, it fails and raises nothing.
+
+`callerName` is your own name, as the other agent sees it. In `connect`, the same thing is called `name`.
+
+### Giving the tools to a model
+
+```ts
+import { askAgent, listAgents, talkRules } from "std::connect"
+
+node main(question: string) {
+  const tools = [listAgents, askAgent.partial(callerName: "perry")]
+  return llm(question, tools: tools)
+}
+```
+
+`askAgent` takes the agent's name and a message, and returns the agent's reply. Bind `callerName` with `.partial`, so the model never sets it. `talkRules` is a short text that tells a model when to use the two tools. Add it to your system prompt.
+
+Before each message goes out, `askAgent` asks you: "Ask the agent bmo?" The effect is `std::agents::askAgent`, and its data holds the agent's name, its folder, and the message. "Always allow" pins the name and the folder.
+
+After you approve, `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. Your other handlers still see both, and a rejection from any of them still wins.
+
+`askAgent` keeps one connection to each agent for the rest of the run. The run's checkpoint holds it, so the other agent remembers earlier questions, even after your program restarts. It connects again in two cases:
+
+1. The agent now listens on another port. The other agent starts a new conversation.
+2. The agent refuses the kept connection, for example because its key changed. `askAgent` connects again once, and its result starts with "bmo did not have this chat's earlier questions, so it started over."
+
+When the agent does not answer at all, `askAgent` returns the failure.
+
+**A call waits at most 30 minutes in all.** That includes the other agent's own work. If the other agent asks its owner to approve something, the owner has 30 minutes minus that work to answer.
+
+### `agency agent --listen`
+
+`agency agent` can join the list with no code from you. Start a session with `--listen`:
 
 ```bash
 cd ~/code/auth
@@ -277,13 +408,11 @@ Other agents on the same machine can then ask questions about that folder, under
 
 A new agent in that folder answers. It can read the folder and cannot change it, and it never asks you anything. Your own conversation is not part of it, and nothing is printed in your terminal. You keep working as usual.
 
-To ask, start another session with the `talktest` brain, which has the two tools for it:
+To ask, start another session with the `talktest` brain, which has `listAgents` and `askAgent`:
 
 ```bash
 agency agent --brain talktest
 > ask the auth agent how tokens get refreshed
 ```
 
-Before each question goes out, you are asked, with the agent's name and folder: "Ask the agent auth, in /Users/me/code/auth?". The effect is `std::agents::askAgent`.
-
-This is an early version. The tools are in a trial brain, and only agents on the same machine, run by the same user, can connect.
+Only agents on the same machine, run by the same user, can find each other this way.

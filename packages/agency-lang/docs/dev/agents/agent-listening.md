@@ -1,8 +1,28 @@
-# `agency agent --listen`: other agents asking about a session's folder
+# The list of agents on this machine, `listen`, and `agency agent --listen`
 
-A session started with `--listen` lets other agents on the machine ask
-questions about its folder. A new agent in that folder answers each
-caller, in a conversation of its own.
+A program on this machine adds itself to a list with `listen`. Another
+program on the same machine, run by the same user, finds it there by
+name and connects with the key in the list. `agency agent --listen` is
+one such program: a session that lets other agents ask about its folder.
+A new agent in that folder answers each caller, in a conversation of its
+own.
+
+```ts
+// BMO's server
+import { listen } from "agency-lang/serve";
+await listen(new URL("../agent/served.js", import.meta.url), {
+  name: "bmo",
+  description: "BMO, the household assistant.",
+  port: 8701,
+  keepKey: true,
+});
+```
+
+```agency
+// Perry's tools
+import { askAgent, listAgents } from "std::connect"
+const tools = [listAgents, askAgent.partial(callerName: "perry")]
+```
 
 ```
 # terminal B, in ~/code/auth
@@ -14,25 +34,32 @@ agency agent --brain talktest
 > ask the auth agent how tokens get refreshed
 ```
 
-**This is not two sessions talking.** The serving session's own agent
-takes no part. Its user sees nothing, and its conversation is never
+**`agency agent --listen` is not two sessions talking.** The serving
+session's own agent takes no part. Its user sees nothing, and its conversation is never
 touched. What is here is what that would stand on: a listener in the
 session's process, names, and keys.
 
 The protocol underneath is the one in
-`docs/dev/hosting/agent-connections.md`. This doc covers what the agent
-adds to it.
+`docs/dev/hosting/agent-connections.md`. This doc covers the list, the
+list key, `listen`, the functions in `std::connect` that read the list,
+and what `agency agent --listen` adds.
 
 ## Where the code lives
 
 | File | What |
 | --- | --- |
-| `lib/agents/agency-agent/served.agency` | The program that answers: `public node tools` and `public node chat`. |
+| `lib/serve/agent/listen.ts` | `listen`, exported from `agency-lang/serve`: the key, the list rule, the listener, the entry. |
+| `lib/runtime/connections/agentList.ts` | What an entry holds and how one file is read. It imports no Node module, so the reader and the writer share it. |
+| `lib/serve/agent/servingRegistry.ts` | The writing side of the list: claiming a name, removing an entry, the folder check. Node only. |
+| `lib/stdlib/agentList.ts` | The reading side, through the host: `_servingAgents` and `_listEntry` for `std::connect`. |
+| `lib/serve/agent/provesName.ts` | Which key a caller sent: the one held for its name, the list key, or neither. |
+| `stdlib/connect.agency` | `listAgents`, `connectByName`, `chat`, `askAgent`, `talkRules`, and the effect `std::agents::askAgent`. |
+| `lib/agents/agency-agent/served.agency` | The program `agency agent --listen` serves: `public node tools` and `public node chat`. |
 | `lib/agents/agency-agent/lib/serving.agency` | `startServing`, which the session calls at startup, and `servingProblem`, which refuses the flags that cannot serve. |
-| `lib/serve/agent/serveSession.ts` | Opens the listener, claims the name, and holds what answering runs are given. |
-| `lib/serve/agent/servingRegistry.ts` | The registry: names, entries, and the sweep of dead ones. |
-| `lib/stdlib/agentServe.ts` | What Agency code imports. It only re-exports. |
-| `stdlib/agents/brains/talktest.agency` | The trial brain with `listAgents` and `askAgent`. |
+| `lib/serve/agent/serveSession.ts` | `_startServing`: calls `listen` for the session, and holds what answering runs are given. |
+| `lib/stdlib/agentServe.ts` | What `agency agent`'s Agency code imports to serve. It only re-exports. |
+| `stdlib/agents/brains/talktest.agency` | The trial brain: the minimal brain with `listAgents` and `askAgent`. |
+| `lib/cli/serveAgent.ts` | `agency listen`, which calls `listen` on 127.0.0.1. |
 
 ## The answering run uses none of the terminal agent's code
 
@@ -116,92 +143,199 @@ could each open a prompt, and the second would break the first. Asking
 the session's user about another agent's question needs a queue for the
 whole process, which is not built.
 
-## Names, ports, and the registry
+## The list
 
-`<agent home>/serving/<name>.json` is one file per serving session:
+`<agency home>/agents/<name>.json` is one file per listening program.
+The agency home is `AGENCY_HOME`, or `~/.agency`
+(`lib/runtime/agencyHome.ts`).
 
 ```json
-{ "name": "auth", "port": 53211, "pid": 4821, "folder": "/Users/me/code/auth", "key": "…" }
+{ "name": "auth", "description": "An agent in /Users/me/code/auth. It can read that folder and cannot change it.", "port": 53211, "pid": 4821, "folder": "/Users/me/code/auth", "key": "…" }
 ```
 
-- **The port** is picked by the system (`port: 0`). The listener is on
-  `127.0.0.1` only. It is `unref`ed, so it never keeps a finished
-  session's process alive.
-- **The name** is the folder's name, or what the user gave with
-  `--listen <name>`, as a file name can hold it (`servingName`). A name a
-  running session already has gets a number: `auth-2`.
+- **The list is for every Agency program.** It used to be in
+  `<agent home>/serving/`, which belongs to `agency agent`. Nothing moves
+  files from the old folder: a session started on 0.53 keeps writing
+  there until it restarts.
+- **The description** is one line, at most 200 characters, with control
+  characters replaced (`entryDescription`). `listAgents` returns it to a
+  model, which reads it to choose which agent to ask. `agency agent
+  --listen` writes "An agent in <folder>. It can read that folder and
+  cannot change it."
+- **The port** is the one `listen` was given, or one the system picked
+  (`port: 0`). The listener is on `127.0.0.1` only.
+- **The name** is what the program asked for, as a file name can hold it
+  (`servingName`). A name a running program already has gets a number:
+  `auth-2`.
 - **A name is taken and its entry written in one step** (`claimEntry`).
   The entry is written beside its place and linked in, and a link fails
   when the name is taken. Two sessions started together in one folder
   both want the folder's name. Checking first and writing afterwards
   would give both the same one, and the second entry would replace the
   first.
-- **The entry is removed when the session ends**, by its own process and
-  only if the entry is still its own. A session ended by a signal never
-  runs its exit hook, so every reader drops and removes an entry whose
-  process has gone (`liveEntries`).
+- **The entry is removed when the program ends**, by its own process and
+  only if the entry is still its own, and by `close()`. A program ended
+  by a signal never runs its exit hook, so every reader drops and removes
+  an entry whose process has gone.
 - **An entry is trusted to say only what its file name says.** A file
-  named `auth.json` that holds another name is ignored.
-- **The directory is checked before every use** with the attach
-  registry's `ensureSessionsDir`: owned by this user, with no group or
-  world bits. A reader never makes the directory.
-- **Errors go to `errors.log` in the same directory**, each line naming
-  the folder and the process it came from. The listener's logger prints
-  nothing, so this file is the only record of an answer that failed, and
-  it stays after the session ends. It holds no key.
+  named `auth.json` that holds another name is ignored (`parseEntry`).
+- **The folder is checked before every use.** The writer uses the attach
+  registry's `ensureSessionsDir`. The reader uses the host's
+  `privateDir` on a folder that exists. Both require a folder owned by
+  this user with no group or world bits. A reader never makes the folder.
+- **Errors of `agency agent --listen` go to `errors.log` in the same
+  folder**, each line naming the folder and the process it came from.
+  The listener's logger prints nothing, so this file is the only record
+  of an answer that failed. It holds no key.
+
+### Two readers, one format
+
+The writer is Node only: it links files into place and sweeps dead
+entries with `fs`. The reader is in `std::connect`, which also runs in a
+browser bundle. So the reader goes through the host (`host.files`,
+`host.subprocess.processState`), and returns an empty list where there
+is no list to read. Both import the schema and `parseEntry` from
+`lib/runtime/connections/agentList.ts`, which imports no Node module.
+`pnpm run lint:structure` fails if `std::connect` reaches a Node-only
+file.
+
+## `listen`
+
+`listen(compiled, options)` in `lib/serve/agent/listen.ts`, in order:
+
+1. Gets the key. With `keepKey: true`, it reads
+   `<agency home>/agents/<name>.key`, or makes a 48-character key and
+   saves it there with mode 0600. Otherwise it makes a new key. The key
+   file is named for the name asked for, so a second copy that gets
+   `bmo-2` uses `bmo.key`. A key file that is a link is refused.
+2. Adds the list rule after the policy's own `std::incomingConnection`
+   rules, in memory (`withListRule`). It writes no file.
+3. Makes the handler with the policy, `keys`, `keyHashes`, and the list
+   key. The list key goes in through `createAgentHandlerWith`, so the
+   exported `AgentHandlerOptions` do not change.
+4. Starts the listener on `127.0.0.1`. The key is in a file on this
+   machine, so it proves nothing about a caller on another one.
+5. Claims the name and writes the entry.
+6. Removes the entry at process exit and in `close()`.
+
+It returns the `AgentHandle`, plus `name`, `port` and `close`.
+`startListening` is the same function for Agency's own callers. It also
+returns the `http.Server`: `agency listen` keeps the process alive with
+it, and `_startServing` calls `unref` on it.
+
+`agency listen` calls it when it listens on `127.0.0.1`, the default.
+Its name is `--name`, or the file's base name, and its description is
+`--description`. With any other `--host`, and on Windows, it builds the
+handler itself as before and joins no list.
 
 ## Who may connect
 
 Any process on the machine can reach a local port, so a name proves
 nothing. The entry holds a random key, and the file is readable by its
-owner only. A caller reads the key and sends it with Connect under the
-name `agency-agent`, which is the existing way a caller proves a name.
-The serving policy approves a verified caller and nothing else. So "may
-connect" means "can read this user's agent home".
+owner only. A caller that sends that key arrives as
+`{ verified: false, sameUser: true }`, under any name it chose. So
+"may connect" means "can read this user's agency home".
 
-The key reaches Agency code as a value (`_servingAddress`), because
-`connect` takes it as an argument. `askAgent` never returns it, and no
-interrupt shows it. `askAgent` reads it only after its own question is
-approved (below), so a question waiting for the user does not hold it.
+- **`verified` keeps its meaning.** It is true only when the caller sent
+  the key held for its name in `keys` or `keyHashes`.
+- **The list rule approves `sameUser`:**
+  `{ match: { sameUser: "true" }, action: "approve" }`. It comes after
+  the policy's own rules, and the first rule that matches decides. A
+  program's rule that rejects a name still rejects it. A `"*"` rule is
+  checked only after every `std::incomingConnection` rule, so a `"*"`
+  reject does not stop a `sameUser` caller.
+- **The list key never stands in for a name with its own key.**
+  `misusesListKey` refuses such a Connect with a 403, whatever the
+  policy says. `keyStillHolds` ends a stored `sameUser` connection once
+  its name gets a key of its own.
+- **The connection stores the hash of the key that let it in.**
+  `provesName` returns `{ by: "name" | "list", keyHash }`, and Connect
+  stores `keyHash`. Every later message compares it with the key held
+  now: the name's key for a `verified` caller, the list key for a
+  `sameUser` one. With `keepKey`, the list key is the same after a
+  restart, so a saved connection still works.
+- **A stored connection from before `sameUser` existed** reads as
+  `sameUser: false` (`callerSchema`).
+
+The key reaches Agency code as a value (`_listEntry`), because `connect`
+takes it as an argument. No tool returns it and no interrupt shows it.
+`askAgent` reads the entry before it asks the user, so the key is in the
+run's state while the question waits, and in a checkpoint taken then.
+Whoever can read that checkpoint is this user, who can read the list too.
 Once the run has connected, every checkpoint holds the connection's
 secret, as it does for every connection a run has
 (`agent-connections.md`, "The connections a run holds").
 
-## The calling side is a trial brain
+## The calling side, in `std::connect`
 
-`talktest` is the minimal brain with `listAgents` and `askAgent`, as
-`spawntest` is the minimal brain with `startAgent`. The coordinator does
-not have the two tools: a tool's description is sent with every request,
-and nobody has used these yet.
+- `listAgents()` returns `{ name, description, folder }` for each running
+  program in the list, without the calling process's own.
+- `connectByName(agent, callerName)` reads the entry and calls
+  `connectTo(entry, callerName)`, which calls `connect` with the entry's
+  address and key. With no entry it fails before any interrupt.
+- `chat(connection, message)` fails when `connection.chat` is false.
+  Otherwise it gets the `chat` tool and calls it.
+- `askAgent(agent, message, callerName)` is the tool for a model.
+  `talktest` offers it with `callerName` bound, so its schema has only
+  `agent` and `message`.
 
 ### What the user is asked
 
-`askAgent` raises `std::agents::askAgent` with the session's name, its
-folder, and the message: "Ask the agent auth, in /Users/me/code/auth?".
-Its `@always` pins the name and the folder.
+`askAgent` raises `std::agents::askAgent` with the agent's name, its
+folder, and the message: "Ask the agent auth?". Its `@always` pins the
+name and the folder. The effect kept its name when it moved from the
+`talktest` brain, so rules already saved for it still match.
 
 Under it, `connect` raises `std::connect` and the call raises
 `std::agentCall`. Both name only the address, `http://127.0.0.1:<port>`,
-which the user cannot match to a session, and the port changes each time
-that session starts, so an "always approve" pinned to it would stop
-applying. So `askAgent` handles the two itself: it approves them when
-their address is the one the registry gave for the session just
-approved, and passes on everything else. Every other handler still sees
-both effects, and a rejection from any of them still wins. A rule that
-rejects `std::connect` stops `askAgent` as before.
+which the user cannot match to an agent, and the port of an
+`agency agent --listen` session changes each time it starts, so an
+"always approve" pinned to it would stop applying. So `askAgent` handles
+the two itself: it approves them when their address is the one in the
+entry it read for this call, and passes on everything else. Every other
+handler still sees both effects, and a rejection from any of them still
+wins.
 
 ### Connections
 
-`askAgent` keeps the connection to each agent it has asked, by name, in a
-global of the brain's module, so a second question continues the first
-one's conversation. A session that was restarted listens somewhere new,
-so a kept connection is used only while its address is still the one the
-registry gives for that name. It does not connect again when the other
-side stops accepting a connection at the same address. That takes a
-serving session whose connection store was cleared while it ran.
+`askAgent` keeps the connection to each agent, by name, in
+`connections`, a global of `std::connect`. A global is in the run's
+checkpoints, so a second question continues the first one's
+conversation, even after the calling program restarts.
+
+- **A new address gets a new connection.** `askAgent` reads the entry
+  once per call, and uses the kept connection only while its address is
+  the entry's. Without the check, a chat would keep sending to an old
+  port, and could send the connection's secret to whatever program
+  listens there now.
+- **A refused connection is made again once.** When the message fails,
+  `askAgent` calls `checkConnection`. On `"refused"` it connects again,
+  sends the message once more, and starts its result with "<agent> did
+  not have this chat's earlier questions, so it started over." On
+  `"accepted"` or `"unreachable"` it returns the first failure as it
+  was, so a rejected call keeps its rejected flag.
+
+## The calling side is also a trial brain
+
+`talktest` is the minimal brain with `listAgents` and `askAgent`, as
+`spawntest` is the minimal brain with `startAgent`. It imports both and
+`talkRules` from `std::connect`. The coordinator does not have the two
+tools: a tool's description is sent with every request, and nobody has
+used these yet.
 
 ## Tests
 
+- `lib/serve/agent/listen.integration.test.ts`: `listen` over real HTTP
+  in a temporary agency home. The entry and its mode, two messages on a
+  list-key connection, a wrong key, `keepKey` across a restart on the
+  same port, `bmo-2`, a policy that rejects a name, a name with its own
+  key, and a name that gets a key after it connected.
+- `lib/cli/serveAgent.spawn.test.ts`: `agency listen` writes the entry on
+  127.0.0.1 and not on 0.0.0.0, and keeps `--policy` and `--keys`.
+- `tests/agency-js/agent-list`: `listAgents`, `connectByName`, `chat`,
+  and `askAgent` against a program served with `listen`. `askAgent`
+  pauses between two questions while `stage.js` restarts the listener on
+  a new port, on the same port with a new key, or stops it.
 - `tests/agency-js/agent-serve`: a session's listener and a caller in one
   process, with a scripted model. It covers the names, the key, the
   conversation, and the session's context reaching the model. The model
@@ -210,17 +344,18 @@ serving session whose connection store was cleared while it ran.
   is declined. It also covers a failing run that leaves the process up,
   silence in the session's terminal, no scratch folder made, none of the
   terminal agent's tools offered, and the entry's removal. Its
-  `agent.agency` runs the brain's own `askAgent` against the same
-  listener: two questions with only `std::agents::askAgent` approved, a
-  rejected `std::connect` that still wins, and what the question shows.
+  `agent.agency` runs `askAgent` against the same listener: two questions
+  with only `std::agents::askAgent` approved, a rejected `std::connect`
+  that still wins, and what the question shows.
+- `lib/serve/agent/provesName.test.ts`: which key matched.
 - `lib/serve/agent/answeringPolicy.test.ts`: every effect `recommended`
   approves is sorted into kept or declined, and the kept ones have
   `recommended`'s rules.
-- `lib/serve/agent/servingRegistry.test.ts`: the registry, and claiming a
-  name.
+- `lib/serve/agent/servingRegistry.test.ts`: claiming a name, and the
+  description.
+- `lib/stdlib/agentList.test.ts`: reading the list through the host.
 - `lib/agents/agency-agent/tests/serving.agency`: which flags can serve.
 - `tests/agency/agents/brainTalktest.agency`: the brain.
 
 No test starts a real `agency agent --listen`: a session that serves needs
-a terminal. So the call in `agent.agency`, on the fresh path and the
-resume path, is not covered.
+a terminal.

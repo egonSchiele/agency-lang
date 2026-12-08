@@ -63,11 +63,11 @@ alias agent-private='agency agent --incognito'
 
 Other agents reach the session by the folder's name. `agency agent --listen billing` gives it the name `billing`. Two sessions in one folder get `auth` and `auth-2`.
 
-A session started with `agency agent --brain talktest` has the two tools that ask: `listAgents` and `askAgent`. See [connecting agents](/guide/connecting-agents#asking-the-agent-in-another-folder).
+A session started with `agency agent --brain talktest` has the two tools that ask: `listAgents` and `askAgent`. See [connecting agents](/guide/connecting-agents#agents-on-the-same-machine).
 
-The answering agent can read the folder, read public web pages, and run read-only shell commands. It cannot write, edit, move, or remove a file anywhere, save anything to your memory, or touch your clipboard. Each question may cost at most $2. When an answer fails, the reason is in `~/.agency-agent/serving/errors.log`.
+The answering agent can read the folder, read public web pages, and run read-only shell commands. It cannot write, edit, move, or remove a file anywhere, save anything to your memory, or touch your clipboard. Each question may cost at most $2. When an answer fails, the reason is in `~/.agency/agents/errors.log`.
 
-The session that asks shows you each question before it is sent, with the other agent's name and folder. "Always approve" there covers that agent from then on, even after it restarts.
+The session that asks shows you each question before it is sent, with the other agent's name and the message. The folder is in the question's details. "Always approve" there covers that agent from then on, even after it restarts.
 
 `--listen` needs an interactive session. It cannot be combined with `-p`, `--incognito`, or `--trace`.
 

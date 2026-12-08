@@ -1,7 +1,8 @@
 // The talktest brain from std::agents/brains/talktest, under a scripted
 // model. No case here connects to anything: the one that asks an agent
 // names one that is not running.
-import { askAgent, talktestBrain } from "std::agents/brains/talktest"
+import { talktestBrain } from "std::agents/brains/talktest"
+import { askAgent } from "std::connect"
 import { AgentSettings } from "std::agents/brains/settings"
 
 // Every model request, in order.
@@ -50,7 +51,8 @@ node tellsTheModelAboutOtherAgents(): string {
   return "${talkRules}|${codingRules}"
 }
 
-// The model names an agent and writes a message, and sees no address or key.
+// The model names an agent and writes a message, and sees no address, key,
+// or caller name.
 node theModelSeesOnlyTheNameAndTheMessage(): string[] {
   talktestBrain(["say hi"], settings(), [])
   for (tool in calls[0].tools) {

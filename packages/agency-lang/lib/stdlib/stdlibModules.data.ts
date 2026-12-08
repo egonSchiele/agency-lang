@@ -157,8 +157,6 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "spawntestBrain"
   ],
   "std::agents/brains/talktest": [
-    "listAgents",
-    "askAgent",
     "talktestBrain"
   ],
   "std::agents/coding": [
@@ -338,7 +336,11 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   "std::connect": [
     "connect",
     "checkConnection",
-    "tool"
+    "tool",
+    "chat",
+    "connectByName",
+    "listAgents",
+    "askAgent"
   ],
   "std::data/connector": [
     "connectorFetch",

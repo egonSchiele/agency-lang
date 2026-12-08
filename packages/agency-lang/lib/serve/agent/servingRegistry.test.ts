@@ -8,7 +8,6 @@ import {
   entryDescription,
   liveEntries,
   newKey,
-  otherServingAgents,
   removeEntry,
   servingName,
   type ServingEntry,
@@ -113,14 +112,6 @@ describe("the registry of serving agents", () => {
   it("does not trust an entry that names another session than its file does", () => {
     fs.writeFileSync(path.join(dir, "auth.json"), JSON.stringify(entry({ name: "billing" })));
     expect(liveEntries(dir)).toEqual([]);
-  });
-
-  it("lists the other sessions, without their keys and without the caller's own", () => {
-    claim("auth");
-    claim("billing", { folder: "/code/billing", description: "Bills.", pid: process.ppid });
-    expect(otherServingAgents(dir, process.pid)).toEqual([
-      { name: "billing", description: "Bills.", folder: "/code/billing" },
-    ]);
   });
 
   describe("removing an entry", () => {

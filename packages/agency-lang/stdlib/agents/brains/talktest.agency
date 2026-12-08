@@ -2,119 +2,20 @@
   @summary A trial brain: the minimal brain plus two tools that ask other agents running on this machine.
 
   A brain of the Agency agent for work that needs something from another
-  project. It is the minimal brain with two more tools: `listAgents`, which
-  names the `agency agent` sessions on this machine that were started with
-  `--listen`, and `askAgent`, which sends one of them a message and returns
-  its reply.
+  program. It is the minimal brain with two tools from `std::connect`:
+  `listAgents`, which names the programs on this machine that are in the
+  list of agents, and `askAgent`, which sends one of them a message and
+  returns its reply.
 
-  The reply comes from a new agent in that session's folder. It can read
-  the folder and cannot change it. The session's own conversation is not
-  part of it, and the person using that session sees nothing.
+  An `agency agent` session started with `--listen` is in that list. A new
+  agent in that session's folder answers. It can read the folder and
+  cannot change it. The session's own conversation is not part of it, and
+  the person using that session sees nothing.
 */
 import { minimalBrain } from "std::agents/brains/minimal"
 import { AgentSettings } from "std::agents/brains/settings"
-import { Connection, connect, tool } from "std::connect"
+import { askAgent, listAgents, talkRules } from "std::connect"
 import { Attachment, ensureSystemMessage } from "std::thread"
-import { _servingAddress, _servingAgents, _servingFolder } from "agency-lang/stdlib-lib/agentServe.js"
-
-static const TALK_RULES = """
-Other agents may be running on this machine, each in a project folder of its own. listAgents names them. askAgent sends one a message and returns its reply.
-
-Use them when the user asks about another project, or names another agent. The other agent can read its own folder and cannot change it. It sees none of this conversation, so put everything it needs in the message. It remembers what you asked it before.
-"""
-
-/** An agent another session offers: its name and the folder it works in. */
-export type OtherAgent = {
-  name: string;
-  folder: string
-}
-
-/** Where a serving session listens, and how to connect to it. */
-type ServingAddress = {
-  address: string;
-  folder: string;
-  caller: string;
-  key: string
-}
-
-// The connection to each agent asked so far, by name, so a second
-// question continues the first one's conversation.
-let connections: Record<string, Connection> = {}
-
-// It reads the registry of serving sessions, under the agent home.
-@capabilities(fileRead)
-export def listAgents(): OtherAgent[] {
-  """
-  List the other agents running on this machine that can be asked a question, each with its name and the folder it works in. An empty list means none is running.
-  """
-  return _servingAgents()
-}
-
-/** Raised before this agent asks another agent on this machine a
-  question. It names the session the way the user knows it. An "always
-  approve" pins the name and the folder, so it still holds after that
-  session restarts on another port. */
-@always(name, folder)
-effect std::agents::askAgent {
-  name: string;
-  folder: string;
-  message: string
-}
-
-/** The connection to an agent. A session that was restarted listens
-  somewhere new, so a kept connection is used only while its address is
-  still the one the agent has. */
-def connectionTo(name: string, where: ServingAddress): Result<Connection> {
-  const kept = connections[name]
-  if (kept != null && kept.address == where.address) {
-    return success(kept)
-  }
-  const connection = connect(where.address, name: where.caller, key: where.key)?
-  connections[name] = connection
-  return success(connection)
-}
-
-// It reads the registry for the agent's address, and then connects.
-@capabilities(fileRead, network)
-export def askAgent(name: string, message: string): Result<string> {
-  """
-  Send a message to another agent running on this machine, and return its reply. It answers from its own project folder, which it can read and cannot change. It sees none of this conversation, and it remembers what you asked it before.
-
-  @param name - The agent's name, from listAgents
-  @param message - What to ask, with everything the other agent needs to know
-  """
-  const notRunning = "No agent named ${name} is running on this machine. Call listAgents to see the ones that are."
-  const folder = _servingFolder(name)
-  if (folder == "") {
-    return failure(notRunning)
-  }
-  return interrupt std::agents::askAgent("Ask the agent ${name}, in ${folder}?", {
-    name: name,
-    folder: folder,
-    message: message
-  })
-  // Read once the question is approved, so a question waiting for its
-  // answer does not hold the key.
-  const where = _servingAddress(name)
-  if (where == null || where.folder != folder) {
-    return failure(notRunning)
-  }
-  handle {
-    const connection = connectionTo(name, where)?
-    const chat = tool(connection, "chat")?
-    const reply = chat(message: message)?
-    return success("${reply}")
-  } with (intr) {
-    // Connecting to this session and sending it the message are what the
-    // user just approved, so they are not asked again by address. Every
-    // other handler still sees both, and a rejection still wins.
-    const isThisAgent = intr.data.address == where.address
-    if (isThisAgent && (intr.effect == "std::connect" || intr.effect == "std::agentCall")) {
-      return approve()
-    }
-    return pass()
-  }
-}
 
 export def talktestBrain(
   prompt: string | (string | Attachment)[],
@@ -129,6 +30,8 @@ export def talktestBrain(
   @param settings - The call's settings
   @param extraTools - Tools added to the brain's own
   """
-  ensureSystemMessage(TALK_RULES)
-  return minimalBrain(prompt, settings, [listAgents, askAgent, ...extraTools])
+  ensureSystemMessage(talkRules)
+  // The caller's name is this program's to set, so the model never sees it.
+  const ask = askAgent.partial(callerName: "agency-agent")
+  return minimalBrain(prompt, settings, [listAgents, ask, ...extraTools])
 }

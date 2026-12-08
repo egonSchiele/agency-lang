@@ -1,7 +1,7 @@
-// The calling side: the talktest brain's own tool, asking the session that
-// stage.js serves. The serving side is the agent's compiled program, which
-// stage.js opens a listener on.
-import { askAgent } from "std::agents/brains/talktest"
+// The calling side: std::connect's askAgent, the talktest brain's tool,
+// asking the session that stage.js serves. The serving side is the agent's
+// compiled program, which stage.js opens a listener on.
+import { askAgent } from "std::connect"
 
 // Two questions in one run. The second is answered on the first one's
 // connection, so the other agent has both in its conversation. Only the

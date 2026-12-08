@@ -269,7 +269,16 @@ The key reaches Agency code as a value (`_listEntry`), because `connect`
 takes it as an argument. No tool returns it and no interrupt shows it.
 Before it asks the user, `askAgent` reads only the folder and the pid
 (`_listedAgent`), so a checkpoint taken while the question waits holds no
-key. Once the run has connected, every checkpoint holds the connection's
+key.
+
+**No failure holds the key.** Every failure records the arguments of the
+function that built it, in its `args` field. That field is kept in the
+run's state, and so in checkpoints. `connect`, `connectTo` and `sendTo`
+have the key among their arguments. So they build their failures with
+`failedWith(reason)`, whose only argument is the reason. A rejection is
+returned as it is: it records no arguments. The `agent-list` test checks
+that a declined connect through `askAgent` and `connectByName` returns a
+failure without the key. Once the run has connected, every checkpoint holds the connection's
 secret, as it does for every connection a run has
 (`agent-connections.md`, "The connections a run holds").
 

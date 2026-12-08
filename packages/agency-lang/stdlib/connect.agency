@@ -164,7 +164,7 @@ export def connect(
   // an address.
   const problem = _addressProblem(address)
   if (problem != null) {
-    return failure(problem)
+    return failedWith(problem)
   }
   let shownCallback: string | null = null
   if (callback != "") {
@@ -177,8 +177,19 @@ export def connect(
     name: name,
     callback: shownCallback
   })
-  const connection = try _connect(address, name, key, callback)?
-  return success(connection)
+  const opened = try _connect(address, name, key, callback)
+  if (opened is failure(reason)) {
+    return failedWith(reason)
+  }
+  return opened
+}
+
+/** A failure built in a function whose only argument is the reason. A
+  failure records the arguments of the function that built it, so
+  `connect`, `connectTo` and `sendTo`, which hold a key, build theirs here
+  and never return one that holds the key. */
+def failedWith(reason: string): Result<any> {
+  return failure(reason)
 }
 
 /**
@@ -266,7 +277,16 @@ type ListEntry = {
 /** Connects to the agent in an entry already read from the list, under
   the caller's own name, with the entry's key. */
 def connectTo(entry: ListEntry, callerName: string): Result<Connection> raises <std::connect> {
-  return connect(entry.address, name: callerName, key: entry.key)
+  const connected = connect(entry.address, name: callerName, key: entry.key)
+  if (connected is failure(reason)) {
+    // A rejection goes back as it is, so it keeps its rejected flag. It
+    // records no arguments.
+    if (connected.rejected) {
+      return connected
+    }
+    return failedWith("Could not connect to the agent ${entry.name}: ${reason}")
+  }
+  return connected
 }
 
 /** Connect to an agent in the list on this machine, by the agent's name.

@@ -9,6 +9,7 @@ import {
   askAcrossRestart,
   askAsTwoNames,
   askWaiting,
+  declined,
   byName,
   byNameMissing,
   hasInterrupts,
@@ -116,6 +117,22 @@ oldPortHolder.close();
 writeFileSync(file, JSON.stringify({ ...taken, pid: process.pid }), { mode: 0o600 });
 const twoNames = (await askAsTwoNames("bmo")).data;
 
+// An agent whose policy declines perry. Neither failure holds its key.
+const grumpy = await listen(path.resolve("agent.js"), {
+  name: "grumpy",
+  description: "Declines perry.",
+  policy: { "std::incomingConnection": [{ match: { name: "perry" }, action: "reject" }] },
+  logger: quiet,
+});
+const grumpyKey = JSON.parse(readFileSync(path.join(agentsDir, "grumpy.json"), "utf8")).key;
+const refusedByGrumpy = (await declined("grumpy")).data;
+const declinedConnect = {
+  askAgent: refusedByGrumpy.asked.error,
+  connectByName: refusedByGrumpy.named.error,
+  keyInEither: JSON.stringify(refusedByGrumpy).includes(grumpyKey),
+};
+grumpy.close();
+
 process.stderr.write(
   `RESULT=${JSON.stringify({
     listed: listedAgents,
@@ -128,6 +145,7 @@ process.stderr.write(
     movedWhileWaiting: { keyInCheckpoint, reachedOldPort, ...moved },
     otherProcessWhileWaiting: otherProcess,
     twoNames,
+    declinedConnect,
   })}\n`,
 );
 process.exit(0);

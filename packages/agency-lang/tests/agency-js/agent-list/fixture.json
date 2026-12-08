@@ -74,5 +74,10 @@
   "twoNames": [
     "REPLY one (caller perry, sameUser true)",
     "REPLY two (caller finn, sameUser true)"
-  ]
+  ],
+  "declinedConnect": {
+    "askAgent": "Could not connect to the agent grumpy: The agent at `http://127.0.0.1:<port>` declined the connection.",
+    "connectByName": "Could not connect to the agent grumpy: The agent at `http://127.0.0.1:<port>` declined the connection.",
+    "keyInEither": false
+  }
 }

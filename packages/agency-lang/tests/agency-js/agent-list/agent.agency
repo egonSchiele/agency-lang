@@ -132,3 +132,16 @@ node askAsTwoNames(agent: string) {
     return pass()
   }
 }
+
+// A connect the other agent declines, through askAgent and through
+// connectByName. Each failure is returned whole, so stage.js can look for
+// the key anywhere in it.
+node declined(agent: string) {
+  handle {
+    const asked = askAgent(agent, "hello", callerName: "perry")
+    const named = connectByName(agent, callerName: "perry")
+    return { asked: asked, named: named }
+  } with (intr) {
+    return approve()
+  }
+}

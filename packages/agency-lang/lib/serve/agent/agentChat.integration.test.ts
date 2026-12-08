@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   agentOn,
   compileFixtures,
+  memoryStore,
   removeFixtures,
   scriptModel,
   type Fixture,
@@ -43,6 +44,22 @@ const CHATTY =
     "",
   ].join("\n");
 
+// Each turn adds a system prompt that differs from the last, the way one
+// that holds the time does. The reply reads the run's own usage, which a
+// host can record from its chat node.
+const STAMPED =
+  HEAD +
+  [
+    'import { getModelCosts, getTokens, systemMessage } from "std::thread"',
+    "",
+    "public node chat(caller: Caller, message: string) {",
+    '  systemMessage("You are the stamped agent. This turn: ${message}")',
+    "  const reply = llm(message)",
+    '  return "${reply} tokens=${getTokens()} rows=${getModelCosts().length}"',
+    "}",
+    "",
+  ].join("\n");
+
 /** A gate a test opens when it wants a waiting model to answer. */
 function gate() {
   let open: () => void = () => {};
@@ -56,7 +73,11 @@ describe("chat with an agent", () => {
   let fixture: Fixture;
 
   beforeAll(() => {
-    fixture = compileFixtures("agent-chat", { chatty: CHATTY, silent: HEAD });
+    fixture = compileFixtures("agent-chat", {
+      chatty: CHATTY,
+      silent: HEAD,
+      stamped: STAMPED,
+    });
   });
 
   afterAll(() => {
@@ -77,6 +98,40 @@ describe("chat with an agent", () => {
       agent.send("POST", "/chat", connection, { message });
     return { agent, model, say };
   }
+
+  it("saves the conversation without system messages", async () => {
+    const compiled = fixture.compiledPath("stamped");
+    const store = memoryStore();
+    const agent = await agentOn(compiled, { store });
+    const model = await scriptModel(compiled, () => "ok");
+    const { connection } = await agent.connect("tester");
+    const replies = [];
+    for (const message of ["one", "two", "three"]) {
+      replies.push((await agent.send("POST", "/chat", connection, { message })).body);
+    }
+    // A served chat node can read its own run's usage.
+    expect(replies[2]).toEqual({ success: true, value: "ok tokens=2 rows=1" });
+    // Each turn's model sees the one system message that turn added.
+    const systemTexts = model.requests.map((request) =>
+      (JSON.parse(request) as { role: string; content: string }[])
+        .filter((message) => message.role === "system")
+        .map((message) => message.content),
+    );
+    expect(systemTexts).toEqual([
+      ["You are the stamped agent. This turn: one"],
+      ["You are the stamped agent. This turn: two"],
+      ["You are the stamped agent. This turn: three"],
+    ]);
+    const saved = await store.open(connection!.id, connection!.secret);
+    expect(saved?.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+  });
 
   it("answers a message", async () => {
     const { agent, say } = await chatty();

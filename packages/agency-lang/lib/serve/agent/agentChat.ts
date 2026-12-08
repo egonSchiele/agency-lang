@@ -3,6 +3,7 @@
 // conversation, and the caller sends only the new message, so a caller
 // cannot change what was said before. See
 // docs/dev/hosting/agent-connections.md.
+import type { MessageJSON } from "smoltalk";
 import type { Logger } from "../../logger.js";
 import {
   CHAT_TOOL_NAME,
@@ -66,6 +67,13 @@ export type Chat = (
 
 type NodeResult = { data?: unknown; messages?: unknown };
 
+/** The conversation as it is saved: without system messages. Each turn's
+ *  run adds its own system prompt, which can change from turn to turn, for
+ *  example when it holds the time. Saved, every turn would add one more. */
+export function withoutSystemMessages(messages: MessageJSON[]): MessageJSON[] {
+  return messages.filter((message) => message.role !== "system");
+}
+
 export function createChat(config: ChatConfig): Chat {
   const { program, store, logger, invocation, pausedCalls } = config;
   // The connections with a Chat in progress. A Chat reads the saved
@@ -98,7 +106,7 @@ export function createChat(config: ChatConfig): Chat {
       // Nothing to read back, so the saved conversation is left as it was.
       logger.error("chat node returned no thread to save");
     } else {
-      await store.saveMessages(connection.id, conversation);
+      await store.saveMessages(connection.id, withoutSystemMessages(conversation));
     }
     const value = isSuccess(result.data) ? result.data.value : result.data;
     return { success: true, value };

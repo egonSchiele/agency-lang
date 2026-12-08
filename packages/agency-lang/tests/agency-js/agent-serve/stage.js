@@ -14,7 +14,7 @@ import {
 } from "../../../dist/lib/stdlib/agentServe.js";
 
 const project = process.env.SERVE_PROJECT;
-const home = process.env.AGENCY_AGENT_HOME;
+const agencyHome = process.env.AGENCY_HOME;
 // What a session hands its answering runs when it starts to serve.
 const settings = { model: "", provider: "", context: "Answer in one line." };
 
@@ -92,7 +92,7 @@ const asked = await askTwice(first);
 const rejected = await connectRejected(first);
 const shown = await whatTheQuestionShows(first);
 
-const entryMode = statSync(path.join(home, "serving", `${first}.json`)).mode & 0o777;
+const entryMode = statSync(path.join(agencyHome, "agents", `${first}.json`)).mode & 0o777;
 
 process.stderr.write(
   `RESULT=${JSON.stringify({

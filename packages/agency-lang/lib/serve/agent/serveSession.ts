@@ -15,6 +15,7 @@ import { createAgentHandler } from "./createAgentHandler.js";
 import {
   SERVED_CALLER,
   claimEntry,
+  entryDescription,
   newKey,
   removeEntry,
   servingName,
@@ -111,7 +112,17 @@ export async function _startServing(wanted: string, settings: ServedSettings): P
   let entry;
   try {
     const wantedName = servingName(wanted === "" ? path.basename(folder) : wanted);
-    entry = claimEntry(dir, wantedName, (name) => ({ name, port, pid, folder, key }));
+    const description = entryDescription(
+      `An agent in ${folder}. It can read that folder and cannot change it.`,
+    );
+    entry = claimEntry(dir, wantedName, (name) => ({
+      name,
+      description,
+      port,
+      pid,
+      folder,
+      key,
+    }));
   } catch (error) {
     // No entry, so nobody can find the listener. Do not leave it open.
     server.close();

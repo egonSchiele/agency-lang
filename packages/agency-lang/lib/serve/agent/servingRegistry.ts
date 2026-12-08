@@ -1,8 +1,8 @@
-// The registry of `agency agent` sessions that other agents on this
-// machine can ask: `<agent home>/serving/<name>.json`, one file per
-// serving session. An entry holds the port the session listens on and a
-// key a caller must send, so the files are readable by their owner only.
-// See docs/dev/agents/agent-listening.md.
+// The list of Agency programs that other agents on this machine can ask:
+// `<agency home>/agents/<name>.json`, one file per listening program. An
+// entry holds the port the program listens on and a key a caller must
+// send, so the files are readable by their owner only. See
+// docs/dev/agents/agent-listening.md.
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
@@ -11,15 +11,18 @@ import { z } from "zod";
 import { ensureSessionsDir } from "../../debugger/attach/registry.js";
 import type { Host } from "../../host/host.js";
 import { processState } from "../../runDirectory/lock.js";
-import { agentHomeDir } from "../../runtime/agentHome.js";
+import { agencyHomeDir } from "../../runtime/agencyHome.js";
 import { currentHost } from "../../runtime/currentHost.js";
+import { stripControlCharacters } from "../../utils/controlCharacters.js";
 
-const SERVING_DIR = "serving";
+const SERVING_DIR = "agents";
 /** The only files this module reads, writes, or removes. */
 const ENTRY_FILE = /^[a-z0-9][a-z0-9-]{0,62}\.json$/;
 /** What an entry's file is called while it is being written. */
 const DRAFT_SUFFIX = ".draft";
 const FALLBACK_NAME = "agent";
+/** The longest description an entry holds. A caller's model reads it. */
+export const MAX_DESCRIPTION_LENGTH = 200;
 
 /** The name every calling agent connects under. The key in the registry
  *  proves it, and a caller that sends the key is verified. */
@@ -31,7 +34,11 @@ export const ServingEntrySchema = z
     name: z.string(),
     port: z.number().int().positive(),
     pid: z.number().int().positive(),
-    /** The folder the session was started in. */
+    /** What the program is for, in one line. A caller's model reads it to
+     *  decide which agent to ask. */
+    // A character can take two UTF-16 units, which is what `max` counts.
+    description: z.string().max(MAX_DESCRIPTION_LENGTH * 2),
+    /** The folder the program was started in. */
     folder: z.string(),
     /** What a caller sends with Connect to prove it could read this file. */
     key: z.string().min(1),
@@ -40,11 +47,20 @@ export const ServingEntrySchema = z
 
 export type ServingEntry = z.infer<typeof ServingEntrySchema>;
 
-/** A session another agent can ask, without the key. */
-export type ServingAgent = { name: string; folder: string };
+/** A program another agent can ask, without the key. */
+export type ServingAgent = { name: string; description: string; folder: string };
 
 export function servingDir(host: Pick<Host, "settings" | "system">): string {
-  return path.join(agentHomeDir(host), SERVING_DIR);
+  return path.join(agencyHomeDir(host), SERVING_DIR);
+}
+
+/** A description as an entry holds it: one line, with control characters
+ *  replaced, at most `MAX_DESCRIPTION_LENGTH` characters. The program
+ *  wrote it, and another program's model reads it. */
+export function entryDescription(text: string): string {
+  return Array.from(stripControlCharacters(text).replace(/\s+/g, " ").trim())
+    .slice(0, MAX_DESCRIPTION_LENGTH)
+    .join("");
 }
 
 /** A name as a file name can hold it: lower case letters, digits, and
@@ -192,7 +208,7 @@ export function usableServingDir(
 export function otherServingAgents(dir: string, ownPid: number): ServingAgent[] {
   return liveEntries(dir)
     .filter((entry) => entry.pid !== ownPid)
-    .map((entry) => ({ name: entry.name, folder: entry.folder }));
+    .map((entry) => ({ name: entry.name, description: entry.description, folder: entry.folder }));
 }
 
 /** The sessions on this machine another agent can ask, without the

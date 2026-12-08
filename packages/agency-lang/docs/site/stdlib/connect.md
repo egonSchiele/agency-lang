@@ -32,6 +32,12 @@ An agent offers tools with a `public node tools`. The node receives the
   the caller also sent the key the serving side has for that name, so check
   `verified` before trusting `name`.
 
+  `sameUser` is true when the caller sent the key from the program's entry
+  in `~/.agency/agents/`, which `listen` writes. Only a program that can
+  read that folder has the key, so the caller runs as the same user on the
+  same machine. Its `name` is still only what it said, and `verified` stays
+  false.
+
   Another program connects with `connect` and sees what it is offered:
 
   ```agency
@@ -59,12 +65,13 @@ The agent on the other end of a connection, as the offering side sees it.
 export type Caller = {
   name: string;
   verified: boolean;
+  sameUser: boolean;
   address: string;
   callback?: string
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L60))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L66))
 
 ### OfferedTool
 
@@ -78,7 +85,7 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L100))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L108))
 
 ### Connection
 
@@ -100,7 +107,7 @@ export type Connection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L110))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L118))
 
 ### ConnectionStatus
 
@@ -119,7 +126,7 @@ What the other agent says about a connection.
 export type ConnectionStatus = "accepted" | "refused" | "unreachable"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L159))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L167))
 
 ## Effects
 
@@ -137,7 +144,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L72))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L79))
 
 ### std::agentCall
 
@@ -153,31 +160,32 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L80))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L87))
 
 ### std::incomingConnection
 
 Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
   file given to `agency listen` approves or rejects it by the
-  caller's name, address, or `verified` flag.
+  caller's name, address, `verified` flag, or `sameUser` flag.
 
 ```ts
 /**
   Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
   file given to `agency listen` approves or rejects it by the
-  caller's name, address, or `verified` flag.
+  caller's name, address, `verified` flag, or `sameUser` flag.
 */
 effect std::incomingConnection {
   name: string;
   verified: boolean;
+  sameUser: boolean;
   address: string;
   callback?: string
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L92))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L99))
 
 ## Functions
 
@@ -209,7 +217,7 @@ Connect to another Agency agent at a web address. Returns the connection and the
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L118))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L126))
 
 ### checkConnection
 
@@ -229,7 +237,7 @@ Ask the other agent whether it still accepts a connection. Use it after a call f
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L162))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L170))
 
 ### tool
 
@@ -252,4 +260,4 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L172))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L180))

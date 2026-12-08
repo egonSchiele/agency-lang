@@ -16,6 +16,10 @@ export type { Caller } from "../runtime/connections/messages.js";
 // reply alive.
 export { startListener, DEFAULT_AGENT_PORT } from "./agent/agentServer.js";
 export type { ListenerConfig } from "./agent/agentServer.js";
+// Serve a program to other agents on this machine, and add it to the list
+// in `<agency home>/agents/` (docs/dev/agents/agent-listening.md).
+export { listen } from "./agent/listen.js";
+export type { ListenOptions, Listening } from "./agent/listen.js";
 // What a host stores in `keyHashes` for a key it made.
 export { hashKey } from "./agent/provesName.js";
 export { collectServeMetadata } from "./metadata.js";

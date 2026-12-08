@@ -1,15 +1,21 @@
 // `agency listen <file>`: serves a program's `public` nodes to other
 // agents. See docs/dev/hosting/agent-connections.md.
 import fs from "fs";
+import type http from "http";
+import path from "path";
 import process from "process";
 import { z } from "zod";
 import { compile } from "@/compiler/defaultSession.js";
-import { createLogger } from "../logger.js";
+import { createLogger, type Logger } from "../logger.js";
 import { buildDecider } from "../runtime/interruptResolution.js";
 import type { AgentHandle } from "../serve/agent/agentHandler.js";
 import { createAgentHandler } from "../serve/agent/createAgentHandler.js";
 import { ownerPrompt } from "../serve/agent/ownerPrompt.js";
 import { DEFAULT_AGENT_PORT, startListener } from "../serve/agent/agentServer.js";
+import { startListening } from "../serve/agent/listen.js";
+import type { OnUnansweredInterrupts } from "../serve/agent/pausedCalls.js";
+import type { Policy } from "../runtime/policy.js";
+import { DEFAULT_HOST } from "../serve/http/security.js";
 import { exitOnShutdownSignal } from "../serve/shutdown.js";
 import { loadConfig } from "./commands.js";
 import { resolveRunPolicy } from "./runPolicy.js";
@@ -21,6 +27,11 @@ export type ServeAgentOptions = {
   keys?: string;
   allowedHost?: string[];
   interactive?: boolean;
+  /** The name in the list of agents on this machine. Defaults to the
+   *  file's base name. */
+  name?: string;
+  /** What the program is for, in the list of agents. */
+  description?: string;
 };
 
 // An empty key is refused: it would verify any caller that sent nothing.
@@ -76,8 +87,9 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
   }
   const port = parsePort(options.port);
   const keys = readKeys(options.keys);
-  // With no policy no rule approves an incoming connection, so every
-  // connection is refused.
+  // With no policy no rule approves an incoming connection. On 127.0.0.1
+  // only the list rule does, so only a caller that read the program's
+  // entry in the list of agents gets in.
   const policy = resolveRunPolicy({ policy: options.policy, cwd: process.cwd() })?.policy ?? {};
 
   const compiledPath = compile(loadConfig(), file, undefined, { quiet: true });
@@ -94,7 +106,60 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
         print: (line) => process.stderr.write(`${line}\n`),
       })
     : undefined;
-  agent = await createAgentHandler(compiledPath, {
+  const started = await startServer({
+    file,
+    compiledPath,
+    options,
+    port,
+    policy,
+    keys,
+    logger,
+    onUnansweredInterrupts,
+  });
+  agent = started.agent;
+  exitOnShutdownSignal(started.server);
+}
+
+/** Whether `agency listen` adds the program to the list of agents on this
+ *  machine: when it listens on 127.0.0.1, the default. A program on
+ *  another address works as before and is in no list. Windows has no
+ *  private files to keep the list's keys in. */
+export function listsItself(host: string | undefined): boolean {
+  return (host === undefined || host === DEFAULT_HOST) && process.platform !== "win32";
+}
+
+type ServerArgs = {
+  file: string;
+  compiledPath: string;
+  options: ServeAgentOptions;
+  port: number;
+  policy: Policy;
+  keys: Record<string, string>;
+  logger: Logger;
+  onUnansweredInterrupts: OnUnansweredInterrupts | undefined;
+};
+
+/** Starts the handler and its listener: through `listen` on 127.0.0.1,
+ *  and on its own on any other address. */
+async function startServer(args: ServerArgs): Promise<{ agent: AgentHandle; server: http.Server }> {
+  const { options, port, policy, keys, logger, onUnansweredInterrupts } = args;
+  if (listsItself(options.host)) {
+    const name = options.name ?? path.basename(args.file, ".agency");
+    const { listening, server } = await startListening(args.compiledPath, {
+      name,
+      description: options.description ?? "",
+      folder: process.cwd(),
+      port,
+      policy,
+      keys,
+      allowedHosts: options.allowedHost,
+      onUnansweredInterrupts,
+      logger,
+    });
+    logger.info(`Other agents on this machine can find this program as "${listening.name}".`);
+    return { agent: listening, server };
+  }
+  const agent = await createAgentHandler(args.compiledPath, {
     policy,
     keys,
     logger,
@@ -107,5 +172,5 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
     allowedHosts: options.allowedHost,
     logger,
   });
-  exitOnShutdownSignal(server);
+  return { agent, server };
 }

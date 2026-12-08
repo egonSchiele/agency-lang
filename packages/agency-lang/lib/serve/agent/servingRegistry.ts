@@ -24,8 +24,8 @@ const FALLBACK_NAME = "agent";
 /** The longest description an entry holds. A caller's model reads it. */
 export const MAX_DESCRIPTION_LENGTH = 200;
 
-/** The name every calling agent connects under. The key in the registry
- *  proves it, and a caller that sends the key is verified. */
+/** The name `askAgent` connects under. The key in the entry lets it in
+ *  as `sameUser`. */
 export const SERVED_CALLER = "agency-agent";
 
 export const ServingEntrySchema = z

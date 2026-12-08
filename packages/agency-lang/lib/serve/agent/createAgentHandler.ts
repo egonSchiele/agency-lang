@@ -67,6 +67,22 @@ export async function createAgentHandler(
   compiledPath: string,
   options: AgentHandlerOptions,
 ): Promise<AgentHandle> {
+  return createAgentHandlerWith(compiledPath, options, {});
+}
+
+/** What only Agency's own callers pass, kept out of the exported options. */
+export type InternalHandlerOptions = {
+  /** The key in the program's entry in `<agency home>/agents/`. `listen`
+   *  passes it. A caller that sends it arrives as `sameUser`. */
+  listKey?: string;
+};
+
+/** `createAgentHandler`, with the options only `listen` passes. */
+export async function createAgentHandlerWith(
+  compiledPath: string,
+  options: AgentHandlerOptions,
+  internal: InternalHandlerOptions,
+): Promise<AgentHandle> {
   const moduleExports = await loadCompiledModule(
     compiledPath,
     options.version ?? DEFAULT_VERSION,
@@ -118,7 +134,7 @@ export async function createAgentHandler(
   return createAgentRequestHandler({
     program,
     policy: options.policy,
-    heldKeys: { keys, keyHashes },
+    heldKeys: { keys, keyHashes, listKey: internal.listKey },
     store: options.store ?? fileConnectionStore(host),
     logger: options.logger ?? createLogger("info"),
     dirs: resolvePolicyDirs(host),

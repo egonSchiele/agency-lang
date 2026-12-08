@@ -18,7 +18,7 @@ function interrupt(id: string): Interrupt {
 
 function pausedCall(name: string, ids: string[], tool = "getWorkouts"): PausedCall {
   return {
-    caller: { name, verified: false, address: "10.0.0.2", callback: null },
+    caller: { name, verified: false, sameUser: false, address: "10.0.0.2", callback: null },
     call: { type: "tool", name: tool },
     interrupts: ids.map(interrupt),
   };
@@ -161,6 +161,14 @@ describe("the owner's prompt for a served agent", () => {
     void prompt({ ...call, caller: { ...call.caller, verified: true } });
     await answers(1);
     expect(printed).toEqual(['"perry" (verified) called the tool getWorkouts.']);
+  });
+
+  it("says when the caller sent the key from the list of agents", async () => {
+    const { prompt, printed, answers } = setUp();
+    const call = pausedCall("perry", ["a"]);
+    void prompt({ ...call, caller: { ...call.caller, sameUser: true } });
+    await answers(1);
+    expect(printed).toEqual(['"perry" (same user, not verified) called the tool getWorkouts.']);
   });
 
   it("shows a name the caller chose as quoted text that cannot move the cursor", async () => {

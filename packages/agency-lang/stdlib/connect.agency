@@ -39,6 +39,12 @@ import {
   the caller also sent the key the serving side has for that name, so check
   `verified` before trusting `name`.
 
+  `sameUser` is true when the caller sent the key from the program's entry
+  in `~/.agency/agents/`, which `listen` writes. Only a program that can
+  read that folder has the key, so the caller runs as the same user on the
+  same machine. Its `name` is still only what it said, and `verified` stays
+  false.
+
   Another program connects with `connect` and sees what it is offered:
 
   ```agency
@@ -60,6 +66,7 @@ import {
 export type Caller = {
   name: string;
   verified: boolean;
+  sameUser: boolean;
   address: string;
   callback: string | null
 }
@@ -87,11 +94,12 @@ effect std::agentCall {
   Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
   file given to `agency listen` approves or rejects it by the
-  caller's name, address, or `verified` flag.
+  caller's name, address, `verified` flag, or `sameUser` flag.
 */
 effect std::incomingConnection {
   name: string;
   verified: boolean;
+  sameUser: boolean;
   address: string;
   callback: string | null
 }

@@ -1,7 +1,8 @@
 // End to end: `agency listen <file>`, reached over real HTTP. Each
 // server is stopped through the handle the test started it with, and has
 // a deadline of its own.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, onTestFailed } from "vitest";
 
 import {
@@ -36,6 +37,9 @@ public node tools(caller: Caller) {
 
 const POLICY = JSON.stringify({ "std::incomingConnection": [{ action: "approve" }] });
 const KEYS = JSON.stringify({ perry: "perry-key" });
+const REJECT_PERRY = JSON.stringify({
+  "std::incomingConnection": [{ match: { name: "perry" }, action: "reject" }],
+});
 
 describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
   let home: Throwaway;
@@ -48,6 +52,7 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
       "offering.agency": offering,
       "policy.json": POLICY,
       "keys.json": KEYS,
+      "reject-perry.json": REJECT_PERRY,
     });
     const cli = startCli(fixture.dir, ["listen", "offering.agency", ...args], {
       AGENCY_HOME: home.dir,
@@ -62,6 +67,22 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
     const line = /Agent server listening on (http:\/\/\S+)/;
     await waitFor(() => line.test(cli.output()), START_MS, "the listening line");
     return line.exec(cli.output())![1];
+  }
+
+  /** The entry `agency listen` wrote in the list of agents, or null. */
+  function entryOf(name: string): { key: string; description: string } | null {
+    const file = path.join(home.dir, "agents", `${name}.json`);
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  }
+
+  /** The status of a Connect as `name` with `key`. */
+  async function connectStatus(address: string, name: string, key: string): Promise<number> {
+    const connected = await fetch(`${address}/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, key }),
+    });
+    return connected.status;
   }
 
   afterEach(async () => {
@@ -143,6 +164,61 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
       expect(await cli.exited).not.toBe(0);
       expect(cli.output()).toContain("AG4002");
       expect(cli.output()).not.toContain("Agent server listening");
+    },
+    TEST_MS,
+  );
+
+  it(
+    "adds itself to the list of agents, and lets in a caller with the list key",
+    async () => {
+      const cli = serve(["--port", "0", "--description", "Greets people."]);
+      const address = await addressOf(cli);
+      const entry = entryOf("offering");
+      expect(entry?.description).toBe("Greets people.");
+      expect(await connectStatus(address, "perry", entry!.key)).toBe(200);
+      expect(await connectStatus(address, "perry", "not-the-key")).toBe(403);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "still rejects a name its policy rejects, when it sends the list key",
+    async () => {
+      const cli = serve(["--port", "0", "--name", "bmo", "--policy", "reject-perry.json"]);
+      const address = await addressOf(cli);
+      const key = entryOf("bmo")!.key;
+      expect(await connectStatus(address, "perry", key)).toBe(403);
+      expect(await connectStatus(address, "finn", key)).toBe(200);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "refuses the list key for a name that has a key in --keys",
+    async () => {
+      const cli = serve(["--port", "0", "--policy", "policy.json", "--keys", "keys.json"]);
+      const address = await addressOf(cli);
+      expect(await connectStatus(address, "perry", entryOf("offering")!.key)).toBe(403);
+      expect(await connectStatus(address, "perry", "perry-key")).toBe(200);
+    },
+    TEST_MS,
+  );
+
+  it(
+    "is in no list when it listens on another address",
+    async () => {
+      const cli = serve([
+        "--port",
+        "0",
+        "--host",
+        "0.0.0.0",
+        "--allowed-host",
+        "bmo.example",
+        "--policy",
+        "policy.json",
+      ]);
+      await addressOf(cli);
+      expect(existsSync(path.join(home.dir, "agents"))).toBe(false);
     },
     TEST_MS,
   );

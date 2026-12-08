@@ -57,7 +57,13 @@ function setUp(options: Options = {}) {
     logger: quiet,
   });
   const run = (overrides: Partial<OfferedRun> = {}): OfferedRun => ({
-    caller: { name: "perry", verified: false, address: "10.0.0.2", callback: null },
+    caller: {
+      name: "perry",
+      verified: false,
+      sameUser: false,
+      address: "10.0.0.2",
+      callback: null,
+    },
     call: { type: "tool", name: "getWorkouts" },
     signal: undefined,
     receivedAt: Date.now(),

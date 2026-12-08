@@ -60,6 +60,47 @@ const STAMPED =
     "",
   ].join("\n");
 
+const PROMPT_LINES = [
+  'import { ensureSystemMessage, systemMessage, threadIsNew } from "std::thread"',
+  "",
+];
+
+// The way a chat node must add its system prompt: on every turn.
+const ENSURED =
+  HEAD +
+  [
+    ...PROMPT_LINES,
+    "public node chat(caller: Caller, message: string) {",
+    '  ensureSystemMessage("You are the ensured agent.")',
+    "  return llm(message)",
+    "}",
+    "",
+  ].join("\n");
+
+// A prompt added only on a new thread. The saved conversation keeps no
+// system messages, and the second turn's thread is not new.
+const ONCE =
+  HEAD +
+  [
+    ...PROMPT_LINES,
+    "public node chat(caller: Caller, message: string) {",
+    "  if (threadIsNew()) {",
+    '    systemMessage("You are the once agent.")',
+    "  }",
+    "  return llm(message)",
+    "}",
+    "",
+  ].join("\n");
+
+/** The system messages of each request the model was sent. */
+function systemTextsOf(requests: string[]): string[][] {
+  return requests.map((request) =>
+    (JSON.parse(request) as { role: string; content: string }[])
+      .filter((message) => message.role === "system")
+      .map((message) => message.content),
+  );
+}
+
 /** A gate a test opens when it wants a waiting model to answer. */
 function gate() {
   let open: () => void = () => {};
@@ -77,6 +118,8 @@ describe("chat with an agent", () => {
       chatty: CHATTY,
       silent: HEAD,
       stamped: STAMPED,
+      ensured: ENSURED,
+      once: ONCE,
     });
   });
 
@@ -131,6 +174,30 @@ describe("chat with an agent", () => {
       "user",
       "assistant",
     ]);
+  });
+
+  describe("a chat node's system prompt", () => {
+    async function twoMessages(name: string): Promise<string[][]> {
+      const compiled = fixture.compiledPath(name);
+      const agent = await agentOn(compiled);
+      const model = await scriptModel(compiled, () => "ok");
+      const { connection } = await agent.connect("tester");
+      for (const message of ["one", "two"]) {
+        await agent.send("POST", "/chat", connection, { message });
+      }
+      return systemTextsOf(model.requests);
+    }
+
+    it("is there on every turn with ensureSystemMessage", async () => {
+      expect(await twoMessages("ensured")).toEqual([
+        ["You are the ensured agent."],
+        ["You are the ensured agent."],
+      ]);
+    });
+
+    it("is missing from the second turn when it is added only on a new thread", async () => {
+      expect(await twoMessages("once")).toEqual([["You are the once agent."], []]);
+    });
   });
 
   it("answers a message", async () => {

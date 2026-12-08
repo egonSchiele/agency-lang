@@ -589,6 +589,12 @@ For each Chat, `agentChat.ts`:
    prompt that holds the time differs every turn. Saved, every turn
    would add one more.
 
+So in a served `chat` node the thread is not new after the first message,
+and the system prompt is not saved. A node must add its prompt on every
+turn with `ensureSystemMessage`. A prompt added only when `threadIsNew()`
+is missing from the second message on. `agentChat.integration.test.ts`
+pins both.
+
 A `chat` node can read its own run's usage with `getModelCosts`,
 `getCost` and `getTokens` from `std::thread`, for a host that records
 what each message cost.

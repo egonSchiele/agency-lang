@@ -147,6 +147,17 @@ const reply = chat(bmo, "How was my week?")?
 
 `chat` fails, and sends nothing, when the connection's `chat` field is false. The same endpoint is also a tool named `chat` that takes one `message`, so `tool(bmo, "chat")` gives you a function to hand to `llm`.
 
+**Add the system prompt on every turn.** Each message runs the `chat` node again, starting from the saved conversation. The saved conversation keeps no system messages, so the thread is not new after the first message, and a prompt added only when `threadIsNew()` is missing from the second message on. Use `ensureSystemMessage`:
+
+```ts
+import { ensureSystemMessage } from "std::thread"
+
+public node chat(caller: Caller, message: string) {
+  ensureSystemMessage("You are BMO, the household assistant.")
+  return llm(message)
+}
+```
+
 The offering side keeps the conversation for each connection. The caller sends only the new message, so it cannot change what was said before. One message is answered at a time on a connection.
 
 ## Who answers an interrupt
@@ -397,7 +408,7 @@ node main(question: string) {
 
 Before each message goes out, `askAgent` asks you: "Ask the agent bmo?" The effect is `std::agents::askAgent`, and its data holds the agent's name, its folder, and the message. "Always allow" pins the name and the folder.
 
-After you approve, `askAgent` reads the list again. It goes on only when the same process still has the name, in the same folder. Otherwise it fails with "No agent named bmo is running". So a question you answer much later is never sent to a port the agent has left. `askAgent` reads the key only at this point, so a checkpoint taken while the question waits holds no key.
+After you approve, `askAgent` reads the list again. It goes on only when the same process still has the name, in the same folder. When the agent restarted while you were being asked, it fails with "bmo restarted while you were being asked, so nothing was sent. Ask again." When the name is gone, it fails with "No agent named bmo is running". So a question you answer much later is never sent to a port the agent has left. `askAgent` reads the key only at this point, so a checkpoint taken while the question waits holds no key.
 
 Then `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. Your other handlers still see both, and a rejection from any of them still wins.
 

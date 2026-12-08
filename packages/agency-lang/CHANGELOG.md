@@ -5,6 +5,7 @@
 - **`agency listen` now joins the list of agents on this machine,** in `~/.agency/agents/`, when it listens on 127.0.0.1, the default. A caller that sends the key from that list arrives as `sameUser: true`, and is let in even with no `--policy`. Before, a program with no policy refused every caller. Pass `--no-list` to listen on 127.0.0.1 without joining the list.
 - **`agency listen` on 127.0.0.1 refuses to start when `~/.agency/agents` cannot be made private** to this user.
 - **The list of `agency agent --listen` sessions moved** from `~/.agency-agent/serving/` to `~/.agency/agents/`. A session started on 0.53 is not found until it restarts.
+- **A `chat` node must add its system prompt on every turn, with `ensureSystemMessage`.** The saved conversation of a chat connection no longer keeps system messages. Before, a prompt that changed each turn piled up. A `chat` node that adds its prompt only when `threadIsNew()` now runs with no prompt from the second message on.
 - **`listAgents` and `askAgent` moved from `std::agents/brains/talktest` to `std::connect`.** `askAgent`'s first parameter is now `agent`.
 
 ### Agents on the same machine
@@ -13,7 +14,6 @@
 - `Caller` gets `sameUser`.
 - `std::connect` gets `connectByName`, `chat`, `listAgents`, `askAgent` and `talkRules`.
 - `PausedCall` gets `deadline`, and `createAgentHandler` and `listen` take `onPausedCallEnded`.
-- A chat connection's saved conversation no longer keeps system messages.
 
 ## Dec 6 2026 — v0.53.0
 

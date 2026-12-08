@@ -303,6 +303,10 @@ export def getCost(): number {
   return _getCost()
 }
 
+/** In a served `chat` node the thread is not new after the first message:
+  each turn starts with the earlier messages. The saved conversation keeps
+  no system messages, so a prompt added only when the thread is new is
+  missing from the second message on. Use `ensureSystemMessage` there. */
 export idempotent def threadIsNew(): boolean {
   """
   True when the current message thread has no messages yet. Use it inside a

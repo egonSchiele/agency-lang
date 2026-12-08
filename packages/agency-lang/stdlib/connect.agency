@@ -412,8 +412,11 @@ export def askAgent(agent: string, message: string, callerName: string = "agency
   // Read again now that it is approved. The answer can come much later,
   // and the agent may have restarted, or left its port to another program.
   const entry = _listEntry(agent)
-  if (entry == null || entry.folder != listed.folder || entry.pid != listed.pid) {
+  if (entry == null || entry.folder != listed.folder) {
     return failure(notRunning)
+  }
+  if (entry.pid != listed.pid) {
+    return failure("${agent} restarted while you were being asked, so nothing was sent. Ask again.")
   }
   handle {
     return sendTo(entry, message, callerName)

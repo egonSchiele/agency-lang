@@ -145,3 +145,19 @@ node declined(agent: string) {
     return approve()
   }
 }
+
+// The user lets askAgent connect and rejects the call itself.
+node askRejected(agent: string) {
+  handle {
+    const asked = askAgent(agent, "hello", callerName: "perry")
+    if (asked is failure(reason)) {
+      return { rejected: asked.rejected, reason: reason }
+    }
+    return { rejected: false, reason: "answered" }
+  } with (intr) {
+    if (intr.effect == "std::agentCall") {
+      return reject("not this call")
+    }
+    return approve()
+  }
+}

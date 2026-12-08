@@ -8,6 +8,7 @@ import {
   approve,
   askAcrossRestart,
   askAsTwoNames,
+  askRejected,
   askWaiting,
   declined,
   byName,
@@ -105,7 +106,8 @@ await new Promise((ready) => oldPortHolder.listen(oldPort, "127.0.0.1", ready));
 bmo = await start();
 const moved = (await respondToInterrupts(waiting, [approve()])).data;
 
-// A question waits while another process takes the name.
+// A question waits while the agent restarts as another process, under the
+// same name.
 const waitingAgain = (await askWaiting("bmo")).data;
 const file = path.join(agentsDir, "bmo.json");
 const taken = { ...JSON.parse(readFileSync(file, "utf8")), pid: process.ppid };
@@ -116,6 +118,27 @@ oldPortHolder.close();
 // Two caller names in one run.
 writeFileSync(file, JSON.stringify({ ...taken, pid: process.pid }), { mode: 0o600 });
 const twoNames = (await askAsTwoNames("bmo")).data;
+
+// A question waits while the agent leaves the list.
+const waitingForGone = (await askWaiting("bmo")).data;
+rmSync(file);
+const goneWhileWaiting = (await respondToInterrupts(waitingForGone, [approve()])).data;
+
+// The user rejects the call. Every request the agent gets is counted, so
+// a checkConnection after the rejection would show.
+const requests = [];
+const counting = { ...quiet, info: (line) => requests.push(line) };
+const strict = await listen(path.resolve("agent.js"), {
+  name: "strict",
+  description: "Counts requests.",
+  logger: counting,
+});
+const rejectedCall = (await askRejected("strict")).data;
+await new Promise((settled) => setTimeout(settled, 100));
+const rejectedCallRequests = requests
+  .filter((line) => / → /.test(line))
+  .map((line) => line.replace(/ → .*/, ""));
+strict.close();
 
 // An agent whose policy declines perry. Neither failure holds its key.
 const grumpy = await listen(path.resolve("agent.js"), {
@@ -143,7 +166,9 @@ process.stderr.write(
     refused,
     unreachable,
     movedWhileWaiting: { keyInCheckpoint, reachedOldPort, ...moved },
-    otherProcessWhileWaiting: otherProcess,
+    restartedWhileWaiting: otherProcess,
+    goneWhileWaiting,
+    rejectedCall: { ...rejectedCall, requests: rejectedCallRequests },
     twoNames,
     declinedConnect,
   })}\n`,

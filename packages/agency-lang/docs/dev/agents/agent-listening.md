@@ -324,7 +324,10 @@ conversation, even after the calling program restarts.
   day. By then the agent may have moved, and any local program may have
   taken its old port. So `askAgent` reads `_listEntry` again once the
   question is approved, and goes on only when the entry names the same
-  folder and the same pid as before. The address it connects to, the key
+  folder and the same pid as before. A new pid under the same name fails
+  with "<agent> restarted while you were being asked, so nothing was sent.
+  Ask again.", so the model asks again, and the user is asked again. A
+  name that is gone fails with "No agent named <agent> is running". The address it connects to, the key
   it sends, and the address its handler approves all come from that
   second read.
 - **A new address gets a new connection.** `askAgent` uses the kept

@@ -65,10 +65,25 @@
       "std::agentCall"
     ]
   },
-  "otherProcessWhileWaiting": {
+  "restartedWhileWaiting": {
+    "reply": "failed: bmo restarted while you were being asked, so nothing was sent. Ask again.",
+    "seen": [
+      "std::agents::askAgent"
+    ]
+  },
+  "goneWhileWaiting": {
     "reply": "failed: No agent named bmo is running on this machine. Call listAgents to see the ones that are.",
     "seen": [
       "std::agents::askAgent"
+    ]
+  },
+  "rejectedCall": {
+    "rejected": true,
+    "reason": "not this call",
+    "requests": [
+      "POST /connect",
+      "GET /tools",
+      "GET /tools/chat"
     ]
   },
   "twoNames": [

@@ -340,6 +340,14 @@ request's signal.
   edits those in place does change what is resumed.
 - **A call that pauses after its caller left is not kept.** The host is
   not told, and nothing is resumed.
+- **`PausedCall.deadline` says when the caller stops waiting:** the time
+  its request arrived plus the wait limit, in milliseconds since the Unix
+  epoch.
+- **`onPausedCallEnded(call, reason)` says a call ended with no answer.**
+  The reason is `"callerLeft"` when the caller closed its request, and
+  `"deadline"` when the wait limit passed. `call` is the object the host
+  was given. It is not called for a call that was answered. A host takes
+  down what it showed its owner.
 - **A reply that cannot be built still answers the caller.** A chat turn's
   save can fail after its resume. The caller then gets a 500, and the
   connection's "one Chat at a time" mark is released.
@@ -575,7 +583,15 @@ For each Chat, `agentChat.ts`:
    the process's own `--messages` seed is not read, so a served process
    never puts its own seed into a caller's conversation.
 2. Reads the first thread back from the node result's `messages`
-   (`firstThreadMessages` in `lib/runtime/seedMessages.ts`) and saves it.
+   (`firstThreadMessages` in `lib/runtime/seedMessages.ts`) and saves it
+   without its system messages (`withoutSystemMessages` in
+   `agentChat.ts`). Each turn's run adds its own system prompt, and a
+   prompt that holds the time differs every turn. Saved, every turn
+   would add one more.
+
+A `chat` node can read its own run's usage with `getModelCosts`,
+`getCost` and `getTokens` from `std::thread`, for a host that records
+what each message cost.
 
 A turn is saved only when it finished. A `chat` node that returns a
 failure leaves the conversation as it was.

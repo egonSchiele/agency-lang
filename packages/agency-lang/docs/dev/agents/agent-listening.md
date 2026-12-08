@@ -179,6 +179,10 @@ The agency home is `AGENCY_HOME`, or `~/.agency`
   an entry whose process has gone.
 - **An entry is trusted to say only what its file name says.** A file
   named `auth.json` that holds another name is ignored (`parseEntry`).
+- **A reader cleans what a model or an approval shows.** `parseEntry`
+  replaces control characters in the description and the folder, and
+  puts each on one line. Any program this user runs could have written
+  the file.
 - **The folder is checked before every use.** The writer uses the attach
   registry's `ensureSessionsDir`. The reader uses the host's
   `privateDir` on a folder that exists. Both require a folder owned by
@@ -216,7 +220,11 @@ file.
 4. Starts the listener on `127.0.0.1`. The key is in a file on this
    machine, so it proves nothing about a caller on another one.
 5. Claims the name and writes the entry.
-6. Removes the entry at process exit and in `close()`.
+6. Removes the entry at process exit and in `close()`. `close()` runs
+   once: a second call, or the exit hook after `close()`, does nothing.
+   So it cannot remove an entry a later `listen` in the same process
+   wrote under the same name. The host has no way to remove an exit hook,
+   so each `listen` leaves one small hook behind.
 
 It returns the `AgentHandle`, plus `name`, `port` and `close`.
 `startListening` is the same function for Agency's own callers. It also
@@ -225,8 +233,8 @@ it, and `_startServing` calls `unref` on it.
 
 `agency listen` calls it when it listens on `127.0.0.1`, the default.
 Its name is `--name`, or the file's base name, and its description is
-`--description`. With any other `--host`, and on Windows, it builds the
-handler itself as before and joins no list.
+`--description`. With `--no-list`, with any other `--host`, and on
+Windows, it builds the handler itself as before and joins no list.
 
 ## Who may connect
 
@@ -259,10 +267,9 @@ owner only. A caller that sends that key arrives as
 
 The key reaches Agency code as a value (`_listEntry`), because `connect`
 takes it as an argument. No tool returns it and no interrupt shows it.
-`askAgent` reads the entry before it asks the user, so the key is in the
-run's state while the question waits, and in a checkpoint taken then.
-Whoever can read that checkpoint is this user, who can read the list too.
-Once the run has connected, every checkpoint holds the connection's
+Before it asks the user, `askAgent` reads only the folder and the pid
+(`_listedAgent`), so a checkpoint taken while the question waits holds no
+key. Once the run has connected, every checkpoint holds the connection's
 secret, as it does for every connection a run has
 (`agent-connections.md`, "The connections a run holds").
 
@@ -303,17 +310,28 @@ wins.
 checkpoints, so a second question continues the first one's
 conversation, even after the calling program restarts.
 
-- **A new address gets a new connection.** `askAgent` reads the entry
-  once per call, and uses the kept connection only while its address is
-  the entry's. Without the check, a chat would keep sending to an old
-  port, and could send the connection's secret to whatever program
-  listens there now.
+- **The entry is read again after the approval.** An approval can wait
+  for a long time, and a run can resume it in another process the next
+  day. By then the agent may have moved, and any local program may have
+  taken its old port. So `askAgent` reads `_listEntry` again once the
+  question is approved, and goes on only when the entry names the same
+  folder and the same pid as before. The address it connects to, the key
+  it sends, and the address its handler approves all come from that
+  second read.
+- **A new address gets a new connection.** `askAgent` uses the kept
+  connection only while its address is the entry's. Without the check, a
+  chat would keep sending to an old port, and could send the connection's
+  secret to whatever program listens there now.
+- **One connection per agent and caller name.** `connections` is keyed by
+  both, so a run that offers `askAgent` under two caller names gets two
+  connections, and the other agent sees the right name on each.
 - **A refused connection is made again once.** When the message fails,
   `askAgent` calls `checkConnection`. On `"refused"` it connects again,
   sends the message once more, and starts its result with "<agent> did
   not have this chat's earlier questions, so it started over." On
   `"accepted"` or `"unreachable"` it returns the first failure as it
-  was, so a rejected call keeps its rejected flag.
+  was. A rejected call is returned at once, with its rejected flag, and
+  no check is sent.
 
 ## The calling side is also a trial brain
 

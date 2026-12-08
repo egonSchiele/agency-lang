@@ -201,7 +201,20 @@ const agent = await createAgentHandler("dist/bmo.js", {
 await agent.respondToInterrupts(interrupts, [{ type: "approve" }])
 ```
 
-This is the same loop as [responding to interrupts from TypeScript](/guide/interrupts-from-typescript): the run stops, you are handed its interrupts, and you resume it with one response for each. `call` says what was called: `{ type: "tool", name: "getWorkouts" }` or `{ type: "chat" }`.
+This is the same loop as [responding to interrupts from TypeScript](/guide/interrupts-from-typescript): the run stops, you are handed its interrupts, and you resume it with one response for each. `call` says what was called: `{ type: "tool", name: "getWorkouts" }` or `{ type: "chat" }`. `deadline` is when the caller stops waiting, in milliseconds since the Unix epoch.
+
+When a paused call ends with no answer, `onPausedCallEnded` tells you, so you can take the card down:
+
+```ts
+const agent = await createAgentHandler("dist/bmo.js", {
+  policy,
+  onUnansweredInterrupts: showCard,
+  onPausedCallEnded: (call, reason) => {
+    // reason is "callerLeft" or "deadline".
+    removeCard(call.interrupts)
+  },
+})
+```
 
 `agent.handle` answers one request. The simplest way to give it requests is the listener `agency listen` uses:
 
@@ -301,7 +314,7 @@ It also writes this file, which only you can read:
 }
 ```
 
-The folder is `~/.agency/agents`, or `agents` under `AGENCY_HOME` when you set it. `listen` deletes the file when the process exits, and when you call `bmo.close()`. If the process crashes, the next program that reads the list deletes it.
+The folder is `~/.agency/agents`, or `agents` under `AGENCY_HOME` when you set it. `listen` deletes the file when the process exits, and when you call `bmo.close()`. A second `close()` does nothing. If the process crashes, the next program that reads the list deletes it.
 
 If a running program already has the name `bmo`, the second one gets `bmo-2`. `bmo.name` says which name it got.
 
@@ -314,7 +327,7 @@ If a running program already has the name `bmo`, the second one gets `bmo-2`. `b
 | `folder` | the current folder | The folder the entry names. |
 | `port` | 0, any free port | The port on 127.0.0.1. |
 | `keepKey` | false | Keep the key in `~/.agency/agents/<name>.key` across restarts. |
-| `policy`, `keys`, `keyHashes`, `onUnansweredInterrupts`, `logger` | | As `createAgentHandler` takes them. |
+| `policy`, `keys`, `keyHashes`, `onUnansweredInterrupts`, `onPausedCallEnded`, `logger` | | As `createAgentHandler` takes them. |
 | `allowedHosts` | | As `startListener` takes them. |
 
 **The description is for another agent's model.** That model reads it to decide which agent to ask, so say what your program knows about.
@@ -327,7 +340,7 @@ If a running program already has the name `bmo`, the second one gets `bmo-2`. `b
 agency listen bmo.agency --name bmo --description "BMO, the household assistant."
 ```
 
-Without `--name`, the name is the file's base name: `bmo` for `bmo.agency`. With `--host` set to another address, the program is not added to the list.
+Without `--name`, the name is the file's base name: `bmo` for `bmo.agency`. With `--host` set to another address, the program is not added to the list. To listen on 127.0.0.1 without joining the list, pass `--no-list`.
 
 ### Who may connect
 
@@ -384,14 +397,16 @@ node main(question: string) {
 
 Before each message goes out, `askAgent` asks you: "Ask the agent bmo?" The effect is `std::agents::askAgent`, and its data holds the agent's name, its folder, and the message. "Always allow" pins the name and the folder.
 
-After you approve, `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. Your other handlers still see both, and a rejection from any of them still wins.
+After you approve, `askAgent` reads the list again. It goes on only when the same process still has the name, in the same folder. Otherwise it fails with "No agent named bmo is running". So a question you answer much later is never sent to a port the agent has left. `askAgent` reads the key only at this point, so a checkpoint taken while the question waits holds no key.
 
-`askAgent` keeps one connection to each agent for the rest of the run. The run's checkpoint holds it, so the other agent remembers earlier questions, even after your program restarts. It connects again in two cases:
+Then `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. Your other handlers still see both, and a rejection from any of them still wins.
+
+`askAgent` keeps one connection to each agent, for each `callerName`, for the rest of the run. The run's checkpoint holds it, so the other agent remembers earlier questions, even after your program restarts. It connects again in two cases:
 
 1. The agent now listens on another port. The other agent starts a new conversation.
 2. The agent refuses the kept connection, for example because its key changed. `askAgent` connects again once, and its result starts with "bmo did not have this chat's earlier questions, so it started over."
 
-When the agent does not answer at all, `askAgent` returns the failure.
+When the agent does not answer at all, or you rejected the call, `askAgent` returns the failure.
 
 **A call waits at most 30 minutes in all.** That includes the other agent's own work. If the other agent asks its owner to approve something, the owner has 30 minutes minus that work to answer.
 

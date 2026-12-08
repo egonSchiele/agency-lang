@@ -5,8 +5,20 @@ import type { Caller } from "../../runtime/connections/messages.js";
 
 const HOME = "/home/me/.agency";
 
-const perry: Caller = { name: "perry", verified: true, address: "10.0.0.2", callback: null };
-const stranger: Caller = { name: "x", verified: false, address: "10.0.0.9", callback: null };
+const perry: Caller = {
+  name: "perry",
+  verified: true,
+  sameUser: false,
+  address: "10.0.0.2",
+  callback: null,
+};
+const stranger: Caller = {
+  name: "x",
+  verified: false,
+  sameUser: false,
+  address: "10.0.0.9",
+  callback: null,
+};
 
 function setup() {
   const host = memoryHost({ variables: { AGENCY_HOME: HOME }, files: {} });
@@ -62,5 +74,15 @@ describe("the connection store", () => {
     const messages = [{ role: "user" as const, content: "hello" }];
     await store.saveMessages(made.id, messages);
     expect((await store.open(made.id, made.secret))?.messages).toEqual(messages);
+  });
+
+  it("reads a connection stored before callers had sameUser as not the same user", async () => {
+    const { host, store } = setup();
+    const made = await store.create(perry, "key-hash");
+    const root = await host.files.root(`${HOME}/connections/${made.id}`);
+    const stored = JSON.parse(await host.files.readText(root, "connection.json"));
+    delete stored.caller.sameUser;
+    await host.files.writeText(root, "connection.json", JSON.stringify(stored));
+    expect((await store.open(made.id, made.secret))?.caller.sameUser).toBe(false);
   });
 });

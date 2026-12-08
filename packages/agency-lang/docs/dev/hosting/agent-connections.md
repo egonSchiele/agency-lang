@@ -60,6 +60,7 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/serve/agent/agentServer.ts` | The HTTP listener in front of a handler, `startListener`. Exported from `agency-lang/serve`. |
 | `lib/serve/agent/provesName.ts` | Checking a caller's key against a held key or a held hash. |
 | `lib/cli/serveAgent.ts` | `agency listen`. |
+| `lib/serve/agent/listen.ts` | `listen`: serve a program on 127.0.0.1 and add it to the list of agents on this machine. Exported from `agency-lang/serve`. See `docs/dev/agents/agent-listening.md`. |
 | `stdlib/connect.agency` | `std::connect`: `connect`, `tool`, the `Caller` and `Connection` types, and the three effects. |
 
 ## The `public` modifier
@@ -143,6 +144,11 @@ Connect builds a `Caller`:
   picks the name and `keys["constructor"]` is a function.
   The serving side holds a key in `keys`, or a hash of one in `keyHashes`.
   See "Keys and key hashes".
+- `sameUser` is true when the caller sent the list key: the key in the
+  program's entry in `<agency home>/agents/`, which `listen` writes. The
+  name is still what the caller said, and `verified` stays false. A
+  program that is not in the list has no list key, so its callers are
+  never `sameUser`. See `docs/dev/agents/agent-listening.md`.
 - `address` is where the request came from. An app behind a reverse proxy
   must pass the caller's own address in `AgentRequest.address`.
 - `callback` is an address the caller gave, or `null`.
@@ -153,7 +159,8 @@ The connection is then checked against the serving policy.
 exists when a Connect message arrives, so there is nowhere to raise an
 interrupt. The handler builds a record with that effect name and the
 caller as its data, and passes it to `checkPolicyExplicit`. A rule
-approves or rejects it by the caller's name, address, or `verified` flag.
+approves or rejects it by the caller's name, address, `verified` flag, or
+`sameUser` flag.
 No `handle` block ever sees it. With no matching rule the connection is
 refused.
 
@@ -177,8 +184,11 @@ the server that made it, and the keys and the policy can change in
 between. `stillWelcome` in `agentHandler.ts` refuses a connection that
 would not be made today:
 
-- A caller verified by a key is refused once that key is removed or
-  changed. The connection stores a hash of the key that verified it.
+- A caller let in by a key is refused once that key is removed or
+  changed. The connection stores a hash of the key that let it in: the
+  key held for its name, or the list key (`keyStillHolds` in
+  `provesName.ts`).
+- A `sameUser` caller is refused once its name gets a key of its own.
 - A caller the policy no longer approves is refused.
 
 Both get the same 401, and the caller has to connect again.
@@ -203,8 +213,13 @@ const agent = await createAgentHandler(compiledPath, { policy, keyHashes });
 - **Both are compared as hashes** (`lib/serve/agent/provesName.ts`).
   `provesName` hashes the key the caller sent and compares it, in constant
   time, with `heldKeyHash`: the hash of the held key, or the held hash
-  itself. A connection already stored `heldKeyHash` for the key that
-  verified it, so `stillWelcome` works the same for both.
+  itself. It returns which key matched, `{ by: "name", keyHash }` or
+  `{ by: "list", keyHash }`, or null. Connect stores that `keyHash`, so
+  `stillWelcome` works the same for a held key, a held hash, and the list
+  key.
+- **The list key never proves a name that has a key of its own.** A
+  Connect that sends the list key under such a name gets a 403, whatever
+  the policy says (`misusesListKey`).
 - **`hashKey` is a plain SHA-256 with no salt.** That protects a long
   random key and nothing shorter. A host makes the key itself and never
   stores the hash of one a person typed.
@@ -224,7 +239,8 @@ const agent = await createAgentHandler(compiledPath, { policy, keyHashes });
 
 Three things about how a policy rule matches a caller:
 
-- A pattern is a string, so a rule on the flag is `"verified": "true"`.
+- A pattern is a string, so a rule on a flag is `"verified": "true"` or
+  `"sameUser": "true"`.
   A policy file with `true` fails validation. A policy object an app
   passes to `createAgentHandler` is not validated, and a boolean there
   never matches.
@@ -324,6 +340,14 @@ request's signal.
   edits those in place does change what is resumed.
 - **A call that pauses after its caller left is not kept.** The host is
   not told, and nothing is resumed.
+- **`PausedCall.deadline` says when the caller stops waiting:** the time
+  its request arrived plus the wait limit, in milliseconds since the Unix
+  epoch.
+- **`onPausedCallEnded(call, reason)` says a call ended with no answer.**
+  The reason is `"callerLeft"` when the caller closed its request, and
+  `"deadline"` when the wait limit passed. `call` is the object the host
+  was given. It is not called for a call that was answered. A host takes
+  down what it showed its owner.
 - **A reply that cannot be built still answers the caller.** A chat turn's
   save can fail after its resume. The caller then gets a 500, and the
   connection's "one Chat at a time" mark is released.
@@ -373,7 +397,8 @@ terminal with the prompt `agency run --interactive` shows.
 - **The caller's name is shown as data.** The caller chose it, so
   `callerLabel` replaces its control characters, quotes it, and says
   whether a key proved it: `"perry" (verified) called the tool
-  getWorkouts.` The log lines in `pausedCalls.ts` use the same label.
+  getWorkouts.` A caller that sent the list key is
+  `"perry" (same user, not verified)`. The log lines in `pausedCalls.ts` use the same label.
 - The prompt's message can hold a caller's argument, when a tool builds
   its message from one. `formatInterruptPrompt` replaces the message's
   control characters for every prompt, so no message can move the cursor
@@ -558,7 +583,21 @@ For each Chat, `agentChat.ts`:
    the process's own `--messages` seed is not read, so a served process
    never puts its own seed into a caller's conversation.
 2. Reads the first thread back from the node result's `messages`
-   (`firstThreadMessages` in `lib/runtime/seedMessages.ts`) and saves it.
+   (`firstThreadMessages` in `lib/runtime/seedMessages.ts`) and saves it
+   without its system messages (`withoutSystemMessages` in
+   `agentChat.ts`). Each turn's run adds its own system prompt, and a
+   prompt that holds the time differs every turn. Saved, every turn
+   would add one more.
+
+So in a served `chat` node the thread is not new after the first message,
+and the system prompt is not saved. A node must add its prompt on every
+turn with `ensureSystemMessage`. A prompt added only when `threadIsNew()`
+is missing from the second message on. `agentChat.integration.test.ts`
+pins both.
+
+A `chat` node can read its own run's usage with `getModelCosts`,
+`getCost` and `getTokens` from `std::thread`, for a host that records
+what each message cost.
 
 A turn is saved only when it finished. A `chat` node that returns a
 failure leaves the conversation as it was.
@@ -592,7 +631,10 @@ name with a fixed description that takes one `message`, and
 
 ## The calling side
 
-`connect` and `tool` are in `stdlib/connect.agency`. The requests are in
+`connect` and `tool` are in `stdlib/connect.agency`. So are `chat`, and
+the functions that read the list of agents on this machine
+(`listAgents`, `connectByName`, `askAgent`), which
+`docs/dev/agents/agent-listening.md` covers. The requests are in
 `lib/runtime/connections/agentClient.ts`, as functions that take a
 `fetch` and a signal, so their tests script the network with no run.
 `lib/stdlib/connect.ts` gives them the run's network and signal.

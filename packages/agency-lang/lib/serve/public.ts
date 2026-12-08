@@ -7,7 +7,13 @@ export type { ServeHandler, CreateServeHandlerOptions } from "./createServeHandl
 export { createAgentHandler } from "./agent/createAgentHandler.js";
 export type { AgentHandlerOptions } from "./agent/createAgentHandler.js";
 export type { AgentHandle, AgentHandler, AgentRequest, AgentReply } from "./agent/agentHandler.js";
-export type { AnswerOutcome, OnUnansweredInterrupts, PausedCall } from "./agent/pausedCalls.js";
+export type {
+  AnswerOutcome,
+  OnPausedCallEnded,
+  OnUnansweredInterrupts,
+  PausedCall,
+  PausedCallEndReason,
+} from "./agent/pausedCalls.js";
 export type { ConnectionStore, StoredConnection } from "./agent/connectionStore.js";
 export type { Caller } from "../runtime/connections/messages.js";
 // The HTTP listener in front of an agent handler, for an app that makes
@@ -16,6 +22,10 @@ export type { Caller } from "../runtime/connections/messages.js";
 // reply alive.
 export { startListener, DEFAULT_AGENT_PORT } from "./agent/agentServer.js";
 export type { ListenerConfig } from "./agent/agentServer.js";
+// Serve a program to other agents on this machine, and add it to the list
+// in `<agency home>/agents/` (docs/dev/agents/agent-listening.md).
+export { listen } from "./agent/listen.js";
+export type { ListenOptions, Listening } from "./agent/listen.js";
 // What a host stores in `keyHashes` for a key it made.
 export { hashKey } from "./agent/provesName.js";
 export { collectServeMetadata } from "./metadata.js";

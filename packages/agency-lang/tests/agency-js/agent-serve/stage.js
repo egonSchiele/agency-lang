@@ -7,14 +7,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ToolCall } from "smoltalk";
 import { callTool, openConnection } from "../../../dist/lib/runtime/connections/agentClient.js";
-import {
-  _servingAddress,
-  _servingAgents,
-  _startServing,
-} from "../../../dist/lib/stdlib/agentServe.js";
+import { _startServing } from "../../../dist/lib/stdlib/agentServe.js";
+import { _listEntry, _servingAgents } from "../../../dist/lib/stdlib/agentList.js";
 
 const project = process.env.SERVE_PROJECT;
-const home = process.env.AGENCY_AGENT_HOME;
+const agencyHome = process.env.AGENCY_HOME;
 // What a session hands its answering runs when it starts to serve.
 const settings = { model: "", provider: "", context: "Answer in one line." };
 
@@ -70,10 +67,10 @@ const first = await _startServing("", settings);
 const second = await _startServing("", settings);
 const named = await _startServing("My Billing App!", settings);
 
-const where = _servingAddress(first);
+const where = await _listEntry(first);
 const deps = { fetch: globalThis.fetch, signal: new AbortController().signal };
 const connect = (key) =>
-  openConnection(deps, { address: where.address, name: where.caller, key, callback: "" });
+  openConnection(deps, { address: where.address, name: "agency-agent", key, callback: "" });
 
 const wrongKey = await connect("not-the-key");
 const noKey = await connect("");
@@ -86,18 +83,18 @@ const again = await ask("and how many is that?");
 const broke = await ask("explode");
 const afterwards = await ask("still there?");
 
-// The talktest brain's own tool, from Agency code, against the same session.
+// std::connect's askAgent, from Agency code, against the same session.
 const { askTwice, connectRejected, whatTheQuestionShows } = await import("./agent.js");
 const asked = await askTwice(first);
 const rejected = await connectRejected(first);
 const shown = await whatTheQuestionShows(first);
 
-const entryMode = statSync(path.join(home, "serving", `${first}.json`)).mode & 0o777;
+const entryMode = statSync(path.join(agencyHome, "agents", `${first}.json`)).mode & 0o777;
 
 process.stderr.write(
   `RESULT=${JSON.stringify({
     names: [first, second, named],
-    listedWithoutItself: _servingAgents().length,
+    listedWithoutItself: (await _servingAgents()).length,
     wrongKeyRefused: wrongKey.success === false,
     noKeyRefused: noKey.success === false,
     offered: opened.success ? opened.connection.offered.length : -1,

@@ -2,24 +2,14 @@
 // on this machine can ask about its folder. See
 // docs/dev/agents/agent-listening.md.
 import * as fs from "fs";
-import type http from "http";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
 import type { Logger } from "../../logger.js";
 import { currentHost } from "../../runtime/currentHost.js";
-import type { Policy } from "../../runtime/policy.js";
 import { processSlot } from "../../runtime/processSlot.js";
-import { startListener } from "./agentServer.js";
-import { createAgentHandler } from "./createAgentHandler.js";
-import {
-  SERVED_CALLER,
-  claimEntry,
-  newKey,
-  removeEntry,
-  servingName,
-  usableServingDir,
-} from "./servingRegistry.js";
+import { startListening } from "./listen.js";
+import { usableServingDir } from "./servingRegistry.js";
 
 /** What every answering run is given: the model the session resolved when
  *  it started, and the user's instructions. An answering run is a run of
@@ -32,11 +22,6 @@ const NO_SETTINGS: ServedSettings = { model: "", provider: "", context: "" };
  *  handler, which gives a node only the caller and the message, so the
  *  settings reach it through here. */
 const served = processSlot<ServedSettings>("agency.agentServing.settings", () => NO_SETTINGS);
-
-/** Only a caller that sent the registry's key may connect. */
-const SERVING_POLICY: Policy = {
-  "std::incomingConnection": [{ match: { verified: "true" }, action: "approve" }],
-};
 
 /** The compiled program that answers, which ships beside the agent. */
 function servedProgram(): string {
@@ -68,16 +53,6 @@ function quietLogger(errorFile: string, source: string): Logger {
   };
 }
 
-function listening(server: http.Server): Promise<number> {
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.once("listening", () => {
-      const bound = server.address();
-      resolve(typeof bound === "object" && bound !== null ? bound.port : 0);
-    });
-  });
-}
-
 /**
  * Start answering other agents, and return the name this session is
  * reached by. `wanted` is the name the user asked for, or "" for the
@@ -89,37 +64,25 @@ export async function _startServing(wanted: string, settings: ServedSettings): P
   if ("refused" in usable) {
     throw new Error(usable.refused);
   }
-  const { dir } = usable;
   const folder = host.system.cwd();
-  const pid = process.pid;
-  const key = newKey();
-  const logger = quietLogger(path.join(dir, ERROR_LOG), `${folder} (pid ${pid})`);
+  const logger = quietLogger(path.join(usable.dir, ERROR_LOG), `${folder} (pid ${process.pid})`);
   served.set(settings);
 
-  const agent = await createAgentHandler(servedProgram(), {
-    policy: SERVING_POLICY,
-    keys: { [SERVED_CALLER]: key },
-    logger,
-    host,
-  });
-  // Port 0: the system picks a free one. Loopback only.
-  const server = startListener({ handler: agent.handle, port: 0, logger });
-  const port = await listening(server);
+  // No policy of its own: only the list rule, so only a caller that read
+  // the list's key may connect. A new key each start, and any free port.
+  const { listening, server } = await startListening(
+    servedProgram(),
+    {
+      name: wanted === "" ? path.basename(folder) : wanted,
+      description: `An agent in ${folder}. It can read that folder and cannot change it.`,
+      folder,
+      logger,
+    },
+    { host },
+  );
   // The listener must not keep a finished session's process alive.
   server.unref();
-
-  let entry;
-  try {
-    const wantedName = servingName(wanted === "" ? path.basename(folder) : wanted);
-    entry = claimEntry(dir, wantedName, (name) => ({ name, port, pid, folder, key }));
-  } catch (error) {
-    // No entry, so nobody can find the listener. Do not leave it open.
-    server.close();
-    throw error;
-  }
-  const { name } = entry;
-  host.system.onExit(() => removeEntry(dir, name, pid));
-  return name;
+  return listening.name;
 }
 
 /** What an answering run in this process is given. For `served.agency`. */

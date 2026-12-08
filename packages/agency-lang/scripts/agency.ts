@@ -3136,6 +3136,18 @@ export function createProgram(deps: CliDependencies = {}): Command {
       "-i, --interactive",
       "Ask at this terminal about an interrupt a caller's tool raises that the policy does not settle. Without it, such an interrupt is rejected.",
     )
+    .option(
+      "--name <name>",
+      "The name other agents on this machine find the program by (default: the file's base name). Only on 127.0.0.1.",
+    )
+    .option(
+      "--description <text>",
+      "One line about what the program is for, which the model of an agent that lists it reads. Only on 127.0.0.1.",
+    )
+    .option(
+      "--no-list",
+      "Listen on 127.0.0.1 without joining the list of agents on this machine, so only the policy decides who connects.",
+    )
     .action(async (file: string, options: ServeAgentOptions) => {
       await serveAgent(file, options);
     });

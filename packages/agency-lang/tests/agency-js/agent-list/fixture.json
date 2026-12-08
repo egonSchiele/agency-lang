@@ -1,0 +1,98 @@
+{
+  "listed": [
+    {
+      "name": "other",
+      "description": "Another program.",
+      "folder": "/code/other"
+    }
+  ],
+  "byName": {
+    "reply": "REPLY hello (caller perry, sameUser true)",
+    "seen": [
+      "std::connect",
+      "std::agentCall"
+    ]
+  },
+  "byNameMissing": {
+    "reason": "No agent named nobody-here is running on this machine.",
+    "seen": []
+  },
+  "noChat": "The agent at http://127.0.0.1:<port> does not offer chat.",
+  "newPort": {
+    "first": "REPLY one (caller perry, sameUser true)",
+    "second": "REPLY two (caller perry, sameUser true)",
+    "seen": [
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall",
+      "test::wait",
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall"
+    ]
+  },
+  "refused": {
+    "first": "REPLY one (caller perry, sameUser true)",
+    "second": "bmo did not have this chat's earlier questions, so it started over.\n\nREPLY two (caller perry, sameUser true)",
+    "seen": [
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall",
+      "test::wait",
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall"
+    ]
+  },
+  "unreachable": {
+    "first": "REPLY one (caller perry, sameUser true)",
+    "second": "failed: Could not reach an agent at `http://127.0.0.1:<port>`.",
+    "seen": [
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall",
+      "test::wait",
+      "std::agents::askAgent"
+    ]
+  },
+  "movedWhileWaiting": {
+    "keyInCheckpoint": false,
+    "reachedOldPort": 0,
+    "reply": "REPLY waited (caller perry, sameUser true)",
+    "seen": [
+      "std::agents::askAgent",
+      "std::connect",
+      "std::agentCall"
+    ]
+  },
+  "restartedWhileWaiting": {
+    "reply": "failed: bmo restarted while you were being asked, so nothing was sent. Ask again.",
+    "seen": [
+      "std::agents::askAgent"
+    ]
+  },
+  "goneWhileWaiting": {
+    "reply": "failed: No agent named bmo is running on this machine. Call listAgents to see the ones that are.",
+    "seen": [
+      "std::agents::askAgent"
+    ]
+  },
+  "rejectedCall": {
+    "rejected": true,
+    "reason": "not this call",
+    "requests": [
+      "POST /connect",
+      "GET /tools",
+      "GET /tools/chat"
+    ]
+  },
+  "twoNames": [
+    "REPLY one (caller perry, sameUser true)",
+    "REPLY two (caller finn, sameUser true)"
+  ],
+  "declinedConnect": {
+    "askAgent": "Could not connect to the agent grumpy: The agent at `http://127.0.0.1:<port>` declined the connection.",
+    "connectByName": "Could not connect to the agent grumpy: The agent at `http://127.0.0.1:<port>` declined the connection.",
+    "keyInEither": false
+  }
+}

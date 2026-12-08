@@ -36,6 +36,11 @@ export const callerSchema = z
     name: z.string(),
     /** True when the caller proved the name with a key. */
     verified: z.boolean(),
+    /** True when the caller sent the key from this program's entry in
+     *  `<agency home>/agents/`. It could read that folder, so it runs as
+     *  the same user on this machine. The name is still only what it said.
+     *  A connection stored before this field existed reads as false. */
+    sameUser: z.boolean().default(false),
     /** Where the request came from. */
     address: z.string(),
     /** An address where the caller is itself open for connections. */

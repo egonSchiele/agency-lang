@@ -38,7 +38,7 @@ const ran = spawnSync(process.execPath, ["./stage.js"], {
 
 const found = /RESULT=(.*)/.exec(ran.stderr)?.[1];
 const result = found ? JSON.parse(found) : { failed: ran.stderr.slice(-2000) };
-const serving = path.join(home, "serving");
+const serving = path.join(agencyHome, "agents");
 const entriesLeft = existsSync(serving)
   ? readdirSync(serving).filter((file) => file.endsWith(".json"))
   : [];

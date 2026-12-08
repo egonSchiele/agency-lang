@@ -3,10 +3,11 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { safeDeleteDirectoryWithin } from "../../utils.js";
 import {
+  MAX_DESCRIPTION_LENGTH,
   claimEntry,
+  entryDescription,
   liveEntries,
   newKey,
-  otherServingAgents,
   removeEntry,
   servingName,
   type ServingEntry,
@@ -30,6 +31,7 @@ describe("the registry of serving agents", () => {
     name: "auth",
     port: 8701,
     pid: process.pid,
+    description: "The auth service.",
     folder: "/code/auth",
     key: "k",
     ...overrides,
@@ -112,14 +114,6 @@ describe("the registry of serving agents", () => {
     expect(liveEntries(dir)).toEqual([]);
   });
 
-  it("lists the other sessions, without their keys and without the caller's own", () => {
-    claim("auth");
-    claim("billing", { folder: "/code/billing", pid: process.ppid });
-    expect(otherServingAgents(dir, process.pid)).toEqual([
-      { name: "billing", folder: "/code/billing" },
-    ]);
-  });
-
   describe("removing an entry", () => {
     it("removes a session's own", () => {
       claim("auth");
@@ -131,6 +125,22 @@ describe("the registry of serving agents", () => {
       claim("auth", { pid: process.ppid });
       removeEntry(dir, "auth", process.pid);
       expect(files()).toEqual(["auth.json"]);
+    });
+  });
+
+  describe("a description", () => {
+    it("is one line with its control characters replaced", () => {
+      expect(entryDescription("  BMO:\n workouts,\tlists \x1b[2J ")).toBe(
+        "BMO: workouts, lists \uFFFD[2J",
+      );
+    });
+
+    it("is cut to the longest an entry holds, by character", () => {
+      const long = "🍕".repeat(MAX_DESCRIPTION_LENGTH + 10);
+      const cut = entryDescription(long);
+      expect(Array.from(cut)).toHaveLength(MAX_DESCRIPTION_LENGTH);
+      claim("auth", { description: cut });
+      expect(liveEntries(dir)[0].description).toBe(cut);
     });
   });
 

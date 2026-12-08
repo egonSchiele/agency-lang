@@ -32,6 +32,12 @@ An agent offers tools with a `public node tools`. The node receives the
   the caller also sent the key the serving side has for that name, so check
   `verified` before trusting `name`.
 
+  `sameUser` is true when the caller sent the key from the program's entry
+  in `~/.agency/agents/`, which `listen` writes. Only a program that can
+  read that folder has the key, so the caller runs as the same user on the
+  same machine. Its `name` is still only what it said, and `verified` stays
+  false.
+
   Another program connects with `connect` and sees what it is offered:
 
   ```agency
@@ -48,6 +54,28 @@ An agent offers tools with a `public node tools`. The node receives the
   Connecting adds nothing to a model's context. What another agent sends
   back is text that agent wrote, so treat it as you would a web page.
 
+  ## Agents on this machine
+
+  A program that calls `listen` from `agency-lang/serve`, or is served with
+  `agency listen`, is in the list in `~/.agency/agents/`. Another program
+  on the same machine finds it there by name, with no address or key to
+  type:
+
+  ```agency
+  import { chat, connectByName, listAgents } from "std::connect"
+
+  node main() {
+    for (agent in listAgents()) {
+      print(agent.name + ": " + agent.description)
+    }
+    const bmo = connectByName("bmo", callerName: "perry")?
+    return chat(bmo, "How many workouts did I do this week?")
+  }
+  ```
+
+  `askAgent` does both steps, keeps the connection, and asks you first. It
+  is the tool to give a model, with `talkRules` as its instructions.
+
 ## Types
 
 ### Caller
@@ -59,12 +87,13 @@ The agent on the other end of a connection, as the offering side sees it.
 export type Caller = {
   name: string;
   verified: boolean;
+  sameUser: boolean;
   address: string;
   callback?: string
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L60))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L89))
 
 ### OfferedTool
 
@@ -78,7 +107,7 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L100))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L131))
 
 ### Connection
 
@@ -100,7 +129,7 @@ export type Connection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L110))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L141))
 
 ### ConnectionStatus
 
@@ -119,7 +148,24 @@ What the other agent says about a connection.
 export type ConnectionStatus = "accepted" | "refused" | "unreachable"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L159))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L201))
+
+### OtherAgent
+
+An agent running on this machine that you can ask, as `listAgents`
+  returns it.
+
+```ts
+/** An agent running on this machine that you can ask, as `listAgents`
+  returns it. */
+export type OtherAgent = {
+  name: string;
+  description: string;
+  folder: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L312))
 
 ## Effects
 
@@ -137,7 +183,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L72))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L102))
 
 ### std::agentCall
 
@@ -153,31 +199,69 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L80))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L110))
 
 ### std::incomingConnection
 
 Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
   file given to `agency listen` approves or rejects it by the
-  caller's name, address, or `verified` flag.
+  caller's name, address, `verified` flag, or `sameUser` flag.
 
 ```ts
 /**
   Checked against the serving policy when another agent asks to connect.
   It is never raised, so a handler cannot answer it. A rule in the policy
   file given to `agency listen` approves or rejects it by the
-  caller's name, address, or `verified` flag.
+  caller's name, address, `verified` flag, or `sameUser` flag.
 */
 effect std::incomingConnection {
   name: string;
   verified: boolean;
+  sameUser: boolean;
   address: string;
   callback?: string
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L92))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L122))
+
+### std::agents::askAgent
+
+Raised before this agent asks another agent on this machine a
+  question. It names the agent the way the user knows it. An "always
+  approve" pins the name and the folder, so it still holds after that
+  agent restarts on another port.
+
+```ts
+/** Raised before this agent asks another agent on this machine a
+  question. It names the agent the way the user knows it. An "always
+  approve" pins the name and the folder, so it still holds after that
+  agent restarts on another port. */
+@always(name, folder)
+effect std::agents::askAgent {
+  name: string;
+  folder: string;
+  message: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L333))
+
+## Constants
+
+### talkRules
+
+What to tell a model that has `listAgents` and `askAgent`.
+
+```ts
+/** What to tell a model that has `listAgents` and `askAgent`. */
+export static const talkRules = """
+Other agents may be running on this machine. listAgents names them and says what each is for. askAgent sends one a message and returns its reply. Use them when the user names another agent, or asks about something another agent's description covers.
+"""
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L340))
 
 ## Functions
 
@@ -209,7 +293,7 @@ Connect to another Agency agent at a web address. Returns the connection and the
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L118))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L149))
 
 ### checkConnection
 
@@ -229,7 +313,7 @@ Ask the other agent whether it still accepts a connection. Use it after a call f
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L162))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L204))
 
 ### tool
 
@@ -252,4 +336,123 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L172))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L214))
+
+### chat
+
+```ts
+chat(
+  connection: Connection,
+  message: string,
+): Result<string> raises <std::agentCall>
+```
+
+Send a message to the chat of an agent you are connected to, and return its reply. It remembers the earlier messages on this connection. Fails when the agent does not offer chat.
+
+The same as `tool(connection, "chat")` and a call of that tool with
+  the message, in one step.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| connection | [Connection](#connection) |  | The connection connect or connectByName returned. |
+| message | `string` |  | The message to send. |
+
+**Returns:** `Result<string>`
+
+**Throws:** `std::agentCall`
+
+**Needs:** `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L252))
+
+### connectByName
+
+```ts
+connectByName(
+  agent: string,
+  callerName: string = "",
+): Result<Connection> raises <std::connect>
+```
+
+Connect to another agent running on this machine, by its name from listAgents. Fails, and asks nothing, when no agent by that name is running.
+
+Connect to an agent in the list on this machine, by the agent's name.
+  It reads the address and the key from `~/.agency/agents/<agent>.json`.
+  The agent sees you as `sameUser: true` under the name you give.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| agent | `string` |  | The agent's name, such as bmo. |
+| callerName | `string` | "" | What to call yourself to the other agent. |
+
+**Returns:** `Result<Connection>`
+
+**Throws:** `std::connect`
+
+**Needs:** `fileRead`, `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L296))
+
+### listAgents
+
+```ts
+listAgents(): OtherAgent[]
+```
+
+List the other agents running on this machine that you can ask, each with its name and what it is for. An empty list means none is running.
+
+The list a model reads to choose which agent to ask. It never holds a
+  key. It leaves out the program that calls it.
+
+**Returns:** `OtherAgent[]`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L321))
+
+### askAgent
+
+```ts
+askAgent(
+  agent: string,
+  message: string,
+  callerName: string = "agency-agent",
+): Result<string>
+```
+
+Send a message to another agent running on this machine and return its reply. It sees none of this conversation, so put everything it needs in the message. It remembers what you asked it earlier in this conversation.
+
+The tool to give a model. `callerName` is your program's own name, as
+  the other agent sees it. Bind it when you offer the tool, so the model
+  never sets it:
+
+  ```agency
+  const tools = [listAgents, askAgent.partial(callerName: "perry")]
+  ```
+
+  It asks the user first with `std::agents::askAgent`, which names the
+  agent and its folder. Once you approve, it reads the list again, and
+  goes on only if the same process still has that name in the same folder.
+  So a question that waited a long time is never sent to a port the agent
+  left. It keeps one connection per agent and caller name for the rest of
+  the run, so the other agent remembers earlier questions.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| agent | `string` |  | The agent's name, from listAgents |
+| message | `string` |  | What to ask, with everything the other agent needs to know |
+| callerName | `string` | "agency-agent" |  |
+
+**Returns:** `Result<string>`
+
+**Throws:** `std::agents::askAgent`, `std::connect`, `std::agentCall`
+
+**Needs:** `fileRead`, `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L393))

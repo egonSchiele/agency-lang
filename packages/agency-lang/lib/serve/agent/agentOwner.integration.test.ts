@@ -16,7 +16,8 @@ import {
 import type { AgentHandle } from "./agentHandler.js";
 import { createAgentHandler } from "./createAgentHandler.js";
 import { ownerPrompt } from "./ownerPrompt.js";
-import type { PausedCall } from "./pausedCalls.js";
+import type { PausedCall, PausedCallEndReason } from "./pausedCalls.js";
+import { CALL_LIMIT_MS } from "../../runtime/connections/agentClient.js";
 
 const SOURCE = [
   'import { Caller } from "std::connect"',
@@ -95,7 +96,12 @@ function host() {
       : new Promise((resolve) => {
           waiters = [...waiters, resolve];
         });
-  return { seen, onUnansweredInterrupts, paused };
+  /** Each paused call that ended with no answer, and why. */
+  const ended: { call: PausedCall; reason: PausedCallEndReason }[] = [];
+  const onPausedCallEnded = (call: PausedCall, reason: PausedCallEndReason) => {
+    ended.push({ call, reason });
+  };
+  return { seen, onUnansweredInterrupts, onPausedCallEnded, ended, paused };
 }
 
 describe("asking the owner of the offering agent", () => {
@@ -114,6 +120,7 @@ describe("asking the owner of the offering agent", () => {
     const test = await agentOn(fixture.compiledPath("offering"), {
       policy: { ...OPEN_DOOR, ...options.policy },
       onUnansweredInterrupts: owner.onUnansweredInterrupts,
+      onPausedCallEnded: owner.onPausedCallEnded,
       waitLimitMs: options.waitLimitMs,
     });
     const { connection } = await test.connect("perry");
@@ -124,8 +131,12 @@ describe("asking the owner of the offering agent", () => {
 
   it("tells the host once, with the caller, the call, and the interrupts", async () => {
     const { owner, call, agent } = await offering();
+    const sent = Date.now();
     const reply = call("needsApproval", { what: "x" });
     const paused = await owner.paused(1);
+    // The caller's limit, counted from when its request arrived.
+    expect(paused.deadline).toBeGreaterThanOrEqual(sent + CALL_LIMIT_MS);
+    expect(paused.deadline).toBeLessThanOrEqual(Date.now() + CALL_LIMIT_MS);
     expect(paused.caller.name).toBe("perry");
     expect(paused.call).toEqual({ type: "tool", name: "needsApproval" });
     expect(paused.interrupts).toHaveLength(1);
@@ -134,6 +145,8 @@ describe("asking the owner of the offering agent", () => {
     await agent.respondToInterrupts(paused.interrupts, [approve()]);
     await reply;
     expect(owner.seen).toHaveLength(1);
+    // An answered call did not end without an answer.
+    expect(owner.ended).toEqual([]);
   });
 
   it("returns the tool's value to the caller when the owner approves", async () => {
@@ -246,6 +259,7 @@ describe("asking the owner of the offering agent", () => {
         type: "nobodyWaiting",
       });
       expect((await reply).body).toEqual(NOT_APPROVED);
+      expect(owner.ended).toEqual([{ call: paused, reason: "callerLeft" }]);
     });
 
     it("tells an open request the call was not approved when the limit passes", async () => {
@@ -253,6 +267,7 @@ describe("asking the owner of the offering agent", () => {
       const reply = call("needsApproval", { what: "x" });
       const paused = await owner.paused(1);
       expect((await reply).body).toEqual(NOT_APPROVED);
+      expect(owner.ended).toEqual([{ call: paused, reason: "deadline" }]);
       expect(await agent.respondToInterrupts(paused.interrupts, [approve()])).toEqual({
         type: "nobodyWaiting",
       });

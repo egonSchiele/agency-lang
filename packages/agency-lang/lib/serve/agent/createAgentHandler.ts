@@ -6,7 +6,7 @@ import { resolvePolicyDirs } from "../../runtime/policyDirs.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
 import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
 import { createAgentRequestHandler, type AgentHandle, type AgentProgram } from "./agentHandler.js";
-import type { OnUnansweredInterrupts } from "./pausedCalls.js";
+import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js";
 import { fileConnectionStore, type ConnectionStore } from "./connectionStore.js";
 import { namesHeldTwice, namesWithoutAHash } from "./provesName.js";
 
@@ -47,6 +47,11 @@ export type AgentHandlerOptions = {
    * interrupt is rejected.
    */
   onUnansweredInterrupts?: OnUnansweredInterrupts;
+  /** Called when a paused call that `onUnansweredInterrupts` was told about
+   *  ends with no answer: the caller closed its request (`"callerLeft"`),
+   *  or the wait limit passed (`"deadline"`). A host takes down what it
+   *  showed its owner. The handler does not wait for it. */
+  onPausedCallEnded?: OnPausedCallEnded;
   /** How long after its request arrived a paused call is kept. Defaults to
    *  how long a caller waits. */
   waitLimitMs?: number;
@@ -66,6 +71,22 @@ export const DEFAULT_VERSION = "0";
 export async function createAgentHandler(
   compiledPath: string,
   options: AgentHandlerOptions,
+): Promise<AgentHandle> {
+  return createAgentHandlerWith(compiledPath, options, {});
+}
+
+/** What only Agency's own callers pass, kept out of the exported options. */
+export type InternalHandlerOptions = {
+  /** The key in the program's entry in `<agency home>/agents/`. `listen`
+   *  passes it. A caller that sends it arrives as `sameUser`. */
+  listKey?: string;
+};
+
+/** `createAgentHandler`, with the options only `listen` passes. */
+export async function createAgentHandlerWith(
+  compiledPath: string,
+  options: AgentHandlerOptions,
+  internal: InternalHandlerOptions,
 ): Promise<AgentHandle> {
   const moduleExports = await loadCompiledModule(
     compiledPath,
@@ -118,11 +139,12 @@ export async function createAgentHandler(
   return createAgentRequestHandler({
     program,
     policy: options.policy,
-    heldKeys: { keys, keyHashes },
+    heldKeys: { keys, keyHashes, listKey: internal.listKey },
     store: options.store ?? fileConnectionStore(host),
     logger: options.logger ?? createLogger("info"),
     dirs: resolvePolicyDirs(host),
     onUnansweredInterrupts: options.onUnansweredInterrupts,
+    onPausedCallEnded: options.onPausedCallEnded,
     waitLimitMs: options.waitLimitMs,
   });
 }

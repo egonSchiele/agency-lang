@@ -1,0 +1,163 @@
+// Both ends of a connection between two agents on one machine. stage.js
+// serves this program with `listen`, which adds it to the list in a
+// temporary agency home, and then runs the nodes below against it. The
+// served copy and the calling copy share no state.
+import {
+  Caller,
+  askAgent,
+  chat as chatWith,
+  connectByName,
+  listAgents,
+} from "std::connect"
+
+// ---- The offering side ----
+
+public node tools(caller: Caller) {
+  return []
+}
+
+// The reply says who the caller is, so a test reads it from the reply.
+public node chat(caller: Caller, message: string) {
+  return "REPLY ${message} (caller ${caller.name}, sameUser ${caller.sameUser})"
+}
+
+// ---- The calling side ----
+
+effect test::wait {
+  label: string
+}
+
+// What a model would be given: names, descriptions and folders.
+node listed() {
+  return listAgents()
+}
+
+// Connects by name as perry, and sends one message.
+node byName(agent: string) {
+  let seen: string[] = []
+  handle {
+    const bmo = connectByName(agent, callerName: "perry")?
+    const reply = chatWith(bmo, "hello")?
+    return { reply: reply, seen: seen }
+  } with (intr) {
+    seen = [...seen, intr.effect]
+    return approve()
+  }
+}
+
+// An agent that is not running: a failure, and nobody is asked.
+node byNameMissing() {
+  let seen: string[] = []
+  handle {
+    const missing = connectByName("nobody-here", callerName: "perry")
+    if (missing is failure(reason)) {
+      return { reason: reason, seen: seen }
+    }
+    return { reason: "connected", seen: seen }
+  } with (intr) {
+    seen = [...seen, intr.effect]
+    return reject("nothing should be asked")
+  }
+}
+
+// A connection whose chat field is false: a failure, and nothing is sent.
+node noChat(agent: string) {
+  handle {
+    const bmo = connectByName(agent, callerName: "perry")?
+    const sent = chatWith({ ...bmo, chat: false }, "hello")
+    if (sent is failure(reason)) {
+      return reason
+    }
+    return "sent"
+  } with (intr) {
+    return approve()
+  }
+}
+
+// Asks, pauses while stage.js changes the listener, and asks again in the
+// same run. Only the question itself is approved here: askAgent approves
+// connecting and calling.
+node askAcrossRestart(agent: string) {
+  let seen: string[] = []
+  handle {
+    const first = askAgent(agent, "one", callerName: "perry")?
+    raise test::wait("Change the listener now.", { label: "restart" })
+    const second = askAgent(agent, "two", callerName: "perry")
+    let secondText = ""
+    if (second is success(text)) {
+      secondText = text
+    }
+    if (second is failure(reason)) {
+      secondText = "failed: ${reason}"
+    }
+    return { first: first, second: secondText, seen: seen }
+  } with (intr) {
+    seen = [...seen, intr.effect]
+    if (intr.effect == "std::agents::askAgent") {
+      return approve()
+    }
+    return pass()
+  }
+}
+
+// Asks once, and leaves the question to stage.js, which changes the list
+// while it waits and then approves it.
+node askWaiting(agent: string) {
+  let seen: string[] = []
+  handle {
+    const asked = askAgent(agent, "waited", callerName: "perry")
+    if (asked is success(text)) {
+      return { reply: text, seen: seen }
+    }
+    if (asked is failure(reason)) {
+      return { reply: "failed: ${reason}", seen: seen }
+    }
+    return { reply: "nothing", seen: seen }
+  } with (intr) {
+    seen = [...seen, intr.effect]
+    return pass()
+  }
+}
+
+// Two callers in one run each get their own connection.
+node askAsTwoNames(agent: string) {
+  handle {
+    const first = askAgent(agent, "one", callerName: "perry")?
+    const second = askAgent(agent, "two", callerName: "finn")?
+    return [first, second]
+  } with (intr) {
+    if (intr.effect == "std::agents::askAgent") {
+      return approve()
+    }
+    return pass()
+  }
+}
+
+// A connect the other agent declines, through askAgent and through
+// connectByName. Each failure is returned whole, so stage.js can look for
+// the key anywhere in it.
+node declined(agent: string) {
+  handle {
+    const asked = askAgent(agent, "hello", callerName: "perry")
+    const named = connectByName(agent, callerName: "perry")
+    return { asked: asked, named: named }
+  } with (intr) {
+    return approve()
+  }
+}
+
+// The user lets askAgent connect and rejects the call itself.
+node askRejected(agent: string) {
+  handle {
+    const asked = askAgent(agent, "hello", callerName: "perry")
+    if (asked is failure(reason)) {
+      return { rejected: asked.rejected, reason: reason }
+    }
+    return { rejected: false, reason: "answered" }
+  } with (intr) {
+    if (intr.effect == "std::agentCall") {
+      return reject("not this call")
+    }
+    return approve()
+  }
+}

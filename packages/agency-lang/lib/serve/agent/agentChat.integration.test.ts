@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   agentOn,
   compileFixtures,
+  memoryStore,
   removeFixtures,
   scriptModel,
   type Fixture,
@@ -43,6 +44,63 @@ const CHATTY =
     "",
   ].join("\n");
 
+// Each turn adds a system prompt that differs from the last, the way one
+// that holds the time does. The reply reads the run's own usage, which a
+// host can record from its chat node.
+const STAMPED =
+  HEAD +
+  [
+    'import { getModelCosts, getTokens, systemMessage } from "std::thread"',
+    "",
+    "public node chat(caller: Caller, message: string) {",
+    '  systemMessage("You are the stamped agent. This turn: ${message}")',
+    "  const reply = llm(message)",
+    '  return "${reply} tokens=${getTokens()} rows=${getModelCosts().length}"',
+    "}",
+    "",
+  ].join("\n");
+
+const PROMPT_LINES = [
+  'import { ensureSystemMessage, systemMessage, threadIsNew } from "std::thread"',
+  "",
+];
+
+// The way a chat node must add its system prompt: on every turn.
+const ENSURED =
+  HEAD +
+  [
+    ...PROMPT_LINES,
+    "public node chat(caller: Caller, message: string) {",
+    '  ensureSystemMessage("You are the ensured agent.")',
+    "  return llm(message)",
+    "}",
+    "",
+  ].join("\n");
+
+// A prompt added only on a new thread. The saved conversation keeps no
+// system messages, and the second turn's thread is not new.
+const ONCE =
+  HEAD +
+  [
+    ...PROMPT_LINES,
+    "public node chat(caller: Caller, message: string) {",
+    "  if (threadIsNew()) {",
+    '    systemMessage("You are the once agent.")',
+    "  }",
+    "  return llm(message)",
+    "}",
+    "",
+  ].join("\n");
+
+/** The system messages of each request the model was sent. */
+function systemTextsOf(requests: string[]): string[][] {
+  return requests.map((request) =>
+    (JSON.parse(request) as { role: string; content: string }[])
+      .filter((message) => message.role === "system")
+      .map((message) => message.content),
+  );
+}
+
 /** A gate a test opens when it wants a waiting model to answer. */
 function gate() {
   let open: () => void = () => {};
@@ -56,7 +114,13 @@ describe("chat with an agent", () => {
   let fixture: Fixture;
 
   beforeAll(() => {
-    fixture = compileFixtures("agent-chat", { chatty: CHATTY, silent: HEAD });
+    fixture = compileFixtures("agent-chat", {
+      chatty: CHATTY,
+      silent: HEAD,
+      stamped: STAMPED,
+      ensured: ENSURED,
+      once: ONCE,
+    });
   });
 
   afterAll(() => {
@@ -77,6 +141,64 @@ describe("chat with an agent", () => {
       agent.send("POST", "/chat", connection, { message });
     return { agent, model, say };
   }
+
+  it("saves the conversation without system messages", async () => {
+    const compiled = fixture.compiledPath("stamped");
+    const store = memoryStore();
+    const agent = await agentOn(compiled, { store });
+    const model = await scriptModel(compiled, () => "ok");
+    const { connection } = await agent.connect("tester");
+    const replies = [];
+    for (const message of ["one", "two", "three"]) {
+      replies.push((await agent.send("POST", "/chat", connection, { message })).body);
+    }
+    // A served chat node can read its own run's usage.
+    expect(replies[2]).toEqual({ success: true, value: "ok tokens=2 rows=1" });
+    // Each turn's model sees the one system message that turn added.
+    const systemTexts = model.requests.map((request) =>
+      (JSON.parse(request) as { role: string; content: string }[])
+        .filter((message) => message.role === "system")
+        .map((message) => message.content),
+    );
+    expect(systemTexts).toEqual([
+      ["You are the stamped agent. This turn: one"],
+      ["You are the stamped agent. This turn: two"],
+      ["You are the stamped agent. This turn: three"],
+    ]);
+    const saved = await store.open(connection!.id, connection!.secret);
+    expect(saved?.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+  });
+
+  describe("a chat node's system prompt", () => {
+    async function twoMessages(name: string): Promise<string[][]> {
+      const compiled = fixture.compiledPath(name);
+      const agent = await agentOn(compiled);
+      const model = await scriptModel(compiled, () => "ok");
+      const { connection } = await agent.connect("tester");
+      for (const message of ["one", "two"]) {
+        await agent.send("POST", "/chat", connection, { message });
+      }
+      return systemTextsOf(model.requests);
+    }
+
+    it("is there on every turn with ensureSystemMessage", async () => {
+      expect(await twoMessages("ensured")).toEqual([
+        ["You are the ensured agent."],
+        ["You are the ensured agent."],
+      ]);
+    });
+
+    it("is missing from the second turn when it is added only on a new thread", async () => {
+      expect(await twoMessages("once")).toEqual([["You are the once agent."], []]);
+    });
+  });
 
   it("answers a message", async () => {
     const { agent, say } = await chatty();

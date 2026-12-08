@@ -11,7 +11,6 @@ import { checkPolicyExplicit, type Policy, type PolicyDirs } from "../../runtime
 import { isFailure, isSuccess } from "../../runtime/result.js";
 import { _describeLearnedFunctions } from "../../stdlib/learnFunctions.js";
 import type { Logger } from "../../logger.js";
-import { constantTimeStringEqual } from "../http/auth.js";
 import type {
   ConnectionCredentials,
   ConnectionStore,
@@ -41,10 +40,11 @@ import {
   createPausedCalls,
   type AnswerOutcome,
   type CallerWait,
+  type OnPausedCallEnded,
   type OnUnansweredInterrupts,
 } from "./pausedCalls.js";
 import { checkOffered } from "./offeredTools.js";
-import { heldKeyHash, provesName, type HeldKeys } from "./provesName.js";
+import { keyStillHolds, misusesListKey, provesName, type HeldKeys } from "./provesName.js";
 import {
   NOT_APPROVED,
   badRequest,
@@ -126,6 +126,9 @@ export type AgentHandlerConfig = {
   /** Told when a tool or a chat turn pauses on an interrupt nobody
    *  settled. Absent means nobody can be asked, and it is rejected. */
   onUnansweredInterrupts?: OnUnansweredInterrupts;
+  /** Told when a paused call the host was told about ends with no answer:
+   *  the caller left, or the wait limit passed. */
+  onPausedCallEnded?: OnPausedCallEnded;
   /** How long after its request arrived a paused call is kept. Defaults to
    *  the caller's own limit. */
   waitLimitMs?: number;
@@ -325,6 +328,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     resume: (interrupts, responses) =>
       program.respondToInterrupts(interrupts, responses, { invocation }),
     onUnansweredInterrupts: config.onUnansweredInterrupts,
+    onPausedCallEnded: config.onPausedCallEnded,
     waitLimitMs: config.waitLimitMs ?? CALL_LIMIT_MS,
     logger,
   });
@@ -350,18 +354,10 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
 
   /** Whether a stored connection would still be made today. A connection
    *  outlives the server that made it, and the keys and the policy can
-   *  change in between. A caller verified by a key that is gone or
-   *  changed, and a caller the policy no longer approves, must connect
-   *  again. */
+   *  change in between. A caller let in by a key that is gone or changed,
+   *  and a caller the policy no longer approves, must connect again. */
   function stillWelcome(connection: StoredConnection): boolean {
-    const { caller, keyHash } = connection;
-    if (caller.verified) {
-      const current = heldKeyHash(held, caller.name);
-      if (current === null || keyHash === null || !constantTimeStringEqual(current, keyHash)) {
-        return false;
-      }
-    }
-    return admits(caller);
+    return keyStillHolds(held, connection.caller, connection.keyHash) && admits(connection.caller);
   }
 
   async function connect(request: AgentRequest): Promise<AgentReply> {
@@ -370,17 +366,21 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return badRequest("Not a connect request", issuesOf(parsed.error));
     }
     const { name, key, callback } = parsed.data;
-    const verified = provesName(held, name, key);
+    if (misusesListKey(held, name, key)) {
+      return reply(403, DECLINED);
+    }
+    const match = provesName(held, name, key);
     const caller: Caller = {
       name,
-      verified,
+      verified: match?.by === "name",
+      sameUser: match?.by === "list",
       address: request.address,
       callback: callback ?? null,
     };
     if (!admits(caller)) {
       return reply(403, DECLINED);
     }
-    const made = await store.create(caller, verified ? heldKeyHash(held, name) : null);
+    const made = await store.create(caller, match?.keyHash ?? null);
     const body: ConnectReply = { agency: PROTOCOL_VERSION, id: made.id, secret: made.secret };
     return reply(200, body);
   }

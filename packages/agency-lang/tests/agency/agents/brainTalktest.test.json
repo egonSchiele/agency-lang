@@ -21,9 +21,9 @@
     },
     {
       "nodeName": "theModelSeesOnlyTheNameAndTheMessage",
-      "description": "askAgent's schema has the name and the message only.",
+      "description": "askAgent's schema has the agent and the message only.",
       "input": "",
-      "expectedOutput": "[\"name\",\"message\"]",
+      "expectedOutput": "[\"agent\",\"message\"]",
       "evaluationCriteria": [{ "type": "exact" }],
       "useTestLLMProvider": true,
       "llmMocks": [{ "return": "hi" }]

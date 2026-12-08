@@ -6,7 +6,14 @@ import { stripControlCharacters } from "../../utils/controlCharacters.js";
  *  and the name is quoted: a name cannot move the cursor, and a caller
  *  named `perry (verified)` cannot pass for a verified `perry`. Whether a
  *  key proved the name comes from this server. */
+function proof(caller: Caller): string {
+  if (caller.verified) {
+    return "verified";
+  }
+  return caller.sameUser ? "same user, not verified" : "not verified";
+}
+
 export function callerLabel(caller: Caller): string {
   const name = JSON.stringify(stripControlCharacters(caller.name));
-  return `${name} (${caller.verified ? "verified" : "not verified"})`;
+  return `${name} (${proof(caller)})`;
 }

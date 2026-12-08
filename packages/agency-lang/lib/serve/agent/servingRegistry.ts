@@ -1,51 +1,35 @@
-// The registry of `agency agent` sessions that other agents on this
-// machine can ask: `<agent home>/serving/<name>.json`, one file per
-// serving session. An entry holds the port the session listens on and a
+// The writing side of the list of Agency programs that other agents on
+// this machine can ask: `<agency home>/agents/<name>.json`, one file per
+// listening program. An entry holds the port the program listens on and a
 // key a caller must send, so the files are readable by their owner only.
-// See docs/dev/agents/agent-listening.md.
+// `listen` claims and removes entries here. std::connect reads the list
+// through the host, in lib/stdlib/agentList.ts. See
+// docs/dev/agents/agent-listening.md.
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import { z } from "zod";
 
 import { ensureSessionsDir } from "../../debugger/attach/registry.js";
 import type { Host } from "../../host/host.js";
 import { processState } from "../../runDirectory/lock.js";
-import { agentHomeDir } from "../../runtime/agentHome.js";
-import { currentHost } from "../../runtime/currentHost.js";
+import {
+  ENTRY_FILE,
+  parseEntry,
+  servingDir,
+  type ServingEntry,
+} from "../../runtime/connections/agentList.js";
 
-const SERVING_DIR = "serving";
-/** The only files this module reads, writes, or removes. */
-const ENTRY_FILE = /^[a-z0-9][a-z0-9-]{0,62}\.json$/;
+export {
+  MAX_DESCRIPTION_LENGTH,
+  ServingEntrySchema,
+  entryDescription,
+  servingDir,
+  type ServingEntry,
+} from "../../runtime/connections/agentList.js";
+
 /** What an entry's file is called while it is being written. */
 const DRAFT_SUFFIX = ".draft";
 const FALLBACK_NAME = "agent";
-
-/** The name every calling agent connects under. The key in the registry
- *  proves it, and a caller that sends the key is verified. */
-export const SERVED_CALLER = "agency-agent";
-
-export const ServingEntrySchema = z
-  .object({
-    /** What another agent's user calls this session. */
-    name: z.string(),
-    port: z.number().int().positive(),
-    pid: z.number().int().positive(),
-    /** The folder the session was started in. */
-    folder: z.string(),
-    /** What a caller sends with Connect to prove it could read this file. */
-    key: z.string().min(1),
-  })
-  .strict();
-
-export type ServingEntry = z.infer<typeof ServingEntrySchema>;
-
-/** A session another agent can ask, without the key. */
-export type ServingAgent = { name: string; folder: string };
-
-export function servingDir(host: Pick<Host, "settings" | "system">): string {
-  return path.join(agentHomeDir(host), SERVING_DIR);
-}
 
 /** A name as a file name can hold it: lower case letters, digits, and
  *  dashes, starting with a letter or a digit. */
@@ -62,21 +46,19 @@ function entryFile(dir: string, name: string): string {
   return path.join(dir, `${name}.json`);
 }
 
-/** The entry in one file, or null when it is not an entry, or its name is
- *  not the file's: an entry is only trusted to say what its file name
- *  says. */
+/** The entry in one file, or null when it is not an entry. */
 function readEntry(dir: string, fileName: string): ServingEntry | null {
   if (!ENTRY_FILE.test(fileName)) {
     return null;
   }
+  let text: string;
   try {
-    const parsed = ServingEntrySchema.safeParse(
-      JSON.parse(fs.readFileSync(path.join(dir, fileName), "utf8")),
-    );
-    return parsed.success && `${parsed.data.name}.json` === fileName ? parsed.data : null;
+    text = fs.readFileSync(path.join(dir, fileName), "utf8");
   } catch {
+    // Gone since the folder was read, or not a file.
     return null;
   }
+  return parseEntry(fileName, text);
 }
 
 /** The entries of sessions that are still running. An entry whose process
@@ -186,61 +168,4 @@ export function usableServingDir(
   const dir = servingDir(host);
   const refusal = ensureSessionsDir(dir);
   return refusal === null ? { dir } : refusal;
-}
-
-/** The sessions another agent can ask, without this process's own. */
-export function otherServingAgents(dir: string, ownPid: number): ServingAgent[] {
-  return liveEntries(dir)
-    .filter((entry) => entry.pid !== ownPid)
-    .map((entry) => ({ name: entry.name, folder: entry.folder }));
-}
-
-/** The sessions on this machine another agent can ask, without the
- *  calling process's own. For Agency code. */
-export function _servingAgents(): ServingAgent[] {
-  const dir = readableServingDir(currentHost());
-  return dir === null ? [] : otherServingAgents(dir, process.pid);
-}
-
-/** The serving directory for a reader, or null when there is none or it
- *  cannot be trusted. A reader never makes the directory: only a session
- *  that serves does. */
-function readableServingDir(host: Pick<Host, "settings" | "system">): string | null {
-  if (!fs.existsSync(servingDir(host))) {
-    return null;
-  }
-  const usable = usableServingDir(host);
-  return "refused" in usable ? null : usable.dir;
-}
-
-/** The folder of the running session named `name`, or "" when there is
- *  none. It carries no key: `askAgent` shows it in the question it asks
- *  before it connects. */
-export function _servingFolder(name: string): string {
-  const dir = readableServingDir(currentHost());
-  const entry = dir === null ? undefined : liveEntries(dir).find((each) => each.name === name);
-  return entry?.folder ?? "";
-}
-
-/** Where a serving session listens, its folder, the name to connect
- *  under, and the key that proves it. Null when no running session has
- *  that name. For Agency code that connects, and never for a tool's
- *  result: the key is what lets a caller in. */
-export function _servingAddress(
-  name: string,
-): { address: string; folder: string; caller: string; key: string } | null {
-  const dir = readableServingDir(currentHost());
-  if (dir === null) {
-    return null;
-  }
-  const entry = liveEntries(dir).find((each) => each.name === name);
-  if (!entry) {
-    return null;
-  }
-  return {
-    address: `http://127.0.0.1:${entry.port}`,
-    folder: entry.folder,
-    caller: SERVED_CALLER,
-    key: entry.key,
-  };
 }

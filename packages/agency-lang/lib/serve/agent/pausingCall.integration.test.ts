@@ -86,7 +86,13 @@ describe("a tool call that pauses", () => {
     removeFixtures(fixture);
   });
 
-  const caller = { name: "perry", verified: false, address: "127.0.0.1", callback: null };
+  const caller = {
+    name: "perry",
+    verified: false,
+    sameUser: false,
+    address: "127.0.0.1",
+    callback: null,
+  };
 
   async function offered(name: string, policy: Policy = {}) {
     const listed: Outcome = await exportsOf.__invokeNodeForServe("tools", { caller }, { policy });

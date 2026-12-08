@@ -16,7 +16,7 @@ import {
 import { loadCompiledModule } from "../loadCompiledModule.js";
 import { DEFAULT_VERSION, createAgentHandler } from "./createAgentHandler.js";
 import type { AgentHandle, AgentHandler, AgentRequest } from "./agentHandler.js";
-import type { OnUnansweredInterrupts } from "./pausedCalls.js";
+import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js";
 
 const TMP_ROOT = path.resolve(__dirname, "../../../.agency-tmp");
 
@@ -121,6 +121,7 @@ type AgentOptions = {
   keyHashes?: Record<string, string>;
   store?: ConnectionStore;
   onUnansweredInterrupts?: OnUnansweredInterrupts;
+  onPausedCallEnded?: OnPausedCallEnded;
   waitLimitMs?: number;
 };
 
@@ -140,6 +141,7 @@ export async function agentOn(
     store: options.store ?? memoryStore(),
     logger,
     onUnansweredInterrupts: options.onUnansweredInterrupts,
+    onPausedCallEnded: options.onPausedCallEnded,
     waitLimitMs: options.waitLimitMs,
   });
   const handler = agent.handle;

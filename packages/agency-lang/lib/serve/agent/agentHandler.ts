@@ -1,7 +1,9 @@
 // Serves a program's `public` nodes to other agents: Connect, List,
 // Describe, and Call. Each message is a fresh run. The caller is never
-// sent an interrupt or a checkpoint. A failure a tool returns is sent as
-// written, and an exception a tool's body threw is such a failure. See
+// sent a checkpoint, and is sent an interrupt only when its connection
+// holds the `parent` scope: its runs then have it as their parent
+// (`callerPauses.ts`). A failure a tool returns is sent as written, and an
+// exception a tool's body threw is such a failure. See
 // docs/dev/hosting/agent-connections.md.
 import type { z } from "zod";
 import type { AgencyFunction } from "../../runtime/agencyFunction.js";
@@ -36,12 +38,16 @@ import { CALL_LIMIT_MS } from "../../runtime/connections/agentClient.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
 import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import { CHAT_AS_A_TOOL, createChat } from "./agentChat.js";
+import { createCallerChannels } from "./callerChannel.js";
+import { createCallerParents, keepForCaller, type CallerParent } from "./callerPauses.js";
+import { createCallerRoutes } from "./callerRoutes.js";
 import {
   createPausedCalls,
   type AnswerOutcome,
   type CallerWait,
   type OnPausedCallEnded,
   type OnUnansweredInterrupts,
+  type PausedCalls,
 } from "./pausedCalls.js";
 import type { ServedIdentity } from "./identity.js";
 import { checkOffered } from "./offeredTools.js";
@@ -73,8 +79,24 @@ export type AgentRequest = {
   /** Called when a tool or a chat turn starts to run. Every reply after
    *  that is a 200, so a listener may send its headers then and keep the
    *  reply alive while the run works or waits for its owner
-   *  (`keptAliveReply.ts`). A request that is refused never calls it. */
-  onRunStarted?: () => void;
+   *  (`keptAliveReply.ts`). A request that is refused never calls it.
+   *  Called with `"stream"` when the reply will be a stream of lines, so
+   *  the headers a listener sends early name the right type. */
+  onRunStarted?: (reply?: "stream") => void;
+  /** Writes one line of a reply that is a stream: the line as JSON, then
+   *  a newline, with `Content-Type: application/x-ndjson`. The handler
+   *  calls it only for a caller that holds the `parent` scope. A listener
+   *  that passes none can send no stream, so no run it starts has its
+   *  caller as parent, and every reply is as it was before scopes. */
+  writeLine?: (line: unknown) => void;
+  /** How many bytes of the reply are written and not yet sent. With it,
+   *  a caller that reads slowly loses events and the server's memory
+   *  stays bounded. */
+  unsentBytes?: () => number;
+  /** The request's `x-agency-callbacks` header, as it was sent. */
+  callbacks?: string;
+  /** The request's `x-agency-trace` header, as it was sent. */
+  trace?: string;
 };
 
 export type { AgentReply };
@@ -95,6 +117,11 @@ export type AgentProgram = {
     options: { invocation: InvocationOptions },
   ) => Promise<ServedInvocationOutcome<unknown>>;
   hasInterrupts: (data: unknown) => boolean;
+  /** The prelude's `_grantScopes`, which raises `std::connectionScope`
+   *  for a caller that asks for a scope (`scopes.ts`). Absent when the
+   *  program loaded a standard library from before scopes: it then gives
+   *  none. */
+  grantScopes?: AgencyFunction;
 };
 
 /** What `createAgentHandler` returns. */
@@ -146,6 +173,9 @@ type Route =
   | { kind: "avatar" }
   | { kind: "list" }
   | { kind: "chat" }
+  | { kind: "scopes" }
+  | { kind: "decisions" }
+  | { kind: "answers" }
   | { kind: "describe"; tool: string }
   | { kind: "call"; tool: string };
 
@@ -180,25 +210,30 @@ function decodedName(text: string): string | null {
 /** How long this request's caller has waited, and how to learn that it
  *  left. */
 function waitOf(request: AgentRequest): CallerWait {
+  const { writeLine, unsentBytes, callbacks, trace } = request;
   return {
     signal: request.signal,
     receivedAt: Date.now(),
     onRunStarted: request.onRunStarted,
+    stream: writeLine === undefined ? undefined : { writeLine, unsentBytes, callbacks, trace },
   };
 }
 
+/** The routes with a fixed path, by method and path. */
+const FIXED_ROUTES: Record<string, Route> = {
+  [`GET ${CHECK_ROUTE}`]: { kind: "check" },
+  [`GET ${AVATAR_ROUTE}`]: { kind: "avatar" },
+  "GET /tools": { kind: "list" },
+  "POST /chat": { kind: "chat" },
+  "POST /scopes": { kind: "scopes" },
+  "POST /decisions": { kind: "decisions" },
+  "POST /answers": { kind: "answers" },
+};
+
 function routeOf(method: string, path: string): Route | null {
-  if (method === "GET" && path === CHECK_ROUTE) {
-    return { kind: "check" };
-  }
-  if (method === "GET" && path === AVATAR_ROUTE) {
-    return { kind: "avatar" };
-  }
-  if (method === "GET" && path === "/tools") {
-    return { kind: "list" };
-  }
-  if (method === "POST" && path === "/chat") {
-    return { kind: "chat" };
+  const fixed = `${method} ${path}`;
+  if (Object.hasOwn(FIXED_ROUTES, fixed)) {
+    return FIXED_ROUTES[fixed];
   }
   const describeMatch = method === "GET" ? path.match(DESCRIBE_ROUTE) : null;
   const callMatch = method === "POST" ? path.match(CALL_ROUTE) : null;
@@ -355,22 +390,14 @@ function avatarReply(identity: ServedIdentity | undefined): AgentReply {
   return bytesReply(info.type, picture);
 }
 
-export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandle {
-  const { program, policy, heldKeys: held, store, logger, dirs } = config;
-  const invocation: InvocationOptions = { policy };
-  const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
-  const pausedCalls = createPausedCalls({
-    hasInterrupts: program.hasInterrupts,
-    // The policy again: a checkpoint holds no handlers, so a resume that
-    // left it out would run the rest of the call under no policy.
-    resume: (interrupts, responses) =>
-      program.respondToInterrupts(interrupts, responses, { invocation }),
-    onUnansweredInterrupts: config.onUnansweredInterrupts,
-    onPausedCallEnded: config.onPausedCallEnded,
-    waitLimitMs: config.waitLimitMs ?? CALL_LIMIT_MS,
-    logger,
-  });
-  const chat = createChat({ program, store, logger, invocation, pausedCalls });
+/** Who may connect, and who may stay connected. */
+type Door = {
+  connect: (request: AgentRequest) => Promise<AgentReply>;
+  stillWelcome: (connection: StoredConnection) => boolean;
+};
+
+function createDoor(config: AgentHandlerConfig): Door {
+  const { policy, heldKeys: held, store, dirs } = config;
 
   /** Whether the serving policy approves a connection from this caller.
    *  Checked as data: no run exists when a connection is made, so there is
@@ -422,6 +449,114 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     return reply(200, connectReplyFor(made, config.identity));
   }
 
+  return { connect, stillWelcome };
+}
+
+/** What runs a tool: the program, and where a run of it that pauses goes. */
+type ToolRunner = {
+  program: AgentProgram;
+  pausedCalls: PausedCalls;
+  /** The options every run gets: the serving policy. */
+  invocation: InvocationOptions;
+  logger: Logger;
+};
+
+/** Runs a tool another agent called, to its reply. With a `parent`, the
+ *  caller is the run's parent and the reply is a stream. */
+async function runTool(
+  runner: ToolRunner,
+  called: {
+    tool: AgencyFunction;
+    args: Record<string, unknown>;
+    caller: Caller;
+    wait: CallerWait;
+    parent: CallerParent | null;
+  },
+): Promise<AgentReply> {
+  const { program, pausedCalls, logger } = runner;
+  const { tool, caller, wait, parent } = called;
+  if (parent === null) {
+    wait.onRunStarted?.();
+  } else {
+    wait.onRunStarted?.("stream");
+  }
+  const finish = (outcome: ServedInvocationOutcome<unknown>): AgentReply => {
+    const result = callReplyFor(tool.name, outcome, program, logger);
+    return parent === null ? reply(200, result) : parent.end({ type: "result", reply: result });
+  };
+  try {
+    // Inside the compiler's node, so an interrupt nobody settled pauses
+    // the run the ordinary way and the owner can be asked.
+    const first = await program.runNode(
+      OFFERED_CALL_NODE,
+      { tool, args: called.args },
+      parent?.invocation ?? runner.invocation,
+    );
+    return await pausedCalls.settle(
+      {
+        ...wait,
+        caller,
+        call: { type: "tool", name: tool.name },
+        finish,
+        dropWhenRejected: false,
+        invocation: parent?.invocation,
+        parentConnection: parent?.connectionId,
+      },
+      first,
+    );
+  } finally {
+    parent?.close();
+  }
+}
+
+/** The parts that serve a run: built once for a handler. */
+function createRunners(config: AgentHandlerConfig) {
+  const { program, policy, store, logger } = config;
+  const invocation: InvocationOptions = { policy };
+  const waitLimitMs = config.waitLimitMs ?? CALL_LIMIT_MS;
+  const channels = createCallerChannels(logger);
+  const parents = createCallerParents({ channels, invocation, waitLimitMs });
+  const pausedCalls = createPausedCalls({
+    hasInterrupts: program.hasInterrupts,
+    // The policy again: a checkpoint holds no handlers, so a resume that
+    // left it out would run the rest of the call under no policy. A run
+    // started with options of its own is resumed with those.
+    resume: (interrupts, responses, run) =>
+      program.respondToInterrupts(interrupts, responses, {
+        invocation: run.invocation ?? invocation,
+      }),
+    storeForCaller: keepForCaller(store, logger),
+    onUnansweredInterrupts: config.onUnansweredInterrupts,
+    onPausedCallEnded: config.onPausedCallEnded,
+    waitLimitMs,
+    logger,
+  });
+  const chat = createChat({ program, store, logger, invocation, pausedCalls, parents });
+  const callerRoutes = createCallerRoutes({
+    program,
+    store,
+    pausedCalls,
+    channels,
+    parents,
+    invocation,
+    logger,
+    asOnlyChat: chat.asOnlyChat,
+    replyFor: ({ call, connection, outcome }) =>
+      call.type === "tool"
+        ? callReplyFor(call.name, outcome, program, logger)
+        : chat.finished(connection, outcome),
+  });
+  return { invocation, parents, pausedCalls, chat, callerRoutes };
+}
+
+export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandle {
+  const { program, store, logger } = config;
+  const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
+  const door = createDoor(config);
+  const { invocation, parents, pausedCalls, chat, callerRoutes } = createRunners(config);
+
+  // The `tools` node never has a parent: it runs for List and Describe as
+  // well as Call, and it decides what a caller is offered.
   const offeredTo = (caller: Caller) => offeredTools(caller, program, invocation, logger);
 
   function describe(tool: AgencyFunction): AgentReply {
@@ -437,7 +572,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
 
   async function call(
     tool: AgencyFunction,
-    caller: Caller,
+    connection: StoredConnection,
     body: unknown,
     wait: CallerWait,
   ): Promise<AgentReply> {
@@ -449,23 +584,15 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if ("problem" in checked) {
       return badRequest(`Not valid arguments for ${tool.name}`, checked.problem);
     }
-    wait.onRunStarted?.();
-    // Inside the compiler's node, so an interrupt nobody settled pauses
-    // the run the ordinary way and the owner can be asked.
-    const first = await program.runNode(
-      OFFERED_CALL_NODE,
-      { tool, args: checked.args },
-      invocation,
-    );
-    return pausedCalls.settle(
+    return runTool(
+      { program, pausedCalls, invocation, logger },
       {
-        ...wait,
-        caller,
-        call: { type: "tool", name: tool.name },
-        finish: (outcome) => reply(200, callReplyFor(tool.name, outcome, program, logger)),
-        dropWhenRejected: false,
+        tool,
+        args: checked.args,
+        caller: connection.caller,
+        wait,
+        parent: parents(connection, wait),
       },
-      first,
     );
   }
 
@@ -476,13 +603,19 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return null;
     }
     const connection = await store.open(request.connection.id, request.connection.secret);
-    return connection !== null && stillWelcome(connection) ? connection : null;
+    if (connection === null || door.stillWelcome(connection)) {
+      return connection;
+    }
+    // Its caller can no longer reach it, so nobody could answer its
+    // paused runs.
+    await store.removePausedRuns(connection.id);
+    return null;
   }
 
   const handle: AgentHandler = async (request) => {
     const wait = waitOf(request);
     if (request.method === "POST" && request.path === "/connect") {
-      return connect(request);
+      return door.connect(request);
     }
     const route = routeOf(request.method, request.path);
     if (route === null) {
@@ -502,7 +635,10 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return avatarReply(config.identity);
     }
     if (route.kind === "chat") {
-      return chat(connection, request.body, wait);
+      return chat.message(connection, request.body, wait);
+    }
+    if (route.kind === "scopes" || route.kind === "decisions" || route.kind === "answers") {
+      return callerRoutes(route.kind, connection, request.body, wait);
     }
     // The chat endpoint is reached under the name `chat`, and no tool may
     // have that name, so it is described here and never looked up.
@@ -524,9 +660,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if (!tool) {
       return notOffered(route.tool);
     }
-    return route.kind === "describe"
-      ? describe(tool)
-      : call(tool, connection.caller, request.body, wait);
+    return route.kind === "describe" ? describe(tool) : call(tool, connection, request.body, wait);
   };
 
   return {

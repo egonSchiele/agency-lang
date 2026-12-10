@@ -135,6 +135,140 @@ describe("a reply that takes a long time", () => {
   });
 });
 
+// A run whose caller is its parent answers with a stream: one JSON value
+// on each line. The handler writes lines as the run works, and its reply
+// is the last one.
+describe("a reply that is a stream of lines", () => {
+  let server: http.Server | undefined;
+
+  afterEach(() => {
+    server?.close();
+    server = undefined;
+  });
+
+  const BEAT_MS = 15;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const result = { type: "result", reply: { success: true, value: "done" } };
+  const failed = {
+    type: "result",
+    reply: { success: false, error: "The agent could not answer." },
+  };
+
+  async function listen(handler: AgentHandler): Promise<string> {
+    server = startListener({ handler, port: 0, logger: quiet, keepAliveMs: BEAT_MS });
+    await new Promise((ready) => server!.once("listening", ready));
+    return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  }
+
+  const post = (address: string, headers: Record<string, string> = {}) =>
+    fetch(`${address}/call/slow`, { method: "POST", body: "{}", headers });
+
+  /** The lines of a reply, without the ones that are only white space. */
+  const linesOf = (text: string) =>
+    text
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line));
+
+  it("is each line the handler wrote, and then its reply", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.("stream");
+      request.writeLine?.({ type: "callback", name: "onToolCallStart", data: {} });
+      request.writeLine?.({ type: "invocationUsageIncomplete" });
+      return { status: 200, body: result, stream: true };
+    });
+    const response = await post(address);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/x-ndjson");
+    expect(await response.text()).toBe(
+      '{"type":"callback","name":"onToolCallStart","data":{}}\n' +
+        '{"type":"invocationUsageIncomplete"}\n' +
+        '{"type":"result","reply":{"success":true,"value":"done"}}\n',
+    );
+  });
+
+  it("has the stream's type when its only line is the last one", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.("stream");
+      return { status: 200, body: result, stream: true };
+    });
+    const response = await post(address);
+    expect(response.headers.get("content-type")).toBe("application/x-ndjson");
+    expect(linesOf(await response.text())).toEqual([result]);
+  });
+
+  it("is kept alive with spaces, which a reader skips", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.("stream");
+      await wait(BEAT_MS * 5);
+      request.writeLine?.({ type: "invocationUsageIncomplete" });
+      await wait(BEAT_MS * 5);
+      return { status: 200, body: result, stream: true };
+    });
+    const response = await post(address);
+    expect(response.headers.get("content-type")).toBe("application/x-ndjson");
+    const text = await response.text();
+    expect(text).toMatch(/^ {2,}\{/);
+    expect(linesOf(text)).toEqual([{ type: "invocationUsageIncomplete" }, result]);
+  });
+
+  it("ends with a failure when the handler throws after a line was written", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.("stream");
+      request.writeLine?.({ type: "invocationUsageIncomplete" });
+      throw new Error("the disk is full");
+    });
+    const response = await post(address);
+    expect(response.status).toBe(200);
+    expect(linesOf(await response.text())).toEqual([{ type: "invocationUsageIncomplete" }, failed]);
+  });
+
+  it("ends with a failure when the reply is not a last line after one was written", async () => {
+    const address = await listen(async (request) => {
+      request.onRunStarted?.("stream");
+      request.writeLine?.({ type: "invocationUsageIncomplete" });
+      return { status: 500, body: { error: "secret detail" } };
+    });
+    const text = await (await post(address)).text();
+    expect(text).not.toContain("secret detail");
+    expect(linesOf(text)).toEqual([{ type: "invocationUsageIncomplete" }, failed]);
+  });
+
+  it("keeps a refusal's own status when no line was written", async () => {
+    const address = await listen(async () => ({ status: 404, body: { error: "Not found" } }));
+    const response = await post(address);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-type")).toBe("application/json");
+    expect(await response.json()).toEqual({ error: "Not found" });
+  });
+
+  it("sends a 204 with no body", async () => {
+    const address = await listen(async () => ({ status: 204, body: null }));
+    const response = await post(address);
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+  });
+
+  it("gives the handler the two headers a caller may send, and how much is unsent", async () => {
+    let seen: { callbacks?: string; trace?: string; unsent?: number } = {};
+    const address = await listen(async (request) => {
+      seen = {
+        callbacks: request.callbacks,
+        trace: request.trace,
+        unsent: request.unsentBytes?.(),
+      };
+      return { status: 200, body: {} };
+    });
+    await post(address, {
+      "x-agency-callbacks": "onToolCallStart, onToolCallEnd",
+      "x-agency-trace": "t-1",
+    });
+    expect(seen).toEqual({ callbacks: "onToolCallStart, onToolCallEnd", trace: "t-1", unsent: 0 });
+    await post(address);
+    expect(seen).toEqual({ callbacks: undefined, trace: undefined, unsent: 0 });
+  });
+});
+
 // A web page that someone on the network opens can point its own domain at
 // this server's address. Its requests then carry the page's domain as the
 // Host header, and a caller that was given this agent's address carries

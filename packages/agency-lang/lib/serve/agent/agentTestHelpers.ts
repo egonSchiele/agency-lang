@@ -110,6 +110,23 @@ export type TestAgent = {
     body?: unknown,
     signal?: AbortSignal,
   ) => Promise<TestReply>;
+  /** Sends a POST the way a listener that can stream does. `lines` fills
+   *  as the run writes, and ends with the reply's last line when the
+   *  reply is a stream. */
+  open: (
+    route: string,
+    connection: ConnectionCredentials | undefined,
+    body: unknown,
+    extra?: StreamExtras,
+  ) => { lines: any[]; reply: Promise<AgentReply> };
+};
+
+type StreamExtras = {
+  signal?: AbortSignal;
+  callbacks?: string;
+  trace?: string;
+  /** Called with each line as it is written, for a scripted caller. */
+  onLine?: (line: any) => void;
 };
 
 /** A store in memory. Two agents given the same one stand for one server
@@ -176,5 +193,35 @@ export async function agentOn(
         : undefined;
     return { ...reply, connection };
   };
-  return { agent, handler, logged, connect, send };
+  const open: TestAgent["open"] = (route, connection, body, extra = {}) => {
+    const lines: any[] = [];
+    const reply = handler({
+      method: "POST",
+      path: route,
+      body,
+      connection,
+      address: "10.0.0.2",
+      signal: extra.signal,
+      writeLine: (line) => {
+        // Through JSON, as a listener sends it.
+        const sent = JSON.parse(JSON.stringify(line));
+        lines.push(sent);
+        extra.onLine?.(sent);
+      },
+      callbacks: extra.callbacks,
+      trace: extra.trace,
+    }).then((result) => {
+      if (result.stream) {
+        lines.push(JSON.parse(JSON.stringify(result.body)));
+      }
+      return result;
+    });
+    return { lines, reply };
+  };
+  return { agent, handler, logged, connect, send, open };
+}
+
+/** The lines of one kind. */
+export function linesOf(lines: any[], type: string): any[] {
+  return lines.filter((line) => line.type === type);
 }

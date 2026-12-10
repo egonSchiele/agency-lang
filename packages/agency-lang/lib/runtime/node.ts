@@ -14,7 +14,7 @@ import type { AgencyCallbacks } from "./hooks.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { AgencyFunction } from "./agencyFunction.js";
 import { PauseSignal, RestoreSignal } from "./errors.js";
-import { withExternalSignals } from "./externalSignals.js";
+import { withExternalSignals, withInvocationSignal } from "./externalSignals.js";
 import { pausedReturnObject } from "./pause.js";
 import { applyRestoreSignal } from "./resumeSetup.js";
 import { State, StateStack } from "./state/stateStack.js";
@@ -313,22 +313,27 @@ async function runExportedFunctionCore({
     // a mistake in the program, and keeps the error that says how to fix it.
     execCtx.cannotPause = true;
     const threadStore = ThreadStore.withDefaultActive(execCtx.rootLog);
-    const value = await withRun(
-      {
-        ctx: execCtx,
-        stack: execCtx.stateStack,
-        threads: threadStore,
-        globals: execCtx.globals,
-        log: logOf(execCtx, execCtx.globals),
-        state: freshState(),
-        ...lineage,
-      },
-      async (run) => {
-        // The store was made before the run existed. From here its thread
-        // events belong to the run.
-        threadStore.setStatelogClient(run.log);
-        return fn.invoke(run, callFromOutside(namedArgs));
-      },
+    // This entry takes no signals of its own, so the invocation's abort
+    // signal is the only one there is to wire.
+    const signals = withInvocationSignal({}, resolved.signal);
+    const value = await withExternalSignals(execCtx, signals, () =>
+      withRun(
+        {
+          ctx: execCtx,
+          stack: execCtx.stateStack,
+          threads: threadStore,
+          globals: execCtx.globals,
+          log: logOf(execCtx, execCtx.globals),
+          state: freshState(),
+          ...lineage,
+        },
+        async (run) => {
+          // The store was made before the run existed. From here its thread
+          // events belong to the run.
+          threadStore.setStatelogClient(run.log);
+          return fn.invoke(run, callFromOutside(namedArgs));
+        },
+      ),
     );
     // The exported-function boundary, same rule as the node boundary above:
     // an aborted frame returns a value, and nothing above compiled code knows
@@ -455,7 +460,10 @@ async function runNodeCore({
     }
 
     const cancel = (reason?: string) => execCtx.cancel(reason);
-    outcome = await withExternalSignals(execCtx, { abortSignal, pauseSignal }, async () => {
+    // The invocation's signal cancels the run too: it is how a caller that
+    // reaches this run only through `__invokeNodeForServe` stops it.
+    const signals = withInvocationSignal({ abortSignal, pauseSignal }, resolved.signal);
+    outcome = await withExternalSignals(execCtx, signals, async () => {
       // onAgentStart fires BEFORE any agent node has executed, so there is
       // no real per-run ThreadStore yet — use a bootstrap frame so user
       // callbacks that reach for thread/message builtins get a clear error

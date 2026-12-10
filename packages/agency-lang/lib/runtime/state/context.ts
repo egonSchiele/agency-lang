@@ -19,7 +19,7 @@ import { AgencyCancelledError, makeAbortCause } from "../errors.js";
 import type { AbortCause } from "../errors.js";
 import type { Clock } from "../clock.js";
 import { defaultHost } from "#default-host";
-import { requireCapabilities, withClock, type Host } from "../../host/host.js";
+import { requireCapabilities, withClock, type Host, type ParentChannel } from "../../host/host.js";
 import { resolvePolicyDirs } from "../policyDirs.js";
 import type { Policy, PolicyDirs } from "../policy.js";
 import { DEFAULT_MAX_CALL_DEPTH } from "../callDepth.js";
@@ -228,6 +228,11 @@ export class RuntimeContext<T> {
   /** Told of each job this execution starts (`_launchJob`). Set from
    *  `InvocationOptions.onJobStarted`, per execution, and never saved. */
   onJobStarted?: (job: HeldJob) => void;
+  /** What this execution reports its interrupts, callbacks and spend to,
+   *  when its invocation named one (`InvocationOptions.parent`). Read
+   *  through `parentOf` (runParent.ts), which falls back to the parent
+   *  process. Per execution, and never saved. */
+  parent?: ParentChannel;
   private traceWriter: TraceWriter | null;
   /** The log writers of recent runs, so a resume in this process logs its
    *  threads as changes from before the interrupt. Made by the base
@@ -652,6 +657,7 @@ export class RuntimeContext<T> {
     execCtx.host = invocation.host ?? this.host;
     if (invocation.inputOverride) execCtx.inputOverride = invocation.inputOverride;
     if (invocation.onJobStarted) execCtx.onJobStarted = invocation.onJobStarted;
+    if (invocation.parent) execCtx.parent = invocation.parent;
     // Resolved again for this run: the agent home may have been created, or
     // the variable that names it changed, since the global context was built.
     execCtx.policyDirs = resolvePolicyDirs(execCtx.host);

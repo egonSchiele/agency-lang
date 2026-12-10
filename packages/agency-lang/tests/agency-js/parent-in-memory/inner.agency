@@ -1,0 +1,84 @@
+// The inner program: the one that is given a parent. wire.js runs one of
+// these nodes with `InvocationOptions.parent` set, so its interrupts, its
+// callbacks and its spend go to the run of agent.agency that called it.
+// Nothing here knows it has a parent.
+import { charge } from "./spend.js"
+
+effect app::confirm { what: string }
+
+/** Imported by agent.agency, so that the test runner compiles this file
+ *  with that one. */
+export def innerProgramName(): string {
+  return "inner"
+}
+
+def confirm(what: string) {
+  raise app::confirm("May I ${what}?", { what: what })
+  return "did ${what}"
+}
+
+// No handler here: the raise goes to the parent.
+export node ask(what: string) {
+  const answer = confirm(what)
+  if (isFailure(answer)) {
+    return "was refused"
+  }
+  return answer
+}
+
+// This program approves its own raise.
+export node askApproved(what: string) {
+  handle {
+    const answer = confirm(what)
+    if (isFailure(answer)) {
+      return "was refused"
+    }
+    return answer
+  } with (e) {
+    return approve()
+  }
+}
+
+// This program rejects its own raise. That is final: the parent is not asked.
+export node askRejected(what: string) {
+  handle {
+    const answer = confirm(what)
+    if (isFailure(answer)) {
+      return "was refused"
+    }
+    return answer
+  } with (e) {
+    return reject()
+  }
+}
+
+// Two raises, one after the other.
+export node askTwice(first: string, second: string) {
+  const one = confirm(first)
+  if (isFailure(one)) {
+    return "was refused"
+  }
+  const two = confirm(second)
+  if (isFailure(two)) {
+    return "was refused"
+  }
+  return "${one}, ${two}"
+}
+
+// A node whose name only this program uses, for the parent's callback.
+export node innerOnly() {
+  return "inner done"
+}
+
+// Spends `amount` dollars `times` times, with a short wait after each, as a
+// program waits on a model. A cancelled run stops at a wait: plain
+// statements in a row are not interrupted.
+export node spend(amount: number, times: number) {
+  let done = 0
+  while (done < times) {
+    charge(amount)
+    done = done + 1
+    sleep(5ms)
+  }
+  return "spent ${done} times"
+}

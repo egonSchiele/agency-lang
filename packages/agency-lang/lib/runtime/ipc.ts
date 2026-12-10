@@ -27,6 +27,8 @@ import {
   outcomeForRunThatCannotPause,
   type HandlerChainOutcome,
   type Interrupt,
+  type InterruptInfo,
+  type InterruptSource,
 } from "./interrupts.js";
 import { whileAnsweringSubprocess } from "./answeringSubprocess.js";
 import { runBatch } from "./runBatch.js";
@@ -278,30 +280,58 @@ export function cleanupSessionLocks(
 }
 
 /**
- * Mutable per-call state shared by all the subprocess event handlers.
- * Bundled into one object so helpers can be extracted to module scope
- * without each one needing 8 closure parameters.
+ * One child of this run, as the code that acts on the child's messages
+ * sees it: the run that started the child, and the two things it may do to
+ * the child. Nothing here says what the child is. A `run()` child is a
+ * process (`RunSession`, through `childSessionOf`); a caller with another
+ * transport builds one of these itself and hands each message to
+ * `handleChildSessionMessage`. See "A run's parent" in
+ * docs/dev/runtime/subprocess-ipc.md.
  */
-export type RunSession = {
-  sessionId: string;
-  child: ReturnType<typeof fork>;
-  limits: RunLimits;
-  ctx: any;
-  stateStack: any;
-  /** The run of the code that called run(). Forwarded callbacks
-   * (handleCallbackMessage) fire from the event-loop message handler; they
+export type ChildSession = {
+  ctx: RuntimeContext<any>;
+  /** The stack the child was started on: the call-site slice. The handler
+   *  chain for the child's interrupts records its handlers here, and the
+   *  child's spend is billed here. */
+  stateStack: StateStack;
+  /** The run of the code that started the child. Forwarded callbacks
+   * (handleChildCallback) fire from the transport's message handler; they
    * run under a child of this run, so an AgencyFunction callback body sees
    * the parent's real globals and threads, exactly as an in-process callback
    * would. */
   parentStore: Run;
-  /** The run of the branch the subprocess was started in. The listener for
+  /** The run of the branch the child was started in. The listener for
    *  the child's interrupts runs the parent's handler chain under it, so
    *  the chain sees the handlers that were executing, the globals, and the
-   *  logger of the code that started the subprocess. */
+   *  logger of the code that started the child. */
   branchRun: Run;
+  /** True once the child's call has ended, however it ended. Set by the
+   *  transport. Events that arrive later are dropped or only counted. */
+  settled: boolean;
+  /** Sends the child this run's chain outcome for one of its interrupts. */
+  sendDecision: (interruptId: string, outcome: HandlerChainOutcome) => void;
+  /** Stops the child and ends its call with this error: a guard tripped,
+   *  or one of this run's callbacks cancelled it. */
+  abort: (error: unknown) => void;
+  /** Who the child is, when it is not a process this run started: another
+   *  agent, reached over a connection. It becomes the `from` of every
+   *  interrupt the child sends. A child process has none. */
+  source?: InterruptSource;
+};
+
+/**
+ * Mutable per-call state shared by all the subprocess event handlers.
+ * Bundled into one object so helpers can be extracted to module scope
+ * without each one needing 8 closure parameters. It holds what a
+ * `ChildSession` holds, apart from the two functions: `childSessionOf`
+ * builds those from the process.
+ */
+export type RunSession = Omit<ChildSession, "sendDecision" | "abort" | "source"> & {
+  sessionId: string;
+  child: ReturnType<typeof fork>;
+  limits: RunLimits;
   resolvePromise: (v: SessionOutcome) => void;
   rejectPromise: (v: any) => void;
-  settled: boolean;
   startedAt: number;
   wallClockTimer: NodeJS.Timeout | null;
   stdoutBytes: number;
@@ -731,6 +761,28 @@ function trySendDecision(s: RunSession, msg: any): void {
   }
 }
 
+/** A subprocess session as the shared handlers see it: a decision goes to
+ *  the child over IPC, and an abort kills the child and rejects the
+ *  session. `settled` is read from the session each time, because `settle`
+ *  sets it there. */
+function childSessionOf(s: RunSession): ChildSession {
+  return {
+    ctx: s.ctx,
+    stateStack: s.stateStack,
+    parentStore: s.parentStore,
+    branchRun: s.branchRun,
+    get settled() {
+      return s.settled;
+    },
+    sendDecision: (interruptId, outcome) =>
+      trySendDecision(s, { type: "decision", interruptId, outcome } satisfies IpcDecisionMessage),
+    abort: (error) => {
+      killChildSafely(s);
+      settle(s, s.rejectPromise, error);
+    },
+  };
+}
+
 /**
  * Attach a byte-counting forwarder to one of the child's pipe streams. Bytes
  * pass through to `dst` until the cumulative `stdout` limit is hit, at which
@@ -768,14 +820,93 @@ function chainRun(stored: Run, spans: SpanContext[]): Run {
   return detachedRun(stored, { log, threads: stored.threads.sharedView(log) });
 }
 
-async function handleInterruptMessage(s: RunSession, msg: any): Promise<void> {
-  const { effect, message, data, origin, expectsValue } = msg.interrupt;
+/** What a child's `from` claims, kept for display: the name of the agent
+ *  it says raised the interrupt. */
+function claimedName(wireFrom: unknown): string | null {
+  const name = (wireFrom as { name?: unknown } | null | undefined)?.name;
+  return typeof name === "string" ? name : null;
+}
+
+/** The names a child's `from` says are further along the chain. */
+function claimedVia(wireFrom: unknown): string[] {
+  const via = (wireFrom as { via?: unknown } | null | undefined)?.via;
+  return Array.isArray(via) ? via.filter((name): name is string => typeof name === "string") : [];
+}
+
+/**
+ * The `from` of an interrupt a child sent, given who the child is
+ * (`source`, a session's own) and what the child's message claims
+ * (`wireFrom`, untrusted). Only this function decides it:
+ *
+ * - A child with a source, another agent: the source, with the names the
+ *   message claims added to `via`. Nothing else in the message is kept, so
+ *   an agent cannot say it is at another address or in another group.
+ * - A child process whose message has a `from`: the interrupt came from an
+ *   agent the child's code called. The names are kept for display, and the
+ *   address, the groups and the connection are emptied, because a child
+ *   process is trusted less than this one and could claim any of them. A
+ *   malformed `from` still counts as one, so such an interrupt is never
+ *   taken for the program's own.
+ * - A child process whose message has none: none, as for any interrupt of
+ *   the program's own code.
+ */
+export function sourceOfChildInterrupt(
+  source: InterruptSource | undefined,
+  wireFrom: unknown,
+): InterruptSource | undefined {
+  const claimsOne = wireFrom !== undefined && wireFrom !== null;
+  if (source !== undefined) {
+    const claimed = claimsOne ? [claimedName(wireFrom), ...claimedVia(wireFrom)] : [];
+    const names = claimed.filter((name): name is string => name !== null);
+    return { ...source, via: [...source.via, ...names] };
+  }
+  if (!claimsOne) {
+    return undefined;
+  }
+  return {
+    address: null,
+    groups: [],
+    connection: null,
+    name: claimedName(wireFrom) ?? "",
+    via: claimedVia(wireFrom),
+  };
+}
+
+/** An interrupt a paused child process handed back, as this run surfaces
+ *  it: a copy, whose `from` is what `sourceOfChildInterrupt` allows a child
+ *  process to say. One with no `from` is copied as it is. */
+export function surfacedFromChildProcess(sent: SerializedInterrupt): Interrupt {
+  const from = sourceOfChildInterrupt(undefined, sent.from);
+  return from === undefined ? { ...sent } : { ...sent, from };
+}
+
+/** A child's interrupt as this run's handler chain is handed it. */
+function interruptInfoFrom(
+  session: ChildSession,
+  sent: IpcInterruptMessage["interrupt"],
+): InterruptInfo {
+  const { effect, message, data, origin, expectsValue } = sent;
+  const from = sourceOfChildInterrupt(session.source, sent.from);
+  const info: InterruptInfo = { effect, message, data, origin, expectsValue };
+  return from === undefined ? info : { ...info, from };
+}
+
+/** Run this run's handler chain for an interrupt its child sent, and send
+ *  the child the chain's outcome. */
+export async function handleChildInterrupt(session: ChildSession, msg: any): Promise<void> {
+  const { effect } = msg.interrupt;
   try {
     // The child carries the scope its effect declaration gave it; this
     // process may never have imported that module. Adoption fills a gap
     // only: a scope this process already holds wins, and a malformed one
-    // is ignored, so an untrusted child cannot widen a rule.
-    adoptAlwaysScope(effect, msg.interrupt.alwaysScope);
+    // is ignored, so an untrusted child cannot widen a rule. The registry
+    // is one for the whole process, so only a child process fills it:
+    // another agent must not choose the fields a rule pins for an effect
+    // this program, or a third agent, also raises.
+    if (session.source === undefined) {
+      adoptAlwaysScope(effect, msg.interrupt.alwaysScope);
+    }
+    const interruptObj = interruptInfoFrom(session, msg.interrupt);
     // Report this process's chain OUTCOME; the child merges and decides.
     // The child's interruptId is relayed into the chain walk so this
     // process's statelog events correlate with the originating interrupt.
@@ -788,40 +919,30 @@ async function handleInterruptMessage(s: RunSession, msg: any): Promise<void> {
     // (same discipline runBatch applies to its children).
     // The chain runs under the stored branch run: the run of the call that
     // started the subprocess. Its spans start from that branch's stack.
-    const stored = s.branchRun;
-    const { outcome } = await s.ctx.statelogClient.runInBranchContext(
+    const stored = session.branchRun;
+    const { outcome } = await session.ctx.statelogClient.runInBranchContext(
       stored.log.snapshotStack(),
       (spans: SpanContext[]) =>
         // A copy with its own state: several interrupts from one child can be
         // answered at once, and none of them is counted against the stored run.
         withRun(chainRun(stored, spans), (run) =>
           whileAnsweringSubprocess(() =>
-            gatherChainOutcome(
-              run,
-              { effect, message, data, origin, expectsValue },
-              s.stateStack,
-              msg.interruptId,
-            ),
+            gatherChainOutcome(run, interruptObj, session.stateStack, msg.interruptId),
           ),
         ),
     );
-    trySendDecision(s, {
-      type: "decision",
-      interruptId: msg.interruptId,
+    session.sendDecision(
+      msg.interruptId,
       // A run that cannot pause, such as a served function call, reports a
       // rejection for what its chain left unsettled. Otherwise the child
       // would pause and hand back interrupts this run has nowhere to put.
-      outcome: outcomeForRunThatCannotPause(stored.ctx, effect, outcome),
-    } satisfies IpcDecisionMessage);
+      outcomeForRunThatCannotPause(stored.ctx, effect, outcome),
+    );
   } catch (err) {
-    trySendDecision(s, {
-      type: "decision",
-      interruptId: msg.interruptId,
-      outcome: {
-        kind: "rejected",
-        value: `Parent handler error: ${err instanceof Error ? err.message : String(err)}`,
-      },
-    } satisfies IpcDecisionMessage);
+    session.sendDecision(msg.interruptId, {
+      kind: "rejected",
+      value: `Parent handler error: ${err instanceof Error ? err.message : String(err)}`,
+    });
   }
 }
 
@@ -922,17 +1043,17 @@ function handleErrorMessage(s: RunSession, msg: any): void {
 /** Account a child's usage delta against THIS session's parent target (out of
  * any ALS frame — we pass `s.ctx`/`s.stateStack` explicitly): bill the parent's
  * cost guards, merge the parent's invocation meter, and re-relay the delta once
- * if this process is itself a subprocess (grandchild propagation). Billing is
+ * if this run has a parent of its own (grandchild propagation). Billing is
  * unconditional (the spend already happened, even post-settle); enforcement only
- * runs on a live session, and a trip kills the child and rejects the session. */
-function accountChildUsage(s: RunSession, delta: NormalizedDelta): void {
-  recordNormalizedUsageDelta(s.ctx, s.stateStack, delta);
-  if (s.settled) return;
+ * runs on a live session, and a trip aborts the session: for a subprocess, that
+ * kills the child and rejects the session. */
+function accountChildUsage(session: ChildSession, delta: NormalizedDelta): void {
+  recordNormalizedUsageDelta(session.ctx, session.stateStack, delta);
+  if (session.settled) return;
   try {
-    s.stateStack.enforceGuards();
+    session.stateStack.enforceGuards();
   } catch (err) {
-    killChildSafely(s);
-    settle(s, s.rejectPromise, err);
+    session.abort(err);
   }
 }
 
@@ -942,22 +1063,34 @@ function accountChildUsage(s: RunSession, delta: NormalizedDelta): void {
  *  and degrades `complete`, and only a wholly non-object message is
  *  dropped. The recovered delta (including its `attributionLost`) then flows
  *  through the same accounting sink as an in-process charge. */
-export function handleInvocationUsageMessage(s: RunSession, msg: IpcInvocationUsageMessage): void {
+export function handleChildUsage(session: ChildSession, msg: IpcInvocationUsageMessage): void {
   const delta = normalizeIpcUsageDelta(msg);
   if (!delta) return;
-  accountChildUsage(s, delta);
+  accountChildUsage(session, delta);
+}
+
+/** `handleChildUsage` for a subprocess session. `handleChildMessage` reaches
+ *  the shared handler through `handleChildSessionMessage`; this is for a
+ *  caller that holds the session and one message. */
+export function handleInvocationUsageMessage(s: RunSession, msg: IpcInvocationUsageMessage): void {
+  handleChildUsage(childSessionOf(s), msg);
 }
 
 /** A child reported that its (or a descendant's) usage telemetry may be
  *  incomplete. Mark this invocation's usage a lower bound and relay once. */
+export function handleChildUsageIncomplete(session: Pick<ChildSession, "ctx">): void {
+  markSessionUsageIncomplete(session);
+}
+
+/** `handleChildUsageIncomplete` for a subprocess session. */
 export function handleInvocationUsageIncompleteMessage(s: RunSession): void {
-  markSessionUsageIncomplete(s);
+  handleChildUsageIncomplete(s);
 }
 
 /** Mark the owning invocation's usage as no longer guaranteed complete, guarding
  *  a minimal test ctx. Used on every abnormal termination so a killed child's
  *  unsent telemetry is never presented as an authoritative total. */
-function markSessionUsageIncomplete(s: RunSession): void {
+function markSessionUsageIncomplete(s: Pick<ChildSession, "ctx">): void {
   if (s.ctx && s.ctx.invocationUsage) markInvocationUsageIncompleteAt(s.ctx);
 }
 
@@ -977,8 +1110,9 @@ function isForwardableCallbackName(name: unknown): name is CallbackName {
  * Give a forwarded onAgentStart payload a REAL parent-owned cancel().
  *
  * The child's own cancel function was stripped by JSON. The parent owns the
- * child session, so a parent onAgentStart callback that calls cancel() kills the
- * child (SIGKILL) and settles run() as cancelled.
+ * child session, so a parent onAgentStart callback that calls cancel() aborts
+ * it: for a subprocess, that kills the child (SIGKILL) and settles run() as
+ * cancelled.
  *
  * BEST-EFFORT and ASYNC — NOT the in-process semantic. In-process, cancel()
  * throws synchronously and PREVENTS the agent from running. Here the child fires
@@ -991,14 +1125,11 @@ function isForwardableCallbackName(name: unknown): name is CallbackName {
  * The `typeof data === object` guard is defensive: the child is the less-trusted
  * party, so we do not spread a malformed non-object payload.
  */
-function withParentCancel(s: RunSession, data: unknown): unknown {
+function withParentCancel(session: ChildSession, data: unknown): unknown {
   if (typeof data !== "object" || data === null) return data;
   return {
     ...(data as Record<string, unknown>),
-    cancel: (reason?: string) => {
-      killChildSafely(s);
-      settle(s, s.rejectPromise, new AgencyCancelledError(reason));
-    },
+    cancel: (reason?: string) => session.abort(new AgencyCancelledError(reason)),
   };
 }
 
@@ -1020,11 +1151,11 @@ function withParentCancel(s: RunSession, data: unknown): unknown {
  * omits stateStack and defaults to ctx.stateStack). Passing s.stateStack here
  * would silently miss those ancestor-frame callbacks.
  */
-export function handleCallbackMessage(s: RunSession, msg: IpcCallbackMessage): void {
-  if (s.settled) return; // drop post-settle events
+export function handleChildCallback(session: ChildSession, msg: IpcCallbackMessage): void {
+  if (session.settled) return; // drop post-settle events
   if (!isForwardableCallbackName(msg.name)) return; // child is less-trusted
 
-  const data = msg.name === "onAgentStart" ? withParentCancel(s, msg.data) : msg.data;
+  const data = msg.name === "onAgentStart" ? withParentCancel(session, msg.data) : msg.data;
   // Fire under a copy of the stored parent run, so an AgencyFunction callback
   // body sees the parent's real globals and threads.
   // Firing is fire-and-forget, but NOT bare `void`: fireWithGuard re-throws
@@ -1032,13 +1163,13 @@ export function handleCallbackMessage(s: RunSession, msg: IpcCallbackMessage): v
   // callback), so invokeCallbacks can reject. A bare void would orphan that as
   // an unhandledRejection (Node may terminate) AND lose the trip. Route an
   // AgencyAbort to the session exactly as handleTelemetryMessage routes a
-  // guard trip (kill the child, settle the run); log anything else. Attaching
-  // the handler is synchronous, so FIFO arrival-order processing still holds.
+  // guard trip (abort it: kill the child, settle the run); log anything else.
+  // Attaching the handler is synchronous, so FIFO arrival-order processing
+  // still holds.
   const fire = (run: Run) =>
     invokeCallbacks(run, { name: msg.name, data }).catch((err) => {
       if (err instanceof AgencyAbort) {
-        killChildSafely(s);
-        settle(s, s.rejectPromise, err);
+        session.abort(err);
         return;
       }
       ipcLog("recv", {
@@ -1047,7 +1178,61 @@ export function handleCallbackMessage(s: RunSession, msg: IpcCallbackMessage): v
         detail: err instanceof Error ? err.message : String(err),
       });
     });
-  withRun(detachedRun(s.parentStore, {}), fire);
+  withRun(detachedRun(session.parentStore, {}), fire);
+}
+
+/** `handleChildCallback` for a subprocess session. `handleChildMessage`
+ *  reaches the shared handler through `handleChildSessionMessage`; this is
+ *  for a caller that holds the session and one message. */
+export function handleCallbackMessage(s: RunSession, msg: IpcCallbackMessage): void {
+  handleChildCallback(childSessionOf(s), msg);
+}
+
+/** The messages `handleChildSessionMessage` acts on: the ones a child of
+ *  any kind sends while it runs. How a child's call ends (`result`,
+ *  `interrupted`, `error`) and its locks are the transport's. */
+const CHILD_SESSION_MESSAGE_TYPES: readonly string[] = [
+  "interrupt",
+  "invocationUsage",
+  "invocationUsageIncomplete",
+  "callback",
+];
+
+function isChildSessionMessage(message: unknown): boolean {
+  // Null-safe, as isObservationalMessage is: a child can send anything.
+  const type = (message as { type?: unknown } | null | undefined)?.type;
+  return typeof type === "string" && CHILD_SESSION_MESSAGE_TYPES.includes(type);
+}
+
+/**
+ * Act on one message from a child: answer an interrupt with this run's
+ * chain outcome, fire this run's callbacks for an event, or count spend.
+ * Returns false for a message it does not know, which the transport
+ * handles itself, and it has done nothing with that message.
+ *
+ * The usage and callback messages are acted on before this returns its
+ * promise, with no await in front of them, so a transport that calls this
+ * for each message as it arrives keeps arrival order (see
+ * `accountChildUsage`).
+ */
+export async function handleChildSessionMessage(
+  session: ChildSession,
+  message: unknown,
+): Promise<boolean> {
+  if (!isChildSessionMessage(message)) {
+    return false;
+  }
+  const msg = message as SubprocessToParent;
+  if (msg.type === "interrupt") {
+    await handleChildInterrupt(session, msg);
+  } else if (msg.type === "invocationUsage") {
+    handleChildUsage(session, msg);
+  } else if (msg.type === "invocationUsageIncomplete") {
+    handleChildUsageIncomplete(session);
+  } else if (msg.type === "callback") {
+    handleChildCallback(session, msg);
+  }
+  return true;
 }
 
 /** Message types whose delivery is observational — an oversize or
@@ -1100,18 +1285,14 @@ export async function handleChildMessage(s: RunSession, msg: any): Promise<void>
     });
     return;
   }
-  if (msg.type === "interrupt") {
-    await handleInterruptMessage(s, msg);
+  // Checked here, and not by awaiting the call for every message: a
+  // `result` must settle the session in the same turn it arrives in.
+  if (isChildSessionMessage(msg)) {
+    await handleChildSessionMessage(childSessionOf(s), msg);
   } else if (msg.type === "result") {
     settle(s, s.resolvePromise, { type: "result", value: msg.value } satisfies SessionOutcome);
   } else if (msg.type === "interrupted") {
     settle(s, s.resolvePromise, { type: "interrupted", msg } satisfies SessionOutcome);
-  } else if (msg.type === "invocationUsage") {
-    handleInvocationUsageMessage(s, msg);
-  } else if (msg.type === "invocationUsageIncomplete") {
-    handleInvocationUsageIncompleteMessage(s);
-  } else if (msg.type === "callback") {
-    handleCallbackMessage(s, msg);
   } else if (msg.type === "error") {
     handleErrorMessage(s, msg);
   } else if (msg.type === "lockAcquire") {
@@ -1362,7 +1543,7 @@ async function invokeSubprocess(args: {
       });
       // Rehydrate WITHOUT checkpoints; runBatch stamps the parent-side
       // shared checkpoint and overwrites intr.checkpoint on each.
-      return outcome.msg.interrupts.map((intr) => ({ ...intr })) as Interrupt[];
+      return outcome.msg.interrupts.map(surfacedFromChildProcess);
     }
     await endEvent("success");
     clearSubprocessPayload(args.parentFrame);

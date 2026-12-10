@@ -24,7 +24,11 @@ import {
   PauseSignal,
   RestoreSignal,
 } from "./errors.js";
-import { withExternalSignals, type ExternalSignals } from "./externalSignals.js";
+import {
+  withExternalSignals,
+  withInvocationSignal,
+  type ExternalSignals,
+} from "./externalSignals.js";
 import { pausedReturnObject, type PausedCheckpoint } from "./pause.js";
 import { isAborted } from "./abortedResult.js";
 import { throwIfNodeResultAborted } from "./abortBoundary.js";
@@ -53,7 +57,8 @@ import { createReturnObject, deepClone } from "./utils.js";
 import { isIpcMode } from "./subprocessRunInfo.js";
 import { hasInterrupts, isInterrupt } from "./isInterrupt.js";
 import type { CheckpointInterrupt, InterruptSummary } from "../statelogClient.js";
-import { sendInterruptToParent } from "./ipcChild.js";
+import { sendInterruptOn } from "./ipcChild.js";
+import { parentOf } from "./runParent.js";
 import { alwaysScopeFor } from "./alwaysScope.js";
 import { runAsHandler, executingHandlers, insideHandlerFunction } from "./executingHandlers.js";
 import { TRACE_ID_ENV } from "../config/config.js";
@@ -110,6 +115,29 @@ export type Interrupt<T = any> = {
   // plain approve resolves the variable to `true`. Set by the compiler; absent
   // (falsy) on statement-position raises.
   expectsValue?: boolean;
+  /** Where the interrupt came from, when it was not raised by this
+   *  program's own code. Absent on the program's own raises. */
+  from?: InterruptSource;
+};
+
+/** Where an interrupt came from, when a child of this run raised it and
+ *  not the program's own code. Set by the runtime that receives the
+ *  child's message, from what it knows of the child itself (`ChildSession`
+ *  in ipc.ts), and never taken from the message: a child is trusted less
+ *  than its parent. */
+export type InterruptSource = {
+  /** The address this program connected to. Null when this program did
+   *  not make the connection itself, as when the interrupt reached it
+   *  through a child process. */
+  address: string | null;
+  /** The labels this program gave the connection. */
+  groups: string[];
+  /** The connection's id. Null as `address` is. */
+  connection: string | null;
+  /** What the agent calls itself. For display, never for a rule. */
+  name: string;
+  /** Names of agents further along a chain. For display. */
+  via: string[];
 };
 
 /** The `interrupt` field of the handler and resolution events. */
@@ -135,6 +163,7 @@ export function interrupt<T = any>(opts: {
   runId: string;
   interruptId?: string;
   expectsValue?: boolean;
+  from?: InterruptSource;
 }): Interrupt<T> {
   return {
     type: "interrupt",
@@ -145,6 +174,7 @@ export function interrupt<T = any>(opts: {
     data: opts.data,
     runId: opts.runId,
     ...(opts.expectsValue ? { expectsValue: true } : {}),
+    ...(opts.from ? { from: opts.from } : {}),
   };
 }
 
@@ -237,6 +267,9 @@ export type InterruptInfo = {
   data: any;
   origin: string;
   expectsValue?: boolean;
+  /** Where it came from, when a child of this run raised it. A handler
+   *  reads it to tell another agent's interrupt from the program's own. */
+  from?: InterruptSource;
 };
 
 /** Maximum nested-dispatch depth for `runHandlerChain`. Each dispatch descends
@@ -521,9 +554,10 @@ export function mergeChainOutcomes(
 
 /** The distributed handler chain, evaluated from this process outward:
  * run the local chain; local reject is final (fail-fast, matching the
- * single-process short-circuit); otherwise, if this process is itself a
- * subprocess, consult the parent and merge. Nested subprocesses recurse
- * through this same function on each hop.
+ * single-process short-circuit); otherwise, if this run has a parent
+ * (`parentOf`: the one its invocation named, or the parent process when
+ * this process is itself a subprocess), consult the parent and merge.
+ * Nested subprocesses recurse through this same function on each hop.
  *
  * `interruptId`: the interrupt's id — the CHILD's id when relaying, or the
  * freshly-minted one at the origin dispatch — so every process's
@@ -550,8 +584,12 @@ export async function gatherChainOutcome(
     // Local reject is final — fail-fast, the parent is never consulted.
     return { outcome: local, parentDecided: false };
   }
-  if (isIpcMode()) {
-    const parentOutcome = await sendInterruptToParent(
+  const parent = parentOf(run.ctx);
+  // A child process whose channel is gone still goes in, so the send throws
+  // and this run does not decide alone.
+  if (parent !== null || isIpcMode()) {
+    const parentOutcome = await sendInterruptOn(
+      parent,
       { ...interruptObj, alwaysScope: alwaysScopeFor(interruptObj.effect) },
       interruptId,
     );
@@ -679,6 +717,7 @@ function renderVerdict(
     runId: ctx.getRunId(),
     interruptId,
     expectsValue: interruptObj.expectsValue,
+    from: interruptObj.from,
   });
   run.log.interruptThrown({
     interruptId: intr.interruptId,
@@ -730,7 +769,7 @@ export async function interruptWithHandlers<T = any>(
   const interruptId = nanoid();
   // The origin dispatch of the distributed chain: gatherChainOutcome walks
   // the local segment and — in IPC mode — consults the parent and merges
-  // (the same walk every relay hop performs in handleInterruptMessage).
+  // (the same walk every relay hop performs in handleChildInterrupt).
   // The verdict is rendered LOCALLY: the parent reports, this process
   // decides. A propagated/noResponse merge renders as an Interrupt[] — in a
   // subprocess that is the pause path (the batch bubbles through the normal
@@ -1056,7 +1095,10 @@ type ResumeInvocationArgs = {
 async function runResumeInvocation(
   args: ResumeInvocationArgs,
 ): Promise<ServedInvocationOutcome<RunNodeCoreResult<any>>> {
-  const { ctx, resolved, checkpoint, metadata = {}, signals } = args;
+  const { ctx, resolved, checkpoint, metadata = {} } = args;
+  // A resume does not remember the invocation's signal, so the caller of
+  // this leg passed it again, and it cancels this leg as it did the first.
+  const signals = withInvocationSignal(args.signals, resolved.signal);
   // run-read-ok: a root run, read before the first await for onAgentEnd.
   const lineage = lineageOf(currentRunOrNone());
   const execCtx = await ctx.createExecutionContext(resolved);

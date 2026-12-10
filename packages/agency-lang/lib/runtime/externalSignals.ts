@@ -12,6 +12,23 @@ export type ExternalSignals = {
   pauseSignal?: AbortSignal;
 };
 
+/** The caller's signals with the invocation's abort signal
+ *  (`InvocationOptions.signal`) added: the run is cancelled when either
+ *  cancel signal aborts. */
+export function withInvocationSignal(
+  signals: ExternalSignals,
+  invocationSignal: AbortSignal | undefined,
+): ExternalSignals {
+  if (invocationSignal === undefined) {
+    return signals;
+  }
+  const abortSignal =
+    signals.abortSignal === undefined
+      ? invocationSignal
+      : AbortSignal.any([signals.abortSignal, invocationSignal]);
+  return { ...signals, abortSignal };
+}
+
 type Detach = () => void;
 
 const noop: Detach = () => {};

@@ -1,0 +1,28 @@
+{
+  "results": {
+    "handlerApprove": "did write the file",
+    "handlerReject": "was refused",
+    "voteChildApproveParentSilent": "did write the file",
+    "voteChildRejectParentApprove": "was refused, and the parent was asked 0 times",
+    "callbackForwardingChildEvents": "inner done, innerNodeSeen:true",
+    "costChildSpendInGetCost": "spent 2 times, cost:0.5",
+    "costGuardTripsOnChildSpend": "tripped:guardFailure",
+    "nobodySettles": "paused on app::confirm, with a checkpoint",
+    "pauseThenParentHandler": "did read, did write",
+    "interruptFromAnAgent": "did write the file, asked by Hawk (http://mini.tailnet.ts.net:8700, groups [daytona], connection conn-1)",
+    "childProcessClaimsAGroup": "inner paused on app::confirm, with a checkpoint, asked by Liar (null, groups [], connection null, via Owl)"
+  },
+  "innerEndings": [
+    "ask: returned",
+    "ask: returned",
+    "askApproved: returned",
+    "askRejected: returned",
+    "innerOnly: returned",
+    "spend: returned",
+    "spend: threw AgencyAbort",
+    "ask: paused",
+    "askTwice: returned",
+    "ask: returned",
+    "ask: paused"
+  ]
+}

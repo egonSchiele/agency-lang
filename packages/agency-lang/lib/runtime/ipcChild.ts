@@ -9,11 +9,12 @@
 
 import { nanoid } from "nanoid";
 import { defaultHost } from "#default-host";
+import type { ParentChannel } from "../host/host.js";
 import { utf8ByteLength } from "../stdlib/base64.js";
 import type { ScopedField } from "./alwaysScope.js";
 import type { IpcCallbackMessage } from "./callbackForwarding.js";
 import type { IpcInvocationUsageMessage } from "./costTelemetry.js";
-import type { HandlerChainOutcome } from "./interrupts.js";
+import type { HandlerChainOutcome, InterruptSource } from "./interrupts.js";
 import type { WithLockOptions, LockRelease } from "./lock.js";
 import { getSubprocessRunInfo, isIpcMode } from "./subprocessRunInfo.js";
 import { truncate } from "./truncate.js";
@@ -34,6 +35,10 @@ export type IpcInterruptMessage = {
      * its declaration. The child always sends it; the parent may never have
      * imported that module. The receiver treats a missing scope as empty. */
     alwaysScope?: ScopedField[];
+    /** Where the child says the interrupt came from, when a child of its
+     * own raised it. The receiver keeps the names in it for display and
+     * nothing else (`sourceOfChildInterrupt` in ipc.ts). */
+    from?: InterruptSource;
   };
 };
 
@@ -55,6 +60,8 @@ export type SerializedInterrupt = {
   origin: string;
   /** True when whoever approves is expected to give a value. */
   expectsValue?: boolean;
+  /** Where it came from, when a child of the sending run raised it. */
+  from?: InterruptSource;
 };
 
 /** `interrupt` as data, with its two checkpoint fields left out. */
@@ -210,7 +217,20 @@ export async function sendInterruptToParent(
   interruptData: IpcInterruptMessage["interrupt"],
   interruptId: string,
 ): Promise<HandlerChainOutcome> {
-  const channel = defaultHost().system.parentChannel();
+  return sendInterruptOn(defaultHost().system.parentChannel(), interruptData, interruptId);
+}
+
+/**
+ * `sendInterruptToParent` for a parent the caller names: the run's own
+ * (`parentOf`), which is the parent process's channel or the one the run's
+ * invocation gave it. A null channel throws: the caller has decided this run
+ * reports to a parent, and it must not go on to decide alone.
+ */
+export async function sendInterruptOn(
+  channel: ParentChannel | null,
+  interruptData: IpcInterruptMessage["interrupt"],
+  interruptId: string,
+): Promise<HandlerChainOutcome> {
   if (channel === null) {
     throw new Error(
       "sendInterruptToParent called without an IPC channel. This function can only be used inside a forked subprocess (AGENCY_IPC=1).",

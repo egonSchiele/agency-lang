@@ -23,7 +23,7 @@ import { releaseDebugRunAfter } from "./debugRun.js";
 import { currentRunOrNone, lineageOf, type Lineage } from "./asyncContext.js";
 import { hasInterrupts } from "./interrupts.js";
 import { ThreadStore } from "./state/threadStore.js";
-import { withExternalSignals } from "./externalSignals.js";
+import { withExternalSignals, withInvocationSignal } from "./externalSignals.js";
 import { unwrapWithUsage, type ServedInvocationOutcome } from "./invocationUsage.js";
 import { PauseSignal } from "./errors.js";
 import { pausedReturnObject } from "./pause.js";
@@ -110,7 +110,10 @@ async function replayFrom(
     execCtx._skipNextCheckpoint = true;
     let value: RunNodeCoreResult<any>;
     try {
-      value = await withExternalSignals(execCtx, signals, () =>
+      // Either the caller's abort signal or the invocation's cancels the
+      // replay, as on a node run and a resume.
+      const allSignals = withInvocationSignal(signals, resolved.signal);
+      value = await withExternalSignals(execCtx, allSignals, () =>
         replayLoop(execCtx, checkpoint.nodeId, firesAgentEnd(metadata) ? lineage : null),
       );
     } catch (error) {

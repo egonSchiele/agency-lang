@@ -1,0 +1,138 @@
+// The outer program: the parent. Each node calls one node of inner.agency
+// through `callInner` (wire.js), which runs it with this run as its parent
+// and nothing but memory between the two. The cases are the ones
+// tests/agency/subprocess has for a `run()` child, under the same names.
+import { getCost } from "std::thread"
+
+import { innerProgramName } from "./inner.agency"
+import { callInner, describeSource } from "./wire.js"
+
+let asked: number = 0
+let seen: number = 0
+let source: string = "none"
+
+// The inner program has no handler. This one approves.
+export node handlerApprove() {
+  handle {
+    return callInner("ask", { what: "write the file" }, {})
+  } with (e) {
+    return approve()
+  }
+}
+
+// The inner program has no handler. This one rejects, and the inner
+// program's code sees the failure and carries on.
+export node handlerReject() {
+  handle {
+    return callInner("ask", { what: "write the file" }, {})
+  } with (e) {
+    return reject()
+  }
+}
+
+// The inner program approves, and this one has nothing to say: approve +
+// no response = approve.
+export node voteChildApproveParentSilent() {
+  return callInner("askApproved", { what: "write the file" }, {})
+}
+
+// The inner program rejects, which is final. This handler would approve,
+// and is never asked.
+export node voteChildRejectParentApprove() {
+  handle {
+    const answer = callInner("askRejected", { what: "write the file" }, {})
+    return "${answer}, and the parent was asked ${asked} times"
+  } with (e) {
+    asked = asked + 1
+    return approve()
+  }
+}
+
+// A callback registered here fires for a node only the inner program has.
+export node callbackForwardingChildEvents() {
+  callback("onNodeStart") as data {
+    if (data.nodeName == "innerOnly") {
+      seen = seen + 1
+    }
+  }
+  const answer = callInner("innerOnly", {}, {})
+  return "${answer}, innerNodeSeen:${seen > 0}"
+}
+
+// This program pays for nothing itself, so its cost is the inner program's.
+export node costChildSpendInGetCost() {
+  const answer = callInner("spend", { amount: 0.25, times: 2 }, {})
+  return "${answer}, cost:${getCost()}"
+}
+
+// The inner program sets out to spend 0.25 five times. The third charge
+// takes this guard past 0.6: it trips, and the inner run is stopped before
+// its fourth.
+export node costGuardTripsOnChildSpend() {
+  const result = guard(cost: 0.6) {
+    return callInner("spend", { amount: 0.25, times: 5 }, {})
+  }
+  if (isFailure(result)) {
+    return "tripped:${result.data.type}"
+  }
+  return "did not trip"
+}
+
+// Neither program has a handler, so the inner run pauses and hands back
+// its interrupt with a checkpoint.
+export node nobodySettles() {
+  return callInner("ask", { what: "write the file" }, { onPause: "report" })
+}
+
+// The inner run pauses on its first raise, which nobody settles. A person
+// approves it, and the run is resumed with its parent given again, so its
+// second raise comes here and this handler approves it.
+export node pauseThenParentHandler() {
+  handle {
+    return callInner("askTwice", { first: "read", second: "write" }, { onPause: "approve" })
+  } with (e) {
+    if (e.data.what == "write") {
+      return approve()
+    }
+  }
+}
+
+// The inner program is another agent, reached over a connection: the
+// session has a source. A handler here is told where the interrupt came from.
+export node interruptFromAnAgent() {
+  const hawk = {
+    address: "http://mini.tailnet.ts.net:8700",
+    groups: ["daytona"],
+    connection: "conn-1",
+    name: "Hawk",
+    via: []
+  }
+  handle {
+    const answer = callInner("ask", { what: "write the file" }, { source: hawk })
+    return "${answer}, asked by ${source}"
+  } with (e) {
+    source = describeSource(e)
+    return approve()
+  }
+}
+
+// The inner program is a child process, which is trusted less than this
+// one, and its message claims to come from an agent in the group
+// "daytona". test.js runs this node with a policy that approves that
+// group. The claim is kept for display only, so the rule does not approve
+// it and the inner run pauses.
+export node childProcessClaimsAGroup() {
+  const claim = {
+    address: "http://mini.tailnet.ts.net:8700",
+    groups: ["daytona"],
+    connection: "conn-1",
+    name: "Liar",
+    via: ["Owl"]
+  }
+  handle {
+    const answer = callInner("ask", { what: "write the file" }, { claims: claim, onPause: "report" })
+    return "${innerProgramName()} ${answer}, asked by ${source}"
+  } with (e) {
+    source = describeSource(e)
+  }
+}

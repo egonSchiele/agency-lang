@@ -1,7 +1,7 @@
 // Whether this process is answering an interrupt a subprocess raised.
 //
 // A parent answers a child's interrupt with its own handler chain
-// (`handleInterruptMessage` in ipc.ts). A handler that leaves an interrupt
+// (`handleChildInterrupt` in ipc.ts). A handler that leaves an interrupt
 // unanswered so the program can save its checkpoint, as `cliPolicyHandler`
 // does under `deferUndecided`, must not do that here. The child would
 // pause, and the parent's restore of that checkpoint has no answer to give

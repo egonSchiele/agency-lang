@@ -1,3 +1,7 @@
+## Dec 10 2026 — v0.53.2
+
+Ids that survive a rotation in statelog.
+
 ## Dec 7 2026 — v0.53.1
 
 - **Serving an agent with `agency listen` now add it to the list of agents on this machine,** so other agents can find it.
@@ -29,7 +33,6 @@ Agents can now talk to other agents. You can define two custom nodes:
 - `public node chat(caller, message)` - if an agent wants to send a generic chat message, it gets answered by this node. This node is optional.
 - `agency listen <file>` starts an agent in a mode open to connections from other agents. Connections are currently made over HTTP.
 
-
 - Both connecting to another agent and having another agent connect to you raise interrupts. Eg `connect` raises `std::connect` and returns a `Connection`.
 - `tool(connection, name)` returns a function that raises `std::agentCall` on each call. You can call this like a regular function, or pass it in to an agent to use as a tool.
 - `checkConnection` reports whether a connection is `"accepted"`, `"refused"` or `"unreachable"`.
@@ -58,6 +61,7 @@ Agents can now talk to other agents. You can define two custom nodes:
 - `agency local serve` adds a reply length only to chat requests. In 0.52.1 every local image and vision request failed with "max_tokens is not a setting of this server".
 
 ## Dec 3 2026 — v0.52.1
+
 Export some types to satisfy the typechecker.
 
 ## Dec 3 2026 — v0.52.0

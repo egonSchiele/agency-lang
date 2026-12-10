@@ -239,6 +239,39 @@ node main() {
 
 The spawned process answers its own interrupts, with the handlers in its own code and the policy you gave it when you started it.
 
+## Handlers and other agents
+
+A handler also sees interrupts that another agent raised. When your program calls an agent it [connected to](/guide/connecting-agents), and that agent was given the `parent` scope, the agent's interrupts come back to your program, and every handler around the call is asked about them.
+
+Such an interrupt has `intr.from`, which says where it came from. On an interrupt your own program's code raised, `intr.from` is `null`.
+
+```ts
+handle {
+  callTheOtherAgent()
+} with (intr) {
+  if (intr.from != null) {
+    // Another agent is asking. intr.from.name is what it calls itself,
+    // and intr.from.address is the address your program connected to.
+    return pass()
+  }
+  return match (intr.effect) {
+    "std::read" => approve()
+    _ => pass()
+  }
+}
+```
+
+The other agent wrote the interrupt's effect, message and data, so a handler that approves by any of those approves whatever that agent chooses to send. Check `intr.from` first. Your own runtime sets `intr.from`, from the connection the interrupt came over. The `address`, `groups` and `connection` in it can be trusted. The `name` is what the agent says about itself.
+
+`with approve` and `.preapprove()` approve everything inside them. Around a call to an agent that holds the `parent` scope, they approve what that agent does too:
+
+```ts
+// Approves every interrupt the other agent raises during this call.
+callTheOtherAgent() with approve
+```
+
+A [policy](/guide/policies#rules-for-other-agents) is stricter: a policy rule never matches another agent's interrupt unless the rule says which agent it is for.
+
 ## Raising interrupts inside a handler function
 
 Lets start with some terminology:

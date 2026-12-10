@@ -1101,8 +1101,10 @@ under eval used that to list the home directory and read the repo's
 A rule is `{ match?: Record<string, string | string[]>, action,
 rejectMessage? }`. Each match value is a pattern tested
 against the interrupt's data field of the same name (`origin` and
-`message` come from the interrupt itself). All entries must match; a rule
-with no `match` is a catch-all.
+`message` come from the interrupt itself, and the three `from.` keys from
+where the interrupt came from: see "Rules for other agents" below). All
+entries must match; a rule with no `match` is a catch-all for the
+program's own code.
 
 Which comparison applies depends on the shape of the value and the shape
 of the pattern, and for a scalar value on the rule's action too
@@ -1286,6 +1288,150 @@ Three semantics to keep straight:
    approves it. An agent that wants `.git` kept out binds file limits on its
    tools (`disallowedDirs: ["**/.git"]`, see `docs/dev/stdlib/contained-files.md`);
    the policy does not.
+
+## Rules for other agents
+
+A program can call an agent it connected to, and that agent's interrupts
+come back to the program's handlers, its policy and its person. Such an
+interrupt carries `from` (`InterruptSource` in `lib/runtime/interrupts.ts`),
+which this program's runtime sets from the connection the interrupt came
+over. An interrupt the program's own code raised has no `from`.
+
+**A rule is for the program's own code, or for other agents, never both.**
+Three keys of `match` say which agent a rule is for (`FROM_KEYS` in
+`lib/runtime/policy.ts`):
+
+| Key | Matches | Good for |
+| --- | --- | --- |
+| `from.address` | the address the program connected to, as a glob | an agent at a fixed place |
+| `from.group` | any one of the groups the program gave the connection, as a glob | agents started on the fly |
+| `from.connection` | the connection's id, as a glob | `"*"` for any connected agent |
+
+- A rule with none of the three never matches an interrupt that has
+  `from`. This holds under `"*"` too, so `approve-all`, `--approve
+  std::bash`, and every rule saved before these keys existed approve
+  nothing another agent does.
+- A rule with any of the three never matches an interrupt that has no
+  `from`.
+- A `from.` key is matched together with the rule's other keys, and all
+  must match.
+
+```json
+{
+  "std::bash": [
+    { "match": { "from.group": "daytona" }, "action": "approve" },
+    { "match": { "from.address": "http://fridge.tailnet.ts.net:8700" }, "action": "reject" },
+    { "match": { "from.connection": "*", "command": "git status*" }, "action": "approve" },
+    { "match": { "command": "git status*" }, "action": "approve" }
+  ]
+}
+```
+
+The first rule is for any agent in the group `daytona`. The second is for
+the agent at one address. The third is for any other agent. The last is
+for the program's own code.
+
+How the three are matched (`matchesSource`):
+
+- Each takes one glob. A list pattern matches nothing.
+- `from.group` matches when **any one** of the groups matches. A list in
+  an interrupt's data is the other way round: every item must match. A
+  rule names one label, and a connection may carry several. A connection
+  with no groups matches no `from.group` rule, `"*"` included.
+- A `*` does not cross a `/`, so `from.address: "*"` does not match
+  `http://host:8700`. Write `from.connection: "*"` for "any agent".
+- The values are read from `from` and never from the interrupt's data. An
+  agent that puts `"from.group": "daytona"` in its data gains nothing.
+
+**There is no key for the agent's name.** The name is what the agent said
+about itself, and the three keys are things this program knows for
+itself. Every key that starts with `from.` is read from `from`, so
+`from.name` matches nothing, and a rule that holds it never matches.
+
+**An interrupt relayed by a child process matches no rule.** When code in a
+`run()` child calls an agent, that agent's interrupt reaches the parent
+through the child. A child is trusted less than its parent, so the parent
+keeps the name for display and sets `address` and `connection` to null and
+`groups` to none (`sourceOfChildInterrupt` in `lib/runtime/ipc.ts`). A null
+address or connection matches no pattern, and the interrupt still has
+`from`, so a rule with no `from.` key does not match it either. It goes to
+a handler or a person.
+
+### Why the keys are in `match`
+
+An older Agency reads the same policy file. Its schema drops a field of a
+rule that it does not know, so a rule with a separate `from` field would
+read to it as a rule for everything, its own code included. A key in
+`match` that names a field the interrupt's data does not have never
+matches. So an older Agency reads a rule for another agent as a rule that
+matches nothing. The schema did not change: the keys are ordinary keys of
+`match`. A test in `lib/runtime/policy.test.ts` pins this.
+
+### "Always" for another agent
+
+Every rule the prompt saves from an interrupt goes through `sourceMatch`
+in `lib/runtime/interruptPromptOptions.ts`:
+
+- For an interrupt from an agent, the rule gets `from.address`, escaped,
+  beside whatever else it pins. "Always approve" (`aa`) and "always
+  reject" (`rr`) save `{ "match": { "from.address": "…" } }` and not a
+  rule with no `match`. So an "always" answer covers that agent's address
+  and nothing else: not the program's own code, and not another agent.
+  The set-wide answer and the folder and command steps build on the same
+  match.
+- For an interrupt a child process relayed there is no address to name,
+  so only "approve once" and "reject once" are offered, and
+  `policyAfterDecision` saves nothing.
+- `recordRule(policy, effect, action)` takes no interrupt. Its rule has no
+  `match`, so it is for the program's own code.
+
+A session with a `source` does not adopt the other agent's `@always`
+scope, so an effect this program has not registered offers no "always
+approve when".
+
+Where the rule goes among the rules already there
+(`lib/runtime/policyUpdate.ts`): the catch-all that would hide a rule for
+an agent is the rule with the same `from.` keys and nothing else. A rule
+with no `match` does not hide it, because it never matches that agent's
+interrupt. Known limit: a broader rule for agents ahead of it, such as
+`{ "from.connection": "*" }` with action `propagate`, is not seen as a
+catch-all, so a rule saved behind it never decides and the prompt comes
+back.
+
+### The other places that answer by effect
+
+- **`agency run --interactive`, `agency attach` and the owner's prompt**
+  remember an "always" answer for the run in memory
+  (`buildDecider` in `lib/runtime/interruptResolution.ts`). The answer is
+  kept under the effect and the connection (`rememberedAnswerKey`), so
+  one for the program's own `std::bash` does not cover an agent's, and one
+  agent's does not cover another's. Nothing is remembered for an interrupt
+  a child process relayed.
+- **Every built-in prompt prints where the interrupt came from**:
+  `formatInterruptPrompt`, which `--interactive`, `agency attach` and the
+  owner's prompt all ask with, and `cliPolicyHandler`'s menu. The line is
+  `describeInterruptSource` in `lib/runtime/interruptSource.ts`:
+
+  ```
+  From "Hawk" at http://mini.tailnet.ts.net:8700 (via "Wren")
+  From "Hawk", through a child process
+  ```
+
+  The names are text another program supplied. They are quoted, cut to 64
+  characters, and their control characters, newlines and bidi characters
+  are replaced, so a name cannot draw a line of its own or pass for the
+  address.
+- **A handler is not a rule.** It is code around the call and sees every
+  interrupt the call raises. It reads `intr.from` to tell them apart. The
+  standard library's handlers that approve by effect or by a field of the
+  data pass on (or, where they reject everything else, reject) an
+  interrupt that has `from`: `askAgent`'s handler, `supervise`, the
+  `guard` decorator, `test()`'s approval of its own launch,
+  `cliPolicyHandler`'s approval of its own file reads and writes,
+  `docsOnlyHandler` and the researcher's eval handler. `with approve` and
+  `.preapprove()` approve everything inside them by design, so around a
+  call to an agent that holds the `parent` scope they approve what that
+  agent does.
 
 ## The eval case, concretely
 

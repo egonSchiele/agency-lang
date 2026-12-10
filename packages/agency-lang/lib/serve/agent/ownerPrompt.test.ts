@@ -182,4 +182,11 @@ describe("the owner's prompt for a served agent", () => {
     expect(printed[0]).not.toContain("\n");
     expect(printed[0]).toMatch(/^"perry \(verified\).*" \(not verified\) called/);
   });
+
+  it("says that a caller asked for a scope", async () => {
+    const { prompt, printed, answers } = setUp();
+    void prompt({ ...pausedCall("perry", ["a"]), call: { type: "scopes" } });
+    await answers(1);
+    expect(printed).toEqual(['"perry" (not verified) asked for a scope.']);
+  });
 });

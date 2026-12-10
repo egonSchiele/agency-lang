@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AVATAR_MAX_BYTES } from "../../runtime/connections/messages.js";
 import { safeDeleteDirectoryWithin } from "../../utils.js";
-import { loadIdentity } from "./identity.js";
+import { loadIdentity, pictureFrom } from "./identity.js";
 
 const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG_START = [0xff, 0xd8, 0xff, 0xe0];
@@ -76,6 +76,16 @@ describe("loadIdentity", () => {
       success: false,
       error: `The picture ${file} is 262145 bytes. The most a picture may have is 262144.`,
     });
+  });
+
+  // A file can grow between the size check and the read. The bytes that
+  // were read are checked too, and the error names the picture.
+  it("refuses bytes longer than the limit, whatever the file's size was", () => {
+    expect(pictureFrom("grew.png", bytesOf(PNG_START, AVATAR_MAX_BYTES + 1))).toEqual({
+      success: false,
+      error: "The picture grew.png is 262145 bytes. The most a picture may have is 262144.",
+    });
+    expect(pictureFrom("fits.png", bytesOf(PNG_START, AVATAR_MAX_BYTES)).success).toBe(true);
   });
 
   it("refuses a GIF", () => {

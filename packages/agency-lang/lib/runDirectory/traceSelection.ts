@@ -15,7 +15,7 @@ export type TraceSelectionFlags = {
 };
 
 export type OptionName =
-  "trace" | "last" | "since" | "all" | "limit" | "context" | "kind" | "maxChars";
+  "trace" | "last" | "since" | "all" | "limit" | "context" | "kind" | "maxChars" | "endpoint";
 
 /** How the caller spells each option in a message: the CLI's flags, or the
  *  fields of a `std::statelog` call. One set of rules and messages, two
@@ -31,6 +31,7 @@ export const FLAG_NAMES_CLI: OptionNames = {
   context: "--context",
   kind: "--kind",
   maxChars: "--max-chars",
+  endpoint: "--endpoint",
 };
 
 export const FIELD_NAMES: OptionNames = {
@@ -42,6 +43,7 @@ export const FIELD_NAMES: OptionNames = {
   context: "context",
   kind: "kinds",
   maxChars: "maxChars",
+  endpoint: "endpoint",
 };
 
 /** What the picker needs to know about a trace. `TraceSummary` has both

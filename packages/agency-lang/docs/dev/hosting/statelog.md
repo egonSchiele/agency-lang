@@ -104,6 +104,9 @@ Every event is serialized by `post()` into this envelope:
 - **Remote** — `POST {host}/api/logs` with `Authorization: Bearer <apiKey>`,
   bounded by `AbortSignal.timeout(requestTimeoutMs)`. Requires an apiKey.
 
+Sending a log to an OpenTelemetry backend is not a sink: it reads a log that
+was written, after the fact. See `docs/dev/hosting/otel-export.md`.
+
 Remote sends are **fire-and-forget**: the fetch is not awaited, and nothing
 during a run waits for it. A node returning does not wait either. That wait
 used to add 600 ms or more to every node run.

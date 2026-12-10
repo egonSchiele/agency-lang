@@ -1,4 +1,4 @@
-// What `agency logs traces`, `outline`, and `search` share: opening the
+// What `agency logs traces`, `outline`, `search` and `export` share: opening the
 // log, picking traces, and the line every command prints first. Each
 // command is a function from parsed options to a `QueryResult`, called by
 // the CLI (`lib/cli/logsQuery/register.ts`, the only part that touches the
@@ -22,10 +22,16 @@ export const MOST_RECENT_ONLY = 1;
 
 export type QueryResult = { text: string; json: unknown; exitCode: number };
 
-/** One trace of an opened log: its root and its summary. The root is built
- *  from the trace's own events, as `session show` builds it, so every
- *  address a command prints is one `show` resolves. */
-export type OpenedTrace = { traceId: string; root: TreeNode; summary: TraceSummary };
+/** One trace of an opened log: its root and its summary, and the trace as
+ *  it was read (`source`). The root is built from the trace's own events,
+ *  as `session show` builds it, so every address a command prints is one
+ *  `show` resolves. */
+export type OpenedTrace = {
+  traceId: string;
+  root: TreeNode;
+  summary: TraceSummary;
+  source: Trace;
+};
 
 /** The log a query reads. The first line of every command's text names
  *  `logPath`. */
@@ -64,7 +70,7 @@ export async function openQueryLog(
   const { logPath } = loaded;
   const traces = loaded.traces.map((trace): OpenedTrace => {
     const root = buildForest(trace.events)[0];
-    return { traceId: trace.traceId, root, summary: traceSummaries([root], {})[0] };
+    return { traceId: trace.traceId, root, summary: traceSummaries([root], {})[0], source: trace };
   });
   const relative = path.relative(deps.cwd, logPath);
   const shown = relative.startsWith("..") || path.isAbsolute(relative) ? logPath : relative;
@@ -84,7 +90,7 @@ export async function withPickedTraces(
   options: TraceSelectionFlags & { log?: string },
   pick: { defaultLast: number; keep?: (trace: OpenedTrace) => boolean },
   deps: QueryDeps,
-  body: (picked: PickedTraces) => QueryResult,
+  body: (picked: PickedTraces) => QueryResult | Promise<QueryResult>,
 ): Promise<QueryResult> {
   const log = await openQueryLog(options.log, deps);
   if ("refused" in log) {
@@ -101,7 +107,7 @@ export async function withPickedTraces(
   if (selection.kind === "refused") {
     return refusal(selection.reason);
   }
-  return body({ log, picked: selection.picked, older: selection.older });
+  return await body({ log, picked: selection.picked, older: selection.older });
 }
 
 /** The line every command prints first: the log it read, then the rest. */

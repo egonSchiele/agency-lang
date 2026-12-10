@@ -28,6 +28,15 @@ export type {
 };
 export type { ToolStatus as LogToolStatus } from "../logsViewer/story.js";
 
+// Sending a log's turns to an OpenTelemetry backend. See
+// docs/dev/hosting/otel-export.md.
+export { otlpSegments } from "../otel/segments.js";
+export type { OtlpContent, OtlpOptions, Segment as OtlpSegment } from "../otel/segments.js";
+export { sendOtlp, splitRequest } from "../otel/send.js";
+export type { OtlpDestination, SendOutcome as OtlpSendOutcome } from "../otel/send.js";
+export { MAX_REQUEST_BYTES as OTLP_MAX_REQUEST_BYTES } from "../otel/exportLog.js";
+export type { OtlpRequest } from "../otel/otlpTypes.js";
+
 /** A trace's summary, as `agency logs traces --json` prints it. */
 export function logTraceRecord(trace: LogTrace): TraceRecord {
   return traceRecord(traceSummaries([openedOf(trace).root], {})[0]);

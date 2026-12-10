@@ -3,6 +3,7 @@
 // and for when a turn counts as finished.
 import { openedOf, type LogTrace } from "@/logsRead/read.js";
 import type { EventEnvelope } from "@/logsViewer/types.js";
+import type { Trace } from "@/runDirectory/traces.js";
 import { VERSION } from "@/stdlib/version.js";
 import { timestampMs } from "@/statelog/wireAccessors.js";
 
@@ -97,7 +98,11 @@ function resourceAttributes(serviceName: string): OtlpKeyValue[] {
  * with no model call and no tool call is left out: it has nothing to show.
  */
 export function otlpSegments(trace: LogTrace, options: OtlpOptions): Segment[] {
-  const { source } = openedOf(trace);
+  return segmentsOf(openedOf(trace).source, options);
+}
+
+/** `otlpSegments` for a trace as the readers inside agency-lang hold it. */
+export function segmentsOf(source: Trace, options: OtlpOptions): Segment[] {
   const events = source.events;
   const parents = spanParentsOf(events);
   const agentName = agentNameOf(events);
@@ -121,9 +126,9 @@ export function otlpSegments(trace: LogTrace, options: OtlpOptions): Segment[] {
       events: keyed,
       paired,
       context: {
-        statelogTraceId: trace.traceId,
+        statelogTraceId: source.traceId,
         segmentKey: key,
-        otlpTraceId: otlpTraceId(trace.traceId, key),
+        otlpTraceId: otlpTraceId(source.traceId, key),
         agentName,
         content: options.content,
         lastEventAt,
@@ -132,7 +137,7 @@ export function otlpSegments(trace: LogTrace, options: OtlpOptions): Segment[] {
     });
     segments.push({
       key,
-      traceId: trace.traceId,
+      traceId: source.traceId,
       open: hasOpenWork(paired),
       superseded: position < ranges.length - 1,
       firstEventAt: timestampMs(keyed[0].event),

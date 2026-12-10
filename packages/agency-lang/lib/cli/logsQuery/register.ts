@@ -20,10 +20,12 @@ import {
   logsSearch,
 } from "@/logsQuery/search.js";
 import { cliLoadLog } from "./cliLog.js";
-import { refusal, type QueryDeps, type QueryResult } from "@/logsQuery/shared.js";
+import { refusal, type QueryResult } from "@/logsQuery/shared.js";
 import { logsTraces } from "@/logsQuery/traces.js";
+import { sendOtlp } from "@/otel/send.js";
+import { EXPORT_OPTIONS, runExport, type ExportCommandDeps } from "../logsExport.js";
 
-export type LogsQueryDeps = QueryDeps & { writeStdout(text: string): void };
+export type LogsQueryDeps = ExportCommandDeps & { writeStdout(text: string): void };
 
 /** The real deps: the viewer registry under the agent home, the files on
  *  disk, and `configuredLog`, which reads `log.logFile` when called. */
@@ -46,16 +48,23 @@ export function defaultLogsQueryDeps(configuredLog: () => string | undefined): L
     writeStdout: (text) => {
       process.stdout.write(text);
     },
+    send: sendOtlp,
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    env: process.env,
   };
 }
 
+/** A flag's parsed value. A repeatable flag gives a list. */
+type FlagValue = string | boolean | string[] | undefined;
+
 /** What commander hands an action: every flag by its camelCase name. */
-type ParsedOptions = Record<string, string | boolean | undefined>;
+type ParsedOptions = Record<string, FlagValue>;
 
 /** The options every query command shares, parsed. */
 type CommonOptions = TraceSelectionFlags & { log?: string; json: boolean };
 
-type OptionSpec = { flags: string; description: string };
+/** `repeatable` collects each use of the flag into a list. */
+type OptionSpec = { flags: string; description: string; repeatable?: boolean };
 
 /** One query command: its name, help, positional argument, own flags, and
  *  how it runs on the shared options and its own. Adding a command is
@@ -69,7 +78,7 @@ type QueryCommand = {
     common: CommonOptions,
     own: ParsedOptions,
     argument: string | undefined,
-    deps: QueryDeps,
+    deps: LogsQueryDeps,
   ): Promise<QueryResult>;
 };
 
@@ -169,9 +178,16 @@ const QUERY_COMMANDS: QueryCommand[] = [
       );
     },
   },
+  {
+    name: "export",
+    description:
+      "Send the traces' turns to an OpenTelemetry backend over OTLP/HTTP (default: the most recent trace)",
+    options: EXPORT_OPTIONS,
+    run: (common, own, _argument, deps) => runExport(common, own, deps),
+  },
 ];
 
-function textOf(value: string | boolean | undefined): string | undefined {
+function textOf(value: FlagValue): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
@@ -179,7 +195,7 @@ type Parsed<T> = { value: T } | { error: string };
 
 /** A count flag's text as a number, or a refusal that quotes text that is
  *  not digits. Whether the number is a count is `countProblem`'s to say. */
-function countFrom(flag: string, value: string | boolean | undefined): Parsed<number | undefined> {
+function countFrom(flag: string, value: FlagValue): Parsed<number | undefined> {
   const text = textOf(value);
   if (text === undefined) {
     return { value: undefined };
@@ -229,7 +245,15 @@ export function addLogsQueryCommands(logs: Command, deps: () => LogsQueryDeps): 
       command.argument(query.argument.flags, query.argument.description);
     }
     for (const option of [...COMMON_OPTIONS, ...query.options]) {
-      command.option(option.flags, option.description);
+      if (option.repeatable === true) {
+        const collect = (value: string, previous: string[] | undefined): string[] => [
+          ...(previous ?? []),
+          value,
+        ];
+        command.option(option.flags, option.description, collect);
+      } else {
+        command.option(option.flags, option.description);
+      }
     }
     // Commander passes the positional argument (when there is one), then
     // the parsed options, then the command.

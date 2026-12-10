@@ -308,6 +308,17 @@ A `ChildSession` holds the run that started the child and two functions. `sendDe
 
 `tests/agency-js/parent-in-memory` joins the two halves with no process between them. One program's run is given a `parent` whose `send` calls `handleChildSessionMessage` with a session of another program's run. It repeats the cases `run()` is tested for.
 
+**A connected agent is the other kind of child.** A call over a connection that holds the `parent` scope puts HTTP between the two halves:
+
+- The child half is a served run. Its `parent` writes each message as a line of the reply (`lib/serve/agent/callerChannel.ts`).
+- The parent half is `runRemote` in `lib/runtime/connections/remoteRun.ts`. It is a `runBatch` adopter with one child, as `_runFor` is. It builds a `ChildSession` whose `sendDecision` posts to `/decisions` and whose `abort` drops the request, and gives every line to `handleChildSessionMessage`.
+
+`docs/dev/hosting/agent-connections.md` covers both, under "A caller as the parent" and "A call over `parent`". Three things differ from a child process:
+
+- **The paused run stays with the child.** A paused child process hands its checkpoint to the parent, which keeps it in its frame. A connected agent keeps its own paused run on disk, and the caller's frame keeps only the interrupt ids. A resume sends answers, and the other agent resumes its run.
+- **The handlers are reached through `#platform`.** `ipc.ts` is Node-only, and `remoteRun.ts` is in a browser bundle of the runtime, so it must not import it. `childSessions()` in `platform.node.ts` returns `handleChildSessionMessage`, `sourceOfChildInterrupt`, `collectSubprocessResponses` and `forwardableCallbackNames`. In a browser it returns null, and a program there asks an agent for no scope.
+- **The batch shares the caller's globals with its branch.** The handler chain for a child's interrupt runs under the branch's run. `_runFor` gives the branch a copy of the globals, so a handler that answers a `run()` child's interrupt writes to the copy, and the write is gone when `run()` returns. `runRemote` passes `shareGlobals: true`.
+
 ### What stays a property of a child process
 
 Every other `isIpcMode()` check in the runtime is about being a child process, and a run given a parent by its invocation is not one. Such a run keeps:
@@ -324,7 +335,7 @@ A child process that has `AGENCY_IPC=1` and no channel still throws when it rais
 
 ### Where an interrupt came from
 
-An interrupt can carry `from`, an `InterruptSource`: the address, groups and connection of the agent that raised it, its name, and the names of agents further along. Nothing sets one yet. The field is here because the handler both kinds of child share is the place that must stamp it.
+An interrupt can carry `from`, an `InterruptSource`: the address, groups and connection of the agent that raised it, its name, and the names of agents further along. `runRemote` gives its session a source, built from the held connection (`sourceOfConnection`). The handler both kinds of child share is the place that stamps it.
 
 `sourceOfChildInterrupt` in `ipc.ts` decides `from` for an interrupt a child sent. A child's message is never trusted for it:
 

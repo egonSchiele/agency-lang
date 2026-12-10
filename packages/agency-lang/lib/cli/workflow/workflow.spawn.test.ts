@@ -303,7 +303,9 @@ describe.skipIf(!existsSync(CLI))("agency workflow (end-to-end)", () => {
     } finally {
       rmSync(split, { recursive: true, force: true });
     }
-  });
+    // Four starts of the CLI. On CI's runner that is 19 to 23 seconds on a
+    // quiet run and past the default 30 on a busy one.
+  }, 90_000);
 
   it("check imports a tool used only inside a case, and lists what that step can raise", async () => {
     const r = await runCli(project, ["check", "nested"]);

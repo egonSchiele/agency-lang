@@ -3,7 +3,7 @@
 // each hook here either does nothing or refuses.
 
 import type { CoverageCollector } from "./coverageCollector.js";
-import type { ProviderLoadingContext } from "./platform.js";
+import type { ChildSessions, ProviderLoadingContext } from "./platform.js";
 import type { RegisterAttachArgs } from "./platform.js";
 
 export async function loadConfiguredProviders(execCtx: ProviderLoadingContext): Promise<void> {
@@ -37,5 +37,12 @@ export function registerAttach(_args: RegisterAttachArgs): void {}
 
 /** A page is not started from a command line, so it has no seed. */
 export function takeSeedMessages(): unknown | null {
+  return null;
+}
+
+/** None: the functions are in ipc.ts, which a browser bundle leaves out.
+ *  A program in a page asks a connected agent for no scope, so its calls
+ *  are answered as they were before scopes. */
+export function childSessions(): ChildSessions | null {
   return null;
 }

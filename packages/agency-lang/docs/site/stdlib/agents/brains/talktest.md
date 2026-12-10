@@ -41,7 +41,7 @@ Answer one message with the minimal brain's tool loop, plus two tools
 
 **Returns:** `Result<string>`
 
-**Throws:** `std::agents::askAgent`, `std::connect`
+**Throws:** `std::agents::askAgent`, `std::connect`, `std::connectWithScopes`
 
 **Needs:** `fileRead`, `network`
 

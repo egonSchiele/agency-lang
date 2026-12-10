@@ -1,0 +1,272 @@
+// The calling side. Each node connects to the agent test.js serves from
+// served.agency, asks for the `parent` scope, and calls one of its tools.
+// The serving policy in test.js grants the scope to perry, who proves the
+// name with a key. The cases with a `run()` child of the same name in
+// tests/agency/subprocess are those cases, with a connection where the
+// child process was.
+import { chat, connect, tool } from "std::connect"
+import { getCost } from "std::thread"
+
+import { describeSource } from "./describe.js"
+import { servedProgramName } from "./served.agency"
+
+let asked: number = 0
+let seen: number = 0
+let source: string = "none"
+
+/** Connects as perry and asks to be the parent of the runs it starts. */
+def connectAsPerry(address: string, groups: string[]) {
+  return connect(address, name: "perry", key: "perry-key", scopes: ["parent"], groups: groups)
+}
+
+/** Gets one tool of the served agent, over a new connection. */
+def hawkTool(address: string, name: string, groups: string[] = ["daytona"]) {
+  const hawk = connectAsPerry(address, groups)?
+  return tool(hawk, name)
+}
+
+def askHawk(address: string, what: string) {
+  const ask = hawkTool(address, "ask")?
+  return ask(what: what)
+}
+
+def askHawkTwice(address: string) {
+  const askTwice = hawkTool(address, "askTwice")?
+  return askTwice(first: "read", second: "write")
+}
+
+def writeViaHawk(address: string, groups: string[]) {
+  const writeNote = hawkTool(address, "writeNote", groups)?
+  return writeNote(filename: "a.txt")
+}
+
+// The served agent has no handler. This one approves.
+export node handlerApprove(address: string) {
+  handle {
+    const answer = askHawk(address, "write the file")?
+    return answer
+  } with (e) {
+    return approve()
+  }
+}
+
+// The served agent has no handler. This one rejects what the agent asks,
+// and the agent's code sees the failure and carries on.
+export node handlerReject(address: string) {
+  handle {
+    const answer = askHawk(address, "write the file")?
+    return answer
+  } with (e) {
+    if (e.from != null) {
+      return reject()
+    }
+    return approve()
+  }
+}
+
+// The served agent approves, and this program has nothing to say about
+// the agent's interrupt: approve + no response = approve.
+export node voteChildApproveParentSilent(address: string) {
+  handle {
+    const askApproved = hawkTool(address, "askApproved")?
+    const answer = askApproved(what: "write the file")?
+    return answer
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+  }
+}
+
+// The served agent rejects, which is final. This handler would approve,
+// and is never asked about it.
+export node voteChildRejectParentApprove(address: string) {
+  handle {
+    const askRejected = hawkTool(address, "askRejected")?
+    const answer = askRejected(what: "write the file")?
+    return "${answer}, and this program was asked ${asked} times"
+  } with (e) {
+    if (e.from != null) {
+      asked = asked + 1
+    }
+    return approve()
+  }
+}
+
+// Nobody settles either of the agent's two raises, so the call pauses
+// twice. test.js approves each.
+export node pauseMultiCycle(address: string) {
+  handle {
+    const answer = askHawkTwice(address)?
+    return answer
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+  }
+}
+
+// Nobody settles the agent's raise. test.js rejects it, and the agent's
+// code sees the failure and carries on to an ordinary end.
+export node pauseRejectResponse(address: string) {
+  handle {
+    const answer = askHawk(address, "write the file")?
+    return answer
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+  }
+}
+
+// The agent pauses on its first raise, which nobody settles. test.js
+// approves it. After the resume this handler is in place again, and it
+// approves the second raise, so the call pauses once only.
+export node pauseThenParentHandler(address: string) {
+  handle {
+    const answer = askHawkTwice(address)?
+    return answer
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+    // Index access: effect inference cannot see the agent's effects
+    // across the connection, so this handler's data has no `what`.
+    if (e.data["what"] == "write") {
+      return approve()
+    }
+  }
+}
+
+// A callback registered here fires for a function only the agent has.
+export node callbackForwardingChildEvents(address: string) {
+  callback("onFunctionStart") as data {
+    if (data.functionName == "remoteOnly") {
+      seen = seen + 1
+    }
+  }
+  handle {
+    const remoteOnly = hawkTool(address, "remoteOnly")?
+    const answer = remoteOnly()?
+    return "${answer}, remoteFunctionSeen:${seen > 0}"
+  } with (e) {
+    return approve()
+  }
+}
+
+// This program pays for nothing itself, so its cost is the agent's.
+export node costChildSpendInGetCost(address: string) {
+  handle {
+    const spend = hawkTool(address, "spend")?
+    const answer = spend(amount: 0.25, times: 2)?
+    return "${answer}, cost:${getCost()}"
+  } with (e) {
+    return approve()
+  }
+}
+
+// The agent sets out to spend 0.25 five times. The third charge takes
+// this guard past 0.6: it trips, the call is dropped, and the agent's run
+// is stopped before its fifth.
+export node costGuardTripsOnChildSpend(address: string) {
+  handle {
+    const spend = hawkTool(address, "spend")?
+    const result = guard(cost: 0.6) {
+      return spend(amount: 0.25, times: 5)
+    }
+    if (isFailure(result)) {
+      return "tripped:${result.data.type}"
+    }
+    return "did not trip"
+  } with (e) {
+    return approve()
+  }
+}
+
+// The agent's write reaches this handler as `std::write`, with the data a
+// write of this program's own has, and `from` says which agent asks.
+export node handlerSeesTheAgentsWrite(address: string) {
+  handle {
+    const answer = writeViaHawk(address, ["daytona", "ticket-482"])?
+    return "${answer}; the handler saw ${source}"
+  } with (e) {
+    if (e.from != null) {
+      source = "${e.effect} of ${e.data["filename"]} from ${describeSource(e, address)}"
+    }
+    return approve()
+  }
+}
+
+// Nobody settles the agent's raise, so it surfaces. test.js looks at the
+// surfaced interrupt, and answers it in several ways.
+export node surfaces(address: string) {
+  handle {
+    const answer = askHawk(address, "write the file")
+    if (answer is failure(err)) {
+      return "failed: ${err}; the handler saw ${source}"
+    }
+    return "${answer.value}; the handler saw ${source}"
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+    source = describeSource(e, address)
+  }
+}
+
+// No handler for the agent's write: the run's policy decides. test.js
+// runs this under several policies, and with several groups.
+export node writeUnderPolicy(address: string, group: string) {
+  const answer = writeViaHawk(address, [group])?
+  return answer
+}
+
+// A chat turn, which pauses on the agent's raise as a tool does.
+export node chatPauses(address: string) {
+  handle {
+    const hawk = connectAsPerry(address, ["daytona"])?
+    const reply = chat(hawk, "hello")
+    if (reply is failure(err)) {
+      return "failed: ${err}"
+    }
+    return reply.value
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+  }
+}
+
+// A caller with no key cannot prove its name, so it is given no scope.
+// The connection is still made, and a call on it is answered as it was
+// before scopes: the agent's interrupt stays on the agent's side, where
+// nobody can be asked, and this program never sees it.
+export node withoutTheScope(address: string) {
+  handle {
+    const hawk = connect(address, name: "stranger", scopes: ["parent"], groups: ["daytona"])?
+    const ask = tool(hawk, "ask")?
+    const answer = ask(what: "write the file")?
+    return {
+      program: servedProgramName(),
+      scopes: hawk.scopes,
+      groups: hawk.groups,
+      answer: answer,
+      askedAboutTheAgentsInterrupt: asked
+    }
+  } with (e) {
+    if (e.from != null) {
+      asked = asked + 1
+    }
+    return approve()
+  }
+}
+
+// What `connect` returns to a caller that was given the scope.
+export node withTheScope(address: string) {
+  handle {
+    const hawk = connectAsPerry(address, ["daytona"])?
+    return { scopes: hawk.scopes, groups: hawk.groups, agent: hawk.agent }
+  } with (e) {
+    return approve()
+  }
+}

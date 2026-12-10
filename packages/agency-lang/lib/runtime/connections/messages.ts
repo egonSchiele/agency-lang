@@ -137,8 +137,14 @@ export type WireTool = z.infer<typeof wireToolSchema>;
 export const callRequestSchema = z.object({ args: z.record(z.string(), z.unknown()) }).strict();
 export type CallRequest = z.infer<typeof callRequestSchema>;
 
+/** A value of any kind, `undefined` included. JSON leaves out a key whose
+ *  value is undefined, and a bare `z.unknown()` refuses an object with the
+ *  key missing. So every such value on the wire is read with this: a
+ *  missing key is an undefined value. */
+const anyValue = z.unknown().catch(undefined);
+
 export const callReplySchema = z.union([
-  z.object({ success: z.literal(true), value: z.unknown() }),
+  z.object({ success: z.literal(true), value: anyValue }),
   z.object({ success: z.literal(false), error: z.string() }),
 ]);
 export type CallReply = z.infer<typeof callReplySchema>;
@@ -272,7 +278,7 @@ const scopedFieldSchema = z.object({
 export const interruptInfoSchema = z.object({
   effect: z.string(),
   message: z.string(),
-  data: z.unknown(),
+  data: anyValue,
   origin: z.string(),
   expectsValue: z.boolean().optional(),
   /** The fields an "always" rule pins for the effect, from its
@@ -285,8 +291,8 @@ export type WireInterruptInfo = z.infer<typeof interruptInfoSchema>;
 /** What one side's handler chain said about an interrupt. Never a
  *  verdict: the run merges it with its own chain's outcome. */
 export const handlerChainOutcomeSchema = z.union([
-  z.object({ kind: z.literal("rejected"), value: z.unknown() }),
-  z.object({ kind: z.literal("approved"), value: z.unknown() }),
+  z.object({ kind: z.literal("rejected"), value: anyValue }),
+  z.object({ kind: z.literal("approved"), value: anyValue }),
   z.object({ kind: z.literal("propagated") }),
   z.object({ kind: z.literal("noResponse") }),
 ]);
@@ -300,7 +306,7 @@ export const serializedInterruptSchema = z.object({
   runId: z.string(),
   effect: z.string(),
   message: z.string(),
-  data: z.unknown(),
+  data: anyValue,
   origin: z.string(),
   expectsValue: z.boolean().optional(),
   from: interruptSourceNamesSchema.optional(),
@@ -333,7 +339,7 @@ export type InterruptLine = z.infer<typeof interruptLineSchema>;
 export const callbackLineSchema = z.object({
   type: z.literal("callback"),
   name: z.string(),
-  data: z.unknown(),
+  data: anyValue,
 });
 export type CallbackLine = z.infer<typeof callbackLineSchema>;
 

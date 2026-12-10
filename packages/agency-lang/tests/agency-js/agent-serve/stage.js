@@ -84,8 +84,10 @@ const broke = await ask("explode");
 const afterwards = await ask("still there?");
 
 // std::connect's askAgent, from Agency code, against the same session.
-const { askTwice, connectRejected, whatTheQuestionShows } = await import("./agent.js");
+const { askTwice, askWithAGroup, connectRejected, whatTheQuestionShows } =
+  await import("./agent.js");
 const asked = await askTwice(first);
+const askedWithAGroup = await askWithAGroup(first);
 const rejected = await connectRejected(first);
 const shown = await whatTheQuestionShows(first);
 
@@ -104,6 +106,7 @@ process.stderr.write(
     failedRun: broke,
     afterwardsAnswered: afterwards.success === true,
     askAgentTwice: asked.data,
+    askAgentWithAGroup: askedWithAGroup.data,
     connectRejected: rejected.data,
     theQuestionShows: shown.data,
     // The terminal agent's own tools write files and save presets. An

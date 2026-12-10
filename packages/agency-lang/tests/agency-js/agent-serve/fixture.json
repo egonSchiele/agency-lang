@@ -35,6 +35,14 @@
       "std::agentCall"
     ]
   },
+  "askAgentWithAGroup": {
+    "answered": true,
+    "seen": [
+      "std::agents::askAgent",
+      "std::connectWithScopes",
+      "std::agentCall"
+    ]
+  },
   "connectRejected": "failed",
   "theQuestionShows": {
     "name": "agent-serve",

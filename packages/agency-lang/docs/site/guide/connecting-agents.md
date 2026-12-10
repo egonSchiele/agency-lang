@@ -1,6 +1,6 @@
 ---
 name: Connecting agents
-description: Explains how one Agency agent offers tools and a chat endpoint to another with `public` nodes and `agency listen`, how a caller uses them with `connect` and `tool`, who answers the interrupts those tools raise, and how agents on one machine find each other with `listen` and `connectByName`.
+description: Explains how one Agency agent offers tools and a chat endpoint to another with `public` nodes and `agency listen`, how a caller uses them with `connect` and `tool`, who answers the interrupts those tools raise, how agents on one machine find each other with `listen` and `connectByName`, and how a caller that is given the `parent` scope runs an agent on another machine as it would run a child process.
 ---
 
 # Connecting agents
@@ -108,8 +108,10 @@ What `tool` returns is an ordinary function, so you can call it or give it to `l
 
 Each of these raises an [interrupt](/guide/interrupts) on the calling side, which the caller's own handlers and policy answer:
 
-- `connect` raises `std::connect`, with the address.
+- `connect` raises `std::connect`, with the address and the name you gave.
 - A call raises `std::agentCall`, with the address, the tool's name, and the arguments.
+
+`connect` takes two more arguments, `scopes` and `groups`. They are for an agent that lets your program answer its interrupts. A `connect` that passes either one raises `std::connectWithScopes` in place of `std::connect`. See [Running an agent you own somewhere else](#running-an-agent-you-own-somewhere-else).
 
 ### Keys and plain HTTP
 
@@ -219,13 +221,25 @@ def getWorkouts(days: number): string {
 }
 ```
 
-The caller never answers it, and is never shown it. The offering side decides, in this order:
+Who answers it depends on whether the caller holds the `parent` scope on its connection. A connection starts with no scope.
+
+**Without the scope,** the caller never answers the interrupt, and is never shown it. The offering side decides, in this order:
 
 1. The offering program's own [handlers](/guide/handlers), and the serving policy. If either settles it, that is the answer.
 2. Otherwise, the agent's owner is asked, when there is a way to ask them.
 3. Otherwise, it is rejected.
 
 When it is rejected, the tool fails at the `raise`, and the caller gets a failure with the text "The call was not approved." The caller is not told which effect was raised, or who rejected it. A tool whose own code catches that failure and carries on returns whatever it returns.
+
+**With the scope,** the caller answers in the owner's place:
+
+1. The offering program's own handlers and the serving policy still go first. A rejection there is final, and the caller is not asked.
+2. Otherwise, the caller's handlers and its policy are asked.
+3. If neither side settles it, the call pauses, and the interrupt goes to the caller's user.
+
+The agent's owner is not asked about such a call. [Running an agent you own somewhere else](#running-an-agent-you-own-somewhere-else) covers how a caller gets the scope and what it changes.
+
+The rest of this section is about a caller with no scope.
 
 ### Asking at the terminal
 
@@ -345,11 +359,23 @@ The caller's request stays open while the owner decides. It waits thirty minutes
 
 ## What a caller is never sent
 
+**A caller with no scope** is never sent:
+
 - An interrupt, its data, or a checkpoint.
 - The name of the effect a tool raised.
 - The conversation the offering side keeps for chat.
 
-A caller does see the text of a failure a tool returns. That includes the message of an error the tool's code threw, so a tool that might throw something private should catch it and return a failure of its own.
+It does see the text of a failure a tool returns. That includes the message of an error the tool's code threw, so a tool that might throw something private should catch it and return a failure of its own.
+
+**A caller that holds the `parent` scope** stands in for the agent's owner, so it is sent more about the calls it makes:
+
+- Each interrupt those calls raise that the agent's own handlers and policy did not reject: the effect, the message and the data.
+- What the agent does during those calls: its model calls, its tool calls, and their results. For a chat turn, that includes the conversation.
+- What those calls spend.
+
+It is still never sent a checkpoint. A paused call stays on the agent's machine. It is also sent nothing about other callers' calls.
+
+So give the scope only to a caller you would let read the agent's conversation and approve its actions.
 
 ## Agents on the same machine
 
@@ -448,7 +474,7 @@ node main() {
 
 `listAgents` returns the name, the description and the folder of each program in the list that is running. It never returns a key. It leaves out the program that calls it.
 
-`connectByName` reads the port and the key from `bmo.json`, and calls `connect` with them. So it raises `std::connect`, with the address. When no program named `bmo` is running, it fails and raises nothing.
+`connectByName` reads the port and the key from `bmo.json`, and calls `connect` with them. So it raises `std::connect`, with the address, or `std::connectWithScopes` when you pass it `scopes` or `groups`. When no program named `bmo` is running, it fails and raises nothing.
 
 `callerName` is your own name, as the other agent sees it. In `connect`, the same thing is called `name`.
 
@@ -463,13 +489,13 @@ node main(question: string) {
 }
 ```
 
-`askAgent` takes the agent's name and a message, and returns the agent's reply. Bind `callerName` with `.partial`, so the model never sets it. `talkRules` is a short text that tells a model when to use the two tools. Add it to your system prompt.
+`askAgent` takes the agent's name and a message, and returns the agent's reply. Bind `callerName` with `.partial`, so the model never sets it. `askAgent` also takes `scopes` and `groups`, which it passes to `connect`. Bind those the same way: a model that could set `groups` could give any agent a label your policy approves. `talkRules` is a short text that tells a model when to use the two tools. Add it to your system prompt.
 
 Before each message goes out, `askAgent` asks you: "Ask the agent bmo?" The effect is `std::agents::askAgent`, and its data holds the agent's name, its folder, and the message. "Always allow" pins the name and the folder.
 
 After you approve, `askAgent` reads the list again. It goes on only when the same process still has the name, in the same folder. When the agent restarted while you were being asked, it fails with "bmo restarted while you were being asked, so nothing was sent. Ask again." When the name is gone, it fails with "No agent named bmo is running". So a question you answer much later is never sent to a port the agent has left. `askAgent` reads the key only at this point, so a checkpoint taken while the question waits holds no key.
 
-Then `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. Your other handlers still see both, and a rejection from any of them still wins.
+Then `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. When you bound `scopes` or `groups`, the connect raises `std::connectWithScopes`, and `askAgent` approves that one only for that address with the scopes and groups you bound. Your other handlers still see each of these, and a rejection from any of them still wins.
 
 `askAgent` keeps one connection to each agent, for each `callerName`, for the rest of the run. The run's checkpoint holds it, so the other agent remembers earlier questions, even after your program restarts. It connects again in two cases:
 
@@ -501,3 +527,145 @@ agency agent --brain talktest
 ```
 
 Only agents on the same machine, run by the same user, can find each other this way.
+
+## Running an agent you own somewhere else
+
+Say you run a coding agent, Hawk, on a Mac mini, and you talk to Perry on your laptop. When Perry asks Hawk to fix a test, Hawk wants to run a shell command. You are at the laptop, so you want that approval to come to Perry. You also want Perry to see what Hawk does, and to count what Hawk spends.
+
+A caller gets all three by holding a **scope** called `parent` on its connection. The agent's side grants it, and the caller asks for it. Neither program's code changes.
+
+### On the agent's side: a key and a rule
+
+A scope is given only to a caller that proved who it is. So Hawk's owner keeps a key for Perry, as in [Serving](#serving):
+
+```json
+{ "perry": "a-long-random-string" }
+```
+
+The request for a scope is an interrupt on Hawk's side, with the effect `std::connectionScope`. A rule in the serving policy approves it:
+
+```json
+{
+  "std::incomingConnection": [
+    { "match": { "name": "perry", "verified": "true" }, "action": "approve" }
+  ],
+  "std::connectionScope": [
+    { "match": { "scope": "parent", "name": "perry", "verified": "true" }, "action": "approve" }
+  ]
+}
+```
+
+```bash
+agency listen hawk.agency --policy policy.json --keys keys.json \
+  --host 0.0.0.0 --allowed-host mini.my-tailnet.ts.net
+```
+
+- **Only a rule under `std::connectionScope` grants a scope.** A `"*"` rule does not. A policy that approves everything approves what the agent does, and still hands the agent to nobody.
+- **A caller that did not prove its name is given no scope,** whatever the rules say. It needs `verified` or `sameUser` to be true.
+- **With no rule, the owner is asked,** when there is a way to ask: the prompt of `agency listen --interactive`, or `onUnansweredInterrupts`, whose `call` is then `{ type: "scopes" }`. With nobody to ask, the request is refused.
+
+The rule's data has the caller's `name`, `verified`, `sameUser` and `address`, and the `scope`.
+
+### On the caller's side: ask for it
+
+```ts
+import { connect, tool } from "std::connect"
+
+node main() {
+  const hawk = connect(
+    "http://mini.my-tailnet.ts.net:8700",
+    name: "perry",
+    key: "a-long-random-string",
+    allowHttp: true,
+    scopes: ["parent"],
+    groups: ["workers"],
+  )?
+  if (!hawk.scopes.includes("parent")) {
+    return "Hawk did not let this program answer for it."
+  }
+  const fixTests = tool(hawk, "fixTests")?
+  return fixTests(folder: "auth")
+}
+```
+
+- `scopes` asks for the scope. `connect` does not fail when it is refused, and an agent built before scopes grants none. Read `hawk.scopes` to see what you were given.
+- `groups` are your own labels for the agent. They are never sent to it. Your policy uses them, as shown below.
+- `connectByName` and `askAgent` take `scopes` and `groups` too.
+
+**A connect with a scope or a group raises `std::connectWithScopes`, and never `std::connect`.** Its data has the address, the name, the scopes, and the groups. It is an effect of its own for a reason. With `parent`, the agent's interrupts come to your program. A group is what a `from.group` rule in your policy matches, so whoever picks the group picks which rules apply to the agent. Approving a plain connection to an address must not approve either of those:
+
+- A rule for `std::connect`, and an "always approve" you gave to a plain connect, never approve `std::connectWithScopes`.
+- An "always approve" for `std::connectWithScopes` pins the address, the scopes, and the groups. It does not cover a later connect to the same address that asks for another scope or gives another group.
+- A handler that approves by effect must name `std::connectWithScopes` to approve it.
+
+So do not give `connect` to a model as a tool with `scopes` and `groups` left for the model to set, unless a person answers `std::connectWithScopes` each time. Bind them with `.partial`, as for `askAgent`.
+
+### What the scope changes
+
+**A call to the agent then behaves as [`run()`](/stdlib/agency#run) does for a program in a child process.** The handlers around the call answer the agent's interrupts. Your callbacks fire for what the agent does. What it spends counts in `getCost()` and against your [guards](/guide/guards). An interrupt nobody settles pauses your program, and you answer it the way you answer any interrupt:
+
+```ts
+node main() {
+  // ...connect and get fixTests, as above
+  callback("onToolCallStart") as call {
+    print("Hawk is calling ${call.toolName}")
+  }
+  handle {
+    const result = guard(cost: 2.00) {
+      return fixTests(folder: "auth")
+    }
+    return result
+  } with (intr) {
+    if (intr.from != null && intr.effect == "std::read") {
+      return approve()
+    }
+    return pass()
+  }
+}
+```
+
+- The handler approves Hawk's file reads. It passes on everything else, so a shell command Hawk wants to run pauses the program and goes to you.
+- The callback prints each tool Hawk calls.
+- The guard stops the call when your program and Hawk together have spent two dollars.
+
+An interrupt from the agent has the agent's own effect, message and data. It also has `intr.from`, which says which agent raised it. [Handlers and other agents](/guide/handlers#handlers-and-other-agents) covers what a handler can trust in it.
+
+Three things stay with the agent:
+
+- **Its own handlers and its serving policy still go first.** A rejection there is final, and your program is not asked.
+- **It keeps its own model, keys, and budget.** Your budget counts its spend as well. Its owner's limit still applies.
+- **Its owner is not asked** about a call from a caller with the scope. By granting the scope, the owner handed that to you.
+
+### Policy rules for the agent
+
+Your policy never applies a rule to another agent's interrupt unless the rule says which agent it is for. A rule that approves `std::bash` for your own code does not approve Hawk's. This one approves `git status` from any agent you put in the group `workers`:
+
+```json
+{
+  "std::bash": [
+    { "match": { "from.group": "workers", "command": "git status*" }, "action": "approve" }
+  ]
+}
+```
+
+[Rules for other agents](/guide/policies#rules-for-other-agents) has the three keys a rule can use, and what "always" saves when you answer a prompt.
+
+### A paused call waits on the agent's machine
+
+When nobody settles one of the agent's interrupts, the agent's run pauses, and so does your program. The agent's paused run is saved on the agent's disk. Your program's checkpoint holds only the interrupt's id.
+
+- **It has no time limit.** You can answer the next day, from another process, and after the agent has restarted.
+- **An agent keeps eight paused runs for a connection.** A ninth takes the place of the oldest.
+- **The next Chat replaces a paused chat turn.** If you send the agent a new chat message while an earlier one waits for an answer, the earlier turn is dropped.
+- **An answer for a run the agent no longer has fails the call,** with "The agent at … is no longer waiting for that answer. Ask again."
+- **A paused run cannot resume after the agent's program is compiled again.** The answer then fails with "This agent was updated while the call waited, so it cannot carry on. Ask again."
+
+### Stopping a call
+
+When your program drops a call, the agent's run stops. That happens when a guard of yours trips, and when your program is cancelled. The run stops at its next model call or wait. Statements between two of those finish first.
+
+A call from a caller with no scope is different: its run finishes after the caller has left.
+
+### Serving such an agent from your own app
+
+`agency listen`, `listen` and `startListener` need nothing more. A server of your own that passes requests to `agent.handle` must also pass `writeLine`, which writes one line of a reply. Without it, no caller of that server is a parent, and every call is answered as it was before scopes.

@@ -97,6 +97,11 @@ const EXPECTED: Record<string, string[]> = {
   // Pins the agent being connected to. The name and the callback address
   // this program gives are not pinned.
   "std::connect": ["address"],
+  // A connect that asks for a scope or gives a group. Pins the agent, the
+  // scopes and the groups, each list whole: an answer for one connect
+  // must not cover a later one that asks for more, or that labels the
+  // agent into a group a `from.group` rule approves.
+  "std::connectWithScopes": ["address", "scopes", "groups"],
   // Pins the agent and the tool. The arguments are not pinned, so one
   // answer covers every call of that tool on that agent.
   "std::agentCall": ["address", "tool"],

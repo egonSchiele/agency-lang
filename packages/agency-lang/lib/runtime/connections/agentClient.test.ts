@@ -39,6 +39,8 @@ describe("openConnection", () => {
       offered: [{ name: "greet", description: "Greet someone." }],
       chat: false,
       agent: null,
+      scopes: [],
+      groups: [],
     });
     expect(JSON.stringify(result.connection)).not.toContain("the-secret");
     expect(result.held).toEqual({

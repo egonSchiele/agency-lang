@@ -512,7 +512,12 @@ export function buildResumeInstruction(args: {
  * the exact order of the saved interrupts array (the child pairs them
  * positionally). Note: `ctx.getInterruptResponse` returns the response
  * ALREADY UNWRAPPED (context.ts does `?.response` internally). */
-export function collectSubprocessResponses(ctx: any, saved: SubprocessResumePayload): any[] {
+export function collectSubprocessResponses(
+  ctx: any,
+  // Only the ids and the effects are read, so a caller that holds a paused
+  // child of another kind, such as a connected agent's run, passes its own.
+  saved: { interrupts: Pick<SerializedInterrupt, "interruptId" | "effect">[] },
+): any[] {
   return saved.interrupts.map((intr) => {
     const response = ctx.getInterruptResponse(intr.interruptId);
     if (response === undefined) {
@@ -1104,6 +1109,13 @@ function isForwardableCallbackName(name: unknown): name is CallbackName {
     // parent callback, so the guard must match its name and exclude them.
     !(NON_FORWARDABLE_CALLBACKS as readonly string[]).includes(name)
   );
+}
+
+/** Every callback a child's event can fire in this run: the names
+ *  `handleChildCallback` acts on. A transport that can tell its child
+ *  which events to send starts from this list. */
+export function forwardableCallbackNames(): CallbackName[] {
+  return VALID_CALLBACK_NAMES.filter(isForwardableCallbackName);
 }
 
 /**

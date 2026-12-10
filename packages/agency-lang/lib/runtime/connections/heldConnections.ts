@@ -3,12 +3,29 @@
 // process, or a parallel branch never loses a connection. See
 // docs/dev/hosting/agent-connections.md.
 import { z } from "zod";
-import { isConnectionId } from "./messages.js";
+import type { InterruptSource } from "../interrupts.js";
+import { isConnectionId, type Scope } from "./messages.js";
 
 /** One connection, with the secret that lets this run use it. The secret
  *  is kept here and not on the `Connection` value, which Agency code sees.
- *  It holds no tool descriptions: `tool` asks for the one it needs. */
-export type HeldConnection = { id: string; address: string; secret: string };
+ *  It holds no tool descriptions: `tool` asks for the one it needs.
+ *
+ *  The last three fields are left out when they are empty, so a
+ *  connection with no scope is held exactly as it was before scopes, and
+ *  one from an older checkpoint reads the same way. */
+export type HeldConnection = {
+  id: string;
+  address: string;
+  secret: string;
+  /** The scopes the other agent granted. A call over a connection that
+   *  holds `parent` is run as `run()` runs a child (`remoteRun.ts`). */
+  scopes?: string[];
+  /** This program's own labels for the agent, which its policy matches
+   *  with `from.group`. They are never sent to the other agent. */
+  groups?: string[];
+  /** What the agent calls itself, from its identity. For display. */
+  name?: string | null;
+};
 
 /** A held connection as a checkpoint stores it. The id is not checked
  *  here: a checkpoint with one bad entry still loads, and
@@ -17,10 +34,46 @@ export const heldConnectionSchema = z.object({
   id: z.string(),
   address: z.string(),
   secret: z.string(),
+  scopes: z.array(z.string()).optional(),
+  groups: z.array(z.string()).optional(),
+  name: z.string().nullable().optional(),
 });
 
 export function copyHeldConnection(connection: HeldConnection): HeldConnection {
-  return { id: connection.id, address: connection.address, secret: connection.secret };
+  const copy: HeldConnection = {
+    id: connection.id,
+    address: connection.address,
+    secret: connection.secret,
+  };
+  if (connection.scopes !== undefined) {
+    copy.scopes = [...connection.scopes];
+  }
+  if (connection.groups !== undefined) {
+    copy.groups = [...connection.groups];
+  }
+  if (connection.name !== undefined) {
+    copy.name = connection.name;
+  }
+  return copy;
+}
+
+/** Whether the other agent granted this connection the scope. */
+export function hasScope(connection: HeldConnection, scope: Scope): boolean {
+  return (connection.scopes ?? []).includes(scope);
+}
+
+/** Where an interrupt that arrives over this connection came from: the
+ *  address this run connected to, its own groups for the agent, and the
+ *  connection's id. A rule matches those three. The name is the agent's
+ *  own word, for display, and the address stands in when it gave none. */
+export function sourceOfConnection(connection: HeldConnection): InterruptSource {
+  return {
+    address: connection.address,
+    groups: [...(connection.groups ?? [])],
+    connection: connection.id,
+    name: connection.name ?? connection.address,
+    via: [],
+  };
 }
 
 /** The connections a run holds after it applies a checkpoint: every one

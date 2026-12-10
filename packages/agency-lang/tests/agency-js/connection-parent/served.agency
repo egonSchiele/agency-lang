@@ -1,0 +1,135 @@
+// The offering side: an ordinary agent, served by test.js with
+// createAgentHandler. Nothing here knows that a caller may be given the
+// `parent` scope. With it, this program's interrupts, events and spend go
+// to the caller, and without it they stay here.
+import { Caller } from "std::connect"
+
+import { charge } from "./spend.js"
+
+effect app::confirm { what: string }
+
+/** Imported by agent.agency, so that the test runner compiles this file
+ *  with that one. */
+export def servedProgramName(): string {
+  return "served"
+}
+
+def confirm(what: string) {
+  raise app::confirm("May I ${what}?", { what: what })
+  return "did ${what}"
+}
+
+// No handler here: the raise goes to whoever is this run's parent.
+def ask(what: string) {
+  """
+  Ask before doing one thing.
+  """
+  const answer = confirm(what)
+  if (isFailure(answer)) {
+    return "was refused"
+  }
+  return answer
+}
+
+// This program approves its own raise.
+def askApproved(what: string) {
+  """
+  Do one thing this agent approves itself.
+  """
+  handle {
+    const answer = confirm(what)
+    if (isFailure(answer)) {
+      return "was refused"
+    }
+    return answer
+  } with (e) {
+    return approve()
+  }
+}
+
+// This program rejects its own raise. That is final: nobody else is asked.
+def askRejected(what: string) {
+  """
+  Try one thing this agent rejects itself.
+  """
+  handle {
+    const answer = confirm(what)
+    if (isFailure(answer)) {
+      return "was refused"
+    }
+    return answer
+  } with (e) {
+    return reject()
+  }
+}
+
+// Two raises, one after the other.
+def askTwice(first: string, second: string) {
+  """
+  Ask before doing each of two things.
+  """
+  const one = confirm(first)
+  if (isFailure(one)) {
+    return "was refused"
+  }
+  const two = confirm(second)
+  if (isFailure(two)) {
+    return "was refused"
+  }
+  return "${one}, ${two}"
+}
+
+def askToWrite(filename: string) {
+  raise std::write("May I write ${filename}?", { dir: "/home/hawk/notes", filename: filename })
+  return "wrote ${filename}"
+}
+
+// Raises the effect a write of this program's own raises, with the same
+// data. The caller sees it as `std::write`.
+def writeNote(filename: string) {
+  """
+  Write a note on this agent's machine.
+  """
+  const answer = askToWrite(filename)
+  if (isFailure(answer)) {
+    return "was refused"
+  }
+  return answer
+}
+
+// A function only this program has, for the caller's callback.
+def remoteOnly() {
+  """
+  Return a fixed line.
+  """
+  return "remote done"
+}
+
+// Spends `amount` dollars `times` times, with a wait after each, as a
+// program waits on a model. A run whose caller dropped the call stops at
+// a wait: plain statements in a row are not interrupted.
+def spend(amount: number, times: number) {
+  """
+  Spend some money.
+  """
+  let done = 0
+  while (done < times) {
+    charge(amount)
+    done = done + 1
+    sleep(40ms)
+  }
+  return "spent ${done} times"
+}
+
+public node tools(caller: Caller) {
+  return [ask, askApproved, askRejected, askTwice, writeNote, remoteOnly, spend]
+}
+
+// A chat turn that asks before it answers.
+public node chat(caller: Caller, message: string) {
+  const answer = confirm("answer ${message}")
+  if (isFailure(answer)) {
+    return "I was not allowed to answer."
+  }
+  return "You said ${message}."
+}

@@ -49,6 +49,8 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/runtime/connections/avatar.ts` | What both sides check about a picture: its type, read from its bytes, and its hash. |
 | `lib/serve/agent/identity.ts` | The identity a handler serves, and the read of its picture file. |
 | `lib/runtime/connections/heldConnections.ts` | The connections a run holds, and how a checkpoint's list is merged in. |
+| `lib/runtime/connections/streamLines.ts` | Reads a reply that is a stream: the lines of a body, and what each line is. |
+| `lib/runtime/connections/remoteRun.ts` | `runRemote`: a call over a connection that holds `parent`, run as `run()` runs a child. |
 | `lib/stdlib/connect.ts` | The helpers `std::connect` calls, each reading the run. |
 | `lib/serve/agent/connectionStore.ts` | Where connections are kept. |
 | `lib/serve/agent/offeredTools.ts` | The checks on what a `tools` node returned. |
@@ -455,6 +457,14 @@ These are `IpcInterruptMessage`, `IpcCallbackMessage`,
 `IpcInterruptedMessage` without its checkpoint. `messages.ts` states each
 in full as a zod schema, and `messages.test.ts` has a type test that
 fails to compile when one stops agreeing with the runtime's type.
+
+**A value that is undefined is missing from the line.** JSON leaves out a
+key whose value is undefined, and `z.unknown()` refuses an object that
+lacks the key. A plain `approve()` has no value, a raise may have no data,
+and a tool may return nothing. So every such value in `messages.ts` is
+read with `anyValue`, which takes a missing key as undefined. A test that
+hands a schema an object it built, with no trip through JSON, does not
+see the difference.
 
 A request may carry two headers:
 
@@ -1032,19 +1042,51 @@ does everywhere.
 `connect` checks that the address is an `http` or `https` URL, raises
 `std::connect`, sends Connect, and sends List. The address check comes
 before the raise, so nobody is asked to approve text that is not an
-address. The interrupt's data has the address, the name, and the
-callback. It does not have the key, which is a secret, and the data is
-shown to whoever answers.
+address. The interrupt's data has the address, the name, the callback,
+the scopes the program will ask for, and its groups for the agent. It
+does not have the key, which is a secret, and the data is shown to
+whoever answers.
 
 It returns a `Connection`: the address, the connection id, `offered`,
 which is the name and description of each tool, `chat`, which says
-whether the other agent offers chat, and `agent`, which is who the other
-agent says it is, or null. That is plain data. Connecting adds nothing to
-a model's context.
+whether the other agent offers chat, `agent`, which is who the other
+agent says it is, or null, and `scopes` and `groups`. That is plain data.
+Connecting adds nothing to a model's context.
 
-A `Connection` in a checkpoint made before `agent` existed has no such
-field. Every reader treats a missing one as null (`_avatar` in
-`lib/stdlib/connect.ts`).
+A `Connection` in a checkpoint made before `agent`, `scopes` or `groups`
+existed has no such field. Every reader treats a missing `agent` as null
+(`_avatar` in `lib/stdlib/connect.ts`). Nothing in the runtime reads
+`scopes` or `groups` from the value: it reads its own record.
+
+**Scopes.** With a non-empty `scopes`, `connect` sends `POST /scopes`
+after List (`_requestScopes`, and `requestScopes` in `agentClient.ts`).
+
+- **`connect` does not fail when the scope is refused.** The connection
+  is made either way, and the program reads `connection.scopes`. A
+  request that fails, as when the other agent stops answering, also
+  leaves a connection with no scope, and the reason goes to the log.
+- **A 404 grants nothing.** An agent built before scopes has no such
+  route.
+- **Only what was asked for is taken from the reply,** and only a scope
+  in `KNOWN_SCOPES`. An agent cannot hand a caller a scope it did not ask
+  for.
+- **The request waits as long as a call,** thirty minutes. The other
+  agent's owner may be the one who answers.
+- **The grant is kept on the held connection.** That record decides how
+  a call is sent. `scopes` on the `Connection` value is a copy for the
+  program to read.
+- **A browser asks for none.** See "A call over `parent`".
+
+**Groups.** `groups` are the caller's own labels for the agent, such as
+`["daytona"]`. They are kept on the held connection and never sent: no
+request carries them. They become `from.groups` on every interrupt that
+arrives over the connection, which is what a `from.group` rule in the
+caller's policy matches (`docs/dev/agents/approval-policies.md`).
+
+`askAgent` takes `scopes` and `groups` too, and a model that could set
+`groups` could give any agent a label the user's policy approves. So a
+program binds both with `.partial`, as it binds `callerName`. The
+`talktest` brain binds them to empty lists.
 
 A reply whose `agency` number is above `PROTOCOL_VERSION` is refused.
 
@@ -1095,6 +1137,13 @@ The connection's secret is kept on the run, in `heldConnections` on the
 `RuntimeContext`, and not on the `Connection` value, which Agency code
 sees. A held connection is three strings: the id, the address, and the
 secret. It holds no tool descriptions.
+
+It can hold three more things, each left out when it is empty: the
+`scopes` the other agent granted, the caller's `groups` for the agent,
+and the agent's `name` from its identity. A connection with none of them
+is saved exactly as it was before scopes, and one from an older
+checkpoint reads as no scope, no group and no name. `hasScope` and
+`sourceOfConnection` in `heldConnections.ts` are how the three are read.
 
 The list is saved in every checkpoint and listed in `checkpointSchema`,
 for the reasons `heldJobs` is (`docs/dev/stdlib/jobs.md`): every branch of
@@ -1229,6 +1278,148 @@ If a run is restored to a point before a call returned, it sends the
 call again, and the other agent runs the tool again. Describe carries
 each tool's `destructive` and `idempotent` markers, which the tool loop
 reads as it does for any tool.
+
+### A call over `parent`
+
+`_sendAgentCall` in `lib/stdlib/connect.ts` reads the held connection.
+With no `parent` scope it calls `callTool`, as above. With the scope it
+calls `runRemote` in `remoteRun.ts`, and the call is run the way `run()`
+runs a child process:
+
+| What the other agent's run does | What happens in the calling run |
+| --- | --- |
+| Raises an interrupt its own chain did not reject | The caller's handler chain runs, and its outcome is sent with `POST /decisions` |
+| Fires a lifecycle event | The caller's registered callbacks fire |
+| Pays for a model call | The spend counts against the caller's guards and its `getCost()` |
+| Pauses on an interrupt nobody settled | The interrupt surfaces to the caller's user, and the call resumes on the answer |
+
+`runRemote` is a `runBatch` adopter with one child, modelled on `_runFor`
+in `ipc.ts` (`docs/dev/runtime/runBatch.md`). Nothing in it decides what
+an interrupt, a callback or a usage line means. It hands each line to
+`handleChildSessionMessage`, the function `run()` uses for a child
+process's messages (`docs/dev/runtime/subprocess-ipc.md`, "A run's
+parent").
+
+**It needs no code from the compiler.** `_sendAgentCall` is a plain
+TypeScript function that `_callAgentTool` calls. It takes `currentRun()`
+on its first line, before any `await`, and that run has what `_runFor`
+uses:
+
+- `run.stack` is the local slice `runBatch` needs.
+- `run.stack.lastFrame()` is `_callAgentTool`'s frame, which keeps the
+  pause.
+- `run.callsite` is the checkpoint's location.
+
+The call site already halts on a returned `Interrupt[]`, as every call
+site does, and leaves its step not done. So a resume calls
+`_sendAgentCall` again with the same arguments.
+
+**The session.** `follow` builds one `ChildSession` for each reply:
+
+- `source` is `sourceOfConnection(held)`: the address the caller
+  connected to, its own groups, the connection's id, and the agent's
+  name, or the address when it gave none. The shared handler stamps it on
+  every interrupt as `from`. No line is rewritten.
+- `sendDecision` posts to `/decisions` and is not waited for.
+- `abort` drops the request and ends the call with the error. A cost
+  guard that trips on the agent's spend gets here, and so does a callback
+  that cancels.
+
+Each line is handed over as it arrives and is not awaited. An interrupt's
+chain can take as long as a handler does, and the lines behind it must
+not wait for it.
+
+**What a line says of its own origin is not trusted.** The schema keeps
+only `name` and `via` of a line's `from`, and `sourceOfChildInterrupt`
+adds those names to the session's `via`. So an agent that writes its own
+server and claims another address, a group of the caller's, or another
+connection changes nothing a rule matches. Its claimed name shows up in
+`via`.
+
+**A pause.** On an `interrupted` line:
+
+1. The ids are checked (`pauseProblem`). The caller keeps the other
+   agent's ids, and a resume answers by id. Two interrupts with one id
+   would make the whole batch impossible to answer, the caller's own
+   interrupts included. An id the caller already has an answer for would
+   be given that answer with nobody asked. Either fails the call.
+2. The frame keeps the ids and effects, in order, under
+   `__remote_call_state_0`. The paused run itself stays with the other
+   agent.
+3. The interrupts are returned with their own id, effect, message and
+   data, the caller's run id, and `from`. `runBatch` stamps the caller's
+   checkpoint on each.
+
+On re-entry the frame holds a pause, so `runSegment` sends
+`POST /answers` in place of the call. It collects the responses with
+`collectSubprocessResponses`, the rule a paused `run()` child follows:
+every interrupt answered, in the saved order. The saved pause is cleared
+when the call ends, however it ends.
+
+An answer the other agent has no run for fails the call with "The agent
+at … is no longer waiting for that answer. Ask again." That covers a run
+that was answered already, one a later pause displaced, a chat turn the
+next Chat replaced, and a connection that is no longer welcome.
+
+**The two headers.** A call and an answer send:
+
+- `x-agency-trace`: the caller's run id, so the other agent's run logs
+  under the caller's trace.
+- `x-agency-callbacks`: the callbacks the caller would fire
+  (`callbacksToAskFor`). It is the walk a forwarded event's fire makes:
+  global hooks, callbacks on the run's whole stack, top-level ones, and
+  the one TypeScript passed. A callback that cannot cross (`onStream`,
+  `onOAuthRequired`, `onCheckpoint`) is never named. A run that has a
+  parent of its own sends no header, which asks for every event: it
+  passes each one on, whatever it listens for itself.
+
+**Reading the stream** is in `agentClient.ts` (`openCall`, `openAnswers`)
+and `streamLines.ts`. The other agent wrote every byte:
+
+| What arrives | What the caller does |
+| --- | --- |
+| A line of only white space | Skips it. It keeps the reply alive. |
+| A line longer than 8 MiB | Stops reading and fails the call. It never holds more of a line than that. |
+| A `callback` or usage line it cannot read, or a kind it does not know | Skips it. |
+| An `interrupt` line it cannot read, whose `interruptId` it can | Sends a rejection to `/decisions`. The other run waits on that interrupt, and skipping the line would leave it waiting until the request closed. |
+| An `interrupt` line with no id it can read | Fails the call. |
+| A `result` or `interrupted` line it cannot read | Fails the call. |
+| A reply that ends with neither | Fails the call. |
+| A plain JSON reply | Reads it as a call with no lines. An agent built before scopes, and one that gave this connection none, answer this way. |
+
+`OpenCall.lines` reads the body as it is asked for the next line, so a
+caller that is slow to act on lines slows the read. `OpenCall.end`
+settles once `lines` has been read to its end.
+
+Easy to miss:
+
+- **The handlers are reached through `#platform`.** They are in `ipc.ts`,
+  which is Node-only, and `std::connect` is in a browser bundle of the
+  runtime (`scripts/lint-browser-reach.mjs` fails on the import).
+  `childSessions()` returns them on Node and null in a browser. A program
+  in a browser therefore asks for no scope: `_requestScopes` returns none
+  without sending anything, so its calls are answered as they were before
+  scopes.
+- **The batch shares the caller's globals with its branch**
+  (`shareGlobals: true`). The handler chain for the agent's interrupt
+  runs under the branch's run. With a copy of the globals, what a handler
+  wrote to one would be gone when the call returned. `_runFor` passes
+  nothing here, so a handler that answers a `run()` child's interrupt
+  writes to a copy.
+- **A surfaced interrupt has the caller's run id,** not the other
+  agent's. A resume reads the run to carry on from it.
+- **The call waits thirty minutes for each reply,** as a plain call does.
+  A paused run does not hold a request open: the reply ended when the run
+  paused.
+- **A forwarded event's callbacks are not waited for.** `follow` waits
+  one turn of the event loop after the last line, so the callbacks for
+  the lines that came with it have run when the call returns. A callback
+  that itself waits on something may finish later.
+
+`tests/agency-js/connection-parent` serves one program over HTTP on a
+loopback port and calls it from another. It has the cases
+`tests/agency/subprocess` has for a child process, under the same names,
+and the ones only a connection has.
 
 ### Calling back
 

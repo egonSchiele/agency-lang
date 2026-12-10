@@ -54,10 +54,18 @@ export async function _connect(
   name: string,
   key: string,
   callback: string,
+  allowHttp: boolean = false,
   groups: string[] = [],
 ): Promise<Connection> {
   const run = currentRun();
-  const opened = await openConnection(depsOf(run), { address, name, key, callback, groups });
+  const opened = await openConnection(depsOf(run), {
+    address,
+    name,
+    key,
+    callback,
+    allowHttp,
+    groups,
+  });
   if (!opened.success) {
     throw new Error(opened.error);
   }

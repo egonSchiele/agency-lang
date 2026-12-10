@@ -241,7 +241,7 @@ export def connect(
     scopes: scopes,
     groups: groups
   })
-  const opened = try _connect(address, name, key, callback, groups)
+  const opened = try _connect(address, name, key, callback, allowHttp, groups)
   if (opened is failure(reason)) {
     return failedWith(reason)
   }

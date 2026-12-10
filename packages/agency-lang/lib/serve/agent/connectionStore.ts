@@ -76,7 +76,8 @@ export type ConnectionStore = {
   /** Replaces the scopes the connection holds. */
   saveScopes(id: string, scopes: Scope[]): Promise<void>;
   /** Keeps a paused run beside its connection. When that makes more than
-   *  `PAUSED_RUN_LIMIT`, the oldest is removed. */
+   *  `PAUSED_RUN_LIMIT`, the oldest is removed. It also removes what a
+   *  take that never finished left behind. */
   savePausedRun(connectionId: string, run: StoredPausedRun): Promise<void>;
   /** The paused run with this id, left where it is. Null when there is
    *  none. */
@@ -86,7 +87,8 @@ export type ConnectionStore = {
   takePausedRun(connectionId: string, id: string): Promise<StoredPausedRun | null>;
   countPausedRuns(connectionId: string): Promise<number>;
   /** Removes the connection's paused runs: every one, or only its paused
-   *  chat turn. */
+   *  chat turn. Removing every one also removes what a take that never
+   *  finished left behind. */
   removePausedRuns(connectionId: string, only?: "chat"): Promise<void>;
 };
 
@@ -104,6 +106,25 @@ type PausedFile = { file: string; pausedAt: number; kind: string; id: string };
 function pausedFileOf(name: string): PausedFile | null {
   const match = PAUSED_FILE.exec(name);
   return match ? { file: name, pausedAt: Number(match[1]), kind: match[2], id: match[3] } : null;
+}
+
+// A run being taken is renamed to `taken-<when>-<random>`, read, and
+// removed. `when` is the host's wall time at the rename. A process that
+// dies before the remove leaves the file behind, and it holds a
+// checkpoint: the agent's conversation, and the secrets of the
+// connections that run held. No run is ever resumed from one.
+const TAKEN_PREFIX = "taken-";
+const TAKEN_FILE = /^taken-(\d+)-[0-9a-f]+$/;
+
+/** A taken file younger than this may belong to a take that is still
+ *  reading it: one minute. Keeping a run leaves such a file alone. */
+const TAKE_LIMIT_MS = 60_000;
+
+/** When the file was taken, in milliseconds since the Unix epoch. Zero
+ *  for a name that does not say, which reads as left behind long ago. */
+function takenAt(name: string): number {
+  const match = TAKEN_FILE.exec(name);
+  return match ? Number(match[1]) : 0;
 }
 
 /** A store that keeps each connection in `<agency home>/connections/<id>/`. */
@@ -278,6 +299,24 @@ function pausedRunsIn(host: Host, connectionsDir: string): PausedRuns {
     }
   }
 
+  /** Removes the files that takes which never finished left behind:
+   *  every one, or only those taken at or before `takenBy`. */
+  async function removeTaken(root: Root, takenBy?: number): Promise<void> {
+    const entries = await host.files.list(root, "");
+    const left = entries
+      .map((entry) => entry.name)
+      .filter((name) => name.startsWith(TAKEN_PREFIX))
+      .filter((name) => takenBy === undefined || takenAt(name) <= takenBy);
+    for (const name of left) {
+      try {
+        await host.files.remove(root, name);
+      } catch {
+        // Gone already: the take that made it finished, or another call
+        // removed it first.
+      }
+    }
+  }
+
   return {
     async savePausedRun(connectionId, run) {
       const root = await pausedRoot(connectionId, true);
@@ -290,6 +329,9 @@ function pausedRunsIn(host: Host, connectionsDir: string): PausedRuns {
       for (const oldest of files.slice(0, Math.max(0, files.length - PAUSED_RUN_LIMIT))) {
         await host.files.remove(root, oldest.file);
       }
+      // Another run of this connection may be mid-take right now, so only
+      // a file old enough to have been left behind is removed.
+      await removeTaken(root, host.clock.wallTime() - TAKE_LIMIT_MS);
     },
 
     async readPausedRun(connectionId, id) {
@@ -306,7 +348,7 @@ function pausedRunsIn(host: Host, connectionsDir: string): PausedRuns {
       }
       // Renamed before it is read: of two answers for one run, the
       // second finds no file to rename, so only one resumes the run.
-      const taken = `taken-${toHex(host.random.bytes(ID_BYTES))}`;
+      const taken = `${TAKEN_PREFIX}${host.clock.wallTime()}-${toHex(host.random.bytes(ID_BYTES))}`;
       try {
         await host.files.move({ root, target: found.file }, { root, target: taken });
       } catch {
@@ -331,6 +373,12 @@ function pausedRunsIn(host: Host, connectionsDir: string): PausedRuns {
       const files = await pausedFiles(root);
       for (const each of files.filter((file) => only === undefined || file.kind === only)) {
         await host.files.remove(root, each.file);
+      }
+      // Every paused run is going, so a take in progress may lose its
+      // file too. A taken file is not known to be a chat turn, so it
+      // stays when only the chat turn is removed.
+      if (only === undefined) {
+        await removeTaken(root);
       }
     },
   };

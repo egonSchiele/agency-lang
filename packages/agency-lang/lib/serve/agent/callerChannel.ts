@@ -59,8 +59,10 @@ export type CallerChannel = {
    *  large to send, or an earlier `interrupt` line was, the reply is a
    *  failure that says so. */
   end: (line: ResultLine | InterruptedLine) => AgentReply;
-  /** Ends the channel: nothing waits on it any more, and whatever the run
-   *  sends later is dropped. */
+  /** Ends the channel. An interrupt that still waits for a decision is
+   *  rejected with `CALLER_DID_NOT_ANSWER`, and so is one the run sends
+   *  later, so the code that sent it never waits for a caller that can no
+   *  longer answer. Anything else the run sends later is dropped. */
   close: () => void;
 };
 
@@ -179,10 +181,17 @@ export function createCallerChannels(logger: Logger): CallerChannels {
     }
 
     function send(message: unknown): void {
+      const type = (message as { type?: unknown } | null)?.type;
       if (closed) {
+        // The request is over, so no line can be written. The code that
+        // sent an interrupt waits for a decision all the same, and this
+        // is the only one it can get.
+        const interruptId = (message as { interruptId?: unknown } | null)?.interruptId;
+        if (type === "interrupt" && typeof interruptId === "string") {
+          deliver(interruptId, { kind: "rejected", value: CALLER_DID_NOT_ANSWER });
+        }
         return;
       }
-      const type = (message as { type?: unknown } | null)?.type;
       if (type === "interrupt") {
         sendInterrupt(message);
       } else if (type === "callback") {
@@ -216,8 +225,10 @@ export function createCallerChannels(logger: Logger): CallerChannels {
         closed = true;
         clearTimeout(timer);
         run.signal?.removeEventListener("abort", rejectAll);
-        [...asked].forEach(forget);
-        listeners = [];
+        // The listeners are kept: they are how an interrupt sent after
+        // this is given its rejection. Each one is removed by the code
+        // that added it.
+        rejectAll();
       },
     };
   }

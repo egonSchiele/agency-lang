@@ -291,7 +291,7 @@ Everything above describes two processes. The code is in two halves, and neither
 
 The three senders take their channel from `parentOf`: `gatherChainOutcome` for an interrupt, `sendCallbackToParent` for a callback, and the two senders in `costTelemetry.ts` for spend. A parent is a `ParentChannel`, which has `send` and `onMessage`. The run sends it the messages in "Message protocol", and waits for a `decision` message after each `interrupt`.
 
-A resume does not remember the parent. The caller passes it again, as it passes `host` again. `InvocationOptions.signal` goes with it: it is the run's abort signal, and it cancels a node run or a resume the way the `abortSignal` of a node call does. A cancelled run stops at its next model call, wait, or other operation that takes the context's signal. Plain statements in a row are not interrupted.
+A resume does not remember the parent. The caller passes it again, as it passes `host` again. `InvocationOptions.signal` goes with it: it is the run's abort signal, and it cancels the run the way the `abortSignal` of a node call does. Every entry that takes `InvocationOptions` reads it: a node run, a call of an exported function, a resume, and a replay (`rewindFrom`). A cancelled run stops at its next model call, wait, or other operation that takes the context's signal. Plain statements in a row are not interrupted.
 
 **The parent half: acting on a child's messages.** `handleChildSessionMessage(session, message)` in `lib/runtime/ipc.ts` acts on the four messages a child sends while it runs:
 

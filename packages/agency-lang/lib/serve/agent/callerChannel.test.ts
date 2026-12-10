@@ -122,6 +122,24 @@ describe("the channel between a served run and its caller", () => {
     expect(lines).toHaveLength(1);
   });
 
+  // The code that sent an interrupt waits for a decision. Closing the
+  // channel must end that wait, and so must sending to a closed one.
+  it("rejects what still waits when it is closed", async () => {
+    const { channel } = setUp();
+    const outcome = sendInterruptOn(channel.parent, interrupt, "int-1");
+    channel.close();
+    expect(await outcome).toEqual({ kind: "rejected", value: CALLER_DID_NOT_ANSWER });
+  });
+
+  it("rejects an interrupt sent after it is closed, and writes no line", async () => {
+    const { channels, channel, lines } = setUp();
+    channel.close();
+    const outcome = await sendInterruptOn(channel.parent, interrupt, "int-1");
+    expect(outcome).toEqual({ kind: "rejected", value: CALLER_DID_NOT_ANSWER });
+    expect(lines).toEqual([]);
+    expect(channels.decide(ONE, "int-1", { kind: "approved", value: true })).toBe(false);
+  });
+
   // A caller's groups and addresses are its own. They are never sent on.
   it("cuts where an interrupt came from down to its names", () => {
     const { channel, lines } = setUp();

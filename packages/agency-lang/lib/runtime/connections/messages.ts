@@ -202,12 +202,48 @@ export const STREAM_LINE_MAX_BYTES = 8 * 1024 * 1024;
 export const CALLBACKS_HEADER = "x-agency-callbacks";
 
 /** A caller that holds `parent` may send its trace id in this header. The
- *  run then logs under it, so both sides' logs are one trace. */
+ *  run's id then starts with it (`servedRunId`), so a reader finds both
+ *  sides' logs from the caller's trace id. */
 export const TRACE_HEADER = "x-agency-trace";
 
-/** A trace id a caller may set: the shape the runtime mints. It becomes
- *  part of a file name on the offering side, so nothing else is taken. */
+/** The shape of a trace id, as the runtime mints one. A caller's trace id
+ *  becomes part of a run id here, and a run id becomes part of a file
+ *  name, so nothing else is taken. */
 export const TRACE_ID_SHAPE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** How many characters of a served run's id are its own, after the
+ *  caller's trace id and a `-`. */
+export const SERVED_RUN_OWN_CHARS = 10;
+
+/**
+ * The run id of a served run whose caller sent `callerTrace`:
+ * `<callerTrace>-<own>`, where `own` is `SERVED_RUN_OWN_CHARS` characters
+ * that no other run has. Null when `callerTrace` is not a trace id, or is
+ * so long that the run id would not be one.
+ *
+ * The run does not take the caller's trace id as it is. One caller run
+ * sends the same trace id on every call, and two of its calls can run at
+ * once in one process. A run's trace file and its kept log writer are
+ * found by run id, so each run needs an id of its own.
+ */
+export function servedRunId(callerTrace: string, own: string): string | null {
+  const runId = `${callerTrace}-${own}`;
+  const usable =
+    own.length === SERVED_RUN_OWN_CHARS &&
+    TRACE_ID_SHAPE.test(callerTrace) &&
+    TRACE_ID_SHAPE.test(runId);
+  return usable ? runId : null;
+}
+
+/** Whether `runId` is the id of a served run that was started by a call
+ *  from the run whose trace id is `callerTrace`. The length is checked as
+ *  well as the start: `t-1-more-…` is a run of `t-1-more`, not of `t-1`. */
+export function isServedRunOf(runId: string, callerTrace: string): boolean {
+  return (
+    runId.startsWith(`${callerTrace}-`) &&
+    runId.length === callerTrace.length + 1 + SERVED_RUN_OWN_CHARS
+  );
+}
 
 /** What ends a call whose `interrupt`, `interrupted` or `result` line would
  *  be over `STREAM_LINE_MAX_BYTES`. */

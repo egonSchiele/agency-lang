@@ -21,8 +21,10 @@ const LISTED = {
   body: { offered: [{ name: "greet", description: "Greet someone." }], chat: false },
 };
 
-const open = (deps: AgentClientDeps, extra: { key?: string; callback?: string } = {}) =>
-  openConnection(deps, { address: ADDRESS, name: "perry", key: "", callback: "", ...extra });
+const open = (
+  deps: AgentClientDeps,
+  extra: { key?: string; callback?: string; allowHttp?: boolean } = {},
+) => openConnection(deps, { address: ADDRESS, name: "perry", key: "", callback: "", ...extra });
 
 describe("openConnection", () => {
   it("returns a connection without the secret, and holds the secret", async () => {
@@ -56,7 +58,7 @@ describe("openConnection", () => {
 
   it("sends a key and a callback when given", async () => {
     const { deps, seen } = scripted({ "POST /connect": CONNECTED, "GET /tools": LISTED });
-    await open(deps, { key: "k", callback: "http://laptop.test:8701" });
+    await open(deps, { key: "k", callback: "http://laptop.test:8701", allowHttp: true });
     expect(seen[0].body).toEqual({ name: "perry", key: "k", callback: "http://laptop.test:8701" });
   });
 
@@ -91,6 +93,37 @@ describe("openConnection", () => {
       success: false,
       error: "`file:///etc/passwd` is not a web address.",
     });
+  });
+
+  // `connect` makes this check before it raises. Here it covers every
+  // other caller, so none can send a key in the clear by leaving it out.
+  it("sends no key over plain http to another machine", async () => {
+    const { deps, seen } = scripted({ "POST /connect": CONNECTED, "GET /tools": LISTED });
+    expect(await open(deps, { key: "k" })).toEqual({
+      success: false,
+      error:
+        "That would send your key unencrypted. Use an https address, or pass allowHttp: true " +
+        "when the network itself is private, as a Tailscale network is.",
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("sends a key over plain http when allowHttp is true", async () => {
+    const { deps, seen } = scripted({ "POST /connect": CONNECTED, "GET /tools": LISTED });
+    const result = await open(deps, { key: "k", allowHttp: true });
+    expect(result.success).toBe(true);
+    expect(seen[0].body).toEqual({ name: "perry", key: "k" });
+  });
+
+  it("sends a key over plain http to this machine", async () => {
+    const { deps } = scripted({ "POST /connect": CONNECTED, "GET /tools": LISTED });
+    const result = await openConnection(deps, {
+      address: "http://127.0.0.1:8700",
+      name: "perry",
+      key: "k",
+      callback: "",
+    });
+    expect(result.success).toBe(true);
   });
 
   it("fails when nothing answers", async () => {

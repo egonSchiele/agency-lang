@@ -471,11 +471,34 @@ A request may carry two headers:
 - **`x-agency-callbacks`:** the callback names the caller has, with
   commas between them. Only those are written. Without the header every
   callback is, and with an empty one none is.
-- **`x-agency-trace`:** the caller's trace id. A value of the shape the
-  runtime mints, `[A-Za-z0-9_-]{1,64}`, becomes the run's
-  `InvocationOptions.traceId`, so both sides log one trace. Any other
-  value is ignored. So is the header of a connection that holds no scope:
-  a trace id becomes part of a file name here.
+- **`x-agency-trace`:** the caller's trace id, which is its run id. The
+  served run's id starts with it: `<caller's trace id>-<10 characters of
+  the run's own>` (`servedRunId` in `messages.ts`). That id is the run's
+  `InvocationOptions.traceId`.
+
+  - **Read both sides as one trace by the start of the id.** The served
+    run's events have a `trace_id` that starts with the caller's and is
+    11 characters longer (`isServedRunOf`). They are not under the
+    caller's trace id itself.
+  - **The run does not take the caller's id as it is.** One caller run
+    sends the same id on every call, and a model that calls two of this
+    agent's tools in one round makes two runs at once in this process.
+    A run's trace file (`<traceDir>/<runId>.agencytrace`) and its kept
+    log writer (`writerForRun`) are found by run id, so two runs with
+    one id would write one file. A `run()` child can share its parent's
+    id because each child is a process of its own.
+  - **The runtime has no trace id apart from the run id.** A checkpoint
+    saves one id, a resume is given one id, and the statelog client is
+    made with it. That is why the caller's id is in the run id, and is
+    not kept beside it.
+  - **A resume keeps the id the run started with.** `POST /answers`
+    carries the header too, and the id made from it is ignored, as
+    every `traceId` given to a resume is.
+  - **A value that cannot be used is ignored,** and the run gets a fresh
+    id. That is any value not of the shape the runtime mints,
+    `[A-Za-z0-9_-]{1,64}`, and one longer than 53 characters, which
+    would make a run id longer than 64. So is the header of a connection
+    that holds no scope: the id becomes part of a file name here.
 
 ### How a run is given its caller
 
@@ -490,7 +513,7 @@ serving policy and three more (`createCallerParents`):
   child. The run stops where `abortSignal` stops one: at its next model
   call, sleep, fetch or other step that takes the signal. A loop of
   plain statements runs to its end.
-- `traceId`, from the header above.
+- `traceId`: the run's id, made from the header above.
 
 **They are given again on every resume,** as the policy is. A checkpoint
 holds none of them. `OfferedRun.invocation` carries them to
@@ -528,7 +551,11 @@ outcome (`mergeChainOutcomes`), by the table for a child process:
 - **A decision that does not come is a rejection.** The wait ends when
   the request's signal aborts, and at the request's arrival plus the wait
   limit. The second matters for an app's own listener, which may pass no
-  signal.
+  signal. It also ends when the request is over (`close` in
+  `callerChannel.ts`): an interrupt that still waits then, or that the
+  run sends afterwards, is rejected with "The caller did not answer."
+  Nothing sends one that late today. The rule is there so that code
+  which keeps working after its node returns can never wait forever.
 - **The owner is not asked about such a run.** By granting the scope they
   handed that to the caller.
 
@@ -565,9 +592,15 @@ ends with `result` or with `interrupted` again.
 - **Only the connection that made the call can answer.** A paused run is
   looked up in the folder of the connection the request names, so
   another connection's answer finds nothing and gets the 404 above.
-- **A run is answered once.** `takePausedRun` renames the file before it
-  reads it. Of two answers for one run, the second finds no file to
-  rename.
+- **A run is answered once.** `takePausedRun` renames the file to
+  `taken-<when>-<random>` before it reads it. Of two answers for one
+  run, the second finds no file to rename.
+- **A `taken-` file can be left behind.** A process that dies between
+  the rename and the remove leaves one, and it holds a checkpoint.
+  Nothing resumes from it. `removePausedRuns` with no `only` deletes
+  every one. `savePausedRun` deletes those taken more than a minute ago:
+  a younger one may belong to a take that is still reading it, and
+  deleting that would lose a run whose answer just arrived.
 - **It works after a restart.** Nothing about a paused run is in memory,
   so a handler made later on the same store resumes it.
 - **A rejection resumes the run,** for a tool and for chat. The run's own
@@ -1098,6 +1131,9 @@ that is itself private and encrypted, as a Tailscale network is.
 
 - The check is before the interrupt, like the address check. Otherwise
   approving `std::connect` would be what sent the key in the clear.
+- `openConnection` makes the same check again, just before it sends. So
+  a caller of `_connect` other than `connect` cannot skip it. Such a
+  caller passes `allowHttp` on, or leaves it false.
 - There are no other exceptions. `127.0.0.2`, `0.0.0.0` and a private
   address such as `192.168.1.20` all need the flag.
 - A connection with no key is not checked. Nothing secret is sent.

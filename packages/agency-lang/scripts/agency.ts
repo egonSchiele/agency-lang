@@ -3138,11 +3138,15 @@ export function createProgram(deps: CliDependencies = {}): Command {
     )
     .option(
       "--name <name>",
-      "The name other agents on this machine find the program by (default: the file's base name). Only on 127.0.0.1.",
+      "The name a caller that connects is told, and the name other agents on this machine find the program by (default: the file's base name).",
     )
     .option(
       "--description <text>",
-      "One line about what the program is for, which the model of an agent that lists it reads. Only on 127.0.0.1.",
+      "One line about what the program is for. A caller that connects is told it, and the model of an agent that lists the program reads it.",
+    )
+    .option(
+      "--avatar <file>",
+      "A picture of the agent that a caller may fetch: a PNG or JPEG file of at most 256 KiB.",
     )
     .option(
       "--no-list",

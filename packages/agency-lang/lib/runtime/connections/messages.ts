@@ -58,10 +58,49 @@ export const connectRequestSchema = z
   .strict();
 export type ConnectRequest = z.infer<typeof connectRequestSchema>;
 
+/** The most bytes an agent's picture may have: 256 KiB. */
+export const AVATAR_MAX_BYTES = 262_144;
+
+/** The kinds of picture an agent may have. No SVG: it can carry scripts. */
+export const AVATAR_TYPES = ["image/png", "image/jpeg"] as const;
+
+/** What Connect says about the agent's picture. The bytes themselves are
+ *  fetched apart, with `GET /avatar`, so a caller that shows no pictures
+ *  never downloads one. */
+export const avatarInfoSchema = z.object({
+  type: z.enum(AVATAR_TYPES),
+  bytes: z.number().int().positive().max(AVATAR_MAX_BYTES),
+  /** The SHA-256 of the bytes, in hex. A caller that has a copy with this
+   *  hash keeps it. */
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type AvatarInfo = z.infer<typeof avatarInfoSchema>;
+
+/** Text of at most `limit` characters. An emoji counts as one, as it does
+ *  in the description of an entry in the list of agents. */
+const textOfAtMost = (limit: number) =>
+  z
+    .string()
+    .max(limit * 2)
+    .refine((text) => Array.from(text).length <= limit);
+
+/** Who the agent that accepted a connection says it is. The name is only
+ *  what it said, as a caller's name is. */
+export const agentIdentitySchema = z.object({
+  name: textOfAtMost(64),
+  description: textOfAtMost(200),
+  avatar: avatarInfoSchema.nullable(),
+});
+export type AgentIdentity = z.infer<typeof agentIdentitySchema>;
+
 export const connectReplySchema = z.object({
   agency: z.number().int().positive(),
   id: z.string(),
   secret: z.string(),
+  /** Absent from an agent built before identities, and from one served
+   *  with none. An identity that does not fit the schema, such as a name
+   *  that is too long, reads as absent: it never fails the connection. */
+  agent: agentIdentitySchema.optional().catch(undefined),
 });
 export type ConnectReply = z.infer<typeof connectReplySchema>;
 

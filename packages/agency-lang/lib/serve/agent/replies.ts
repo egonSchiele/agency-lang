@@ -1,7 +1,17 @@
 // What the agent handler and its chat part both use to build a reply.
 import type { z } from "zod";
 
-export type AgentReply = { status: number; body: unknown };
+/** A reply that is not JSON: the agent's picture. A listener sends `data`
+ *  as it is, with `type` as the `Content-Type`. */
+export type ReplyBytes = { type: string; data: Uint8Array };
+
+export type AgentReply = {
+  status: number;
+  /** The reply as JSON. Null when the reply is `bytes`. */
+  body: unknown;
+  /** Set only on the reply to `GET /avatar` that has a picture. */
+  bytes?: ReplyBytes;
+};
 
 /** The one sentence a caller gets when an interrupt was rejected. It is
  *  true whether a rule rejected it or nobody answered, and it names
@@ -15,6 +25,13 @@ export const NOT_APPROVED = "The call was not approved.";
 export const COULD_NOT_ANSWER = { success: false, error: "The agent could not answer." };
 
 export const reply = (status: number, body: unknown): AgentReply => ({ status, body });
+
+/** A 200 whose body is bytes of the given type. */
+export const bytesReply = (type: string, data: Uint8Array): AgentReply => ({
+  status: 200,
+  body: null,
+  bytes: { type, data },
+});
 
 /** What a schema found wrong, with the place of each problem. */
 export function issuesOf(error: z.ZodError): string {

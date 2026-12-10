@@ -5,7 +5,7 @@ import type { PromptDecision, PromptFn, ValuePromptFn } from "./interruptPrompts
 import { approve, reject } from "./interruptResponse.js";
 import type { Policy } from "./policy.js";
 import { interrupt } from "./interrupts.js";
-import type { Interrupt } from "./interrupts.js";
+import type { Interrupt, InterruptSource } from "./interrupts.js";
 
 function makeInterrupt(interruptId: string): Interrupt {
   return interrupt({
@@ -125,6 +125,63 @@ describe("buildDecider", () => {
     // second X is remembered — no second prompt
     expect(await decide(makeInterruptFor("X"))).toEqual(approve());
     expect(calls()).toBe(1);
+  });
+
+  describe("an answer is remembered for the effect and the source", () => {
+    const from = (connection: string | null): InterruptSource => ({
+      address: connection === null ? null : `http://${connection}.example:8700`,
+      groups: [],
+      connection,
+      name: "Hawk",
+      via: [],
+    });
+    const bashFrom = (source?: InterruptSource): Interrupt => ({
+      ...makeInterruptFor("std::bash"),
+      ...(source === undefined ? {} : { from: source }),
+    });
+
+    it("always for the program's own effect does not cover another agent's", async () => {
+      const { prompt, calls } = scriptedPrompt(["approve-always", "reject"]);
+      const decide = buildDecider({ interactive: true, prompt, valuePrompt });
+      expect(await decide(bashFrom())).toEqual(approve());
+      expect(await decide(bashFrom(from("a")))).toEqual(reject());
+      expect(calls()).toBe(2);
+      // The program's own is still remembered.
+      expect(await decide(bashFrom())).toEqual(approve());
+      expect(calls()).toBe(2);
+    });
+
+    it("always for one agent covers that agent's later interrupts and no other's", async () => {
+      const { prompt, calls } = scriptedPrompt(["approve-always", "reject", "reject"]);
+      const decide = buildDecider({ interactive: true, prompt, valuePrompt });
+      expect(await decide(bashFrom(from("a")))).toEqual(approve());
+      expect(await decide(bashFrom(from("a")))).toEqual(approve());
+      expect(calls()).toBe(1);
+      expect(await decide(bashFrom(from("b")))).toEqual(reject());
+      expect(await decide(bashFrom())).toEqual(reject());
+      expect(calls()).toBe(3);
+    });
+
+    it("never remembers an answer for one a child process relayed", async () => {
+      const { prompt, calls } = scriptedPrompt(["approve-always", "approve-always", "reject"]);
+      const decide = buildDecider({ interactive: true, prompt, valuePrompt });
+      expect(await decide(bashFrom(from(null)))).toEqual(approve());
+      expect(await decide(bashFrom(from(null)))).toEqual(approve());
+      expect(await decide(bashFrom(from(null)))).toEqual(reject());
+      expect(calls()).toBe(3);
+      // Nor does it cover the program's own.
+      expect(await decide(bashFrom())).toEqual(reject());
+    });
+
+    it("an endpoint policy with no from key does not approve another agent's", async () => {
+      const policy: Policy = { "*": [{ action: "approve" }] };
+      const { prompt, calls } = scriptedPrompt(["reject"]);
+      const decide = buildDecider({ policy, interactive: true, prompt, valuePrompt });
+      expect(await decide(bashFrom())).toEqual(approve());
+      expect(calls()).toBe(0);
+      expect(await decide(bashFrom(from("a")))).toEqual(reject());
+      expect(calls()).toBe(1);
+    });
   });
 
   it("no policy, interactive: reject-always remembers a reject", async () => {

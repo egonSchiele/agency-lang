@@ -5,9 +5,32 @@ import type { ObjectType } from "../types/typeHints.js";
 import { collectRaisableEffects } from "./interruptAnalysis.js";
 import { walkNodes } from "../utils/node.js";
 import { isInScope } from "./checker.js";
-import { ANY_T } from "./primitives.js";
+import { ANY_T, NULL_T, STRING_T } from "./primitives.js";
 
 const stringLiteral = (value: string): VariableType => ({ type: "stringLiteralType", value });
+
+const NULLABLE_STRING_T: VariableType = { type: "unionType", types: [STRING_T, NULL_T] };
+const STRING_LIST_T: VariableType = { type: "arrayType", elementType: STRING_T };
+
+/** `intr.from`: where the interrupt came from when another agent raised
+ *  it, and null on the program's own. The fields of `InterruptSource` in
+ *  lib/runtime/interrupts.ts. A handler reads it to tell the two apart. */
+const INTERRUPT_SOURCE_T: VariableType = {
+  type: "unionType",
+  types: [
+    {
+      type: "objectType",
+      properties: [
+        { key: "address", value: NULLABLE_STRING_T },
+        { key: "groups", value: STRING_LIST_T },
+        { key: "connection", value: NULLABLE_STRING_T },
+        { key: "name", value: STRING_T },
+        { key: "via", value: STRING_LIST_T },
+      ],
+    },
+    NULL_T,
+  ],
+};
 
 /** True if `body` contains a nested `handle` block (whose handler would catch
  *  some of the effects, making the outer raisable set an over-count). */
@@ -21,7 +44,8 @@ function bodyHasNestedHandle(body: AgencyNode[]): boolean {
 /**
  * The type of an inline handler param whose body raises `kinds`, as a
  * DISCRIMINATED UNION: one member per effect kind,
- *   { effect: "<kind>", data: <declared payload | any>, message: any, origin: any },
+ *   { effect: "<kind>", data: <declared payload | any>, message: any, origin: any,
+ *     from: <where another agent's interrupt came from> | null },
  * matching the runtime interrupt object (interrupts.ts). The `effect` literal is
  * the discriminant, so `if (e.effect == "<kind>")` / `match (e)` narrows `e` to a
  * single member whose `data` carries that effect's declared payload — H3 payload
@@ -32,7 +56,12 @@ function bodyHasNestedHandle(body: AgencyNode[]): boolean {
  *
  * NOTE: this pass runs BEFORE `checkScopes`, so re-typing `e` to a closed object
  * DOES make `e.<unknown-field>` a "does not exist" error during `checkScopes` —
- * intended, since the interrupt object has exactly `{ effect, message, data, origin }`.
+ * intended, since the interrupt object has exactly
+ * `{ effect, message, data, origin, from }`.
+ *
+ * The members are the effects the body's own code raises. An interrupt another
+ * agent raised reaches the same handler with any effect and any data, and
+ * `from` set: a handler that approves by effect or by data checks `from` first.
  */
 function handlerParamType(kinds: string[], registry: Record<string, ObjectType>): VariableType {
   // Own-property guard: effect kinds are user-controlled strings, so a reserved
@@ -46,6 +75,7 @@ function handlerParamType(kinds: string[], registry: Record<string, ObjectType>)
       { key: "data", value: payloadFor(kind) },
       { key: "message", value: ANY_T },
       { key: "origin", value: ANY_T },
+      { key: "from", value: INTERRUPT_SOURCE_T },
     ],
   });
   return kinds.length === 1 ? member(kinds[0]) : { type: "unionType", types: kinds.map(member) };

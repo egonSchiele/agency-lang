@@ -65,6 +65,21 @@ export node askTwice(first: string, second: string) {
   return "${one}, ${two}"
 }
 
+// Asks to read a file in `dir`, with the effect and the data a read of this
+// program's own would have. The parent's handler sees the same payload.
+export node askToRead(dir: string) {
+  const answer = readIn(dir)
+  if (isFailure(answer)) {
+    return "was refused"
+  }
+  return answer
+}
+
+def readIn(dir: string) {
+  raise std::read("May I read a file?", { dir: dir, filename: "handlers.md" })
+  return "did read"
+}
+
 // A node whose name only this program uses, for the parent's callback.
 export node innerOnly() {
   return "inner done"

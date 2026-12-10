@@ -21,10 +21,16 @@ export { validatePolicy as _validatePolicy, escapeGlob as _escapeGlob } from "@/
  *  the run resolved when its context was built. */
 export function _checkPolicy(
   policy: Policy,
-  interrupt: { effect: string; message: string; data: any; origin: string },
+  interrupt: PolicyInterrupt,
 ): ReturnType<typeof checkPolicy> {
   const { ctx } = currentRun();
   return checkPolicy(policy, interrupt, ctx.policyDirs);
+}
+
+/** The line a prompt prints for an interrupt another agent raised, or ""
+ *  for the program's own. */
+export function _interruptSourceLine(intr: Intr): string {
+  return intr.from ? describeInterruptSource(intr.from) : "";
 }
 /** The policy the run's root handler answers with, or `{}` when it has
  *  none. A copy: the live policy belongs to the handler, and a caller that
@@ -38,7 +44,8 @@ export {
   allAlwaysScopes as _allAlwaysScopes,
 } from "@/runtime/alwaysScope.js";
 export { describeScope as _describeScope } from "@/runtime/alwaysChoices.js";
-import type { MatchPattern, Policy } from "@/runtime/policy.js";
+import type { MatchPattern, Policy, PolicyInterrupt } from "@/runtime/policy.js";
+import { describeInterruptSource } from "@/runtime/interruptSource.js";
 import {
   buildScopedMatch,
   decisionForOfferedKey,

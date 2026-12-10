@@ -97,6 +97,43 @@ node main() {
     expect(errs.some((e) => /does not exist|not assignable/i.test(e.message))).toBe(false);
   });
 
+  it("e.from type-checks: null on the program's own interrupt, a source on another agent's", () => {
+    const errs = errorsFrom(`
+effect mytest::alpha { }
+effect mytest::beta { }
+def risky() {
+  raise mytest::alpha("a", {})
+  raise mytest::beta("b", {})
+}
+node main() {
+  handle { risky() } with (e) {
+    if (e.from != null) {
+      const address: string | null = e.from.address
+      const groups: string[] = e.from.groups
+      print(e.from.name)
+      return pass()
+    }
+    return approve()
+  }
+}`);
+    expect(errs.filter((e) => e.severity !== "warning")).toEqual([]);
+  });
+
+  it("a field e.from does not have is an error", () => {
+    const errs = errorsFrom(`
+effect mytest::alpha { }
+def risky() { raise mytest::alpha("a", {}) }
+node main() {
+  handle { risky() } with (e) {
+    if (e.from != null) {
+      print(e.from.adress)
+    }
+    return pass()
+  }
+}`);
+    expect(errs.some((e) => /does not exist/i.test(e.message))).toBe(true);
+  });
+
   it("H3: reading an unknown field on `e` is now a 'does not exist' error", () => {
     // This pass now runs BEFORE checkScopes, so `e` is the closed interrupt
     // object `{ effect, message, data, origin }` during field-access checking.

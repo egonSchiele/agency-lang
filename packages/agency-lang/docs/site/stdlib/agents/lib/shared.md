@@ -17,7 +17,7 @@ read packaged documentation while rejecting other interrupts.
 export type ReasoningEffort = "low" | "medium" | "high"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L39))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L43))
 
 ## Constants
 
@@ -49,7 +49,8 @@ Approve packaged-document reads and reject other interrupts.
 Approves reads of the docs that ship in this package and rejects every
   other interrupt. Run a worker under it when it may look up syntax but
   must not write, run commands, or escape a budget trip. The stdlib eval
-  entry nodes use it.
+  entry nodes use it. An interrupt another agent raised is rejected too,
+  whatever folder its data names: the path is one on that agent's machine.
 
 **Parameters:**
 
@@ -57,7 +58,7 @@ Approves reads of the docs that ship in this package and rejects every
 |---|---|---|
 | intr |  |  |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L24))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L25))
 
 ### withContext
 
@@ -76,7 +77,7 @@ Append optional context to a task prompt, returning the task unchanged when cont
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L32))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L36))
 
 ### llmOptions
 
@@ -112,4 +113,4 @@ Build LLM options for an agent call, using the ambient model unless overridden.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L41))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L45))

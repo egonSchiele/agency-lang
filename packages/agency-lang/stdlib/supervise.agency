@@ -68,7 +68,9 @@ export def supervise(
     return captured
   } with (intr) {
     // Match this instance so nested guards keep their own handlers and budgets.
-    if (intr.effect != "std::guard" || intr.data.label != instanceLabel) {
+    // A trip another agent raised is never this guard's, whatever label its
+    // data carries.
+    if (intr.from != null || intr.effect != "std::guard" || intr.data.label != instanceLabel) {
       return pass()
     }
     // Count actual working time, including overshoot before a trip is answered.

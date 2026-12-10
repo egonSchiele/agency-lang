@@ -20,9 +20,13 @@ export static const AGENT_SPILL_OVER = 100000
 /** Approves reads of the docs that ship in this package and rejects every
   other interrupt. Run a worker under it when it may look up syntax but
   must not write, run commands, or escape a budget trip. The stdlib eval
-  entry nodes use it. */
+  entry nodes use it. An interrupt another agent raised is rejected too,
+  whatever folder its data names: the path is one on that agent's machine. */
 export def docsOnlyHandler(intr) {
   """Approve packaged-document reads and reject other interrupts."""
+  if (intr.from != null) {
+    return reject()
+  }
   return match(intr.effect) {
     "std::read" if (intr.data.dir.startsWith(bundledDocsDir())) => approve()
     _ => reject()

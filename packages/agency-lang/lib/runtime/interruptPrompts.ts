@@ -1,6 +1,7 @@
 // Terminal prompt mechanics for deciding a surfaced interrupt, in a leaf that
-// imports only the response API (interruptResponse.ts) and the table of
-// prompt options (interruptPromptTable.ts, which imports nothing), never the
+// imports only the response API (interruptResponse.ts), the table of
+// prompt options (interruptPromptTable.ts, which imports nothing) and the
+// words for where an interrupt came from (interruptSource.ts), never the
 // runtime interrupt machinery. This keeps the runtime dependency graph
 // one-way: interruptResponse ◀ interruptPrompts ◀ interruptResolution, with
 // runPolicyHandler also depending on this leaf. runPolicyHandler re-exports
@@ -13,6 +14,8 @@ import { EFFECT_WIDE_ROWS } from "./interruptPromptTable.js";
 import type { PromptDecision, PromptOptionRow } from "./interruptPromptTable.js";
 import { approve, reject } from "./interruptResponse.js";
 import type { InterruptResponse } from "./interruptResponse.js";
+import type { InterruptSource } from "./interrupts.js";
+import { describeInterruptSource, rememberedAnswerKey } from "./interruptSource.js";
 
 export type { PromptDecision } from "./interruptPromptTable.js";
 
@@ -23,6 +26,8 @@ export type Intr = {
   data: any;
   origin: string;
   expectsValue?: boolean;
+  /** Where it came from, when another agent raised it. */
+  from?: InterruptSource | null;
 };
 
 export type PromptFn = (intr: Intr) => Promise<PromptDecision>;
@@ -78,9 +83,15 @@ export async function terminalPrompt(intr: Intr): Promise<PromptDecision> {
   return queuePrompt(async () => parsePromptAnswer(await askLine(approvalQuestion(intr))));
 }
 
-/** The text of the approve/reject question for `intr`. */
+/** The text of the approve/reject question for `intr`. An interrupt whose
+ *  answer cannot be remembered (a child process relayed it from an agent
+ *  it called) is offered the two answers that decide it once. */
 export function approvalQuestion(intr: Intr): string {
-  return formatInterruptPrompt(intr) + `${EFFECT_WIDE_ROWS.map(inlineOption).join(" / ")}: `;
+  const rows =
+    rememberedAnswerKey(intr) === null
+      ? EFFECT_WIDE_ROWS.filter((row) => row.covers === "nothing")
+      : EFFECT_WIDE_ROWS;
+  return formatInterruptPrompt(intr) + `${rows.map(inlineOption).join(" / ")}: `;
 }
 
 /** The text of the question for an interrupt that expects a value. */
@@ -112,10 +123,16 @@ export function parseValueAnswer(raw: string): InterruptResponse {
 // another agent sent to a served tool. Its control characters are replaced,
 // so it cannot move the cursor or redraw the question. The data is already
 // safe: JSON escapes them.
+//
+// An interrupt another agent raised gets one more line, under the rule:
+// who raised it and where that agent runs (`describeInterruptSource`).
+// Without it, another agent's `std::bash` would look like the program's
+// own.
 export function formatInterruptPrompt(intr: Intr): string {
   const rule = "─".repeat(Math.max(intr.effect.length, 36));
   const message = stripControlCharacters(intr.message);
-  const lines = ["", color.cyan(intr.effect), color.cyan(rule), "", color.bold(message)];
+  const source = intr.from ? [color.yellow(describeInterruptSource(intr.from))] : [];
+  const lines = ["", color.cyan(intr.effect), color.cyan(rule), ...source, "", color.bold(message)];
   const hasData =
     intr.data != null && !(typeof intr.data === "object" && Object.keys(intr.data).length === 0);
   if (hasData) {

@@ -10,6 +10,7 @@ import { table } from "std::ui/table"
 
 import {
   _checkPolicy,
+  _interruptSourceLine,
   _runPolicy,
   _validatePolicy,
   _preparePolicyWrite,
@@ -136,6 +137,13 @@ export type InterruptEffect = string
  matches `/x/.cache/y`. One exception: a `.` rule in a run launched in the
  home folder, or in a folder holding it or the agent home, does not, so
  `{.,./**}` there never covers `~/.ssh`.
+
+ A rule is for the program's own code unless its `match` has one of the
+ keys `from.address`, `from.group` or `from.connection`. Those say which
+ connected agent the rule is for, and they are read from the interrupt's
+ `from`, never from its data. A rule with none of them never matches an
+ interrupt another agent raised, and that holds for a rule under `"*"`
+ too. See "Rules for other agents" in the policies guide.
  */
 export type PolicyRule = {
   match?: Record<InterruptDataKey, InterruptDataVal>;
@@ -382,6 +390,9 @@ policy = recordRule(policy, "std::read", "approve")
 The first rule still rejects: evaluation uses the first match, and this
 function appends rules. Replace or clear an existing rule when changing
 a previous decision. The input policy remains unchanged.
+
+The rule has no `match`, so it is for the program's own code: it never
+matches an interrupt another agent raised.
 */
 export def recordRule(
   policy: Policy,
@@ -400,6 +411,11 @@ so a matching scoped rule takes precedence over existing catch-all rules.
 The input policy remains unchanged. If no scope can be built, it returns
 the input policy without adding a rule. A field tagged `@alwaysPrefix` is
 pinned whole, which is the narrowest rule the terminal prompt offers.
+
+For an interrupt another agent raised, the rule also pins `from.address`
+to that agent's address, so it covers neither the program's own code nor
+another agent. No rule is added for one that has no address, which is one
+a child process relayed.
 */
 export def recordScopedRule(
   policy: Policy,
@@ -552,6 +568,11 @@ def endOwnIo() {
 // before approving. See "The handler's own file operations" in
 // docs/dev/agents/approval-policies.md.
 def isOwnPolicyIo(intr: any): boolean {
+  // Another agent's interrupt is never this handler's own read or write,
+  // whatever file its data names.
+  if (intr.from != null) {
+    return false
+  }
   if (_internalIo == "" || intr.effect != _internalIo) {
     return false
   }
@@ -1184,6 +1205,20 @@ def askPicksFor(intr: any, answer: AskUserResult): RulePicks | null {
   return { items: items, folder: folder }
 }
 
+// The prompt's body with, for an interrupt another agent raised, a first
+// line that says which agent and where it runs. Without it, another
+// agent's `std::bash` would look like the program's own.
+def withSourceLine(intr: any, body: string): string {
+  const source = _interruptSourceLine(intr)
+  if (source == "") {
+    return body
+  }
+  if (body == "") {
+    return color.yellow(source)
+  }
+  return "${color.yellow(source)}\n${body}"
+}
+
 // Present the approval menu for one interrupt and return the user's
 // choice as an `AskUserResult`. The answers come from `askUserChoices`. An (ap) or
 // (as) answer goes on to the follow-up steps that apply, whose "back"
@@ -1201,7 +1236,10 @@ def askUser(intr: any): AskUserResult {
   // and the question is bold.
   const risk = _effectRisk(intr.effect)
   const title = "${_riskColored(risk, intr.effect)}  ${color.bold(stripControlChars(intr.message))}"
-  const body = prettyPrintInterruptData(intr.data, intr.effect, cols: interruptBodyWidth())
+  const body = withSourceLine(
+    intr,
+    prettyPrintInterruptData(intr.data, intr.effect, cols: interruptBodyWidth()),
+  )
 
   const items = askUserChoices(intr)
 

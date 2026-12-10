@@ -710,8 +710,9 @@ export def test(
         // The case's own sandbox launch: approve. The parent still sees it
         // and any parent reject wins. A std::run for a different module
         // (tested code launching its own subprocess) falls through to the
-        // scripted answers like any other effect.
-        if (intr.effect == "std::run") {
+        // scripted answers like any other effect. So does one another agent
+        // raised: its data could name this module.
+        if (intr.effect == "std::run" && intr.from == null) {
           if (intr.data.moduleId == program.moduleId) {
             return approve()
           }

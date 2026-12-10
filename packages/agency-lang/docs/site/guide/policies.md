@@ -88,6 +88,56 @@ return reject("Writes are not allowed by this policy.")
 
 If the interrupt was raised by a tool call and get rejected, the reject message will be sent to the LLM. This is a good place to tell the LLM what to do instead.
 
+## Rules for other agents
+
+Your program can call another agent it [connected to](/guide/connecting-agents), and that agent's interrupts can come back to your program to be answered. Your policy sees those too. So a policy needs to tell them from your own program's interrupts, and from each other.
+
+The rule is simple: **a rule is for your own program's code, unless it says which agent it is for.** Every rule you have seen so far never matches an interrupt another agent raised. That holds for a rule under `"*"` too, so a policy that approves everything approves nothing another agent does.
+
+A rule for another agent says which one, with one of three keys in its `match`:
+
+| Key | Matches | Good for |
+| --- | --- | --- |
+| `from.address` | The address your program connected to, as a glob | An agent at a fixed place |
+| `from.group` | Any one of the groups your program gave the connection, as a glob | Agents started on the fly |
+| `from.connection` | The connection's id, as a glob | `"*"` for any connected agent |
+
+```json
+{
+  "std::bash": [
+    { "match": { "from.group": "daytona" }, "action": "approve" },
+    { "match": { "from.address": "http://fridge.tailnet.ts.net:8700" }, "action": "reject" },
+    { "match": { "from.connection": "*", "command": "git status*" }, "action": "approve" },
+    { "match": { "command": "git status*" }, "action": "approve" }
+  ]
+}
+```
+
+- The first rule approves every shell command from an agent in the group `daytona`.
+- The second rejects every shell command from the agent at one address.
+- The third approves `git status` from any other agent.
+- The last approves `git status` for your own program's code, and for no agent.
+
+Notes:
+
+- A rule with one of these keys never matches your own program's interrupts.
+- You can put one of these keys beside any other key, as the third rule does. All of them must match.
+- `from.group` matches when *any one* of the connection's groups matches. (A list in an interrupt's data is the other way round: every item must match.)
+- There is no key for the agent's name. The name is what the agent says about itself, so an agent could claim any name. The address, the groups and the connection are things your own program knows for itself.
+- In an address, `*` does not cross a `/`. Use `from.connection: "*"` to say "any agent".
+- When you answer "always" at a prompt for another agent's interrupt, the saved rule gets that agent's `from.address`. It covers that agent only, and never your own program's code.
+- An interrupt can also reach your program through a subprocess (one started with `run()`) that called an agent. Your program did not make that connection, so no rule matches such an interrupt. It goes to a handler or to you, and the prompt offers no "always" answer for it.
+
+The built-in prompts say where an interrupt came from, so you can see which agent is asking:
+
+```
+std::bash
+────────────────────────────────────
+From "Hawk" at http://mini.tailnet.ts.net:8700
+
+Run this command?
+```
+
 ## Running with a policy from the command line
 
 You can also apply policies on the command line, when running an Agency program using `agency run`.

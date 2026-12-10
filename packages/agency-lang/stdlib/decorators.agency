@@ -51,7 +51,9 @@ export decorator def guarded(
       return block(call.args)
     }
   } with (intr) {
-    if (intr.effect != "std::guard" || intr.data.label != name) {
+    // A trip another agent raised is never this guard's, whatever label its
+    // data carries.
+    if (intr.from != null || intr.effect != "std::guard" || intr.data.label != name) {
       return pass()
     }
     trip = intr.data

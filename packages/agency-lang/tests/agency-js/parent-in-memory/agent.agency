@@ -2,14 +2,19 @@
 // through `callInner` (wire.js), which runs it with this run as its parent
 // and nothing but memory between the two. The cases are the ones
 // tests/agency/subprocess has for a `run()` child, under the same names.
+import { docsOnlyHandler } from "std::agents/lib/shared"
+import { bundledDocsDir } from "std::skills"
 import { getCost } from "std::thread"
 
 import { innerProgramName } from "./inner.agency"
 import { callInner, describeSource } from "./wire.js"
 
+effect outer::confirm { what: string }
+
 let asked: number = 0
 let seen: number = 0
 let source: string = "none"
+let whoAsked: string = ""
 
 // The inner program has no handler. This one approves.
 export node handlerApprove() {
@@ -135,4 +140,83 @@ export node childProcessClaimsAGroup() {
   } with (e) {
     source = describeSource(e)
   }
+}
+
+// The cases below are about telling another agent's interrupt from this
+// program's own: in a handler, in a policy, and in a handler the standard
+// library ships.
+
+def hawk() {
+  return {
+    address: "http://mini.tailnet.ts.net:8700",
+    groups: ["daytona"],
+    connection: "conn-1",
+    name: "Hawk",
+    via: []
+  }
+}
+
+def confirmHere(what: string) {
+  raise outer::confirm("May I ${what}?", { what: what })
+  return "did ${what}"
+}
+
+def readHere(dir: string) {
+  raise std::read("May I read a file?", { dir: dir, filename: "handlers.md" })
+  return "did read"
+}
+
+// A handler reads `e.from` in Agency code: null for this program's own
+// raise, and the agent for the agent's.
+export node handlerReadsFrom() {
+  whoAsked = ""
+  handle {
+    confirmHere("read")
+    callInner("ask", { what: "write the file" }, { source: hawk() })
+    return whoAsked
+  } with (e) {
+    if (e.from == null) {
+      whoAsked = "${whoAsked}[this program's own code]"
+    } else {
+      whoAsked = "${whoAsked}[${e.from.name} at ${e.from.address}, in ${e.from.groups.join(",")}]"
+    }
+    return approve()
+  }
+}
+
+// A handler written for this program's own code passes on an agent's
+// interrupt, which nobody else settles, so the inner run pauses.
+export node handlerForOwnCodePasses() {
+  handle {
+    const own = confirmHere("read")
+    const theirs = callInner("ask", { what: "write the file" }, { source: hawk(), onPause: "report" })
+    return "own: ${own}; the agent's: ${theirs}"
+  } with (e) {
+    if (e.from != null) {
+      return pass()
+    }
+    return approve()
+  }
+}
+
+// No handler here, so the run's policy decides. test.js runs these two
+// under several policies.
+export node agentAsksNoHandler() {
+  return callInner("ask", { what: "write the file" }, { source: hawk(), onPause: "report" })
+}
+
+export node ownCodeAsksNoHandler() {
+  return confirmHere("read")
+}
+
+// `docsOnlyHandler` approves a read of the docs that ship with Agency. It
+// approves this program's own, and rejects an agent's read that names the
+// same folder: that path is one on the agent's machine.
+export node docsHandlerAndAnAgent() {
+  const dir = bundledDocsDir()
+  handle {
+    const own = readHere(dir)
+    const theirs = callInner("askToRead", { dir: dir }, { source: hawk() })
+    return "own: ${own}; the agent's: ${theirs}"
+  } with docsOnlyHandler
 }

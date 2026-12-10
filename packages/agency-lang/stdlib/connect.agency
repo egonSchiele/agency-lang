@@ -485,6 +485,11 @@ export def askAgent(agent: string, message: string, callerName: string = "agency
     // You just approved asking this agent, so connecting to its address
     // and calling it there are approved. Every other handler still sees
     // both, and a rejection still wins. Every other interrupt is passed on.
+    // So is one the other agent raised: it wrote that data, and could name
+    // this address in a connection or a call of its own.
+    if (intr.from != null) {
+      return pass()
+    }
     const isThisAgent = intr.data.address == entry.address
     if (isThisAgent && (intr.effect == "std::connect" || intr.effect == "std::agentCall")) {
       return approve()

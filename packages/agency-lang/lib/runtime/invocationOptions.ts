@@ -1,7 +1,7 @@
 import { nanoid } from "nanoid";
 import type { MessageJSON } from "smoltalk";
 import type { AgencyConfig } from "../config/config.js";
-import type { Host } from "../host/host.js";
+import type { Host, ParentChannel } from "../host/host.js";
 import type { HeldJob } from "./jobs/heldJobs.js";
 import { validatePolicy } from "./policy.js";
 import type { Policy } from "./policy.js";
@@ -85,6 +85,22 @@ export type InvocationOptions = {
    *  that serves requests must never copy a request's field into it. The
    *  agent server passes the conversation from its own store. */
   messages?: MessageJSON[];
+  /** What this run reports to, as a `run()` child reports to its parent
+   *  process: the run sends it each interrupt its own handlers did not
+   *  reject, each callback and each paid call, and waits on it for the
+   *  parent's answer to an interrupt. The run keeps its own policy, budget
+   *  and locks. A resume does not remember it, so the caller passes it
+   *  again. See "A run's parent" in docs/dev/runtime/subprocess-ipc.md.
+   *
+   *  Trusted, like `logFile`: the parent can approve what the run's own
+   *  handlers and policy do not reject. Only the program that starts the
+   *  run sets this option. */
+  parent?: ParentChannel;
+  /** The run's abort signal, for a caller that reaches the run only
+   *  through its invocation, as a served node run is reached. Aborting it
+   *  cancels the run, as the `abortSignal` of a node call does. A resume
+   *  does not remember it, so the caller passes it again. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -155,6 +171,10 @@ export type ResolvedInvocation = {
   inputOverride?: (prompt: string) => Promise<string>;
   /** The job-start listener for this invocation, when the caller sent one. */
   onJobStarted?: (job: HeldJob) => void;
+  /** The parent this invocation reports to, when the caller named one. */
+  parent?: ParentChannel;
+  /** The abort signal for this invocation, when the caller sent one. */
+  signal?: AbortSignal;
 };
 
 /**
@@ -263,6 +283,8 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
   const logFile = request.options?.logFile;
   const hostConfig = request.options?.hostConfig;
   const onJobStarted = request.options?.onJobStarted;
+  const parent = request.options?.parent;
+  const signal = request.options?.signal;
 
   if (request.kind === "resume") {
     return {
@@ -274,6 +296,8 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
       hostConfig,
       inputOverride,
       onJobStarted,
+      parent,
+      signal,
     };
   }
 
@@ -295,6 +319,8 @@ export function resolveInvocation(request: InvocationRequest): ResolvedInvocatio
     hostConfig,
     inputOverride,
     onJobStarted,
+    parent,
+    signal,
   };
 }
 

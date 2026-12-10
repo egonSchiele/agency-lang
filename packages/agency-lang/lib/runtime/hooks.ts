@@ -11,7 +11,8 @@ import type { CallbackName } from "../types/function.js";
 import type { LLMRetryReason } from "./llmRetry.js";
 import { AgencyFunction } from "./agencyFunction.js";
 import { assertUsable, callPlain, RunInUseError, withChildRun, type Run } from "./asyncContext.js";
-import { sendCallbackToParent } from "./callbackForwarding.js";
+import { CALLBACK_PAYLOAD_LIMIT, sendCallbackToParent } from "./callbackForwarding.js";
+import { parentOf } from "./runParent.js";
 import { AgencyAbort, RunControlSignal } from "./errors.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
@@ -330,14 +331,17 @@ export async function invokeCallbacks<K extends keyof CallbackMap>(
 ): Promise<void> {
   const { name, data, stateStack } = args;
 
-  // Forward every event to the parent when running inside a std::agency run()
-  // subprocess, so the parent's registered callbacks fire for child events
-  // (fire-and-forget; strips functions; no-op outside IPC). Purely additive: the
-  // child still fires its own callbacks below. When THIS process is itself a
-  // subprocess, this re-forwards relayed events upward -> automatic nested relay.
-  sendCallbackToParent(name, data, run.log);
-
   const ctx = run.ctx;
+
+  // Forward every event to the run's parent: the one its invocation named, or
+  // the parent process when running inside a std::agency run() subprocess. So
+  // the parent's registered callbacks fire for this run's events
+  // (fire-and-forget; strips functions; no-op with no parent). Purely additive:
+  // this run still fires its own callbacks below. When THIS run has a parent
+  // and is itself a parent, this re-forwards relayed events upward -> automatic
+  // nested relay.
+  sendCallbackToParent(name, data, run.log, CALLBACK_PAYLOAD_LIMIT, parentOf(ctx));
+
   const walkStack = stateStack ?? ctx.stateStack;
 
   // Fire global hooks (from external packages) first. Order matches the

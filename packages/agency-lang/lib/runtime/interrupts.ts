@@ -24,7 +24,11 @@ import {
   PauseSignal,
   RestoreSignal,
 } from "./errors.js";
-import { withExternalSignals, type ExternalSignals } from "./externalSignals.js";
+import {
+  withExternalSignals,
+  withInvocationSignal,
+  type ExternalSignals,
+} from "./externalSignals.js";
 import { pausedReturnObject, type PausedCheckpoint } from "./pause.js";
 import { isAborted } from "./abortedResult.js";
 import { throwIfNodeResultAborted } from "./abortBoundary.js";
@@ -53,7 +57,8 @@ import { createReturnObject, deepClone } from "./utils.js";
 import { isIpcMode } from "./subprocessRunInfo.js";
 import { hasInterrupts, isInterrupt } from "./isInterrupt.js";
 import type { CheckpointInterrupt, InterruptSummary } from "../statelogClient.js";
-import { sendInterruptToParent } from "./ipcChild.js";
+import { sendInterruptOn } from "./ipcChild.js";
+import { parentOf } from "./runParent.js";
 import { alwaysScopeFor } from "./alwaysScope.js";
 import { runAsHandler, executingHandlers, insideHandlerFunction } from "./executingHandlers.js";
 import { TRACE_ID_ENV } from "../config/config.js";
@@ -521,9 +526,10 @@ export function mergeChainOutcomes(
 
 /** The distributed handler chain, evaluated from this process outward:
  * run the local chain; local reject is final (fail-fast, matching the
- * single-process short-circuit); otherwise, if this process is itself a
- * subprocess, consult the parent and merge. Nested subprocesses recurse
- * through this same function on each hop.
+ * single-process short-circuit); otherwise, if this run has a parent
+ * (`parentOf`: the one its invocation named, or the parent process when
+ * this process is itself a subprocess), consult the parent and merge.
+ * Nested subprocesses recurse through this same function on each hop.
  *
  * `interruptId`: the interrupt's id — the CHILD's id when relaying, or the
  * freshly-minted one at the origin dispatch — so every process's
@@ -550,8 +556,12 @@ export async function gatherChainOutcome(
     // Local reject is final — fail-fast, the parent is never consulted.
     return { outcome: local, parentDecided: false };
   }
-  if (isIpcMode()) {
-    const parentOutcome = await sendInterruptToParent(
+  const parent = parentOf(run.ctx);
+  // A child process whose channel is gone still goes in, so the send throws
+  // and this run does not decide alone.
+  if (parent !== null || isIpcMode()) {
+    const parentOutcome = await sendInterruptOn(
+      parent,
       { ...interruptObj, alwaysScope: alwaysScopeFor(interruptObj.effect) },
       interruptId,
     );
@@ -1056,7 +1066,10 @@ type ResumeInvocationArgs = {
 async function runResumeInvocation(
   args: ResumeInvocationArgs,
 ): Promise<ServedInvocationOutcome<RunNodeCoreResult<any>>> {
-  const { ctx, resolved, checkpoint, metadata = {}, signals } = args;
+  const { ctx, resolved, checkpoint, metadata = {} } = args;
+  // A resume does not remember the invocation's signal, so the caller of
+  // this leg passed it again, and it cancels this leg as it did the first.
+  const signals = withInvocationSignal(args.signals, resolved.signal);
   // run-read-ok: a root run, read before the first await for onAgentEnd.
   const lineage = lineageOf(currentRunOrNone());
   const execCtx = await ctx.createExecutionContext(resolved);

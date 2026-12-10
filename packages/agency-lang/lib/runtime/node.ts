@@ -14,7 +14,7 @@ import type { AgencyCallbacks } from "./hooks.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { AgencyFunction } from "./agencyFunction.js";
 import { PauseSignal, RestoreSignal } from "./errors.js";
-import { withExternalSignals } from "./externalSignals.js";
+import { withExternalSignals, withInvocationSignal } from "./externalSignals.js";
 import { pausedReturnObject } from "./pause.js";
 import { applyRestoreSignal } from "./resumeSetup.js";
 import { State, StateStack } from "./state/stateStack.js";
@@ -455,7 +455,10 @@ async function runNodeCore({
     }
 
     const cancel = (reason?: string) => execCtx.cancel(reason);
-    outcome = await withExternalSignals(execCtx, { abortSignal, pauseSignal }, async () => {
+    // The invocation's signal cancels the run too: it is how a caller that
+    // reaches this run only through `__invokeNodeForServe` stops it.
+    const signals = withInvocationSignal({ abortSignal, pauseSignal }, resolved.signal);
+    outcome = await withExternalSignals(execCtx, signals, async () => {
       // onAgentStart fires BEFORE any agent node has executed, so there is
       // no real per-run ThreadStore yet — use a bootstrap frame so user
       // callbacks that reach for thread/message builtins get a clear error

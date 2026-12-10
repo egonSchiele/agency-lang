@@ -6,19 +6,20 @@
  * docs/superpowers/specs/2026-08-04-full-cost-token-breakdown-design.md).
  *
  * Deliberately dependency-light (the subprocessRunInfo.ts layering pattern):
- * the runtime imports are subprocessRunInfo and the default host, whose
- * `system.parentChannel()` is the IPC channel; `NormalizedDelta` is a
- * type-only import (erased at runtime), so this stays a leaf module. The recordPaidUsage
- * sink calls the sender here on every accounted delta; stateStack / accounting
- * must not import ipc.ts.
+ * the runtime imports are subprocessRunInfo and runParent, which names the
+ * channel: the parent the run's invocation gave it, else the parent process;
+ * `NormalizedDelta` is a type-only import (erased at runtime), so this stays a
+ * leaf module. The recordPaidUsage sink calls the sender here on every
+ * accounted delta; stateStack / accounting must not import ipc.ts.
  *
  * Never blocks and never throws: there is no reply, no listener, and a dead
  * channel is swallowed — the bootstrap disconnect watchdog is about to reap
  * this process anyway.
  */
 
-import { defaultHost } from "#default-host";
-import { isIpcMode, ipcChildDebug } from "./subprocessRunInfo.js";
+import type { ParentChannel } from "../host/host.js";
+import { parentOf } from "./runParent.js";
+import { ipcChildDebug } from "./subprocessRunInfo.js";
 import type { RootLog } from "../statelogClient.js";
 import type { NormalizedDelta } from "./invocationUsage.js";
 
@@ -45,13 +46,9 @@ export type IpcInvocationUsageIncompleteMessage = {
 
 export type IpcUsageMessage = IpcInvocationUsageMessage | IpcInvocationUsageIncompleteMessage;
 
-function canSend(): boolean {
-  return isIpcMode() && defaultHost().system.parentChannel() !== null;
-}
-
-function trySend(msg: IpcUsageMessage, log: RootLog | undefined): void {
+function trySend(channel: ParentChannel, msg: IpcUsageMessage, log: RootLog | undefined): void {
   try {
-    defaultHost().system.parentChannel()?.send(msg);
+    channel.send(msg);
   } catch (err) {
     // Channel gone — parent died; the watchdog will exit this process.
     // Swallowed (fire-and-forget invariant), but traceable via the shared
@@ -106,18 +103,25 @@ function isNoOpDelta(delta: NormalizedDelta): boolean {
 
 /** Relay a full normalized usage delta to the parent, once. Sends the complete
  *  nested breakdown (`cost`, `tokens`, `entry`, `unpricedCallCount`,
- *  `attributionLost`). Skips an all-zero delta. */
+ *  `attributionLost`). Skips an all-zero delta. `channel` is the run's parent
+ *  (`parentOf(ctx)`); a caller with no context leaves it out and gets the
+ *  parent process, when there is one. */
 export function sendInvocationUsageToParent(
   delta: NormalizedDelta,
   log: RootLog | undefined,
+  channel: ParentChannel | null = parentOf({}),
 ): void {
-  if (!canSend()) return;
+  if (channel === null) return;
   if (isNoOpDelta(delta)) return;
-  trySend({ type: "invocationUsage", ...delta }, log);
+  trySend(channel, { type: "invocationUsage", ...delta }, log);
 }
 
-/** Relay the incompleteness marker to the parent, once. */
-export function sendInvocationUsageIncompleteToParent(log: RootLog | undefined): void {
-  if (!canSend()) return;
-  trySend({ type: "invocationUsageIncomplete" }, log);
+/** Relay the incompleteness marker to the parent, once. `channel` is as in
+ *  `sendInvocationUsageToParent`. */
+export function sendInvocationUsageIncompleteToParent(
+  log: RootLog | undefined,
+  channel: ParentChannel | null = parentOf({}),
+): void {
+  if (channel === null) return;
+  trySend(channel, { type: "invocationUsageIncomplete" }, log);
 }

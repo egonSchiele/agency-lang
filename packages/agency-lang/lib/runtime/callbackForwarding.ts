@@ -5,10 +5,10 @@
  * docs/dev/runtime/subprocess-ipc.md).
  *
  * Dependency-light leaf (mirrors costTelemetry.ts): the runtime imports are
- * subprocessRunInfo.ts (for isIpcMode + the shared ipcChildDebug) and the
- * default host, whose `system.parentChannel()` is the IPC channel. invokeCallbacks
- * (hooks.ts) calls sendCallbackToParent on every event; hooks.ts must not import
- * ipc.ts, so the wire type + sender live here.
+ * subprocessRunInfo.ts (for the shared ipcChildDebug) and runParent.ts, which
+ * names the channel: the parent the run's invocation gave it, else the parent
+ * process. invokeCallbacks (hooks.ts) calls sendCallbackToParent on every
+ * event; hooks.ts must not import ipc.ts, so the wire type + sender live here.
  *
  * Never blocks, never throws, and never kills the run: no reply, no listener; a
  * dead channel or an over-limit / unserializable payload is swallowed — the
@@ -21,8 +21,9 @@
  * tradeoff — see the plan's "Scope & design tradeoffs".
  */
 
-import { defaultHost } from "#default-host";
-import { isIpcMode, ipcChildDebug } from "./subprocessRunInfo.js";
+import type { ParentChannel } from "../host/host.js";
+import { parentOf } from "./runParent.js";
+import { ipcChildDebug } from "./subprocessRunInfo.js";
 import type { StatelogClient } from "../statelogClient.js";
 import type { CallbackName } from "../types/function.js";
 import { utf8ByteLength } from "../stdlib/base64.js";
@@ -59,17 +60,18 @@ export const NON_FORWARDABLE_CALLBACKS: readonly CallbackName[] = [
   "onCheckpoint",
 ];
 
-/** Forward one lifecycle event to the parent. No-op unless this process is a
- * forked Agency subprocess with a live IPC channel. `maxBytes` is overridable
- * only so tests can exercise the oversize-skip without a gigabyte payload. */
+/** Forward one lifecycle event to the parent. No-op when there is none.
+ * `channel` is the run's parent (`parentOf(run.ctx)`); a caller with no run
+ * leaves it out and gets the parent process, when this process is a forked
+ * Agency subprocess with a live IPC channel. `maxBytes` is overridable only so
+ * tests can exercise the oversize-skip without a gigabyte payload. */
 export function sendCallbackToParent(
   name: CallbackName,
   data: unknown,
   log: StatelogClient | undefined,
   maxBytes: number = CALLBACK_PAYLOAD_LIMIT,
+  channel: ParentChannel | null = parentOf({}),
 ): void {
-  if (!isIpcMode()) return;
-  const channel = defaultHost().system.parentChannel();
   if (channel === null) return;
   if (NON_FORWARDABLE_CALLBACKS.includes(name)) return; // functions/Promises can't survive JSON
   // JSON.stringify drops function-valued fields (e.g. onAgentStart.cancel) and

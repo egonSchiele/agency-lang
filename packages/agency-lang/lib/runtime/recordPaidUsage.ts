@@ -7,8 +7,9 @@
 // sink (1) bills the branch's cost guards via `StateStack.billCharge`, (2)
 // merges the invocation's usage meter, (3) degrades `complete` when this
 // delta lost attribution, and (4) relays the delta upward — then, after it, one
-// incompleteness marker on the first meter transition — when this process is
-// itself a subprocess. Because all four happen together, "authoritative cost"
+// incompleteness marker on the first meter transition — when the run has a
+// parent (`parentOf`: the one its invocation named, or the parent process of
+// a subprocess). Because all four happen together, "authoritative cost"
 // never depends on execution topology: the same charge counts identically
 // in-process and in a child.
 
@@ -26,6 +27,7 @@ import {
   sendInvocationUsageToParent,
   sendInvocationUsageIncompleteToParent,
 } from "./costTelemetry.js";
+import { parentOf } from "./runParent.js";
 
 type AccountingTarget = {
   ctx: RuntimeContext<GraphState>;
@@ -48,9 +50,10 @@ function recordUsageDelta(target: AccountingTarget, delta: NormalizedDelta): voi
     : false;
   // The send only logs when the channel to the parent is gone. The target
   // carries no run, so that diagnostic goes through the context's client.
-  sendInvocationUsageToParent(delta, target.ctx.statelogClient);
+  const parent = parentOf(target.ctx);
+  sendInvocationUsageToParent(delta, target.ctx.statelogClient, parent);
   if (overflowTransition || attributionTransition) {
-    sendInvocationUsageIncompleteToParent(target.ctx.statelogClient);
+    sendInvocationUsageIncompleteToParent(target.ctx.statelogClient, parent);
   }
 }
 
@@ -133,6 +136,6 @@ export function meteredDispatch<T>(
  *  without spamming. */
 export function markInvocationUsageIncompleteAt(ctx: RuntimeContext<GraphState>): void {
   if (ctx.invocationUsage.markIncomplete()) {
-    sendInvocationUsageIncompleteToParent(ctx.statelogClient);
+    sendInvocationUsageIncompleteToParent(ctx.statelogClient, parentOf(ctx));
   }
 }

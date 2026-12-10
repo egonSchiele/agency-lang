@@ -42,7 +42,7 @@ declare module "#path" {
 
 declare module "#platform" {
   import type { CoverageCollector } from "@/runtime/coverageCollector.js";
-  import type { ProviderLoadingContext } from "@/runtime/platform.js";
+  import type { ChildSessions, ProviderLoadingContext } from "@/runtime/platform.js";
   import type { RegisterAttachArgs } from "@/runtime/platform.js";
   /** The runtime hooks that differ by platform and are not the host's
    *  business. platform.node.ts loads provider modules from disk, makes a
@@ -59,6 +59,10 @@ declare module "#platform" {
   /** The parsed seed messages of `agency run --messages`, the first time
    *  it is asked for in a process, and null after; in a browser, null. */
   export function takeSeedMessages(): unknown | null;
+  /** The functions that act on the messages of a child that is a
+   *  connected agent's run: on Node the ones `run()` uses for a child
+   *  process; in a browser, null. */
+  export function childSessions(): ChildSessions | null;
 }
 
 declare module "#default-host" {

@@ -5,7 +5,8 @@
 import type { AgencyFunction } from "../runtime/agencyFunction.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
 import { createTool } from "../runtime/createdTool.js";
-import type { HeldConnection } from "../runtime/connections/heldConnections.js";
+import { hasScope, type HeldConnection } from "../runtime/connections/heldConnections.js";
+import { canRunRemote, runRemote } from "../runtime/connections/remoteRun.js";
 import {
   addressProblem,
   callTool,
@@ -75,7 +76,9 @@ export async function _requestScopes(
 ): Promise<Connection> {
   const run = currentRun();
   const held = heldBy(run, connection.id);
-  if (held === null) {
+  // A platform that could not run a call as a parent asks for nothing: a
+  // scope it was granted would only make its calls fail.
+  if (held === null || !canRunRemote()) {
     return { ...connection, scopes: [] };
   }
   const asked = await requestScopes(depsOf(run), held, scopes);
@@ -175,16 +178,26 @@ export async function _tool(
 }
 
 /** Sends one call and returns its value. Throws the one-sentence reason
- *  when the call fails. The caller raised `std::agentCall` before this. */
+ *  when the call fails. The caller raised `std::agentCall` before this.
+ *
+ *  Over a connection that holds `parent`, the call is run as `run()` runs
+ *  a child (`runRemote`). It can then return the interrupts the other
+ *  agent's run paused on, which the call site halts on, and a resume calls
+ *  this again with the same arguments. */
 export async function _sendAgentCall(
   connectionId: string,
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
+  // Taken before the first `await`: `runRemote` needs the run of the
+  // calling step, for its frame and its stack.
   const run = currentRun();
   const held = heldBy(run, connectionId);
   if (held === null) {
     throw new Error("This run is not connected to that agent.");
+  }
+  if (hasScope(held, "parent")) {
+    return runRemote(run, held, { tool: toolName, args });
   }
   const called = await callTool(depsOf(run), held, toolName, args);
   if (!called.success) {

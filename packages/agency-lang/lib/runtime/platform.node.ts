@@ -33,7 +33,25 @@ import { SEED_FROM_STDIN } from "../constants.js";
 
 /** The file descriptor of standard input. */
 const STDIN = 0;
-import type { ProviderLoadingContext, RegisterAttachArgs } from "./platform.js";
+import type { ChildSessions, ProviderLoadingContext, RegisterAttachArgs } from "./platform.js";
+import {
+  collectSubprocessResponses,
+  forwardableCallbackNames,
+  handleChildSessionMessage,
+  sourceOfChildInterrupt,
+} from "./ipc.js";
+
+/** The functions that act on a child's messages, for a child that is a
+ *  connected agent's run. Built when asked for, so loading this file does
+ *  not need ipc.ts to have loaded first. */
+export function childSessions(): ChildSessions | null {
+  return {
+    handleChildSessionMessage,
+    sourceOfChildInterrupt,
+    collectSubprocessResponses,
+    forwardableCallbackNames,
+  };
+}
 
 /** Registers the configured LLM providers before a run starts: the
  *  modules named in `agency.json` and AGENCY_PROVIDER_MODULES, and the

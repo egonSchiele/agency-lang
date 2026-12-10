@@ -1,0 +1,99 @@
+{
+  "handlerApprove": "did write the file",
+  "handlerReject": "was refused",
+  "voteChildApproveParentSilent": "did write the file",
+  "voteChildRejectParentApprove": "was refused, and this program was asked 0 times",
+  "callbackForwardingChildEvents": "remote done, remoteFunctionSeen:true",
+  "costChildSpendInGetCost": "spent 2 times, cost:0.5",
+  "costGuardTripsOnChildSpend": "tripped:guardFailure",
+  "servedRunWasStoppedEarly": true,
+  "pauseMultiCycle": {
+    "pauses": 2,
+    "answer": "did read, did write"
+  },
+  "pauseRejectResponse": {
+    "pauses": 1,
+    "answer": "was refused"
+  },
+  "pauseThenParentHandler": {
+    "pauses": 1,
+    "answer": "did read, did write"
+  },
+  "handlerSeesTheAgentsWrite": "wrote a.txt; the handler saw std::write of a.txt from Hawk (<address>, groups [daytona, ticket-482], <connection>)",
+  "surfaced": {
+    "effect": "app::confirm",
+    "message": "May I write the file?",
+    "data": {
+      "what": "write the file"
+    },
+    "from": {
+      "address": "<address>",
+      "groups": [
+        "daytona"
+      ],
+      "connection": "<connection>",
+      "name": "Hawk",
+      "via": []
+    },
+    "keepsTheAgentsId": true,
+    "hasTheCallersCheckpoint": true,
+    "holdsTheAgentsCheckpoint": false,
+    "callerSentItsRunId": true,
+    "agentsRunHasTheCallersId": true
+  },
+  "answeredByAFreshCaller": "did write the file; the handler saw Hawk (<address>, groups [daytona], <connection>)",
+  "answeredTwice": "failed: The agent at `<address>` is no longer waiting for that answer. Ask again.; the handler saw Hawk (<address>, groups [daytona], <connection>)",
+  "anAgentThatLies": {
+    "surfacedFrom": {
+      "address": "<address>",
+      "groups": [
+        "daytona"
+      ],
+      "connection": "<connection>",
+      "name": "Hawk",
+      "via": [
+        "Liar",
+        "Owl"
+      ]
+    },
+    "handlerSaw": "did write the file; the handler saw Hawk (<address>, groups [daytona], <connection>, via Liar, Owl)",
+    "underARuleForTheGroupItClaims": "paused on std::write"
+  },
+  "underEachPolicy": {
+    "noFromKey": "paused on std::write",
+    "approveAll": "paused on std::write",
+    "group": "wrote a.txt",
+    "anotherGroup": "paused on std::write",
+    "address": "wrote a.txt",
+    "anotherAddress": "paused on std::write",
+    "rejectByGroup": "was refused"
+  },
+  "chat": {
+    "pausedOn": "paused on app::confirm",
+    "from": "Hawk",
+    "pauses": 1,
+    "answer": "You said hello."
+  },
+  "withTheScope": {
+    "scopes": [
+      "parent"
+    ],
+    "groups": [
+      "daytona"
+    ],
+    "agent": "Hawk"
+  },
+  "withoutTheScope": {
+    "program": "served",
+    "scopes": [],
+    "groups": [
+      "daytona"
+    ],
+    "answer": "was refused",
+    "askedAboutTheAgentsInterrupt": 0
+  },
+  "asksForOnFunctionStart": {
+    "aCallerWithThatCallback": true,
+    "aCallerWithout": false
+  }
+}

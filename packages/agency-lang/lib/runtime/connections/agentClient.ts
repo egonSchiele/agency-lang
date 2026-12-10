@@ -668,6 +668,11 @@ export type AnswersToOpen = ParentHeaders & { answers: WireHeldAnswer[] };
  *  neither. */
 export type CallEnding = StreamLine | ClientFailure;
 
+/** Whether a reply ended with neither of the two lines that end one. */
+export function isCallFailure(ending: CallEnding): ending is ClientFailure {
+  return !("type" in ending);
+}
+
 export type OpenCall = {
   /** Each line that is not the last, in order, as it arrives. A
    *  `callback` or usage line that cannot be read is skipped. */

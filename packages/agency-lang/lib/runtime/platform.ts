@@ -27,6 +27,20 @@ export type RegisterAttachArgs = {
   functions: AttachFunctions;
 };
 
+/** The functions that act on the messages of a run's child, for a child
+ *  that is not a process this run started: a connected agent's run
+ *  (connections/remoteRun.ts). They are the ones `run()` uses for a child
+ *  process, and they live in ipc.ts, which is Node-only. So code that a
+ *  browser bundle contains reaches them through "#platform". Only their
+ *  types are named here. */
+export type ChildSessions = Pick<
+  typeof import("./ipc.js"),
+  | "handleChildSessionMessage"
+  | "sourceOfChildInterrupt"
+  | "collectSubprocessResponses"
+  | "forwardableCallbackNames"
+>;
+
 /** What provider loading reads from the execution context. */
 export type ProviderLoadingContext = {
   providerModules?: string[];

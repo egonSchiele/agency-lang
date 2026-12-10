@@ -19,8 +19,15 @@ export type OwnerPromptDeps = {
   print: (line: string) => void;
 };
 
-function whatWasCalled(paused: PausedCall): string {
-  return paused.call.type === "chat" ? "chat" : `the tool ${paused.call.name}`;
+/** What the caller did, to finish a sentence that starts with its name. */
+function whatItDid(paused: PausedCall): string {
+  if (paused.call.type === "scopes") {
+    // The interrupt's own message says what a scope gives. Each scope is
+    // its own pause with its own decider, so an "always" answer here
+    // covers nothing later: a lasting grant is a rule in the policy.
+    return "asked for a scope";
+  }
+  return paused.call.type === "chat" ? "called chat" : `called the tool ${paused.call.name}`;
 }
 /**
  * The callback for `onUnansweredInterrupts` that prompts at a terminal.
@@ -40,7 +47,7 @@ export function ownerPrompt(deps: OwnerPromptDeps): OnUnansweredInterrupts {
     if (!agent.isWaiting(paused.interrupts)) {
       return;
     }
-    deps.print(`${who} called ${whatWasCalled(paused)}.`);
+    deps.print(`${who} ${whatItDid(paused)}.`);
     const decide = deps.newDecider();
     const responses: InterruptResponse[] = [];
     for (const interrupt of paused.interrupts) {

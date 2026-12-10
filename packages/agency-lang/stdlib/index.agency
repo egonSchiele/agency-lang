@@ -803,3 +803,49 @@ export def _invokeOffered(tool: any, args: Record<string, any>): any {
   """
   return _invokeOfferedImpl(tool, args)
 }
+
+/** Raised on the offering side when a connected caller asks for a scope.
+  Approving it gives that caller the scope on its connection. It is in no
+  effect set and has no "always" fields: a lasting grant is a rule the
+  owner writes in the serving policy. It is declared here and not in
+  `std::connect`, because a served program need not load that module, and
+  a run paused in a module that is not loaded cannot resume. */
+effect std::connectionScope {
+  name: string;
+  verified: boolean;
+  sameUser: boolean;
+  address: string;
+  scope: string
+}
+
+def _askForScope(caller: Record<string, any>, scope: string): boolean raises <std::connectionScope> {
+  raise std::connectionScope("${caller.name} asks to answer this agent's approvals, see what it does, and count what it spends.", {
+    name: caller.name,
+    verified: caller.verified,
+    sameUser: caller.sameUser,
+    address: caller.address,
+    scope: scope
+  })
+  return true
+}
+
+/** Asks for each scope a connected caller requested, and returns the ones
+  that were approved. The agent server runs this inside `__callOffered`,
+  as it runs a tool, so the serving policy answers and a pause is an
+  ordinary pause. Not exported: the server reads it from the program's
+  registry, and no program calls it by name. See
+  docs/dev/hosting/agent-connections.md. */
+def _grantScopes(caller: Record<string, any>, requested: string[]): string[] {
+  """
+  Internal: ask whether a connected caller may hold each scope. Use
+  `agency listen`, not this function.
+  """
+  let granted: string[] = []
+  for (scope in requested) {
+    const asked = try _askForScope(caller, scope)
+    if (isSuccess(asked)) {
+      granted.push(scope)
+    }
+  }
+  return granted
+}

@@ -205,4 +205,94 @@ describe("the calls that paused", () => {
       expect(answered.body).toEqual({ success: true, value: "done" });
     });
   });
+
+  // The caller answers such a run later, so nothing is kept here.
+  describe("a run whose caller is its parent", () => {
+    const kept = reply(200, { type: "interrupted" });
+
+    function setUpWithParent(resumes: Outcome[] = []) {
+      const told: PausedCall[] = [];
+      const stored: Interrupt[][] = [];
+      const remaining = [...resumes];
+      const calls = createPausedCalls({
+        hasInterrupts: (data) => Array.isArray(data),
+        resume: async () => remaining.shift() ?? returned("done"),
+        storeForCaller: async (_run, interrupts) => {
+          stored.push(interrupts);
+          return kept;
+        },
+        onUnansweredInterrupts: (paused) => {
+          told.push(paused);
+        },
+        waitLimitMs: 60_000,
+        logger: quiet,
+      });
+      return { calls, told, stored };
+    }
+
+    it("has its pause stored, and the reply ends without the host being told", async () => {
+      const { calls, told, stored } = setUpWithParent();
+      const { run } = setUp();
+      const paused = run({ parentConnection: "conn-0123456789ab" });
+      expect(await calls.settle(paused, pausedOn("a"))).toBe(kept);
+      expect(stored).toEqual([[interrupt("a")]]);
+      expect(told).toEqual([]);
+      expect(calls.isWaiting([interrupt("a")])).toBe(false);
+      expect(await calls.respondToInterrupts([interrupt("a")], [approve()])).toEqual({
+        type: "nobodyWaiting",
+      });
+    });
+
+    it("is resumed by its caller's answers, and a second pause is stored too", async () => {
+      const { calls, told, stored } = setUpWithParent([pausedOn("b")]);
+      const { run } = setUp();
+      const paused = run({ parentConnection: "conn-0123456789ab" });
+      expect(await calls.resumeForCaller(paused, [interrupt("a")], [approve()])).toBe(kept);
+      expect(stored).toEqual([[interrupt("b")]]);
+      const finished = await calls.resumeForCaller(paused, [interrupt("b")], [approve()]);
+      expect(finished.body).toEqual({ success: true, value: "done" });
+      expect(told).toEqual([]);
+    });
+
+    // For a tool and for chat: the run's own code sees the rejection.
+    it("is resumed with a rejection, and not dropped", async () => {
+      const { calls } = setUpWithParent();
+      const { run } = setUp();
+      const paused = run({ parentConnection: "conn-0123456789ab", dropWhenRejected: false });
+      const finished = await calls.resumeForCaller(paused, [interrupt("a")], [{ type: "reject" }]);
+      expect(finished.body).toEqual({ success: true, value: "done" });
+    });
+
+    it("still answers its caller when the pause cannot be stored", async () => {
+      const calls = createPausedCalls({
+        hasInterrupts: (data) => Array.isArray(data),
+        resume: async () => returned("done"),
+        storeForCaller: async () => {
+          throw new Error("the disk is full");
+        },
+        onUnansweredInterrupts: undefined,
+        waitLimitMs: 60_000,
+        logger: quiet,
+      });
+      const { run } = setUp();
+      const paused = run({ parentConnection: "conn-0123456789ab" });
+      const answered = await calls.settle(paused, pausedOn("a"));
+      expect(answered).toEqual({
+        status: 200,
+        body: { success: false, error: "The agent could not answer." },
+      });
+    });
+  });
+
+  it("sends a caller what its run names when nobody answered in time", async () => {
+    const gone = new AbortController();
+    const { calls, run } = setUp();
+    const nothing = reply(200, { scopes: [] });
+    const answer = calls.settle(
+      run({ call: { type: "scopes" }, whenUnanswered: nothing, signal: gone.signal }),
+      pausedOn("a"),
+    );
+    gone.abort();
+    expect(await answer).toBe(nothing);
+  });
 });

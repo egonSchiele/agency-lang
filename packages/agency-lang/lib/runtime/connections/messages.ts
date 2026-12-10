@@ -150,3 +150,248 @@ export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
 export const errorReplySchema = z.object({ error: z.string() });
 export type ErrorReply = z.infer<typeof errorReplySchema>;
+
+// ── Scopes ──
+// A scope is a permission a caller holds on one connection. The caller
+// asks with `POST /scopes`, and the offering side's policy or owner
+// answers.
+
+/** Every scope there is. `parent`: the caller is the parent of the runs it
+ *  starts, as a program is of a `run()` it calls. A scope's name is one
+ *  plain word with no colon, so it never looks like an effect. */
+export const KNOWN_SCOPES = ["parent"] as const;
+export type Scope = (typeof KNOWN_SCOPES)[number];
+
+export function isKnownScope(text: string): text is Scope {
+  return (KNOWN_SCOPES as readonly string[]).includes(text);
+}
+
+/** The scopes a caller asks for. A name this side does not know is not an
+ *  error: it is never granted. */
+export const scopesRequestSchema = z.object({ scopes: z.array(z.string()).max(16) }).strict();
+export type ScopesRequest = z.infer<typeof scopesRequestSchema>;
+
+/** The scopes the connection now holds. */
+export const scopesReplySchema = z.object({ scopes: z.array(z.string()) });
+export type ScopesReply = z.infer<typeof scopesReplySchema>;
+
+// ── A call whose caller is the run's parent ──
+// A run started over a connection that holds `parent` answers its call
+// with a stream: one JSON value on each line. The lines are the messages a
+// `run()` child sends its parent process (lib/runtime/ipcChild.ts). Each
+// shape is stated here in full, and messages.test.ts keeps each equal to
+// the runtime's type.
+
+/** The `Content-Type` of a reply that is a stream of lines. */
+export const STREAM_CONTENT_TYPE = "application/x-ndjson";
+
+/** The most bytes one line may have: 8 MiB. A sender drops a larger
+ *  `callback` line and fails the call for any other. A reader stops
+ *  reading a line at this length and fails the call. */
+export const STREAM_LINE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** A caller may name, in this header, the callbacks it has registered, as
+ *  names with commas between them. Only those are then written to the
+ *  stream. Without the header, every callback is. */
+export const CALLBACKS_HEADER = "x-agency-callbacks";
+
+/** A caller that holds `parent` may send its trace id in this header. The
+ *  run's id then starts with it (`servedRunId`), so a reader finds both
+ *  sides' logs from the caller's trace id. */
+export const TRACE_HEADER = "x-agency-trace";
+
+/** The shape of a trace id, as the runtime mints one. A caller's trace id
+ *  becomes part of a run id here, and a run id becomes part of a file
+ *  name, so nothing else is taken. */
+export const TRACE_ID_SHAPE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** How many characters of a served run's id are its own, after the
+ *  caller's trace id and a `-`. */
+export const SERVED_RUN_OWN_CHARS = 10;
+
+/**
+ * The run id of a served run whose caller sent `callerTrace`:
+ * `<callerTrace>-<own>`, where `own` is `SERVED_RUN_OWN_CHARS` characters
+ * that no other run has. Null when `callerTrace` is not a trace id, or is
+ * so long that the run id would not be one.
+ *
+ * The run does not take the caller's trace id as it is. One caller run
+ * sends the same trace id on every call, and two of its calls can run at
+ * once in one process. A run's trace file and its kept log writer are
+ * found by run id, so each run needs an id of its own.
+ */
+export function servedRunId(callerTrace: string, own: string): string | null {
+  const runId = `${callerTrace}-${own}`;
+  const usable =
+    own.length === SERVED_RUN_OWN_CHARS &&
+    TRACE_ID_SHAPE.test(callerTrace) &&
+    TRACE_ID_SHAPE.test(runId);
+  return usable ? runId : null;
+}
+
+/** Whether `runId` is the id of a served run that was started by a call
+ *  from the run whose trace id is `callerTrace`. The length is checked as
+ *  well as the start: `t-1-more-…` is a run of `t-1-more`, not of `t-1`. */
+export function isServedRunOf(runId: string, callerTrace: string): boolean {
+  return (
+    runId.startsWith(`${callerTrace}-`) &&
+    runId.length === callerTrace.length + 1 + SERVED_RUN_OWN_CHARS
+  );
+}
+
+/** What ends a call whose `interrupt`, `interrupted` or `result` line would
+ *  be over `STREAM_LINE_MAX_BYTES`. */
+export const REPLY_TOO_LARGE = "The agent's reply was too large to send.";
+
+/** What ends a call that was answered after the offering program was
+ *  compiled again: its checkpoint cannot resume in the new code. */
+export const UPDATED_WHILE_WAITING =
+  "This agent was updated while the call waited, so it cannot carry on. Ask again.";
+
+/** The error of a 404 for a decision or an answer that names nothing this
+ *  connection's runs wait on: it was answered already, it was displaced,
+ *  or another connection made the call. */
+export const NO_LONGER_WAITING = "This agent is no longer waiting for that answer.";
+
+/** Where an interrupt came from, as one agent tells another: the names,
+ *  for display. A caller's groups, addresses and connection ids are never
+ *  sent on. The receiver sets the rest itself, from its own connection. */
+export const interruptSourceNamesSchema = z.object({
+  name: z.string(),
+  via: z.array(z.string()),
+});
+export type InterruptSourceNames = z.infer<typeof interruptSourceNamesSchema>;
+
+const scopedFieldSchema = z.object({
+  field: z.string(),
+  matchSubpaths: z.boolean(),
+  matchPrefix: z.boolean().optional(),
+});
+
+/** What is being decided, as `InterruptInfo` in the runtime has it. */
+export const interruptInfoSchema = z.object({
+  effect: z.string(),
+  message: z.string(),
+  data: z.unknown(),
+  origin: z.string(),
+  expectsValue: z.boolean().optional(),
+  /** The fields an "always" rule pins for the effect, from its
+   *  declaration on the sending side. A receiver may ignore it. */
+  alwaysScope: z.array(scopedFieldSchema).optional(),
+  from: interruptSourceNamesSchema.optional(),
+});
+export type WireInterruptInfo = z.infer<typeof interruptInfoSchema>;
+
+/** What one side's handler chain said about an interrupt. Never a
+ *  verdict: the run merges it with its own chain's outcome. */
+export const handlerChainOutcomeSchema = z.union([
+  z.object({ kind: z.literal("rejected"), value: z.unknown() }),
+  z.object({ kind: z.literal("approved"), value: z.unknown() }),
+  z.object({ kind: z.literal("propagated") }),
+  z.object({ kind: z.literal("noResponse") }),
+]);
+export type WireHandlerChainOutcome = z.infer<typeof handlerChainOutcomeSchema>;
+
+/** An interrupt nobody settled, with no checkpoint: the paused run stays
+ *  with the agent that ran it. */
+export const serializedInterruptSchema = z.object({
+  type: z.literal("interrupt"),
+  interruptId: z.string(),
+  runId: z.string(),
+  effect: z.string(),
+  message: z.string(),
+  data: z.unknown(),
+  origin: z.string(),
+  expectsValue: z.boolean().optional(),
+  from: interruptSourceNamesSchema.optional(),
+});
+export type WireSerializedInterrupt = z.infer<typeof serializedInterruptSchema>;
+
+export const interruptResponseSchema = z.union([
+  z.object({ type: z.literal("approve"), value: z.unknown().optional() }),
+  z.object({ type: z.literal("reject"), value: z.string().optional() }),
+]);
+export type WireInterruptResponse = z.infer<typeof interruptResponseSchema>;
+
+/** One answer to a paused run's interrupt, as `agency attach` sends one. */
+export const heldAnswerSchema = z.object({
+  interruptId: z.string(),
+  response: interruptResponseSchema,
+});
+export type WireHeldAnswer = z.infer<typeof heldAnswerSchema>;
+
+/** The run asks its caller's handler chain about an interrupt. The caller
+ *  answers with `POST /decisions`. */
+export const interruptLineSchema = z.object({
+  type: z.literal("interrupt"),
+  interruptId: z.string(),
+  interrupt: interruptInfoSchema,
+});
+export type InterruptLine = z.infer<typeof interruptLineSchema>;
+
+/** One lifecycle event of the run, whole. */
+export const callbackLineSchema = z.object({
+  type: z.literal("callback"),
+  name: z.string(),
+  data: z.unknown(),
+});
+export type CallbackLine = z.infer<typeof callbackLineSchema>;
+
+/** One paid call's spend. Loose: the runtime's `normalizeIpcUsageDelta`
+ *  treats every field as untrusted. */
+export const invocationUsageLineSchema = z
+  .object({
+    type: z.literal("invocationUsage"),
+    cost: z.unknown().optional(),
+    tokens: z.unknown().optional(),
+    unpricedCallCount: z.unknown().optional(),
+    entry: z.unknown().optional(),
+    attributionLost: z.unknown().optional(),
+  })
+  .loose();
+export type InvocationUsageLine = z.infer<typeof invocationUsageLineSchema>;
+
+/** Some of the run's spend may not have been reported. */
+export const invocationUsageIncompleteLineSchema = z.object({
+  type: z.literal("invocationUsageIncomplete"),
+});
+export type InvocationUsageIncompleteLine = z.infer<typeof invocationUsageIncompleteLineSchema>;
+
+/** The run paused on interrupts nobody settled, and this ends the reply.
+ *  The caller answers every one of them with `POST /answers`. */
+export const interruptedLineSchema = z.object({
+  type: z.literal("interrupted"),
+  interrupts: z.array(serializedInterruptSchema).min(1),
+});
+export type InterruptedLine = z.infer<typeof interruptedLineSchema>;
+
+/** The run ended, and this ends the reply. */
+export const resultLineSchema = z.object({
+  type: z.literal("result"),
+  reply: callReplySchema,
+});
+export type ResultLine = z.infer<typeof resultLineSchema>;
+
+export const streamLineSchema = z.union([
+  interruptLineSchema,
+  callbackLineSchema,
+  invocationUsageLineSchema,
+  invocationUsageIncompleteLineSchema,
+  interruptedLineSchema,
+  resultLineSchema,
+]);
+export type StreamLine = z.infer<typeof streamLineSchema>;
+
+/** `POST /decisions`: the caller's chain outcome for one `interrupt` line.
+ *  It is the `decision` message a parent process sends a child. */
+export const decisionRequestSchema = z
+  .object({ interruptId: z.string(), outcome: handlerChainOutcomeSchema })
+  .strict();
+export type DecisionRequest = z.infer<typeof decisionRequestSchema>;
+
+/** `POST /answers`: one answer for every interrupt of a paused run. The
+ *  reply is the stream, carrying on. */
+export const answersRequestSchema = z
+  .object({ answers: z.array(heldAnswerSchema).min(1) })
+  .strict();
+export type AnswersRequest = z.infer<typeof answersRequestSchema>;

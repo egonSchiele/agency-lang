@@ -56,6 +56,11 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/serve/agent/agentChat.ts` | The Chat message. |
 | `lib/preprocessors/addOfferedCallNode.ts` | Adds the node a tool another agent called runs in. |
 | `lib/serve/agent/pausedCalls.ts` | The calls that paused, the host's callback, and `respondToInterrupts`. |
+| `lib/serve/agent/scopes.ts` | `holdsScope`, and the run that raises a caller's request for a scope. |
+| `lib/serve/agent/callerChannel.ts` | The `ParentChannel` of a served run whose caller is its parent: lines out, decisions in. |
+| `lib/serve/agent/callerPauses.ts` | The options such a run is given, where its pause is stored, and `POST /answers`. |
+| `lib/serve/agent/callerRoutes.ts` | The three routes of a caller that is a parent: scopes, decisions, answers. |
+| `lib/serve/agent/keptAliveReply.ts` | The keep-alive beat, and the lines of a reply that is a stream. |
 | `lib/serve/agent/ownerPrompt.ts` | The terminal prompt behind `--interactive`. |
 | `lib/serve/agent/replies.ts` | What the handler and its chat part share to build a reply. |
 | `lib/serve/agent/createAgentHandler.ts` | Loads a compiled program and builds the handler. Exported from `agency-lang/serve`. |
@@ -101,9 +106,16 @@ has no `public` in front.
 | Describe | `GET /tools/<name>` | One tool's full description. |
 | Call | `POST /call/<tool>` | `{ success: true, value }` or `{ success: false, error }`. |
 | Chat | `POST /chat` | The same shape as Call's reply. |
+| Scopes | `POST /scopes` | `{ scopes }`: the scopes the connection now holds. |
+| Decision | `POST /decisions` | 204, or a 404 when no run of the connection waits for it. |
+| Answers | `POST /answers` | A stream, carrying on from where the run paused. |
 
 Every message but Connect carries the connection in two headers,
 `X-Agency-Connection` and `Authorization: Bearer <secret>`.
+
+The last three are for a caller that is the parent of the runs it starts.
+For such a caller the reply to Call and Chat is a stream of lines, and not
+the one JSON value above. See "Scopes" and "A caller as the parent".
 
 **The wire format is its own type.** Two connected agents can run
 different versions of agency-lang. Every shape is stated in
@@ -311,7 +323,325 @@ through `InvocationOptions.policy`.
   owner, when the host can ask them. See "Asking the owner". With nobody
   to ask, it is rejected.
 
-The caller is never sent an interrupt, its data, or a checkpoint.
+A caller that holds no scope is never sent an interrupt, its data, or a
+checkpoint. A caller that holds the `parent` scope is sent the interrupts
+its own runs raise, and answers them in the owner's place. It is never
+sent a checkpoint either. See "A caller as the parent".
+
+## Scopes
+
+A scope is a permission a caller holds on one connection. There is one,
+`parent`: the caller is the parent of the runs it starts, as a program is
+of a `run()` it calls. The request and the reply hold a list, so a
+narrower scope can be added later.
+
+```
+POST /scopes    { scopes: ["parent"] }
+            →   { scopes: ["parent"] }     or     { scopes: [] }
+```
+
+The reply names what the connection holds from then on. Asking again
+replaces it, and a request for `{ scopes: [] }` gives the scope up.
+
+### Who can hold one
+
+**Only a caller whose identity is proven:** one that is `verified` or
+`sameUser`. `createScopeRequests` in `scopes.ts` answers any other caller
+with `{ scopes: [] }` before a rule or a person sees the request.
+
+**`holdsScope(connection, scope)` is the one way a scope is read.** It is
+true when the stored connection has the scope and its caller is still
+`verified` or `sameUser`. So a scope written into `connection.json` by
+hand does nothing for a caller that proved no name. Every route below
+calls it when a request arrives, and not only when a run starts.
+
+A grant is data on the connection: `scopes` in `connection.json`, which a
+connection stored before scopes reads as none. It ends when the
+connection does: when the key is removed or changed, or the policy stops
+approving the caller. A caller that connects again asks again.
+
+### Who decides
+
+**The request is raised as an interrupt, `std::connectionScope`,** in a
+run of the served program. Its data is the caller's `name`, `verified`,
+`sameUser` and `address`, and the `scope`. Then the usual three things
+can answer it:
+
+- **A rule in the serving policy.** This suits an agent in a container.
+
+  ```json
+  {
+    "std::connectionScope": [
+      { "match": { "scope": "parent", "name": "perry", "verified": "true" }, "action": "approve" }
+    ]
+  }
+  ```
+
+- **The owner,** when no rule answers and the host can ask: the prompt of
+  `agency listen --interactive`, or `onUnansweredInterrupts`, which is
+  told `call: { type: "scopes" }`. The caller's request stays open
+  meanwhile, as a call's does.
+- **Nobody.** Then it is rejected, and the caller holds nothing.
+  `agency listen` adds no rule for it, not even for the same user.
+
+Easy to miss:
+
+- **A `"*"` rule does not grant a scope.** An approve-all policy approves
+  what the agent does. It does not hand the agent to a caller. The run
+  that raises the request is given the serving policy without its `"*"`
+  rules (`withoutStarRules`), so only a rule under
+  `std::connectionScope` grants, or the owner.
+- **The effect and the function that raises it are in the prelude,**
+  `stdlib/index.agency`, beside `_invokeOffered`. A served program need
+  not load `std::connect`, and a run paused in a module that is not
+  loaded cannot resume. `createAgentHandlerWith` reads the function,
+  `_grantScopes`, from the compiled program's `__toolRegistry` under the
+  key `stdlib/index.agency:_grantScopes`, with no import. The handler
+  runs it inside `__callOffered`, as it runs a tool, so a pause is an
+  ordinary pause and goes through `pausedCalls.settle`.
+- **The registry belongs to the process, not to the compiled file.** So a
+  program compiled before scopes still has `_grantScopes` once it loads
+  the new standard library, and needs no recompile. Without the function
+  the route answers 404, which a caller reads as nothing granted.
+- **The request's run never has a parent.** Otherwise a caller that holds
+  the scope and asks again would answer its own request. The `tools` node
+  never has one either: it runs for List and Describe as well as Call,
+  and it decides what a caller is offered.
+- **Asking clears what the connection held before the question is
+  raised.** A request that nobody answers in time is told `{ scopes: [] }`,
+  and that has to be true.
+- **The owner's prompt is asked about one scope at a time.** Each is a
+  pause of its own with a decider of its own, so an "always" answer
+  covers nothing later. A lasting grant is a rule the owner writes.
+- **An unknown scope is dropped before anything runs.** It is never
+  granted, and nobody is asked about it.
+- **The serving log records it:** who asked, for what, and what was
+  granted.
+
+## A caller as the parent
+
+A run started over a connection that holds `parent` has that caller as
+its parent. Everything a `run()` child sends its parent process, the run
+sends its caller, in the same messages
+(`docs/dev/runtime/subprocess-ipc.md`, "A run's parent"). The run keeps
+its own policy, budget and locks. Only three things go to the caller: an
+interrupt, a callback, and spend.
+
+**Two things must both be true, or nothing changes:** the connection
+holds the scope, and the listener passed `writeLine` in its
+`AgentRequest`. `createCallerParents` in `callerPauses.ts` returns null
+otherwise, and the call is answered byte for byte as it was before
+scopes: one JSON value, the owner asked about a pause, a 30-minute wait in
+memory, and a rejected chat turn dropped.
+
+### The stream
+
+The reply to Call, Chat and Answers is then
+`Content-Type: application/x-ndjson`: one JSON value on each line. The
+keep-alive space is still sent, so a reader skips a line that is only
+white space.
+
+| Line | Shape | Ends the reply |
+| --- | --- | --- |
+| `interrupt` | `{ type, interruptId, interrupt: { effect, message, data, origin, expectsValue?, alwaysScope?, from? } }` | No |
+| `callback` | `{ type, name, data }` | No |
+| `invocationUsage` | `{ type, cost?, tokens?, unpricedCallCount?, entry?, attributionLost? }` | No |
+| `invocationUsageIncomplete` | `{ type }` | No |
+| `interrupted` | `{ type, interrupts: [{ type, interruptId, runId, effect, message, data, origin, expectsValue?, from? }] }` | Yes |
+| `result` | `{ type, reply }`, where `reply` is Call's reply | Yes |
+
+These are `IpcInterruptMessage`, `IpcCallbackMessage`,
+`IpcInvocationUsageMessage`, `IpcInvocationUsageIncompleteMessage` and
+`IpcInterruptedMessage` without its checkpoint. `messages.ts` states each
+in full as a zod schema, and `messages.test.ts` has a type test that
+fails to compile when one stops agreeing with the runtime's type.
+
+A request may carry two headers:
+
+- **`x-agency-callbacks`:** the callback names the caller has, with
+  commas between them. Only those are written. Without the header every
+  callback is, and with an empty one none is.
+- **`x-agency-trace`:** the caller's trace id, which is its run id. The
+  served run's id starts with it: `<caller's trace id>-<10 characters of
+  the run's own>` (`servedRunId` in `messages.ts`). That id is the run's
+  `InvocationOptions.traceId`.
+
+  - **Read both sides as one trace by the start of the id.** The served
+    run's events have a `trace_id` that starts with the caller's and is
+    11 characters longer (`isServedRunOf`). They are not under the
+    caller's trace id itself.
+  - **The run does not take the caller's id as it is.** One caller run
+    sends the same id on every call, and a model that calls two of this
+    agent's tools in one round makes two runs at once in this process.
+    A run's trace file (`<traceDir>/<runId>.agencytrace`) and its kept
+    log writer (`writerForRun`) are found by run id, so two runs with
+    one id would write one file. A `run()` child can share its parent's
+    id because each child is a process of its own.
+  - **The runtime has no trace id apart from the run id.** A checkpoint
+    saves one id, a resume is given one id, and the statelog client is
+    made with it. That is why the caller's id is in the run id, and is
+    not kept beside it.
+  - **A resume keeps the id the run started with.** `POST /answers`
+    carries the header too, and the id made from it is ignored, as
+    every `traceId` given to a resume is.
+  - **A value that cannot be used is ignored,** and the run gets a fresh
+    id. That is any value not of the shape the runtime mints,
+    `[A-Za-z0-9_-]{1,64}`, and one longer than 53 characters, which
+    would make a run id longer than 64. So is the header of a connection
+    that holds no scope: the id becomes part of a file name here.
+
+### How a run is given its caller
+
+The handler builds the options for each call. For a parent they are the
+serving policy and three more (`createCallerParents`):
+
+- `parent`: the channel `callerChannel.ts` makes for this one run. Its
+  `send` writes a line. Its `onMessage` hears the decisions for this
+  run's interrupts.
+- `signal`: aborted when the caller's request closes. A caller that drops
+  its call stops the run, as a parent process that goes away stops its
+  child. The run stops where `abortSignal` stops one: at its next model
+  call, sleep, fetch or other step that takes the signal. A loop of
+  plain statements runs to its end.
+- `traceId`: the run's id, made from the header above.
+
+**They are given again on every resume,** as the policy is. A checkpoint
+holds none of them. `OfferedRun.invocation` carries them to
+`pausedCalls`.
+
+### Decisions
+
+```
+POST /decisions   { interruptId, outcome }   →   204
+```
+
+`outcome` is a `HandlerChainOutcome`: `approved` or `rejected` with a
+value, `propagated`, or `noResponse`. It is what the caller's own handler
+chain said, never a verdict. The run merges it with its own chain's
+outcome (`mergeChainOutcomes`), by the table for a child process:
+
+| The agent's chain | The caller's chain | Outcome |
+| --- | --- | --- |
+| reject | (never asked) | rejected |
+| any | reject | rejected |
+| propagate | approve / no response | goes to the caller's user |
+| any | propagate | goes to the caller's user |
+| approve | no response | approved |
+| no response | approve | approved |
+| no response | no response | goes to the caller's user |
+
+- **An interrupt the agent's own handlers or policy reject is never
+  sent.** The serving policy is still the inner part of the chain, and a
+  reject there is final.
+- **Only the connection that made the call may decide.** The waits are
+  kept by connection id first, and then by interrupt id. A decision from
+  another connection, or for an interrupt that is not waiting, is a 404
+  with "This agent is no longer waiting for that answer." The run still
+  waits.
+- **A decision that does not come is a rejection.** The wait ends when
+  the request's signal aborts, and at the request's arrival plus the wait
+  limit. The second matters for an app's own listener, which may pass no
+  signal. It also ends when the request is over (`close` in
+  `callerChannel.ts`): an interrupt that still waits then, or that the
+  run sends afterwards, is rejected with "The caller did not answer."
+  Nothing sends one that late today. The rule is there so that code
+  which keeps working after its node returns can never wait forever.
+- **The owner is not asked about such a run.** By granting the scope they
+  handed that to the caller.
+
+### A paused run
+
+"Goes to the caller's user" means the run pauses, as any Agency run does
+when nobody settled an interrupt. For a run with a parent
+(`keepForCaller` in `callerPauses.ts`):
+
+1. The run is written to
+   `<agency home>/connections/<id>/paused/<pausedAt>-<tool|chat>-<interruptId>.json`:
+   what was called, and the interrupts as the run returned them,
+   checkpoint and all.
+2. The reply ends with an `interrupted` line. It holds the fields
+   `serializedInterruptSchema` names and no others
+   (`withoutCheckpoints`). The checkpoint holds this agent's
+   conversation, and it never leaves.
+3. Nothing is kept in memory, there is no deadline, and
+   `onUnansweredInterrupts` is not called.
+
+The caller answers later:
+
+```
+POST /answers   { answers: [{ interruptId, response }] }   →   the stream, carrying on
+```
+
+`response` is `{ type: "approve", value? }` or `{ type: "reject", value? }`,
+the shape `agency attach` uses. The handler resumes the run with the new
+request's `parent`, `signal` and trace, and the reply is a stream that
+ends with `result` or with `interrupted` again.
+
+- **The answers must name every interrupt of the run exactly once,** in
+  any order. Otherwise the reply is a 400 and the run stays stored.
+- **Only the connection that made the call can answer.** A paused run is
+  looked up in the folder of the connection the request names, so
+  another connection's answer finds nothing and gets the 404 above.
+- **A run is answered once.** `takePausedRun` renames the file to
+  `taken-<when>-<random>` before it reads it. Of two answers for one
+  run, the second finds no file to rename.
+- **A `taken-` file can be left behind.** A process that dies between
+  the rename and the remove leaves one, and it holds a checkpoint.
+  Nothing resumes from it. `removePausedRuns` with no `only` deletes
+  every one. `savePausedRun` deletes those taken more than a minute ago:
+  a younger one may belong to a take that is still reading it, and
+  deleting that would lose a run whose answer just arrived.
+- **It works after a restart.** Nothing about a paused run is in memory,
+  so a handler made later on the same store resumes it.
+- **A rejection resumes the run,** for a tool and for chat. The run's own
+  code sees the failure, and a model is told its tool was rejected and
+  carries on. Without a parent, a rejected chat turn is dropped.
+- **A checkpoint cannot resume once the program's compiled code has
+  changed.** The answer then ends with `{ success: false, error: "This
+  agent was updated while the call waited, so it cannot carry on. Ask
+  again." }`, and the run is not put back. The handler tells this failure
+  by the error's name, `CheckpointCodeChangedError`: the compiled program
+  has its own copy of the runtime's classes.
+- **File names carry what the store needs to list.** A file holds a
+  checkpoint and can be large. Counting, finding the oldest and finding a
+  chat turn read only the folder.
+
+Where a paused run is removed:
+
+- When it is answered.
+- When a ninth is stored on its connection. A connection keeps eight
+  (`PAUSED_RUN_LIMIT`), and one more takes the place of the oldest, whose
+  answer then gets the 404.
+- When the next Chat arrives on its connection, for a paused chat turn.
+  See "Chat".
+- When a request finds that its connection is no longer welcome. That
+  removes every paused run of the connection, since nobody could answer
+  them. Nothing ends a connection by itself, so a connection nobody uses
+  again keeps its paused runs.
+
+### Limits on the stream
+
+A callback crosses whole, and a model call's can be megabytes.
+
+- **A line is at most 8 MiB** (`STREAM_LINE_MAX_BYTES`). A larger
+  `callback` line is dropped and logged. A larger `interrupt`,
+  `interrupted` or `result` line ends the call with `{ type: "result",
+  reply: { success: false, error: "The agent's reply was too large to
+  send." } }`. For an `interrupt` line the run is stopped first. A pause
+  whose `interrupted` line is too large is not stored: its caller could
+  never learn the ids to answer.
+- **A `callback` line is dropped while more than 16 MiB of the reply is
+  written and not yet sent** (`UNSENT_MAX_BYTES`). A caller that reads
+  slowly loses events, and the server's memory stays bounded. The
+  listener reports the number as `AgentRequest.unsentBytes`.
+- **`from` is cut to `{ name, via }`** on an `interrupt` line and an
+  `interrupted` line. A served run that is itself a caller has an
+  interrupt's whole source, and its groups, addresses and connection ids
+  are never sent on. Both lines go through their schema, which keeps the
+  fields it names and no others.
+- **An `error` message writes nothing.** The runtime sends one on the
+  channel when an interrupt cannot be serialized, and has already
+  rejected that interrupt in the run. The handler logs it.
 
 ## Asking the owner
 
@@ -609,6 +939,28 @@ to do what that listener does:
   turn a handler that throws into the 200 failure body, because by then
   its status has gone. `handle` can throw after a run has started: a chat
   turn's save can fail.
+- **Send a 204 with no body.** `POST /decisions` answers
+  `{ status: 204, body: null }`.
+
+To let a caller be the parent of its runs, a listener does four more
+things. One that does none of them still works: no run it starts has a
+parent, and every reply is as it was before scopes.
+
+- **Pass `writeLine`.** It writes one line of a stream: the value as
+  JSON, then a newline. The handler calls it only for a caller that
+  holds the scope.
+- **Send `Content-Type: application/x-ndjson` for a stream.** The handler
+  calls `onRunStarted("stream")` when the reply will be one, so headers
+  sent early for the keep-alive name the right type. A reply with
+  `stream: true` is the stream's last line: write `body` as one more
+  line and end the response.
+- **End a stream that fails with a `result` line.** When `handle` throws,
+  or returns a reply without `stream: true`, after a line was written,
+  the last line is `{ type: "result", reply: { success: false, error:
+  "The agent could not answer." } }`.
+- **Pass `unsentBytes`, `callbacks` and `trace`:** how much of the reply
+  is written and not yet sent, and the `x-agency-callbacks` and
+  `x-agency-trace` headers as they were sent.
 
 ## Chat
 
@@ -662,6 +1014,21 @@ Two things differ from a tool:
   conversation stays as it was. That covers a rejection from the owner
   and the case with nobody to ask. An approved turn is saved from the
   resumed run's result.
+
+A turn whose caller is its parent differs in three ways ("A caller as
+the parent"):
+
+- A pause is stored and ends the reply, so the "one Chat at a time" mark
+  is released while the turn waits. Nothing in memory could keep it: the
+  answer can come after a restart.
+- **The next Chat takes the place of a paused chat turn.** The paused
+  turn's checkpoint holds the conversation as it was. Resumed after a
+  later turn was saved, it would save over that turn. So every Chat
+  first removes the connection's paused chat turn, and the old turn's
+  answer then gets the 404 for an answer nobody waits for.
+- A rejected turn resumes. The model is told the tool was rejected, and
+  the turn it then finishes is saved. A resumed turn takes the "one Chat
+  at a time" mark while it runs, so a Chat sent meanwhile gets the 409.
 
 The conversation is the run's first thread and nothing else. A `chat`
 node that calls `llm` inside a `thread` block of its own keeps no memory

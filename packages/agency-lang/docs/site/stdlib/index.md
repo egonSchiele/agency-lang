@@ -153,6 +153,33 @@ effect std::writeBinary {
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/index.agency#L70))
 
+### std::connectionScope
+
+Raised on the offering side when a connected caller asks for a scope.
+  Approving it gives that caller the scope on its connection. It is in no
+  effect set and has no "always" fields: a lasting grant is a rule the
+  owner writes in the serving policy. It is declared here and not in
+  `std::connect`, because a served program need not load that module, and
+  a run paused in a module that is not loaded cannot resume.
+
+```ts
+/** Raised on the offering side when a connected caller asks for a scope.
+  Approving it gives that caller the scope on its connection. It is in no
+  effect set and has no "always" fields: a lasting grant is a rule the
+  owner writes in the serving policy. It is declared here and not in
+  `std::connect`, because a served program need not load that module, and
+  a run paused in a module that is not loaded cannot resume. */
+effect std::connectionScope {
+  name: string;
+  verified: boolean;
+  sameUser: boolean;
+  address: string;
+  scope: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/index.agency#L813))
+
 ## Constants
 
 ### NO_FILE_LIMITS

@@ -12,7 +12,11 @@ import {
 import type { AgentHandler, AgentRequest } from "./agentHandler.js";
 import { KEEP_ALIVE_MS, keptAliveReply } from "./keptAliveReply.js";
 import type { AgentReply } from "./replies.js";
-import { CONNECTION_HEADER } from "../../runtime/connections/messages.js";
+import {
+  CALLBACKS_HEADER,
+  CONNECTION_HEADER,
+  TRACE_HEADER,
+} from "../../runtime/connections/messages.js";
 
 export const DEFAULT_AGENT_PORT = 8700;
 
@@ -77,6 +81,12 @@ function connectionOf(req: http.IncomingMessage): AgentRequest["connection"] {
   return { id, secret };
 }
 
+/** A header sent once, or undefined. */
+function headerOf(req: http.IncomingMessage, name: string): string | undefined {
+  const value = req.headers[name];
+  return typeof value === "string" ? value : undefined;
+}
+
 export function startListener(config: ListenerConfig): http.Server {
   const { handler, port, logger } = config;
   const host = config.host ?? DEFAULT_HOST;
@@ -118,6 +128,10 @@ export function startListener(config: ListenerConfig): http.Server {
           address: req.socket.remoteAddress ?? "",
           signal: gone.signal,
           onRunStarted: alive.start,
+          writeLine: alive.line,
+          unsentBytes: alive.unsent,
+          callbacks: headerOf(req, CALLBACKS_HEADER),
+          trace: headerOf(req, TRACE_HEADER),
         });
       } catch (error) {
         // The headers may have gone, so the 500 the listener would send
@@ -129,6 +143,10 @@ export function startListener(config: ListenerConfig): http.Server {
         throw error;
       }
       if (keptAlive(result)) {
+        return;
+      }
+      if (result.status === 204) {
+        ctx.sendStatus(204);
         return;
       }
       if (result.bytes === undefined) {

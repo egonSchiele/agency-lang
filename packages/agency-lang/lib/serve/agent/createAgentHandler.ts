@@ -10,6 +10,7 @@ import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js
 import { fileConnectionStore, type ConnectionStore } from "./connectionStore.js";
 import { loadIdentity, type IdentityOptions, type ServedIdentity } from "./identity.js";
 import { namesHeldTwice, namesWithoutAHash } from "./provesName.js";
+import { GRANT_SCOPES_KEY } from "./scopes.js";
 
 export type AgentHandlerOptions = {
   /** The serving policy. It checks incoming connections and is the root
@@ -163,6 +164,12 @@ export async function createAgentHandlerWith(
     runNode: runNode as AgentProgram["runNode"],
     respondToInterrupts: respondToInterrupts as AgentProgram["respondToInterrupts"],
     hasInterrupts: moduleExports.hasInterrupts as AgentProgram["hasInterrupts"],
+    // Read from the program's own registry, with no import: the prelude
+    // is loaded by every program, so a run paused in this function can
+    // resume after a restart.
+    grantScopes: (moduleExports.__toolRegistry as Record<string, unknown> | undefined)?.[
+      GRANT_SCOPES_KEY
+    ] as AgentProgram["grantScopes"],
   };
   return createAgentRequestHandler({
     program,

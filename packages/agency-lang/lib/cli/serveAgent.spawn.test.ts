@@ -75,6 +75,14 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
     return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
   }
 
+  /** The entry, once it is there. The server prints its listening line
+   *  before it writes the entry, so a test that reads the entry straight
+   *  after `addressOf` can find none. */
+  async function writtenEntry(name: string): Promise<{ key: string; description: string }> {
+    await waitFor(() => entryOf(name) !== null, START_MS, `the list entry of ${name}`);
+    return entryOf(name)!;
+  }
+
   /** The status of a Connect as `name` with `key`. */
   async function connectStatus(address: string, name: string, key: string): Promise<number> {
     const connected = await fetch(`${address}/connect`, {
@@ -173,9 +181,9 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
     async () => {
       const cli = serve(["--port", "0", "--description", "Greets people."]);
       const address = await addressOf(cli);
-      const entry = entryOf("offering");
-      expect(entry?.description).toBe("Greets people.");
-      expect(await connectStatus(address, "perry", entry!.key)).toBe(200);
+      const entry = await writtenEntry("offering");
+      expect(entry.description).toBe("Greets people.");
+      expect(await connectStatus(address, "perry", entry.key)).toBe(200);
       expect(await connectStatus(address, "perry", "not-the-key")).toBe(403);
     },
     TEST_MS,
@@ -186,7 +194,7 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
     async () => {
       const cli = serve(["--port", "0", "--name", "bmo", "--policy", "reject-perry.json"]);
       const address = await addressOf(cli);
-      const key = entryOf("bmo")!.key;
+      const key = (await writtenEntry("bmo")).key;
       expect(await connectStatus(address, "perry", key)).toBe(403);
       expect(await connectStatus(address, "finn", key)).toBe(200);
     },
@@ -198,7 +206,8 @@ describe.skipIf(!existsSync(CLI))("agency listen (end-to-end)", () => {
     async () => {
       const cli = serve(["--port", "0", "--policy", "policy.json", "--keys", "keys.json"]);
       const address = await addressOf(cli);
-      expect(await connectStatus(address, "perry", entryOf("offering")!.key)).toBe(403);
+      const listKey = (await writtenEntry("offering")).key;
+      expect(await connectStatus(address, "perry", listKey)).toBe(403);
       expect(await connectStatus(address, "perry", "perry-key")).toBe(200);
     },
     TEST_MS,

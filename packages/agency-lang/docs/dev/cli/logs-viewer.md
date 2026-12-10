@@ -276,11 +276,11 @@ The functions reuse the viewer's modules and add three small pure ones:
 **What differs between the two callers.** Three things, each one field of
 `QueryDeps`:
 
-|           | CLI                                      | `std::statelog`                                                                                                                                                                                                                                                  |
-| --------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| | CLI | `std::statelog` |
+| --- | --- | --- |
 | `loadLog` | `chooseLog`, then `readTraces` from disk | The one log the Agency wrapper named, took the real path of, and got approved under `std::read`. It is read through `host.files` under `fixedRoot` of its directory, up to the size it had when the read began, so a log another run is appending to still ends. |
-| `names`   | `FLAG_NAMES_CLI`: `--last`               | `FIELD_NAMES`: `last`                                                                                                                                                                                                                                            |
-| `now`     | `Date.now()`                             | The host's wall clock                                                                                                                                                                                                                                            |
+| `names` | `FLAG_NAMES_CLI`: `--last` | `FIELD_NAMES`: `last` |
+| `now` | `Date.now()` | The host's wall clock |
 
 `names` is how one set of rules gives two spellings of the same message:
 `--trace names one trace; drop --last, --since, and --all` from the CLI,
@@ -397,13 +397,16 @@ private. `LogTrace` is opaque for the same reason.
   file is gone. Entry `id`s are positions in one read, so they do.
   - **Model calls** carry `sourceId`, a hash of their stored line. That
     line is the same whichever files the read holds, a delta call included.
-  - **Tools** carry `sourceId` too: the trace id, the span of the model
-    call that asked for the tool, and the model's `toolCallId` when the
-    log has a non-empty one. Otherwise it is the trace, the span and the
-    name, which a tool's start and finish share. A model's call id is
-    unique only within its reply (local servers number each reply's calls
-    from `call_0`), and one trace can be a whole chat, hence the caller's
-    span. Gemini sends `""`, which the runtime doesn't log.
+  - **Tools** carry `sourceId` too: the trace id, the `llmCall` span that
+    asked for the tool, the tool loop's `round`, and the model's
+    `toolCallId` when the log has a non-empty one. Otherwise it is the
+    trace, the tool's own span and the name, which a tool's start and
+    finish share. A model's call id is unique only within its reply:
+    local servers number each reply's calls from `call_0`. One `llmCall`
+    span covers every round of an `llm()` call, so without the round,
+    round 0's `call_0` and round 1's would be one id. A log from before
+    `round` was logged leaves it out. Gemini sends `""`, which the
+    runtime doesn't log.
   - **A tool paused for an approval is one row.** The resume reopens its
     span and skips the `logStart` step it already did, so the start and
     the finish share a span and a `toolCallId`. A call that restarts under
@@ -449,10 +452,10 @@ Some providers run tools themselves during a model call. OpenAI's and Anthropic'
 
 `hostedCalls.ts` is the one place the viewer reads that field. `roundsOf` calls `hostedCallsIn` once per round and keeps the result on `round.hostedCalls`, one `HostedCall` per call the provider made. Every screen draws its rows from that list. `CALL_READERS` is a table keyed by the type of a raw item:
 
-| Raw item          | Provider         | One call per                                                   | Gist                                                      |
-| ----------------- | ---------------- | -------------------------------------------------------------- | --------------------------------------------------------- |
-| `web_search_call` | OpenAI Responses | item                                                           | the queries, `open <url>`, or `find "<pattern>" in <url>` |
-| `server_tool_use` | Anthropic        | item, paired with the result item whose `tool_use_id` names it | the query, or the URL for `web_fetch`                     |
+| Raw item | Provider | One call per | Gist |
+| --- | --- | --- | --- |
+| `web_search_call` | OpenAI Responses | item | the queries, `open <url>`, or `find "<pattern>" in <url>` |
+| `server_tool_use` | Anthropic | item, paired with the result item whose `tool_use_id` names it | the query, or the URL for `web_fetch` |
 
 An Anthropic call failed only when its result has an `error_code`. A successful `web_fetch` or `code_execution` result is an object too, so being an object is not a failure. A call with no `id` is paired with no result.
 
@@ -546,7 +549,7 @@ The structural linter bans direct text builders under `screens/`. The payload pa
   contract.
 - Copying: `y` in trace copies the focused node's JSON; in transcript it copies the full block text. `A` on any screen copies the focused row's address. `Y` in the trace screen copies
   every statelog event of the focused trace as JSONL, one object per line in
-  file order. Views only _name_ what to copy, through the `copy` and
+  file order. Views only *name* what to copy, through the `copy` and
   `copyTrace` actions. The shell in `run.ts` owns the events and the
   clipboard. `x` in the trace screen extracts the focused trace to a file, and
   only when the source is a local file.
@@ -559,13 +562,13 @@ four screens share them: the overview selects by round ID, the trace
 outline's cursor is a row ID, a transcript block carries its round or span
 ID, and the timeline opens the same rows. The shapes are:
 
-| Row                                                | ID                                                                | Example                      |
-| -------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------- |
-| An LLM call (a round)                              | `round:<span id>:<ordinal>`                                       | `round:span-7f3a:2`          |
-| The user turn before a round                       | `<round id>:user`                                                 | `round:span-7f3a:2:user`     |
-| A tool call                                        | its span ID                                                       | `span-9c01`                  |
-| A hosted tool call inside a round                  | `<round id>:hosted:<n>`, counting the round's hosted calls from 0 | `round:span-7f3a:2:hosted:0` |
-| An interrupt, error, or other event under a parent | `leaf:<parent id>:<event type>:<ordinal>`                         | `leaf:span-9c01:interrupt:0` |
+| Row | ID | Example |
+| --- | --- | --- |
+| An LLM call (a round) | `round:<span id>:<ordinal>` | `round:span-7f3a:2` |
+| The user turn before a round | `<round id>:user` | `round:span-7f3a:2:user` |
+| A tool call | its span ID | `span-9c01` |
+| A hosted tool call inside a round | `<round id>:hosted:<n>`, counting the round's hosted calls from 0 | `round:span-7f3a:2:hosted:0` |
+| An interrupt, error, or other event under a parent | `leaf:<parent id>:<event type>:<ordinal>` | `leaf:span-9c01:interrupt:0` |
 
 An **address** is `<trace id>/<row id>` (`address.ts`). `A` copies the
 focused row's address on any screen, and a comment is stored against one.

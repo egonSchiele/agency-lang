@@ -149,6 +149,7 @@ const results = {};
     ...summary(events),
     toolCallIds: distinct(toolEvents.map((e) => e.data.toolCallId ?? "none")).length,
     toolCallIdOnEvery: toolEvents.every((e) => typeof e.data.toolCallId === "string"),
+    toolRounds: distinct(toolEvents.map((e) => e.data.round)),
     toolSpans: distinct(toolEvents.map((e) => e.span_id)).length,
     toolCallers: distinct(toolEvents.map((e) => e.parent_span_id)).length,
     usageReported: distinct(

@@ -69,7 +69,7 @@ export type LogEntryBody =
   | {
       kind: "tool";
       /** One id per tool call, the same in every read and on both rows of
-       *  a call that restarted: the model's call id, else its span. */
+       *  a call that restarted. See `toolSourceId`. */
       sourceId: string;
       name: string;
       status: ToolStatus;
@@ -279,17 +279,22 @@ function toolOf(block: Extract<TranscriptBlock, { kind: "tool" }>): LogEntryBody
  *  one (Gemini gives ""), so a call that restarted under a new span is
  *  still one call; else the span, which its start and finish share. A
  *  model's call id is unique only within its reply: local servers number
- *  each reply's calls from "call_0", and one trace holds a whole chat. So
- *  the id also names the trace and the span of the model call that asked
- *  for the tool, which a resumed or restarted tool keeps. */
+ *  each reply's calls from "call_0". So the id also names the trace, the
+ *  `llmCall` span that asked for the tool, and the tool loop's round in
+ *  that call. The span covers every round of one `llm()` call, so the
+ *  round is what keeps round 0's `call_0` apart from round 1's. A log
+ *  written before `round` was logged leaves it out. */
 function toolSourceId(event: EventEnvelope | undefined, name: string): string {
   if (event === undefined) {
     return `:${name}`;
   }
   const callId: unknown = event.data.toolCallId;
-  return typeof callId === "string" && callId.length > 0
-    ? `${event.trace_id}:${event.parent_span_id ?? ""}:${callId}`
-    : `${event.trace_id}:${event.span_id ?? ""}:${name}`;
+  if (typeof callId !== "string" || callId.length === 0) {
+    return `${event.trace_id}:${event.span_id ?? ""}:${name}`;
+  }
+  const round: unknown = event.data.round;
+  const inRound = typeof round === "number" ? `${round}:` : "";
+  return `${event.trace_id}:${event.parent_span_id ?? ""}:${inRound}${callId}`;
 }
 
 function eventOfType(events: EventEnvelope[], type: string): EventEnvelope | undefined {

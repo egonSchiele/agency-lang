@@ -58,6 +58,7 @@ export const BROWSER_FILES = [
   "lib/statelog/threadMessages/write.ts",
   "lib/statelog/threadMessages/writers.ts",
   "lib/statelog/tokenUsage.ts",
+  "lib/statelog/toolCallFields.ts",
   "lib/statelogClient.ts",
   "lib/statelogSender.ts",
   "lib/types/function.ts",

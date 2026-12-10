@@ -19,6 +19,7 @@ import { sendStatelogPost } from "./statelogSender.js";
 import { nodeStateForLog, withoutFinalValue } from "./runtime/statelogNodeState.js";
 import { DEFAULT_MAX_VALUE_CHARS } from "./runtime/trimStatelogEvent.js";
 import { savedSpanIdFor, saveSpan, spanSlot } from "./statelog/spanSlot.js";
+import { presentCorrections, toolCallFields } from "./statelog/toolCallFields.js";
 
 // Bump this when the wire format changes in a way the viewer needs
 // to notice. The viewer rejects files with a higher version.
@@ -140,22 +141,6 @@ export type { TokenCost, TokenUsage } from "./statelog/tokenUsage.js";
 // default no-op mode. The runner only ever reads from this snapshot
 // (passes it back into `runInBranchContext`), never mutates it.
 const EMPTY_STACK: ReadonlyArray<SpanContext> = Object.freeze([]) as ReadonlyArray<SpanContext>;
-
-/** `argCorrections` is written only when a key was renamed, so the record
- *  of a call that needed no help is unchanged. An undefined field is left
- *  out of the posted JSON. */
-function presentCorrections(
-  argCorrections: AliasCorrection[] | undefined,
-): AliasCorrection[] | undefined {
-  if (!argCorrections || argCorrections.length === 0) {
-    return undefined;
-  }
-  return argCorrections;
-}
-
-/** The tool call id as a field, or no field when the model gave an empty
- *  one: an empty id would make every such call look like one call. */
-const presentToolCallId = (id?: string): { toolCallId?: string } => (id ? { toolCallId: id } : {});
 
 export class StatelogClient {
   private host: string;
@@ -1007,6 +992,7 @@ export class StatelogClient {
     model,
     threadId,
     toolCallId,
+    round,
   }: {
     toolName: string;
     args: any;
@@ -1025,6 +1011,10 @@ export class StatelogClient {
      *  wherever its events land. Left out when the model gave none
      *  (Gemini sends ""). */
     toolCallId?: string;
+    /** The tool loop's round, from 0, within its `llm()` call. A model's
+     *  call id is unique only within one reply, so readers need the round
+     *  too: local servers number each reply's calls from `call_0`. */
+    round?: number;
   }): Promise<void> {
     await this.post({
       type: "toolCallStart",
@@ -1033,7 +1023,7 @@ export class StatelogClient {
       argCorrections: presentCorrections(argCorrections),
       model,
       threadId: threadId ?? null,
-      ...presentToolCallId(toolCallId),
+      ...toolCallFields(toolCallId, round),
     });
   }
 
@@ -1046,6 +1036,7 @@ export class StatelogClient {
     timeTaken,
     threadId,
     toolCallId,
+    round,
   }: {
     toolName: string;
     args: any;
@@ -1059,6 +1050,8 @@ export class StatelogClient {
     threadId?: string | null;
     /** See `toolCallStart`. */
     toolCallId?: string;
+    /** See `toolCallStart`. */
+    round?: number;
   }): Promise<void> {
     await this.post({
       type: "toolCall",
@@ -1069,7 +1062,7 @@ export class StatelogClient {
       model,
       timeTaken,
       threadId: threadId ?? null,
-      ...presentToolCallId(toolCallId),
+      ...toolCallFields(toolCallId, round),
     });
   }
 

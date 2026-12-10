@@ -354,9 +354,11 @@ describe("logTranscript", () => {
       callId: string | undefined;
       at: number;
       caller?: string;
+      round?: number;
     }): EventEnvelope[] {
       const id = args.callId === undefined ? {} : { toolCallId: args.callId };
-      const fields = { toolName: "readFile", args: {}, ...id };
+      const round = args.round === undefined ? {} : { round: args.round };
+      const fields = { toolName: "readFile", args: {}, ...id, ...round };
       const inTrace = (envelope: EventEnvelope) => ({ ...envelope, trace_id: args.trace });
       // A tool's row sits under the call that asked for it.
       const caller = args.caller ?? `L${args.span}`;
@@ -385,10 +387,15 @@ describe("logTranscript", () => {
 
     it("gives a tool's rows one id when its call restarted under a new span", async () => {
       const ids = await toolIds([
-        ...toolEvents({ trace: "T", span: "S1", callId: "call_7", at: 100 }).slice(0, 2),
-        ...toolEvents({ trace: "T", span: "S2", callId: "call_7", at: 200, caller: "LS1" }).slice(
-          1,
-        ),
+        ...toolEvents({ trace: "T", span: "S1", callId: "call_7", at: 100, round: 0 }).slice(0, 2),
+        ...toolEvents({
+          trace: "T",
+          span: "S2",
+          callId: "call_7",
+          at: 200,
+          caller: "LS1",
+          round: 0,
+        }).slice(1),
       ]);
       expect(ids).toHaveLength(2);
       expect(distinct(ids)).toHaveLength(1);
@@ -417,6 +424,31 @@ describe("logTranscript", () => {
       const ids = await toolIds([
         ...toolEvents({ trace: "T", span: "S1", callId: "call_0", at: 100 }),
         ...toolEvents({ trace: "T", span: "S2", callId: "call_0", at: 300 }),
+      ]);
+      expect(ids).toHaveLength(2);
+      expect(distinct(ids)).toHaveLength(2);
+    });
+
+    it("keeps a call id reused by the next round of one llm() call apart", async () => {
+      // One llmCall span covers every round of an llm() call, so both
+      // rounds' tools sit under the same caller. Only the round differs.
+      const ids = await toolIds([
+        ...toolEvents({
+          trace: "T",
+          span: "S1",
+          callId: "call_0",
+          at: 100,
+          caller: "L1",
+          round: 0,
+        }),
+        ...toolEvents({
+          trace: "T",
+          span: "S2",
+          callId: "call_0",
+          at: 300,
+          caller: "L1",
+          round: 1,
+        }),
       ]);
       expect(ids).toHaveLength(2);
       expect(distinct(ids)).toHaveLength(2);

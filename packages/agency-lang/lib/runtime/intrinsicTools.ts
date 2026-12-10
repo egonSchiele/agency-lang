@@ -118,6 +118,8 @@ export async function runIntrinsicCall(opts: {
   ctx: unknown;
   model: unknown;
   messages: MessageThread;
+  /** The tool loop's round, logged with the call. */
+  round: number;
 }): Promise<void> {
   const { intrinsic, toolCall, stateStack, draftSchema, statelogClient } = opts;
   const callArgs = toolCall.arguments ?? {};
@@ -134,6 +136,7 @@ export async function runIntrinsicCall(opts: {
       model: JSON.stringify(opts.model),
       threadId: opts.run.threads.activeId() ?? null,
       toolCallId: toolCall.id,
+      round: opts.round,
     });
     await invokeCallbacks(opts.run, {
       name: "onToolCallStart",
@@ -154,6 +157,7 @@ export async function runIntrinsicCall(opts: {
       timeTaken: 0,
       threadId: opts.run.threads.activeId() ?? null,
       toolCallId: toolCall.id,
+      round: opts.round,
     });
     opts.messages.push(
       smoltalk.toolMessage(ack, {

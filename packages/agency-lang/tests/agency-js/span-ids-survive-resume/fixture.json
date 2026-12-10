@@ -9,6 +9,7 @@
     "llmCallSpans": 1,
     "toolCallIds": 1,
     "toolCallIdOnEvery": true,
+    "toolRounds": ["0"],
     "toolSpans": 1,
     "toolCallers": 1,
     "usageReported": ["true"]

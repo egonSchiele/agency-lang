@@ -248,6 +248,26 @@ describe("the lines of a stream", () => {
     expect(decisionRequestSchema.safeParse(extra).success).toBe(false);
   });
 
+  // JSON leaves out a key whose value is undefined. A plain `approve()`
+  // has no value, a raise may have no data, and a tool may return nothing,
+  // so each of these must be read after a trip through JSON.
+  it("reads a value that JSON left out because it was undefined", () => {
+    const sent = (value: unknown) => JSON.parse(JSON.stringify(value));
+    const decide = (outcome: unknown) =>
+      decisionRequestSchema.safeParse(sent({ interruptId: "a", outcome })).success;
+    expect(decide({ kind: "approved", value: undefined })).toBe(true);
+    expect(decide({ kind: "rejected", value: undefined })).toBe(true);
+    const lines = [
+      { type: "interrupt", interruptId: "a", interrupt: { ...interrupt, data: undefined } },
+      { type: "interrupted", interrupts: [{ ...paused, data: undefined }] },
+      { type: "callback", name: "onNodeEnd", data: undefined },
+      { type: "result", reply: { success: true, value: undefined } },
+    ];
+    for (const line of lines) {
+      expect(streamLineSchema.safeParse(sent(line)).success).toBe(true);
+    }
+  });
+
   it("takes answers that each name an interrupt, and at least one", () => {
     const answer = { interruptId: "a", response: { type: "approve", value: "blue" } };
     expect(answersRequestSchema.safeParse({ answers: [answer] }).success).toBe(true);

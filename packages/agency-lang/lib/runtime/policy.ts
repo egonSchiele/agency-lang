@@ -3,6 +3,7 @@ import picomatch from "picomatch";
 import { z } from "zod";
 import { bashGlobMayName } from "./bashGlob.js";
 import { isContained } from "../stdlib/isContained.js";
+import type { InterruptSource } from "./interrupts.js";
 
 /** The longest pattern picomatch accepts. It throws on a longer one, and a
  *  rule that throws would break every interrupt that reaches it. */
@@ -62,9 +63,32 @@ export function escapeGlob(s: string): string {
   return s.replace(/[\\*?{}()[\]!@+|,^$"]/g, "\\$&");
 }
 
+/** The keys of a rule's `match` that say which other agent the rule is
+ *  for. They are read from the interrupt's `from`, which this program's
+ *  runtime sets, and never from its data, which the other agent wrote. A
+ *  rule with none of them is for the program's own code. There is no key
+ *  for the agent's name: the name is what the agent said. See "Rules for
+ *  other agents" in docs/dev/agents/approval-policies.md. */
+export const FROM_KEYS = ["from.address", "from.group", "from.connection"] as const;
+
+type FromKey = (typeof FROM_KEYS)[number];
+
+/** Every key that starts with this is read from `from`, so a key that is
+ *  not one of `FROM_KEYS`, such as `from.name`, matches nothing. */
+const FROM_PREFIX = "from.";
+
+function isFromKey(key: string): key is FromKey {
+  return (FROM_KEYS as readonly string[]).includes(key);
+}
+
+/** Whether a rule says which other agent it is for. */
+export function isForOtherAgents(rule: PolicyRule): boolean {
+  return Object.keys(rule.match ?? {}).some(isFromKey);
+}
+
 export function checkPolicy(
   policy: Policy,
-  interrupt: { effect: string; message: string; data: any; origin: string },
+  interrupt: PolicyInterrupt,
   dirs: PolicyDirs,
 ): PolicyResult {
   return checkPolicyExplicit(policy, interrupt, dirs) ?? { type: "propagate" };
@@ -77,7 +101,7 @@ export function checkPolicy(
  * fall-through-is-propagate contract. */
 export function checkPolicyExplicit(
   policy: Policy,
-  interrupt: { effect: string; message: string; data: any; origin: string },
+  interrupt: PolicyInterrupt,
   dirs: PolicyDirs,
 ): PolicyResult | null {
   // Effect-specific rules take precedence over the wildcard.
@@ -242,13 +266,30 @@ function matchesGlob(value: string, pattern: string, dot = true): boolean {
   return pattern === "" ? value === "" : picomatch.isMatch(value, pattern, { dot });
 }
 
-type PolicyInterrupt = { effect: string; message: string; data: any; origin: string };
+/** The interrupt fields a policy reads. `from` is set on an interrupt that
+ *  reached this program from another agent, and absent on its own. */
+export type PolicyInterrupt = {
+  effect: string;
+  message: string;
+  data: any;
+  origin: string;
+  from?: InterruptSource | null;
+};
 
+/** A rule is for the program's own code or for other agents, never both:
+ *  one with no `from.` key does not match an interrupt that has `from`,
+ *  under `"*"` too, and one with a `from.` key does not match an interrupt
+ *  that has none. So no rule written before these keys, an approve-all
+ *  policy included, approves what another agent does. */
 function matchesRule(rule: PolicyRule, interrupt: PolicyInterrupt, dirs: PolicyDirs): boolean {
+  const from = interrupt.from ?? null;
+  if (isForOtherAgents(rule) !== (from !== null)) return false;
   if (!rule.match) return true; // catch-all
   const seesGlobs = rule.action !== "approve";
   return Object.entries(rule.match).every(([key, pattern]) =>
-    matchesField(key, pattern, fieldValue(key, interrupt), seesGlobs, dirs),
+    key.startsWith(FROM_PREFIX)
+      ? matchesSource(key, pattern, from)
+      : matchesField(key, pattern, fieldValue(key, interrupt), seesGlobs, dirs),
   );
 }
 
@@ -256,6 +297,29 @@ function fieldValue(key: string, interrupt: PolicyInterrupt): unknown {
   if (key === "origin") return interrupt.origin;
   if (key === "message") return interrupt.message;
   return interrupt.data?.[key];
+}
+
+/** Whether one `from.` key of a rule matches where the interrupt came
+ *  from. The pattern is one glob, matched as written. An address or a
+ *  connection that is null (the interrupt was relayed by a child process)
+ *  matches nothing. A group matches when any one of the connection's
+ *  groups does, where a list in the data needs every item to match: a
+ *  rule names one label, and a connection may carry several. */
+function matchesSource(key: string, pattern: MatchPattern, from: InterruptSource | null): boolean {
+  if (from === null || typeof pattern !== "string") return false;
+  if (key === "from.address") return matchesNullable(from.address, pattern);
+  if (key === "from.connection") return matchesNullable(from.connection, pattern);
+  if (key === "from.group") return groupsOf(from).some((group) => matchesGlob(group, pattern));
+  return false;
+}
+
+function matchesNullable(value: unknown, pattern: string): boolean {
+  return typeof value === "string" && matchesGlob(value, pattern);
+}
+
+function groupsOf(from: InterruptSource): string[] {
+  const groups: unknown = from.groups;
+  return Array.isArray(groups) ? groups.filter((group) => typeof group === "string") : [];
 }
 
 /** Whether one field of an interrupt matches one pattern of a rule. Which

@@ -2,10 +2,14 @@ import { escapeGlob } from "./index.js";
 import { describe, it, expect, vi } from "vitest";
 import {
   checkPolicy as checkPolicyWith,
+  checkPolicyExplicit,
+  FROM_KEYS,
   MAX_PATTERN_LENGTH,
+  PolicySchema,
   validatePolicy,
   type Policy,
 } from "./policy.js";
+import type { InterruptSource } from "./interrupts.js";
 import {
   resolveDotDirPattern,
   expandAgencyInstallDir,
@@ -1310,5 +1314,241 @@ describe("`.` in every path field", () => {
     };
     expect(check(policy, "std::remove", { target: "/work/app/secrets/key.pem" })).toBe("reject");
     expect(check(policy, "std::remove", { target: "/work/app/src/a.ts" })).toBe("propagate");
+  });
+});
+
+describe("rules for other agents", () => {
+  const dirs = {
+    cwd: "/work/app",
+    agentHome: "/h/.agency-agent",
+    home: "/h",
+    agencyInstallDir: null,
+  };
+  const hawkAddress = "http://mini.tailnet.ts.net:8700";
+  const hawk: InterruptSource = {
+    address: hawkAddress,
+    groups: ["workers", "daytona"],
+    connection: "conn-1",
+    name: "Hawk",
+    via: [],
+  };
+  const relayed: InterruptSource = {
+    address: null,
+    groups: [],
+    connection: null,
+    name: "Hawk",
+    via: [],
+  };
+
+  type Raised = Parameters<typeof checkPolicyExplicit>[1];
+
+  function bash(command: string, from?: InterruptSource): Raised {
+    return {
+      effect: "std::bash",
+      message: "Run this?",
+      data: { command },
+      origin: "std::shell",
+      ...(from === undefined ? {} : { from }),
+    };
+  }
+
+  function decided(policy: Policy, interrupt: Raised): string | null {
+    return checkPolicyExplicit(policy, interrupt, dirs)?.type ?? null;
+  }
+
+  it("names the three keys", () => {
+    expect(FROM_KEYS).toEqual(["from.address", "from.group", "from.connection"]);
+  });
+
+  it("a rule with no from key is for the program's own code only", () => {
+    const policy: Policy = { "std::bash": [{ action: "approve" }] };
+    expect(decided(policy, bash("ls"))).toBe("approve");
+    expect(decided(policy, bash("ls", hawk))).toBeNull();
+    expect(decided(policy, bash("ls", relayed))).toBeNull();
+    const scoped: Policy = { "std::bash": [{ match: { command: "ls" }, action: "approve" }] };
+    expect(decided(scoped, bash("ls"))).toBe("approve");
+    expect(decided(scoped, bash("ls", hawk))).toBeNull();
+  });
+
+  it("an empty match is a rule with no from key", () => {
+    const policy: Policy = { "std::bash": [{ match: {}, action: "reject" }] };
+    expect(decided(policy, bash("ls"))).toBe("reject");
+    expect(decided(policy, bash("ls", hawk))).toBeNull();
+  });
+
+  it("an approve-all policy approves nothing of another agent's", () => {
+    const policy: Policy = { "*": [{ action: "approve" }] };
+    expect(decided(policy, bash("ls"))).toBe("approve");
+    expect(decided(policy, bash("ls", hawk))).toBeNull();
+    expect(checkPolicyWith(policy, bash("ls", hawk), dirs)).toEqual({ type: "propagate" });
+  });
+
+  it("a reject rule with no from key does not reject another agent's interrupt", () => {
+    const policy: Policy = { "*": [{ action: "reject" }] };
+    expect(decided(policy, bash("ls", hawk))).toBeNull();
+  });
+
+  it("a rule with a from key never matches the program's own interrupt", () => {
+    for (const key of FROM_KEYS) {
+      const policy: Policy = { "std::bash": [{ match: { [key]: "*" }, action: "approve" }] };
+      expect(decided(policy, bash("ls"))).toBeNull();
+    }
+  });
+
+  it("from.group matches when any one group matches", () => {
+    const policy: Policy = {
+      "std::bash": [{ match: { "from.group": "daytona" }, action: "approve" }],
+    };
+    expect(decided(policy, bash("ls", hawk))).toBe("approve");
+    expect(decided(policy, bash("ls", { ...hawk, groups: ["workers"] }))).toBeNull();
+    expect(decided(policy, bash("ls", { ...hawk, groups: [] }))).toBeNull();
+  });
+
+  it("from.group is a glob, and a list pattern never matches", () => {
+    const glob: Policy = { "std::bash": [{ match: { "from.group": "day*" }, action: "approve" }] };
+    expect(decided(glob, bash("ls", hawk))).toBe("approve");
+    const any: Policy = { "std::bash": [{ match: { "from.group": "*" }, action: "approve" }] };
+    expect(decided(any, bash("ls", { ...hawk, groups: [] }))).toBeNull();
+    const list: Policy = {
+      "std::bash": [{ match: { "from.group": ["workers", "daytona"] }, action: "approve" }],
+    };
+    expect(decided(list, bash("ls", hawk))).toBeNull();
+  });
+
+  it("from.connection: * matches any agent this program connected to", () => {
+    const policy: Policy = {
+      "std::bash": [{ match: { "from.connection": "*" }, action: "approve" }],
+    };
+    expect(decided(policy, bash("ls", hawk))).toBe("approve");
+    expect(decided(policy, bash("ls", { ...hawk, connection: "conn-2" }))).toBe("approve");
+    expect(decided(policy, bash("ls"))).toBeNull();
+    expect(decided(policy, bash("ls", relayed))).toBeNull();
+  });
+
+  it("from.connection matches one connection", () => {
+    const policy: Policy = {
+      "std::bash": [{ match: { "from.connection": "conn-1" }, action: "approve" }],
+    };
+    expect(decided(policy, bash("ls", hawk))).toBe("approve");
+    expect(decided(policy, bash("ls", { ...hawk, connection: "conn-2" }))).toBeNull();
+  });
+
+  it("from.address is a glob and never matches a null address", () => {
+    const exact: Policy = {
+      "std::bash": [{ match: { "from.address": escapeGlob(hawkAddress) }, action: "approve" }],
+    };
+    expect(decided(exact, bash("ls", hawk))).toBe("approve");
+    expect(
+      decided(exact, bash("ls", { ...hawk, address: "http://fridge.ts.net:8700" })),
+    ).toBeNull();
+    const glob: Policy = {
+      "std::bash": [{ match: { "from.address": "http://*.tailnet.ts.net:*" }, action: "approve" }],
+    };
+    expect(decided(glob, bash("ls", hawk))).toBe("approve");
+    const any: Policy = { "std::bash": [{ match: { "from.address": "**" }, action: "approve" }] };
+    expect(decided(any, bash("ls", hawk))).toBe("approve");
+    expect(decided(any, bash("ls", relayed))).toBeNull();
+    // A `*` does not cross a `/`. "Any agent" is `from.connection: "*"`.
+    const star: Policy = { "std::bash": [{ match: { "from.address": "*" }, action: "approve" }] };
+    expect(decided(star, bash("ls", hawk))).toBeNull();
+  });
+
+  it("a from key and a data key must both match", () => {
+    const policy: Policy = {
+      "std::bash": [
+        { match: { "from.group": "daytona", command: "git status*" }, action: "approve" },
+      ],
+    };
+    expect(decided(policy, bash("git status -s", hawk))).toBe("approve");
+    expect(decided(policy, bash("rm -rf /", hawk))).toBeNull();
+    expect(decided(policy, bash("git status", { ...hawk, groups: ["workers"] }))).toBeNull();
+    expect(decided(policy, bash("git status"))).toBeNull();
+  });
+
+  it("two from keys must both match", () => {
+    const policy: Policy = {
+      "std::bash": [
+        { match: { "from.group": "daytona", "from.connection": "conn-9" }, action: "approve" },
+      ],
+    };
+    expect(decided(policy, bash("ls", hawk))).toBeNull();
+    expect(decided(policy, bash("ls", { ...hawk, connection: "conn-9" }))).toBe("approve");
+  });
+
+  it("the agent's name is never matched", () => {
+    const policy: Policy = { "std::bash": [{ match: { "from.name": "*" }, action: "approve" }] };
+    expect(decided(policy, bash("ls", hawk))).toBeNull();
+    expect(decided(policy, bash("ls"))).toBeNull();
+    const withKey: Policy = {
+      "std::bash": [{ match: { "from.connection": "*", "from.name": "Hawk" }, action: "approve" }],
+    };
+    expect(decided(withKey, bash("ls", hawk))).toBeNull();
+  });
+
+  it("data named like a from key is never read for one", () => {
+    const policy: Policy = {
+      "std::bash": [{ match: { "from.group": "daytona" }, action: "approve" }],
+    };
+    const spoofed: Raised = {
+      ...bash("ls"),
+      data: { command: "ls", "from.group": "daytona", "from.name": "x" },
+    };
+    expect(decided(policy, spoofed)).toBeNull();
+    expect(decided(policy, { ...spoofed, from: { ...hawk, groups: [] } })).toBeNull();
+    const byName: Policy = { "std::bash": [{ match: { "from.name": "x" }, action: "approve" }] };
+    expect(decided(byName, spoofed)).toBeNull();
+    expect(decided(byName, { ...spoofed, from: hawk })).toBeNull();
+  });
+
+  it("the rules of the guide's example each decide their own interrupts", () => {
+    const policy: Policy = {
+      "std::bash": [
+        { match: { "from.group": "daytona" }, action: "approve" },
+        { match: { "from.address": "http://fridge.tailnet.ts.net:8700" }, action: "reject" },
+        { match: { "from.connection": "*", command: "git status*" }, action: "approve" },
+        { match: { command: "git status*" }, action: "approve" },
+      ],
+    };
+    const fridge = { ...hawk, groups: [], address: "http://fridge.tailnet.ts.net:8700" };
+    const other = { ...hawk, groups: [], address: "http://other.tailnet.ts.net:8700" };
+    expect(decided(policy, bash("rm x", hawk))).toBe("approve");
+    expect(decided(policy, bash("git status", fridge))).toBe("reject");
+    expect(decided(policy, bash("git status", other))).toBe("approve");
+    expect(decided(policy, bash("rm x", other))).toBeNull();
+    expect(decided(policy, bash("git status"))).toBe("approve");
+    expect(decided(policy, bash("rm x"))).toBeNull();
+  });
+
+  // Why the keys are in `match` and not in a field of their own: an Agency
+  // from before these keys reads the same policy file. Its schema keeps
+  // `match` whole and drops a field it does not know, and its matcher reads
+  // every key of `match` from the interrupt's data. So it reads a rule for
+  // another agent as a rule that matches nothing, where a separate `from`
+  // field would have been dropped and the rule read as one for everything.
+  it("an Agency from before these keys reads such a rule as matching nothing", () => {
+    const written = {
+      "std::bash": [{ match: { "from.group": "daytona" }, action: "approve", from: "dropped" }],
+    };
+    const parsed = PolicySchema.parse(written);
+    expect(parsed["std::bash"][0]).toEqual({
+      match: { "from.group": "daytona" },
+      action: "approve",
+    });
+    // The older matcher: every key of `match` is looked up in the data.
+    const local = bash("ls");
+    const olderMatch = Object.keys(parsed["std::bash"][0].match ?? {}).every(
+      (key) => (local.data as Record<string, unknown>)[key] !== undefined,
+    );
+    expect(olderMatch).toBe(false);
+    // Today's matcher agrees for the program's own interrupt.
+    expect(checkPolicyExplicit(parsed, local, dirs)).toBeNull();
+  });
+
+  it("validatePolicy accepts the keys as ordinary keys of match", () => {
+    expect(
+      validatePolicy({
+        "std::bash": [{ match: { "from.connection": "*", command: "ls" }, action: "approve" }],
+      }),
+    ).toEqual({ success: true });
   });
 });

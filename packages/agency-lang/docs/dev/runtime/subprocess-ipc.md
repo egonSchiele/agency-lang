@@ -45,7 +45,8 @@ Communication uses Node's built-in IPC channel (`child_process.fork()`). Stdout/
 
 | File | Role |
 |------|------|
-| `lib/runtime/ipc.ts` | IPC types, `sendInterruptToParent()`, `_run()` (runBatch adopter), `runSubprocessSession()`, resume payload accessors, debug logger |
+| `lib/runtime/ipc.ts` | IPC types, `sendInterruptToParent()`, `_run()` (runBatch adopter), `runSubprocessSession()`, `ChildSession` and `handleChildSessionMessage()`, resume payload accessors, debug logger |
+| `lib/runtime/runParent.ts` | `parentOf()`: where a run sends its interrupts, callbacks and spend |
 | `lib/runtime/subprocess-bootstrap.ts` | Entry point forked by `_run()`. Handles `run` and `resume` instructions, sends `result`/`interrupted`/`error` back. |
 | `lib/runtime/interrupts.ts` | `interruptWithHandlers()` (child-side merge + verdict), `gatherChainOutcome()` (parent-side reporting; recurses when nested), `mergeChainOutcomes()` |
 | `lib/runtime/subprocessRunInfo.ts` | Per-process identity seeded by the bootstrap: inherited runId, session id, parent span id |
@@ -278,6 +279,63 @@ child-side sender live in the dependency-light leaf `callbackForwarding.ts`
   `callback_unserializable`) go to a statelog `debug` event (best-effort, via
   `ipcChildDebug`) plus stderr under `AGENCY_IPC_DEBUG=1`.
 
+## A run's parent
+
+Everything above describes two processes. The code is in two halves, and neither half needs a process.
+
+**The child half: a run is given its parent.** A run sends three things to its parent: each interrupt its own handlers did not reject, each callback, and each paid call. `parentOf(ctx)` in `lib/runtime/runParent.ts` names where they go:
+
+1. the parent the run's invocation named, in `InvocationOptions.parent`;
+2. else the parent process's channel, when this process is a `run()` child;
+3. else null, and the run sends nothing.
+
+The three senders take their channel from `parentOf`: `gatherChainOutcome` for an interrupt, `sendCallbackToParent` for a callback, and the two senders in `costTelemetry.ts` for spend. A parent is a `ParentChannel`, which has `send` and `onMessage`. The run sends it the messages in "Message protocol", and waits for a `decision` message after each `interrupt`.
+
+A resume does not remember the parent. The caller passes it again, as it passes `host` again. `InvocationOptions.signal` goes with it: it is the run's abort signal, and it cancels a node run or a resume the way the `abortSignal` of a node call does. A cancelled run stops at its next model call, wait, or other operation that takes the context's signal. Plain statements in a row are not interrupted.
+
+**The parent half: acting on a child's messages.** `handleChildSessionMessage(session, message)` in `lib/runtime/ipc.ts` acts on the four messages a child sends while it runs:
+
+| Message | What the session's run does |
+|---|---|
+| `interrupt` | Runs its own handler chain and sends the outcome with `session.sendDecision` |
+| `callback` | Fires its own registered callbacks |
+| `invocationUsage` | Counts the spend as its own, and calls `session.abort` when a guard trips |
+| `invocationUsageIncomplete` | Marks its usage a lower bound |
+
+It returns false for any other message and does nothing with it. How a child's call ends is the transport's business: `result`, `interrupted` and `error`, and the lock messages.
+
+A `ChildSession` holds the run that started the child and two functions. `sendDecision` sends the child an outcome. `abort` stops the child and ends its call with an error. For a `run()` child, `childSessionOf` builds both from the process: a decision goes over IPC, and an abort kills the child and rejects the session. `handleChildMessage` hands the four messages to `handleChildSessionMessage` and keeps the rest.
+
+`tests/agency-js/parent-in-memory` joins the two halves with no process between them. One program's run is given a `parent` whose `send` calls `handleChildSessionMessage` with a session of another program's run. It repeats the cases `run()` is tested for.
+
+### What stays a property of a child process
+
+Every other `isIpcMode()` check in the runtime is about being a child process, and a run given a parent by its invocation is not one. Such a run keeps:
+
+- **Its own root policy.** `installRunPolicyHandler` skips a child process, whose policy is the root's.
+- **Its own budget.** `installRootBudget` and `reinstallRootBudget` skip a child process, whose spend the parent's guards meter.
+- **Its own locks.** Only a child process takes a lock from its parent, in `withLock`, and relays its own child's lock upward, in `handleLockAcquireMessage`.
+- **Its own run id.** Only a child process inherits one, from its `run` instruction.
+- **Its own `interruptResolved` events on a resume.** A child process leaves those to the root.
+- **The process's `--messages` seed.** A child process does not read it.
+- **The terminal.** `resolveCliInterrupts` never asks a person from a child process.
+
+A child process that has `AGENCY_IPC=1` and no channel still throws when it raises an interrupt. It was started as a child, so it must not decide alone.
+
+### Where an interrupt came from
+
+An interrupt can carry `from`, an `InterruptSource`: the address, groups and connection of the agent that raised it, its name, and the names of agents further along. Nothing sets one yet. The field is here because the handler both kinds of child share is the place that must stamp it.
+
+`sourceOfChildInterrupt` in `ipc.ts` decides `from` for an interrupt a child sent. A child's message is never trusted for it:
+
+- **A session with a `source`** is another agent. `from` is the source. The names in the message's own `from` are added to `via`, and the rest of it is dropped.
+- **A session with no source** is a child process. When its message has a `from`, the interrupt came from an agent the child's code called. The names are kept for display. The address and the connection become null and the groups empty, because a child process is trusted less than its parent and could claim any of them.
+- **A message with no `from` from a child process** gives an interrupt with none.
+
+`surfacedFromChildProcess` does the same for the interrupts a paused child process hands back.
+
+A session with a source does not adopt an effect's always-scope. The registry in `alwaysScope.ts` is one for the whole process, and another agent must not choose the fields a rule pins for an effect this program also raises.
+
 ## The `std::run` interrupt gate
 
 `run()` throws a `std::run` interrupt before executing the subprocess. Running agent-generated code is a dangerous operation: the caller must either have a handler that approves `std::run`, or the interrupt propagates to the user for approval — which, with pause/resume, is a real question rather than an auto-reject.
@@ -354,3 +412,4 @@ Execution tests live in `tests/agency/subprocess/`, and in `tests/agency/subproc
 | `subprocess-pause-basic` (js) | end-to-end pause → respond → resume |
 | `subprocess-durable-resume` (js) | JSON round-trip + fresh-process resume + artifact wipe |
 | `subprocess-statelog-runid` (js) | one trace_id across segments == inherited runId |
+| `parent-in-memory` (js) | a run given a parent and a `ChildSession`, joined in one process: the handler, vote, callback, cost and pause cases above |

@@ -213,7 +213,7 @@ export def connect(
     name: name,
     callback: shownCallback
   })
-  const opened = try _connect(address, name, key, callback)
+  const opened = try _connect(address, name, key, callback, allowHttp)
   if (opened is failure(reason)) {
     return failedWith(reason)
   }

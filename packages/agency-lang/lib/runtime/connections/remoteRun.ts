@@ -45,7 +45,8 @@ export type RemoteCall = { tool: string; args: Record<string, unknown> };
  *  the interrupts it waits on, in the order they came. The paused run
  *  itself stays with the other agent, and an answer names it by these
  *  ids. */
-type RemotePause = { interrupts: { interruptId: string; effect: string }[] };
+type RemotePause = { interrupts: WaitingInterrupt[] };
+type WaitingInterrupt = Pick<WireSerializedInterrupt, "interruptId" | "effect">;
 
 // The pause is a local of the calling frame, under a constant key, as
 // `run()` keeps its own. A constant is safe because `_callAgentTool` calls

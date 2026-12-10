@@ -30,6 +30,7 @@ import {
   type AvatarInfo,
   type CallReply,
   type ConnectRequest,
+  type DecisionRequest,
   type OfferedTool,
   type StreamLine,
   type WireHandlerChainOutcome,
@@ -632,7 +633,7 @@ export async function requestScopes(
 export async function sendDecision(
   deps: AgentClientDeps,
   held: HeldConnection,
-  decision: { interruptId: string; outcome: WireHandlerChainOutcome },
+  decision: DecisionRequest,
 ): Promise<void> {
   try {
     await send(deps, held.address, {

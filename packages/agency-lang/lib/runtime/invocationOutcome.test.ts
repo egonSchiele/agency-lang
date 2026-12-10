@@ -6,6 +6,7 @@ import { AgencyCancelledError } from "./errors.js";
 import { addCost } from "./cost.js";
 import type { GraphState } from "./types.js";
 import type { AgencyFunction } from "./agencyFunction.js";
+import type { Run } from "./asyncContext.js";
 
 function makeCtx(budget?: { maxCost?: number; maxTimeMs?: number }) {
   return new RuntimeContext<GraphState>({
@@ -67,6 +68,44 @@ describe("runExportedFunctionForServe outcomes", () => {
     });
     expect(outcome.status).toBe("threw");
     expect(outcome.usage.cost.totalCost).toBeCloseTo(1);
+  });
+});
+
+describe("runExportedFunctionForServe and the invocation's signal", () => {
+  it("does not run the function when the signal has already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let ran = false;
+    const outcome = await runExportedFunctionForServe({
+      ctx: makeCtx(),
+      fn: fakeFn(() => {
+        ran = true;
+      }),
+      namedArgs: {},
+      invocation: { signal: controller.signal },
+    });
+    expect(outcome.status).toBe("threw");
+    if (outcome.status === "threw") expect(outcome.error).toBeInstanceOf(AgencyCancelledError);
+    expect(ran).toBe(false);
+    expect(outcome.usage).toBeDefined();
+  });
+
+  it("cancels the run when the signal aborts during the call", async () => {
+    const controller = new AbortController();
+    const fn = {
+      invoke: async (run: Run) => {
+        const before = run.ctx.isCancelled();
+        controller.abort();
+        return { before, after: run.ctx.isCancelled() };
+      },
+    } as unknown as AgencyFunction;
+    const outcome = await runExportedFunctionForServe({
+      ctx: makeCtx(),
+      fn,
+      namedArgs: {},
+      invocation: { signal: controller.signal },
+    });
+    expect(outcome.status === "returned" && outcome.value).toEqual({ before: false, after: true });
   });
 });
 

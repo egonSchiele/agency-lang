@@ -57,7 +57,15 @@ export type Connection = {
 export type ClientFailure = { success: false; error: string };
 export type Opened = { success: true; connection: Connection; held: HeldConnection };
 
-export type ConnectArgs = { address: string; name: string; key: string; callback: string };
+export type ConnectArgs = {
+  address: string;
+  name: string;
+  key: string;
+  callback: string;
+  /** Send the key over `http://` to another machine. Left out, it is
+   *  false. See `keyOverHttpProblem`. */
+  allowHttp?: boolean;
+};
 
 type Answer =
   { kind: "reply"; status: number; body: unknown } | { kind: "unreachable" } | { kind: "timedOut" };
@@ -108,7 +116,8 @@ const THIS_MACHINE = ["127.0.0.1", "[::1]", "localhost"];
  *  Plain HTTP shows the key to anyone on the path, and a wrong address is
  *  handed it. So a key goes over `http://` only to this machine, or when
  *  the caller says the network itself is private. `connect` checks this
- *  before it raises, as it checks `addressProblem`. */
+ *  before it raises, as it checks `addressProblem`. `openConnection`
+ *  checks it again, so no caller can send a key without the check. */
 export function keyOverHttpProblem(
   address: string,
   key: string,
@@ -227,6 +236,10 @@ export async function openConnection(
   const problem = addressProblem(address);
   if (problem !== null) {
     return fail(problem);
+  }
+  const keyProblem = keyOverHttpProblem(address, args.key, args.allowHttp ?? false);
+  if (keyProblem !== null) {
+    return fail(keyProblem);
   }
   const connected = await send(deps, address, {
     method: "POST",

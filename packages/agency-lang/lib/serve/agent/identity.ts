@@ -40,6 +40,9 @@ function sizeOf(file: string): number | null {
   }
 }
 
+const tooLarge = (file: string, size: number): string =>
+  `The picture ${file} is ${size} bytes. The most a picture may have is ${AVATAR_MAX_BYTES}.`;
+
 /** Reads a picture file. The type is told from the file's first bytes and
  *  never from its name: an SVG named `.png` must not be served. */
 function loadPicture(file: string): Result<Picture> {
@@ -49,11 +52,18 @@ function loadPicture(file: string): Result<Picture> {
   }
   // Checked before the read, so a huge file is never held.
   if (size > AVATAR_MAX_BYTES) {
-    return failure(
-      `The picture ${file} is ${size} bytes. The most a picture may have is ${AVATAR_MAX_BYTES}.`,
-    );
+    return failure(tooLarge(file, size));
   }
-  const bytes = fs.readFileSync(file);
+  return pictureFrom(file, fs.readFileSync(file));
+}
+
+/** The picture these bytes are. `file` is only named in a failure. The
+ *  size is checked again here, on the bytes that were read: a file can
+ *  grow between `sizeOf` and the read. */
+export function pictureFrom(file: string, bytes: Buffer): Result<Picture> {
+  if (bytes.length > AVATAR_MAX_BYTES) {
+    return failure(tooLarge(file, bytes.length));
+  }
   const type = imageTypeOf(bytes);
   if (type === null) {
     return failure(`The picture ${file} is not a PNG or a JPEG.`);

@@ -14,7 +14,7 @@ import { utf8ByteLength } from "../stdlib/base64.js";
 import type { ScopedField } from "./alwaysScope.js";
 import type { IpcCallbackMessage } from "./callbackForwarding.js";
 import type { IpcInvocationUsageMessage } from "./costTelemetry.js";
-import type { HandlerChainOutcome } from "./interrupts.js";
+import type { HandlerChainOutcome, InterruptSource } from "./interrupts.js";
 import type { WithLockOptions, LockRelease } from "./lock.js";
 import { getSubprocessRunInfo, isIpcMode } from "./subprocessRunInfo.js";
 import { truncate } from "./truncate.js";
@@ -35,6 +35,10 @@ export type IpcInterruptMessage = {
      * its declaration. The child always sends it; the parent may never have
      * imported that module. The receiver treats a missing scope as empty. */
     alwaysScope?: ScopedField[];
+    /** Where the child says the interrupt came from, when a child of its
+     * own raised it. The receiver keeps the names in it for display and
+     * nothing else (`sourceOfChildInterrupt` in ipc.ts). */
+    from?: InterruptSource;
   };
 };
 
@@ -56,6 +60,8 @@ export type SerializedInterrupt = {
   origin: string;
   /** True when whoever approves is expected to give a value. */
   expectsValue?: boolean;
+  /** Where it came from, when a child of the sending run raised it. */
+  from?: InterruptSource;
 };
 
 /** `interrupt` as data, with its two checkpoint fields left out. */

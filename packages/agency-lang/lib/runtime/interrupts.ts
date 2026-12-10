@@ -115,6 +115,29 @@ export type Interrupt<T = any> = {
   // plain approve resolves the variable to `true`. Set by the compiler; absent
   // (falsy) on statement-position raises.
   expectsValue?: boolean;
+  /** Where the interrupt came from, when it was not raised by this
+   *  program's own code. Absent on the program's own raises. */
+  from?: InterruptSource;
+};
+
+/** Where an interrupt came from, when a child of this run raised it and
+ *  not the program's own code. Set by the runtime that receives the
+ *  child's message, from what it knows of the child itself (`ChildSession`
+ *  in ipc.ts), and never taken from the message: a child is trusted less
+ *  than its parent. */
+export type InterruptSource = {
+  /** The address this program connected to. Null when this program did
+   *  not make the connection itself, as when the interrupt reached it
+   *  through a child process. */
+  address: string | null;
+  /** The labels this program gave the connection. */
+  groups: string[];
+  /** The connection's id. Null as `address` is. */
+  connection: string | null;
+  /** What the agent calls itself. For display, never for a rule. */
+  name: string;
+  /** Names of agents further along a chain. For display. */
+  via: string[];
 };
 
 /** The `interrupt` field of the handler and resolution events. */
@@ -140,6 +163,7 @@ export function interrupt<T = any>(opts: {
   runId: string;
   interruptId?: string;
   expectsValue?: boolean;
+  from?: InterruptSource;
 }): Interrupt<T> {
   return {
     type: "interrupt",
@@ -150,6 +174,7 @@ export function interrupt<T = any>(opts: {
     data: opts.data,
     runId: opts.runId,
     ...(opts.expectsValue ? { expectsValue: true } : {}),
+    ...(opts.from ? { from: opts.from } : {}),
   };
 }
 
@@ -242,6 +267,9 @@ export type InterruptInfo = {
   data: any;
   origin: string;
   expectsValue?: boolean;
+  /** Where it came from, when a child of this run raised it. A handler
+   *  reads it to tell another agent's interrupt from the program's own. */
+  from?: InterruptSource;
 };
 
 /** Maximum nested-dispatch depth for `runHandlerChain`. Each dispatch descends
@@ -689,6 +717,7 @@ function renderVerdict(
     runId: ctx.getRunId(),
     interruptId,
     expectsValue: interruptObj.expectsValue,
+    from: interruptObj.from,
   });
   run.log.interruptThrown({
     interruptId: intr.interruptId,
@@ -740,7 +769,7 @@ export async function interruptWithHandlers<T = any>(
   const interruptId = nanoid();
   // The origin dispatch of the distributed chain: gatherChainOutcome walks
   // the local segment and — in IPC mode — consults the parent and merges
-  // (the same walk every relay hop performs in handleInterruptMessage).
+  // (the same walk every relay hop performs in handleChildInterrupt).
   // The verdict is rendered LOCALLY: the parent reports, this process
   // decides. A propagated/noResponse merge renders as an Interrupt[] — in a
   // subprocess that is the pause path (the batch bubbles through the normal

@@ -141,6 +141,51 @@ describe("runRemote", () => {
     ]);
   });
 
+  describe("a decision the other agent did not take", () => {
+    const approveAll: HandlerFn = async () => ({ type: "approve", value: "ok" });
+    const taken = { status: 204, body: null };
+    const notWaiting = { status: 404, body: { error: "no longer waiting" } };
+    const COULD_NOT_TELL = `The agent at \`${ADDRESS}\` could not be told this program's answer to its interrupt.`;
+
+    it("is sent once more, and the call carries on when that one is taken", async () => {
+      let posts = 0;
+      const { run, seen } = callerOn(
+        {
+          "POST /call/greet": stream([asks("intr-1"), result("done")]),
+          "POST /decisions": () => {
+            posts += 1;
+            return posts === 1 ? "unreachable" : taken;
+          },
+        },
+        { handlers: [approveAll] },
+      );
+      expect(await runRemote(run, held, greet)).toBe("done");
+      await settle();
+      const decision = { interruptId: "intr-1", outcome: { kind: "approved", value: "ok" } };
+      expect(decisionsIn(seen)).toEqual([decision, decision]);
+    });
+
+    // The other run would wait for the decision until its deadline, and
+    // this side would read the stream that whole time.
+    it.each([
+      ["nothing answers", "unreachable" as ScriptedRoute],
+      ["the agent says it is not waiting", notWaiting as ScriptedRoute],
+    ])("fails the call at once when %s twice", async (_label, route) => {
+      const { run, ctx, seen } = callerOn(
+        {
+          "POST /call/greet": { status: 200, chunks: asLines([asks("intr-1")]), staysOpen: true },
+          "POST /decisions": route,
+        },
+        { handlers: [approveAll] },
+      );
+      await expect(runRemote(run, held, greet)).rejects.toThrow(COULD_NOT_TELL);
+      expect(decisionsIn(seen)).toHaveLength(2);
+      // The request is dropped, which stops the other agent's run.
+      expect(seen[0].signal?.aborted).toBe(true);
+      expect(JSON.stringify(ctx.stateStack.lastFrame().locals)).not.toContain("intr-1");
+    });
+  });
+
   it("counts the other agent's spend as the caller's own", async () => {
     const { run, ctx } = callerOn({
       "POST /call/greet": stream([usage(0.25), usage(0.25), result("ok")]),

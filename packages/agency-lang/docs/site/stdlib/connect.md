@@ -107,7 +107,7 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L138))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L157))
 
 ### AvatarInfo
 
@@ -128,7 +128,7 @@ export type AvatarInfo = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L147))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L166))
 
 ### AgentIdentity
 
@@ -145,7 +145,7 @@ export type AgentIdentity = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L155))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L174))
 
 ### Connection
 
@@ -182,7 +182,7 @@ export type Connection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L172))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L191))
 
 ### ConnectionStatus
 
@@ -201,7 +201,7 @@ What the other agent says about a connection.
 export type ConnectionStatus = "accepted" | "refused" | "unreachable"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L273))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L332))
 
 ### Avatar
 
@@ -217,7 +217,7 @@ export type Avatar = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L287))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L346))
 
 ### OtherAgent
 
@@ -234,22 +234,58 @@ export type OtherAgent = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L427))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L486))
 
 ## Effects
 
 ### std::connect
 
-Raised before this program connects to another agent. `scopes` are the
-  scopes it will ask that agent for, and `groups` are this program's own
-  labels for the agent.
+Raised before this program connects to another agent, when it asks
+  that agent for no scope and gives it no group. A connect that does
+  either raises `std::connectWithScopes` in its place.
 
 ```ts
-/** Raised before this program connects to another agent. `scopes` are the
-  scopes it will ask that agent for, and `groups` are this program's own
-  labels for the agent. */
+/** Raised before this program connects to another agent, when it asks
+  that agent for no scope and gives it no group. A connect that does
+  either raises `std::connectWithScopes` in its place. */
 @always(address)
 effect std::connect {
+  address: string;
+  name: string;
+  callback?: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L107))
+
+### std::connectWithScopes
+
+Raised in place of `std::connect` when the program asks the other agent
+  for a scope, or gives it a group. `scopes` are the scopes it will ask
+  for, and `groups` are this program's own labels for the agent.
+
+  It is an effect of its own so that nothing which approves `std::connect`
+  approves it: a rule saved for an address, an "always approve", or a
+  handler. With `parent`, the other agent's interrupts come to this
+  program, and a group is what a `from.group` rule in the policy matches.
+  So an "always approve" here pins the scopes and the groups as well as
+  the address, each list item by item and in order.
+
+```ts
+/**
+  Raised in place of `std::connect` when the program asks the other agent
+  for a scope, or gives it a group. `scopes` are the scopes it will ask
+  for, and `groups` are this program's own labels for the agent.
+
+  It is an effect of its own so that nothing which approves `std::connect`
+  approves it: a rule saved for an address, an "always approve", or a
+  handler. With `parent`, the other agent's interrupts come to this
+  program, and a group is what a `from.group` rule in the policy matches.
+  So an "always approve" here pins the scopes and the groups as well as
+  the address, each list item by item and in order.
+*/
+@always(address, scopes, groups)
+effect std::connectWithScopes {
   address: string;
   name: string;
   callback?: string;
@@ -258,7 +294,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L107))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L126))
 
 ### std::agentCall
 
@@ -274,7 +310,7 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L117))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L136))
 
 ### std::incomingConnection
 
@@ -299,7 +335,7 @@ effect std::incomingConnection {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L129))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L148))
 
 ### std::agents::askAgent
 
@@ -321,7 +357,7 @@ effect std::agents::askAgent {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L448))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L507))
 
 ## Constants
 
@@ -336,7 +372,7 @@ Other agents may be running on this machine. listAgents names them and says what
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L455))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L514))
 
 ## Functions
 
@@ -351,7 +387,7 @@ connect(
   allowHttp: boolean = false,
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect>
+): Result<Connection> raises <std::connect, std::connectWithScopes>
 ```
 
 Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
@@ -374,6 +410,10 @@ A key is not sent over `http://` to another machine, where anyone on
   `from.group`, and the rule then applies to the interrupts of every
   agent you gave that label.
 
+  A connect with a scope or a group raises `std::connectWithScopes` in
+  place of `std::connect`, so nothing that approves a plain connect to
+  an address approves one of these.
+
 **Parameters:**
 
 | Name | Type | Default | Description |
@@ -388,11 +428,11 @@ A key is not sent over `http://` to another machine, where anyone on
 
 **Returns:** `Result<Connection>`
 
-**Throws:** `std::connect`
+**Throws:** `std::connect`, `std::connectWithScopes`
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L200))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L223))
 
 ### checkConnection
 
@@ -412,7 +452,7 @@ Ask the other agent whether it still accepts a connection. Use it after a call f
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L276))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L335))
 
 ### getAvatar
 
@@ -440,7 +480,7 @@ It raises no interrupt, as `checkConnection` raises none: it runs
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L300))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L359))
 
 ### tool
 
@@ -463,7 +503,7 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L311))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L370))
 
 ### chat
 
@@ -492,7 +532,7 @@ The same as `tool(connection, "chat")` and a call of that tool with
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L349))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L408))
 
 ### connectByName
 
@@ -502,7 +542,7 @@ connectByName(
   callerName: string = "",
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect>
+): Result<Connection> raises <std::connect, std::connectWithScopes>
 ```
 
 Connect to another agent running on this machine, by its name from listAgents. Fails, and asks nothing, when no agent by that name is running.
@@ -522,11 +562,11 @@ Connect to an agent in the list on this machine, by the agent's name.
 
 **Returns:** `Result<Connection>`
 
-**Throws:** `std::connect`
+**Throws:** `std::connect`, `std::connectWithScopes`
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L404))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L463))
 
 ### listAgents
 
@@ -543,7 +583,7 @@ The list a model reads to choose which agent to ask. It never holds a
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L436))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L495))
 
 ### askAgent
 
@@ -595,8 +635,8 @@ The tool to give a model. `callerName` is your program's own name, as
 
 **Returns:** `Result<string>`
 
-**Throws:** `std::agents::askAgent`, `std::connect`, `std::agentCall`
+**Throws:** `std::agents::askAgent`, `std::agentCall`, `std::connect`, `std::connectWithScopes`
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L523))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L582))

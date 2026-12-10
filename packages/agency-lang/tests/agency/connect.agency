@@ -1,6 +1,7 @@
 // std::connect connect(): the checks that need no other agent. The cases
 // that talk to a real agent are in tests/agency-js/agent-connect.
 import { connect, getAvatar } from "std::connect"
+import { buildScopedMatch, checkPolicy } from "std::policy"
 
 // Nothing listens on port 1, so a request that was sent comes back as
 // "Could not reach". A rejected connect must not get that far.
@@ -113,8 +114,9 @@ export node interruptShowsAddressAndNotKey(): string {
   }
 }
 
-// The interrupt also names the scopes the program will ask for, and its
-// own groups for the agent, so whoever approves the connection sees both.
+// A connect that asks for a scope or gives a group raises
+// std::connectWithScopes in place of std::connect. Its interrupt names
+// the scopes and the groups, so whoever approves the connection sees both.
 export node interruptShowsScopesAndGroups(): string {
   handle {
     const result = connect(NOWHERE, name: "tester", scopes: ["parent"], groups: ["daytona", "ticket-482"])
@@ -123,14 +125,44 @@ export node interruptShowsScopesAndGroups(): string {
     }
     return "connected"
   } with (intr) {
-    if (intr.effect == "std::connect") {
+    if (intr.effect == "std::connectWithScopes") {
       return reject("scopes ${intr.data.scopes.join(",")}, groups ${intr.data.groups.join(",")}")
     }
+    return reject("raised ${intr.effect}")
   }
 }
 
-// A connect that names neither shows two empty lists.
-export node interruptShowsNoScopesByDefault(): string {
+// The effect a connect raises: std::connectWithScopes for a scope, for a
+// group, and for both. A group alone counts, because a group is what a
+// `from.group` rule in the policy matches.
+def effectRaisedFor(scopes: string[], groups: string[]): string {
+  handle {
+    const result = connect(NOWHERE, name: "tester", scopes: scopes, groups: groups)
+    if (result is failure(err)) {
+      if (err.includes("std::connectWithScopes")) {
+        return "std::connectWithScopes"
+      }
+      if (err.includes("std::connect")) {
+        return "std::connect"
+      }
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    return reject("raised ${intr.effect}")
+  }
+}
+
+export node effectForEachKindOfConnect(): string {
+  const plain = effectRaisedFor([], [])
+  const scoped = effectRaisedFor(["parent"], [])
+  const grouped = effectRaisedFor([], ["daytona"])
+  return "plain ${plain}, scope ${scoped}, group ${grouped}"
+}
+
+// A plain connect's interrupt has the fields it always had, and no
+// others: a rule or a handler written for it never sees a scope.
+export node plainConnectHasNoScopeFields(): string {
   handle {
     const result = connect(NOWHERE, name: "tester")
     if (result is failure(err)) {
@@ -139,9 +171,68 @@ export node interruptShowsNoScopesByDefault(): string {
     return "connected"
   } with (intr) {
     if (intr.effect == "std::connect") {
-      return reject("${intr.data.scopes.length} scopes, ${intr.data.groups.length} groups")
+      return reject("fields ${Object.keys(intr.data).sort().join(",")}")
     }
   }
+}
+
+// A rule that approves std::connect for an address, as an "always
+// approve" for a plain connect saves it.
+const CONNECT_RULE = {
+  "std::connect": [{ match: { address: NOWHERE }, action: "approve" }]
+}
+
+// Connects under the rule alone. "sent" when the rule approved the
+// connect, so a request went out to nothing. "asked" when it did not.
+def underConnectRule(scopes: string[], groups: string[]): string {
+  handle {
+    const result = connect(NOWHERE, name: "tester", scopes: scopes, groups: groups)
+    if (result is failure(err)) {
+      if (err.includes("the rule did not approve")) {
+        return "asked"
+      }
+      if (err.includes("Could not reach")) {
+        return "sent"
+      }
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (checkPolicy(CONNECT_RULE, intr).type == "approve") {
+      return approve()
+    }
+    return reject("the rule did not approve")
+  }
+}
+
+// The rule approves a plain connect to the address, and nothing more: not
+// a connect to it that asks for `parent`, and not one that gives a group.
+export node connectRuleDoesNotApproveScopes(): string {
+  const plain = underConnectRule([], [])
+  const scoped = underConnectRule(["parent"], [])
+  const grouped = underConnectRule([], ["daytona"])
+  return "plain ${plain}, scope ${scoped}, group ${grouped}"
+}
+
+// An "always approve" for a connect with scopes pins the address, the
+// scopes and the groups, so it covers that connect and no wider one.
+export node alwaysPinsScopesAndGroups(): string {
+  const asked = {
+    effect: "std::connectWithScopes",
+    data: { address: NOWHERE, name: "tester", callback: null, scopes: ["parent"], groups: ["daytona"] }
+  }
+  const match = buildScopedMatch(asked, {})
+  const policy = { "std::connectWithScopes": [{ match: match, action: "approve" }] }
+  const same = checkPolicy(policy, asked).type
+  const otherGroup = checkPolicy(policy, {
+    effect: "std::connectWithScopes",
+    data: { address: NOWHERE, name: "tester", callback: null, scopes: ["parent"], groups: ["trusted"] }
+  }).type
+  const noScope = checkPolicy(policy, {
+    effect: "std::connectWithScopes",
+    data: { address: NOWHERE, name: "tester", callback: null, scopes: [], groups: ["daytona"] }
+  }).type
+  return "pins ${Object.keys(match).sort().join(",")}: same ${same}, other group ${otherGroup}, no scope ${noScope}"
 }
 
 // Text that is not a web address fails before anything is asked.

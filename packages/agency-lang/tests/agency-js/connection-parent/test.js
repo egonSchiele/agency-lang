@@ -19,6 +19,7 @@ import {
 } from "./agent.js";
 import { charges } from "./spend.js";
 import { memoryHost } from "../../../dist/lib/host/memoryHost.js";
+import { isServedRunOf } from "../../../dist/lib/runtime/connections/messages.js";
 import { startListener } from "../../../dist/lib/serve/agent/agentServer.js";
 import { fileConnectionStore } from "../../../dist/lib/serve/agent/connectionStore.js";
 import { createAgentHandler } from "../../../dist/lib/serve/agent/createAgentHandler.js";
@@ -173,10 +174,13 @@ results.surfaced = {
   hasTheCallersCheckpoint: surfaced[0].checkpoint !== undefined,
   // The agent's checkpoint never left it.
   holdsTheAgentsCheckpoint: "checkpoint" in theAgentsOwn,
-  // One trace: the id the caller sent is its run's, and the agent's run
-  // took it as its own.
+  // One trace to read: the id the caller sent is its run's, and the
+  // agent's run has an id of its own that starts with it. It is never the
+  // caller's id itself, or two calls made at once would be two runs with
+  // one id in the agent's process.
   callerSentItsRunId: lastCall.trace === surfaced[0].runId,
-  agentsRunHasTheCallersId: theAgentsOwn.runId === surfaced[0].runId,
+  agentsRunIdStartsWithTheCallers: isServedRunOf(theAgentsOwn.runId, surfaced[0].runId),
+  agentsRunHasAnIdOfItsOwn: theAgentsOwn.runId !== surfaced[0].runId,
 };
 
 // Answered after a JSON round trip, by a process that has nothing but
@@ -199,8 +203,10 @@ results.answeredTwice = text((await respondToInterrupts(JSON.parse(saved), [appr
 // `via`. The caller named this connection's group "workers".
 lying = true;
 const lied = await run("surfaces", {});
+// The program connects with a scope and a group, which raises
+// `std::connectWithScopes` and never `std::connect`.
 const policyFor = (write) => ({
-  "std::connect": [{ action: "approve" }],
+  "std::connectWithScopes": [{ action: "approve" }],
   "std::agentCall": [{ action: "approve" }],
   "std::write": [write],
 });
@@ -240,6 +246,23 @@ results.underEachPolicy = {
     action: "approve",
   }),
   rejectByGroup: await underPolicy({ match: { "from.group": "daytona" }, action: "reject" }),
+  // A rule that approves a plain connect to this address, as an "always
+  // approve" saves one, does not approve the connect that asks for the
+  // scope and names the group. So the rule for the group below it never
+  // gets to approve this agent's write.
+  aRuleForAPlainConnect: pausedOn(
+    await run(
+      "writeUnderPolicy",
+      { group: "daytona" },
+      {
+        policy: {
+          "std::connect": [{ match: { address }, action: "approve" }],
+          "std::agentCall": [{ action: "approve" }],
+          "std::write": [{ match: { "from.group": "daytona" }, action: "approve" }],
+        },
+      },
+    ),
+  ),
 };
 
 // A chat turn pauses and resumes as a tool does.

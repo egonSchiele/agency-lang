@@ -22,6 +22,23 @@ node askTwice(name: string) {
   }
 }
 
+// A question with a group. The connect then raises std::connectWithScopes
+// in place of std::connect, and askAgent approves that one too: it names
+// the agent just approved, and the scopes and groups askAgent was given.
+node askWithAGroup(name: string) {
+  let seen: string[] = []
+  handle {
+    const reply = askAgent(name, "one", groups: ["local"])
+    return { answered: reply is success, seen: seen }
+  } with (intr) {
+    seen = [...seen, intr.effect]
+    if (intr.effect == "std::agents::askAgent") {
+      return approve()
+    }
+    return pass()
+  }
+}
+
 // A rejection of the connection from outside still wins over askAgent's
 // own approval.
 node connectRejected(name: string): string {

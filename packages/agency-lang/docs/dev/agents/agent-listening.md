@@ -312,6 +312,12 @@ entry it read for this call, and passes on everything else. Every other
 handler still sees both effects, and a rejection from any of them still
 wins.
 
+When `askAgent` was given `scopes` or `groups`, its connect raises
+`std::connectWithScopes` in place of `std::connect`. `askAgent` approves
+that one for the same address, and only with the scopes and groups it was
+given. See "`connect`" in `docs/dev/hosting/agent-connections.md` for why
+it is an effect of its own.
+
 ### Connections
 
 `askAgent` keeps the connection to each agent, by name, in

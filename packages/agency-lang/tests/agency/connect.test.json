@@ -10,16 +10,37 @@
     },
     {
       "nodeName": "interruptShowsScopesAndGroups",
-      "description": "The std::connect interrupt shows the scopes asked for and the caller's groups",
+      "description": "A connect with scopes raises std::connectWithScopes, which shows the scopes asked for and the caller's groups",
       "input": "",
       "expectedOutput": "\"scopes parent, groups daytona,ticket-482\"",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
-      "nodeName": "interruptShowsNoScopesByDefault",
-      "description": "A connect that names no scopes and no groups shows two empty lists",
+      "nodeName": "effectForEachKindOfConnect",
+      "description": "A plain connect raises std::connect, and one with a scope or a group raises std::connectWithScopes",
       "input": "",
-      "expectedOutput": "\"0 scopes, 0 groups\"",
+      "expectedOutput": "\"plain std::connect, scope std::connectWithScopes, group std::connectWithScopes\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "plainConnectHasNoScopeFields",
+      "description": "A plain connect's interrupt has an address, a callback and a name, and no scopes or groups",
+      "input": "",
+      "expectedOutput": "\"fields address,callback,name\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "connectRuleDoesNotApproveScopes",
+      "description": "A policy rule that approves std::connect for an address does not approve a connect to it that asks for parent or gives a group",
+      "input": "",
+      "expectedOutput": "\"plain sent, scope asked, group asked\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "alwaysPinsScopesAndGroups",
+      "description": "An always-approve rule for std::connectWithScopes pins the address, the scopes and the groups",
+      "input": "",
+      "expectedOutput": "\"pins address,groups,scopes: same approve, other group propagate, no scope propagate\"",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {

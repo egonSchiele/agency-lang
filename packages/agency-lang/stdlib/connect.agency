@@ -97,14 +97,33 @@ export type Caller = {
   callback: string | null
 }
 
-// None of these three effects is in an effect set: a rule that approves a
+// None of these four effects is in an effect set: a rule that approves a
 // group of ordinary effects must not approve talking to another agent.
 
-/** Raised before this program connects to another agent. `scopes` are the
-  scopes it will ask that agent for, and `groups` are this program's own
-  labels for the agent. */
+/** Raised before this program connects to another agent, when it asks
+  that agent for no scope and gives it no group. A connect that does
+  either raises `std::connectWithScopes` in its place. */
 @always(address)
 effect std::connect {
+  address: string;
+  name: string;
+  callback: string | null
+}
+
+/**
+  Raised in place of `std::connect` when the program asks the other agent
+  for a scope, or gives it a group. `scopes` are the scopes it will ask
+  for, and `groups` are this program's own labels for the agent.
+
+  It is an effect of its own so that nothing which approves `std::connect`
+  approves it: a rule saved for an address, an "always approve", or a
+  handler. With `parent`, the other agent's interrupts come to this
+  program, and a group is what a `from.group` rule in the policy matches.
+  So an "always approve" here pins the scopes and the groups as well as
+  the address, each list item by item and in order.
+*/
+@always(address, scopes, groups)
+effect std::connectWithScopes {
   address: string;
   name: string;
   callback: string | null;
@@ -195,7 +214,11 @@ export type Connection = {
   `groups` are your own labels for the agent, such as `["daytona"]`. They
   are never sent to it. A rule in your policy names a group with
   `from.group`, and the rule then applies to the interrupts of every
-  agent you gave that label. */
+  agent you gave that label.
+
+  A connect with a scope or a group raises `std::connectWithScopes` in
+  place of `std::connect`, so nothing that approves a plain connect to
+  an address approves one of these. */
 @capabilities(network)
 export def connect(
   address | url: string,
@@ -205,7 +228,7 @@ export def connect(
   allowHttp: boolean = false,
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect> {
+): Result<Connection> raises <std::connect, std::connectWithScopes> {
   """
   Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
 
@@ -232,15 +255,7 @@ export def connect(
   if (callback != "") {
     shownCallback = callback
   }
-  // The key is left out of the interrupt's data: it is a secret, and the
-  // data is shown to whoever answers.
-  return interrupt std::connect("Connect to the agent at ${address}?", {
-    address: address,
-    name: name,
-    callback: shownCallback,
-    scopes: scopes,
-    groups: groups
-  })
+  askToConnect(address, name, shownCallback, scopes, groups)?
   const opened = try _connect(address, name, key, callback, allowHttp, groups)
   if (opened is failure(reason)) {
     return failedWith(reason)
@@ -254,6 +269,50 @@ export def connect(
     return failedWith(reason)
   }
   return scoped
+}
+
+/** Raises the interrupt for one connect: `std::connect` for a plain one,
+  and `std::connectWithScopes` for one that asks for a scope or gives a
+  group. A plain connect's data has no `scopes` and no `groups`, as it had
+  before either existed. It takes no key: the key is a secret, the data is
+  shown to whoever answers, and a rejection records these arguments. */
+def askToConnect(
+  address: string,
+  name: string,
+  callback: string | null,
+  scopes: string[],
+  groups: string[],
+): Result<boolean> raises <std::connect, std::connectWithScopes> {
+  if (scopes.length == 0 && groups.length == 0) {
+    return interrupt std::connect("Connect to the agent at ${address}?", {
+      address: address,
+      name: name,
+      callback: callback
+    })
+    return success(true)
+  }
+  return interrupt std::connectWithScopes(connectWithScopesQuestion(address, scopes, groups), {
+    address: address,
+    name: name,
+    callback: callback,
+    scopes: scopes,
+    groups: groups
+  })
+  return success(true)
+}
+
+/** What `std::connectWithScopes` asks, with the scopes and the groups in
+  the sentence, so a prompt that shows only the message still shows them. */
+def connectWithScopesQuestion(address: string, scopes: string[], groups: string[]): string {
+  let asked = "none"
+  if (scopes.length > 0) {
+    asked = scopes.join(", ")
+  }
+  let given = "none"
+  if (groups.length > 0) {
+    given = groups.join(", ")
+  }
+  return "Connect to the agent at ${address}? Scopes to ask it for: ${asked}. Your groups for it: ${given}."
 }
 
 /** A failure built in a function whose only argument is the reason. A
@@ -378,7 +437,7 @@ def connectTo(
   callerName: string,
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect> {
+): Result<Connection> raises <std::connect, std::connectWithScopes> {
   const connected = connect(
     entry.address,
     name: callerName,
@@ -406,7 +465,7 @@ export def connectByName(
   callerName: string = "",
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect> {
+): Result<Connection> raises <std::connect, std::connectWithScopes> {
   """
   Connect to another agent running on this machine, by its name from listAgents. Fails, and asks nothing, when no agent by that name is running.
 
@@ -565,10 +624,35 @@ export def askAgent(
     if (intr.from != null) {
       return pass()
     }
-    const isThisAgent = intr.data.address == entry.address
-    if (isThisAgent && (intr.effect == "std::connect" || intr.effect == "std::agentCall")) {
+    if (intr.data.address != entry.address) {
+      return pass()
+    }
+    if (intr.effect == "std::connect" || intr.effect == "std::agentCall") {
       return approve()
+    }
+    // A connect with scopes or groups is approved only with the ones this
+    // call was given, which its caller bound. No other is made in here
+    // today. The check keeps a later change from getting one approved.
+    if (intr.effect == "std::connectWithScopes") {
+      if (sameItems(intr.data.scopes, scopes) && sameItems(intr.data.groups, groups)) {
+        return approve()
+      }
     }
     return pass()
   }
+}
+
+/** Whether two lists hold the same items in the same order. */
+def sameItems(first: string[], second: string[]): boolean {
+  if (first.length != second.length) {
+    return false
+  }
+  let index = 0
+  while (index < first.length) {
+    if (first[index] != second[index]) {
+      return false
+    }
+    index = index + 1
+  }
+  return true
 }

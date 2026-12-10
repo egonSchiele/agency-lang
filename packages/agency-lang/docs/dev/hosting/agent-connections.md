@@ -70,7 +70,7 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/serve/agent/provesName.ts` | Checking a caller's key against a held key or a held hash. |
 | `lib/cli/serveAgent.ts` | `agency listen`. |
 | `lib/serve/agent/listen.ts` | `listen`: serve a program on 127.0.0.1 and add it to the list of agents on this machine. Exported from `agency-lang/serve`. See `docs/dev/agents/agent-listening.md`. |
-| `stdlib/connect.agency` | `std::connect`: `connect`, `tool`, the `Caller` and `Connection` types, and the three effects. |
+| `stdlib/connect.agency` | `std::connect`: `connect`, `tool`, the `Caller` and `Connection` types, and the four effects. |
 
 ## The `public` modifier
 
@@ -1073,12 +1073,42 @@ does everywhere.
 ### `connect`
 
 `connect` checks that the address is an `http` or `https` URL, raises
-`std::connect`, sends Connect, and sends List. The address check comes
+its interrupt, sends Connect, and sends List. The address check comes
 before the raise, so nobody is asked to approve text that is not an
-address. The interrupt's data has the address, the name, the callback,
-the scopes the program will ask for, and its groups for the agent. It
-does not have the key, which is a secret, and the data is shown to
-whoever answers.
+address. The interrupt's data does not have the key, which is a secret,
+and the data is shown to whoever answers.
+
+**Which interrupt it raises** depends on `scopes` and `groups`
+(`askToConnect` in `stdlib/connect.agency`):
+
+| The call | The effect | Its data | Its `@always` pins |
+| --- | --- | --- | --- |
+| Both lists empty | `std::connect` | address, name, callback | `address` |
+| A scope or a group | `std::connectWithScopes` | address, name, callback, scopes, groups | `address`, `scopes`, `groups` |
+
+- **Why two effects.** `groups` is what a `from.group` rule matches, and
+  `parent` brings the other agent's interrupts here. Were both in
+  `std::connect`, a rule saved for a plain connect to an address, such as
+  `{ "match": { "address": "http://mini:8700" }, "action": "approve" }`,
+  would also approve a connect to it with any group. A model given
+  `connect` as a tool could then label any agent into a trusted group
+  with nobody asked. Pinning more fields in `@always` would not cover a
+  rule that was already saved. A second effect does: nothing written for
+  `std::connect` matches it.
+- **A plain connect's data has no `scopes` and no `groups` key,** as
+  before either existed. So a handler or a rule that reads the data of
+  `std::connect` never sees one.
+- **The lists are pinned whole,** item by item and in order
+  (`fieldPattern` in `interruptPromptOptions.ts`). A rule saved for
+  `scopes: ["parent"], groups: ["daytona"]` does not match a connect
+  with another group, with two groups, or with none.
+- **Neither effect is in an effect set.**
+- **What approves on the program's behalf.** `askAgent`'s handler
+  approves `std::connectWithScopes` only for the address of the agent it
+  is asking, and only when the interrupt's scopes and groups are the ones
+  `askAgent` was given. Those are meant to be bound with `.partial`, as
+  the `talktest` brain binds them to empty lists. A host's own handler
+  that approves `std::connect` by name does not approve the new effect.
 
 It returns a `Connection`: the address, the connection id, `offered`,
 which is the name and description of each tool, `chat`, which says
@@ -1356,10 +1386,33 @@ site does, and leaves its step not done. So a resume calls
   connected to, its own groups, the connection's id, and the agent's
   name, or the address when it gave none. The shared handler stamps it on
   every interrupt as `from`. No line is rewritten.
-- `sendDecision` posts to `/decisions` and is not waited for.
+- `sendDecision` posts to `/decisions` and is not waited for
+  (`deliverDecision` in `remoteRun.ts`).
 - `abort` drops the request and ends the call with the error. A cost
   guard that trips on the agent's spend gets here, and so does a callback
-  that cancels.
+  that cancels, and so does a decision the other agent did not take.
+
+**A decision the other agent did not take.** `sendDecision` in
+`agentClient.ts` returns whether the reply was a 204. On anything else,
+which is no answer, a 404, or any other status, `deliverDecision` sends
+it once more. When that fails too it calls `abort`, and the call fails
+with "The agent at … could not be told this program's answer to its
+interrupt."
+
+- **Why.** The other run waits for the decision until its deadline,
+  thirty minutes after the call arrived, and then counts a rejection.
+  One lost request would turn an approval into that wait and a
+  rejection, with this side reading the stream all the while and nothing
+  to say why.
+- **Each try waits at most 30 seconds,** so the call fails within about
+  a minute.
+- **Nothing is done for a call that has ended or been cancelled.** No
+  run waits for the decision then.
+- **A known edge.** When the first request reaches the other agent and
+  only its reply is lost, the second gets a 404, because the run has
+  its answer and no longer waits. The call fails though the decision
+  arrived. The other run is stopped when the request is dropped, so
+  nothing carries on unseen.
 
 Each line is handed over as it arrives and is not awaited. An interrupt's
 chain can take as long as a handler does, and the lines behind it must
@@ -1399,8 +1452,12 @@ next Chat replaced, and a connection that is no longer welcome.
 
 **The two headers.** A call and an answer send:
 
-- `x-agency-trace`: the caller's run id, so the other agent's run logs
-  under the caller's trace.
+- `x-agency-trace`: the caller's run id. The other agent's run takes an
+  id that starts with it, `<caller's run id>-<10 characters>`, so a
+  reader finds that run's events from the caller's id
+  (`isServedRunOf` in `messages.ts`). The caller sends the same value on
+  every call of one run, and each call's run still has an id of its own.
+  See "`x-agency-trace`" under "A caller as the parent".
 - `x-agency-callbacks`: the callbacks the caller would fire
   (`callbacksToAskFor`). It is the walk a forwarded event's fire makes:
   global hooks, callbacks on the run's whole stack, top-level ones, and

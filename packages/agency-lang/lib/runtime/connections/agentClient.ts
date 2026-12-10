@@ -636,24 +636,27 @@ export async function requestScopes(
 }
 
 /** Sends the other agent this run's chain outcome for one interrupt it
- *  asked about. It never throws and reports nothing: a run that got no
- *  decision counts that as a rejection when its caller's request ends. */
+ *  asked about. Returns whether the other agent took it, which it says
+ *  with a 204. False for any other reply, such as the 404 of a run that
+ *  no longer waits, and when nothing answered. It never throws. */
 export async function sendDecision(
   deps: AgentClientDeps,
   held: HeldConnection,
   decision: DecisionRequest,
-): Promise<void> {
+): Promise<boolean> {
   try {
-    await send(deps, held.address, {
+    const answer = await send(deps, held.address, {
       method: "POST",
       path: "/decisions",
       limitMs: HANDSHAKE_LIMIT_MS,
       held,
       body: decision,
     });
+    return answer.kind === "reply" && answer.status === 204;
   } catch {
     // The run was cancelled while this was sent. Its call is dropped too,
     // which tells the other agent that no decision is coming.
+    return false;
   }
 }
 
@@ -666,7 +669,8 @@ export type ParentHeaders = {
   /** The callbacks this run has registered, so only those events are
    *  sent. Undefined asks for every one, and an empty list for none. */
   callbacks?: string[];
-  /** This run's trace id, which the other agent's run logs under. */
+  /** This run's trace id. The other agent's run takes an id that starts
+   *  with it (`servedRunId`), so its logs are found from this one. */
   trace?: string;
 };
 

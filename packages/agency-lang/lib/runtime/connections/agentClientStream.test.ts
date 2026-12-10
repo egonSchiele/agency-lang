@@ -355,15 +355,17 @@ describe("openAnswers", () => {
 describe("sendDecision", () => {
   it("posts the outcome for one interrupt", async () => {
     const { deps, seen } = scripted({ "POST /decisions": { status: 204, body: null } });
-    await sendDecision(deps, held, { interruptId: "intr-1", outcome: { kind: "noResponse" } });
+    const decision = { interruptId: "intr-1", outcome: { kind: "noResponse" as const } };
+    expect(await sendDecision(deps, held, decision)).toBe(true);
     expect(seen[0].body).toEqual({ interruptId: "intr-1", outcome: { kind: "noResponse" } });
     expect(seen[0].headers["X-Agency-Connection"]).toBe(held.id);
   });
 
-  it("does not throw when nobody waits, or nothing answers", async () => {
+  it("says the decision was not taken when nobody waits, or nothing answers", async () => {
+    const decision = { interruptId: "a", outcome: { kind: "propagated" as const } };
     const gone = scripted({ "POST /decisions": { status: 404, body: { error: "no" } } });
-    await sendDecision(gone.deps, held, { interruptId: "a", outcome: { kind: "propagated" } });
+    expect(await sendDecision(gone.deps, held, decision)).toBe(false);
     const down = scripted({ "POST /decisions": "unreachable" });
-    await sendDecision(down.deps, held, { interruptId: "a", outcome: { kind: "propagated" } });
+    expect(await sendDecision(down.deps, held, decision)).toBe(false);
   });
 });

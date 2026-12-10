@@ -108,10 +108,10 @@ What `tool` returns is an ordinary function, so you can call it or give it to `l
 
 Each of these raises an [interrupt](/guide/interrupts) on the calling side, which the caller's own handlers and policy answer:
 
-- `connect` raises `std::connect`, with the address, the name you gave, and the scopes and groups you passed.
+- `connect` raises `std::connect`, with the address and the name you gave.
 - A call raises `std::agentCall`, with the address, the tool's name, and the arguments.
 
-`connect` takes two more arguments, `scopes` and `groups`. They are for an agent that lets your program answer its interrupts. See [Running an agent you own somewhere else](#running-an-agent-you-own-somewhere-else).
+`connect` takes two more arguments, `scopes` and `groups`. They are for an agent that lets your program answer its interrupts. A `connect` that passes either one raises `std::connectWithScopes` in place of `std::connect`. See [Running an agent you own somewhere else](#running-an-agent-you-own-somewhere-else).
 
 ### Keys and plain HTTP
 
@@ -474,7 +474,7 @@ node main() {
 
 `listAgents` returns the name, the description and the folder of each program in the list that is running. It never returns a key. It leaves out the program that calls it.
 
-`connectByName` reads the port and the key from `bmo.json`, and calls `connect` with them. So it raises `std::connect`, with the address. When no program named `bmo` is running, it fails and raises nothing.
+`connectByName` reads the port and the key from `bmo.json`, and calls `connect` with them. So it raises `std::connect`, with the address, or `std::connectWithScopes` when you pass it `scopes` or `groups`. When no program named `bmo` is running, it fails and raises nothing.
 
 `callerName` is your own name, as the other agent sees it. In `connect`, the same thing is called `name`.
 
@@ -495,7 +495,7 @@ Before each message goes out, `askAgent` asks you: "Ask the agent bmo?" The effe
 
 After you approve, `askAgent` reads the list again. It goes on only when the same process still has the name, in the same folder. When the agent restarted while you were being asked, it fails with "bmo restarted while you were being asked, so nothing was sent. Ask again." When the name is gone, it fails with "No agent named bmo is running". So a question you answer much later is never sent to a port the agent has left. `askAgent` reads the key only at this point, so a checkpoint taken while the question waits holds no key.
 
-Then `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. Your other handlers still see both, and a rejection from any of them still wins.
+Then `askAgent` connects and calls the agent. It approves the `std::connect` and `std::agentCall` interrupts for that agent's address itself. When you bound `scopes` or `groups`, the connect raises `std::connectWithScopes`, and `askAgent` approves that one only for that address with the scopes and groups you bound. Your other handlers still see each of these, and a rejection from any of them still wins.
 
 `askAgent` keeps one connection to each agent, for each `callerName`, for the rest of the run. The run's checkpoint holds it, so the other agent remembers earlier questions, even after your program restarts. It connects again in two cases:
 
@@ -591,6 +591,14 @@ node main() {
 - `scopes` asks for the scope. `connect` does not fail when it is refused, and an agent built before scopes grants none. Read `hawk.scopes` to see what you were given.
 - `groups` are your own labels for the agent. They are never sent to it. Your policy uses them, as shown below.
 - `connectByName` and `askAgent` take `scopes` and `groups` too.
+
+**A connect with a scope or a group raises `std::connectWithScopes`, and never `std::connect`.** Its data has the address, the name, the scopes, and the groups. It is an effect of its own for a reason. With `parent`, the agent's interrupts come to your program. A group is what a `from.group` rule in your policy matches, so whoever picks the group picks which rules apply to the agent. Approving a plain connection to an address must not approve either of those:
+
+- A rule for `std::connect`, and an "always approve" you gave to a plain connect, never approve `std::connectWithScopes`.
+- An "always approve" for `std::connectWithScopes` pins the address, the scopes, and the groups. It does not cover a later connect to the same address that asks for another scope or gives another group.
+- A handler that approves by effect must name `std::connectWithScopes` to approve it.
+
+So do not give `connect` to a model as a tool with `scopes` and `groups` left for the model to set, unless a person answers `std::connectWithScopes` each time. Bind them with `.partial`, as for `askAgent`.
 
 ### What the scope changes
 

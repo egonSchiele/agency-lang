@@ -32,6 +32,7 @@ import {
 } from "./agentClient.js";
 import { sourceOfConnection, type HeldConnection } from "./heldConnections.js";
 import type {
+  DecisionRequest,
   InterruptedLine,
   ResultLine,
   StreamLine,
@@ -144,11 +145,48 @@ function answersFor(segment: Segment, pause: RemotePause): WireHeldAnswer[] {
 const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
+ * Sends the other agent's run this run's outcome for one interrupt. When
+ * the other agent does not take it, this sends it once more, and when
+ * that fails too it ends the call with a failure.
+ *
+ * The other run waits for the decision until its own deadline, thirty
+ * minutes after the call arrived, and then counts a rejection. Without
+ * this, one lost request would turn an approval into that wait and a
+ * rejection, with this side reading the stream the whole time and
+ * nothing to say why.
+ *
+ * Nothing is done for a call that has already ended or been cancelled:
+ * no run waits for the decision then.
+ */
+async function deliverDecision(
+  segment: Segment,
+  session: ChildSession,
+  decision: DecisionRequest,
+): Promise<void> {
+  const { deps, held, frame } = segment;
+  const over = () => session.settled || deps.signal.aborted;
+  if ((await sendDecision(deps, held, decision)) || over()) {
+    return;
+  }
+  if ((await sendDecision(deps, held, decision)) || over()) {
+    return;
+  }
+  // The call has failed, so the frame keeps no pause to answer later.
+  clearPause(frame);
+  session.abort(
+    new Error(
+      `The agent at \`${held.address}\` could not be told this program's answer to its interrupt.`,
+    ),
+  );
+}
+
+/**
  * Reads an open reply to its end, giving each line to the handlers a
  * `run()` child's messages go to. Returns how the reply ended. Throws what
- * stopped the call when a guard tripped on the other agent's spend, or a
- * callback of this run cancelled it: the request is dropped then, which
- * stops the other agent's run.
+ * stopped the call when a guard tripped on the other agent's spend, a
+ * callback of this run cancelled it, or the other agent did not take a
+ * decision (`deliverDecision`): the request is dropped then, which stops
+ * the other agent's run.
  */
 async function follow(segment: Segment, opened: OpenCall): Promise<CallEnding> {
   const { store, branchRun, held, deps, sessions } = segment;
@@ -166,7 +204,7 @@ async function follow(segment: Segment, opened: OpenCall): Promise<CallEnding> {
     branchRun,
     settled: false,
     sendDecision: (interruptId, outcome) => {
-      void sendDecision(deps, held, { interruptId, outcome });
+      void deliverDecision(segment, session, { interruptId, outcome });
     },
     abort: (error) => {
       session.settled = true;

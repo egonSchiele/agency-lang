@@ -46,6 +46,8 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/runtime/connections/messages.ts` | The zod schema of every request and reply. Both sides import it. |
 | `lib/runtime/connections/wireTool.ts` | The two functions that convert a tool's description to and from its wire shape. |
 | `lib/runtime/connections/agentClient.ts` | The requests the calling side sends, and what each reply becomes. |
+| `lib/runtime/connections/avatar.ts` | What both sides check about a picture: its type, read from its bytes, and its hash. |
+| `lib/serve/agent/identity.ts` | The identity a handler serves, and the read of its picture file. |
 | `lib/runtime/connections/heldConnections.ts` | The connections a run holds, and how a checkpoint's list is merged in. |
 | `lib/stdlib/connect.ts` | The helpers `std::connect` calls, each reading the run. |
 | `lib/serve/agent/connectionStore.ts` | Where connections are kept. |
@@ -92,8 +94,9 @@ has no `public` in front.
 
 | Message | Route | Reply |
 | --- | --- | --- |
-| Connect | `POST /connect` | The protocol version, a connection id, and a secret. |
+| Connect | `POST /connect` | The protocol version, a connection id, a secret, and optionally who the agent is. |
 | Check | `GET /connection` | `{ connected: true }`, or the 401 every message gets for a connection that is not accepted. |
+| Avatar | `GET /avatar` | The bytes of the agent's picture, or a 404 when it has none. |
 | List | `GET /tools` | Each offered tool's name and description, and whether chat is offered. |
 | Describe | `GET /tools/<name>` | One tool's full description. |
 | Call | `POST /call/<tool>` | `{ success: true, value }` or `{ success: false, error }`. |
@@ -195,6 +198,52 @@ Both get the same 401, and the caller has to connect again.
 
 Nothing removes a connection's folder, and a connection has no age limit.
 Under a policy that approves broadly, each Connect adds one.
+
+### Who the agent is
+
+Connect's reply can say who accepted the connection:
+
+```ts
+{ agency: 1, id, secret, agent: { name, description, avatar } }
+// avatar: { type: "image/png" | "image/jpeg", bytes, hash } | null
+```
+
+A host gives the identity to `createAgentHandler` or `listen` as
+`identity: { name, description, avatarFile }`. `agency listen` builds it
+from `--name`, `--description` and `--avatar <file>`. `listen` fills in
+what is left out from the list's own name and description.
+`agency agent --listen` goes through `listen`, so it says its list name
+and description, and has no picture.
+
+- **With no identity, the reply has no `agent` field.** It is then what an
+  agent built before identities sends, byte for byte. `PROTOCOL_VERSION`
+  did not change: a caller does not check the reply strictly, so an older
+  one ignores the field.
+- **A bad identity never fails a connection.** `connectReplySchema` reads
+  an `agent` that does not fit, such as a name over 64 characters, as
+  absent (`.catch(undefined)`). The caller then gets `connection.agent ==
+  null`.
+- **The limits count characters, not UTF-16 units:** 64 for the name and
+  200 for the description. An emoji counts as one, as it does in a list
+  entry's description (`entryDescription`), so a description the list
+  accepts is never refused here.
+- **The picture is read once, when the handler is made.** A file that is
+  over 262,144 bytes, or is not a PNG or a JPEG, stops the handler from
+  being made, with the reason. A file changed later changes nothing.
+- **The type comes from the file's first bytes** (`imageTypeOf` in
+  `avatar.ts`), never from its name. An SVG can carry scripts, and one
+  named `bmo.png` must not be served.
+- **`GET /avatar` is answered from the connection alone,** as Check is. It
+  runs no node. It needs the connection's id and secret, so only a caller
+  the policy approved can fetch the picture.
+- **`listen` sets the name after the handler is made.** The list gives a
+  second copy the name `bmo-2`, and that is known only once the port is.
+  So the handler reads `config.identity` at every Connect, and
+  `startListening` replaces the name on the object it passed. It does
+  that only when the host gave no name of its own.
+- **`AgentReply` has an optional `bytes`.** A listener of an app's own
+  that serves a picture must send `bytes.data` with `bytes.type` as the
+  `Content-Type`. One that ignores the field sends `null` as JSON.
 
 ### Keys and key hashes
 
@@ -654,11 +703,60 @@ callback. It does not have the key, which is a secret, and the data is
 shown to whoever answers.
 
 It returns a `Connection`: the address, the connection id, `offered`,
-which is the name and description of each tool, and `chat`, which says
-whether the other agent offers chat. That is plain data. Connecting adds
-nothing to a model's context.
+which is the name and description of each tool, `chat`, which says
+whether the other agent offers chat, and `agent`, which is who the other
+agent says it is, or null. That is plain data. Connecting adds nothing to
+a model's context.
+
+A `Connection` in a checkpoint made before `agent` existed has no such
+field. Every reader treats a missing one as null (`_avatar` in
+`lib/stdlib/connect.ts`).
 
 A reply whose `agency` number is above `PROTOCOL_VERSION` is refused.
+
+**A key is not sent over plain HTTP to another machine.** `connect` fails
+before it raises when the address is `http://`, a key is given, and the
+host is not `127.0.0.1`, `[::1]` or `localhost` (`keyOverHttpProblem` in
+`agentClient.ts`). `allowHttp: true` is the one way past it, for a network
+that is itself private and encrypted, as a Tailscale network is.
+
+- The check is before the interrupt, like the address check. Otherwise
+  approving `std::connect` would be what sent the key in the clear.
+- `openConnection` makes the same check again, just before it sends. So
+  a caller of `_connect` other than `connect` cannot skip it. Such a
+  caller passes `allowHttp` on, or leaves it false.
+- There are no other exceptions. `127.0.0.2`, `0.0.0.0` and a private
+  address such as `192.168.1.20` all need the flag.
+- A connection with no key is not checked. Nothing secret is sent.
+- `connectByName` and `askAgent` read their address from the list of
+  agents, which is always `http://127.0.0.1:<port>`, so they pass no flag.
+- The check is in `connect` in `stdlib/connect.agency`, not in
+  `openConnection`. TypeScript that calls `openConnection` itself is not
+  checked.
+
+### `getAvatar`
+
+`getAvatar(connection)` sends `GET /avatar` and returns
+`{ type, base64 }`. It raises no effect, as `checkConnection` raises
+none: it runs nothing on the other agent, and the connection was
+approved.
+
+The other agent sent both the picture and what Connect said about it, so
+`fetchAvatar` in `agentClient.ts` treats the bytes as untrusted:
+
+- **It stops reading at 262,145 bytes** and fails (`bodyOfAtMost`). A
+  larger body is never held, whatever `Content-Length` says.
+- **The type is read from the bytes,** with the same `imageTypeOf` the
+  offering side uses, and must be the type Connect named. The reply's
+  `Content-Type` header is not read.
+- **The SHA-256 must match `connection.agent.avatar.hash`.** That shows
+  the bytes are the ones the agent described when it connected. It does
+  not show they are safe: the same agent wrote the hash.
+
+The expected type and hash come from the `Connection` value, which is in
+the checkpoint and can be edited there. That is harmless here: an edit
+can only make a fetch fail, or accept bytes that still passed the size
+and type checks.
 
 ### The connections a run holds
 

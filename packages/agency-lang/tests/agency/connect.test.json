@@ -28,6 +28,34 @@
       "input": "",
       "expectedOutput": "\"Could not reach an agent at `http://127.0.0.1:1`.\"",
       "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "keyOverHttpFailsBeforeAsking",
+      "description": "A key over plain http to another machine fails with no interrupt raised",
+      "input": "",
+      "expectedOutput": "\"That would send your key unencrypted. Use an https address, or pass allowHttp: true when the network itself is private, as a Tailscale network is.\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "allowHttpGoesOnToAsk",
+      "description": "With allowHttp: true, a key over plain http gets as far as std::connect",
+      "input": "",
+      "expectedOutput": "\"asked about http://bmo.tailnet.ts.net:8700\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "noKeyOverHttpGoesOnToAsk",
+      "description": "Plain http with no key needs no flag",
+      "input": "",
+      "expectedOutput": "\"asked about http://bmo.tailnet.ts.net:8700\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "avatarOfAConnectionNotHeld",
+      "description": "getAvatar raises nothing and fails for a connection the run does not hold",
+      "input": "",
+      "expectedOutput": "\"This run is not connected to `http://bmo.tailnet.ts.net:8700`.\"",
+      "evaluationCriteria": [{ "type": "exact" }]
     }
   ]
 }

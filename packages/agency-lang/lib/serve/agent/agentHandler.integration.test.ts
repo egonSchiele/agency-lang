@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Policy } from "../../runtime/policy.js";
 import {
@@ -535,6 +538,78 @@ describe("the agent handler", () => {
     await expect(
       createAgentHandler(fixture.compiledPath("plainTools"), { policy: OPEN_DOOR }),
     ).rejects.toThrow("This program has no public `tools` node.");
+  });
+
+  describe("who the agent is", () => {
+    // The first bytes of every PNG, and a few more.
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+
+    function pictureFile(): string {
+      const file = path.join(fixture.dir, "bmo.png");
+      fs.writeFileSync(file, PNG);
+      return file;
+    }
+
+    it("is left out of Connect's reply when the handler was given no identity", async () => {
+      const agent = await offering();
+      const reply = await agent.connect("tester");
+      expect(Object.keys(reply.body).sort()).toEqual(["agency", "id", "secret"]);
+    });
+
+    it("is in Connect's reply when the handler was given one", async () => {
+      const agent = await offering({ identity: { name: "BMO", description: "Knows workouts." } });
+      const reply = await agent.connect("tester");
+      expect(reply.body.agent).toEqual({
+        name: "BMO",
+        description: "Knows workouts.",
+        avatar: null,
+      });
+    });
+
+    it("says what the picture is, and answers GET /avatar with its bytes", async () => {
+      const agent = await offering({ identity: { name: "BMO", avatarFile: pictureFile() } });
+      const { body, connection } = await agent.connect("tester");
+      expect(body.agent.avatar).toEqual({
+        type: "image/png",
+        bytes: PNG.length,
+        hash: createHash("sha256").update(PNG).digest("hex"),
+      });
+      const reply = await agent.handler({
+        method: "GET",
+        path: "/avatar",
+        body: undefined,
+        connection,
+        address: "10.0.0.2",
+      });
+      expect(reply.status).toBe(200);
+      expect(reply.bytes?.type).toBe("image/png");
+      expect(Buffer.from(reply.bytes?.data ?? []).equals(PNG)).toBe(true);
+    });
+
+    it("answers GET /avatar with a 404 when the agent has no picture", async () => {
+      const named = await offering({ identity: { name: "BMO" } });
+      const { connection } = await named.connect("tester");
+      expect((await named.send("GET", "/avatar", connection)).status).toBe(404);
+
+      const unnamed = await offering();
+      const other = await unnamed.connect("tester");
+      expect((await unnamed.send("GET", "/avatar", other.connection)).status).toBe(404);
+    });
+
+    it("answers GET /avatar with a 401 for a request with no connection", async () => {
+      const agent = await offering({ identity: { name: "BMO", avatarFile: pictureFile() } });
+      expect((await agent.send("GET", "/avatar")).status).toBe(401);
+      const wrong = { id: "conn-0123456789ab", secret: "nope" };
+      expect((await agent.send("GET", "/avatar", wrong)).status).toBe(401);
+    });
+
+    it("refuses to start with a picture that is not a PNG or a JPEG", async () => {
+      const file = path.join(fixture.dir, "bmo.gif");
+      fs.writeFileSync(file, "GIF89a and the rest");
+      await expect(offering({ identity: { avatarFile: file } })).rejects.toThrow(
+        `createAgentHandler: The picture ${file} is not a PNG or a JPEG.`,
+      );
+    });
   });
 
   describe("telling the listener that a run has started", () => {

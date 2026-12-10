@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CreatedToolDefinition } from "../createdTool.js";
 import {
+  AVATAR_MAX_BYTES,
   PROTOCOL_VERSION,
+  avatarInfoSchema,
   chatRequestSchema,
   connectReplySchema,
   wireToolSchema,
@@ -62,5 +64,43 @@ describe("the other messages", () => {
     const reply = { agency: PROTOCOL_VERSION, id: "conn-0123456789ab", secret: "s" };
     expect(connectReplySchema.safeParse(reply).success).toBe(true);
     expect(PROTOCOL_VERSION).toBe(1);
+  });
+});
+
+describe("the agent's identity in a connect reply", () => {
+  const reply = { agency: PROTOCOL_VERSION, id: "conn-0123456789ab", secret: "s" };
+  const avatar = { type: "image/png", bytes: 1200, hash: "ab".repeat(32) };
+  const agentOf = (agent: unknown) => connectReplySchema.parse({ ...reply, agent }).agent;
+
+  it("is read when the reply carries one", () => {
+    const agent = { name: "BMO", description: "Knows your workouts.", avatar };
+    expect(agentOf(agent)).toEqual(agent);
+    expect(agentOf({ ...agent, avatar: null })).toEqual({ ...agent, avatar: null });
+  });
+
+  it("is absent from a reply that has none", () => {
+    expect(connectReplySchema.parse(reply).agent).toBeUndefined();
+  });
+
+  // The identity is extra. A bad one must not cost the caller its connection.
+  it("reads as absent when it does not fit, and the reply is still read", () => {
+    const agent = { name: "BMO", description: "", avatar: null };
+    expect(agentOf({ ...agent, name: "n".repeat(65) })).toBeUndefined();
+    expect(agentOf({ ...agent, description: "d".repeat(201) })).toBeUndefined();
+    expect(agentOf("BMO")).toBeUndefined();
+  });
+
+  it("refuses a picture that is too large, of another type, or has no hash", () => {
+    expect(avatarInfoSchema.safeParse(avatar).success).toBe(true);
+    expect(avatarInfoSchema.safeParse({ ...avatar, bytes: AVATAR_MAX_BYTES }).success).toBe(true);
+    const bad = [
+      { ...avatar, bytes: AVATAR_MAX_BYTES + 1 },
+      { ...avatar, type: "image/svg+xml" },
+      { ...avatar, type: "image/gif" },
+      { ...avatar, hash: "not a hash" },
+    ];
+    for (const each of bad) {
+      expect(avatarInfoSchema.safeParse(each).success).toBe(false);
+    }
   });
 });

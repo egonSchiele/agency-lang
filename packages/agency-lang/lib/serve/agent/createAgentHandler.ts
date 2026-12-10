@@ -8,6 +8,7 @@ import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
 import { createAgentRequestHandler, type AgentHandle, type AgentProgram } from "./agentHandler.js";
 import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js";
 import { fileConnectionStore, type ConnectionStore } from "./connectionStore.js";
+import { loadIdentity, type IdentityOptions, type ServedIdentity } from "./identity.js";
 import { namesHeldTwice, namesWithoutAHash } from "./provesName.js";
 
 export type AgentHandlerOptions = {
@@ -28,6 +29,12 @@ export type AgentHandlerOptions = {
    *  may be in both objects. An entry added later is not checked. A name
    *  later added to both uses its key. */
   keyHashes?: Record<string, string>;
+  /** Who the agent says it is to a caller that connects: a name, a line
+   *  about itself, and a PNG or JPEG file for its picture. Each is
+   *  optional. The picture is read once, when the handler is made, and a
+   *  file that is too large or of another type throws then. With no
+   *  identity, Connect's reply names no agent. */
+  identity?: IdentityOptions;
   /** Where connections are kept. Defaults to the agency home. */
   store?: ConnectionStore;
   /** Cache-bust token for the compiled file. See `loadCompiledModule`. */
@@ -80,7 +87,27 @@ export type InternalHandlerOptions = {
   /** The key in the program's entry in `<agency home>/agents/`. `listen`
    *  passes it. A caller that sends it arrives as `sameUser`. */
   listKey?: string;
+  /** The identity `listen` built, in place of `options.identity`. `listen`
+   *  keeps the object, and sets its name once the list has given it one. */
+  identity?: ServedIdentity;
 };
+
+/** The identity the host's options describe, or undefined when they
+ *  describe none. Throws when the picture cannot be served. */
+function identityFrom(options: IdentityOptions | undefined): ServedIdentity | undefined {
+  if (options === undefined) {
+    return undefined;
+  }
+  const loaded = loadIdentity({
+    name: options.name ?? "",
+    description: options.description ?? "",
+    avatarFile: options.avatarFile,
+  });
+  if (!loaded.success) {
+    throw new Error(`createAgentHandler: ${loaded.error}`);
+  }
+  return loaded.value;
+}
 
 /** `createAgentHandler`, with the options only `listen` passes. */
 export async function createAgentHandlerWith(
@@ -129,6 +156,7 @@ export async function createAgentHandlerWith(
       `createAgentHandler: ${twice.join(", ")} has both a key and a key hash. Give one of the two.`,
     );
   }
+  const identity = internal.identity ?? identityFrom(options.identity);
   const host = options.host ?? nodeHost();
   const program: AgentProgram = {
     publicNodes: publicNodes as string[],
@@ -141,6 +169,7 @@ export async function createAgentHandlerWith(
     policy: options.policy,
     heldKeys: { keys, keyHashes, listKey: internal.listKey },
     store: options.store ?? fileConnectionStore(host),
+    identity,
     logger: options.logger ?? createLogger("info"),
     dirs: resolvePolicyDirs(host),
     onUnansweredInterrupts: options.onUnansweredInterrupts,

@@ -43,11 +43,13 @@ import {
   type OnPausedCallEnded,
   type OnUnansweredInterrupts,
 } from "./pausedCalls.js";
+import type { ServedIdentity } from "./identity.js";
 import { checkOffered } from "./offeredTools.js";
 import { keyStillHolds, misusesListKey, provesName, type HeldKeys } from "./provesName.js";
 import {
   NOT_APPROVED,
   badRequest,
+  bytesReply,
   errorText,
   issuesOf,
   reply,
@@ -121,6 +123,11 @@ export type AgentHandlerConfig = {
    *  while the handler runs. */
   heldKeys: HeldKeys;
   store: ConnectionStore;
+  /** Who the agent says it is. Connect's reply carries it, and
+   *  `GET /avatar` serves its picture. With none, Connect's reply is what
+   *  it was before agents had identities. Read at every Connect, so
+   *  `listen` can set the name once it knows which one the list gave it. */
+  identity?: ServedIdentity;
   logger: Logger;
   dirs: PolicyDirs;
   /** Told when a tool or a chat turn pauses on an interrupt nobody
@@ -136,6 +143,7 @@ export type AgentHandlerConfig = {
 
 type Route =
   | { kind: "check" }
+  | { kind: "avatar" }
   | { kind: "list" }
   | { kind: "chat" }
   | { kind: "describe"; tool: string }
@@ -151,6 +159,8 @@ const UNREADABLE_TOOLS: ErrorReply = { error: "This agent's tool list could not 
 const NOT_FOUND: ErrorReply = { error: "Not found" };
 const CONNECTED: CheckReply = { connected: true };
 const CHECK_ROUTE = "/connection";
+const AVATAR_ROUTE = "/avatar";
+const NO_PICTURE: ErrorReply = { error: "This agent has no picture." };
 const TOOL_FAILED = "The tool failed.";
 
 const notOffered = (name: string): AgentReply =>
@@ -180,6 +190,9 @@ function waitOf(request: AgentRequest): CallerWait {
 function routeOf(method: string, path: string): Route | null {
   if (method === "GET" && path === CHECK_ROUTE) {
     return { kind: "check" };
+  }
+  if (method === "GET" && path === AVATAR_ROUTE) {
+    return { kind: "avatar" };
   }
   if (method === "GET" && path === "/tools") {
     return { kind: "list" };
@@ -317,6 +330,31 @@ async function offeredTools(
   return checked.tools;
 }
 
+/** Connect's reply for a connection just made. */
+function connectReplyFor(
+  made: ConnectionCredentials,
+  identity: ServedIdentity | undefined,
+): ConnectReply {
+  const body: ConnectReply = { agency: PROTOCOL_VERSION, id: made.id, secret: made.secret };
+  // Left out with no identity, so the reply is then exactly what an agent
+  // built before identities sends.
+  if (identity) {
+    body.agent = identity.identity;
+  }
+  return body;
+}
+
+/** The agent's picture, as the bytes its file held when the handler was
+ *  made. */
+function avatarReply(identity: ServedIdentity | undefined): AgentReply {
+  const picture = identity?.avatar ?? null;
+  const info = identity?.identity.avatar ?? null;
+  if (picture === null || info === null) {
+    return reply(404, NO_PICTURE);
+  }
+  return bytesReply(info.type, picture);
+}
+
 export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandle {
   const { program, policy, heldKeys: held, store, logger, dirs } = config;
   const invocation: InvocationOptions = { policy };
@@ -381,8 +419,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
       return reply(403, DECLINED);
     }
     const made = await store.create(caller, match?.keyHash ?? null);
-    const body: ConnectReply = { agency: PROTOCOL_VERSION, id: made.id, secret: made.secret };
-    return reply(200, body);
+    return reply(200, connectReplyFor(made, config.identity));
   }
 
   const offeredTo = (caller: Caller) => offeredTools(caller, program, invocation, logger);
@@ -459,6 +496,10 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     // caller can ask it often, and a slow `tools` node cannot delay it.
     if (route.kind === "check") {
       return reply(200, CONNECTED);
+    }
+    // So does the picture: it is the same for every caller.
+    if (route.kind === "avatar") {
+      return avatarReply(config.identity);
     }
     if (route.kind === "chat") {
       return chat(connection, request.body, wait);

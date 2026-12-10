@@ -241,6 +241,9 @@ importers:
       prettier:
         specifier: ^3.9.6
         version: 3.9.6
+      protobufjs:
+        specifier: 7.6.6
+        version: 7.6.6
       tsc-alias:
         specifier: ^1.8.16
         version: 1.8.16

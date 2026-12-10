@@ -79,6 +79,17 @@ const InterruptResponseSchema = z.union([
   z.object({ type: z.literal("reject"), value: z.string().optional() }),
 ]);
 
+/** Where a held question came from, when another agent raised it. The
+ *  run's own runtime set it, and `agency attach` shows it and remembers
+ *  an answer by it. */
+const InterruptSourceSchema = z.object({
+  address: z.string().nullable(),
+  groups: z.array(z.string()),
+  connection: z.string().nullable(),
+  name: z.string(),
+  via: z.array(z.string()),
+});
+
 /** A held question: an interrupt as data, without its checkpoint. */
 const SerializedInterruptSchema = z.object({
   type: z.literal("interrupt"),
@@ -89,6 +100,7 @@ const SerializedInterruptSchema = z.object({
   data: z.any(),
   origin: z.string(),
   expectsValue: z.boolean().optional(),
+  from: InterruptSourceSchema.optional(),
 });
 
 const HeldAnswerSchema = z

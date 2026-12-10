@@ -3,7 +3,12 @@ import { checkPolicy } from "./policy.js";
 import { resolvePolicyDirs } from "./policyDirs.js";
 import { nodeHost } from "../host/node/nodeHost.js";
 import type { Policy } from "./policy.js";
-import { appendPolicyRules, insertApproveRule, missingPolicyRules } from "./policyUpdate.js";
+import {
+  appendPolicyRules,
+  insertApproveRule,
+  insertRejectRule,
+  missingPolicyRules,
+} from "./policyUpdate.js";
 import { recommendedAutoApprovePolicy } from "./builtinPolicies.js";
 
 describe("missingPolicyRules", () => {
@@ -182,5 +187,48 @@ describe("insertApproveRule", () => {
   it("goes after a catch-all reject, which still decides", () => {
     const saved: Policy = { e: [{ action: "reject" }] };
     expect(insertApproveRule(saved, ["e"], rule)["e"]).toEqual([{ action: "reject" }, rule]);
+  });
+});
+
+// A rule with a `from.` key is for another agent. The catch-all that would
+// hide it is the rule for the same agent with no other key, and not a rule
+// with no `match`, which is for the program's own code.
+describe("a rule for another agent", () => {
+  const hawk = { "from.address": "http://hawk:1" };
+  const hawkAll = { match: hawk, action: "propagate" as const };
+  const hawkInA = { match: { ...hawk, dir: "/a" }, action: "approve" as const };
+  const hawkRejectAll = { match: hawk, action: "reject" as const };
+
+  it("an approve goes ahead of that agent's catch-all propagate", () => {
+    const saved: Policy = { e: [hawkAll] };
+    expect(insertApproveRule(saved, ["e"], hawkInA)["e"]).toEqual([hawkInA, hawkAll]);
+  });
+
+  it("an approve is not placed by the program's own catch-all", () => {
+    const own = { action: "propagate" as const };
+    const ownReject = { match: { dir: "/x" }, action: "reject" as const };
+    const saved: Policy = { e: [own, ownReject] };
+    expect(insertApproveRule(saved, ["e"], hawkInA)["e"]).toEqual([own, ownReject, hawkInA]);
+  });
+
+  it("a reject is saved though the program's own catch-all rejects", () => {
+    const saved: Policy = { e: [{ action: "reject" }] };
+    expect(insertRejectRule(saved, ["e"], hawkRejectAll)["e"]).toEqual([
+      { action: "reject" },
+      hawkRejectAll,
+    ]);
+  });
+
+  it("a reject is not saved again when that agent's catch-all already rejects", () => {
+    const saved: Policy = { e: [hawkRejectAll] };
+    const scoped = { match: { ...hawk, dir: "/a" }, action: "reject" as const };
+    expect(insertRejectRule(saved, ["e"], scoped)).toEqual(saved);
+  });
+
+  it("a reject goes ahead of that agent's catch-all approve", () => {
+    const hawkApproveAll = { match: hawk, action: "approve" as const };
+    const saved: Policy = { e: [hawkApproveAll] };
+    const scoped = { match: { ...hawk, dir: "/a" }, action: "reject" as const };
+    expect(insertRejectRule(saved, ["e"], scoped)["e"]).toEqual([scoped, hawkApproveAll]);
   });
 });

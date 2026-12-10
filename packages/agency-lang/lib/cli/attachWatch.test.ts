@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { memoryChannelPair, type Channel } from "@/debugger/attach/channel.js";
 import type { AttachMessage } from "@/debugger/attach/protocol.js";
+import { approvalQuestion } from "@/runtime/interruptPrompts.js";
 import { approve, reject } from "@/runtime/interruptResponse.js";
 import type { DecideFn } from "@/runtime/interruptResolution.js";
 import type { SerializedInterrupt } from "@/runtime/ipcChild.js";
@@ -78,6 +79,30 @@ describe("agency attach", () => {
       type: "answers",
       answers: [{ interruptId: "a", response: { type: "approve", value: "blue" } }],
     });
+  });
+
+  // The message is checked against the protocol's schema on the way in,
+  // and a field the schema does not name is dropped. Were `from` dropped,
+  // another agent's question would be shown, and its answer remembered,
+  // as the program's own.
+  it("is told where a held question came from", async () => {
+    const from = {
+      address: "http://mini.tailnet.ts.net:8700",
+      groups: ["daytona"],
+      connection: "conn-1",
+      name: "Hawk",
+      via: ["Wren"],
+    };
+    const questions: string[] = [];
+    const { program } = watching(async (interrupt) => {
+      questions.push(approvalQuestion(interrupt));
+      return approve();
+    });
+    program.send({ type: "held", questions: [{ ...question("a"), from }, question("b")] });
+    await delivered();
+    await delivered();
+    expect(questions[0]).toContain('From "Hawk" at http://mini.tailnet.ts.net:8700 (via "Wren")');
+    expect(questions[1]).not.toContain("From ");
   });
 
   it("sends nothing for an empty batch", async () => {

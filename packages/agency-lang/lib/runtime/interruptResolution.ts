@@ -14,6 +14,7 @@ import { defaultHost } from "#default-host";
 import type { Policy } from "./policy.js";
 import { decisionApproves, decisionIsRemembered } from "./interruptPromptTable.js";
 import { terminalPrompt, terminalValuePrompt } from "./interruptPrompts.js";
+import { rememberedAnswerKey } from "./interruptSource.js";
 import type { PromptFn, ValuePromptFn } from "./interruptPrompts.js";
 
 export type { InterruptResult } from "./interrupts.js";
@@ -87,7 +88,9 @@ export type BuildDeciderOptions = {
  * on its own: a value-expecting interrupt uses the value prompt, a
  * statement interrupt the ordinary prompt, and a non-interactive run
  * rejects (fail-closed). "Always"
- * answers are remembered per effect for the run. The result
+ * answers are remembered for the run, per effect and per source: one for
+ * the program's own `std::bash` does not cover another agent's, and one
+ * agent's does not cover another's (`rememberedAnswerKey`). The result
  * is always an approve/reject response — never `propagate`, so it can never be
  * sent over a resume boundary.
  */
@@ -114,12 +117,15 @@ export function buildDecider(options: BuildDeciderOptions): DecideFn {
       return approve();
     }
 
-    let action = remembered[interrupt.effect];
+    // Null for an interrupt whose source is not known: it is asked about
+    // every time.
+    const key = rememberedAnswerKey(interrupt);
+    let action = key === null ? undefined : remembered[key];
     if (!action && options.interactive) {
       const answer = await prompt(interrupt);
       action = decisionApproves(answer) ? "approve" : "reject";
-      if (decisionIsRemembered(answer)) {
-        remembered[interrupt.effect] = action;
+      if (key !== null && decisionIsRemembered(answer)) {
+        remembered[key] = action;
       }
     }
     return action === "approve" ? approve() : reject();

@@ -24,8 +24,9 @@ import type { PromptDecision, PromptOptionRow } from "./interruptPromptTable.js"
 import type { Intr } from "./interruptPrompts.js";
 import { approve, reject } from "./interruptResponse.js";
 import type { InterruptResponse } from "./interruptResponse.js";
+import { canSaveRuleFor } from "./interruptSource.js";
 import { checkPolicy, escapeGlob, MAX_PATTERN_LENGTH, tooBroad } from "./policy.js";
-import type { MatchPattern, Policy, PolicyDirs } from "./policy.js";
+import type { MatchPattern, Policy, PolicyDirs, PolicyRule } from "./policy.js";
 import { insertApproveRule, insertRejectRule } from "./policyUpdate.js";
 import { failure, success } from "./result.js";
 import type { ResultFailure } from "./result.js";
@@ -152,7 +153,12 @@ export function scopedFieldsFor(effect: string, context: PromptContext): ScopedF
  *  effect has no scope, a scoped value is missing or has the wrong shape,
  *  `prefix` is not a choice for the list, or a pattern would be longer
  *  than a rule may hold: an empty `match` applies to every interrupt of
- *  the effect, so a caller must never make a rule from one. */
+ *  the effect, so a caller must never make a rule from one.
+ *
+ *  For an interrupt another agent raised, the match also pins
+ *  `from.address` to that agent's address, so the rule covers neither the
+ *  program's own code nor another agent. `{}` when there is no address to
+ *  pin: the interrupt was relayed by a child process. */
 export function buildScopedMatch(
   intr: Intr,
   context: PromptContext,
@@ -167,7 +173,49 @@ export function buildScopedMatch(
     }
     match[spec.field] = pattern;
   }
-  return match;
+  const source = sourceMatch(intr);
+  if (source === null || Object.keys(match).length === 0) {
+    return {};
+  }
+  return { ...match, ...source };
+}
+
+/** The part of a saved rule's `match` that says whose interrupts the rule
+ *  is for. `{}` for the program's own interrupt: a rule with no `from.`
+ *  key is for the program's own code. The other agent's address for one
+ *  from another agent, so the rule covers neither the program's own code
+ *  nor any other agent. Null when no rule can be saved: the interrupt was
+ *  relayed by a child process, so there is no address to name, or the
+ *  address is longer than a pattern may be. Every rule built from an
+ *  interrupt takes this, so none is saved for another agent's interrupt
+ *  without the key. */
+function sourceMatch(intr: Intr): Record<string, string> | null {
+  const from = intr.from ?? null;
+  if (from === null) {
+    return {};
+  }
+  if (typeof from.address !== "string") {
+    return null;
+  }
+  const pattern = escapeGlob(from.address);
+  return fitsInRule(pattern) ? { "from.address": pattern } : null;
+}
+
+/** A rule for every interrupt of `intr`'s effect from where `intr` came
+ *  from, or null when none can be saved (`sourceMatch`). */
+function effectWideRule(intr: Intr, action: "approve" | "reject"): PolicyRule | null {
+  const source = sourceMatch(intr);
+  if (source === null) {
+    return null;
+  }
+  return Object.keys(source).length === 0 ? { action } : { match: source, action };
+}
+
+/** " from <address>" for an interrupt another agent raised, for the words
+ *  that say what a saved rule covers. "" for the program's own. */
+function fromWhere(intr: Intr): string {
+  const address = intr.from?.address;
+  return typeof address === "string" ? ` from ${oneLine(address)}` : "";
 }
 
 /** The pattern that pins one field, or null when no rule can pin it. A
@@ -220,7 +268,7 @@ function describeScopedMatch(intr: Intr, context: PromptContext): string {
   if (Object.keys(buildScopedMatch(intr, context)).length === 0) {
     return "";
   }
-  return oneLine(describeScope(scopedFieldsFor(intr.effect, context), intr.data));
+  return oneLine(describeScope(scopedFieldsFor(intr.effect, context), intr.data)) + fromWhere(intr);
 }
 
 /** The one field whose rule can cover a wider folder, or "" when no rule
@@ -272,6 +320,11 @@ function isOffered(row: PromptOptionRow, intr: Intr, offer: Offer): boolean {
   // A raise that expects a value gets its own answer every time. A saved
   // rule would answer the next one with no value.
   if (intr.expectsValue === true) {
+    return false;
+  }
+  // An interrupt a child process relayed from an agent it called names no
+  // address a rule could be saved for.
+  if (!canSaveRuleFor(intr)) {
     return false;
   }
   if (row.covers === "effect") {
@@ -354,7 +407,8 @@ function optionFor(
     return { key, label, response, steps: [] };
   }
   if (row.covers === "effect") {
-    return { key, label, response, detail: `every ${stripControlChars(intr.effect)}`, steps: [] };
+    const detail = `every ${stripControlChars(intr.effect)}${fromWhere(intr)}`;
+    return { key, label, response, detail, steps: [] };
   }
   const steps = stepsFor(intr, context);
   if (row.covers === "scope") {
@@ -364,7 +418,9 @@ function optionFor(
   // after "in"; the field name would not.
   const field = folderField(intr, context);
   const where =
-    field === "" ? offer.scope : stripControlChars(`${intr.data[field] as string} and below`);
+    field === ""
+      ? offer.scope
+      : stripControlChars(`${intr.data[field] as string} and below`) + fromWhere(intr);
   return { key, label: `${label} ${offer.set.phrase} in`, response, detail: where, steps };
 }
 
@@ -463,11 +519,16 @@ export function policyAfterDecision(args: {
       return policy;
     // An effect-wide rule appended after a catch-all would never decide,
     // and the same pick would append it again each time. These two place
-    // it where it decides and save it once.
-    case "approve-always":
-      return insertApproveRule(policy, [intr.effect], { action: "approve" });
-    case "reject-always":
-      return insertRejectRule(policy, [intr.effect], { action: "reject" });
+    // it where it decides and save it once. For another agent's interrupt
+    // the rule is for that agent's address alone (`effectWideRule`).
+    case "approve-always": {
+      const rule = effectWideRule(intr, "approve");
+      return rule === null ? policy : insertApproveRule(policy, [intr.effect], rule);
+    }
+    case "reject-always": {
+      const rule = effectWideRule(intr, "reject");
+      return rule === null ? policy : insertRejectRule(policy, [intr.effect], rule);
+    }
     case "approve-always-here":
       return withScopedRule({ policy, intr, effects: [intr.effect], picks, context });
     case "approve-always-set": {

@@ -15,6 +15,7 @@ import {
   type RulePicks,
 } from "./interruptPromptOptions.js";
 import { approvalQuestion, parsePromptAnswer, type Intr } from "./interruptPrompts.js";
+import type { InterruptSource } from "./interrupts.js";
 import { checkPolicy, MAX_PATTERN_LENGTH, type Policy } from "./policy.js";
 
 const under = (field: string): ScopedField => ({ field, matchSubpaths: true });
@@ -562,5 +563,138 @@ describe("a rule for a folder a rule never covers", () => {
     expect(buildScopedMatch(readInProject, context)).toEqual({
       dir: `{${PROJECT}/src,${PROJECT}/src/**}`,
     });
+  });
+});
+
+describe("an always answer for another agent's interrupt", () => {
+  const ADDRESS = "http://mini.tailnet.ts.net:8700";
+  const hawk: InterruptSource = {
+    address: ADDRESS,
+    groups: ["daytona"],
+    connection: "conn-1",
+    name: "Hawk",
+    via: [],
+  };
+  const relayed: InterruptSource = { ...hawk, address: null, connection: null, groups: [] };
+  const from = (intr: Intr, source: InterruptSource = hawk): Intr => ({ ...intr, from: source });
+  const decides = (policy: Policy, intr: Intr) => checkPolicy(policy, intr, context.dirs).type;
+
+  it("pins the agent's address in a scoped match", () => {
+    expect(buildScopedMatch(from(envRead), context)).toEqual({
+      name: "HOME",
+      "from.address": ADDRESS,
+    });
+  });
+
+  it("escapes an address that holds glob characters", () => {
+    const odd = { ...hawk, address: "http://[::1]:8700/a*" };
+    const match = buildScopedMatch(from(envRead, odd), context);
+    expect(match["from.address"]).toBe("http://\\[::1\\]:8700/a\\*");
+    const policy: Policy = { "std::env": [{ match, action: "approve" }] };
+    expect(decides(policy, from(envRead, odd))).toBe("approve");
+    expect(decides(policy, from(envRead, { ...hawk, address: "http://[::1]:8700/ab" }))).toBe(
+      "propagate",
+    );
+  });
+
+  it("builds no scoped match for an effect with no scope, with or without a source", () => {
+    const unknown = interrupt("app::deploy", { target: "prod" });
+    expect(buildScopedMatch(unknown, context)).toEqual({});
+    expect(buildScopedMatch(from(unknown), context)).toEqual({});
+  });
+
+  it("'always approve when' saves a rule for that agent and not for the program's own code", () => {
+    const { policy } = resolved({ intr: from(envRead), key: "ap" });
+    expect(policy).toEqual({
+      "std::env": [{ match: { name: "HOME", "from.address": ADDRESS }, action: "approve" }],
+    });
+    expect(decides(policy, from(envRead))).toBe("approve");
+    expect(decides(policy, envRead)).toBe("propagate");
+    expect(decides(policy, from(envRead, { ...hawk, address: "http://other:1" }))).toBe(
+      "propagate",
+    );
+  });
+
+  it("'always approve' saves a rule for that agent's address alone", () => {
+    const { policy } = resolved({ intr: from(envRead), key: "aa" });
+    expect(policy).toEqual({
+      "std::env": [{ match: { "from.address": ADDRESS }, action: "approve" }],
+    });
+    expect(decides(policy, from(interrupt("std::env", { name: "PATH" })))).toBe("approve");
+    expect(decides(policy, envRead)).toBe("propagate");
+    expect(decides(policy, from(envRead, { ...hawk, address: "http://other:1" }))).toBe(
+      "propagate",
+    );
+  });
+
+  it("'always reject' saves a rule for that agent's address alone", () => {
+    const { policy } = resolved({ intr: from(envRead), key: "rr" });
+    expect(policy).toEqual({
+      "std::env": [{ match: { "from.address": ADDRESS }, action: "reject" }],
+    });
+    expect(decides(policy, from(envRead))).toBe("reject");
+    expect(decides(policy, envRead)).toBe("propagate");
+  });
+
+  it("is saved though the program's own code already has a catch-all", () => {
+    // That catch-all never matches another agent's interrupt, so it hides
+    // neither rule.
+    const approveAll: Policy = { "std::env": [{ action: "approve" }] };
+    const rejectAll: Policy = { "std::env": [{ action: "reject" }] };
+    const approved = resolved({ intr: from(envRead), key: "aa", policy: approveAll }).policy;
+    expect(decides(approved, from(envRead))).toBe("approve");
+    const rejected = resolved({ intr: from(envRead), key: "rr", policy: rejectAll }).policy;
+    expect(decides(rejected, from(envRead))).toBe("reject");
+    expect(rejected["std::env"]).toHaveLength(2);
+  });
+
+  it("the set-wide answer saves the address under every effect of the set", () => {
+    const { policy } = resolved({
+      intr: from(readInProject),
+      key: "as",
+      picks: { folder: `${PROJECT}/src` },
+    });
+    const rules = Object.values(policy).flat();
+    expect(rules.length).toBeGreaterThan(1);
+    expect(rules.every((rule) => rule.match?.["from.address"] === ADDRESS)).toBe(true);
+    expect(decides(policy, readInProject)).toBe("propagate");
+    expect(decides(policy, from(readInProject))).toBe("approve");
+  });
+
+  it("a wider folder picked at the folder step keeps the address", () => {
+    const { policy } = resolved({
+      intr: from(readInProject),
+      key: "ap",
+      picks: { folder: PROJECT },
+    });
+    expect(policy).toEqual({
+      "std::read": [
+        {
+          match: { dir: `{${PROJECT},${PROJECT}/**}`, "from.address": ADDRESS },
+          action: "approve",
+        },
+      ],
+    });
+  });
+
+  it("says in each option's detail which agent the rule is for", () => {
+    const details = promptOptions(from(envRead), context).map((one) => one.detail);
+    expect(details).toEqual([
+      undefined,
+      `every std::env from ${ADDRESS}`,
+      `name = HOME from ${ADDRESS}`,
+      undefined,
+      `every std::env from ${ADDRESS}`,
+    ]);
+  });
+
+  it("offers one relayed by a child process the two once answers only", () => {
+    expect(keys(from(readInProject, relayed))).toEqual(["a", "r"]);
+    expect(keys(from(envRead, relayed))).toEqual(["a", "r"]);
+    expect(buildScopedMatch(from(envRead, relayed), context)).toEqual({});
+    expect(refusal({ intr: from(envRead, relayed), key: "aa" })).toContain(
+      "not one of the options",
+    );
+    expect(resolved({ intr: from(envRead, relayed), key: "a" }).policy).toEqual({});
   });
 });

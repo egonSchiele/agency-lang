@@ -1,3 +1,4 @@
+import { FROM_KEYS } from "./policy.js";
 import type { MatchPattern, Policy, PolicyRule } from "./policy.js";
 
 // A saved policy file is a copy of a built-in policy from the day it was
@@ -70,12 +71,32 @@ export function appendPolicyRules(saved: Policy, additions: Policy): Policy {
   return merged;
 }
 
+/** The `from.` keys of a rule's `match`: whose interrupts the rule is for.
+ *  Empty for a rule for the program's own code. */
+function sourcePart(rule: PolicyRule): PolicyRule["match"] {
+  const entries = Object.entries(rule.match ?? {}).filter(([key]) =>
+    (FROM_KEYS as readonly string[]).includes(key),
+  );
+  return Object.fromEntries(entries);
+}
+
+// A rule that decides every interrupt `rule` could decide: one whose
+// `match` is nothing but the same `from.` keys as `rule`'s. For a rule for
+// the program's own code that is a rule with no `match`, as `isCatchAll`
+// says. A rule for another agent is not hidden by that one, which never
+// matches another agent's interrupt: its catch-all is the rule for the
+// same agent with no other key.
+function catchAllFor(rule: PolicyRule): (one: PolicyRule) => boolean {
+  const source = sourcePart(rule);
+  return (one) => sameMatch(one.match, source);
+}
+
 // Where a new approve rule goes in an effect's list: just after the last
 // reject rule that can still decide something. A catch-all that is not a
 // reject decides every interrupt, so a reject after it never decides, and
 // a new rule placed after it would never decide either.
-function insertionIndex(rules: PolicyRule[]): number {
-  const blocker = rules.findIndex((one) => isCatchAll(one) && one.action !== "reject");
+function insertionIndex(rules: PolicyRule[], hidesRule: (one: PolicyRule) => boolean): number {
+  const blocker = rules.findIndex((one) => hidesRule(one) && one.action !== "reject");
   const reachable = blocker === -1 ? rules : rules.slice(0, blocker);
   return reachable.findLastIndex((one) => one.action === "reject") + 1;
 }
@@ -102,8 +123,9 @@ function insertionIndex(rules: PolicyRule[]): number {
  * answer given twice saves one rule.
  */
 export function insertApproveRule(policy: Policy, effects: string[], rule: PolicyRule): Policy {
+  const hidesRule = catchAllFor(rule);
   const wildcardRejects = (policy["*"] ?? []).filter(
-    (one) => one.action === "reject" && !isCatchAll(one),
+    (one) => one.action === "reject" && !isCatchAll(one) && !hidesRule(one),
   );
   const next: Policy = { ...policy };
   for (const effect of effects) {
@@ -111,7 +133,7 @@ export function insertApproveRule(policy: Policy, effects: string[], rule: Polic
     if (existing.some((one) => sameRule(one, rule))) {
       continue;
     }
-    const at = insertionIndex(existing);
+    const at = insertionIndex(existing, hidesRule);
     const copied = wildcardRejects.filter(
       (reject) => !existing.some((one) => sameRule(one, reject)),
     );
@@ -134,7 +156,7 @@ export function insertRejectRule(policy: Policy, effects: string[], rule: Policy
   const next: Policy = { ...policy };
   for (const effect of effects) {
     const existing = policy[effect] ?? [];
-    const catchAll = existing.findIndex(isCatchAll);
+    const catchAll = existing.findIndex(catchAllFor(rule));
     if (existing.some((one) => sameRule(one, rule)) || existing[catchAll]?.action === "reject") {
       continue;
     }

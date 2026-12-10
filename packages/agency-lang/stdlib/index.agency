@@ -832,8 +832,10 @@ def _askForScope(caller: Record<string, any>, scope: string): boolean raises <st
 /** Asks for each scope a connected caller requested, and returns the ones
   that were approved. The agent server runs this inside `__callOffered`,
   as it runs a tool, so the serving policy answers and a pause is an
-  ordinary pause. See docs/dev/hosting/agent-connections.md. */
-export def _grantScopes(caller: Record<string, any>, requested: string[]): string[] {
+  ordinary pause. Not exported: the server reads it from the program's
+  registry, and no program calls it by name. See
+  docs/dev/hosting/agent-connections.md. */
+def _grantScopes(caller: Record<string, any>, requested: string[]): string[] {
   """
   Internal: ask whether a connected caller may hold each scope. Use
   `agency listen`, not this function.

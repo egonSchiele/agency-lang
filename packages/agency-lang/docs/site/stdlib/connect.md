@@ -93,7 +93,7 @@ export type Caller = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L89))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L91))
 
 ### OfferedTool
 
@@ -107,7 +107,45 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L131))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L133))
+
+### AvatarInfo
+
+What an agent's picture is: its type, `image/png` or `image/jpeg`, its
+  size in bytes, and the SHA-256 of its bytes in hex. `getAvatar` fetches
+  the picture itself. A program that keeps a copy with the same hash has
+  no need to fetch it again.
+
+```ts
+/** What an agent's picture is: its type, `image/png` or `image/jpeg`, its
+  size in bytes, and the SHA-256 of its bytes in hex. `getAvatar` fetches
+  the picture itself. A program that keeps a copy with the same hash has
+  no need to fetch it again. */
+export type AvatarInfo = {
+  type: string;
+  bytes: number;
+  hash: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L142))
+
+### AgentIdentity
+
+Who the agent on the other end of a connection says it is. The name is
+  only what the agent said, so show its address beside it.
+
+```ts
+/** Who the agent on the other end of a connection says it is. The name is
+  only what the agent said, so show its address beside it. */
+export type AgentIdentity = {
+  name: string;
+  description: string;
+  avatar?: AvatarInfo
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L150))
 
 ### Connection
 
@@ -115,21 +153,28 @@ A connection to another agent. Plain data: it can be saved, returned,
   and passed around. The secret that lets this program use the connection
   is kept by the runtime and is not in this value.
 
+  `agent` is who the other agent says it is. It is null for an agent that
+  did not say, such as one served by an older Agency.
+
 ```ts
 /**
   A connection to another agent. Plain data: it can be saved, returned,
   and passed around. The secret that lets this program use the connection
   is kept by the runtime and is not in this value.
+
+  `agent` is who the other agent says it is. It is null for an agent that
+  did not say, such as one served by an older Agency.
 */
 export type Connection = {
   address: string;
   id: string;
   offered: OfferedTool[];
-  chat: boolean
+  chat: boolean;
+  agent?: AgentIdentity
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L141))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L164))
 
 ### ConnectionStatus
 
@@ -148,7 +193,23 @@ What the other agent says about a connection.
 export type ConnectionStatus = "accepted" | "refused" | "unreachable"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L201))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L237))
+
+### Avatar
+
+An agent's picture: its type, `image/png` or `image/jpeg`, and its
+  bytes as base64.
+
+```ts
+/** An agent's picture: its type, `image/png` or `image/jpeg`, and its
+  bytes as base64. */
+export type Avatar = {
+  type: string;
+  base64: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L251))
 
 ### OtherAgent
 
@@ -165,7 +226,7 @@ export type OtherAgent = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L312))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L373))
 
 ## Effects
 
@@ -183,7 +244,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L102))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L104))
 
 ### std::agentCall
 
@@ -199,7 +260,7 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L110))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L112))
 
 ### std::incomingConnection
 
@@ -224,7 +285,7 @@ effect std::incomingConnection {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L122))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L124))
 
 ### std::agents::askAgent
 
@@ -246,7 +307,7 @@ effect std::agents::askAgent {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L333))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L394))
 
 ## Constants
 
@@ -261,7 +322,7 @@ Other agents may be running on this machine. listAgents names them and says what
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L340))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L401))
 
 ## Functions
 
@@ -273,10 +334,17 @@ connect(
   name: string = "",
   key: string = "",
   callback: string = "",
+  allowHttp: boolean = false,
 ): Result<Connection> raises <std::connect>
 ```
 
 Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
+
+A key is not sent over `http://` to another machine, where anyone on
+  the path could read it, unless `allowHttp` is true. Pass it when the
+  network itself is private and encrypted, as a Tailscale network is. An
+  address on this machine (`127.0.0.1`, `[::1]`, `localhost`) and a
+  connection with no key need nothing.
 
 **Parameters:**
 
@@ -286,6 +354,7 @@ Connect to another Agency agent at a web address. Returns the connection and the
 | name | `string` | "" | What to call yourself to the other agent. |
 | key | `string` | "" | The key the other agent holds for your name, if it gave you one. It proves the name. |
 | callback | `string` | "" | An address where you are open for connections yourself, if the other agent may connect back. |
+| allowHttp | `boolean` | false | Send the key to an http address on another machine. Only for a network that is itself private. |
 
 **Returns:** `Result<Connection>`
 
@@ -293,7 +362,7 @@ Connect to another Agency agent at a web address. Returns the connection and the
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L149))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L178))
 
 ### checkConnection
 
@@ -313,7 +382,35 @@ Ask the other agent whether it still accepts a connection. Use it after a call f
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L204))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L240))
+
+### getAvatar
+
+```ts
+getAvatar(connection: Connection): Result<Avatar>
+```
+
+Fetch the picture of the agent behind a connection. Fails when the agent has no picture, or sent one that is not what it described.
+
+It raises no interrupt, as `checkConnection` raises none: it runs
+  nothing on the other agent, and the connection was approved. The bytes
+  are checked against what the agent said when you connected: the type,
+  the size limit of 256 KiB, and the hash. They are still bytes another
+  program sent, so draw them with an image decoder and never a web view.
+  To keep the picture in a file, write `avatar.base64` with
+  `writeBinary`.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| connection | [Connection](#connection) |  | The connection connect returned. |
+
+**Returns:** `Result<Avatar>`
+
+**Needs:** `network`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L264))
 
 ### tool
 
@@ -336,7 +433,7 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L214))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L275))
 
 ### chat
 
@@ -365,7 +462,7 @@ The same as `tool(connection, "chat")` and a call of that tool with
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L252))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L313))
 
 ### connectByName
 
@@ -395,7 +492,7 @@ Connect to an agent in the list on this machine, by the agent's name.
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L296))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L357))
 
 ### listAgents
 
@@ -412,7 +509,7 @@ The list a model reads to choose which agent to ask. It never holds a
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L321))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L382))
 
 ### askAgent
 
@@ -455,4 +552,4 @@ The tool to give a model. `callerName` is your program's own name, as
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L393))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L454))

@@ -1,10 +1,77 @@
 // std::connect connect(): the checks that need no other agent. The cases
 // that talk to a real agent are in tests/agency-js/agent-connect.
-import { connect } from "std::connect"
+import { connect, getAvatar } from "std::connect"
 
 // Nothing listens on port 1, so a request that was sent comes back as
 // "Could not reach". A rejected connect must not get that far.
 const NOWHERE = "http://127.0.0.1:1"
+
+// Another machine, reached over plain HTTP. No test sends it anything.
+const ELSEWHERE = "http://bmo.tailnet.ts.net:8700"
+
+// A key is not sent over plain HTTP to another machine. The connect fails
+// before anything is asked, so approving cannot be what sends the key.
+export node keyOverHttpFailsBeforeAsking(): string {
+  handle {
+    const result = connect(ELSEWHERE, name: "tester", key: "sekrit")
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    return reject("an interrupt was raised")
+  }
+}
+
+// With allowHttp the same connect goes on to ask.
+export node allowHttpGoesOnToAsk(): string {
+  handle {
+    const result = connect(ELSEWHERE, name: "tester", key: "sekrit", allowHttp: true)
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return reject("asked about ${intr.data.address}")
+    }
+  }
+}
+
+// Plain HTTP with no key shows nobody a secret, so it needs no flag.
+export node noKeyOverHttpGoesOnToAsk(): string {
+  handle {
+    const result = connect(ELSEWHERE, name: "tester")
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return reject("asked about ${intr.data.address}")
+    }
+  }
+}
+
+// getAvatar raises nothing, and fails for a connection this run does not
+// hold.
+export node avatarOfAConnectionNotHeld(): string {
+  handle {
+    const picture = getAvatar({
+      address: ELSEWHERE,
+      id: "conn-0123456789ab",
+      offered: [],
+      chat: false,
+      agent: null
+    })
+    if (picture is failure(err)) {
+      return err
+    }
+    return "fetched"
+  } with (intr) {
+    return reject("an interrupt was raised")
+  }
+}
 
 // A handler that rejects std::connect stops the connection before any
 // request is sent. This is the test that the approval cannot be skipped.

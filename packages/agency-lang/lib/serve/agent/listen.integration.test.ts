@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createLogger } from "../../logger.js";
 import {
   callTool,
+  fetchAvatar,
   openConnection,
   type AgentClientDeps,
 } from "../../runtime/connections/agentClient.js";
@@ -174,6 +175,70 @@ describe("listen", () => {
     const second = await start({ keepKey: true });
     expect(second.name).toBe("bmo-2");
     expect(entryOf("bmo-2").key).toBe(entry.key);
+  });
+
+  describe("who the program says it is", () => {
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+
+    async function agentSeenBy(listening: Listening) {
+      const opened = await connectAs(listening, "perry", entryOf(listening.name).key);
+      if (!opened.success) throw new Error(opened.error);
+      return opened;
+    }
+
+    it("tells a caller the list's name and description, with no picture", async () => {
+      const { connection } = await agentSeenBy(await start());
+      expect(connection.agent).toEqual({
+        name: "bmo",
+        description: "BMO, the household assistant.",
+        avatar: null,
+      });
+    });
+
+    it("tells a caller the name the list gave a second copy", async () => {
+      await start();
+      const entry = entryOf("bmo");
+      // Another process's entry, as in the test of the next name below.
+      fs.writeFileSync(
+        path.join(agentsDir(), "bmo.json"),
+        JSON.stringify({ ...entry, pid: process.ppid }),
+        { mode: 0o600 },
+      );
+      const { connection } = await agentSeenBy(await start());
+      expect(connection.agent?.name).toBe("bmo-2");
+    });
+
+    it("tells a caller the name and description the identity gives", async () => {
+      const bmo = await start({ identity: { name: "BMO", description: "Knows your workouts." } });
+      const { connection } = await agentSeenBy(bmo);
+      expect(connection.agent).toEqual({
+        name: "BMO",
+        description: "Knows your workouts.",
+        avatar: null,
+      });
+    });
+
+    it("serves its picture over HTTP, and the caller's checks accept it", async () => {
+      const file = path.join(fixture.dir, "bmo.png");
+      fs.writeFileSync(file, PNG);
+      const bmo = await start({ identity: { avatarFile: file } });
+      const { connection, held } = await agentSeenBy(bmo);
+      const avatar = connection.agent?.avatar;
+      if (!avatar) throw new Error("no picture in the reply");
+      expect(await fetchAvatar(deps, held, avatar)).toEqual({
+        success: true,
+        type: "image/png",
+        base64: PNG.toString("base64"),
+      });
+    });
+
+    it("does not start with a picture it cannot serve", async () => {
+      const file = path.join(fixture.dir, "bmo.gif");
+      fs.writeFileSync(file, "GIF89a and the rest");
+      await expect(start({ identity: { avatarFile: file } })).rejects.toThrow(
+        `listen: The picture ${file} is not a PNG or a JPEG.`,
+      );
+    });
   });
 
   it("still applies the policy's own rules before the list rule", async () => {

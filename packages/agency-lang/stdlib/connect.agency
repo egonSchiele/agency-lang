@@ -2,9 +2,11 @@ import { MAX_TOOL_NAME_LEN } from "std::skills"
 
 import {
   _addressProblem,
+  _avatar,
   _checkConnection,
   _connect,
   _heldAddress,
+  _keyOverHttpProblem,
   _sendAgentCall,
   _tool,
  } from "agency-lang/stdlib-lib/connect.js"
@@ -133,24 +135,52 @@ export type OfferedTool = {
   description: string
 }
 
+/** What an agent's picture is: its type, `image/png` or `image/jpeg`, its
+  size in bytes, and the SHA-256 of its bytes in hex. `getAvatar` fetches
+  the picture itself. A program that keeps a copy with the same hash has
+  no need to fetch it again. */
+export type AvatarInfo = {
+  type: string;
+  bytes: number;
+  hash: string
+}
+
+/** Who the agent on the other end of a connection says it is. The name is
+  only what the agent said, so show its address beside it. */
+export type AgentIdentity = {
+  name: string;
+  description: string;
+  avatar: AvatarInfo | null
+}
+
 /**
   A connection to another agent. Plain data: it can be saved, returned,
   and passed around. The secret that lets this program use the connection
   is kept by the runtime and is not in this value.
+
+  `agent` is who the other agent says it is. It is null for an agent that
+  did not say, such as one served by an older Agency.
 */
 export type Connection = {
   address: string;
   id: string;
   offered: OfferedTool[];
-  chat: boolean
+  chat: boolean;
+  agent: AgentIdentity | null
 }
 
+/** A key is not sent over `http://` to another machine, where anyone on
+  the path could read it, unless `allowHttp` is true. Pass it when the
+  network itself is private and encrypted, as a Tailscale network is. An
+  address on this machine (`127.0.0.1`, `[::1]`, `localhost`) and a
+  connection with no key need nothing. */
 @capabilities(network)
 export def connect(
   address | url: string,
   name: string = "",
   key: string = "",
   callback: string = "",
+  allowHttp: boolean = false,
 ): Result<Connection> raises <std::connect> {
   """
   Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
@@ -159,12 +189,18 @@ export def connect(
   @param name - What to call yourself to the other agent.
   @param key - The key the other agent holds for your name, if it gave you one. It proves the name.
   @param callback - An address where you are open for connections yourself, if the other agent may connect back.
+  @param allowHttp - Send the key to an http address on another machine. Only for a network that is itself private.
   """
   // Before the interrupt, so nobody is asked to approve text that is not
   // an address.
   const problem = _addressProblem(address)
   if (problem != null) {
     return failedWith(problem)
+  }
+  // Also before it: approving must never be what sends a key unencrypted.
+  const keyProblem = _keyOverHttpProblem(address, key, allowHttp)
+  if (keyProblem != null) {
+    return failedWith(keyProblem)
   }
   let shownCallback: string | null = null
   if (callback != "") {
@@ -208,6 +244,31 @@ export def checkConnection(connection: Connection): ConnectionStatus {
   @param connection - The connection connect returned.
   """
   return _checkConnection(connection)
+}
+
+/** An agent's picture: its type, `image/png` or `image/jpeg`, and its
+  bytes as base64. */
+export type Avatar = {
+  type: string;
+  base64: string
+}
+
+/** It raises no interrupt, as `checkConnection` raises none: it runs
+  nothing on the other agent, and the connection was approved. The bytes
+  are checked against what the agent said when you connected: the type,
+  the size limit of 256 KiB, and the hash. They are still bytes another
+  program sent, so draw them with an image decoder and never a web view.
+  To keep the picture in a file, write `avatar.base64` with
+  `writeBinary`. */
+@capabilities(network)
+export def getAvatar(connection: Connection): Result<Avatar> {
+  """
+  Fetch the picture of the agent behind a connection. Fails when the agent has no picture, or sent one that is not what it described.
+
+  @param connection - The connection connect returned.
+  """
+  const avatar = try _avatar(connection)?
+  return success(avatar)
 }
 
 @capabilities(network)

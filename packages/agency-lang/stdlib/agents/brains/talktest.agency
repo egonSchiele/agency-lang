@@ -31,7 +31,9 @@ export def talktestBrain(
   @param extraTools - Tools added to the brain's own
   """
   ensureSystemMessage(talkRules)
-  // The caller's name is this program's to set, so the model never sees it.
-  const ask = askAgent.partial(callerName: "agency-agent")
+  // The caller's name is this program's to set, so the model never sees
+  // it. Nor does it see the scopes and the groups: a model that set a
+  // group could give any agent a label the user's policy approves.
+  const ask = askAgent.partial(callerName: "agency-agent", scopes: [], groups: [])
   return minimalBrain(prompt, settings, [listAgents, ask, ...extraTools])
 }

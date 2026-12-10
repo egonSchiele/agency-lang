@@ -62,7 +62,9 @@ export node avatarOfAConnectionNotHeld(): string {
       id: "conn-0123456789ab",
       offered: [],
       chat: false,
-      agent: null
+      agent: null,
+      scopes: [],
+      groups: []
     })
     if (picture is failure(err)) {
       return err
@@ -107,6 +109,37 @@ export node interruptShowsAddressAndNotKey(): string {
         return reject("the key was shown")
       }
       return reject("${intr.data.address} as ${intr.data.name}")
+    }
+  }
+}
+
+// The interrupt also names the scopes the program will ask for, and its
+// own groups for the agent, so whoever approves the connection sees both.
+export node interruptShowsScopesAndGroups(): string {
+  handle {
+    const result = connect(NOWHERE, name: "tester", scopes: ["parent"], groups: ["daytona", "ticket-482"])
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return reject("scopes ${intr.data.scopes.join(",")}, groups ${intr.data.groups.join(",")}")
+    }
+  }
+}
+
+// A connect that names neither shows two empty lists.
+export node interruptShowsNoScopesByDefault(): string {
+  handle {
+    const result = connect(NOWHERE, name: "tester")
+    if (result is failure(err)) {
+      return err
+    }
+    return "connected"
+  } with (intr) {
+    if (intr.effect == "std::connect") {
+      return reject("${intr.data.scopes.length} scopes, ${intr.data.groups.length} groups")
     }
   }
 }

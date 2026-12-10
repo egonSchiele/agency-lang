@@ -7,6 +7,7 @@ import {
   _connect,
   _heldAddress,
   _keyOverHttpProblem,
+  _requestScopes,
   _sendAgentCall,
   _tool,
  } from "agency-lang/stdlib-lib/connect.js"
@@ -99,12 +100,16 @@ export type Caller = {
 // None of these three effects is in an effect set: a rule that approves a
 // group of ordinary effects must not approve talking to another agent.
 
-/** Raised before this program connects to another agent. */
+/** Raised before this program connects to another agent. `scopes` are the
+  scopes it will ask that agent for, and `groups` are this program's own
+  labels for the agent. */
 @always(address)
 effect std::connect {
   address: string;
   name: string;
-  callback: string | null
+  callback: string | null;
+  scopes: string[];
+  groups: string[]
 }
 
 /** Raised before each call to a tool that another agent offers. */
@@ -160,20 +165,37 @@ export type AgentIdentity = {
 
   `agent` is who the other agent says it is. It is null for an agent that
   did not say, such as one served by an older Agency.
+
+  `scopes` are the scopes the other agent granted, which can be fewer than
+  `connect` asked for. `groups` are the labels `connect` was given.
 */
 export type Connection = {
   address: string;
   id: string;
   offered: OfferedTool[];
   chat: boolean;
-  agent: AgentIdentity | null
+  agent: AgentIdentity | null;
+  scopes: string[];
+  groups: string[]
 }
 
 /** A key is not sent over `http://` to another machine, where anyone on
   the path could read it, unless `allowHttp` is true. Pass it when the
   network itself is private and encrypted, as a Tailscale network is. An
   address on this machine (`127.0.0.1`, `[::1]`, `localhost`) and a
-  connection with no key need nothing. */
+  connection with no key need nothing.
+
+  `scopes` asks the other agent for permissions on this connection. There
+  is one, `parent`: with it, a call to the agent behaves as `run()` does.
+  Your handlers answer the agent's interrupts, your callbacks fire for
+  what it does, and its spend counts against your budget. The other
+  agent's policy or its owner decides, and may take a while. A refusal
+  does not fail `connect`: read `scopes` on the connection you get back.
+
+  `groups` are your own labels for the agent, such as `["daytona"]`. They
+  are never sent to it. A rule in your policy names a group with
+  `from.group`, and the rule then applies to the interrupts of every
+  agent you gave that label. */
 @capabilities(network)
 export def connect(
   address | url: string,
@@ -181,6 +203,8 @@ export def connect(
   key: string = "",
   callback: string = "",
   allowHttp: boolean = false,
+  scopes: string[] = [],
+  groups: string[] = [],
 ): Result<Connection> raises <std::connect> {
   """
   Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
@@ -190,6 +214,8 @@ export def connect(
   @param key - The key the other agent holds for your name, if it gave you one. It proves the name.
   @param callback - An address where you are open for connections yourself, if the other agent may connect back.
   @param allowHttp - Send the key to an http address on another machine. Only for a network that is itself private.
+  @param scopes - Permissions to ask the other agent for. The only one is parent.
+  @param groups - Your own labels for the agent, for your policy's rules.
   """
   // Before the interrupt, so nobody is asked to approve text that is not
   // an address.
@@ -211,13 +237,23 @@ export def connect(
   return interrupt std::connect("Connect to the agent at ${address}?", {
     address: address,
     name: name,
-    callback: shownCallback
+    callback: shownCallback,
+    scopes: scopes,
+    groups: groups
   })
-  const opened = try _connect(address, name, key, callback)
+  const opened = try _connect(address, name, key, callback, groups)
   if (opened is failure(reason)) {
     return failedWith(reason)
   }
-  return opened
+  if (scopes.length == 0) {
+    return opened
+  }
+  // The connection is made whatever the other agent says to this.
+  const scoped = try _requestScopes(opened.value, scopes)
+  if (scoped is failure(reason)) {
+    return failedWith(reason)
+  }
+  return scoped
 }
 
 /** A failure built in a function whose only argument is the reason. A
@@ -337,8 +373,19 @@ type ListEntry = {
 
 /** Connects to the agent in an entry already read from the list, under
   the caller's own name, with the entry's key. */
-def connectTo(entry: ListEntry, callerName: string): Result<Connection> raises <std::connect> {
-  const connected = connect(entry.address, name: callerName, key: entry.key)
+def connectTo(
+  entry: ListEntry,
+  callerName: string,
+  scopes: string[] = [],
+  groups: string[] = [],
+): Result<Connection> raises <std::connect> {
+  const connected = connect(
+    entry.address,
+    name: callerName,
+    key: entry.key,
+    scopes: scopes,
+    groups: groups
+  )
   if (connected is failure(reason)) {
     // A rejection goes back as it is, so it keeps its rejected flag. It
     // records no arguments.
@@ -354,18 +401,25 @@ def connectTo(entry: ListEntry, callerName: string): Result<Connection> raises <
   It reads the address and the key from `~/.agency/agents/<agent>.json`.
   The agent sees you as `sameUser: true` under the name you give. */
 @capabilities(fileRead, network)
-export def connectByName(agent: string, callerName: string = ""): Result<Connection> raises <std::connect> {
+export def connectByName(
+  agent: string,
+  callerName: string = "",
+  scopes: string[] = [],
+  groups: string[] = [],
+): Result<Connection> raises <std::connect> {
   """
   Connect to another agent running on this machine, by its name from listAgents. Fails, and asks nothing, when no agent by that name is running.
 
   @param agent - The agent's name, such as bmo.
   @param callerName - What to call yourself to the other agent.
+  @param scopes - Permissions to ask the other agent for. The only one is parent.
+  @param groups - Your own labels for the agent, for your policy's rules.
   """
   const entry = _listEntry(agent)
   if (entry == null) {
     return failure("No agent named ${agent} is running on this machine.")
   }
-  return connectTo(entry, callerName)
+  return connectTo(entry, callerName, scopes, groups)
 }
 
 /** An agent running on this machine that you can ask, as `listAgents`
@@ -411,12 +465,18 @@ let connections: Record<string, Connection> = {}
   new one. An agent that restarted on another port gets a new connection.
   When the agent no longer takes the kept connection, because its key
   changed or it lost its connections, this connects again once. */
-def sendTo(entry: ListEntry, message: string, callerName: string): Result<string> {
+def sendTo(
+  entry: ListEntry,
+  message: string,
+  callerName: string,
+  scopes: string[] = [],
+  groups: string[] = [],
+): Result<string> {
   // An agent's name has no spaces, so this names one agent and one caller.
   const kept = "${entry.name} ${callerName}"
   let connection = connections[kept]
   if (connection == null || connection.address != entry.address) {
-    connection = connectTo(entry, callerName)?
+    connection = connectTo(entry, callerName, scopes, groups)?
     connections[kept] = connection
   }
   const reply = chat(connection, message)
@@ -428,7 +488,7 @@ def sendTo(entry: ListEntry, message: string, callerName: string): Result<string
     if (checkConnection(connection) != "refused") {
       return reply
     }
-    const fresh = connectTo(entry, callerName)?
+    const fresh = connectTo(entry, callerName, scopes, groups)?
     connections[kept] = fresh
     const again = chat(fresh, message)?
     return success("${entry.name} did not have this chat's earlier questions, so it started over.\n\n${again}")
@@ -449,9 +509,24 @@ def sendTo(entry: ListEntry, message: string, callerName: string): Result<string
   goes on only if the same process still has that name in the same folder.
   So a question that waited a long time is never sent to a port the agent
   left. It keeps one connection per agent and caller name for the rest of
-  the run, so the other agent remembers earlier questions. */
+  the run, so the other agent remembers earlier questions.
+
+  `scopes` and `groups` are passed to `connect` when it makes that
+  connection, and a later call that names others keeps the connection it
+  has. Bind them as you bind `callerName`. A model that could set
+  `groups` could give any agent a label your policy approves:
+
+  ```agency
+  const ask = askAgent.partial(callerName: "perry", scopes: ["parent"], groups: ["local"])
+  ``` */
 @capabilities(fileRead, network)
-export def askAgent(agent: string, message: string, callerName: string = "agency-agent"): Result<string> {
+export def askAgent(
+  agent: string,
+  message: string,
+  callerName: string = "agency-agent",
+  scopes: string[] = [],
+  groups: string[] = [],
+): Result<string> {
   """
   Send a message to another agent running on this machine and return its reply. It sees none of this conversation, so put everything it needs in the message. It remembers what you asked it earlier in this conversation.
 
@@ -480,7 +555,7 @@ export def askAgent(agent: string, message: string, callerName: string = "agency
     return failure("${agent} restarted while you were being asked, so nothing was sent. Ask again.")
   }
   handle {
-    return sendTo(entry, message, callerName)
+    return sendTo(entry, message, callerName, scopes, groups)
   } with (intr) {
     // You just approved asking this agent, so connecting to its address
     // and calling it there are approved. Every other handler still sees

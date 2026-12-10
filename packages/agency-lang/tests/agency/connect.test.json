@@ -9,6 +9,20 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "interruptShowsScopesAndGroups",
+      "description": "The std::connect interrupt shows the scopes asked for and the caller's groups",
+      "input": "",
+      "expectedOutput": "\"scopes parent, groups daytona,ticket-482\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "interruptShowsNoScopesByDefault",
+      "description": "A connect that names no scopes and no groups shows two empty lists",
+      "input": "",
+      "expectedOutput": "\"0 scopes, 0 groups\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "interruptShowsAddressAndNotKey",
       "description": "The std::connect interrupt shows the address and name, never the key",
       "input": "",

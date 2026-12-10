@@ -18,15 +18,26 @@ import {
   errorReplySchema,
   isConnectionId,
   checkReplySchema,
+  isKnownScope,
   listReplySchema,
+  scopesReplySchema,
   wireToolSchema,
+  CALLBACKS_HEADER,
+  STREAM_CONTENT_TYPE,
+  STREAM_LINE_MAX_BYTES,
+  TRACE_HEADER,
   type AgentIdentity,
   type AvatarInfo,
+  type CallReply,
   type ConnectRequest,
   type OfferedTool,
+  type StreamLine,
+  type WireHandlerChainOutcome,
+  type WireHeldAnswer,
   type WireTool,
 } from "./messages.js";
 import type { HeldConnection } from "./heldConnections.js";
+import { LineTooLong, endsTheReply, readLine, textLines } from "./streamLines.js";
 import { fromWireTool } from "./wireTool.js";
 
 export type AgentClientDeps = {
@@ -52,12 +63,26 @@ export type Connection = {
    *  checkpoint made before this field has none: read a missing one as
    *  null. */
   agent: AgentIdentity | null;
+  /** The scopes the other agent granted this connection. A `Connection`
+   *  from a checkpoint made before scopes has none: read a missing list
+   *  as empty. The runtime reads its own record, never this value. */
+  scopes: string[];
+  /** The caller's own labels for the agent, as `connect` was given them.
+   *  Read a missing list as empty, as for `scopes`. */
+  groups: string[];
 };
 
 export type ClientFailure = { success: false; error: string };
 export type Opened = { success: true; connection: Connection; held: HeldConnection };
 
-export type ConnectArgs = { address: string; name: string; key: string; callback: string };
+export type ConnectArgs = {
+  address: string;
+  name: string;
+  key: string;
+  callback: string;
+  /** The caller's own labels for the agent. Kept on this side only. */
+  groups?: string[];
+};
 
 type Answer =
   { kind: "reply"; status: number; body: unknown } | { kind: "unreachable" } | { kind: "timedOut" };
@@ -68,6 +93,8 @@ type RequestOptions = {
   limitMs: number;
   held?: HeldConnection;
   body?: unknown;
+  /** Headers beyond the connection's own. */
+  headers?: Record<string, string>;
 };
 
 const fail = (error: string): ClientFailure => ({ success: false, error });
@@ -128,7 +155,7 @@ export function keyOverHttpProblem(
 }
 
 function headersFor(options: RequestOptions): Record<string, string> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...options.headers };
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
@@ -139,8 +166,39 @@ function headersFor(options: RequestOptions): Record<string, string> {
   return headers;
 }
 
-/** Sends one request and reads the reply as JSON. A body that is not JSON
- *  comes back as `undefined`, which no schema accepts. */
+/** Sends one request, and returns the response with its body unread. */
+function request(
+  deps: AgentClientDeps,
+  address: string,
+  options: RequestOptions & { signal: AbortSignal },
+): Promise<Response> {
+  return deps.fetch(new URL(options.path, address).href, {
+    method: options.method,
+    headers: headersFor(options),
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    signal: options.signal,
+    // A person approved this address. Following a redirect would let the
+    // other agent send the request, with the connection's id in its
+    // headers, to an address nobody approved. A redirect is a failure.
+    redirect: "error",
+  });
+}
+
+/** The response's body as JSON. A body that is not JSON comes back as
+ *  `undefined`, which no schema accepts. */
+async function jsonAnswer(response: Response): Promise<Answer> {
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON, so not a reply from an agent. Left undefined on purpose.
+    body = undefined;
+  }
+  return { kind: "reply", status: response.status, body };
+}
+
+/** Sends one request and reads the reply as JSON. */
 export async function send(
   deps: AgentClientDeps,
   address: string,
@@ -149,25 +207,7 @@ export async function send(
   const limit = AbortSignal.timeout(options.limitMs);
   const signal = AbortSignal.any([deps.signal, limit]);
   try {
-    const response = await deps.fetch(new URL(options.path, address).href, {
-      method: options.method,
-      headers: headersFor(options),
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal,
-      // A person approved this address. Following a redirect would let the
-      // other agent send the request, with the connection's id in its
-      // headers, to an address nobody approved. A redirect is a failure.
-      redirect: "error",
-    });
-    const text = await response.text();
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      // Not JSON, so not a reply from an agent. Left undefined on purpose.
-      body = undefined;
-    }
-    return { kind: "reply", status: response.status, body };
+    return await jsonAnswer(await request(deps, address, { ...options, signal }));
   } catch (error) {
     if (deps.signal.aborted) {
       throw error;
@@ -247,7 +287,16 @@ export async function openConnection(
   if (reply.agency > PROTOCOL_VERSION) {
     return fail(`The agent at \`${address}\` speaks a newer version of the agent protocol.`);
   }
+  const groups = args.groups ?? [];
   const held: HeldConnection = { id: reply.id, address, secret: reply.secret };
+  // Left out when there is nothing to hold, so a connection with no
+  // groups and no name is held as it was before either existed.
+  if (groups.length > 0) {
+    held.groups = [...groups];
+  }
+  if (reply.agent !== undefined) {
+    held.name = reply.agent.name;
+  }
   const answer = await send(deps, address, {
     method: "GET",
     path: "/tools",
@@ -268,6 +317,8 @@ export async function openConnection(
     offered: listed.offered,
     chat: listed.chat,
     agent: reply.agent ?? null,
+    scopes: [],
+    groups: [...groups],
   };
   return { success: true, connection, held };
 }
@@ -500,16 +551,15 @@ function refusalText(answer: Answer): string | null {
   return refused.success ? refused.data.error : null;
 }
 
-/** Calls one of the other agent's tools, or sends it a chat message. */
-export async function callTool(
-  deps: AgentClientDeps,
-  held: HeldConnection,
-  toolName: string,
-  args: Record<string, unknown>,
-  limitMs: number = CALL_LIMIT_MS,
-): Promise<Called | ClientFailure> {
-  const { address } = held;
-  const answer = await send(deps, address, { ...callRequest(toolName, args, limitMs), held });
+const unreadableReply = (address: string): ClientFailure =>
+  fail(`The agent at \`${address}\` sent a reply this version cannot read.`);
+
+/** The other agent's reply to a call, when it sent one. A failure when
+ *  the request did not get that far. */
+type ReplyRead = { reply: CallReply } | ClientFailure;
+
+/** What a plain JSON answer to a call says. */
+function replyToCall(answer: Answer, address: string, toolName: string): ReplyRead {
   const common = commonFailure(answer, address);
   if (common !== null) {
     return common;
@@ -522,8 +572,305 @@ export async function callTool(
     return fail(refused);
   }
   const reply = parsed(answer, callReplySchema);
-  if (reply === null) {
-    return fail(`The agent at \`${address}\` sent a reply this version cannot read.`);
+  return reply === null ? unreadableReply(address) : { reply };
+}
+
+/** Calls one of the other agent's tools, or sends it a chat message. */
+export async function callTool(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  toolName: string,
+  args: Record<string, unknown>,
+  limitMs: number = CALL_LIMIT_MS,
+): Promise<Called | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, { ...callRequest(toolName, args, limitMs), held });
+  const read = replyToCall(answer, address, toolName);
+  if ("success" in read) {
+    return read;
   }
+  const { reply } = read;
   return reply.success ? { success: true, value: reply.value } : fail(reply.error);
+}
+
+/** Asks the other agent for scopes on this connection, and returns the
+ *  ones it granted. Its policy or its owner decides, so this can wait as
+ *  long as a call. An agent built before scopes answers 404, which grants
+ *  none and is no failure. A scope that was not asked for, or that this
+ *  version does not know, is never taken from the reply. */
+export async function requestScopes(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  scopes: string[],
+): Promise<{ success: true; scopes: string[] } | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, {
+    method: "POST",
+    path: "/scopes",
+    limitMs: CALL_LIMIT_MS,
+    held,
+    body: { scopes },
+  });
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  if (answer.kind === "reply" && answer.status === 404) {
+    return { success: true, scopes: [] };
+  }
+  const reply = parsed(answer, scopesReplySchema);
+  if (reply === null) {
+    return unreadableReply(address);
+  }
+  const granted = reply.scopes.filter((scope) => scopes.includes(scope) && isKnownScope(scope));
+  return { success: true, scopes: granted };
+}
+
+/** Sends the other agent this run's chain outcome for one interrupt it
+ *  asked about. It never throws and reports nothing: a run that got no
+ *  decision counts that as a rejection when its caller's request ends. */
+export async function sendDecision(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  decision: { interruptId: string; outcome: WireHandlerChainOutcome },
+): Promise<void> {
+  try {
+    await send(deps, held.address, {
+      method: "POST",
+      path: "/decisions",
+      limitMs: HANDSHAKE_LIMIT_MS,
+      held,
+      body: decision,
+    });
+  } catch {
+    // The run was cancelled while this was sent. Its call is dropped too,
+    // which tells the other agent that no decision is coming.
+  }
+}
+
+// ── A call whose reply is a stream ──
+// A connection that holds `parent` is answered with lines: what the other
+// agent's run does as it does it, and then how the call ended.
+
+/** What a call over a connection that holds `parent` adds to its request. */
+export type ParentHeaders = {
+  /** The callbacks this run has registered, so only those events are
+   *  sent. Undefined asks for every one, and an empty list for none. */
+  callbacks?: string[];
+  /** This run's trace id, which the other agent's run logs under. */
+  trace?: string;
+};
+
+export type CallToOpen = ParentHeaders & { tool: string; args: Record<string, unknown> };
+export type AnswersToOpen = ParentHeaders & { answers: WireHeldAnswer[] };
+
+/** How a reply ended: its `result` or `interrupted` line, or why it had
+ *  neither. */
+export type CallEnding = StreamLine | ClientFailure;
+
+export type OpenCall = {
+  /** Each line that is not the last, in order, as it arrives. A
+   *  `callback` or usage line that cannot be read is skipped. */
+  lines: AsyncIterable<StreamLine>;
+  /** The `result` or `interrupted` line, or a failure when the reply
+   *  ended with neither. It settles once `lines` has been read to its
+   *  end. It rejects only when the run itself was cancelled. */
+  end: Promise<CallEnding>;
+  /** Drops the request, which stops the other agent's run. */
+  drop: () => void;
+};
+
+/** The rejection the other run is sent for an `interrupt` line whose id
+ *  could be read and whose body could not. */
+export const UNREADABLE_INTERRUPT = "The caller could not read this interrupt.";
+
+function parentHeaders(headers: ParentHeaders): Record<string, string> {
+  const sent: Record<string, string> = {};
+  if (headers.callbacks !== undefined) {
+    sent[CALLBACKS_HEADER] = headers.callbacks.join(",");
+  }
+  if (headers.trace !== undefined) {
+    sent[TRACE_HEADER] = headers.trace;
+  }
+  return sent;
+}
+
+/** One request whose reply may be a stream, while it is read. */
+type OpenRequest = {
+  deps: AgentClientDeps;
+  held: HeldConnection;
+  /** Ends the wait. */
+  limit: AbortSignal;
+  /** Aborted by `drop`, and when the reply has been read. */
+  dropped: AbortController;
+};
+
+/** Why reading stopped, for an error that is not the run's own cancel. */
+function brokenOff(open: OpenRequest, error: unknown): ClientFailure {
+  const { address } = open.held;
+  if (error instanceof LineTooLong) {
+    return fail(`The agent at \`${address}\` sent a reply that is too large to read.`);
+  }
+  if (open.dropped.signal.aborted) {
+    return fail(`The call to the agent at \`${address}\` was dropped.`);
+  }
+  if (open.limit.aborted) {
+    return fail(`The agent at \`${address}\` did not answer in time.`);
+  }
+  return fail(`The agent at \`${address}\` stopped before its reply was whole.`);
+}
+
+/** Reads the lines of a streamed reply. Returns how the reply ended once
+ *  it has, having yielded every line before that. */
+async function* readStream(
+  open: OpenRequest,
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<StreamLine, CallEnding> {
+  const { deps, held } = open;
+  for await (const text of textLines(body, STREAM_LINE_MAX_BYTES)) {
+    const read = readLine(text);
+    if (read.kind === "unreadableInterrupt") {
+      // The other run waits on this interrupt. Skipping the line would
+      // leave it waiting until the request closed.
+      const outcome: WireHandlerChainOutcome = { kind: "rejected", value: UNREADABLE_INTERRUPT };
+      void sendDecision(deps, held, { interruptId: read.interruptId, outcome });
+    } else if (read.kind === "unreadable") {
+      return read.what === "reply"
+        ? unreadableReply(held.address)
+        : fail(`The agent at \`${held.address}\` sent an interrupt this version cannot read.`);
+    } else if (read.kind === "line" && endsTheReply(read.line)) {
+      return read.line;
+    } else if (read.kind === "line") {
+      yield read.line;
+    }
+  }
+  return fail(`The agent at \`${held.address}\` stopped before its reply was whole.`);
+}
+
+function streamedCall(open: OpenRequest, body: ReadableStream<Uint8Array>): OpenCall {
+  let settle: (ending: CallEnding) => void = () => {};
+  let refuse: (error: unknown) => void = () => {};
+  let settled = false;
+  const end = new Promise<CallEnding>((resolve, reject) => {
+    settle = (ending) => {
+      settled = true;
+      resolve(ending);
+    };
+    refuse = reject;
+  });
+  // A reader that stops at the first failure never awaits `end`. Its
+  // rejection must not count as unhandled.
+  end.catch(() => {});
+
+  async function* lines(): AsyncGenerator<StreamLine> {
+    try {
+      settle(yield* readStream(open, body));
+    } catch (error) {
+      if (open.deps.signal.aborted) {
+        settled = true;
+        refuse(error);
+      } else {
+        settle(brokenOff(open, error));
+      }
+    } finally {
+      // The reader stopped early, which drops the call.
+      if (!settled) {
+        open.dropped.abort();
+        settle(brokenOff(open, null));
+      }
+      // Nothing more is read, so the request is closed.
+      open.dropped.abort();
+    }
+  }
+  return { lines: lines(), end, drop: () => open.dropped.abort() };
+}
+
+/** A reply that was plain JSON, as an `OpenCall` with no lines. */
+function plainCall(read: ReplyRead): OpenCall | ClientFailure {
+  if ("success" in read) {
+    return read;
+  }
+  const result: StreamLine = { type: "result", reply: read.reply };
+  return { lines: (async function* () {})(), end: Promise.resolve(result), drop: () => {} };
+}
+
+function isStream(response: Response): boolean {
+  const type = response.headers.get("Content-Type") ?? "";
+  return response.status === 200 && type.startsWith(STREAM_CONTENT_TYPE) && response.body !== null;
+}
+
+/** Sends a request whose reply may be a stream. `plain` reads a reply
+ *  that is not one: an agent built before scopes, or one that gave this
+ *  connection none, answers with plain JSON. */
+async function openStream(
+  deps: AgentClientDeps,
+  options: RequestOptions & { held: HeldConnection },
+  plain: (answer: Answer) => ReplyRead,
+): Promise<OpenCall | ClientFailure> {
+  const { held } = options;
+  const limit = AbortSignal.timeout(options.limitMs);
+  const dropped = new AbortController();
+  const signal = AbortSignal.any([deps.signal, limit, dropped.signal]);
+  try {
+    const response = await request(deps, held.address, { ...options, signal });
+    if (isStream(response) && response.body !== null) {
+      return streamedCall({ deps, held, limit, dropped }, response.body);
+    }
+    return plainCall(plain(await jsonAnswer(response)));
+  } catch (error) {
+    if (deps.signal.aborted) {
+      throw error;
+    }
+    return plainCall(plain(limit.aborted ? { kind: "timedOut" } : { kind: "unreachable" }));
+  }
+}
+
+/** Calls a tool, or sends a chat message, and returns the reply as it
+ *  arrives. For a connection that holds `parent`. */
+export async function openCall(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  call: CallToOpen,
+): Promise<OpenCall | ClientFailure> {
+  const options = { ...callRequest(call.tool, call.args, CALL_LIMIT_MS), held };
+  return openStream(deps, { ...options, headers: parentHeaders(call) }, (answer) =>
+    replyToCall(answer, held.address, call.tool),
+  );
+}
+
+/** What a plain JSON answer to `POST /answers` says. */
+function replyToAnswers(answer: Answer, address: string): ReplyRead {
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  // The run was answered already, was displaced by a later one, or its
+  // program was restarted without it.
+  if (answer.kind === "reply" && answer.status === 404) {
+    return fail(`The agent at \`${address}\` is no longer waiting for that answer. Ask again.`);
+  }
+  const refused = refusalText(answer);
+  if (refused !== null) {
+    return fail(refused);
+  }
+  const reply = parsed(answer, callReplySchema);
+  return reply === null ? unreadableReply(address) : { reply };
+}
+
+/** Answers every interrupt of a run that paused, and returns the reply as
+ *  the run carries on. */
+export async function openAnswers(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  sent: AnswersToOpen,
+): Promise<OpenCall | ClientFailure> {
+  const options: RequestOptions & { held: HeldConnection } = {
+    method: "POST",
+    path: "/answers",
+    limitMs: CALL_LIMIT_MS,
+    held,
+    body: { answers: sent.answers },
+    headers: parentHeaders(sent),
+  };
+  return openStream(deps, options, (answer) => replyToAnswers(answer, held.address));
 }

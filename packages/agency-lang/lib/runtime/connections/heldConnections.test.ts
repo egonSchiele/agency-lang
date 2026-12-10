@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mergeHeldConnections, type HeldConnection } from "./heldConnections.js";
+import {
+  hasScope,
+  heldConnectionSchema,
+  mergeHeldConnections,
+  sourceOfConnection,
+  type HeldConnection,
+} from "./heldConnections.js";
 
 const one: HeldConnection = { id: "conn-000000000001", address: "http://a:1", secret: "s1" };
 const two: HeldConnection = { id: "conn-000000000002", address: "http://b:2", secret: "s2" };
@@ -34,5 +40,58 @@ describe("mergeHeldConnections", () => {
   it("returns copies", () => {
     const merged = mergeHeldConnections([one], undefined);
     expect(merged[0]).not.toBe(one);
+  });
+
+  it("keeps a connection's scopes, groups and name", () => {
+    const hawk: HeldConnection = {
+      ...two,
+      scopes: ["parent"],
+      groups: ["daytona"],
+      name: "Hawk",
+    };
+    const merged = mergeHeldConnections([], [hawk]);
+    expect(merged).toEqual([hawk]);
+    expect(merged[0].groups).not.toBe(hawk.groups);
+  });
+});
+
+describe("a held connection from a checkpoint made before scopes", () => {
+  it("reads as no scope, no group and no name", () => {
+    const old = heldConnectionSchema.parse({ id: one.id, address: one.address, secret: "s1" });
+    expect(hasScope(old, "parent")).toBe(false);
+    expect(sourceOfConnection(old)).toEqual({
+      address: one.address,
+      groups: [],
+      connection: one.id,
+      name: one.address,
+      via: [],
+    });
+  });
+});
+
+describe("hasScope", () => {
+  it("is true only for a scope the connection was granted", () => {
+    expect(hasScope({ ...one, scopes: ["parent"] }, "parent")).toBe(true);
+    expect(hasScope({ ...one, scopes: [] }, "parent")).toBe(false);
+  });
+});
+
+describe("sourceOfConnection", () => {
+  it("names the agent, where it is, and the caller's own groups for it", () => {
+    const hawk: HeldConnection = { ...two, groups: ["daytona"], name: "Hawk" };
+    expect(sourceOfConnection(hawk)).toEqual({
+      address: two.address,
+      groups: ["daytona"],
+      connection: two.id,
+      name: "Hawk",
+      via: [],
+    });
+  });
+});
+
+describe("heldConnectionSchema", () => {
+  it("reads the three fields a newer checkpoint has", () => {
+    const saved = { ...one, scopes: ["parent"], groups: ["daytona"], name: "Hawk" };
+    expect(heldConnectionSchema.parse(saved)).toEqual(saved);
   });
 });

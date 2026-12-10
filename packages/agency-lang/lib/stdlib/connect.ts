@@ -14,6 +14,7 @@ import {
   fetchAvatar,
   keyOverHttpProblem,
   openConnection,
+  requestScopes,
   type AgentClientDeps,
   type Connection,
   type ConnectionStatus,
@@ -52,14 +53,43 @@ export async function _connect(
   name: string,
   key: string,
   callback: string,
+  groups: string[] = [],
 ): Promise<Connection> {
   const run = currentRun();
-  const opened = await openConnection(depsOf(run), { address, name, key, callback });
+  const opened = await openConnection(depsOf(run), { address, name, key, callback, groups });
   if (!opened.success) {
     throw new Error(opened.error);
   }
   run.ctx.heldConnections.push(opened.held);
   return opened.connection;
+}
+
+/** Asks the other agent for scopes on a connection just made, and returns
+ *  the connection with the ones it granted. The grant is kept on the
+ *  run's own record, which is what a call reads. It never throws: a
+ *  refusal, or a request that failed, leaves a connection that works as
+ *  one with no scope does. */
+export async function _requestScopes(
+  connection: Connection,
+  scopes: string[],
+): Promise<Connection> {
+  const run = currentRun();
+  const held = heldBy(run, connection.id);
+  if (held === null) {
+    return { ...connection, scopes: [] };
+  }
+  const asked = await requestScopes(depsOf(run), held, scopes);
+  if (!asked.success) {
+    await run.log.debug(`scopes were not granted by ${held.address}`, { reason: asked.error });
+    return { ...connection, scopes: [] };
+  }
+  // Left out when none was granted, as `openConnection` leaves it.
+  if (asked.scopes.length > 0) {
+    held.scopes = asked.scopes;
+  } else {
+    delete held.scopes;
+  }
+  return { ...connection, scopes: asked.scopes };
 }
 
 /** The connection the run holds under this id, or null. A `Connection`

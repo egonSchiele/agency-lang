@@ -99,7 +99,14 @@ export type InvocationOptions = {
   /** The run's abort signal, for a caller that reaches the run only
    *  through its invocation, as a served node run is reached. Aborting it
    *  cancels the run, as the `abortSignal` of a node call does. A resume
-   *  does not remember it, so the caller passes it again. */
+   *  does not remember it, so the caller passes it again.
+   *
+   *  Every entry that takes these options reads it: a node run, a call of
+   *  an exported function, a resume (`respondToInterrupts`,
+   *  `resumeFromCheckpoint`), and a replay (`rewindFrom`). Where the entry
+   *  also takes an `abortSignal` of its own, either one cancels the run.
+   *  A signal that has already aborted fails the entry with
+   *  `AgencyCancelledError`, and the node or function is not entered. */
   signal?: AbortSignal;
 };
 

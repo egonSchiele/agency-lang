@@ -1056,6 +1056,9 @@ that is itself private and encrypted, as a Tailscale network is.
 
 - The check is before the interrupt, like the address check. Otherwise
   approving `std::connect` would be what sent the key in the clear.
+- `openConnection` makes the same check again, just before it sends. So
+  a caller of `_connect` other than `connect` cannot skip it. Such a
+  caller passes `allowHttp` on, or leaves it false.
 - There are no other exceptions. `127.0.0.2`, `0.0.0.0` and a private
   address such as `192.168.1.20` all need the flag.
 - A connection with no key is not checked. Nothing secret is sent.

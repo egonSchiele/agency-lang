@@ -73,6 +73,14 @@ By default the server listens on this machine only. To be reached from another m
 agency listen bmo.agency --host 0.0.0.0 --allowed-host bmo.my-tailnet.ts.net
 ```
 
+**The agent says who it is.** A caller that connects is told the agent's name, a line about it, and whether it has a picture:
+
+```bash
+agency listen bmo.agency --name BMO --description "Knows your workouts." --avatar bmo.png
+```
+
+The name defaults to the file's name. The picture is a PNG or JPEG file of at most 256 KiB, read once when the server starts. A file that is larger, or of another type, stops the server with the reason.
+
 ## Calling
 
 `connect` opens a connection, and `tool` looks up one of the tools on offer:
@@ -85,11 +93,14 @@ node main() {
     "http://bmo.my-tailnet.ts.net:8700",
     name: "perry",
     key: "a-long-random-string",
+    allowHttp: true,
   )?
   const getWorkouts = tool(bmo, "getWorkouts")?
   return getWorkouts(days: 7)
 }
 ```
+
+`allowHttp: true` is there because this address is `http://` and the call sends a key. See [Keys and plain HTTP](#keys-and-plain-http).
 
 Both return a [Result](/guide/error-handling). `connect` fails when the agent cannot be reached or declines the connection, and `tool` fails when the agent does not offer a tool with that name. `bmo.offered` lists what is on offer, with a name and a description for each tool.
 
@@ -100,6 +111,43 @@ Each of these raises an [interrupt](/guide/interrupts) on the calling side, whic
 - `connect` raises `std::connect`, with the address.
 - A call raises `std::agentCall`, with the address, the tool's name, and the arguments.
 
+### Keys and plain HTTP
+
+Over `http://`, anyone on the path between the two machines can read your key, and a wrong address is handed it. So `connect` does not send a key over `http://` to another machine. It fails before it asks anyone anything:
+
+```
+That would send your key unencrypted. Use an https address, or pass allowHttp: true when the network itself is private, as a Tailscale network is.
+```
+
+There are two ways past it:
+
+- Use an `https://` address. HTTPS also proves the agent is the one the address names.
+- Pass `allowHttp: true`. Do this only when the network itself is private and encrypted, as a Tailscale network is.
+
+An address on this machine (`127.0.0.1`, `[::1]` or `localhost`) needs neither, and so does a connection with no key.
+
+### Who the other agent is
+
+`bmo.agent` is who the other agent says it is, or `null` for an agent that did not say:
+
+```ts
+import { connect, getAvatar } from "std::connect"
+
+node main() {
+  const bmo = connect("https://bmo.example.com", name: "perry")?
+  if (bmo.agent != null) {
+    print("${bmo.agent.name}: ${bmo.agent.description}")
+  }
+  const avatar = getAvatar(bmo)?
+  writeBinary("bmo-picture", avatar.base64)?
+}
+```
+
+- `agent.name` and `agent.description` are text the other agent wrote. The name is only what it said, so show the address beside it, and do not let two agents share a name in one place.
+- `agent.avatar` is `null` when the agent has no picture. Otherwise it holds the picture's `type` (`image/png` or `image/jpeg`), its size in `bytes`, and its `hash`. A program that kept a copy with the same hash has no need to fetch it again.
+- `getAvatar` fetches the picture and returns its `type` and its bytes as `base64`. It fails when the agent has none. It raises no interrupt, and it runs nothing on the other agent.
+- `getAvatar` checks the picture against what the agent said when you connected: its type, its hash, and the 256 KiB limit. The bytes are still ones another program sent. Draw them with an image decoder, never in a web view.
+
 ### When a connection stops working
 
 The other agent can stop accepting a connection: its owner changed your key, or its policy no longer approves you. Every call on the connection then fails. A call can also fail because the tool itself failed, and the two failures look alike. `checkConnection` tells them apart:
@@ -108,11 +156,11 @@ The other agent can stop accepting a connection: its owner changed your key, or 
 import { checkConnection, connect, tool } from "std::connect"
 
 node main() {
-  let bmo = connect("http://bmo.my-tailnet.ts.net:8700", name: "perry", key: key)?
+  let bmo = connect("https://bmo.example.com", name: "perry", key: key)?
   const getWorkouts = tool(bmo, "getWorkouts")?
   const week = getWorkouts(days: 7)
   if (isFailure(week) && checkConnection(bmo) == "refused") {
-    bmo = connect("http://bmo.my-tailnet.ts.net:8700", name: "perry", key: key)?
+    bmo = connect("https://bmo.example.com", name: "perry", key: key)?
   }
 }
 ```
@@ -253,6 +301,17 @@ If your app passes requests to `agent.handle` from a server of its own, that ser
   ```
 
 - **Check the `Host` header.** Accept only the names your agent is reached by, such as its Tailscale name. Otherwise a web page that someone on your network opens could point its own domain at your agent and open a connection through their browser.
+
+To say who your agent is, pass `identity` to `createAgentHandler`:
+
+```ts
+const agent = await createAgentHandler("dist/bmo.js", {
+  policy,
+  identity: { name: "BMO", description: "Knows your workouts.", avatarFile: "bmo.png" },
+})
+```
+
+Each field is optional. With no `identity`, a caller is told nothing about the agent. The listener above serves the picture. A server of your own must do it too: the reply to `GET /avatar` has a `bytes` field, and the server sends `reply.bytes.data` with `reply.bytes.type` as the `Content-Type`.
 
 ### Keeping hashes of the keys
 

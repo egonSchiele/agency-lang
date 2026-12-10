@@ -392,6 +392,39 @@ private. `LogTrace` is opaque for the same reason.
   changes shows that line, not the rebuilt one.
 - **Threads are flat.** A sub-agent's thread is a peer of `main`, not
   nested under its tool.
+- **Ids that survive a rotation.** A program that keeps counts across
+  reads, such as Perry's Stats, needs ids that don't change when the older
+  file is gone. Entry `id`s are positions in one read, so they do.
+  - **Model calls** carry `sourceId`, a hash of their stored line. That
+    line is the same whichever files the read holds, a delta call included.
+  - **Tools** carry `sourceId` too: the trace id, the `llmCall` span that
+    asked for the tool, the tool loop's `round`, and the model's
+    `toolCallId` when the log has a non-empty one. Otherwise it is the
+    trace, the tool's own span and the name, which a tool's start and
+    finish share. A model's call id is unique only within its reply:
+    local servers number each reply's calls from `call_0`. One `llmCall`
+    span covers every round of an `llm()` call, so without the round,
+    round 0's `call_0` and round 1's would be one id. A log from before
+    `round` was logged leaves it out. Gemini sends `""`, which the
+    runtime doesn't log.
+  - **A tool paused for an approval is one row.** The resume reopens its
+    span and skips the `logStart` step it already did, so the start and
+    the finish share a span and a `toolCallId`. A call that restarts under
+    a new span is two rows with one `sourceId`.
+  - **Turns come from `logTurnStarts`,** one item per `turnStart` event, its
+    id a hash of its line. `user` entries can't stand in for turns: they
+    appear only once a call that read them finishes, and after a rotation
+    the first call's earlier messages reappear as new ones.
+- **Token parts and price come from the event,** not from `Round`.
+  `freshInputTokens` is the provider's `inputTokens`, which smoltalk already
+  gives without cache reads and writes, and `inputTokens` stays fresh plus
+  cache reads plus cache writes. `priced` is false when the call has no
+  `cost.totalCost`; `costUsd` is then 0, as before. `tokensReported`
+  follows the event's `usageReported`, which the runtime writes before it
+  fills a missing report with zeros. A log from before that field, with
+  every count zero, reads as unreported.
+- **Only `promptCompletion` becomes a call.** Embeddings, image
+  generation, transcription and speech aren't entries.
 
 ## The story outline
 

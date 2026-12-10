@@ -1178,6 +1178,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
               ctx,
               model: clientConfig.model,
               messages,
+              round,
             }),
           );
         }
@@ -1420,6 +1421,8 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
                 argCorrections,
                 model: JSON.stringify(clientConfig.model),
                 threadId: branchRun.threads.activeId() ?? null,
+                toolCallId: toolCall.id,
+                round,
               });
             });
             // Invoke step: returns the interrupts when the tool halts
@@ -1514,6 +1517,8 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
                 model: JSON.stringify(clientConfig.model),
                 timeTaken,
                 threadId: branchRun.threads.activeId() ?? null,
+                toolCallId: toolCall.id,
+                round,
               });
             });
           } finally {

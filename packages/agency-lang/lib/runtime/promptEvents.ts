@@ -154,5 +154,7 @@ export function emitPromptCompletion({
     usageKind,
     decision,
     reasoningEffort,
+    // `projectedUsage` is all zeros when the provider sent no report.
+    usageReported: completion.usage != null,
   });
 }

@@ -139,7 +139,23 @@ const results = {};
 
 {
   const { result, resumes } = await runApproving(toolInterrupt);
-  results.toolInterrupt = { result: result.data, resumes, ...summary(newEvents()) };
+  const events = newEvents();
+  // The tool's start and its finish after the resume carry one model call
+  // id, one span and one caller span, so a reader counts the call once.
+  const toolEvents = events.filter((e) => type(e) === "toolCallStart" || type(e) === "toolCall");
+  results.toolInterrupt = {
+    result: result.data,
+    resumes,
+    ...summary(events),
+    toolCallIds: distinct(toolEvents.map((e) => e.data.toolCallId ?? "none")).length,
+    toolCallIdOnEvery: toolEvents.every((e) => typeof e.data.toolCallId === "string"),
+    toolRounds: distinct(toolEvents.map((e) => e.data.round)),
+    toolSpans: distinct(toolEvents.map((e) => e.span_id)).length,
+    toolCallers: distinct(toolEvents.map((e) => e.parent_span_id)).length,
+    usageReported: distinct(
+      events.filter((e) => type(e) === "promptCompletion").map((e) => e.data.usageReported),
+    ),
+  };
 }
 
 {

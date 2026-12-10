@@ -313,6 +313,7 @@ export class MemoryManager {
           usage: projectedUsage,
           cost: result.value.cost,
           stream: false,
+          usageReported: result.value.usage != null,
         });
       } catch (err) {
         this.logger.debug(`[memory] statelog promptCompletion failed: ${(err as Error).message}`);

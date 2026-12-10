@@ -6,7 +6,11 @@
     "agentStarts": 2,
     "toolStarts": 1,
     "toolEnds": 1,
-    "llmCallSpans": 1
+    "llmCallSpans": 1,
+    "toolCallIds": 1,
+    "toolCallIdOnEvery": true,
+    "toolSpans": 1,
+    "usageReported": ["true"]
   },
   "handoffInterrupt": {
     "result": "done",

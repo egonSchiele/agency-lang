@@ -10,6 +10,7 @@ import { threeCallLines } from "@/statelog/threadMessages/testFixtures.js";
 import {
   logEntryRaw,
   logTranscript,
+  logTurnStarts,
   readLogFiles,
   type LogEntry,
   type LogTrace,
@@ -230,6 +231,208 @@ describe("logTranscript", () => {
       });
     const threads = logTranscript(await traceFrom([call("A", 100, "a"), call("B", 200, "b")]));
     expect(threads.map((thread) => thread.label)).toEqual(["x", "x #2"]);
+  });
+
+  describe("usage", () => {
+    const call = (fields: Record<string, unknown>) =>
+      event("promptCompletion", 100, "L", null, {
+        threadIdentity: "main",
+        threadLabel: "main",
+        model: "glm",
+        messages: [system, ask],
+        completion: { output: "hi" },
+        ...fields,
+      });
+    const callOf = async (fields: Record<string, unknown>) =>
+      entriesOf(await traceFrom([call(fields)])).find((entry) => entry.kind === "llmCall");
+
+    it("splits a call's input tokens", async () => {
+      const usage = {
+        inputTokens: 10,
+        cachedInputTokens: 20,
+        cacheCreationInputTokens: 5,
+        outputTokens: 7,
+        totalTokens: 42,
+      };
+      expect(await callOf({ usage, usageReported: true })).toMatchObject({
+        freshInputTokens: 10,
+        cacheReadTokens: 20,
+        cacheWriteTokens: 5,
+        inputTokens: 35,
+        outputTokens: 7,
+        reportedTotalTokens: 42,
+        tokensReported: true,
+      });
+    });
+
+    it("clamps fresh input at zero", async () => {
+      expect(await callOf({ usage: { inputTokens: -3, outputTokens: 1 } })).toMatchObject({
+        freshInputTokens: 0,
+      });
+    });
+
+    it("has no reported total when the provider gave none", async () => {
+      expect(await callOf({ usage: { inputTokens: 3, outputTokens: 1 } })).toMatchObject({
+        reportedTotalTokens: null,
+        tokensReported: true,
+      });
+    });
+
+    it("marks a call with no cost unpriced", async () => {
+      expect(await callOf({})).toMatchObject({ priced: false, costUsd: 0 });
+      expect(await callOf({ cost: { totalCost: 0 } })).toMatchObject({
+        priced: true,
+        costUsd: 0,
+      });
+      expect(await callOf({ cost: { totalCost: 0.5 } })).toMatchObject({ priced: true });
+    });
+
+    it("treats legacy all-zero usage as unreported", async () => {
+      const zeros = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 0 };
+      expect(await callOf({ usage: zeros })).toMatchObject({ tokensReported: false });
+      expect(await callOf({ usage: zeros, usageReported: true })).toMatchObject({
+        tokensReported: true,
+      });
+      expect(
+        await callOf({ usage: { inputTokens: 4, outputTokens: 2 }, usageReported: false }),
+      ).toMatchObject({ tokensReported: false });
+      expect(await callOf({})).toMatchObject({ tokensReported: false });
+    });
+
+    it("places a call at its completion", async () => {
+      const entry = await callOf({ timeTaken: 700 });
+      expect(entry?.at).toBe(100);
+    });
+  });
+
+  describe("source ids", () => {
+    const distinct = (ids: string[]) => ids.filter((id, index) => ids.indexOf(id) === index);
+    const idsOf = (trace: LogTrace) =>
+      entriesOf(trace).flatMap((entry) =>
+        entry.kind === "llmCall" || entry.kind === "tool" ? [entry.sourceId] : [],
+      );
+
+    it("keeps source ids across reads", async () => {
+      const lines = threeCallLines({ trace: "T" });
+      const whole = idsOf(await traceOf(lines));
+      const tail = idsOf(await traceOf(lines.slice(1)));
+      expect(whole).toHaveLength(3);
+      expect(distinct(whole)).toHaveLength(3);
+      expect(tail).toEqual(whole.slice(1));
+    });
+
+    it("keeps turn start ids across reads, and adds none", async () => {
+      const lines = exampleEvents().map((each) => JSON.stringify(each));
+      const second = event("turnStart", 600_000, null, null, { message: "And the effort?" });
+      const all = [...lines, JSON.stringify(second)];
+      const whole = logTurnStarts(await traceOf(all));
+      const tail = logTurnStarts(await traceOf(all.slice(3)));
+      expect(whole.map((start) => start.at)).toEqual([50, 600_000]);
+      expect(tail).toEqual(whole.slice(1));
+    });
+
+    it("gives a tool one id across the two files", async () => {
+      const events = exampleEvents();
+      const first = path.join(dir, "first.jsonl");
+      const second = path.join(dir, "second.jsonl");
+      const write = (file: string, part: EventEnvelope[]) =>
+        fs.writeFileSync(file, part.map((each) => JSON.stringify(each)).join("\n") + "\n");
+      write(first, events.slice(0, 3));
+      write(second, events.slice(3));
+      const toolsOf = (trace: LogTrace) =>
+        entriesOf(trace).flatMap((entry) => (entry.kind === "tool" ? [entry] : []));
+      const both = toolsOf((await readLogFiles([first, second])).traces[0]);
+      const alone = toolsOf((await readLogFiles([first])).traces[0]);
+      expect(both).toHaveLength(1);
+      expect(both[0]?.status).toBe("completed");
+      expect(both[0]?.sourceId).toBe(alone[0]?.sourceId);
+    });
+
+    function toolEvents(args: {
+      trace: string;
+      span: string;
+      callId: string | undefined;
+      at: number;
+      caller?: string;
+    }): EventEnvelope[] {
+      const id = args.callId === undefined ? {} : { toolCallId: args.callId };
+      const fields = { toolName: "readFile", args: {}, ...id };
+      const inTrace = (envelope: EventEnvelope) => ({ ...envelope, trace_id: args.trace });
+      // A tool's row sits under the call that asked for it.
+      const caller = args.caller ?? `L${args.span}`;
+      const finished = { ...fields, output: "ok", timeTaken: 1 };
+      const asking = event("promptCompletion", args.at, caller, null, {
+        threadIdentity: "main",
+        threadLabel: "main",
+        model: "glm",
+        messages: [system, ask],
+        completion: { output: "", toolCalls: [request] },
+      });
+      return [
+        inTrace(asking),
+        inTrace(event("toolCallStart", args.at + 1, args.span, caller, fields)),
+        inTrace(event("toolCall", args.at + 2, args.span, caller, finished)),
+      ];
+    }
+
+    async function toolIds(events: EventEnvelope[]): Promise<string[]> {
+      const file = path.join(dir, "tools.jsonl");
+      fs.writeFileSync(file, events.map((each) => JSON.stringify(each)).join("\n") + "\n");
+      return (await readLogFiles([file])).traces.flatMap((trace) =>
+        entriesOf(trace).flatMap((entry) => (entry.kind === "tool" ? [entry.sourceId] : [])),
+      );
+    }
+
+    it("gives a tool's rows one id when its call restarted under a new span", async () => {
+      const ids = await toolIds([
+        ...toolEvents({ trace: "T", span: "S1", callId: "call_7", at: 100 }).slice(0, 2),
+        ...toolEvents({ trace: "T", span: "S2", callId: "call_7", at: 200, caller: "LS1" }).slice(
+          1,
+        ),
+      ]);
+      expect(ids).toHaveLength(2);
+      expect(distinct(ids)).toHaveLength(1);
+    });
+
+    it("scopes a tool's id to its trace", async () => {
+      const ids = await toolIds([
+        ...toolEvents({ trace: "A", span: "S1", callId: "call_0", at: 100 }),
+        ...toolEvents({ trace: "B", span: "S1", callId: "call_0", at: 300 }),
+      ]);
+      expect(ids).toHaveLength(2);
+      expect(distinct(ids)).toHaveLength(2);
+    });
+
+    it("ignores an empty tool call id", async () => {
+      const ids = await toolIds([
+        ...toolEvents({ trace: "T", span: "S1", callId: "", at: 100 }),
+        ...toolEvents({ trace: "T", span: "S2", callId: "", at: 300 }),
+      ]);
+      expect(ids).toEqual(["T:S1:readFile", "T:S2:readFile"]);
+    });
+  });
+
+  describe("logTurnStarts", () => {
+    it("lists one item per turn start, at its time", async () => {
+      const starts = logTurnStarts(await traceFrom(exampleEvents()));
+      expect(starts).toHaveLength(1);
+      expect(starts[0]?.at).toBe(50);
+      expect(starts[0]?.sourceId).toMatch(/^[0-9a-f]{32}$/);
+    });
+
+    it("adds none for a message delivered mid-turn", async () => {
+      const queued = { role: "user", content: "also check the effort" };
+      const events = [
+        ...exampleEvents().slice(0, 4),
+        event("promptCompletion", 200, "L2", null, {
+          threadIdentity: "main",
+          threadLabel: "main",
+          messages: [system, ask, asked, answered, queued],
+          completion: { output: "Done." },
+        }),
+      ];
+      expect(logTurnStarts(await traceFrom(events))).toHaveLength(1);
+    });
   });
 
   it("marks a call whose input is gone", async () => {

@@ -1,5 +1,16 @@
 // See "Reading logs from TypeScript" in docs/dev/cli/logs-viewer.md.
-import { completionMessageOf, type ToolCallRequest } from "../statelog/wireAccessors.js";
+import type { Trace } from "../runDirectory/traces.js";
+import {
+  completionMessageOf,
+  hasTokenUsage,
+  timestampMs,
+  tokensCached,
+  tokensCacheWrite,
+  tokensIn,
+  tokensOut,
+  type ToolCallRequest,
+} from "../statelog/wireAccessors.js";
+import { sha256Text } from "../utils/hash.js";
 import { threadNamer } from "../logsViewer/overviewData.js";
 import { rowEvents, toolErrorMessages, type ToolStatus } from "../logsViewer/story.js";
 import { roundsOf, type Round } from "../logsViewer/timeline/rounds.js";
@@ -27,14 +38,28 @@ export type LogEntryBody =
   | { kind: "prompt"; text: string; promptTo: string }
   | {
       kind: "llmCall";
+      /** The same in every read that holds this call, whichever files it
+       *  read: a hash of the call's stored line. */
+      sourceId: string;
       /** Counted across the trace by end time, from 1. */
       callNumber: number;
       model: string;
       durationMs?: number;
       /** Fresh and cached input, and cache writes. */
       inputTokens: number;
+      /** Input that was neither read from nor written to the cache. */
+      freshInputTokens: number;
+      cacheReadTokens: number;
+      cacheWriteTokens: number;
       outputTokens: number;
+      /** The provider's own total, or null when it gave none. */
+      reportedTotalTokens: number | null;
+      /** False when the provider sent no token report. A log written
+       *  before that was recorded, with every count zero, reads as false. */
+      tokensReported: boolean;
       costUsd: number;
+      /** False when the call has no recorded price; `costUsd` is 0 then. */
+      priced: boolean;
       text?: string;
       structured?: unknown;
       toolRequests: { name: string; args: unknown }[];
@@ -43,6 +68,9 @@ export type LogEntryBody =
     }
   | {
       kind: "tool";
+      /** One id per tool call, the same in every read and on both rows of
+       *  a call that restarted: the model's call id, else its span. */
+      sourceId: string;
       name: string;
       status: ToolStatus;
       durationMs?: number;
@@ -66,13 +94,13 @@ export type LogThread = { label: string; entries: LogEntry[] };
  * screen nests it under the tool that started it.
  */
 export function logTranscript(trace: LogTrace): LogThread[] {
-  const { root } = openedOf(trace);
+  const { root, source } = openedOf(trace);
   const { blocks, story } = transcriptOf(root);
   const names = threadNames(roundsOf(root));
   const threads: LogThread[] = [];
   const byKey: Record<string, LogThread> = Object.create(null);
   for (const block of blocks) {
-    const body = entryBody(block);
+    const body = entryBody(block, source);
     if (body === undefined) {
       continue;
     }
@@ -94,6 +122,31 @@ export function logTranscript(trace: LogTrace): LogThread[] {
   return threads;
 }
 
+/** The trace's `turnStart` events: one for each turn a person's message
+ *  started. A message delivered in the middle of a turn logs none. Each
+ *  id is a hash of its stored line, the same in every read that holds it. */
+export function logTurnStarts(trace: LogTrace): { sourceId: string; at: number }[] {
+  const { source } = openedOf(trace);
+  return source.events.flatMap((event, index) =>
+    event.data.type === "turnStart"
+      ? [{ sourceId: lineId(source.lines[index] ?? ""), at: timestampMs(event) }]
+      : [],
+  );
+}
+
+/** A stored line's id: the start of its hash. */
+function lineId(line: string): string {
+  return sha256Text(line).slice(0, 32);
+}
+
+/** The id of the line `event` was read from. The rebuilt events are kept
+ *  parallel to the stored lines, so a call logged as a delta still gets
+ *  its own line, whichever earlier lines the read had. */
+function sourceIdOf(event: EventEnvelope, source: Trace): string {
+  const index = source.events.indexOf(event);
+  return lineId(index >= 0 ? (source.lines[index] ?? "") : JSON.stringify(event));
+}
+
 /** Each thread's display name, by `threadKey`, as the overview names it. */
 function threadNames(rounds: Round[]): Record<string, string> {
   const namer = threadNamer(rounds);
@@ -106,7 +159,7 @@ function threadNames(rounds: Round[]): Record<string, string> {
 
 /** What a block is as an entry. A thread heading names its group and a
  *  turn divider carries no text, so neither is an entry. */
-function entryBody(block: TranscriptBlock): LogEntryBody | undefined {
+function entryBody(block: TranscriptBlock, source: Trace): LogEntryBody | undefined {
   switch (block.kind) {
     case "thread":
     case "turn":
@@ -118,7 +171,7 @@ function entryBody(block: TranscriptBlock): LogEntryBody | undefined {
         ? { kind: "user", text: block.text }
         : { kind: "prompt", text: block.text, promptTo: block.promptTo };
     case "assistant":
-      return llmCallOf(block);
+      return llmCallOf(block, source);
     case "tool":
       return toolOf(block);
     default:
@@ -126,23 +179,79 @@ function entryBody(block: TranscriptBlock): LogEntryBody | undefined {
   }
 }
 
-function llmCallOf(block: Extract<TranscriptBlock, { kind: "assistant" }>): LogEntryBody {
+function llmCallOf(
+  block: Extract<TranscriptBlock, { kind: "assistant" }>,
+  source: Trace,
+): LogEntryBody {
   const { round } = block;
   const event = round.node.event;
   const message = block.message ?? (event === undefined ? undefined : completionMessageOf(event));
   return {
     kind: "llmCall",
+    sourceId: event === undefined ? lineId(round.node.id) : sourceIdOf(event, source),
     callNumber: round.index + 1,
     model: round.model,
     durationMs: round.durationMs,
     inputTokens: round.cachedTokens + round.freshTokens,
+    ...(event === undefined ? NO_USAGE : usageOf(event)),
     outputTokens: round.outputTokens,
     costUsd: round.costUsd,
+    priced: event !== undefined && isPrice(event.data.cost?.totalCost),
     ...(block.text === undefined ? {} : { text: block.text }),
     ...(block.structured === undefined ? {} : { structured: block.structured }),
     toolRequests: (message?.toolCalls ?? []).map(requestOf),
     inputMissing: typeof event?.data.missingMessages === "number",
   };
+}
+
+type CallUsage = {
+  freshInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reportedTotalTokens: number | null;
+  tokensReported: boolean;
+};
+
+const NO_USAGE: CallUsage = {
+  freshInputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  reportedTotalTokens: null,
+  tokensReported: false,
+};
+
+/** A call's token parts, read from its event. `round.freshTokens` counts
+ *  cache writes as fresh, so it isn't used here. */
+function usageOf(event: EventEnvelope): CallUsage {
+  const total: unknown = event.data.usage?.totalTokens;
+  const reportedTotalTokens = typeof total === "number" && Number.isFinite(total) ? total : null;
+  const parts = {
+    freshInputTokens: Math.max(0, tokensIn(event)),
+    cacheReadTokens: tokensCached(event),
+    cacheWriteTokens: tokensCacheWrite(event),
+  };
+  return { ...parts, reportedTotalTokens, tokensReported: tokensWereReported(event) };
+}
+
+/** Whether the provider reported the call's tokens. A log from before
+ *  `usageReported` existed can't say: its all-zero reports may be
+ *  zeros the runtime filled in, so they read as unreported. */
+function tokensWereReported(event: EventEnvelope): boolean {
+  const reported: unknown = event.data.usageReported;
+  if (typeof reported === "boolean") {
+    return reported;
+  }
+  if (!hasTokenUsage(event)) {
+    return false;
+  }
+  const counts = [tokensIn(event), tokensOut(event), tokensCached(event), tokensCacheWrite(event)];
+  return counts.some((count) => count !== 0) || Number(event.data.usage?.totalTokens ?? 0) !== 0;
+}
+
+/** A recorded price: a finite, non-negative number. Its currency isn't
+ *  required, since older logs leave it out. */
+function isPrice(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 function requestOf(request: ToolCallRequest): { name: string; args: unknown } {
@@ -156,6 +265,7 @@ function toolOf(block: Extract<TranscriptBlock, { kind: "tool" }>): LogEntryBody
   const finished = eventOfType(events, "toolCall");
   return {
     kind: "tool",
+    sourceId: toolSourceId(started ?? finished, row.name),
     name: row.name,
     status: row.status,
     ...(row.durationMs === undefined ? {} : { durationMs: row.durationMs }),
@@ -163,6 +273,21 @@ function toolOf(block: Extract<TranscriptBlock, { kind: "tool" }>): LogEntryBody
     result: resultOf(finished),
     errors: toolErrorMessages(row),
   };
+}
+
+/** A tool call's id within its trace. The model's call id when it gave
+ *  one (Gemini gives ""), so a call that restarted under a new span is
+ *  still one call; else the span, which its start and finish share. The
+ *  trace id keeps small ids that local servers reuse, like "call_0",
+ *  apart across traces. */
+function toolSourceId(event: EventEnvelope | undefined, name: string): string {
+  if (event === undefined) {
+    return `:${name}`;
+  }
+  const callId: unknown = event.data.toolCallId;
+  return typeof callId === "string" && callId.length > 0
+    ? `${event.trace_id}:${callId}`
+    : `${event.trace_id}:${event.span_id ?? ""}:${name}`;
 }
 
 function eventOfType(events: EventEnvelope[], type: string): EventEnvelope | undefined {

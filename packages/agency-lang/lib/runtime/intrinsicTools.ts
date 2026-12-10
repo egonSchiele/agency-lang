@@ -133,6 +133,7 @@ export async function runIntrinsicCall(opts: {
       args: callArgs,
       model: JSON.stringify(opts.model),
       threadId: opts.run.threads.activeId() ?? null,
+      toolCallId: toolCall.id,
     });
     await invokeCallbacks(opts.run, {
       name: "onToolCallStart",
@@ -152,6 +153,7 @@ export async function runIntrinsicCall(opts: {
       model: JSON.stringify(opts.model),
       timeTaken: 0,
       threadId: opts.run.threads.activeId() ?? null,
+      toolCallId: toolCall.id,
     });
     opts.messages.push(
       smoltalk.toolMessage(ack, {

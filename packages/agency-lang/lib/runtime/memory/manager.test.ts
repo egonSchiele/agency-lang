@@ -597,6 +597,31 @@ describe("MemoryManager", () => {
       const types = events.map((e) => e.data.type);
       expect(types).toContain("promptCompletion");
       expect(types).toContain("embedCompletion");
+      const completion = events.find((e) => e.data.type === "promptCompletion");
+      expect(completion?.data.usageReported).toBe(true);
+    });
+
+    it("logs a completion with no usage report as unreported", async () => {
+      const eventsFile = path.join(tmpDir, "events.jsonl");
+      const statelogClient = makeStatelogClient(eventsFile);
+      const client = mockLlmClient();
+      const answer = JSON.stringify({ entities: [], relations: [], expirations: [] });
+      const wrapped = wrapTextResult(answer);
+      client.text.mockResolvedValue({
+        ...wrapped,
+        value: { ...wrapped.value, usage: undefined },
+      });
+      const manager = new MemoryManager({
+        store: new FileMemoryStore(files, tmpDir),
+        config: { dir: tmpDir, embeddings: { model: "text-embedding-3-small" } },
+        llmClient: client,
+      });
+
+      await manager.remember(runLoggingTo(statelogClient), "nothing to keep");
+
+      const completion = readEvents(eventsFile).find((e) => e.data.type === "promptCompletion");
+      expect(completion?.data.usageReported).toBe(false);
+      expect(completion?.data.usage).toMatchObject({ inputTokens: 0, outputTokens: 0 });
     });
 
     it("recall opens memoryRecall and parents inner spans correctly", async () => {

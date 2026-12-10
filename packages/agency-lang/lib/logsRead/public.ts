@@ -7,6 +7,7 @@ import { logEntryRaw } from "./raw.js";
 import { openedOf, readLogFiles, type LogRead, type LogTrace } from "./read.js";
 import {
   logTranscript,
+  logTurnStarts,
   type LogEntry,
   type LogEntryBody,
   type LogNoteKind,
@@ -14,7 +15,7 @@ import {
   type LogToolResult,
 } from "./transcript.js";
 
-export { logEntryRaw, logTranscript, readLogFiles };
+export { logEntryRaw, logTranscript, logTurnStarts, readLogFiles };
 export type {
   LogEntry,
   LogEntryBody,

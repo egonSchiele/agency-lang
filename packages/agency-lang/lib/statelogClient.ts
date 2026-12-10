@@ -153,6 +153,10 @@ function presentCorrections(
   return argCorrections;
 }
 
+/** The tool call id as a field, or no field when the model gave an empty
+ *  one: an empty id would make every such call look like one call. */
+const presentToolCallId = (id?: string): { toolCallId?: string } => (id ? { toolCallId: id } : {});
+
 export class StatelogClient {
   private host: string;
   private debugMode: boolean;
@@ -636,6 +640,7 @@ export class StatelogClient {
     usageKind,
     decision,
     reasoningEffort,
+    usageReported,
   }: {
     messages: any[];
     completion: any;
@@ -669,6 +674,10 @@ export class StatelogClient {
     /** The reasoning level the call asked for, such as "high". Null when
      *  it asked for none, which means the provider's default. */
     reasoningEffort?: string | null;
+    /** Whether the provider sent a token report. When it didn't, `usage`
+     *  is all zeros, which readers can't tell from a real zero without
+     *  this. Absent in logs written before it existed. */
+    usageReported?: boolean;
   }): Promise<void> {
     if (!this.willPost()) {
       return;
@@ -705,6 +714,7 @@ export class StatelogClient {
       usageKind: usageKind ?? null,
       reasoningEffort: reasoningEffort ?? null,
       ...(decision === undefined ? {} : { decision }),
+      ...(usageReported === undefined ? {} : { usageReported }),
     });
   }
 
@@ -996,6 +1006,7 @@ export class StatelogClient {
     argCorrections,
     model,
     threadId,
+    toolCallId,
   }: {
     toolName: string;
     args: any;
@@ -1010,6 +1021,10 @@ export class StatelogClient {
      *  attribute the tool call to a thread without walking the span
      *  tree. Null when no active thread is known. */
     threadId?: string | null;
+    /** The model's id for this call, so readers can count one call once
+     *  wherever its events land. Left out when the model gave none
+     *  (Gemini sends ""). */
+    toolCallId?: string;
   }): Promise<void> {
     await this.post({
       type: "toolCallStart",
@@ -1018,6 +1033,7 @@ export class StatelogClient {
       argCorrections: presentCorrections(argCorrections),
       model,
       threadId: threadId ?? null,
+      ...presentToolCallId(toolCallId),
     });
   }
 
@@ -1029,6 +1045,7 @@ export class StatelogClient {
     model,
     timeTaken,
     threadId,
+    toolCallId,
   }: {
     toolName: string;
     args: any;
@@ -1040,6 +1057,8 @@ export class StatelogClient {
     /** Registry id of the thread that issued the LLM call which is
      *  invoking this tool. See `toolCallStart` for rationale. */
     threadId?: string | null;
+    /** See `toolCallStart`. */
+    toolCallId?: string;
   }): Promise<void> {
     await this.post({
       type: "toolCall",
@@ -1050,6 +1069,7 @@ export class StatelogClient {
       model,
       timeTaken,
       threadId: threadId ?? null,
+      ...presentToolCallId(toolCallId),
     });
   }
 

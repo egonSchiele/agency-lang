@@ -191,7 +191,12 @@ export handoff def researcherAgent(
 }
 
 // Approve research fetches and searches for evals, and reject other interrupts.
+// One another agent raised is among the others, whatever its effect: the
+// list below is for the researcher's own tools.
 def researchOnlyHandler(intr) {
+  if (intr.from != null) {
+    return reject()
+  }
   return match(intr.effect) {
     "std::http::fetch" => approve()
     "std::http::fetchJSON" => approve()

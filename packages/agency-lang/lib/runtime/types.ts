@@ -3,6 +3,7 @@ import { RuntimeContext, ThreadStore } from "./index.js";
 import { ThreadStoreJSON } from "./state/threadStore.js";
 import type { RunUsage } from "./invocationUsage.js";
 import type { Run } from "./asyncContext.js";
+import type { InterruptSource } from "./interrupts.js";
 import type { StateStack } from "./state/stateStack.js";
 
 export type GraphState = {
@@ -54,6 +55,11 @@ export type HandlerFn = (interrupt: {
   // True for assignment-position raises (`const x = raise …`) — an
   // approval value is expected. See Interrupt.expectsValue.
   expectsValue?: boolean;
+  // Where the interrupt came from, when another agent raised it and not
+  // the program's own code. A handler reads it to tell the two apart: one
+  // that approves by effect or by a field of the data approves what the
+  // other agent does too, unless it checks this. See Interrupt.from.
+  from?: InterruptSource;
 }) => Promise<Approved | Rejected | Propagated | Passed | undefined>;
 
 /** One registered handler on `ctx.handlers`. A handler belongs to the

@@ -128,9 +128,20 @@ export function startListener(config: ListenerConfig): http.Server {
         }
         throw error;
       }
-      if (!keptAlive(result)) {
-        ctx.sendJson(result.status, result.body);
+      if (keptAlive(result)) {
+        return;
       }
+      if (result.bytes === undefined) {
+        ctx.sendJson(result.status, result.body);
+        return;
+      }
+      // The agent's picture: bytes, not JSON.
+      res.writeHead(result.status, {
+        "Content-Type": result.bytes.type,
+        "Content-Length": result.bytes.data.length,
+      });
+      res.end(result.bytes.data);
+      logger.info(`${ctx.method} ${ctx.path} → ${result.status} (${Date.now() - ctx.start}ms)`);
     },
   });
 

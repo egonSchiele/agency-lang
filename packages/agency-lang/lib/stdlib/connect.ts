@@ -11,6 +11,8 @@ import {
   callTool,
   connectionStatus,
   describeTool,
+  fetchAvatar,
+  keyOverHttpProblem,
   openConnection,
   type AgentClientDeps,
   type Connection,
@@ -28,6 +30,17 @@ function depsOf(run: Run): AgentClientDeps {
  *  interrupt, so a bad address fails with nothing asked. */
 export function _addressProblem(address: string): string | null {
   return addressProblem(address);
+}
+
+/** Why the key must not be sent to `address`, or null. Checked before the
+ *  interrupt, as the address is: nobody is asked to approve a connection
+ *  that would show the key to the network. */
+export function _keyOverHttpProblem(
+  address: string,
+  key: string,
+  allowHttp: boolean,
+): string | null {
+  return keyOverHttpProblem(address, key, allowHttp);
 }
 
 /** Connects to another agent, holds the connection on the run, and
@@ -73,6 +86,27 @@ export async function _checkConnection(connection: Connection): Promise<Connecti
     return "refused";
   }
   return connectionStatus(depsOf(run), held);
+}
+
+/** The picture of the agent behind a connection, as base64 with its type.
+ *  Throws the one-sentence reason when there is none or it cannot be
+ *  used. It runs nothing on the other agent, so nothing is raised. */
+export async function _avatar(connection: Connection): Promise<{ type: string; base64: string }> {
+  const run = currentRun();
+  const held = heldBy(run, connection.id);
+  if (held === null) {
+    throw new Error(`This run is not connected to \`${connection.address}\`.`);
+  }
+  // A `Connection` from an older checkpoint has no `agent` at all.
+  const expected = connection.agent?.avatar ?? null;
+  if (expected === null) {
+    throw new Error(`The agent at \`${held.address}\` has no picture.`);
+  }
+  const fetched = await fetchAvatar(depsOf(run), held, expected);
+  if (!fetched.success) {
+    throw new Error(fetched.error);
+  }
+  return { type: fetched.type, base64: fetched.base64 };
 }
 
 /** Builds a callable for one tool the other agent offers. `callAgentTool`

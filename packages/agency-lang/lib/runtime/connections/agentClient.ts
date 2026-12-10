@@ -7,7 +7,9 @@
 import type { z } from "zod";
 import type { HostNetwork } from "../../host/host.js";
 import { toolNameProblem, type CreatedToolDefinition } from "../createdTool.js";
+import { avatarHash, imageTypeOf } from "./avatar.js";
 import {
+  AVATAR_MAX_BYTES,
   CHAT_TOOL_NAME,
   DECLINED_ERROR,
   PROTOCOL_VERSION,
@@ -18,6 +20,8 @@ import {
   checkReplySchema,
   listReplySchema,
   wireToolSchema,
+  type AgentIdentity,
+  type AvatarInfo,
   type ConnectRequest,
   type OfferedTool,
   type WireTool,
@@ -43,6 +47,11 @@ export type Connection = {
   offered: OfferedTool[];
   /** Whether the other agent offers chat, which `tool` gets as "chat". */
   chat: boolean;
+  /** Who the other agent says it is. Null for an agent that did not say,
+   *  or said it in a form this version cannot read. A `Connection` from a
+   *  checkpoint made before this field has none: read a missing one as
+   *  null. */
+  agent: AgentIdentity | null;
 };
 
 export type ClientFailure = { success: false; error: string };
@@ -89,6 +98,33 @@ export function addressProblem(address: string): string | null {
     return `\`${address}\` has a path. An agent's address is a host and a port, such as ${url.origin}.`;
   }
   return null;
+}
+
+/** The hosts that are this machine. A key sent to one of them over plain
+ *  HTTP never leaves it. */
+const THIS_MACHINE = ["127.0.0.1", "[::1]", "localhost"];
+
+/** Why a key must not be sent to `address`, or null when it may be.
+ *  Plain HTTP shows the key to anyone on the path, and a wrong address is
+ *  handed it. So a key goes over `http://` only to this machine, or when
+ *  the caller says the network itself is private. `connect` checks this
+ *  before it raises, as it checks `addressProblem`. */
+export function keyOverHttpProblem(
+  address: string,
+  key: string,
+  allowHttp: boolean,
+): string | null {
+  const url = webAddress(address);
+  if (key === "" || allowHttp || url === null || url.protocol === "https:") {
+    return null;
+  }
+  if (THIS_MACHINE.includes(url.hostname)) {
+    return null;
+  }
+  return (
+    "That would send your key unencrypted. Use an https address, or pass allowHttp: true " +
+    "when the network itself is private, as a Tailscale network is."
+  );
 }
 
 function headersFor(options: RequestOptions): Record<string, string> {
@@ -231,6 +267,7 @@ export async function openConnection(
     id: reply.id,
     offered: listed.offered,
     chat: listed.chat,
+    agent: reply.agent ?? null,
   };
   return { success: true, connection, held };
 }
@@ -276,6 +313,104 @@ export async function connectionStatus(
     return "refused";
   }
   return parsed(answer, checkReplySchema) === null ? "unreachable" : "accepted";
+}
+
+export type FetchedAvatar = { success: true; type: string; base64: string };
+
+/** The reply's body, or null once it is longer than `limit` bytes. It
+ *  stops reading there, so a body of any size is never held. */
+async function bodyOfAtMost(response: Response, limit: number): Promise<Uint8Array | null> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    return new Uint8Array();
+  }
+  const bytes = new Uint8Array(limit + 1);
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return bytes.subarray(0, length);
+    }
+    const room = bytes.length - length;
+    bytes.set(value.subarray(0, room), length);
+    length += Math.min(value.length, room);
+    if (length > limit) {
+      await reader.cancel();
+      return null;
+    }
+  }
+}
+
+/** Sends `GET /avatar`. The answer's body is the picture's bytes, or null
+ *  for a reply that is not a 200 or is longer than a picture may be. */
+async function avatarAnswer(deps: AgentClientDeps, held: HeldConnection): Promise<Answer> {
+  const limit = AbortSignal.timeout(HANDSHAKE_LIMIT_MS);
+  const options: RequestOptions = {
+    method: "GET",
+    path: "/avatar",
+    limitMs: HANDSHAKE_LIMIT_MS,
+    held,
+  };
+  try {
+    const response = await deps.fetch(new URL(options.path, held.address).href, {
+      method: options.method,
+      headers: headersFor(options),
+      signal: AbortSignal.any([deps.signal, limit]),
+      // As in `send`: a redirect would take the connection's id and
+      // secret to an address nobody approved.
+      redirect: "error",
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return { kind: "reply", status: response.status, body: null };
+    }
+    const body = await bodyOfAtMost(response, AVATAR_MAX_BYTES);
+    return { kind: "reply", status: 200, body };
+  } catch (error) {
+    if (deps.signal.aborted) {
+      throw error;
+    }
+    return limit.aborted ? { kind: "timedOut" } : { kind: "unreachable" };
+  }
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+/** Fetches the other agent's picture and checks it against what Connect
+ *  said about it. The other agent sent both, so the bytes are untrusted:
+ *  they must be within the size limit, be the type Connect named, told
+ *  from the bytes themselves, and have the hash Connect gave. A caller
+ *  draws the result with an image decoder, never a web view. */
+export async function fetchAvatar(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  expected: AvatarInfo,
+): Promise<FetchedAvatar | ClientFailure> {
+  const { address } = held;
+  const answer = await avatarAnswer(deps, held);
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  if (answer.kind === "reply" && answer.status === 404) {
+    return fail(`The agent at \`${address}\` has no picture.`);
+  }
+  const bytes = answer.kind === "reply" ? answer.body : null;
+  if (!(bytes instanceof Uint8Array) || imageTypeOf(bytes) !== expected.type) {
+    return fail(
+      `The agent at \`${address}\` sent a picture that is too large, or is not a PNG or a JPEG.`,
+    );
+  }
+  if ((await avatarHash(bytes)) !== expected.hash) {
+    return fail(`The agent at \`${address}\` sent a picture that is not the one it described.`);
+  }
+  return { success: true, type: expected.type, base64: toBase64(bytes) };
 }
 
 const notOffered = (address: string, name: string): ClientFailure =>

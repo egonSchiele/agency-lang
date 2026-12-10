@@ -14,8 +14,12 @@ import {
   type ConnectionStore,
 } from "./connectionStore.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
-import { DEFAULT_VERSION, createAgentHandler } from "./createAgentHandler.js";
-import type { AgentHandle, AgentHandler, AgentRequest } from "./agentHandler.js";
+import {
+  DEFAULT_VERSION,
+  createAgentHandler,
+  type AgentHandlerOptions,
+} from "./createAgentHandler.js";
+import type { AgentHandle, AgentHandler, AgentReply, AgentRequest } from "./agentHandler.js";
 import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js";
 
 const TMP_ROOT = path.resolve(__dirname, "../../../.agency-tmp");
@@ -90,7 +94,7 @@ export async function scriptModel(
   return { requests };
 }
 
-type TestReply = { status: number; body: any };
+type TestReply = { status: number; body: any; bytes?: AgentReply["bytes"] };
 type ConnectExtras = { key?: string; callback?: string; address?: string };
 type ConnectResult = TestReply & { connection?: ConnectionCredentials };
 
@@ -120,6 +124,7 @@ type AgentOptions = {
   keys?: Record<string, string>;
   keyHashes?: Record<string, string>;
   store?: ConnectionStore;
+  identity?: AgentHandlerOptions["identity"];
   onUnansweredInterrupts?: OnUnansweredInterrupts;
   onPausedCallEnded?: OnPausedCallEnded;
   waitLimitMs?: number;
@@ -139,6 +144,7 @@ export async function agentOn(
     keys: options.keys,
     keyHashes: options.keyHashes,
     store: options.store ?? memoryStore(),
+    identity: options.identity,
     logger,
     onUnansweredInterrupts: options.onUnansweredInterrupts,
     onPausedCallEnded: options.onPausedCallEnded,

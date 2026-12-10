@@ -13,6 +13,7 @@ import type { Policy, PolicyRule } from "../../runtime/policy.js";
 import type { AgentHandle } from "./agentHandler.js";
 import { startListener } from "./agentServer.js";
 import { createAgentHandlerWith } from "./createAgentHandler.js";
+import { loadIdentity, type IdentityOptions, type ServedIdentity } from "./identity.js";
 import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js";
 import {
   claimEntry,
@@ -46,6 +47,10 @@ export type ListenOptions = {
    *  that has a key here. */
   keys?: Record<string, string>;
   keyHashes?: Record<string, string>;
+  /** Who the program says it is to a caller that connects, as
+   *  `createAgentHandler` takes it. The name defaults to the name the
+   *  list gave the program, and the description to the one above. */
+  identity?: IdentityOptions;
   /** As `startListener` takes them. */
   allowedHosts?: string[];
   onUnansweredInterrupts?: OnUnansweredInterrupts;
@@ -148,6 +153,21 @@ export function listeningPort(server: http.Server): Promise<number> {
   });
 }
 
+/** The identity a listed program serves: what `options.identity` says,
+ *  and for what it leaves out, the list's name and description. Throws
+ *  when the picture cannot be served. */
+function listedIdentity(options: ListenOptions, listName: string): ServedIdentity {
+  const loaded = loadIdentity({
+    name: options.identity?.name ?? listName,
+    description: options.identity?.description ?? entryDescription(options.description),
+    avatarFile: options.identity?.avatarFile,
+  });
+  if (!loaded.success) {
+    throw new Error(`listen: ${loaded.error}`);
+  }
+  return loaded.value;
+}
+
 /** `listen`, and the listener it started, for Agency's own callers: the
  *  CLI keeps the process alive with it, and `agency agent --listen` lets
  *  it go. */
@@ -166,6 +186,7 @@ export async function startListening(
   const key = options.keepKey ? keptKey(dir, wanted) : newKey();
   const logger = options.logger ?? createLogger("info");
   const compiledPath = typeof compiled === "string" ? compiled : fileURLToPath(compiled);
+  const identity = listedIdentity(options, wanted);
 
   const agent = await createAgentHandlerWith(
     compiledPath,
@@ -178,7 +199,7 @@ export async function startListening(
       logger,
       host,
     },
-    { listKey: key },
+    { listKey: key, identity },
   );
   // Loopback only: the key is in a file on this machine, so it proves
   // nothing about a caller on another one.
@@ -207,6 +228,12 @@ export async function startListening(
     // No entry, so nobody can find the listener. Do not leave it open.
     server.close();
     throw error;
+  }
+  // The list gives a second copy the name `bmo-2`, and that is known only
+  // now. The handler reads this object at every Connect, so a caller is
+  // told the name it can find the program by.
+  if (options.identity?.name === undefined) {
+    identity.identity = { ...identity.identity, name };
   }
   // Runs once. A second `close()`, or the exit hook after `close()`, does
   // nothing, so it cannot remove an entry a later `listen` in this process

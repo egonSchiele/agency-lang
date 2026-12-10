@@ -2,7 +2,12 @@
 // from a table and records what it was sent.
 import type { AgentClientDeps } from "./agentClient.js";
 
-export type ScriptedRoute = { status: number; body: unknown } | "unreachable" | "hangs";
+export type ScriptedRoute =
+  | { status: number; body: unknown }
+  /** A reply whose body is bytes, as `GET /avatar` answers. */
+  | { status: number; bytes: Uint8Array; type: string }
+  | "unreachable"
+  | "hangs";
 export type SeenRequest = {
   url: string;
   method: string;
@@ -41,6 +46,12 @@ export function scripted(routes: Record<string, ScriptedRoute>): ScriptedNetwork
       }
       if (route === undefined || route === "unreachable") {
         throw new TypeError("fetch failed");
+      }
+      if ("bytes" in route) {
+        return new Response(new Uint8Array(route.bytes), {
+          status: route.status,
+          headers: { "Content-Type": route.type },
+        });
       }
       return new Response(JSON.stringify(route.body), { status: route.status });
     },

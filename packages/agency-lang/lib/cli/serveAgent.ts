@@ -7,6 +7,7 @@ import process from "process";
 import { z } from "zod";
 import { compile } from "@/compiler/defaultSession.js";
 import { createLogger, type Logger } from "../logger.js";
+import { entryDescription } from "../runtime/connections/agentList.js";
 import { buildDecider } from "../runtime/interruptResolution.js";
 import type { AgentHandle } from "../serve/agent/agentHandler.js";
 import { createAgentHandler } from "../serve/agent/createAgentHandler.js";
@@ -32,6 +33,8 @@ export type ServeAgentOptions = {
   name?: string;
   /** What the program is for, in the list of agents. */
   description?: string;
+  /** A PNG or JPEG file: the picture a caller that connects may fetch. */
+  avatar?: string;
   /** False with `--no-list`: listen on 127.0.0.1 without joining the list
    *  of agents. */
   list?: boolean;
@@ -147,15 +150,19 @@ type ServerArgs = {
  *  and on its own on any other address. */
 async function startServer(args: ServerArgs): Promise<{ agent: AgentHandle; server: http.Server }> {
   const { options, port, policy, keys, logger, onUnansweredInterrupts } = args;
+  const name = options.name ?? path.basename(args.file, ".agency");
+  const description = options.description ?? "";
   if (listsItself(options)) {
-    const name = options.name ?? path.basename(args.file, ".agency");
     const { listening, server } = await startListening(args.compiledPath, {
       name,
-      description: options.description ?? "",
+      description,
       folder: process.cwd(),
       port,
       policy,
       keys,
+      // With no --name, a caller is told the name the list gives the
+      // program, which `listen` fills in.
+      identity: { name: options.name, avatarFile: options.avatar },
       allowedHosts: options.allowedHost,
       onUnansweredInterrupts,
       logger,
@@ -166,6 +173,7 @@ async function startServer(args: ServerArgs): Promise<{ agent: AgentHandle; serv
   const agent = await createAgentHandler(args.compiledPath, {
     policy,
     keys,
+    identity: { name, description: entryDescription(description), avatarFile: options.avatar },
     logger,
     onUnansweredInterrupts,
   });

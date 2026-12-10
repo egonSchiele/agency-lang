@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryHost } from "../../host/memoryHost.js";
+import { FakeClock } from "../../runtime/clock.js";
 import { fileConnectionStore, isConnectionId } from "./connectionStore.js";
 import type { Caller } from "../../runtime/connections/messages.js";
 
@@ -219,6 +220,61 @@ describe("the connection store", () => {
       const root = await host.files.root(`${HOME}/connections/${made.id}/paused`);
       const names = (await host.files.list(root, "")).map((entry) => entry.name);
       expect(names).toEqual(["10-tool-int-1.json"]);
+    });
+
+    // A run being taken is renamed to `taken-…` and then removed. A
+    // process that dies between the two leaves the file, which holds a
+    // checkpoint. These tests write such a file by hand.
+    describe("a file left by a take that never finished", () => {
+      async function setUpWithLeftover(name: (now: number) => string) {
+        const clock = new FakeClock();
+        const host = memoryHost({ variables: { AGENCY_HOME: HOME }, files: {}, clock });
+        const store = fileConnectionStore(host);
+        const made = await store.create(perry, "key-hash");
+        await store.savePausedRun(made.id, pausedRun("int-1", 10));
+        const root = await host.files.root(`${HOME}/connections/${made.id}/paused`);
+        await host.files.writeText(root, name(clock.wallTime()), JSON.stringify(pausedRun("x", 1)));
+        const names = async () => (await host.files.list(root, "")).map((entry) => entry.name);
+        return { clock, store, made, names };
+      }
+
+      it("is removed with every paused run", async () => {
+        const { store, made, names } = await setUpWithLeftover(
+          (now) => `taken-${now}-0a1b2c3d4e5f`,
+        );
+        await store.removePausedRuns(made.id, "chat");
+        expect(await names()).toHaveLength(2);
+        await store.removePausedRuns(made.id);
+        expect(await names()).toEqual([]);
+      });
+
+      it("is removed when the next run is kept, once it is a minute old", async () => {
+        const { clock, store, made, names } = await setUpWithLeftover(
+          (now) => `taken-${now}-0a1b2c3d4e5f`,
+        );
+        // Younger than a minute, it may be a take that is still reading.
+        await store.savePausedRun(made.id, pausedRun("int-2", 20));
+        expect(await names()).toHaveLength(3);
+        clock.advance(60_001);
+        await store.savePausedRun(made.id, pausedRun("int-3", 30));
+        expect((await names()).sort()).toEqual([
+          "10-tool-int-1.json",
+          "20-tool-int-2.json",
+          "30-tool-int-3.json",
+        ]);
+      });
+
+      it("is removed when its name says nothing of its age", async () => {
+        const { store, made, names } = await setUpWithLeftover(() => "taken-0a1b2c3d4e5f");
+        await store.savePausedRun(made.id, pausedRun("int-2", 20));
+        expect((await names()).sort()).toEqual(["10-tool-int-1.json", "20-tool-int-2.json"]);
+      });
+
+      it("is never counted or read as a paused run", async () => {
+        const { store, made } = await setUpWithLeftover((now) => `taken-${now}-0a1b2c3d4e5f`);
+        expect(await store.countPausedRuns(made.id)).toBe(1);
+        expect(await store.readPausedRun(made.id, "x")).toBeNull();
+      });
     });
   });
 });

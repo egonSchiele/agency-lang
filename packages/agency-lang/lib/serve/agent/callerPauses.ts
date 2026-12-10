@@ -4,12 +4,14 @@
 // Nothing waits in memory and there is no deadline, so the answer can
 // come the next day and after this server has restarted. See "A caller as
 // the parent" in docs/dev/hosting/agent-connections.md.
+import { nanoid } from "nanoid";
 import type { Logger } from "../../logger.js";
 import {
-  TRACE_ID_SHAPE,
+  SERVED_RUN_OWN_CHARS,
   UPDATED_WHILE_WAITING,
   answersRequestSchema,
   serializedInterruptSchema,
+  servedRunId,
   type CallReply,
   type InterruptedLine,
   type ResultLine,
@@ -41,8 +43,8 @@ export type CallerParent = {
   /** The caller's connection. */
   connectionId: string;
   /** The run's options: the handler's own, and the parent, the request's
-   *  signal, and the caller's trace id when it sent one. A resume is given
-   *  them again. */
+   *  signal, and a run id that starts with the caller's trace id when it
+   *  sent one. A resume is given them again. */
   invocation: InvocationOptions;
   /** The reply that ends the stream with this line. */
   end: (line: ResultLine | InterruptedLine) => AgentReply;
@@ -96,10 +98,15 @@ export function createCallerParents(config: CallerParentsConfig): CallerParents 
       // process that goes away stops its child.
       signal: channel.signal,
     };
-    // One trace for both sides. Only a caller that holds the scope gets
-    // here, so no other caller can name a trace.
-    if (stream.trace !== undefined && TRACE_ID_SHAPE.test(stream.trace)) {
-      invocation.traceId = stream.trace;
+    // The run's id starts with the caller's trace id, so a reader finds
+    // both sides from that one id. It is never the caller's id itself:
+    // see `servedRunId`. Only a caller that holds the scope gets here, so
+    // no other caller can name a trace. A resume keeps the id the run was
+    // started with, and ignores this one.
+    const runId =
+      stream.trace === undefined ? null : servedRunId(stream.trace, nanoid(SERVED_RUN_OWN_CHARS));
+    if (runId !== null) {
+      invocation.traceId = runId;
     }
     return { connectionId: connection.id, invocation, end: channel.end, close: channel.close };
   };

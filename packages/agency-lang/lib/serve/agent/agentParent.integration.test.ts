@@ -11,6 +11,7 @@ import {
   CONNECTION_HEADER,
   NO_LONGER_WAITING,
   UPDATED_WHILE_WAITING,
+  isServedRunOf,
   streamLineSchema,
 } from "../../runtime/connections/messages.js";
 import type { Policy } from "../../runtime/policy.js";
@@ -526,15 +527,19 @@ describe("a served run with its caller as parent", () => {
   });
 
   describe("the trace", () => {
-    it("is the caller's, when the caller holds the scope and sent one", async () => {
-      const agent = await serve();
-      const perry = await parentOn(agent);
+    /** Calls `needsApproval` with a trace id, as a caller whose handlers
+     *  pass the interrupt on. The run pauses, and this returns its id. */
+    async function pausedRunId(
+      agent: TestAgent,
+      perry: ConnectionCredentials,
+      trace: string,
+    ): Promise<string> {
       const { lines, reply } = agent.open(
         "/call/needsApproval",
         perry,
         { args: { what: "x" } },
         {
-          trace: "trace-from-perry_1",
+          trace,
           onLine: (line) => {
             if (line.type === "interrupt") {
               const outcome = { kind: "noResponse" };
@@ -547,7 +552,30 @@ describe("a served run with its caller as parent", () => {
         },
       );
       await reply;
-      expect(resultOf(lines).interrupts[0].runId).toBe("trace-from-perry_1");
+      return resultOf(lines).interrupts[0].runId;
+    }
+
+    it("starts the run's id, when the caller holds the scope and sent one", async () => {
+      const agent = await serve();
+      const perry = await parentOn(agent);
+      const runId = await pausedRunId(agent, perry, "trace-from-perry_1");
+      expect(runId).toMatch(/^trace-from-perry_1-[A-Za-z0-9_-]{10}$/);
+      expect(isServedRunOf(runId, "trace-from-perry_1")).toBe(true);
+    });
+
+    // A caller run sends one trace id on every call it makes. Its trace
+    // file and its kept log writer are found by run id, so two runs in
+    // this process must never share one.
+    it("gives two calls sent at once with one trace id a run id each", async () => {
+      const agent = await serve();
+      const perry = await parentOn(agent);
+      const [first, second] = await Promise.all([
+        pausedRunId(agent, perry, "trace-from-perry_1"),
+        pausedRunId(agent, perry, "trace-from-perry_1"),
+      ]);
+      expect(first).not.toBe(second);
+      expect(isServedRunOf(first, "trace-from-perry_1")).toBe(true);
+      expect(isServedRunOf(second, "trace-from-perry_1")).toBe(true);
     });
 
     it("is not the caller's when what it sent is not a trace id", async () => {

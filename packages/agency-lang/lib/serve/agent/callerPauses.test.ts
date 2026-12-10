@@ -7,6 +7,7 @@ import {
   REPLY_TOO_LARGE,
   STREAM_LINE_MAX_BYTES,
   UPDATED_WHILE_WAITING,
+  isServedRunOf,
   type Caller,
 } from "../../runtime/connections/messages.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
@@ -113,6 +114,46 @@ async function setUp(resumes: (Outcome | Error)[] = []) {
     );
   return { store, connection, pausedCalls, parents, run, answerAll, resumedWith, wait };
 }
+
+describe("the run id of a run whose caller sent a trace id", () => {
+  const traced = (trace: string | undefined): CallerWait => ({
+    signal: undefined,
+    receivedAt: Date.now(),
+    stream: { writeLine: () => {}, trace },
+  });
+
+  it("starts with the caller's trace id, and is the run's own", async () => {
+    const { parents, connection } = await setUp();
+    const first = parents(connection, traced("t-1"))?.invocation.traceId ?? "";
+    const second = parents(connection, traced("t-1"))?.invocation.traceId ?? "";
+    expect(first).toMatch(/^t-1-[A-Za-z0-9_-]{10}$/);
+    expect(second).toMatch(/^t-1-[A-Za-z0-9_-]{10}$/);
+    expect(first).not.toBe(second);
+  });
+
+  it("is told from another caller run's by its start and its length", () => {
+    expect(isServedRunOf("t-1-0123456789", "t-1")).toBe(true);
+    expect(isServedRunOf("t-1", "t-1")).toBe(false);
+    expect(isServedRunOf("t-2-0123456789", "t-1")).toBe(false);
+    // A run of the caller run `t-1-more`, whose id also starts `t-1-`.
+    expect(isServedRunOf("t-1-more-0123456789", "t-1")).toBe(false);
+  });
+
+  it("is a fresh one when the header is missing or is not a trace id", async () => {
+    const { parents, connection } = await setUp();
+    for (const trace of [undefined, "", "../../etc/passwd", "t".repeat(65)]) {
+      expect(parents(connection, traced(trace))?.invocation.traceId).toBeUndefined();
+    }
+  });
+
+  // The run's id is also the shape of a trace id, so the caller's can
+  // take at most what the id leaves it.
+  it("is a fresh one when the caller's trace id leaves no room for the run's part", async () => {
+    const { parents, connection } = await setUp();
+    expect(parents(connection, traced("t".repeat(53)))?.invocation.traceId).toHaveLength(64);
+    expect(parents(connection, traced("t".repeat(54)))?.invocation.traceId).toBeUndefined();
+  });
+});
 
 describe("a paused run its caller answers", () => {
   it("is sent with the fields a caller may see, and no others", () => {

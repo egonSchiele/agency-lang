@@ -397,11 +397,13 @@ private. `LogTrace` is opaque for the same reason.
   file is gone. Entry `id`s are positions in one read, so they do.
   - **Model calls** carry `sourceId`, a hash of their stored line. That
     line is the same whichever files the read holds, a delta call included.
-  - **Tools** carry `sourceId` too: the trace id and the model's
-    `toolCallId` when the log has a non-empty one. Otherwise it is the
-    trace, the span and the name, which a tool's start and finish share.
-    The trace id keeps the small ids local servers reuse (`call_0`) apart
-    across chats. Gemini sends `""`, which the runtime doesn't log.
+  - **Tools** carry `sourceId` too: the trace id, the span of the model
+    call that asked for the tool, and the model's `toolCallId` when the
+    log has a non-empty one. Otherwise it is the trace, the span and the
+    name, which a tool's start and finish share. A model's call id is
+    unique only within its reply (local servers number each reply's calls
+    from `call_0`), and one trace can be a whole chat, hence the caller's
+    span. Gemini sends `""`, which the runtime doesn't log.
   - **A tool paused for an approval is one row.** The resume reopens its
     span and skips the `logStart` step it already did, so the start and
     the finish share a span and a `toolCallId`. A call that restarts under

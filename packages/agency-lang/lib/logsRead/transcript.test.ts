@@ -410,6 +410,17 @@ describe("logTranscript", () => {
       ]);
       expect(ids).toEqual(["T:S1:readFile", "T:S2:readFile"]);
     });
+
+    it("keeps a call id reused later in the same trace apart", async () => {
+      // A local server that numbers each reply's calls from call_0: one
+      // chat, two turns, two different calls.
+      const ids = await toolIds([
+        ...toolEvents({ trace: "T", span: "S1", callId: "call_0", at: 100 }),
+        ...toolEvents({ trace: "T", span: "S2", callId: "call_0", at: 300 }),
+      ]);
+      expect(ids).toHaveLength(2);
+      expect(distinct(ids)).toHaveLength(2);
+    });
   });
 
   describe("logTurnStarts", () => {

@@ -141,7 +141,7 @@ const results = {};
   const { result, resumes } = await runApproving(toolInterrupt);
   const events = newEvents();
   // The tool's start and its finish after the resume carry one model call
-  // id and one span, so a reader counts the call once.
+  // id, one span and one caller span, so a reader counts the call once.
   const toolEvents = events.filter((e) => type(e) === "toolCallStart" || type(e) === "toolCall");
   results.toolInterrupt = {
     result: result.data,
@@ -150,6 +150,7 @@ const results = {};
     toolCallIds: distinct(toolEvents.map((e) => e.data.toolCallId ?? "none")).length,
     toolCallIdOnEvery: toolEvents.every((e) => typeof e.data.toolCallId === "string"),
     toolSpans: distinct(toolEvents.map((e) => e.span_id)).length,
+    toolCallers: distinct(toolEvents.map((e) => e.parent_span_id)).length,
     usageReported: distinct(
       events.filter((e) => type(e) === "promptCompletion").map((e) => e.data.usageReported),
     ),

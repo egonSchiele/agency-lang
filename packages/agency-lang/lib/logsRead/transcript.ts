@@ -277,16 +277,18 @@ function toolOf(block: Extract<TranscriptBlock, { kind: "tool" }>): LogEntryBody
 
 /** A tool call's id within its trace. The model's call id when it gave
  *  one (Gemini gives ""), so a call that restarted under a new span is
- *  still one call; else the span, which its start and finish share. The
- *  trace id keeps small ids that local servers reuse, like "call_0",
- *  apart across traces. */
+ *  still one call; else the span, which its start and finish share. A
+ *  model's call id is unique only within its reply: local servers number
+ *  each reply's calls from "call_0", and one trace holds a whole chat. So
+ *  the id also names the trace and the span of the model call that asked
+ *  for the tool, which a resumed or restarted tool keeps. */
 function toolSourceId(event: EventEnvelope | undefined, name: string): string {
   if (event === undefined) {
     return `:${name}`;
   }
   const callId: unknown = event.data.toolCallId;
   return typeof callId === "string" && callId.length > 0
-    ? `${event.trace_id}:${callId}`
+    ? `${event.trace_id}:${event.parent_span_id ?? ""}:${callId}`
     : `${event.trace_id}:${event.span_id ?? ""}:${name}`;
 }
 

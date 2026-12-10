@@ -10,6 +10,7 @@
     "toolCallIds": 1,
     "toolCallIdOnEvery": true,
     "toolSpans": 1,
+    "toolCallers": 1,
     "usageReported": ["true"]
   },
   "handoffInterrupt": {

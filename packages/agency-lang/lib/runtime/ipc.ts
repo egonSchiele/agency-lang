@@ -332,7 +332,6 @@ export type RunSession = Omit<ChildSession, "sendDecision" | "abort" | "source">
   limits: RunLimits;
   resolvePromise: (v: SessionOutcome) => void;
   rejectPromise: (v: any) => void;
-  settled: boolean;
   startedAt: number;
   wallClockTimer: NodeJS.Timeout | null;
   stdoutBytes: number;

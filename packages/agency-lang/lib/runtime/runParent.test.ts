@@ -131,6 +131,20 @@ describe("an interrupt in a run that was given a parent", () => {
     expect(parent.sent).toEqual([]);
   });
 
+  it("that cannot be sent is rejected, and the parent is sent an error message", async () => {
+    const parent = memoryParent({ kind: "approved", value: "outer" });
+    const ctx = makeCtx();
+    ctx.parent = parent.channel;
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    const verdict = await inFrameOf(ctx, new StateStack(), (run) =>
+      interruptWithHandlers(run, "std::bash", "m", circular, "o"),
+    );
+    expect(verdict).toMatchObject({ type: "reject" });
+    // A parent that is not a process ignores this message.
+    expect(typesOf(parent.sent)).toEqual(["error"]);
+  });
+
   // The table in docs/dev/runtime/subprocess-ipc.md, one row at a time.
   const rows: {
     name: string;

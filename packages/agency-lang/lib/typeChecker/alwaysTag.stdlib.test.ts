@@ -103,6 +103,9 @@ const EXPECTED: Record<string, string[]> = {
   // Never raised: the serving policy is checked against it as data when
   // another agent asks to connect, so no approval prompt ever offers it.
   "std::incomingConnection": [],
+  // Pins nothing: the owner's prompt offers "once" only, and a lasting
+  // grant of a scope is a rule the owner writes in the serving policy.
+  "std::connectionScope": [],
   "std::git::status": ["cwd/**"],
   "std::git::log": ["cwd/**"],
   "std::git::diff": ["cwd/**"],

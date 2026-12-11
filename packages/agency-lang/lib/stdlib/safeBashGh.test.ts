@@ -1,12 +1,50 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import {
   GH_API_ENDPOINTS,
   _ghApiPath,
+  _ghBodyPreview,
   _ghParseApiPath,
   _ghParseRepoFlag,
   _ghParseTarget,
   _ghSearchQuery,
 } from "./safeBashGh.js";
+
+describe("_ghBodyPreview", () => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agency-gh-preview-"));
+  afterAll(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const write = (name: string, content: string | Buffer): void => {
+    fs.writeFileSync(path.join(dir, name), content);
+  };
+
+  it("shows a short file whole", async () => {
+    write("short.md", "- fixed the bug\n- added a test");
+    expect(await _ghBodyPreview(dir, "short.md", 500)).toEqual({
+      text: "- fixed the bug\n- added a test",
+      more: false,
+    });
+  });
+
+  it("shows the first characters of a long file, and says there is more", async () => {
+    write("long.md", "é".repeat(200_000));
+    expect(await _ghBodyPreview(dir, "long.md", 5)).toEqual({ text: "ééééé", more: true });
+  });
+
+  it("shows no text for a file that is not text", async () => {
+    write("nul.bin", Buffer.from([0x61, 0x00, 0x62]));
+    write("bad.bin", Buffer.from([0xff, 0xfe, 0x61]));
+    expect(await _ghBodyPreview(dir, "nul.bin", 500)).toBeNull();
+    expect(await _ghBodyPreview(dir, "bad.bin", 500)).toBeNull();
+  });
+
+  it("throws for a file that can't be read", async () => {
+    await expect(_ghBodyPreview(dir, "missing.md", 500)).rejects.toThrow();
+  });
+});
 
 describe("GH_API_ENDPOINTS", () => {
   // The Agency side names these in GhApiRead and in ghApiEffects

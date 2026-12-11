@@ -3,6 +3,7 @@
 // broad reason, so a refused line tells the model why.
 import { _ghCheckNumber, GITHUB_DEFAULT_PER_PAGE, GITHUB_MAX_PER_PAGE } from "./github/args.js";
 import { checkRepoCoord, type RepoCoord } from "./github/repo.js";
+import { currentHost } from "../runtime/currentHost.js";
 
 export type GhTarget = { number: number; owner: string; repo: string };
 
@@ -207,6 +208,73 @@ export function _ghApiPath(read: GhApiRead, owner: string, repo: string): string
     return path;
   }
   return `${path}?per_page=${read.perPage}&page=${read.page}`;
+}
+
+/** The most bytes one character takes in UTF-8. */
+const MAX_UTF8_BYTES = 4;
+
+/** The start of a body file's text, and whether the file holds more. */
+export type GhBodyPreview = { text: string; more: boolean };
+
+/** The first `characters` characters of a gh post's body file, for its
+ *  question. It reads one chunk of the file at most (64 KiB on Node), and
+ *  keeps only the bytes those characters can take, so a large file is not
+ *  read whole. null for a file that is not text: one with a NUL byte, or
+ *  bytes that are not UTF-8. Throws when the file can't be read. */
+export async function _ghBodyPreview(
+  dir: string,
+  filename: string,
+  characters: number,
+): Promise<GhBodyPreview | null> {
+  const files = currentHost().files;
+  const root = await files.fixedRoot(dir);
+  const wanted = characters * MAX_UTF8_BYTES;
+  const kept: Uint8Array[] = [];
+  let keptSize = 0;
+  let readSize = 0;
+  for await (const chunk of files.readChunks(root, filename)) {
+    readSize += chunk.length;
+    const piece = chunk.subarray(0, wanted - keptSize);
+    kept.push(piece);
+    keptSize += piece.length;
+    if (keptSize >= wanted) {
+      break;
+    }
+  }
+  const decoded = decodeText(concatBytes(kept, keptSize));
+  if (decoded === null) {
+    return null;
+  }
+  const shown = Array.from(decoded);
+  return {
+    text: shown.slice(0, characters).join(""),
+    more: shown.length > characters || readSize > keptSize,
+  };
+}
+
+function concatBytes(pieces: Uint8Array[], size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, offset);
+    offset += piece.length;
+  }
+  return bytes;
+}
+
+/** The bytes as UTF-8 text, or null when they are not text. A character
+ *  cut off at the end of the bytes kept is left out, not refused. */
+function decodeText(bytes: Uint8Array): string | null {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return null;
+    }
+    throw error;
+  }
+  return text.includes("\u0000") ? null : text;
 }
 
 /** `OWNER/REPO` or `github.com/OWNER/REPO`, the value of `--repo` or `-R`. */

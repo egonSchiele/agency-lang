@@ -2196,10 +2196,13 @@ working. They ask read effects that no typed tool raises yet, each
 | `gh api …/check-runs/N/annotations` | `checkRunAnnotations { owner, repo, checkRunId, perPage, page }` |
 
 `run view` takes `--json` and `--jq` (its fields from gh 2.88.1's
-`--help`, `GH_RUN_FIELDS`), `--attempt`, `--exit-status`, `-v`/`--verbose`,
-and `-j`/`--job` beside a run number. `gh run view --job ID --log` with no
-run number is valid gh, but the payload needs a run, so that form asks
-`std::exec`. `run list` takes `--branch`, `-w`/`--workflow`, `--status`,
+`--help`, `GH_RUN_FIELDS`), `--attempt`, `--exit-status`, and
+`-v`/`--verbose`, and one of `--log` or `--log-failed` (gh refuses the
+two together, and so does the rule). `--job` has no rule: given beside a
+run number, gh 2.88.1 reads the job's run and ignores the number ("both
+run and job IDs specified; ignoring run ID"), so the payload's `runId`
+would name the wrong run. Both forms ask `std::exec`. `run list` takes
+`--branch`, `-w`/`--workflow`, `--status`,
 `-L`/`--limit` (1 to 100; 20 when none is given, gh's default), and
 `--json`/`--jq`. `--attempt`, `--branch` and `--status` go by their long
 names only, because `GH_LONG_NAMES` gives `-a`, `-b` and `-s` to other
@@ -2279,12 +2282,22 @@ passes it unchanged, the body file by its resolved path, and `--repo
 github.com/OWNER/REPO`. The title and body skip the value checks: they
 are free text.
 
+A body is often a Markdown list, `--body '- fixed the bug'`. gh's flag
+parser takes the word after a flag that takes a value as that value,
+whatever it starts with, and so do the posts and `gh pr create`: their
+flag tables set `dashValues`, so `splitFlags` reads the word as the
+value, and `ghJqProblem` steps over it instead of reading `- fixed the
+queue` as a group of short flags holding a `q`. The other gh rows keep
+refusing a value that starts with a dash.
+
 As for `gh pr create`, a spelling the rule can't describe asks
 `std::exec`, as every post did before the rule, so a saved `std::exec`
 rule keeps working. Left out: `--web`, `--editor`, `--edit-last`,
 `--delete-last`, `--create-if-none`, `--yes`, `--template`, `--project`,
 `--milestone`, `--recover`, a post with no number, a `--body-file`
-starting with `~`, and `-a` and `-c` on `pr review`: `GH_LONG_NAMES` gives
+starting with `~`, a body file the line writes before gh reads it (`echo
+x > pr.md && gh pr comment 5 --body-file pr.md`, or a redirect on the gh
+command itself), and `-a` and `-c` on `pr review`: `GH_LONG_NAMES` gives
 those letters to `--assignee` and `--comments`, so `--approve` and
 `--comment` go by their long names.
 
@@ -2292,12 +2305,17 @@ those letters to `--assignee` and `--comments`, so `--approve` and
 about to be posted (`github.agency`), and with `--body-file` the payload's
 `body` is "". So the question's message holds the first 500 characters of
 the file (`BODY_PREVIEW_CHARS`), after its name: "Review o/r#12: comment,
-with this text from notes.md: …". safeBash reads the file when it builds
-the question, and shows the text only to the person answering it, never
-to the model. It is the one read safeBash makes before its own question
-is answered: the body file's `std::read` is asked after the post's. gh
-reads the file again when it runs, so a file changed after the approval
-posts text the person did not see.
+with this text from notes.md: …". The body file's `std::read` is asked
+first, and `raiseAll` stops at the first rejection, so the file is read
+for the preview only after its own read was approved: a read a policy
+rejects puts no text in any message, the run log included.
+`_ghBodyPreview` reads one chunk of the file at most (64 KiB on Node) and
+keeps the bytes 500 characters can take, so a large file is not read
+whole, and a file that is not UTF-8 text, or holds a NUL byte, shows no
+text. The text is shown only to the person answering, never to the model.
+gh reads the file again when it runs, so a file changed after the
+approval, by something outside the line, posts text the person did not
+see.
 
 **Approving pull requests from a shell line.** `gh pr review --approve`
 asks `prApprove`. Once a person saves "always approve `prApprove` on

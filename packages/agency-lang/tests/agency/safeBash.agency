@@ -4152,6 +4152,14 @@ node ghPosts() {
     postInTree("gh issue create --title T --body-file pr.md"),
     executionCommand("gh pr comment 5 --body \"Don't\" --repo o/r"),
     executionCommand("gh pr comment 5 --body 'Do not $(rm -rf ~)\nok' --repo o/r"),
+    // A body that starts with a dash is still the body, as gh reads it,
+    // and the --jq check does not read it as short flags holding a `q`.
+    ghPlan("gh pr comment 5 --repo o/r --body '- fixed the bug'"),
+    ghPlan("gh pr comment 5 --repo o/r --body '- fixed the queue'"),
+    // A body file the line writes first: the question could not show the
+    // text gh posts, so the post asks std::exec.
+    postInTree("echo new > pr.md && gh pr comment 5 --body-file pr.md"),
+    postInTree("gh pr comment 5 --body-file pr.md > pr.md"),
   ]
   remove(WORKTREE_TREE) with approve
   return rows
@@ -4190,13 +4198,16 @@ node ghPostsFallBack() {
 
 /** The questions a post from a file asks, in order. The post is approved
   and the file's read rejected, so gh never runs. */
-def postQuestions(source: string): string[] {
-  let asked: string[] = []
+/** Each question a post from a file asks, as its effect and message, in
+  order. The file's std::read is approved when `approveRead` is true and
+  rejected otherwise; the post is always rejected, so gh never runs. */
+def postQuestions(source: string, approveRead: boolean = true): any[] {
+  let asked: any[] = []
   handle {
     safeBash(source, cwd: WORKTREE_ROOT)
   } with (intr) {
-    asked.push(intr.message)
-    if (intr.effect.startsWith("std::github::")) {
+    asked.push([intr.effect, intr.message])
+    if (intr.effect == "std::read" && approveRead) {
       return approve()
     }
     return reject()
@@ -4204,19 +4215,32 @@ def postQuestions(source: string): string[] {
   return asked
 }
 
-// The question about a post from a file shows the start of the file's
-// text: the whole of a short file, and the first 500 characters of a long
-// one. It is asked before the file's own std::read.
+// The body file's std::read is asked first. Once it is approved, the
+// post's question shows the start of the file's text: the whole of a short
+// file, the first 500 characters of a long one, and none of a file that is
+// not text. A rejected read leaves no question with the text in it.
 node ghPostBodyFilePreview() {
   makeWorktreeTree()
   bash("printf 'Two nits.\\nThe rest is fine.' > pr.md", cwd: WORKTREE_ROOT) with approve
   bash("printf '%0600d' 0 | tr 0 x > long.md", cwd: WORKTREE_ROOT) with approve
+  bash("printf 'a\\000b' > blob.bin", cwd: WORKTREE_ROOT) with approve
   const shortFile = postQuestions("gh pr review 5 --comment --body-file pr.md --repo o/r")
   const longFile = postQuestions("gh issue comment 7 --body-file long.md --repo o/r")
+  const binary = postQuestions("gh issue comment 7 --body-file blob.bin --repo o/r")
+  const refused = postQuestions("gh pr review 5 --comment --body-file pr.md --repo o/r", false)
   const letter = "x"
   const shown = letter.repeat(500)
   remove(WORKTREE_TREE) with approve
-  return [shortFile, longFile[0].endsWith(":\n${shown}…"), longFile[0].includes(letter.repeat(501))]
+  const longMessage: string = longFile[1][1]
+  const refusedMessages: string[] = [question[1] for question in refused]
+  return [
+    shortFile,
+    longMessage.endsWith(":\n${shown}…"),
+    longMessage.includes(letter.repeat(501)),
+    binary[1],
+    [question[0] for question in refused],
+    [message for message in refusedMessages if message.includes("Two nits")].length,
+  ]
 }
 
 // `recommended` approves no post: each is still asked.
@@ -4483,7 +4507,7 @@ node ghRuns() {
   return [
     ghPlan("gh run view 5", "/repo", ORIGIN_O_R),
     ghPlan("gh run view 5 --log"),
-    ghPlan("gh run view 5 --job 123 --log", "/repo", ORIGIN_O_R),
+    ghPlan("gh run view 5 --log-failed", "/repo", ORIGIN_O_R),
     ghPlan("gh run view 5 -v --attempt 2 --exit-status", "/repo", ORIGIN_O_R),
     ghPlan("gh run list --branch main --json status --jq '.[].status'", "/repo", ORIGIN_O_R),
     ghPlan("gh run list -L 5 -w CI --status failure --repo a/b"),
@@ -4498,6 +4522,11 @@ node ghRuns() {
 node ghRunsFallBack() {
   return [
     ghExecRow("gh run view --job 123 --log"),
+    // gh reads the job's run and ignores the number, so the payload's
+    // runId would be wrong.
+    ghExecRow("gh run view 5 --job 123 --log"),
+    // gh refuses the two together.
+    ghExecRow("gh run view 5 --log --log-failed"),
     ghExecRow("gh run view 5 --web"),
     ghExecRow("gh run view 5 -a 2"),
     ghExecRow("gh run view abc"),

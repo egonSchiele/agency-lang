@@ -110,7 +110,7 @@ import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from
 import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
 import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder, _cloneHost } from "agency-lang/stdlib-lib/gitNames.js"
 import { _worktreeTarget, _cloneTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
-import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath } from "agency-lang/stdlib-lib/safeBashGh.js"
+import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath, _ghBodyPreview } from "agency-lang/stdlib-lib/safeBashGh.js"
 import { _jqProblem } from "agency-lang/stdlib-lib/jqCheck.js"
 import { _ghResolveRepo } from "agency-lang/stdlib-lib/github/repo.js"
 import { _ghHasScopeQualifier } from "agency-lang/stdlib-lib/github/issues.js"
@@ -460,7 +460,9 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
       return success({ effects: [...gh.effects, ...redirect], command: withAssignments(gh.command, command.assignments) })
     }
     // A post or `gh pr create` the rule can't describe falls through to std::exec.
-    const ruled = ghExecFallbackRule(command, cwd, origin)
+    // What the line wrote before gh runs: earlier commands, and this one's redirects.
+    const written = afterCommand(line, redirect).written
+    const ruled = ghExecFallbackRule(command, cwd, origin, written)
     if (ruled is success(rule)) {
       return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
     }
@@ -1053,7 +1055,11 @@ export type FlagSpec = {
    each table's checks were written for bare values. */
   quotedValues?: boolean;
   /** The valued flags that may be given more than once. */
-  repeatable?: string[]
+  repeatable?: string[];
+  /** The word after a valued flag is its value whatever it starts with,
+   as gh's flag parser reads it: `--body '- fixed the bug'`. Off unless a
+   table turns it on: most programs read a leading dash as an option. */
+  dashValues?: boolean
 }
 
 /** One valued flag and its value. `flag` is the letter for a short flag
@@ -1251,7 +1257,7 @@ def readFlagWord(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
         consumed: 1
       })
     }
-    const value = nextWordValue(verb, letter, next)
+    const value = nextWordValue(verb, letter, next, spec)
     if (isFailure(value)) {
       return value
     }
@@ -1281,7 +1287,7 @@ def readWholeWord(verb: string, word: FlagWord, next: Word | null, spec: FlagSpe
   if (!spec.valued.includes(name)) {
     return failure("${verb} does not take `${name}`")
   }
-  const value = nextWordValue(verb, name, next)
+  const value = nextWordValue(verb, name, next, spec)
   if (isFailure(value)) {
     return value
   }
@@ -1307,7 +1313,7 @@ def readLongFlag(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
     return failure("${verb} does not take `${written}`")
   }
   if (word.flagValue == null) {
-    const value = nextWordValue(verb, word.flagName, next)
+    const value = nextWordValue(verb, word.flagName, next, spec)
     if (isFailure(value)) {
       return value
     }
@@ -1327,24 +1333,27 @@ def readLongFlag(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
   })
 }
 
-def nextWordValue(verb: string, flag: string, next: Word | null): Result<string> {
+def nextWordValue(verb: string, flag: string, next: Word | null, spec: FlagSpec): Result<string> {
   """
-  Read the literal word after a valued flag, refusing a leading dash.
+  Read the literal word after a valued flag, refusing a leading dash unless the table takes one.
   """
   if (next == null) {
     return failure("${verb}'s `${flagDisplay(flag)}` needs a value")
   }
+  const dashValues = spec.dashValues == true
   // The parser represents a leading dash as a flag, including negative counts.
   if (next is { tag: "flag" }) {
+    if (dashValues && next.valueIsGlob != true) {
+      return success(renderFlag(next))
+    }
     return failure("the value of `${flagDisplay(flag)}` starts with a dash")
   }
   const text = literalWordText(next)
   if (text is failure(why)) {
     return failure("the value of `${flagDisplay(flag)}` is not literal")
   }
-  const dash = refuseQuotedOption(verb, next)
-  if (isFailure(dash)) {
-    return dash
+  if (!dashValues) {
+    refuseQuotedOption(verb, next)?
   }
   return success(text.value)
 }
@@ -4341,12 +4350,13 @@ static const GH_VERBS: Record<string, GhVerb> = {
   // a spelling these can't describe still does (GH_EXEC_FALLBACK_ROWS).
   // `--attempt`, `--branch` and `--status` go by their long names only:
   // GH_LONG_NAMES gives `-a`, `-b` and `-s` to other flags. Left out:
-  // `gh run watch` (runs until the run ends), `--user`, `--event`,
-  // `--commit`, `--created`, `--all`.
+  // `--job` (gh 2.88.1 reads the job's run and ignores the run number, so
+  // the payload's runId would be wrong), `gh run watch` (runs until the run
+  // ends), `--user`, `--event`, `--commit`, `--created`, `--all`.
   "run view": {
     flags: {
       plain: ["--exit-status", "v", "--verbose", "--log", "--log-failed"],
-      valued: [...GH_REPO_FLAGS, ...GH_JSON_FLAGS, "--attempt", "j", "--job"],
+      valued: [...GH_REPO_FLAGS, ...GH_JSON_FLAGS, "--attempt"],
       optionsFirst: false
     },
     target: "run",
@@ -4398,7 +4408,6 @@ static const GH_LONG_NAMES: Record<string, string> = {
   q: "--jq",
   r: "--request-changes",
   v: "--verbose",
-  j: "--job",
   w: "--workflow"
 }
 
@@ -4511,6 +4520,7 @@ static const JQ_JOINED = "--jq="
 // not a flag waiting for its value (`endsGhFlags`).
 def ghJqProblem(command: SimpleCommand): string {
   const args = command.args
+  const dashValued = ghDashValueFlags(command)
   let index = 0
   while (index < args.length) {
     const text = ghArgText(args[index])
@@ -4527,9 +4537,47 @@ def ghJqProblem(command: SimpleCommand): string {
         return "${JQ_READS_ENVIRONMENT}, and ${problem}"
       }
     }
+    // gh reads the word after a flag that takes a value as that value, so
+    // `--body '- fixed the queue'` is a body, not a group of short flags.
+    // Only for a row whose rule reads it the same way (`dashValues`).
+    if (takesNextWord(args[index], dashValued)) {
+      index = index + 2
+      continue
+    }
     index = index + 1
   }
   return ""
+}
+
+/* The flags of the gh write whose rule reads a value that starts with a
+  dash (`dashValues`): `gh pr create` or a GH_POSTS row. null for any
+  other line, where the check reads every word. */
+def ghDashValueFlags(command: SimpleCommand): FlagSpec | null {
+  const key = ghKeyOf(command)
+  if (key == "pr create") {
+    return GH_PR_CREATE_FLAGS
+  }
+  if (key != null && GH_POSTS[key] != null) {
+    const post: GhPost = GH_POSTS[key]
+    return post.flags
+  }
+  return null
+}
+
+/* Whether `word` is one of `spec`'s valued flags written alone, so gh
+  takes the next word as its value. */
+def takesNextWord(word: Word, spec: FlagSpec | null): boolean {
+  if (spec == null) {
+    return false
+  }
+  if (!(word is { tag: "flag" }) || word.flagValue != null) {
+    return false
+  }
+  const name = word.flagName
+  if (name.startsWith("--")) {
+    return spec.valued.includes(name)
+  }
+  return name.length == 2 && spec.valued.includes(name.slice(1))
 }
 
 /* Whether the `--` at `index` ends gh's flags: the word before it is not a
@@ -4815,23 +4863,31 @@ def ghPayloads(key: string, verb: GhVerb, split: SplitArgs, target: GhTarget | n
       }
     ])
     "search issues" => ghSearchEffects(words, split, limit, repo)
-    "run view" => success([ghRunViewEffect(split.plain, number, repo)])
+    "run view" => ghRunViewEffects(split.plain, number, repo)
     "run list" => ghRunListEffects(values, repo)
     _ => failure("no rule for `gh ${key}`")
   }
 }
 
-/* `gh run view N` reads the run, or with --log or --log-failed its log. */
-def ghRunViewEffect(plain: string[], runId: number, repo: GhResolved): Effect {
-  const logged = plain.includes("--log") || plain.includes("--log-failed")
-  if (logged) {
-    return {
-      name: "std::github::runLog",
-      payload: { owner: repo.owner, repo: repo.repo, runId: runId, failedOnly: plain.includes("--log-failed") },
-      lookup: repo.lookup
-    }
+/* `gh run view N` reads the run, or with --log or --log-failed its log.
+  gh refuses the two together ("specify only one of --log or
+  --log-failed"), so the pair has no rule. */
+def ghRunViewEffects(plain: string[], runId: number, repo: GhResolved): Result<Effect[]> {
+  const full = plain.includes("--log")
+  const failedOnly = plain.includes("--log-failed")
+  if (full && failedOnly) {
+    return failure("`gh run view` takes one of --log or --log-failed")
   }
-  return { name: "std::github::runGet", payload: { owner: repo.owner, repo: repo.repo, runId: runId }, lookup: repo.lookup }
+  if (full || failedOnly) {
+    return success([
+      {
+        name: "std::github::runLog",
+        payload: { owner: repo.owner, repo: repo.repo, runId: runId, failedOnly: failedOnly },
+        lookup: repo.lookup
+      }
+    ])
+  }
+  return success([{ name: "std::github::runGet", payload: { owner: repo.owner, repo: repo.repo, runId: runId }, lookup: repo.lookup }])
 }
 
 def ghRunListEffects(values: FlagValue[], repo: GhResolved): Result<Effect[]> {
@@ -4985,7 +5041,8 @@ def ghCommand(key: string, verb: GhVerb, split: SplitArgs, target: GhTarget | nu
 static const GH_PR_CREATE_FLAGS: FlagSpec = {
   plain: ["d", "--draft"],
   valued: [...GH_REPO_FLAGS, "t", "--title", "b", "--body", "F", "--body-file", "B", "--base", "H", "--head"],
-  optionsFirst: false
+  optionsFirst: false,
+  dashValues: true
 }
 /** The row ghCheckValues and ghRepoFor read for a gh write: no --state,
   no --json, and a --repo naming the repository it writes to. */
@@ -5006,14 +5063,15 @@ static const GH_FREE_TEXT_FLAGS: string[] = ["--title", "--body"]
 /* The rule for a gh subcommand that asked std::exec before it had one:
   `gh pr create`, a GH_POSTS row, or a GH_EXEC_FALLBACK_ROWS read. A
   failure means the line asks std::exec, as it did before the rule, so a
-  saved std::exec rule for it keeps working. */
-def ghExecFallbackRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
+  saved std::exec rule for it keeps working. `written` is every file the
+  line writes before gh runs. */
+def ghExecFallbackRule(command: SimpleCommand, cwd: string, origin: GhRepo | null, written: WritePayload[]): Result<GhRule> {
   const key = ghKeyOf(command)
   if (key == "pr create") {
     return ghPrCreateRule(command, cwd, origin)
   }
   if (key != null && GH_POSTS[key] != null) {
-    return ghPostRule(key, command, cwd, origin)
+    return ghPostRule(key, command, cwd, origin, written)
   }
   if (key != null && GH_EXEC_FALLBACK_ROWS.includes(key)) {
     return ghEffects(command, cwd, origin)
@@ -5161,15 +5219,17 @@ type GhPost = {
 
 static const GH_BODY_FLAGS: string[] = ["b", "--body", "F", "--body-file"]
 
+// Every post's flags take a value that starts with a dash (`dashValues`),
+// as gh reads them: a body is often a Markdown list, `--body '- fixed it'`.
 static const GH_POSTS: Record<string, GhPost> = {
   "pr comment": {
-    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false },
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false, dashValues: true },
     target: "pull",
     modes: [{ flag: "", effect: "issueComment", event: "" }],
     required: []
   },
   "pr review": {
-    flags: { plain: ["--approve", "--comment", "r", "--request-changes"], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false },
+    flags: { plain: ["--approve", "--comment", "r", "--request-changes"], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false, dashValues: true },
     target: "pull",
     modes: [
       { flag: "--approve", effect: "prApprove", event: "" },
@@ -5179,22 +5239,22 @@ static const GH_POSTS: Record<string, GhPost> = {
     required: []
   },
   "issue comment": {
-    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false },
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false, dashValues: true },
     target: "issues",
     modes: [{ flag: "", effect: "issueComment", event: "" }],
     required: []
   },
   "issue create": {
-    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS, "t", "--title", "l", "--label", "a", "--assignee"], optionsFirst: false },
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS, "t", "--title", "l", "--label", "a", "--assignee"], optionsFirst: false, dashValues: true },
     target: "none",
     modes: [{ flag: "", effect: "issueCreate", event: "" }],
     required: ["--title"]
   }
 }
 
-def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
+def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo | null, written: WritePayload[]): Result<GhRule> {
   """
-  Classify a gh post: the std::github effect it asks, a std::read of its body file, and the gh command safeBash runs for it.
+  Classify a gh post: a std::read of its body file, the std::github effect it asks, and the gh command safeBash runs for it.
   """
   const post: GhPost = GH_POSTS[key]
   const split = ghLongFlags(splitFlags("gh ${key}", gitWordsCommand(command.args.slice(2)), post.flags)?)?
@@ -5217,9 +5277,15 @@ def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo 
   ghCheckValues(key, GH_WRITE_VERB, [entry for entry in values if !GH_FREE_TEXT_FLAGS.includes(entry.flag)])?
   const repo = ghRepoFor(GH_WRITE_VERB, values, target, cwd, origin)?
   const text = ghBodyText(bodies, files, cwd)?
+  // The question would show the file's text before the line rewrites it.
+  if (text.bodyFile != "" && [write for write in written if joinPath(write.dir, write.filename) == text.bodyFile].length > 0) {
+    return failure("the line writes `--body-file`'s file before gh reads it")
+  }
   const number = if (target == null) then 0 else target.number
   const posted = ghPostEffect(modes[0], number, text, values, repo)
-  return success({ effects: [posted, ...text.reads], command: ghPostCommand(key, number, modes[0].flag, values, text.bodyFile, repo, command.redirects) })
+  // The read is asked first, so the post's question, which shows the
+  // file's text, is built only once that read is approved.
+  return success({ effects: [...text.reads, posted], command: ghPostCommand(key, number, modes[0].flag, values, text.bodyFile, repo, command.redirects) })
 }
 
 /* The pull request or issue a post names, or null for a row that takes
@@ -5308,25 +5374,28 @@ def ghPostCommand(key: string, number: number, modeFlag: string, values: FlagVal
 static const BODY_PREVIEW_CHARS = 500
 
 // A post from a file shows the start of its text in the question, because
-// a write effect carries the text about to be posted. It is read here, when
-// the question is built, and shown only to the person answering it, never
-// to the model. It is the one read safeBash makes before its own question
-// (the body file's std::read, asked after this one) is answered. gh reads
-// the file again when it runs, so a file changed after the approval posts
-// text the person did not see.
+// a write effect carries the text about to be posted. ghPostRule puts the
+// file's std::read before the post, and raiseAll stops at the first
+// rejection, so this runs only after that read was approved. The text is
+// shown only to the person answering, never to the model. A file that is
+// not text shows none. gh reads the file again when it runs, so a file
+// changed after the approval posts text the person did not see.
 @capabilities(fileRead)
 def bodyFilePreview(bodyFile: string): string {
   if (bodyFile == "") {
     return ""
   }
   const name = lastSegment(bodyFile)
-  const text = try _read(parentOf(bodyFile), name)
-  if (text is failure(why)) {
-    return ", with its text from ${name}, which could not be read: ${why}"
+  const preview = try _ghBodyPreview(parentOf(bodyFile), name, BODY_PREVIEW_CHARS)
+  if (preview is failure(why)) {
+    return ", with its text from ${name}, which could not be read"
   }
-  const shown: string = text.value
-  const more = if (shown.length > BODY_PREVIEW_CHARS) then "…" else ""
-  return ", with this text from ${name}:\n${shown.slice(0, BODY_PREVIEW_CHARS)}${more}"
+  const found: any = preview.value
+  if (found == null) {
+    return ", with its text from ${name}, which is not text"
+  }
+  const more = if (found.more) then "…" else ""
+  return ", with this text from ${name}:\n${found.text}${more}"
 }
 
 // `gh api` is the one gh command where the model writes the web request

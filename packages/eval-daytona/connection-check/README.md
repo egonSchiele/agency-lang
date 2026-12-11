@@ -25,6 +25,11 @@ DAYTONA_API_KEY=… OPENAI_API_KEY=… pnpm run connection-check
 About 8 minutes and 2 cents. `node connection-check/check.mjs --clean`
 deletes any sandbox a run left behind.
 
+Do not run it while the workflow is running. `--clean` deletes every
+sandbox this check made, so whichever run finishes first deletes the
+other's sandbox in the middle of its checks. The workflow queues its own
+runs for the same reason.
+
 ## Reading a result
 
 Each check prints `ok` or `FAIL` with what it saw. The exit code says
@@ -44,8 +49,11 @@ which kind of failure it was:
   the pause.
 - **Check 11 uses a real model** (`gpt-6-luna`, set in
   `served/agency.json`). Its key goes only to that listener process,
-  from a file removed once the listener is up, and the caller rejects
-  `bash`, so the model cannot run a command that reads it.
+  from a file removed once the listener is up. The model cannot get the
+  key back out of that process: the caller rejects `bash`, and the
+  serving policy approves a read only in `work/`, so a read of
+  `/proc/self/environ` goes to the caller, which rejects it too. Keep
+  the read rule that narrow.
 - **Check 10 pins behaviour that is an open question:** without the
   scope, an interrupt nobody settles ends the agent's whole chat turn.
   If that changes, change the check.

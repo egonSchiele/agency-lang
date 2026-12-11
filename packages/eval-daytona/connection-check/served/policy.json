@@ -5,5 +5,5 @@
   "std::connectionScope": [
     { "match": { "scope": "parent", "name": "ci", "verified": "true" }, "action": "approve" }
   ],
-  "std::read": [{ "action": "approve" }]
+  "std::read": [{ "match": { "dir": "/root/served/work" }, "action": "approve" }]
 }

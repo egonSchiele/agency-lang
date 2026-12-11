@@ -21,6 +21,12 @@ on:
 permissions:
   contents: read
 
+# --clean deletes every sandbox this check made, so a second run at the
+# same time would lose its sandbox to the first. Queue it instead.
+concurrency:
+  group: daytona-connections
+  cancel-in-progress: false
+
 jobs:
   check:
     # Forks have neither the secrets nor a reason to spend them.
@@ -28,9 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: ci-credentials
-    env:
-      DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    # Each secret is set on the steps that need it, never job-wide, so
+    # the install and the build cannot read them. The model key is a
+    # dedicated one with its own spend limit, because it goes into a
+    # sandbox where a model runs.
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -51,9 +58,17 @@ jobs:
           npm pack --silent
           echo "AGENCY_TARBALL=$PWD/$(ls agency-lang-*.tgz)" >> "$GITHUB_ENV"
       - name: Run the checks
+        id: checks
         working-directory: packages/eval-daytona
+        env:
+          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.CONNECTION_CHECK_OPENAI_API_KEY }}
         run: pnpm run connection-check
+      # Skipped when the checks never started: then no sandbox was made,
+      # and check.mjs, which needs the build, would fail to load.
       - name: Delete any sandbox the run left
-        if: always()
+        if: always() && steps.checks.outcome != 'skipped'
         working-directory: packages/eval-daytona
+        env:
+          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
         run: node connection-check/check.mjs --clean

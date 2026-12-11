@@ -128,7 +128,15 @@ async function prepare(sandbox, tarball) {
  *  process, from a file that is removed once the listener is up. */
 async function serve(sandbox, { policy, mocks = null, modelKey = null }) {
   await setupStep("starting the listener", async () => {
-    await sandbox.exec(`pkill -f 'agency listen'; sleep 1; rm -f ${DIR}/listen.log ${DIR}/mocks.json`);
+    // `exec` runs this line with `bash -c`, so a plain `agency listen`
+    // pattern would match that bash too and kill it. `[a]gency listen`
+    // matches the listener but not its own text. The loop waits until the
+    // old listener has let go of the port.
+    await mustExec(
+      sandbox,
+      `pkill -f '[a]gency listen'; while pgrep -f '[a]gency listen' > /dev/null; do sleep 0.2; done; ` +
+        `rm -f ${DIR}/listen.log ${DIR}/mocks.json`,
+    );
     const env = [];
     if (mocks !== null) {
       await sandbox.upload(Buffer.from(JSON.stringify(mocks)), `${DIR}/mocks.json`);
@@ -195,7 +203,6 @@ function checksFor({ sandbox, address, key }) {
     summaryWritten: await fileExists(sandbox, "work/summary.txt"),
     bashRan: await fileExists(sandbox, "work/ran-bash"),
   });
-  let firstCost = 0;
 
   return [
     {
@@ -204,7 +211,6 @@ function checksFor({ sandbox, address, key }) {
         await serve(sandbox, { policy: "policy.json", mocks: ALL_FOUR });
         await clearWork(sandbox);
         const data = await run("handled", { waitMs: 0 });
-        firstCost = data.cost;
         return differences(
           {
             scopes: ["parent"],
@@ -251,12 +257,12 @@ function checksFor({ sandbox, address, key }) {
       async run() {
         await serve(sandbox, { policy: "policy.json", mocks: ALL_FOUR });
         await clearWork(sandbox);
-        const started = Date.now();
+        // The bash call starts only after the write's approval has gone
+        // back over the stream, so `seen` shows the stream outlived the wait.
         const data = await run("handled", { waitMs: LONG_WAIT_MS });
-        const heldLongEnough = Date.now() - started >= LONG_WAIT_MS;
         return differences(
-          { error: "", heldLongEnough: true, summaryWritten: true },
-          { ...data, heldLongEnough, ...(await filesNow()) },
+          { error: "", seen: "read,write,bash,", summaryWritten: true },
+          { ...data, ...(await filesNow()) },
         );
       },
     },
@@ -288,8 +294,8 @@ function checksFor({ sandbox, address, key }) {
       async run() {
         await serve(sandbox, { policy: "policy.json", mocks: ALL_FOUR });
         await clearWork(sandbox);
-        const guard = await run("guarded", { limit: ONE_MOCK_REPLY * 1.5 });
-        return differences({ spent: true, guard: "tripped:guardFailure" }, { spent: firstCost > 0, guard });
+        const data = await run("guarded", { limit: ONE_MOCK_REPLY * 1.5 });
+        return differences({ spent: true, guard: "tripped:guardFailure" }, { spent: data.cost > 0, guard: data.guard });
       },
     },
     {
@@ -318,8 +324,9 @@ function checksFor({ sandbox, address, key }) {
         }
         await serve(sandbox, { policy: "policy.json", modelKey });
         await clearWork(sandbox);
-        // The handler rejects bash, so the model cannot run a command that
-        // reads the key from the listener's environment.
+        // The handler rejects bash, and policy.json approves reads only in
+        // work/, so the model cannot get the key from the listener's
+        // environment (by `cat` or by reading /proc/self/environ).
         const data = await run("handled", { waitMs: 0 });
         return differences({ error: "", sawATool: true }, { ...data, sawATool: data.seen !== "" });
       },

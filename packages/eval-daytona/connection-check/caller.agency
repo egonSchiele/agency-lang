@@ -64,7 +64,8 @@ export node unhandled(address: string, key: string) {
   }
 }
 
-// The same call inside a guard on spend.
+// The same call inside a guard on spend. Returns what the guard did and
+// what the run spent, so the check needs nothing from another check.
 export node guarded(address: string, key: string, limit: number) {
   handle {
     const hawk = connectToHawk(address, key)?
@@ -72,9 +73,9 @@ export node guarded(address: string, key: string, limit: number) {
       return chat(hawk, theMessage())
     }
     if (isFailure(result)) {
-      return "tripped:${result.data.type}"
+      return { guard: "tripped:${result.data.type}", cost: getCost() }
     }
-    return "did not trip"
+    return { guard: "did not trip", cost: getCost() }
   } with (e) {
     if (e.from == null) {
       return approve()

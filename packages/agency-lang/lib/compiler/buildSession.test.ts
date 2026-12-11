@@ -10,7 +10,7 @@ import { SymbolTable } from "../symbolTable.js";
 import { CompileClosureError } from "./compileClosure.js";
 import { compile, resetCompilationCache } from "./defaultSession.js";
 import { getStdlibDir } from "../importPaths.js";
-import { deepFreeze } from "../runtime/utils.js";
+import { deepFreezeTable } from "../symbolTableTestUtils.js";
 
 const TRIVIAL = 'node main() {\n  return "ok"\n}\n';
 const HELPER = 'export def helper(): string {\n  return "shared"\n}\n';
@@ -594,17 +594,17 @@ describe("symbol tables are built once per run", () => {
     let frozen = 0;
     vi.spyOn(SymbolTable, "buildForRun").mockImplementation((entries, config) => {
       const table = realBuildForRun(entries, config);
-      for (const file of table?.filePaths() ?? []) {
-        deepFreeze(table!.getFile(file));
+      if (table) {
+        deepFreezeTable(table);
         frozen++;
       }
       return table;
     });
-    // ES modules run in strict mode, so a write to a frozen object throws.
+    // A write into the frozen table throws a TypeError, which fails the compile.
     createBuildSession().compile(
       { outDir },
       { entries: [path.join(getStdlibDir(), "ui")], quiet: true, ts: true },
     );
-    expect(frozen).toBeGreaterThan(0);
+    expect(frozen).toBe(1);
   });
 });

@@ -127,7 +127,7 @@ re-exports so a barrel's own copy is correct too.
 
 This section is about a table's view of one file, from `SymbolTable.viewFrom`. It is a different thing from the three effect views described in the sections around it.
 
-A compile of the stdlib, and `agency doc` over a folder, each build one symbol table for the whole run, with `SymbolTable.buildForRun`. Each file then works from `table.viewFrom(file)`. A view is a smaller table. It holds the files a crawl starting at that file reaches, in the order the crawl reaches them. So a view holds the same files, in the same order, as `SymbolTable.build(file)` would.
+A compile of the stdlib, and `agency doc` over a folder, each build one symbol table for the whole run, with `SymbolTable.buildForRun`. A user compile uses the table its compile closure already builds (`closure.symbolTable`), so every file in a user directory reads that one table too. Each file then works from `table.viewFrom(file)`. A view is a smaller table. It holds the files a crawl starting at that file reaches, in the order the crawl reaches them. So a view holds the same files, in the same order, as `SymbolTable.build(file)` would.
 
 Here is an example with four files:
 
@@ -149,7 +149,10 @@ A view's effect lists match a per-file build for two reasons:
 
 When the run-wide build throws, for example on a re-export cycle, `buildForRun` logs one line and returns null. Each file then builds its own table, and reports the error where it always has.
 
-Every file in a run shares the same symbol objects, and symbols hold pieces of syntax trees by reference. So no compile pass may write into a symbol: the write would change the input of every file compiled after it. The tests "compiling against a run table never writes into it" (`lib/compiler/buildSession.test.ts`) and "rendering against a run table never writes into it" (`lib/cli/docCache.test.ts`) freeze the run's table and fail on any such write.
+Every file in a run shares the same symbol objects and effect declarations, and both hold pieces of syntax trees by reference. So no pass may write into either one: the write would change the input of every file read after it. Two tests freeze the run's table with `deepFreezeTable` (`lib/symbolTableTestUtils.ts`), so that a write throws a `TypeError`:
+
+1. "compiling against a run table never writes into it" (`lib/compiler/buildSession.test.ts`) fails because the compile throws.
+2. "rendering against a frozen run table gives the same pages" (`lib/cli/docCache.test.ts`) compares pages instead. `generateDocForFile` catches every error from the table and renders without it, so the write would not fail the run. It would drop a Throws line, and the comparison catches that.
 
 ## The second view: unanswered effects
 

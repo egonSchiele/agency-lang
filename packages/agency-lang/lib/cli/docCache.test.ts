@@ -13,7 +13,7 @@ import {
 } from "./docLedger.js";
 import { evictParseCache } from "../parseCache.js";
 import { SymbolTable } from "../symbolTable.js";
-import { deepFreeze } from "../runtime/utils.js";
+import { deepFreezeTable } from "../symbolTableTestUtils.js";
 
 const EPOCH = new Date(0);
 const dirs: string[] = [];
@@ -615,19 +615,28 @@ describe("symbol tables", () => {
     expect(mdSnapshot(out)["a.md"]).toContain("`docs::alpha`");
   });
 
-  test("rendering against a run table never writes into it", () => {
+  test("rendering against a frozen run table gives the same pages", () => {
+    // generateDocForFile catches every error from the table and renders
+    // without it, so a write into a frozen symbol would not fail the run. It
+    // would drop a Throws line instead, which comparing the pages catches.
     const { inputDir } = baseFixture();
+    const plain = tmp("agency-doccache-out-");
+    generateDoc({}, inputDir, plain, []);
+    expect(mdSnapshot(plain)["a.md"]).toContain("`docs::alpha`");
+
     const realBuildForRun = SymbolTable.buildForRun.bind(SymbolTable);
     let frozen = 0;
     vi.spyOn(SymbolTable, "buildForRun").mockImplementation((entries, config) => {
       const table = realBuildForRun(entries, config);
-      for (const file of table?.filePaths() ?? []) {
-        deepFreeze(table!.getFile(file));
+      if (table) {
+        deepFreezeTable(table);
         frozen++;
       }
       return table;
     });
-    generateDoc({}, inputDir, tmp("agency-doccache-out-"), []);
-    expect(frozen).toBeGreaterThan(0);
+    const frozenOut = tmp("agency-doccache-out-");
+    generateDoc({}, inputDir, frozenOut, []);
+    expect(frozen).toBe(1);
+    expect(mdSnapshot(frozenOut)).toEqual(mdSnapshot(plain));
   });
 });

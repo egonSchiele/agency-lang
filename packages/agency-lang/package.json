@@ -160,7 +160,7 @@
     "path-browserify": "1.0.1",
     "picomatch": "^4.0.4",
     "prompts": "^2.4.2",
-    "smoltalk": "0.21.3",
+    "smoltalk": "0.21.4",
     "tarsec": "0.6.1",
     "typestache": "^0.6.0",
     "vscode-languageserver": "^9.0.1",

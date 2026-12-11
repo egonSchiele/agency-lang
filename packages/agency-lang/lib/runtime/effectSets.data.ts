@@ -110,6 +110,11 @@ export const BUILTIN_EFFECT_SETS: Record<string, EffectSetInfo> = {
       "std::github::issueGet",
       "std::github::issueCommentList",
       "std::github::issueSearch",
+      "std::github::runGet",
+      "std::github::runLog",
+      "std::github::runJobs",
+      "std::github::runList",
+      "std::github::checkRunAnnotations",
       "std::github::prReviewComment",
       "std::github::prReview",
       "std::github::prApprove",
@@ -136,7 +141,7 @@ export const BUILTIN_EFFECT_SETS: Record<string, EffectSetInfo> = {
   },
   "GithubRead": {
     "name": "GithubRead",
-    "doc": "Read-only GitHub access: pull requests, issues, and their comments.",
+    "doc": "Read-only GitHub access: pull requests, issues, Actions runs, and their comments.",
     "members": [
       "std::github::prList",
       "std::github::prGet",
@@ -148,7 +153,12 @@ export const BUILTIN_EFFECT_SETS: Record<string, EffectSetInfo> = {
       "std::github::issueList",
       "std::github::issueGet",
       "std::github::issueCommentList",
-      "std::github::issueSearch"
+      "std::github::issueSearch",
+      "std::github::runGet",
+      "std::github::runLog",
+      "std::github::runJobs",
+      "std::github::runList",
+      "std::github::checkRunAnnotations"
     ],
     "composedOf": []
   },
@@ -205,6 +215,11 @@ export const BUILTIN_EFFECT_SETS: Record<string, EffectSetInfo> = {
       "std::github::issueGet",
       "std::github::issueCommentList",
       "std::github::issueSearch",
+      "std::github::runGet",
+      "std::github::runLog",
+      "std::github::runJobs",
+      "std::github::runList",
+      "std::github::checkRunAnnotations",
       "std::github::prReviewComment",
       "std::github::prReview",
       "std::github::prApprove",

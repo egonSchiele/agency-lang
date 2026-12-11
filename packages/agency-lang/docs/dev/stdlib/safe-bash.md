@@ -2174,11 +2174,41 @@ gh pr view 1451 --repo github.com/egonSchiele/agency-lang
 
 ### Which subcommands the rule owns
 
-Seven reads have a rule: `gh pr view`, `pr diff`, `pr checks`, `pr list`,
-`issue view`, `issue list`, and `search issues`. So does a GET of six
-paths through `gh api` (see "gh api" below). A spelling of one of these
-that fails its rule asks `std::bash`, with the reason, such as ``gh does
-not take `--web` ``.
+Nine reads have a rule: `gh pr view`, `pr diff`, `pr checks`, `pr list`,
+`issue view`, `issue list`, `search issues`, `run view`, and `run list`.
+So does a GET of nine paths through `gh api` (see "gh api" below). A
+spelling of one of the first seven, or of `gh api`, that fails its rule
+asks `std::bash`, with the reason, such as ``gh does not take `--web` ``.
+
+`run view` and `run list` asked `std::exec` before they had a rule, so a
+spelling they can't describe still asks `std::exec`
+(`GH_EXEC_FALLBACK_ROWS`), and a saved `std::exec` rule for them keeps
+working. They ask read effects that no typed tool raises yet, each
+`@always(owner, repo)` and in `GithubRead`, which `recommended` approves:
+
+| Command | Effect |
+|---|---|
+| `run view N` | `runGet { owner, repo, runId }` |
+| `run view N --log`, `--log-failed` | `runLog { owner, repo, runId, failedOnly }` |
+| `run list` | `runList { owner, repo, branch, workflow, status, limit }` |
+| `gh api …/actions/runs/N` | `runGet` |
+| `gh api …/actions/runs/N/jobs` | `runJobs { owner, repo, runId, perPage, page }` |
+| `gh api …/check-runs/N/annotations` | `checkRunAnnotations { owner, repo, checkRunId, perPage, page }` |
+
+`run view` takes `--json` and `--jq` (its fields from gh 2.88.1's
+`--help`, `GH_RUN_FIELDS`), `--attempt`, `--exit-status`, and
+`-v`/`--verbose`, and one of `--log` or `--log-failed` (gh refuses the
+two together, and so does the rule). `--job` has no rule: given beside a
+run number, gh 2.88.1 reads the job's run and ignores the number ("both
+run and job IDs specified; ignoring run ID"), so the payload's `runId`
+would name the wrong run. Both forms ask `std::exec`. `run list` takes
+`--branch`, `-w`/`--workflow`, `--status`,
+`-L`/`--limit` (1 to 100; 20 when none is given, gh's default), and
+`--json`/`--jq`. `--attempt`, `--branch` and `--status` go by their long
+names only, because `GH_LONG_NAMES` gives `-a`, `-b` and `-s` to other
+flags. Left out: `--web`, `gh run watch` (runs until the run ends), `gh
+run rerun`, `cancel`, `delete` and `download` (writes), and on `run list`
+`--user`, `--event`, `--commit`, `--created` and `--all`.
 
 `gh pr create` has a rule of its own, and it is not a row: a spelling
 it can't describe asks `std::exec`, as every `gh pr create` did before
@@ -2198,13 +2228,110 @@ a search. Left out, so asking `std::exec`: `--fill` and its forms,
 projects, a fork's `owner:branch` head, and a `--body-file` starting with
 `~`. `--body-file -` is a line the parser can't read, so it stays broad.
 
-Every other `gh` subcommand asks `std::exec`. That includes the other
-writes (`gh pr comment`, `gh pr review`, `gh issue create`, `gh pr
-merge`), and `gh run view`. The agents write through the typed tools in
-`std::github`, because a write effect names its repository and a person
-can approve writes to one repository once. A line with a flag before the group, such as `gh -R o/r
-pr view 1`, is not owned either and asks `std::exec`: the rule only reads
-a line whose first two words are a row.
+Every other `gh` subcommand asks `std::exec`, the other writes such as
+`gh pr merge` included. A line with a flag before the group, such as `gh
+-R o/r pr view 1`, is not owned either and asks `std::exec`: the rule only
+reads a line whose first two words are a row.
+
+### Posts
+
+```
+gh pr review 12 --comment --body 'Two nits.'
+```
+
+In a checkout whose `origin` is `github.com/o/r`, this asks
+`std::github::prReview { owner: "o", repo: "r", number: 12, event:
+"COMMENT", body: "Two nits.", bodyFile: "", comments: [] }`, the effect
+the typed `ghPrReview` raises, and runs:
+
+```
+gh pr review 12 --comment --body 'Two nits.' --repo github.com/o/r
+```
+
+Four subcommands post text, and each asks the effect its typed tool
+raises:
+
+| Command | Effect |
+|---|---|
+| `pr comment N` | `issueComment { owner, repo, number, body, bodyFile }` |
+| `pr review N --comment` | `prReview` with `event: "COMMENT"` |
+| `pr review N --request-changes` (`-r`) | `prReview` with `event: "REQUEST_CHANGES"` |
+| `pr review N --approve` | `prApprove { owner, repo, number, body, bodyFile }` |
+| `issue comment N` | `issueComment` |
+| `issue create --title T` | `issueCreate { owner, repo, title, body, bodyFile, labels, assignees }` |
+
+A comment on a pull request's conversation is an issue comment in
+GitHub's API, so `gh pr comment` asks `issueComment`, as `ghIssueComment`
+posts it. Each effect is `@always(owner, repo)`, so a person can approve
+posting to one repository from now on. `recommended` approves none of
+them.
+
+The posts are rows of `GH_POSTS`, and one function, `ghPostRule`, applies
+any row, as `ghEffects` applies the reads. A row gives its flags, its
+target (a number or URL, or none), what it asks (`modes`: the one effect,
+or for `pr review` the flag that picks each), and the flags it can't go
+without (`gh issue create` needs `--title`, or gh opens an editor).
+`ghPostEffect` builds each effect's payload and the raise arm in
+`raiseOne` holds its words, so a new post is a row, an arm in each, and
+its effect in `SafeBashEffects`.
+
+Every post takes exactly one of `--body` (`-b`) or `--body-file` (`-F`).
+The repository comes from a URL, `--repo` or `origin`, as for the reads.
+The command is rebuilt with long names, every value single-quoted so bash
+passes it unchanged, the body file by its resolved path, and `--repo
+github.com/OWNER/REPO`. The title and body skip the value checks: they
+are free text.
+
+A body is often a Markdown list, `--body '- fixed the bug'`. gh's flag
+parser takes the word after a flag that takes a value as that value,
+whatever it starts with, and so do the posts and `gh pr create`: their
+flag tables set `dashValues`, so `splitFlags` reads the word as the
+value, and `ghJqProblem` steps over it instead of reading `- fixed the
+queue` as a group of short flags holding a `q`. The other gh rows keep
+refusing a value that starts with a dash.
+
+As for `gh pr create`, a spelling the rule can't describe asks
+`std::exec`, as every post did before the rule, so a saved `std::exec`
+rule keeps working. Left out: `--web`, `--editor`, `--edit-last`,
+`--delete-last`, `--create-if-none`, `--yes`, `--template`, `--project`,
+`--milestone`, `--recover`, a post with no number, a `--body-file`
+starting with `~`, and `-a` and `-c` on `pr review`: `GH_LONG_NAMES` gives
+those letters to `--assignee` and `--comments`, so `--approve` and
+`--comment` go by their long names.
+
+**A post from a file shows its text.** A write effect carries the text
+about to be posted (`github.agency`), and with `--body-file` the payload's
+`body` is "". So the question's message holds the first 500 characters of
+the file (`BODY_PREVIEW_CHARS`), after its name: "Review o/r#12: comment,
+with this text from notes.md: …". The body file's `std::read` is asked
+first, and `raiseAll` stops at the first rejection, so the file is read
+for the preview only after its own read was approved: a read a policy
+rejects puts no text in any message, the run log included.
+`_ghBodyPreview` reads one chunk of the file at most (64 KiB on Node) and
+keeps the bytes 500 characters can take, so a large file is not read
+whole, and a file that is not UTF-8 text, or holds a NUL byte, shows no
+text. The text is shown only to the person answering, never to the model.
+
+The preview is the file as it is when the line is planned, so a
+file-backed post keeps its typed question only when nothing on the line
+before gh can change the file: every effect asked earlier in the line is
+a read (`NO_CHANGE_EFFECTS`: file reads, `std::env`, and the git and
+GitHub reads), and no redirect of the gh command itself writes the file.
+Otherwise it asks `std::exec`. So `git status && gh pr comment 5
+--body-file pr.md` keeps `issueComment`, while `git switch other && …`,
+`git stash pop && …` and `echo x > pr.md && …` ask `std::exec`. There is
+no list of the git commands that change files: anything that is not a
+read counts. `LineState.changed` carries this along the line, and each
+run step keeps it (`RunStep.afterChange`), so the check the runner makes
+just before the step plans the post the same way. gh reads the file
+again when it runs, so a file changed after the approval, by something
+outside the line, posts text the person did not see.
+
+**Approving pull requests from a shell line.** `gh pr review --approve`
+asks `prApprove`. Once a person saves "always approve `prApprove` on
+o/r", an agent can approve pull requests on that repository from a shell
+line without a question. The typed `ghPrApprove` allows the same after
+the same rule, so this opens nothing new.
 
 ### The number and the URL
 
@@ -2313,11 +2440,18 @@ expression uses must be a field (`.title`), a key of an object it builds
 (`{title, url: .url}`), a variable bound in it (`$x`, never `$ENV` or a
 `$__…` one), an `@` format, or one of the jq builtins and keywords that
 only shape their input (`select`, `map`, `length`, `join`, `if`, …).
-String text is skipped. String interpolation (`"\(…)"`), a `#`, an
-unclosed string, and an expression that can't be read before the line
-runs (a variable, `-q` with nothing after it, or a group of short flags
-such as `-wq`) have no rule. Models write `--jq` constantly, and before
-the allowlist each such line asked about the whole line.
+String text is skipped, but the code of a string interpolation is not:
+in `"=== \(.filename) ==="`, `.filename` goes through the same check, at
+any depth, so `"\($ENV.GITHUB_TOKEN)"` has no rule for the reason
+`$ENV.GITHUB_TOKEN` has none. The reader steps over a backslash and the
+character after it as one escape, so `"\\(.a)"` is a backslash and then
+text, and `"\\\($ENV.X)"` is a backslash and then an interpolation. A
+format before a string (`@sh "echo \(.a)"`) passes, as an `@` format
+does anywhere. A `#` anywhere in the text, an unclosed string or
+interpolation, and an expression that can't be read before the line runs
+(a variable, `-q` with nothing after it, or a group of short flags such
+as `-wq`) have no rule. Models write `--jq` constantly, and before the
+allowlist each such line asked about the whole line.
 
 The check reads the text of every argument, because `gh` reads a quoted
 `'--jq'` as the flag while the parser reads it as a quoted word. It
@@ -2329,12 +2463,12 @@ takes a value the next word even when it is `--`: `gh repo view -b --
 ends the check only when the word before it doesn't start with `-` or
 holds its value (`--branch=x`). A yes-or-no flag just before `--` costs
 one broader prompt. A checked `--jq` is in
-every owned row that takes `--json`, and runs as one quoted word
-(`'--jq=.title | ascii_downcase'`). `gh api` takes none.
+every owned row that takes `--json`, and in `gh api`, and runs as one
+quoted word (`'--jq=.title | ascii_downcase'`).
 
 A `gh` line with a glob word or a glob flag value has no rule either
 (`ghHasGlob`). Bash expands the glob after the plan is made, so on a line
-that would ask `std::exec`, `gh run view 1 --json jobs *` in a folder
+that would ask `std::exec`, `gh run watch 1 *` in a folder
 holding a file named `--jq=env.GITHUB_TOKEN` would pass that file name to
 `gh` as the flag.
 
@@ -2403,6 +2537,9 @@ a search query, which can name another repository or contradict
 | `issue list` | `issueList` with `state`, `labels`, `perPage` | `--state`, `--label`, `--limit`, `--author`, `--assignee`, `--mention`, `--milestone`, `--json` |
 | `search issues <words> --repo O/R` | `issueSearch` with `query`, `perPage` | `--state`, `--label`, `--author`, `--assignee`, `--limit`, `--sort`, `--order`, `--include-prs`, `--match`, `--json` |
 | `pr create` (not a row; misses ask `std::exec`) | `prCreate`, and `std::read` for `--body-file` | `-t`/`--title`, `-b`/`--body`, `-F`/`--body-file`, `-B`/`--base`, `-H`/`--head`, `-d`/`--draft` |
+| `pr comment N`, `issue comment N` (`GH_POSTS`; misses ask `std::exec`) | `issueComment`, and `std::read` for `--body-file` | `-b`/`--body`, `-F`/`--body-file` |
+| `pr review N` (`GH_POSTS`) | `prReview` or `prApprove`, and `std::read` for `--body-file` | one of `--comment`, `-r`/`--request-changes`, `--approve`; `-b`/`--body`, `-F`/`--body-file` |
+| `issue create` (`GH_POSTS`) | `issueCreate`, and `std::read` for `--body-file` | `-t`/`--title`, `-b`/`--body`, `-F`/`--body-file`, `-l`/`--label`, `-a`/`--assignee` |
 
 A plain `pr view` asks for comments, reviews, and checks because `gh`
 2.88.1 fetches them with the pull request (`defaultFields` in
@@ -2446,8 +2583,9 @@ every repository of an owner).
 ### gh api
 
 `gh api` is the one `gh` command where the model writes the web request
-itself. A GET of six paths has a rule, each asking the effect of the typed
-tool that reads the same data:
+itself. A GET of nine paths has a rule, each asking the effect of the
+typed tool that reads the same data, or for a run the Actions read
+effects above:
 
 | Path | Effect |
 |---|---|
@@ -2457,6 +2595,9 @@ tool that reads the same data:
 | `repos/O/R/pulls/N/comments` | `prReviewCommentList` |
 | `repos/O/R/issues/N` | `issueGet` and `prGet` |
 | `repos/O/R/issues/N/comments` | `issueCommentList` |
+| `repos/O/R/actions/runs/N` | `runGet` |
+| `repos/O/R/actions/runs/N/jobs` | `runJobs` |
+| `repos/O/R/check-runs/N/annotations` | `checkRunAnnotations` |
 
 `pulls/N/comments` is how an agent reads the inline review comments on a
 pull request; no other `gh` command shows them. An issue path also asks
@@ -2476,16 +2617,27 @@ A path with a query string must be quoted. Bash reads an unquoted `?` as a
 glob, and a `gh` line with a glob has no rule.
 
 `gh api` sends a GET unless it is told otherwise, and switches to POST as
-soon as it is given a field. So the one flag allowed is `-X`/`--method`
-with `GET`, under one of its names. No rule for the field flags (`-f`,
-`-F`, `--field`, `--raw-field`, `--input`), `--paginate` and `--slurp` (no
-bound on the requests), `-H`, `--hostname`, `-i`, `--verbose`, `-p`,
-`--cache`, `--silent`, `--jq`, and `--template`.
+soon as it is given a field. So the method flag, `-X`/`--method`, may
+only say `GET`. Two more flags are allowed:
+
+- `--paginate` on a list path with no query string. gh follows each
+  page's link to the next, so the payload says every page (`perPage: 0`,
+  as a `gh pr view` payload does), and safeBash writes the path with no
+  paging. That is bounded: each list belongs to one pull request, issue,
+  run, or check run. A query string would change where the pages start
+  or how big they are, so it has no rule with `--paginate`, and neither
+  has a single item.
+- `--jq`/`-q`, checked as on every `gh` line (see below), and written
+  back as one quoted word.
+
+No rule for the field flags (`-f`, `-F`, `--field`, `--raw-field`,
+`--input`), `--slurp`, `-H`, `--hostname`, `-i`, `--verbose`, `-p`,
+`--cache`, `--silent`, and `--template`.
 
 The rule owns every `gh api` line, a quoted `'api'` included, so one it
 cannot describe, such as `gh api repos/o/r/pulls/5/commits`, `gh api
 graphql`, or a POST, asks `std::bash`. It does not fall back to
-`std::exec` the way an unowned subcommand like `gh run view` does,
+`std::exec` the way an unowned subcommand like `gh run watch` does,
 because `std::exec` names only `gh` and `api`, and a saved rule for that
 pair would approve any request.
 
@@ -2886,7 +3038,9 @@ a folder that vanished after approval is not the folder that was
 approved.
 
 The fresh plan knows nothing of what earlier steps wrote or made, while
-the up-front plan used `written` and `made`. That matters only when the
+the up-front plan used `written` and `made`. It does keep whether an
+earlier step asked anything but a read (`RunStep.afterChange`), which
+decides a file-backed gh post (see "Posts"). That matters only when the
 two give different payloads; for a folder the line made, a file it wrote,
 and a second write to that file they give the same ones
 (`harmlessLinesDoNotStop`).

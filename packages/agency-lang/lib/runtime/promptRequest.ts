@@ -83,16 +83,19 @@ async function dispatchFailureToThrow(
     run,
     stateStack,
     tools,
+    decisionRequest,
   }: {
     run: Run;
     stateStack: StateStack | undefined;
     tools: Tool[];
+    /** The request a block sent this decision call in, if any. */
+    decisionRequest: string | undefined;
   },
 ): Promise<unknown> {
   const ctx = run.ctx as RuntimeContext<GraphState>;
   const cause = readCause(err) ?? readCause(ctx.getAbortSignal(stateStack));
   // Resumable trip? Throws GuardTripRetry and never returns.
-  throwRetryForResumableTrip(cause, run, stateStack);
+  throwRetryForResumableTrip(cause, run, stateStack, decisionRequest);
   if (cause || ctx.isCancelled(stateStack) || isAbortError(err)) {
     // Terminate the promptStart pair: a cancelled call (race loser, Esc,
     // timeout abort) is a NORMAL outcome, not a request failure — no
@@ -100,6 +103,7 @@ async function dispatchFailureToThrow(
     // race() render "never completed" warnings.
     run.log.promptCancelled({
       threadId: run.threads.activeId() ?? null,
+      decisionRequest,
     });
     return new AgencyCancelledError(undefined, cause);
   }
@@ -108,6 +112,7 @@ async function dispatchFailureToThrow(
       errorType: "llmError",
       message: err instanceof Error ? err.message : String(err),
       tools,
+      decisionRequest,
     });
   } catch {
     // ignore — never let logging shadow the original failure
@@ -229,6 +234,9 @@ export async function _runPrompt({
   let completion: PromptResult;
   let toolCalls: ToolCallJSON[];
   let decision: DecisionLog | undefined;
+  // The request a block's collector last sent this decision call in. The
+  // line that ends the call logs it, answered or not.
+  let decisionRequest: string | undefined;
   try {
     ({ completion, toolCalls, decision } = await dispatchWithRetry({
       run,
@@ -239,9 +247,12 @@ export async function _runPrompt({
       retryPolicy,
       parentSignal: ctx.getAbortSignal(stateStack),
       stateStack,
+      onDecisionSent: (requestId) => {
+        decisionRequest = requestId;
+      },
     }));
   } catch (err) {
-    throw await dispatchFailureToThrow(err, { run, stateStack, tools });
+    throw await dispatchFailureToThrow(err, { run, stateStack, tools, decisionRequest });
   }
 
   const endTime = performance.now();
@@ -262,6 +273,7 @@ export async function _runPrompt({
     stream,
     usageKind,
     decision,
+    decisionRequest,
     reasoningEffort: clientConfig.reasoningEffort ?? null,
   });
 

@@ -41,6 +41,7 @@ export async function dispatchLLMRequest({
   stream,
   stateStack,
   decisionPlan,
+  onDecisionSent,
 }: {
   run: Run;
   ctx: RuntimeContext<GraphState>;
@@ -51,13 +52,20 @@ export async function dispatchLLMRequest({
   /** Present when this is a decision call. `dispatchWithRetry` decides
    *  that once, before metering, and the plan is the only signal here. */
   decisionPlan?: DecisionPlan;
+  /** Told the id of the request a block sends this decision call in. */
+  onDecisionSent?: (requestId: string) => void;
 }): Promise<DispatchResult> {
   // A decision model (Jev, Laya) answers typed questions, not text. The
   // branch returns a completion shaped like a text model's, so everything
   // after this point runs unchanged. There is nothing to stream. What was
   // sent and answered rides along for the log.
   if (decisionPlan !== undefined) {
-    const { completion, decision } = await dispatchDecision(run, promptConfig, decisionPlan);
+    const { completion, decision } = await dispatchDecision(
+      run,
+      promptConfig,
+      decisionPlan,
+      onDecisionSent,
+    );
     return { completion, toolCalls: [], decision };
   }
   // The client is told which module is calling. See `PromptConfig.moduleId`.
@@ -246,6 +254,9 @@ export async function dispatchWithRetry(args: {
   retryPolicy: RetryPolicy;
   parentSignal: AbortSignal | undefined;
   stateStack?: StateStack;
+  /** Told the id of each request a block sends this decision call in: one
+   *  per attempt, so the last one told is the request the call ended in. */
+  onDecisionSent?: (requestId: string) => void;
 }): Promise<DispatchResult & { usageKind: UsageKind }> {
   const { run, ctx, promptConfig, prompt, stream, retryPolicy, parentSignal, stateStack } = args;
 
@@ -293,6 +304,7 @@ export async function dispatchWithRetry(args: {
           stream,
           stateStack,
           decisionPlan,
+          onDecisionSent: args.onDecisionSent,
         }),
       ),
     retryPolicy,

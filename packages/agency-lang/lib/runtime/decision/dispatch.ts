@@ -135,6 +135,9 @@ export async function dispatchDecision(
   run: Run,
   config: PromptConfig,
   plan: DecisionPlan = prepareDecision(run.ctx, config),
+  /** Told the id of the request a block's collector sends this call in.
+   *  A call sent on its own has no request id and is never told. */
+  onSent?: (requestId: string) => void,
 ): Promise<DecisionOutcome> {
   const ctx = run.ctx as RuntimeContext<GraphState>;
   const decide = ctx.llmClient.decide;
@@ -171,6 +174,7 @@ export async function dispatchDecision(
           config: decideConfig,
           questionCap: questionCapFor(config),
           signal,
+          onSent,
         });
   if (!result.success) {
     throw decisionRequestError(result);

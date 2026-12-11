@@ -246,6 +246,11 @@ export const recommendedAutoApprovePolicy: Policy = {
   "std::github::issueList": approve,
   "std::github::issueCommentList": approve,
   "std::github::issueSearch": approve,
+  "std::github::runGet": approve,
+  "std::github::runLog": approve,
+  "std::github::runJobs": approve,
+  "std::github::runList": approve,
+  "std::github::checkRunAnnotations": approve,
 };
 
 // Glob matching a directory and everything under it — same convention

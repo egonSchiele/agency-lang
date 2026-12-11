@@ -7,6 +7,7 @@ import {
   contextTokens,
   cost,
   decisionOf,
+  decisionRequestOf,
   groupByType,
   modelOf,
   reasoningEffortOf,
@@ -337,6 +338,18 @@ describe("usageKindOf / decisionOf", () => {
     expect(decisionOf(ev({ type: "promptCompletion" }))).toBeUndefined();
     expect(decisionOf(ev({ type: "promptCompletion", decision: "x" }))).toBeUndefined();
     expect(decisionOf(ev({ type: "promptCompletion", decision: { state: [] } }))).toBeUndefined();
+  });
+
+  it("reads the request a decision call went out in, and nothing from an older line", () => {
+    expect(decisionRequestOf(ev({ type: "promptCompletion", decisionRequest: "r1" }))).toBe("r1");
+    expect(
+      decisionRequestOf(ev({ type: "error", errorType: "llmError", decisionRequest: "r1" })),
+    ).toBe("r1");
+    expect(decisionRequestOf(ev({ type: "promptCancelled", decisionRequest: "r1" }))).toBe("r1");
+    expect(decisionRequestOf(ev({ type: "promptCompletion" }))).toBeUndefined();
+    expect(
+      decisionRequestOf(ev({ type: "promptCompletion", decisionRequest: "" })),
+    ).toBeUndefined();
   });
 
   it("reads an answer that leaves out confidence and probabilities", () => {

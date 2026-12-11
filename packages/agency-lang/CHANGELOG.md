@@ -1,3 +1,23 @@
+## Dec 10 2026 — v0.55.0
+
+### Breaking
+
+- **Four `gh` posting commands in `safeBash` now ask a `std::github` effect instead of `std::exec`.** `gh pr comment`, `gh issue comment`, `gh pr review` and `gh issue create` ask `issueComment`, `prReview`, `prApprove` or `issueCreate`, so a saved `std::exec` rule no longer covers them. A line the new rules can't describe still asks `std::exec`.
+- **`issueComment`, `prReview`, `prApprove` and `issueCreate` gain a `bodyFile` field,** as `prCreate` already has. Code that builds these payloads by hand must add it.
+
+### safeBash and `gh`
+
+- Posting with `gh` asks the same effects as the `std::github` tools, so an "always approve" answer can cover posting to one repository. The `recommended` policy approves none of them.
+- When a post reads its text from `--body-file`, the approval question shows the first 500 characters of that file. The file is read only after its own `std::read` was approved.
+- `gh run view`, `gh run list`, and `gh api` reads of a run, its jobs or a check run's annotations ask five new read effects: `runGet`, `runLog`, `runJobs`, `runList` and `checkRunAnnotations`. They are in `GithubRead`, and `recommended` approves them.
+- `gh api` accepts `--jq`, and `--paginate` on a list such as a pull request's files.
+- A `--jq` expression with string interpolation, such as `"\(.filename)"`, is checked like the rest of the expression instead of always being refused.
+
+### Logs
+
+- When several decision-model calls are batched into one request, `agency logs export` shows that request as one span instead of one span per call. The log records each call's request id as `decisionRequest`.
+- `otlpSegments` is faster on a large log, because a turn left out by `skipKeys` or `since` no longer has every line hashed.
+
 ## Dec 10 2026 — v0.54.0
 
 ### Highlights:

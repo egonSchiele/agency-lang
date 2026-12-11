@@ -369,6 +369,13 @@ The pieces:
   back under their original names. Input and output tokens are split
   across the group's calls in proportion to their question counts, the
   remainder to the first call; cost is split by the same proportions.
+- Each group gets an id when it is sent. The `decisionBatch` line lists it
+  as the group's `requestId`, and each call in the group is told it
+  through its request's `onSent`, so the line that ends the call logs it
+  as `decisionRequest`, whether the call was answered, failed or was
+  cancelled. The id stays out of the reply: the OTel export reads it to
+  show one request as one span (`docs/dev/hosting/otel-export.md`). A
+  retry is sent in a new request, so it logs the new id.
 - A failed request resolves every call in the group with the failure and
   its status, so each arm's retry loop runs as it would for its own
   request, and the retries form a new round. A call cancelled while it

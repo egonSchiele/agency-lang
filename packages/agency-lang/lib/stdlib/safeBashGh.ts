@@ -3,6 +3,7 @@
 // broad reason, so a refused line tells the model why.
 import { _ghCheckNumber, GITHUB_DEFAULT_PER_PAGE, GITHUB_MAX_PER_PAGE } from "./github/args.js";
 import { checkRepoCoord, type RepoCoord } from "./github/repo.js";
+import { currentHost } from "../runtime/currentHost.js";
 
 export type GhTarget = { number: number; owner: string; repo: string };
 
@@ -11,12 +12,16 @@ const TARGET_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(pull|issues)\/([0
 const REPO_FLAG = /^(?:github\.com\/)?([^/]+)\/([^/]+)$/;
 
 /** `1451`, or `https://github.com/OWNER/REPO/pull/1451` (also `/issues/`).
- *  owner and repo are "" for a bare number. */
-export function _ghParseTarget(text: string, kind: "pull" | "issues"): GhTarget {
+ *  An Actions run (`run`) is a number only. owner and repo are "" for a
+ *  bare number. */
+export function _ghParseTarget(text: string, kind: "pull" | "issues" | "run"): GhTarget {
   if (DIGITS.test(text)) {
-    const number = Number(text);
+    const number = exactNumber(text);
     _ghCheckNumber(number);
     return { number, owner: "", repo: "" };
+  }
+  if (kind === "run") {
+    throw new Error(`Expected an Actions run number, got "${text}".`);
   }
   const url = TARGET_URL.exec(text);
   if (url === null) {
@@ -34,25 +39,38 @@ export function _ghParseTarget(text: string, kind: "pull" | "issues"): GhTarget 
 }
 
 export type GhApiEndpoint =
-  "prGet" | "prFiles" | "prReviewList" | "prReviewCommentList" | "issueGet" | "issueCommentList";
+  | "prGet"
+  | "prFiles"
+  | "prReviewList"
+  | "prReviewCommentList"
+  | "issueGet"
+  | "issueCommentList"
+  | "runGet"
+  | "runJobs"
+  | "checkRunAnnotations";
 
 export type GhApiRead = {
   endpoint: GhApiEndpoint;
   /** "" for both when the path used {owner} and {repo}. */
   owner: string;
   repo: string;
+  /** The pull request, issue, Actions run, or check run the path names. */
   number: number;
-  /** GITHUB_DEFAULT_PER_PAGE and 1 when the query string does not give them. */
+  /** GITHUB_DEFAULT_PER_PAGE and 1 when the query string does not give
+   *  them. With --paginate, 0 and 1: every page. */
   perPage: number;
   page: number;
 };
 
+/** What a path names after `repos/OWNER/REPO/`, before the number. */
+type ApiKind = "pulls" | "issues" | "actions/runs" | "check-runs";
+
 /** A path after `repos/OWNER/REPO/`: its kind, the part after the number,
  *  and whether it is a list that takes paging. */
-type ApiRoute = { kind: "pulls" | "issues"; tail: string; endpoint: GhApiEndpoint; paged: boolean };
+type ApiRoute = { kind: ApiKind; tail: string; endpoint: GhApiEndpoint; paged: boolean };
 
-// The six `gh api` reads with a rule. _ghParseApiPath finds a route here
-// and _ghApiPath writes a path from it, so the two cannot disagree. A new
+// The `gh api` reads with a rule. _ghParseApiPath finds a route here and
+// _ghApiPath writes a path from it, so the two cannot disagree. A new
 // route also needs its endpoint in GhApiRead and an arm in ghApiEffects
 // (stdlib/safeBash.agency); safeBashGh.test.ts pins GH_API_ENDPOINTS.
 const API_ROUTES: ApiRoute[] = [
@@ -62,11 +80,18 @@ const API_ROUTES: ApiRoute[] = [
   { kind: "pulls", tail: "/comments", endpoint: "prReviewCommentList", paged: true },
   { kind: "issues", tail: "", endpoint: "issueGet", paged: false },
   { kind: "issues", tail: "/comments", endpoint: "issueCommentList", paged: true },
+  { kind: "actions/runs", tail: "", endpoint: "runGet", paged: false },
+  { kind: "actions/runs", tail: "/jobs", endpoint: "runJobs", paged: true },
+  { kind: "check-runs", tail: "/annotations", endpoint: "checkRunAnnotations", paged: true },
 ];
 
 export const GH_API_ENDPOINTS: GhApiEndpoint[] = API_ROUTES.map((route) => route.endpoint);
 
-const API_PATH = /^\/?repos\/([^/]+)\/([^/]+)\/(pulls|issues)\/([^/]+)(\/[^/]+)?$/;
+/** Every route, as `pulls/N/files`, for the message when a path matches none. */
+const ROUTE_LIST = API_ROUTES.map((route) => `${route.kind}/N${route.tail}`).join(", ");
+
+const API_PATH =
+  /^\/?repos\/([^/]+)\/([^/]+)\/(pulls|issues|actions\/runs|check-runs)\/([^/]+)(\/[^/]+)?$/;
 const PAGING_KEYS = ["per_page", "page"];
 
 function routeFor(endpoint: GhApiEndpoint): ApiRoute {
@@ -103,8 +128,10 @@ function pagingValue(key: string, text: string, most: number | null): number {
   return value;
 }
 
-/** One of the six read paths, with its paging. */
-export function _ghParseApiPath(text: string): GhApiRead {
+/** One of the read paths, with its paging. With `paginate` (gh api's
+ *  --paginate), the path must be a list and give no query string, and the
+ *  read is every page: perPage 0. */
+export function _ghParseApiPath(text: string, paginate: boolean = false): GhApiRead {
   const [path, query, extra] = text.split("?");
   if (extra !== undefined) {
     throw new Error(`A gh api path has one query string, got "${text}".`);
@@ -116,21 +143,30 @@ export function _ghParseApiPath(text: string): GhApiRead {
       : API_ROUTES.find((each) => each.kind === match[3] && each.tail === (match[5] ?? ""));
   if (match === null || route === undefined) {
     throw new Error(
-      `gh api has a rule for repos/OWNER/REPO/pulls/N with nothing, /files, /reviews, or /comments after it, and repos/OWNER/REPO/issues/N with nothing or /comments after it. Got "${path}".`,
+      `gh api has a rule for these paths after repos/OWNER/REPO/: ${ROUTE_LIST}. Got "${path}".`,
     );
   }
   if (!DIGITS.test(match[4])) {
-    throw new Error(`"${match[4]}" is not a pull request or issue number.`);
+    throw new Error(`"${match[4]}" is not a number.`);
   }
   const number = exactNumber(match[4]);
   _ghCheckNumber(number);
   const coord = apiRepo(match[1], match[2]);
+  if (paginate) {
+    checkPaginated(route, path, query);
+    return {
+      endpoint: route.endpoint,
+      owner: coord.owner,
+      repo: coord.repo,
+      number,
+      perPage: EVERY_PAGE,
+      page: 1,
+    };
+  }
   const params = new URLSearchParams(query ?? "");
   const keys = Array.from(params.keys());
   if (keys.length > 0 && !route.paged) {
-    throw new Error(
-      `gh api's ${path} is one ${route.kind === "pulls" ? "pull request" : "issue"}, and takes no query string.`,
-    );
+    throw new Error(`gh api's ${path} reads one item, and takes no query string.`);
   }
   for (const key of keys) {
     if (!PAGING_KEYS.includes(key)) {
@@ -147,15 +183,98 @@ export function _ghParseApiPath(text: string): GhApiRead {
   return { endpoint: route.endpoint, owner: coord.owner, repo: coord.repo, number, perPage, page };
 }
 
+/** perPage 0: every page, as the payloads of a `gh pr view` say. */
+const EVERY_PAGE = 0;
+
+/* --paginate follows each page's link to the next, so every page of the
+ * list is read. That is bounded: each list belongs to one pull request,
+ * issue, run, or check run. A query string would only change where it
+ * starts and how big each page is, so it has no rule. */
+function checkPaginated(route: ApiRoute, path: string, query: string | undefined): void {
+  if (!route.paged) {
+    throw new Error(`gh api's --paginate reads every page of a list, and ${path} reads one item.`);
+  }
+  if (query !== undefined) {
+    throw new Error("With --paginate, a gh api path takes no query string.");
+  }
+}
+
 /** The path safeBash runs for a read, with the names written out and, for a
- *  list, both paging values. */
+ *  list, both paging values. A read of every page (--paginate) has none. */
 export function _ghApiPath(read: GhApiRead, owner: string, repo: string): string {
   const route = routeFor(read.endpoint);
   const path = `repos/${owner}/${repo}/${route.kind}/${read.number}${route.tail}`;
-  if (!route.paged) {
+  if (!route.paged || read.perPage === EVERY_PAGE) {
     return path;
   }
   return `${path}?per_page=${read.perPage}&page=${read.page}`;
+}
+
+/** The most bytes one character takes in UTF-8. */
+const MAX_UTF8_BYTES = 4;
+
+/** The start of a body file's text, and whether the file holds more. */
+export type GhBodyPreview = { text: string; more: boolean };
+
+/** The first `characters` characters of a gh post's body file, for its
+ *  question. It reads one chunk of the file at most (64 KiB on Node), and
+ *  keeps only the bytes those characters can take, so a large file is not
+ *  read whole. null for a file that is not text: one with a NUL byte, or
+ *  bytes that are not UTF-8. Throws when the file can't be read. */
+export async function _ghBodyPreview(
+  dir: string,
+  filename: string,
+  characters: number,
+): Promise<GhBodyPreview | null> {
+  const files = currentHost().files;
+  const root = await files.fixedRoot(dir);
+  const wanted = characters * MAX_UTF8_BYTES;
+  const kept: Uint8Array[] = [];
+  let keptSize = 0;
+  let readSize = 0;
+  for await (const chunk of files.readChunks(root, filename)) {
+    readSize += chunk.length;
+    const piece = chunk.subarray(0, wanted - keptSize);
+    kept.push(piece);
+    keptSize += piece.length;
+    if (keptSize >= wanted) {
+      break;
+    }
+  }
+  const decoded = decodeText(concatBytes(kept, keptSize));
+  if (decoded === null) {
+    return null;
+  }
+  const shown = Array.from(decoded);
+  return {
+    text: shown.slice(0, characters).join(""),
+    more: shown.length > characters || readSize > keptSize,
+  };
+}
+
+function concatBytes(pieces: Uint8Array[], size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const piece of pieces) {
+    bytes.set(piece, offset);
+    offset += piece.length;
+  }
+  return bytes;
+}
+
+/** The bytes as UTF-8 text, or null when they are not text. A character
+ *  cut off at the end of the bytes kept is left out, not refused. */
+function decodeText(bytes: Uint8Array): string | null {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return null;
+    }
+    throw error;
+  }
+  return text.includes("\u0000") ? null : text;
 }
 
 /** `OWNER/REPO` or `github.com/OWNER/REPO`, the value of `--repo` or `-R`. */

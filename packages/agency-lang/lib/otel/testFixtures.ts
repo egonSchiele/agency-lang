@@ -25,6 +25,9 @@ export const CONTENT_STRINGS = [
   "RATE-LIMIT-DETAIL",
   "FINAL-ANSWER-TEXT",
   "CANCELLED-PROMPT",
+  "STATE-TEXT",
+  "QUESTION-1-TEXT",
+  "ANSWER-1-TEXT",
 ];
 
 const MODEL = JSON.stringify("claude-sonnet-5-5");
@@ -220,6 +223,61 @@ export function subAgentEvents(): EventEnvelope[] {
       model: MODEL,
       ...usage(5, 5),
     }),
+  ];
+}
+
+const JEV = JSON.stringify("jev-1.14");
+const decisionState = { role: "user", content: "STATE-TEXT" };
+
+/** One decision call of a block: `n` names its span and its question and
+ *  answer, `request` the batch it went out in. */
+function decisionCall(args: { n: number; start: number; end: number; request: string }): {
+  start: EventEnvelope;
+  end: EventEnvelope;
+} {
+  const span = `D${args.n}`;
+  const question = { role: "user", content: `QUESTION-${args.n}-TEXT` };
+  return {
+    start: event("promptStart", at(args.start), span, "F1", {
+      model: JEV,
+      threadId: `t${args.n}`,
+      usageKind: "decision",
+    }),
+    end: event("promptCompletion", at(args.end), span, "F1", {
+      messages: [decisionState, question],
+      completion: { output: `ANSWER-${args.n}-TEXT` },
+      model: JEV,
+      finishReason: "stop",
+      threadId: `t${args.n}`,
+      usageKind: "decision",
+      decision: {
+        state: [{ role: "user", content: "STATE-TEXT" }],
+        questions: { answer: { type: "noul", instructions: `QUESTION-${args.n}-TEXT` } },
+        answers: { answer: { type: "noul", noul: 0.9 } },
+      },
+      decisionRequest: args.request,
+      ...usage(10, 1),
+    }),
+  };
+}
+
+/** One turn whose fork asks Jev four questions: three in request R1, all
+ *  started and then all answered, as a batch logs them, and then, in a
+ *  later round, one in request R2. */
+export function decisionForkEvents(): EventEnvelope[] {
+  const first = [1, 2, 3].map((n) => decisionCall({ n, start: 0.2, end: 1.5, request: "R1" }));
+  const second = decisionCall({ n: 4, start: 2, end: 3, request: "R2" });
+  return [
+    event("agentStart", at(0), "A1", null, { entryNode: "main" }),
+    event("agentName", at(0), "A1", null, { name: "perry" }),
+    event("turnStart", at(0.1), "N1", "A1", { message: "ask" }),
+    event("forkStart", at(0.15), "F1", "N1", { forkId: "f", mode: "all", branchCount: 3 }),
+    ...first.map((call) => call.start),
+    ...first.map((call) => call.end),
+    second.start,
+    second.end,
+    event("forkEnd", at(3.1), "F1", "N1", { forkId: "f", mode: "all" }),
+    event("exitNode", at(3.2), "N1", "A1", { nodeId: "main" }),
   ];
 }
 

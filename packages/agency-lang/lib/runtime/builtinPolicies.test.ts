@@ -256,6 +256,11 @@ describe("builtinPolicy", () => {
       "std::github::issueList",
       "std::github::issueCommentList",
       "std::github::issueSearch",
+      "std::github::runGet",
+      "std::github::runLog",
+      "std::github::runJobs",
+      "std::github::runList",
+      "std::github::checkRunAnnotations",
     ];
     const writes = [
       "std::github::prReviewComment",

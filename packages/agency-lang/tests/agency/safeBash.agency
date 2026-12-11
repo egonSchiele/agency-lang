@@ -4010,6 +4010,9 @@ node ghJqIsChecked() {
     ghBroad("gh run view 5 -wq .jobs"),
     ghBroad("gh pr view 1 --json title -q $X"),
     ghBroad("gh pr view 1 --json title -q"),
+    // The code in a string interpolation is checked as the rest is.
+    executionCommand("gh pr view 1 --json title -q '\"PR \\(.number): \\(.title)\"'"),
+    ghBroad("gh pr view 1 --json title -q '\"\\($ENV.GITHUB_TOKEN)\"'"),
   ]
 }
 
@@ -4530,6 +4533,12 @@ node ghRunsUnderRecommended() {
 // reach gh, and the path names the repository with no paging.
 node ghApiPaginateRunsWhatItAsked() {
   return runWithFakeGh("printf '%s\\n' \"$@\"", "gh api repos/o/r/actions/runs/5/jobs --paginate --jq '.jobs[].name'", STDLIB_TESTS)
+}
+
+// The fake gh prints its arguments: the trace's --jq, with its quotes,
+// backslashes and interpolations, reaches gh as the model wrote it.
+node ghTraceJqRunsWhatItAsked() {
+  return runWithFakeGh("printf '%s\\n' \"$@\"", TRACE_FILES_JQ, STDLIB_TESTS)
 }
 
 node timeLimitStopsTheCommand() {

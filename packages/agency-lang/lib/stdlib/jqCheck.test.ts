@@ -35,10 +35,59 @@ describe("_jqProblem", () => {
   });
 
   it("refuses what it can't read with certainty", () => {
-    expect(_jqProblem('"\\(env.HOME)"')).toBe(
-      "a --jq expression with string interpolation has no rule",
-    );
     expect(_jqProblem(". # env")).toBe("a --jq expression with a `#` (a comment) has no rule");
-    expect(_jqProblem('"open')).toBe("a --jq expression with an unclosed string has no rule");
+    expect(_jqProblem('"open')).toBe(
+      "a --jq expression with an unclosed string or interpolation has no rule",
+    );
+  });
+});
+
+describe("_jqProblem with string interpolation", () => {
+  it("passes an interpolation whose code passes", () => {
+    for (const expression of [
+      '"\\(.filename)"',
+      // The line from Perry trace 441vjEL0k_9FxIcWPhf8y.
+      '.[] | "=== \\(.filename) (\\(.status)) ===\\n\\(.patch // "(no patch)")\\n"',
+      // A string inside an interpolation.
+      '"\\("a" + .b)"',
+      // Parentheses inside an interpolation.
+      '"\\((.a | length) + 1)"',
+      // An escaped backslash, then plain text: no interpolation at all.
+      '"\\\\($ENV.X)"',
+    ]) {
+      expect(_jqProblem(expression), expression).toBe("");
+    }
+  });
+
+  it("refuses an interpolation for the reason its code would be refused bare", () => {
+    expect(_jqProblem('"\\($ENV.HOME)"')).toBe("`$ENV` reads outside the data");
+    expect(_jqProblem('"\\(env.X)"')).toBe("`env` is not a jq builtin with a rule");
+    expect(_jqProblem('"\\(input_filename)"')).toBe(
+      "`input_filename` is not a jq builtin with a rule",
+    );
+    // One inside another.
+    expect(_jqProblem('"\\("\\($ENV.X)")"')).toBe("`$ENV` reads outside the data");
+    // An escaped backslash, then an interpolation.
+    expect(_jqProblem('"\\\\\\($ENV.X)"')).toBe("`$ENV` reads outside the data");
+  });
+
+  it("refuses an interpolation that never closes", () => {
+    for (const expression of ['"\\(.a"', '"\\(.a', '"\\("x)"']) {
+      expect(_jqProblem(expression), expression).toBe(
+        "a --jq expression with an unclosed string or interpolation has no rule",
+      );
+    }
+  });
+
+  it("passes a format before an interpolated string, as @-names pass outside strings", () => {
+    expect(_jqProblem('@base64 "\\(.a)"')).toBe("");
+    expect(_jqProblem('@sh "echo \\(.a)"')).toBe("");
+    expect(_jqProblem('@evil "\\(.a)"')).toBe("`@evil` is not a jq format with a rule");
+  });
+
+  it("refuses a `#` inside an interpolation", () => {
+    expect(_jqProblem('"\\(.a # x\n)"')).toBe(
+      "a --jq expression with a `#` (a comment) has no rule",
+    );
   });
 });

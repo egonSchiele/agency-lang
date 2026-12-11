@@ -2182,9 +2182,9 @@
     },
     {
       "nodeName": "ghJqIsChecked",
-      "description": "gh's --jq runs a jq program that can read the environment, so its expression must use only fields and the jq builtins on the allowlist: then an owned read stays narrow, written or joined, short or long, quoted or not, and runs with the expression as one word. One that names env or $ENV, interpolates, or can't be read before the line runs (a group of short flags, a variable, no expression) asks std::bash.",
+      "description": "gh's --jq runs a jq program that can read the environment, so its expression must use only fields and the jq builtins on the allowlist, in the code of a string interpolation as well: then an owned read stays narrow, written or joined, short or long, quoted or not, and runs with the expression as one word. One that names env or $ENV, in an interpolation or not, or can't be read before the line runs (a group of short flags, a variable, no expression) asks std::bash.",
       "input": "",
-      "expectedOutput": "[[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],\"gh pr view 1 --json=title '--jq=.title | ascii_downcase' --repo github.com//\",[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"`gh pr view` takes one number or URL and no other words\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and a --jq expression with string interpolation has no rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]]]",
+      "expectedOutput": "[[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],\"gh pr view 1 --json=title '--jq=.title | ascii_downcase' --repo github.com//\",[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"`gh pr view` takes one number or URL and no other words\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],\"gh pr view 1 --json=title '--jq=\\\"PR \\\\(.number): \\\\(.title)\\\"' --repo github.com//\",[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `$ENV` reads outside the data\"]]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -2402,9 +2402,9 @@
     },
     {
       "nodeName": "ghTraceLines",
-      "description": "The four gh lines a pull request review wrote (Perry trace 441vjEL0k_9FxIcWPhf8y). `gh run view N --log-failed` asks runLog with failedOnly, `gh run view N --json ...` and the `gh api` read of its jobs with a checked --jq ask runGet and runJobs, and `gh api` of a check run's annotations asks checkRunAnnotations. The first line, `gh api ... --paginate --jq` with string interpolation, is broad until the interpolation is checked.",
+      "description": "The four gh lines a pull request review wrote (Perry trace 441vjEL0k_9FxIcWPhf8y) are all narrow. `gh api .../pulls/N/files --paginate --jq` with string interpolation asks prFiles for every page, its interpolations checked like the rest of the expression. `gh run view N --log-failed` asks runLog with failedOnly, `gh run view N --json ...` and the `gh api` read of its jobs with a checked --jq ask runGet and runJobs, and `gh api` of a check run's annotations asks checkRunAnnotations.",
       "input": "",
-      "expectedOutput": "[[\"broad\",[[\"std::bash\",null]],\"gh api repos/o/r/pulls/233/files --paginate --jq '.[] | \\\"=== \\\\(.filename) (\\\\(.status)) ===\\\\n\\\\(.patch // \\\"(no patch)\\\")\\\\n\\\"'\",[],[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and a --jq expression with string interpolation has no rule\"]],[\"narrow\",[[\"std::github::runLog\",{\"failedOnly\":true,\"owner\":\"o\",\"repo\":\"r\",\"runId\":48481955315}]],\"gh run view 48481955315 --log-failed --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::runGet\",{\"owner\":\"o\",\"repo\":\"r\",\"runId\":48481955315}],[\"std::github::runJobs\",{\"owner\":\"o\",\"page\":1,\"perPage\":30,\"repo\":\"r\",\"runId\":48481955315}]],\"gh run view 48481955315 --json=jobs,status,conclusion --repo github.com/o/r && gh api --hostname github.com --method GET '--jq=.jobs[] | {name, conclusion}' 'repos/o/r/actions/runs/48481955315/jobs?per_page=30&page=1'\",[],null],[\"narrow\",[[\"std::github::checkRunAnnotations\",{\"checkRunId\":148931454911,\"owner\":\"o\",\"page\":1,\"perPage\":30,\"repo\":\"r\"}]],\"gh api --hostname github.com --method GET 'repos/o/r/check-runs/148931454911/annotations?per_page=30&page=1'\",[],null]]",
+      "expectedOutput": "[[\"narrow\",[[\"std::github::prFiles\",{\"number\":233,\"owner\":\"o\",\"page\":1,\"perPage\":0,\"repo\":\"r\"}]],\"gh api --hostname github.com --method GET --paginate '--jq=.[] | \\\"=== \\\\(.filename) (\\\\(.status)) ===\\\\n\\\\(.patch // \\\"(no patch)\\\")\\\\n\\\"' 'repos/o/r/pulls/233/files'\",[],null],[\"narrow\",[[\"std::github::runLog\",{\"failedOnly\":true,\"owner\":\"o\",\"repo\":\"r\",\"runId\":48481955315}]],\"gh run view 48481955315 --log-failed --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::runGet\",{\"owner\":\"o\",\"repo\":\"r\",\"runId\":48481955315}],[\"std::github::runJobs\",{\"owner\":\"o\",\"page\":1,\"perPage\":30,\"repo\":\"r\",\"runId\":48481955315}]],\"gh run view 48481955315 --json=jobs,status,conclusion --repo github.com/o/r && gh api --hostname github.com --method GET '--jq=.jobs[] | {name, conclusion}' 'repos/o/r/actions/runs/48481955315/jobs?per_page=30&page=1'\",[],null],[\"narrow\",[[\"std::github::checkRunAnnotations\",{\"checkRunId\":148931454911,\"owner\":\"o\",\"page\":1,\"perPage\":30,\"repo\":\"r\"}]],\"gh api --hostname github.com --method GET 'repos/o/r/check-runs/148931454911/annotations?per_page=30&page=1'\",[],null]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -2449,6 +2449,17 @@
       "description": "With a fake gh that prints its arguments, `gh api ... --paginate --jq` runs with the host, GET, --paginate, the --jq expression, and the path with no paging.",
       "input": "",
       "expectedOutput": "[\"success\",\"api\\n--hostname\\ngithub.com\\n--method\\nGET\\n--paginate\\n--jq=.jobs[].name\\nrepos/o/r/actions/runs/5/jobs\\n\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghTraceJqRunsWhatItAsked",
+      "description": "With a fake gh that prints its arguments, the trace's `gh api ... --paginate --jq` line runs with its jq expression, quotes, backslashes and interpolations, exactly as the model wrote it.",
+      "input": "",
+      "expectedOutput": "[\"success\",\"api\\n--hostname\\ngithub.com\\n--method\\nGET\\n--paginate\\n--jq=.[] | \\\"=== \\\\(.filename) (\\\\(.status)) ===\\\\n\\\\(.patch // \\\"(no patch)\\\")\\\\n\\\"\\nrepos/o/r/pulls/233/files\\n\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

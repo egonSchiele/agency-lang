@@ -2412,11 +2412,18 @@ expression uses must be a field (`.title`), a key of an object it builds
 (`{title, url: .url}`), a variable bound in it (`$x`, never `$ENV` or a
 `$__…` one), an `@` format, or one of the jq builtins and keywords that
 only shape their input (`select`, `map`, `length`, `join`, `if`, …).
-String text is skipped. String interpolation (`"\(…)"`), a `#`, an
-unclosed string, and an expression that can't be read before the line
-runs (a variable, `-q` with nothing after it, or a group of short flags
-such as `-wq`) have no rule. Models write `--jq` constantly, and before
-the allowlist each such line asked about the whole line.
+String text is skipped, but the code of a string interpolation is not:
+in `"=== \(.filename) ==="`, `.filename` goes through the same check, at
+any depth, so `"\($ENV.GITHUB_TOKEN)"` has no rule for the reason
+`$ENV.GITHUB_TOKEN` has none. The reader steps over a backslash and the
+character after it as one escape, so `"\\(.a)"` is a backslash and then
+text, and `"\\\($ENV.X)"` is a backslash and then an interpolation. A
+format before a string (`@sh "echo \(.a)"`) passes, as an `@` format
+does anywhere. A `#` anywhere in the text, an unclosed string or
+interpolation, and an expression that can't be read before the line runs
+(a variable, `-q` with nothing after it, or a group of short flags such
+as `-wq`) have no rule. Models write `--jq` constantly, and before the
+allowlist each such line asked about the whole line.
 
 The check reads the text of every argument, because `gh` reads a quoted
 `'--jq'` as the flag while the parser reads it as a quoted word. It

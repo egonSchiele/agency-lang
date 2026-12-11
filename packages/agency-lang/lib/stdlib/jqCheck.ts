@@ -162,25 +162,31 @@ const SAFE_JQ_FORMATS: string[] = [
 const NAME = /[A-Za-z_][A-Za-z0-9_]*/g;
 
 /** "" when gh may run `expression` with no question about the
- *  environment, else why it has no rule. */
+ *  environment, else why it has no rule. The code in a string
+ *  interpolation, `"\(.title)"`, is checked as the rest is. The `#` check
+ *  reads the whole text, interpolations included. */
 export function _jqProblem(expression: string): string {
   if (expression.includes("#")) {
     return "a --jq expression with a `#` (a comment) has no rule";
   }
-  if (expression.includes("\\(")) {
-    return "a --jq expression with string interpolation has no rule";
+  return codeProblem(expression);
+}
+
+/** Why the code of an expression, or of an interpolation in it, has no
+ *  rule, or "". */
+function codeProblem(expression: string): string {
+  const parts = splitStrings(expression);
+  if (parts === null) {
+    return "a --jq expression with an unclosed string or interpolation has no rule";
   }
-  const code = withoutStrings(expression);
-  if (code === null) {
-    return "a --jq expression with an unclosed string has no rule";
-  }
-  for (const match of code.matchAll(NAME)) {
-    const problem = nameProblem(code, match[0], match.index ?? 0);
+  for (const match of parts.code.matchAll(NAME)) {
+    const problem = nameProblem(parts.code, match[0], match.index ?? 0);
     if (problem !== "") {
       return problem;
     }
   }
-  return "";
+  const problems = parts.interpolations.map(codeProblem).filter((problem) => problem !== "");
+  return problems[0] ?? "";
 }
 
 /** Why one name in the code has no rule, or "". */
@@ -237,27 +243,95 @@ function innermostOpen(code: string, at: number): string {
   return stack[stack.length - 1] ?? "";
 }
 
-/** The expression with every string's text taken out (`"a b"` becomes
- *  `""`), so a name inside a string is not read as a call. null when a
- *  string is never closed. */
-function withoutStrings(expression: string): string | null {
-  let out = "";
-  let inString = false;
-  for (let index = 0; index < expression.length; index++) {
-    const character = expression[index];
-    if (!inString) {
-      out += character;
-      inString = character === '"';
-      continue;
-    }
-    if (character === "\\") {
+/** An expression split at its strings: the code with every string's text
+ *  taken out (`"a b"` becomes `""`), so a name inside a string is not read
+ *  as a call, and the code of each interpolation in those strings. */
+type JqParts = {
+  code: string;
+  interpolations: string[];
+};
+
+/** A string read from just after its opening quote: the index of its
+ *  closing quote, and the code of each interpolation in it. */
+type JqString = {
+  end: number;
+  interpolations: string[];
+};
+
+/** `expression` split at its strings. null when a string or an
+ *  interpolation is never closed. */
+function splitStrings(expression: string): JqParts | null {
+  let code = "";
+  const interpolations: string[] = [];
+  let index = 0;
+  while (index < expression.length) {
+    if (expression[index] !== '"') {
+      code += expression[index];
       index++;
       continue;
     }
-    if (character === '"') {
-      out += character;
-      inString = false;
+    const string = readString(expression, index + 1);
+    if (string === null) {
+      return null;
     }
+    code += '""';
+    interpolations.push(...string.interpolations);
+    index = string.end + 1;
   }
-  return inString ? null : out;
+  return { code, interpolations };
+}
+
+/** The string whose text starts at `start`. A backslash and the character
+ *  after it are one escape, so `"\\(.a)"` is a backslash and then text,
+ *  and only `\(` opens an interpolation: `"\\\(.a)"` is a backslash and
+ *  then one. null when the string or an interpolation never closes. */
+function readString(expression: string, start: number): JqString | null {
+  const interpolations: string[] = [];
+  let index = start;
+  while (index < expression.length) {
+    const character = expression[index];
+    if (character === '"') {
+      return { end: index, interpolations };
+    }
+    if (character === "\\" && expression[index + 1] === "(") {
+      const close = interpolationEnd(expression, index + 2);
+      if (close === null) {
+        return null;
+      }
+      interpolations.push(expression.slice(index + 2, close));
+      index = close + 1;
+      continue;
+    }
+    index += character === "\\" ? 2 : 1;
+  }
+  return null;
+}
+
+/** The index of the `)` that closes an interpolation whose code starts at
+ *  `start`: the parentheses in the code are balanced, and a string in it
+ *  is stepped over whole. null when it never closes. */
+function interpolationEnd(expression: string, start: number): number | null {
+  let depth = 0;
+  let index = start;
+  while (index < expression.length) {
+    const character = expression[index];
+    if (character === '"') {
+      const string = readString(expression, index + 1);
+      if (string === null) {
+        return null;
+      }
+      index = string.end + 1;
+      continue;
+    }
+    if (character === ")" && depth === 0) {
+      return index;
+    }
+    if (character === "(") {
+      depth++;
+    } else if (character === ")") {
+      depth--;
+    }
+    index++;
+  }
+  return null;
 }

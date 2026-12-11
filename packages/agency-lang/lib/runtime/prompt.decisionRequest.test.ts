@@ -7,6 +7,7 @@ import { failure, success, type Result } from "smoltalk";
 import { runInTestContext, withRun } from "./asyncContext.js";
 import { DeterministicClient } from "./deterministicClient.js";
 import { DecisionCollector, type DecisionBatchReport } from "./decision/collector.js";
+import { GuardTripRetry, throwRetryForResumableTrip } from "./guardTripInterrupt.js";
 import type { DecideResult } from "./llmClient.js";
 import { runPrompt } from "./prompt.js";
 import { RuntimeContext } from "./state/context.js";
@@ -120,5 +121,40 @@ describe("a decision call's request in the log", () => {
     );
     expect(await ask(ctx, undefined)).toBe(true);
     expect(completions.mock.calls[0][0].decisionRequest).toBeUndefined();
+  });
+});
+
+describe("a decision call that did not get its answer", () => {
+  it("logs the request on the llmError of a call whose own timeout ran out in flight", async () => {
+    const { ctx, errors } = setup();
+    const reports: DecisionBatchReport[] = [];
+    // Jev never answers, so the call's 20 ms timeout ends it.
+    const collector = new DecisionCollector(["arm"], () => new Promise(() => {}), {
+      runRound: async (report, work) => {
+        reports.push(report);
+        await work();
+      },
+      capReached: () => {},
+    });
+    await expect(ask(ctx, collector, { retries: 0, timeout: 20 })).rejects.toThrow();
+    expect(errors.mock.calls.map((call) => call[0])).toContainEqual(
+      expect.objectContaining({
+        errorType: "llmError",
+        decisionRequest: reports[0].groups[0].requestId,
+      }),
+    );
+  });
+
+  it("logs the request when a guard trip cancels the call for a retry", () => {
+    const cancelled = vi.fn();
+    const run = {
+      ctx: { stateStack: { guards: [{ guardId: "g1", isRootBudget: false }] } },
+      threads: { activeId: () => "t1" },
+      log: { promptCancelled: cancelled },
+    };
+    expect(() =>
+      throwRetryForResumableTrip({ kind: "guardTrip", guardId: "g1" }, run as any, undefined, "R1"),
+    ).toThrow(GuardTripRetry);
+    expect(cancelled).toHaveBeenCalledWith({ threadId: "t1", decisionRequest: "R1" });
   });
 });

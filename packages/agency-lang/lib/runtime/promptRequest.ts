@@ -95,7 +95,7 @@ async function dispatchFailureToThrow(
   const ctx = run.ctx as RuntimeContext<GraphState>;
   const cause = readCause(err) ?? readCause(ctx.getAbortSignal(stateStack));
   // Resumable trip? Throws GuardTripRetry and never returns.
-  throwRetryForResumableTrip(cause, run, stateStack);
+  throwRetryForResumableTrip(cause, run, stateStack, decisionRequest);
   if (cause || ctx.isCancelled(stateStack) || isAbortError(err)) {
     // Terminate the promptStart pair: a cancelled call (race loser, Esc,
     // timeout abort) is a NORMAL outcome, not a request failure — no

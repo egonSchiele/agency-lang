@@ -1,3 +1,36 @@
+## Dec 10 2026 — v0.54.0
+
+### Highlights:
+
+- A connected agent can be run like a `run()` child: your handlers answer its interrupts, your callbacks see its events, and its spend counts toward your cost and guards.
+- `agency logs export` sends a statelog to any OpenTelemetry backend, such as Langfuse, LangSmith, Datadog, Phoenix or Honeycomb.
+
+### Breaking
+
+- **`connect` refuses to send a key over plain `http://` to another machine.** Use an https address, or pass `allowHttp: true` when the network is private, such as a Tailscale network. Loopback addresses are unchanged.
+- **Interrupts get a new `from` field**, for interrupts raised by other agents that we intercepted. Policies get a `from` field too – you can now write a policy for a specific agent. A policy rule with no `from.` key does not match another agent's interrupt, not even under `"*"`. Write a rule with `from.address`, `from.group` or `from.connection` to approve what a connected agent asks.
+- **The `Connection` type gains `agent`, `scopes` and `groups`.** Code that builds a `Connection` by hand must add them.
+- **`ConnectionStore` gains five methods.** A host with its own store must add them.
+
+### Connecting agents
+
+- `connect` takes `scopes: ["parent"]` to ask to run the other agent as a child. The other agent grants it through its policy or its owner, and only to a `verified` or `sameUser` caller. Read `connection.scopes` to see what was granted.
+- With the `parent` scope, an interrupt that no handler settles surfaces to your user with the agent's own effect and data, and your run pauses with its own checkpoint.
+- `groups` on `connect` labels a connection for your own policy rules. It is never sent to the other agent.
+- An agent can say who it is. `agency listen --avatar <file>` adds a picture, `connection.agent` holds the name and description, and `getAvatar` fetches the picture.
+- An interrupt from another agent carries `from`, which handlers can read as `intr.from`. Prompts show a line such as `From "Hawk" at http://mini.tailnet.ts.net:8700`.
+- "Always" answers for another agent's interrupt save a rule pinned to that agent's address. An interrupt relayed through a child process is offered only "approve once" and "reject once".
+
+### Logs
+
+- `agency logs export` takes the same trace options as `agency logs traces`, plus `--endpoint`, `--header`, `--header-env`, `--no-content` and `--dry-run`. Each turn becomes one OpenTelemetry trace.
+- `logExport` in `std::statelog` does the same from a program. Prompts and replies are left out unless you ask for them.
+- `agency-lang/logs` exports `otlpSegments`, `sendOtlp` and `splitRequest`, for a host that sends as its log grows.
+
+### Other
+
+- smoltalk is updated to 0.21.4.
+
 ## Dec 10 2026 — v0.53.2
 
 Ids that survive a rotation in statelog.

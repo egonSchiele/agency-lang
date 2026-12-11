@@ -6,7 +6,7 @@
 
 **Architecture:** `SymbolTable.build` runs once per run instead of once per file. Each file then gets a *view* of that table: a smaller `SymbolTable` holding exactly the files, in exactly the order, that a build starting at that file would have produced. `build` and the view take their file order from the same function, so the two cannot drift apart.
 
-**Review:** `docs/superpowers/plans/2026-12-10-faster-make-shared-symbol-tables-REVIEW.md`. This plan already includes its changes. The fingerprint walk it moved to a follow-up is described at the end.
+**Reviews:** `docs/superpowers/plans/2026-12-10-faster-make-shared-symbol-tables-REVIEW.md` and `…-review-2.md`. This plan already includes their changes, with one exception: the second review's finding 3, explained under "Why the stdlib run builds over stale files only". The fingerprint walk the first review moved to a follow-up is described at the end.
 
 **Tech Stack:** TypeScript, vitest.
 
@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- The compiled `.js` for every stdlib file and every bundled agent, and every page `agency doc stdlib` writes, must be byte-for-byte identical before and after this change. Task 0 captures the "before"; Task 4 compares. The symbol table decides which effects each function raises, and those effects feed the Throws column, `agency policy gen`, and the capability checks. A difference in output is therefore a safety bug.
+- The compiled `.js` for every stdlib file and every bundled agent, and every page `agency doc stdlib` writes, must be byte-for-byte identical before and after this change. Task 1 captures the "before"; Task 5 compares. Task 0 lands before the capture, because it changes the order of some effect lists on purpose. The symbol table decides which effects each function raises, and those effects feed the Throws column, `agency policy gen`, and the capability checks. A difference in output is therefore a safety bug.
 - Tasks 2 and 3 ship in the same PR. `make` runs the compile step and `doc` at the same time, so speeding up only one of them does not change how long `make` takes.
 - Use objects instead of maps, arrays instead of sets, and types instead of interfaces (repo `CLAUDE.md`).
 - A `catch` block logs what it caught (`docs/dev/contributing/anti-patterns.md`).
@@ -102,7 +102,7 @@ The expensive steps of a build each give the same result for a file no matter wh
 
 1. **Classifying** reads only that file's own syntax tree.
 2. **Merging re-exports** into a file reads only the files it re-exports from. The crawl always visits those, because it follows `export … from` statements.
-3. **Propagating effects** moves effects from a function to its callers, never the other way. A function's effects come only from the functions it calls. Those live in the files it imports, and the crawl always reaches them.
+3. **Propagating effects** moves effects from a function to its callers, never the other way. A function's effects come only from the functions it calls. Those live in the files it imports, and the crawl always reaches them. So the *set* of effects is the same. The *order* of the list is not, yet. See the next section.
 
 What *does* depend on the starting point is which files are in the table, and their order. A view fixes both. It replays the crawl from one file over import lists stored during the build, and keeps only the files that replay reaches, in the order it reaches them.
 
@@ -117,11 +117,22 @@ other.agency  imports helper.agency   (main never imports other)
 
 `SymbolTable.build(main)` crawls `main`, `helper`, `types`, in that order. A shared build from `[other, main]` crawls `other`, `helper`, `main`, `types`. The view `shared.viewFrom(main)` replays the crawl from `main`: `main`, then its imports in order, `helper` and `types`. That gives the same three files in the same order as `SymbolTable.build(main)`, so both lookups above return the same thing.
 
+### Effect lists come out in an order that depends on the table
+
+`propagateToFixpoint` in `lib/analysis/effects.ts` appends a callee's effects to the end of the caller's list, in the order it processes functions. That order starts from the table's key order. A table with more files, in a different order, processes functions in a different order. Here is a fixture where `k` raises `fx::a`, `j` raises `fx::b`, `g` calls `k`, `h` calls `j`, `f` calls `g` and then `h`, and an unrelated file `Z` imports `h` before `g`:
+
+```
+per-file build from M:   f raises [fx::b, fx::a]
+shared build from [Z, M]: f raises [fx::a, fx::b]
+```
+
+The order is visible: `formatThrows` in `lib/cli/doc.ts` prints the list in the order it gets it. Task 0 fixes this at its cause by sorting each list when `writeBack` stores it on the symbol. After that, a list depends only on its set, and the set is the same in a view and in a per-file build. The sort changes the order of some Throws columns and capability lists once, before Task 1 records the "before" output.
+
 ### Guards against a file saved mid-run
 
-`agency doc` takes a dependency snapshot of each page right before rendering it, and a second one after. If they differ, it marks the page "do not cache", because a file changed while the page was rendering. The comment on `captureDepSnapshot` in `lib/cli/docLedger.ts` says the snapshot must come before `SymbolTable.build` reads the dependencies. With one build per run, the build moves to the start of rendering, so every page's snapshot must be taken before that build. Task 3 does this.
+`agency doc` takes a dependency snapshot of each page right before rendering it, and a second one after. If they differ, it marks the page "do not cache", because a file changed while the page was rendering. The comment on `captureDepSnapshot` in `lib/cli/docLedger.ts` says the snapshot must come before `SymbolTable.build` reads the dependencies. With one build per run, the build moves to the start of rendering, so every page's snapshot must be taken before that build. Task 4 does this.
 
-The compile manifest has no such guard. `ManifestTracker.record` hashes a module's inputs after the module compiles. For user directories, the shared closure is already built at the start of the run. So today, a file saved during a long user-directory compile can produce output built from the old file with the new file's hash recorded. Task 2 opens the same window for stdlib directories. The plan does not add a guard; see the first Review Focus item, which is a decision for the owner.
+The compile manifest has no such guard. `ManifestTracker.record` hashes a module's inputs after the module compiles. For user directories, the shared closure is already built at the start of the run. So today, a file saved during a long user-directory compile can produce output built from the old file with the new file's hash recorded. Task 3 opens the same window for stdlib directories. The plan does not add a guard; see the first Review Focus item, which is a decision for the owner.
 
 ---
 
@@ -140,21 +151,24 @@ The compile manifest has no such guard. `ManifestTracker.record` hashes a module
 
 ### Why the fallback matters
 
-`SymbolTable.build` throws when a re-export forms a cycle, or re-exports from a file that does not resolve. Today, that throw affects only the files whose crawl reaches the bad file. A run-wide build would throw for every file. So `buildForRun` catches the error, logs one line, and returns `null`. Then every file builds its own table as it does today, and reports the error in the same place it does today. For example, `doc` still renders every other page with its Throws column.
+`SymbolTable.build` can throw. A re-export cycle is one example; a file that redefines a reserved type name is another. Today, that throw affects only the files whose crawl reaches the bad file. A run-wide build would throw for every file. So `buildForRun` catches the error, logs one line, and returns `null`. Then every file builds its own table as it does today, and reports the error in the same place it does today. For example, `doc` still renders every other page with its Throws column.
 
 ### Why the stdlib run builds over stale files only
 
-`tracker.isFresh(file)` says whether the manifest lets a file be skipped. If one stdlib file changed, today's compile builds tables only for the files that recompile. A run-wide build over all 121 files would parse the whole stdlib for that one edit. Building over the stale files only keeps the one-file-edit case as fast as it is now. With `--force`, every file is stale, so the run-wide build covers all of them.
+`tracker.isFresh(file)` says whether the manifest lets a file be skipped. If one stdlib file changed, today's compile builds tables only for the files that recompile. With `--force`, every file is stale, so the run-wide build covers all of them.
+
+The second review suggested building over every file instead, because each stdlib file's prelude imports `std::index`, which it expected to reach most of the stdlib. A measurement says otherwise. A crawl from `stdlib/path.agency` reaches 2 files (29 KB), because `std::index` imports very little. A build over all 121 stdlib files reads 1.4 MB and takes about 3.9 s. So building over every file would add up to about 4 s to a one-file edit of a file few others import. The extra `isFresh` sweep the filter costs only hashes files, which is far cheaper. Tasks 1 and 5 time the one-file edit, so the PR shows the result.
 
 ---
 
 ## Review Focus
 
-1. **A file saved during a stdlib compile.** After Task 2, `make` builds the stdlib symbol table once, at the start of the compile step. A stdlib file saved partway through that step could leave output built from its old contents, while the manifest records its new hash. The next `make` would then skip that output. User-directory compiles already behave this way today, because their closure is built at the start of the run. **Recommendation:** accept this. It needs a save during the roughly 15 seconds of the compile step, and `make clean` or `--force` repairs it. This is the owner's decision; if the answer is no, Task 2 gains a step that records each file's hash when the shared table is built, and passes `cacheable: false` for any file whose hash changed by the time it is recorded.
-2. **A re-export cycle anywhere in the run.** Covered by a test in Task 1 (`buildForRun` returns `null`) and a test in Task 3 (other pages keep their Throws column).
+1. **A file saved during a stdlib compile.** After Task 3, `make` builds the stdlib symbol table once, at the start of the compile step. A stdlib file saved partway through that step could leave output built from its old contents, while the manifest records its new hash. The next `make` would then skip that output. User-directory compiles already behave this way today, because their closure is built at the start of the run. **Recommendation:** accept this. It needs a save during the roughly 15 seconds of the compile step, and `make clean` or `--force` repairs it. This is the owner's decision; if the answer is no, Task 3 gains a step that records each file's hash when the shared table is built, and passes `cacheable: false` for any file whose hash changed by the time it is recorded.
+2. **A re-export cycle anywhere in the run.** Covered by a test in Task 2 (`buildForRun` returns `null`) and a test in Task 4 (other pages keep their Throws column).
 3. **Watch mode and other long-lived sessions.** The stdlib run table is passed down through the options of one `compileDirectory` call (as `runSymbolTable`), so it cannot outlive that call. The closure's table lives exactly as long as the closure, which `setClosure` and `reset()` already manage. No extra test.
 4. **Compiling one stdlib file** (`agency compile stdlib/shell.agency`). This takes no shared table, so it behaves exactly as today. No extra test.
 5. **The language server** passes unsaved editor text as `overrides` to `SymbolTable.build`. This plan does not touch that path.
+6. **A later compile pass that writes into a symbol.** After this plan, every file in a run shares the same symbol objects, and symbols hold pieces of syntax trees by reference. A write into one would change the input of every file compiled after it. Covered by the frozen-table tests in Tasks 3 and 4.
 
 ---
 
@@ -162,6 +176,7 @@ The compile manifest has no such guard. `ManifestTracker.record` hashes a module
 
 | File | Change |
 |---|---|
+| `lib/analysis/effects.ts` | `writeBack` stores each effect and capability list sorted (Task 0). |
 | `lib/symbolTable.ts` | Store each file's resolved imports. Add `viewFrom` and `buildForRun`. `build` takes its file order from the function `viewFrom` uses. |
 | `lib/symbolTable.test.ts` | Tests: a view equals a per-file build; `buildForRun` falls back on a cycle. |
 | `lib/compiler/buildSession.ts` | `compileEntry` uses views; stdlib directory runs build one shared table. |
@@ -172,9 +187,90 @@ The compile manifest has no such guard. `ManifestTracker.record` hashes a module
 
 ---
 
-### Task 0: Capture the "before" output and timings
+### Task 0: Sort each symbol's effect lists
 
-This task changes no code. It records what the stdlib build and `doc` produce today, so Task 4 can prove the output did not change.
+The Background section "Effect lists come out in an order that depends on the table" explains why. This task lands first and on its own, because it changes some output on purpose, and Task 1 records the output after it.
+
+**Files:**
+- Modify: `lib/analysis/effects.ts` (`writeBack`)
+- Test: `lib/symbolTable.test.ts`
+- Regenerate: any test fixture or `docs/site/stdlib/` page whose effect or capability order changes
+
+- [ ] **Step 1: Write the failing test**
+
+Add to `lib/symbolTable.test.ts`, using `withTempFiles`. This fixture is also used by Task 2, so define it once at the top level of the file as `ORDER_FIXTURE`:
+
+```ts
+const ORDER_FIXTURE = {
+  K: `effect fx::a { v: string }\nexport def k(): string {\n  raise fx::a("a", { v: "x" })\n  return "k"\n}\n`,
+  J: `effect fx::b { v: string }\nexport def j(): string {\n  raise fx::b("b", { v: "x" })\n  return "j"\n}\n`,
+  G: `import { k } from "@K@"\nexport def g(): string {\n  return k()\n}\n`,
+  H: `import { j } from "@J@"\nexport def h(): string {\n  return j()\n}\n`,
+  M: `import { g } from "@G@"\nimport { h } from "@H@"\nexport def f(): string {\n  const x = g()\n  return h()\n}\n`,
+  Z: `import { h } from "@H@"\nimport { g } from "@G@"\nexport def z(): string {\n  return h()\n}\n`,
+};
+
+it("stores a function's propagated effects sorted", () => {
+  const { paths, cleanup } = withTempFiles(ORDER_FIXTURE);
+  try {
+    const f = SymbolTable.build(paths.M).getFile(path.resolve(paths.M))!.f as FunctionSymbol;
+    expect(f.interruptEffects).toEqual([{ effect: "fx::a" }, { effect: "fx::b" }]);
+  } finally {
+    cleanup();
+  }
+});
+```
+
+Import `FunctionSymbol` as a type from `./symbolTable.js`.
+
+- [ ] **Step 2: Run it and confirm it fails**
+
+```bash
+mkdir -p $TMPDIR/agency-faster-make
+pnpm vitest run lib/symbolTable.test.ts > $TMPDIR/agency-faster-make/t0.log 2>&1; tail -30 $TMPDIR/agency-faster-make/t0.log
+```
+
+Expected: the new test fails, receiving `fx::b` before `fx::a`.
+
+- [ ] **Step 3: Sort in `writeBack`**
+
+In `writeBack` in `lib/analysis/effects.ts`, pass `[...summary.effects].sort()` to `view.writeBack` instead of `summary.effects`. This covers all three views: raised effects, unanswered effects, and capabilities. The labels are strings, so the default sort is right.
+
+- [ ] **Step 4: Run the affected tests, and update order-only expectations**
+
+```bash
+pnpm vitest run lib/symbolTable.test.ts lib/analysis lib/typeChecker lib/cli/doc.test.ts lib/cli/docCache.test.ts lib/backends > $TMPDIR/agency-faster-make/t0.log 2>&1; tail -60 $TMPDIR/agency-faster-make/t0.log
+```
+
+Expected: the new test passes. A test that fails only because two effects or capabilities swapped places gets its expectation reordered. A test that fails for any other reason is a bug in Step 3; fix it there.
+
+- [ ] **Step 5: Regenerate fixtures and the stdlib doc pages**
+
+```bash
+make build && make fixtures > $TMPDIR/agency-faster-make/fixtures.log 2>&1; echo $?
+node ./dist/scripts/agency.js doc stdlib -o docs/site/stdlib/ > $TMPDIR/agency-faster-make/doc0.log 2>&1; echo $?
+git status --short
+git diff --stat
+```
+
+Expected: both exit 0. Every changed fixture and doc page differs only in the order of effects or capabilities. Read the diff to check this.
+
+- [ ] **Step 6: Typecheck, format, commit**
+
+```bash
+pnpm run typecheck > $TMPDIR/agency-faster-make/tc0.log 2>&1; echo $?
+pnpm exec prettier --write lib/analysis/effects.ts lib/symbolTable.test.ts
+git add -u
+git commit -F <message file>
+```
+
+Commit message: "Effects: store each symbol's propagated effect lists sorted, so the order does not depend on the table". `git add -u` only stages tracked files, which is everything this task changes; check `git status` first.
+
+---
+
+### Task 1: Capture the "before" output and timings
+
+This task changes no code. It records what the stdlib build and `doc` produce after Task 0, so Task 5 can prove the rest of the plan does not change the output.
 
 - [ ] **Step 1: Build the worktree**
 
@@ -203,9 +299,15 @@ AGENTS="dist/lib/agents/review dist/lib/agents/policy dist/lib/agents/agency-age
 rsync -a --include='*/' --include='*.js' --exclude='*' stdlib/ "$OUT/stdlib-js/"
 rsync -a --include='*/' --include='*.js' --exclude='*' dist/lib/agents/ "$OUT/agents-js/"
 jq 'del(.entries[].compilerStamp)' .agency-build/manifest.json > "$OUT/manifest.json"
+# One-file edit: every file is up to date now, so change one and time an ordinary compile.
+trap 'git checkout -- stdlib/shell.agency' EXIT
+printf '\n' >> stdlib/shell.agency
+/usr/bin/time -p node ./dist/scripts/agency.js compile stdlib/ > "$OUT/one-edit.log" 2> "$OUT/one-edit.time"
 ```
 
 The manifest copy drops `compilerStamp`, because this PR changes compiler code and so changes the stamp. Every other manifest field must match.
+
+The last three lines time the common case: one stdlib file changed, everything else up to date. `stdlib/shell.agency` is imported by several other stdlib files, so a handful of files recompile. The `trap` puts the file back even if the compile fails.
 
 Do not pass `-v`. The verbose flag is part of the manifest's config key.
 
@@ -213,7 +315,7 @@ Do not pass `-v`. The verbose flag is part of the manifest's config key.
 
 ```bash
 $TMPDIR/agency-faster-make/capture.sh before
-cat $TMPDIR/agency-faster-make/before/compile.time $TMPDIR/agency-faster-make/before/doc.time
+cat $TMPDIR/agency-faster-make/before/compile.time $TMPDIR/agency-faster-make/before/doc.time $TMPDIR/agency-faster-make/before/one-edit.time
 ```
 
 Expected: both commands exit 0. The `real` times should be near 28 s and 27 s. Note them for the PR description.
@@ -222,7 +324,7 @@ No commit in this task.
 
 ---
 
-### Task 1: `SymbolTable.viewFrom` and `SymbolTable.buildForRun`
+### Task 2: `SymbolTable.viewFrom` and `SymbolTable.buildForRun`
 
 **Files:**
 - Modify: `lib/symbolTable.ts` (the `SymbolTable` class and `build`, lines 135–294)
@@ -278,6 +380,18 @@ describe("viewFrom", () => {
       cleanup();
     }
   });
+
+  it("gives the same effect lists when other files change the processing order", () => {
+    const { paths, cleanup } = withTempFiles(ORDER_FIXTURE);
+    try {
+      const shared = SymbolTable.build([paths.Z, paths.M]);
+      expect(tableSnapshot(shared.viewFrom(path.resolve(paths.M))!)).toEqual(
+        tableSnapshot(SymbolTable.build(paths.M)),
+      );
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 describe("buildForRun", () => {
@@ -299,13 +413,15 @@ Add `vi` to the file's `vitest` import.
 
 `other` declares a same-named type and a conflicting `fx::go` payload. The type lookup and the effect registry described in the Background would see those if a view held too many files. That is what makes the first test fail against a plain shared table.
 
+`ORDER_FIXTURE` is the fixture Task 0 added. Before Task 0's sort, its view test would fail: `f`'s effects come out in a different order in the shared table.
+
 - [ ] **Step 2: Run the tests and confirm they fail**
 
 ```bash
 pnpm vitest run lib/symbolTable.test.ts > $TMPDIR/agency-faster-make/t1.log 2>&1; tail -30 $TMPDIR/agency-faster-make/t1.log
 ```
 
-Expected: the three new tests fail with "viewFrom is not a function" and "buildForRun is not a function".
+Expected: the four new tests fail with "viewFrom is not a function" and "buildForRun is not a function".
 
 - [ ] **Step 3: Record import edges in `build`**
 
@@ -362,14 +478,14 @@ Expected: typecheck exits 0. Commit message: "SymbolTable: one build can give ea
 
 ---
 
-### Task 2: The compiler uses views
+### Task 3: The compiler uses views
 
 **Files:**
 - Modify: `lib/compiler/buildSession.ts` (`compileDirectory` around line 371, `compileEntry` around line 459)
 - Test: `lib/compiler/buildSession.test.ts`
 
 **Interfaces:**
-- Consumes: `viewFrom` and `buildForRun` from Task 1.
+- Consumes: `viewFrom` and `buildForRun` from Task 2.
 - Produces: an internal options type, used only by the private `compileDirectory` and `compileEntry`. The public `CompileOptions` type does not change.
 
   ```ts
@@ -405,10 +521,30 @@ describe("symbol tables are built once per run", () => {
     expect(builds).toHaveBeenCalledTimes(1);
     expect((builds.mock.calls[0][0] as string[]).length).toBe(uiFiles.length);
   });
+
+  test("compiling against a run table never writes into it", () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-buildsession-out-"));
+    const realBuildForRun = SymbolTable.buildForRun.bind(SymbolTable);
+    let frozen = 0;
+    vi.spyOn(SymbolTable, "buildForRun").mockImplementation((entries, config) => {
+      const table = realBuildForRun(entries, config);
+      for (const file of table?.filePaths() ?? []) {
+        deepFreeze(table!.getFile(file));
+        frozen++;
+      }
+      return table;
+    });
+    // ES modules run in strict mode, so a write to a frozen object throws.
+    createBuildSession().compile(
+      { outDir },
+      { entries: [path.join(getStdlibDir(), "ui")], quiet: true, ts: true },
+    );
+    expect(frozen).toBeGreaterThan(0);
+  });
 });
 ```
 
-Import `getStdlibDir` from `../importPaths.js`.
+Import `getStdlibDir` from `../importPaths.js` and `deepFreeze` from `../runtime/utils.js`. The `frozen` count makes sure the test really froze a table; without it, a run that never called `buildForRun` would pass.
 
 - [ ] **Step 2: Run the tests and confirm they fail**
 
@@ -416,7 +552,7 @@ Import `getStdlibDir` from `../importPaths.js`.
 pnpm vitest run lib/compiler/buildSession.test.ts > $TMPDIR/agency-faster-make/t2.log 2>&1; tail -30 $TMPDIR/agency-faster-make/t2.log
 ```
 
-Expected: the user-file test fails with 2 calls; the stdlib test fails with one call per file in `stdlib/ui`.
+Expected: the user-file test fails with 2 calls; the stdlib test fails with one call per file in `stdlib/ui`; the frozen-table test fails because `buildForRun` is never called, so `frozen` is 0. If the frozen-table test fails with a `TypeError` after Step 4, a compile pass writes into a symbol, and that pass must be fixed before views ship.
 
 - [ ] **Step 3: Use a view in `compileEntry`**
 
@@ -460,14 +596,14 @@ Commit message: "Compile: build the symbol table once per run and give each file
 
 ---
 
-### Task 3: `agency doc` builds one table per run
+### Task 4: `agency doc` builds one table per run
 
 **Files:**
 - Modify: `lib/cli/doc.ts` (`DocContext`, `generateDocDirectory` pass 2 around line 239, `symbolTableFor` around line 375)
 - Test: `lib/cli/docCache.test.ts`
 
 **Interfaces:**
-- Consumes: `viewFrom` and `buildForRun` from Task 1; `captureDepSnapshot` and `DepSnapshot` from `lib/cli/docLedger.ts`, both unchanged.
+- Consumes: `viewFrom` and `buildForRun` from Task 2; `captureDepSnapshot` and `DepSnapshot` from `lib/cli/docLedger.ts`, both unchanged.
 
 - [ ] **Step 1: Write the tests**
 
@@ -496,26 +632,42 @@ describe("symbol tables", () => {
     generateDoc({}, inputDir, out, []);
     expect(mdSnapshot(out)["a.md"]).toContain("`docs::alpha`");
   });
+
+  test("rendering against a run table never writes into it", () => {
+    const { inputDir } = baseFixture();
+    const realBuildForRun = SymbolTable.buildForRun.bind(SymbolTable);
+    let frozen = 0;
+    vi.spyOn(SymbolTable, "buildForRun").mockImplementation((entries, config) => {
+      const table = realBuildForRun(entries, config);
+      for (const file of table?.filePaths() ?? []) {
+        deepFreeze(table!.getFile(file));
+        frozen++;
+      }
+      return table;
+    });
+    generateDoc({}, inputDir, tmp("agency-doccache-out-"), []);
+    expect(frozen).toBeGreaterThan(0);
+  });
 });
 ```
 
-Import `SymbolTable` from `../symbolTable.js` and `vi` from `vitest`, if the file does not already. Restore mocks after each test, as the other test files do.
+Import `SymbolTable` from `../symbolTable.js`, `deepFreeze` from `../runtime/utils.js`, and `vi` from `vitest`, if the file does not already. Restore mocks after each test, as the other test files do.
 
 The second test passes before this change and must still pass after it. It guards the fallback: if the shared build's error were not caught, page `a` would lose its Throws column.
 
-- [ ] **Step 2: Run the tests and confirm the first fails**
+- [ ] **Step 2: Run the tests and confirm the new ones fail**
 
 ```bash
 pnpm vitest run lib/cli/docCache.test.ts > $TMPDIR/agency-faster-make/t3.log 2>&1; tail -30 $TMPDIR/agency-faster-make/t3.log
 ```
 
-Expected: "a directory run builds one symbol table" fails with 3 calls. The cycle test passes.
+Expected: "a directory run builds one symbol table" fails with 3 calls. The frozen-table test fails because `frozen` is 0. The cycle test passes.
 
 - [ ] **Step 3: Change pass 2 of `generateDocDirectory`**
 
 Split today's single render loop into three steps:
 
-1. For every stale page, in traversal order, resolve its output path (with the existing symlink refusal) and call `captureDepSnapshot`. Keep the snapshots in a `Record<string, DepSnapshot>` keyed by file path. They must all be taken before step 2, because `SymbolTable.build` is what reads the dependencies. See the Background section on guards.
+1. For every stale page, in traversal order, call `captureDepSnapshot`. Keep the snapshots in a `Record<string, DepSnapshot>` keyed by file path. They must all be taken before step 2, because `SymbolTable.build` is what reads the dependencies. See the Background section on guards. Only the snapshot moves. `resolveOwnedOutputPath`, with its folder creation and symlink refusal, stays in the render loop where it is today.
 2. Call `SymbolTable.buildForRun(staleFilePaths, config)` once, if there is at least one stale page. Put this comment on the line above the call, so a later edit does not move the build above the snapshots:
 
    ```ts
@@ -551,7 +703,7 @@ Commit message: "agency doc: build the symbol table once per run and give each p
 
 ---
 
-### Task 4: Prove the output is unchanged, measure, and document
+### Task 5: Prove the output is unchanged, measure, and document
 
 **Files:**
 - Modify: `docs/dev/compiler/effect-propagation.md`
@@ -561,7 +713,7 @@ Commit message: "agency doc: build the symbol table once per run and give each p
 ```bash
 make build && node ./scripts/stage-agents.mjs lib/agents dist/lib/agents
 $TMPDIR/agency-faster-make/capture.sh after
-cat $TMPDIR/agency-faster-make/after/compile.time $TMPDIR/agency-faster-make/after/doc.time
+cat $TMPDIR/agency-faster-make/after/compile.time $TMPDIR/agency-faster-make/after/doc.time $TMPDIR/agency-faster-make/after/one-edit.time
 ```
 
 Expected: both commands exit 0. The profiles estimate about 20 s for the compile (down from 28.6 s) and about 19 s for `doc` (down from 26.8 s). That would put `make` near 30 s after a compiler change, down from about 39 s, and near 25 s after an ordinary edit. These are estimates, not thresholds; report what you measure.
@@ -586,9 +738,10 @@ Add a section named "One build, many views" to `docs/dev/compiler/effect-propaga
 
 1. The compiler and `agency doc` build one table per run, with `SymbolTable.buildForRun`, and give each file `viewFrom(file)`.
 2. A view holds the files a crawl from that file reaches, in crawl order. Give the four-file example from this plan's Background. Say that `build` and `viewFrom` both get their order from `crawlOrder`, and that a change to the crawl order belongs there.
-3. Why the propagated effects are the same in a view and in a per-file build: effects move from callee to caller, and a file's callees are in its own crawl.
+3. Why the propagated effects are the same in a view and in a per-file build. The *set* matches because effects move from callee to caller, and a file's callees are in its own crawl. The *list* matches because `writeBack` sorts it. Without the sort, the order would depend on which other files are in the table; give the `ORDER_FIXTURE` shape as the example.
 4. Why a view is needed at all: the type lookup and the effect declarations both read every file in the table.
-5. What happens when the run-wide build throws.
+5. What happens when the run-wide build throws, for example on a re-export cycle.
+6. That every file in a run shares the same symbol objects, so no pass may write into a symbol. Name the frozen-table tests that check this.
 
 No index line is needed in `CLAUDE.md`, because no new file is added.
 
@@ -604,7 +757,7 @@ Expected: the linter exits 0. Commit message: "Dev doc: one symbol table build p
 
 - [ ] **Step 5: Push and open the PR**
 
-Write the PR description in a file. Include the before and after times from Task 0 and Step 1, and state that the four diffs in Step 2 were empty. Open the PR with `gh pr create --body-file <file>`, then stop. The owner merges.
+Write the PR description in a file. Include the before and after times from Task 1 and Step 1, for `--force`, `doc`, and the one-file edit. State that the four diffs in Step 2 were empty. Say that Task 0 reorders some Throws columns and capability lists once, and why. Open the PR with `gh pr create --body-file <file>`, then stop. The owner merges.
 
 ---
 

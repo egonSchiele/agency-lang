@@ -123,6 +123,34 @@ entry can be re-queued only finitely often. An import cycle costs nothing
 special. The result is written back onto every symbol, resolved through
 re-exports so a barrel's own copy is correct too.
 
+## One build, many views
+
+This section is about a table's view of one file, from `SymbolTable.viewFrom`. It is a different thing from the three effect views described in the sections around it.
+
+A compile of the stdlib, and `agency doc` over a folder, each build one symbol table for the whole run, with `SymbolTable.buildForRun`. Each file then works from `table.viewFrom(file)`. A view is a smaller table. It holds the files a crawl starting at that file reaches, in the order the crawl reaches them. So a view holds the same files, in the same order, as `SymbolTable.build(file)` would.
+
+Here is an example with four files:
+
+```
+main.agency   imports helper.agency, then types.agency
+helper.agency imports nothing
+types.agency  imports nothing
+other.agency  imports helper.agency
+```
+
+A build from `[other, main]` crawls `other`, `helper`, `main`, `types`. Its view from `main` holds `main`, `helper`, `types`, which is exactly what `SymbolTable.build(main)` crawls. `build` and `viewFrom` both take their order from `crawlOrder` in `lib/symbolTable.ts`. A change to the crawl order belongs there, so the two cannot disagree.
+
+A view needs its own file list because two lookups search every file in the table: the type-name fallback in `resolveTypeFromFile`, and the effect declarations the type checker merges. Given the whole run's table, either could pick up a file the current file never imports.
+
+A view's effect lists match a per-file build for two reasons:
+
+1. The sets match. Effects move from a callee to its callers, and every function a file calls lives in that file's own crawl.
+2. The order matches, because `writeBack` sorts each list. The fixpoint appends effects in the order it processes functions, and that order depends on which files the table holds. Without the sort, a function that calls `g` and then `h` could list `h`'s effect first in one table and second in another. `ORDER_FIXTURE` in `lib/symbolTable.test.ts` has this shape.
+
+When the run-wide build throws, for example on a re-export cycle, `buildForRun` logs one line and returns null. Each file then builds its own table, and reports the error where it always has.
+
+Every file in a run shares the same symbol objects, and symbols hold pieces of syntax trees by reference. So no compile pass may write into a symbol: the write would change the input of every file compiled after it. The tests "compiling against a run table never writes into it" (`lib/compiler/buildSession.test.ts`) and "rendering against a run table never writes into it" (`lib/cli/docCache.test.ts`) freeze the run's table and fail on any such write.
+
 ## The second view: unanswered effects
 
 The pass runs twice, once per entry in `EFFECT_VIEWS` (`lib/analysis/effects.ts`).

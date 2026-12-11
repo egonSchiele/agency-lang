@@ -2182,9 +2182,9 @@
     },
     {
       "nodeName": "ghJqIsChecked",
-      "description": "gh's --jq runs a jq program that can read the environment, so its expression must use only fields and the jq builtins on the allowlist: then an owned read stays narrow, written or joined, short or long, quoted or not, and runs with the expression as one word. One that names env or $ENV, interpolates, or can't be read before the line runs (a group of short flags, a variable, no expression) asks std::bash.",
+      "description": "gh's --jq runs a jq program that can read the environment, so its expression must use only fields and the jq builtins on the allowlist, in the code of a string interpolation as well: then an owned read stays narrow, written or joined, short or long, quoted or not, and runs with the expression as one word. One that names env or $ENV, in an interpolation or not, or can't be read before the line runs (a group of short flags, a variable, no expression) asks std::bash.",
       "input": "",
-      "expectedOutput": "[[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],\"gh pr view 1 --json=title '--jq=.title | ascii_downcase' --repo github.com//\",[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"`gh pr view` takes one number or URL and no other words\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and a --jq expression with string interpolation has no rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]]]",
+      "expectedOutput": "[[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],[\"narrow\",null],\"gh pr view 1 --json=title '--jq=.title | ascii_downcase' --repo github.com//\",[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"`gh pr view` takes one number or URL and no other words\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment\"]],\"gh pr view 1 --json=title '--jq=\\\"PR \\\\(.number): \\\\(.title)\\\"' --repo github.com//\",[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `$ENV` reads outside the data\"]]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -2215,7 +2215,7 @@
     },
     {
       "nodeName": "ghUnownedStaysExec",
-      "description": "A gh subcommand the rule does not own asks std::exec, as before gh had a rule: the writes, gh run, gh pr create, and a line with a flag before the group.",
+      "description": "A gh subcommand the rule does not own asks std::exec, as before gh had a rule: the other writes, gh run watch, a gh pr create the rule cannot describe, and a line with a flag before the group.",
       "input": "",
       "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"-R\"]]]]",
       "evaluationCriteria": [
@@ -2251,6 +2251,72 @@
       "description": "A `gh pr create` the row can't describe asks std::exec, as before: no --head, a fork's owner:branch, --fill, --web, reviewers, labels, and both or neither body flags. A body read from stdin (`--body-file -`) is a line the parser can't read, so it stays broad, as before. --jq makes any gh line broad.",
       "input": "",
       "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"unparseable\",\"Unexpected input after commands: \\\"- --head x\\\"\"],\"broad\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPosts",
+      "description": "`gh pr comment` and `gh issue comment` ask std::github::issueComment, `gh pr review` asks prReview with the event for --comment and --request-changes (`-r`) and prApprove for --approve, and `gh issue create` asks issueCreate with its title, labels and assignees. The repository comes from origin, a URL, or --repo, and is left to a lookup when none names it. A --body-file's std::read, by its resolved path, is asked before the post. A body that starts with a dash is the body, as gh reads it, and the --jq check does not read it as short flags. A file-backed post keeps its typed question only when every earlier effect of the line is a read (`git status` is; a write, `git switch` and `git stash pop` are not) and no redirect of its own writes the file; otherwise it asks std::exec. The command runs with long flag names, every value single-quoted so bash passes it unchanged, and --repo naming the host.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"Looks good.\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr comment 5 --body 'Looks good.' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"hi\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"a\",\"repo\":\"b\"}]],\"gh pr comment 5 --body 'hi' --repo github.com/a/b\",[],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"hi\",\"bodyFile\":\"\",\"number\":7,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh issue comment 7 --body 'hi' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prReview\",{\"body\":\"Two nits.\",\"bodyFile\":\"\",\"comments\":[],\"event\":\"COMMENT\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr review 5 --comment --body 'Two nits.' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prReview\",{\"body\":\"Fix the test.\",\"bodyFile\":\"\",\"comments\":[],\"event\":\"REQUEST_CHANGES\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr review 5 --request-changes --body 'Fix the test.' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prApprove\",{\"body\":\"LGTM\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr review 5 --approve --body 'LGTM' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueCreate\",{\"assignees\":[\"dana\"],\"body\":\"x\",\"bodyFile\":\"\",\"labels\":[\"bug\",\"ui\"],\"owner\":\"o\",\"repo\":\"r\",\"title\":\"Crash on start\"}]],\"gh issue create --title 'Crash on start' --body 'x' --label 'bug,ui' --assignee 'dana' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueCreate\",{\"assignees\":[],\"body\":\"x\",\"bodyFile\":\"\",\"labels\":[],\"owner\":\"\",\"repo\":\"\",\"title\":\"T\"}]],\"gh issue create --title 'T' --body 'x' --repo github.com//\",[\"/repo\"],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"x\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"other\",\"repo\":\"repo\"}]],\"gh pr comment 5 --body 'x' --repo github.com/other/repo\",[],null],[\"narrow\",[[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}],[\"std::github::issueComment\",{\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr comment 5 --body-file 'F/pr.md' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}],[\"std::github::prReview\",{\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"comments\":[],\"event\":\"REQUEST_CHANGES\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr review 5 --request-changes --body-file 'F/pr.md' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}],[\"std::github::issueCreate\",{\"assignees\":[],\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"labels\":[],\"owner\":\"o\",\"repo\":\"r\",\"title\":\"T\"}]],\"gh issue create --title 'T' --body-file 'F/pr.md' --repo github.com/o/r\",[],null],\"gh pr comment 5 --body 'Don'\\\\''t' --repo github.com/o/r\",\"gh pr comment 5 --body 'Do not $(rm -rf ~)\\nok' --repo github.com/o/r\",[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"- fixed the bug\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr comment 5 --body '- fixed the bug' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"- fixed the queue\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr comment 5 --body '- fixed the queue' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::write\",{\"content\":\"new\\n\",\"dir\":\"F\",\"filename\":\"pr.md\",\"mode\":\"overwrite\"}],[\"std::exec\",{\"args\":[\"pr\",\"comment\",\"5\",\"--body-file\",\"pr.md\"],\"command\":\"gh\",\"cwd\":\"F\",\"stdin\":\"\",\"timeout\":0}]],\"echo new > pr.md && gh pr comment 5 --body-file pr.md\",[],null],[\"narrow\",[[\"std::exec\",{\"args\":[\"pr\",\"comment\",\"5\",\"--body-file\",\"pr.md\"],\"command\":\"gh\",\"cwd\":\"F\",\"stdin\":\"\",\"timeout\":0}],[\"std::write\",{\"content\":\"\",\"dir\":\"F\",\"filename\":\"pr.md\",\"mode\":\"overwrite\"}]],\"gh pr comment 5 --body-file pr.md > pr.md\",[],null],[\"narrow\",[[\"std::git::switch\",{\"branch\":\"other\",\"create\":false,\"cwd\":\"F\"}],[\"std::exec\",{\"args\":[\"pr\",\"comment\",\"5\",\"--repo\",\"o/r\",\"--body-file\",\"pr.md\"],\"command\":\"gh\",\"cwd\":\"F\",\"stdin\":\"\",\"timeout\":0}]],\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks switch other && gh pr comment 5 --repo o/r --body-file pr.md\",[],null],[\"narrow\",[[\"std::git::stashPop\",{\"cwd\":\"F\"}],[\"std::exec\",{\"args\":[\"pr\",\"comment\",\"5\",\"--repo\",\"o/r\",\"--body-file\",\"pr.md\"],\"command\":\"gh\",\"cwd\":\"F\",\"stdin\":\"\",\"timeout\":0}]],\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks stash pop && gh pr comment 5 --repo o/r --body-file pr.md\",[],null],[\"narrow\",[[\"std::git::status\",{\"cwd\":\"F\"}],[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}],[\"std::github::issueComment\",{\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status && gh pr comment 5 --body-file 'F/pr.md' --repo github.com/o/r\",[],null]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostBodyReachesGh",
+      "description": "With a fake gh that prints its arguments, a body holding a quote, and one holding `$(rm -rf ~)` and a line break, reach gh exactly as the payload shows them.",
+      "input": "",
+      "expectedOutput": "[[\"success\",\"pr\\ncomment\\n5\\n--body\\nDon't\\n--repo\\ngithub.com/o/r\\n\"],[\"success\",\"pr\\ncomment\\n5\\n--body\\nDo not $(rm -rf ~)\\nok\\n--repo\\ngithub.com/o/r\\n\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostStepsRun",
+      "description": "With a fake gh that prints its arguments, a file-backed post after a write (asking std::exec) and one after a read (typed) each pass the check the runner makes just before the step, so both lines run to the end.",
+      "input": "",
+      "expectedOutput": "[[\"success\",\"pr\\ncomment\\n5\\n--repo\\no/r\\n--body-file\\npr.md\\n\"],[\"success\",\"new\\npr\\ncomment\\n5\\n--body-file\\nF/pr.md\\n--repo\\ngithub.com/o/r\\n\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostsFallBack",
+      "description": "A post the rule can't describe asks std::exec, as it did before the rule: --body and --body-file together, neither, --web, --editor, --edit-last, no number, two numbers, `gh issue create` with no --title or with --milestone, `gh pr review` with no mode or two, the letter `-a`, and a body file starting with `~`. `--body-file -` can't be parsed, and a --jq that reads the environment makes the line broad.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"issue\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"issue\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"issue\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"unparseable\",\"Unexpected input after commands: \\\"-\\\"\"],\"broad\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostBodyFilePreview",
+      "description": "A post from a body file asks the file's std::read first. Once that is approved, the post's question shows the start of the file's text after its name: the whole of a short file, the first 500 characters and an ellipsis of a long one, and no text for a file that is not text. When the read is rejected, no other question is asked and no message holds the file's text.",
+      "input": "",
+      "expectedOutput": "[[[\"std::read\",\"Are you sure you want to read this file?\"],[\"std::github::prReview\",\"Review o/r#5: comment, with this text from pr.md:\\nTwo nits.\\nThe rest is fine.\"]],true,false,[\"std::github::issueComment\",\"Comment on o/r#7, with its text from blob.bin, which is not text\"],[\"std::read\"],0]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostsUnderRecommended",
+      "description": "recommended approves none of the posts: each of issueComment, prReview, prApprove and issueCreate is still asked.",
+      "input": "",
+      "expectedOutput": "[[\"std::github::issueComment\",\"propagate\"],[\"std::github::prReview\",\"propagate\"],[\"std::github::prApprove\",\"propagate\"],[\"std::github::issueComment\",\"propagate\"],[\"std::github::issueCreate\",\"propagate\"]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -2314,7 +2380,7 @@
     },
     {
       "nodeName": "ghApiReads",
-      "description": "A gh api GET on one of six paths raises the read effect of the typed tool that reads the same data, and runs a path safeBash writes, with the repository and both paging values filled in and the host pinned. {owner} and {repo} are filled from origin or a lookup. An issue path also asks prGet, because the number may be a pull request.",
+      "description": "A gh api GET on one of the read paths raises the read effect of the typed tool that reads the same data, and runs a path safeBash writes, with the repository and both paging values filled in and the host pinned. {owner} and {repo} are filled from origin or a lookup. An issue path also asks prGet, because the number may be a pull request.",
       "input": "",
       "expectedOutput": "[[\"narrow\",[[\"std::github::prReviewCommentList\",{\"owner\":\"\",\"repo\":\"\",\"number\":5,\"perPage\":30,\"page\":1}]],\"gh api --hostname github.com --method GET 'repos///pulls/5/comments?per_page=30&page=1'\",[\"/repo\"],null],[\"narrow\",[[\"std::github::prReviewCommentList\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":5,\"perPage\":30,\"page\":1}]],\"gh api --hostname github.com --method GET 'repos/o/r/pulls/5/comments?per_page=30&page=1'\",[],null],[\"narrow\",[[\"std::github::prFiles\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":5,\"perPage\":100,\"page\":2}]],\"gh api --hostname github.com --method GET 'repos/o/r/pulls/5/files?per_page=100&page=2'\",[],null],[\"narrow\",[[\"std::github::issueGet\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":7}],[\"std::github::prGet\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":7}]],\"gh api --hostname github.com --method GET 'repos/o/r/issues/7'\",[],null],[\"narrow\",[[\"std::github::prGet\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":5}]],\"gh api --hostname github.com --method GET 'repos/o/r/pulls/5'\",[],null],[\"narrow\",[[\"std::github::prReviewList\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":5,\"perPage\":30,\"page\":1}]],\"gh api --hostname github.com --method GET 'repos/o/r/pulls/5/reviews?per_page=30&page=1'\",[],null],[\"narrow\",[[\"std::github::issueCommentList\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":7,\"perPage\":30,\"page\":3}]],\"gh api --hostname github.com --method GET 'repos/o/r/issues/7/comments?per_page=30&page=3'\",[],null],[\"narrow\",[[\"std::github::prGet\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":5}]],\"gh api --hostname github.com --method GET 'repos/o/r/pulls/5'\",[],null],[\"narrow\",[[\"std::github::prGet\",{\"owner\":\"o\",\"repo\":\"r\",\"number\":5}]],\"gh api --hostname github.com --method GET 'repos/o/r/pulls/5'\",[],null]]",
       "evaluationCriteria": [
@@ -2325,9 +2391,9 @@
     },
     {
       "nodeName": "ghApiStaysBroad",
-      "description": "A gh api line the rule cannot describe asks std::bash, with the reason: an unquoted ?, a field flag, a method other than GET or given twice, --paginate, --hostname, a header, --jq, a path that is not one of the six reads, no path, or two paths.",
+      "description": "A gh api line the rule cannot describe asks std::bash, with the reason: an unquoted ?, a field flag, a method other than GET or given twice, --paginate of one item or with a query string, --slurp, --hostname, a header, a --jq that reads the environment, a path that is not one of the reads, no path, or two paths.",
       "input": "",
-      "expectedOutput": "[[\"broad\",[\"unrecognized\",\"a glob in a gh line can expand to a flag, such as --jq\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh takes `--method` only once\"]],[\"broad\",[\"unrecognized\",\"gh does not take `--paginate`\"]],[\"broad\",[\"unrecognized\",\"gh does not take `--hostname`\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-H`\"]],[\"broad\",[\"unrecognized\",\"gh does not take `--jq`\"]],[\"broad\",[\"unrecognized\",\"gh api has a rule for repos/OWNER/REPO/pulls/N with nothing, /files, /reviews, or /comments after it, and repos/OWNER/REPO/issues/N with nothing or /comments after it. Got \\\"user\\\".\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh api has a rule for repos/OWNER/REPO/pulls/N with nothing, /files, /reviews, or /comments after it, and repos/OWNER/REPO/issues/N with nothing or /comments after it. Got \\\"repos/o/r/pulls/5/merge\\\".\"]],[\"broad\",[\"unrecognized\",\"`gh api` takes one path\"]],[\"broad\",[\"unrecognized\",\"`gh api` takes one path\"]],[\"broad\",[\"unrecognized\",\"gh api with a method other than GET has no rule\"]],[\"broad\",[\"unrecognized\",\"gh api with a method other than GET has no rule\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh api with a method other than GET has no rule\"]]]",
+      "expectedOutput": "[[\"broad\",[\"unrecognized\",\"a glob in a gh line can expand to a flag, such as --jq\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh takes `--method` only once\"]],[\"broad\",[\"unrecognized\",\"gh api's --paginate reads every page of a list, and repos/o/r/pulls/5 reads one item.\"]],[\"broad\",[\"unrecognized\",\"gh does not take `--hostname`\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-H`\"]],[\"broad\",[\"unrecognized\",\"gh does not take `--slurp`\"]],[\"broad\",[\"unrecognized\",\"With --paginate, a gh api path takes no query string.\"]],[\"broad\",[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]],[\"broad\",[\"unrecognized\",\"gh api has a rule for these paths after repos/OWNER/REPO/: pulls/N, pulls/N/files, pulls/N/reviews, pulls/N/comments, issues/N, issues/N/comments, actions/runs/N, actions/runs/N/jobs, check-runs/N/annotations. Got \\\"repos/o/r/actions/runs/5/logs\\\".\"]],[\"broad\",[\"unrecognized\",\"gh api has a rule for these paths after repos/OWNER/REPO/: pulls/N, pulls/N/files, pulls/N/reviews, pulls/N/comments, issues/N, issues/N/comments, actions/runs/N, actions/runs/N/jobs, check-runs/N/annotations. Got \\\"user\\\".\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh api has a rule for these paths after repos/OWNER/REPO/: pulls/N, pulls/N/files, pulls/N/reviews, pulls/N/comments, issues/N, issues/N/comments, actions/runs/N, actions/runs/N/jobs, check-runs/N/annotations. Got \\\"repos/o/r/pulls/5/merge\\\".\"]],[\"broad\",[\"unrecognized\",\"`gh api` takes one path\"]],[\"broad\",[\"unrecognized\",\"`gh api` takes one path\"]],[\"broad\",[\"unrecognized\",\"gh api with a method other than GET has no rule\"]],[\"broad\",[\"unrecognized\",\"gh api with a method other than GET has no rule\"]],[\"broad\",[\"unrecognized\",\"gh does not take `-f`\"]],[\"broad\",[\"unrecognized\",\"gh api with a method other than GET has no rule\"]]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -2339,6 +2405,72 @@
       "description": "The gh api command that runs names the repository the lookup found and the paging the payload shows. A fake gh prints its arguments.",
       "input": "",
       "expectedOutput": "[\"success\",\"api\\n--hostname\\ngithub.com\\n--method\\nGET\\nrepos/egonSchiele/agency-lang/pulls/5/comments?per_page=30&page=1\\n\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghTraceLines",
+      "description": "The four gh lines a pull request review wrote (Perry trace 441vjEL0k_9FxIcWPhf8y) are all narrow. `gh api .../pulls/N/files --paginate --jq` with string interpolation asks prFiles for every page, its interpolations checked like the rest of the expression. `gh run view N --log-failed` asks runLog with failedOnly, `gh run view N --json ...` and the `gh api` read of its jobs with a checked --jq ask runGet and runJobs, and `gh api` of a check run's annotations asks checkRunAnnotations.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::github::prFiles\",{\"number\":233,\"owner\":\"o\",\"page\":1,\"perPage\":0,\"repo\":\"r\"}]],\"gh api --hostname github.com --method GET --paginate '--jq=.[] | \\\"=== \\\\(.filename) (\\\\(.status)) ===\\\\n\\\\(.patch // \\\"(no patch)\\\")\\\\n\\\"' 'repos/o/r/pulls/233/files'\",[],null],[\"narrow\",[[\"std::github::runLog\",{\"failedOnly\":true,\"owner\":\"o\",\"repo\":\"r\",\"runId\":48481955315}]],\"gh run view 48481955315 --log-failed --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::runGet\",{\"owner\":\"o\",\"repo\":\"r\",\"runId\":48481955315}],[\"std::github::runJobs\",{\"owner\":\"o\",\"page\":1,\"perPage\":30,\"repo\":\"r\",\"runId\":48481955315}]],\"gh run view 48481955315 --json=jobs,status,conclusion --repo github.com/o/r && gh api --hostname github.com --method GET '--jq=.jobs[] | {name, conclusion}' 'repos/o/r/actions/runs/48481955315/jobs?per_page=30&page=1'\",[],null],[\"narrow\",[[\"std::github::checkRunAnnotations\",{\"checkRunId\":148931454911,\"owner\":\"o\",\"page\":1,\"perPage\":30,\"repo\":\"r\"}]],\"gh api --hostname github.com --method GET 'repos/o/r/check-runs/148931454911/annotations?per_page=30&page=1'\",[],null]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghRuns",
+      "description": "`gh run view N` asks std::github::runGet, and with --log or --log-failed runLog. --verbose, --attempt and --exit-status are allowed. `gh run list` asks runList with its branch, workflow, status and limit (20 when none is given). `gh api` reads of a run and its jobs ask runGet and runJobs with their paging. `gh api --paginate` of a list asks for every page (perPage 0) and runs with no query string, and `gh api -q` runs its checked expression.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::github::runGet\",{\"owner\":\"o\",\"repo\":\"r\",\"runId\":5}]],\"gh run view 5 --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::runLog\",{\"failedOnly\":false,\"owner\":\"\",\"repo\":\"\",\"runId\":5}]],\"gh run view 5 --log --repo github.com//\",[\"/repo\"],null],[\"narrow\",[[\"std::github::runLog\",{\"failedOnly\":true,\"owner\":\"o\",\"repo\":\"r\",\"runId\":5}]],\"gh run view 5 --log-failed --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::runGet\",{\"owner\":\"o\",\"repo\":\"r\",\"runId\":5}]],\"gh run view 5 --verbose --exit-status --attempt=2 --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::runList\",{\"branch\":\"main\",\"limit\":20,\"owner\":\"o\",\"repo\":\"r\",\"status\":\"\",\"workflow\":\"\"}]],\"gh run list --branch=main --json=status '--jq=.[].status' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::runList\",{\"branch\":\"\",\"limit\":5,\"owner\":\"a\",\"repo\":\"b\",\"status\":\"failure\",\"workflow\":\"CI\"}]],\"gh run list --limit=5 --workflow=CI --status=failure --repo github.com/a/b\",[],null],[\"narrow\",[[\"std::github::runJobs\",{\"owner\":\"o\",\"page\":2,\"perPage\":50,\"repo\":\"r\",\"runId\":5}]],\"gh api --hostname github.com --method GET 'repos/o/r/actions/runs/5/jobs?per_page=50&page=2'\",[],null],[\"narrow\",[[\"std::github::runGet\",{\"owner\":\"o\",\"repo\":\"r\",\"runId\":5}]],\"gh api --hostname github.com --method GET 'repos/o/r/actions/runs/5'\",[],null],[\"narrow\",[[\"std::github::prFiles\",{\"number\":5,\"owner\":\"o\",\"page\":1,\"perPage\":0,\"repo\":\"r\"}]],\"gh api --hostname github.com --method GET --paginate 'repos/o/r/pulls/5/files'\",[],null],[\"narrow\",[[\"std::github::prGet\",{\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh api --hostname github.com --method GET --jq=.title 'repos/o/r/pulls/5'\",[],null]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghRunsFallBack",
+      "description": "A run line the rule can't describe asks std::exec, as it did before the rule: --job with or without a run number (gh reads the job's run and ignores the number), --log with --log-failed (gh refuses the pair), --web, the letter `-a`, a run that isn't a number, an unknown --json field, the letter `-b`, --user, a --limit over 100, `gh run rerun`, and `gh run watch`. A --jq that reads the environment makes the line broad.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"run\"]]],[\"unrecognized\",\"gh's --jq runs a program that can read the environment, and `env` is not a jq builtin with a rule\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghRunsUnderRecommended",
+      "description": "recommended approves every Actions read: runGet, runLog, runList, runJobs, and checkRunAnnotations.",
+      "input": "",
+      "expectedOutput": "[[\"std::github::runGet\",\"approve\"],[\"std::github::runLog\",\"approve\"],[\"std::github::runList\",\"approve\"],[\"std::github::runJobs\",\"approve\"],[\"std::github::checkRunAnnotations\",\"approve\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghApiPaginateRunsWhatItAsked",
+      "description": "With a fake gh that prints its arguments, `gh api ... --paginate --jq` runs with the host, GET, --paginate, the --jq expression, and the path with no paging.",
+      "input": "",
+      "expectedOutput": "[\"success\",\"api\\n--hostname\\ngithub.com\\n--method\\nGET\\n--paginate\\n--jq=.jobs[].name\\nrepos/o/r/actions/runs/5/jobs\\n\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghTraceJqRunsWhatItAsked",
+      "description": "With a fake gh that prints its arguments, the trace's `gh api ... --paginate --jq` line runs with its jq expression, quotes, backslashes and interpolations, exactly as the model wrote it.",
+      "input": "",
+      "expectedOutput": "[\"success\",\"api\\n--hostname\\ngithub.com\\n--method\\nGET\\n--paginate\\n--jq=.[] | \\\"=== \\\\(.filename) (\\\\(.status)) ===\\\\n\\\\(.patch // \\\"(no patch)\\\")\\\\n\\\"\\nrepos/o/r/pulls/233/files\\n\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

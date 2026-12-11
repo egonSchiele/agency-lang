@@ -110,7 +110,7 @@ import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from
 import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
 import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder, _cloneHost } from "agency-lang/stdlib-lib/gitNames.js"
 import { _worktreeTarget, _cloneTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
-import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath } from "agency-lang/stdlib-lib/safeBashGh.js"
+import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath, _ghBodyPreview } from "agency-lang/stdlib-lib/safeBashGh.js"
 import { _jqProblem } from "agency-lang/stdlib-lib/jqCheck.js"
 import { _ghResolveRepo } from "agency-lang/stdlib-lib/github/repo.js"
 import { _ghHasScopeQualifier } from "agency-lang/stdlib-lib/github/issues.js"
@@ -444,8 +444,9 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
   if (name.text == "grep") {
     return grepRule(command, line, readsStdin, redirect)
   }
-  // A gh read raises std::github. Every other gh line falls through to
-  // verbEffects and asks std::exec. The glob and --jq checks cover both.
+  // A gh read or post raises std::github. Every other gh line falls
+  // through to verbEffects and asks std::exec. The glob and --jq checks
+  // cover both.
   if (name.text == "gh") {
     if (ghHasGlob(command)) {
       return failure("a glob in a gh line can expand to a flag, such as --jq")
@@ -458,12 +459,10 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
       const gh = ghEffects(command, cwd, origin)?
       return success({ effects: [...gh.effects, ...redirect], command: withAssignments(gh.command, command.assignments) })
     }
-    // A `gh pr create` the rule can't describe falls through to std::exec.
-    if (ghIsPrCreate(command)) {
-      const created = ghPrCreateRule(command, cwd, origin)
-      if (created is success(rule)) {
-        return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
-      }
+    // A post or `gh pr create` the rule can't describe falls through to std::exec.
+    const ruled = ghExecFallbackRule(command, line, origin, redirect)
+    if (ruled is success(rule)) {
+      return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
     }
   }
   const effects = verbEffects(name.text, command, line, readsStdin, redirect)?
@@ -1054,7 +1053,11 @@ export type FlagSpec = {
    each table's checks were written for bare values. */
   quotedValues?: boolean;
   /** The valued flags that may be given more than once. */
-  repeatable?: string[]
+  repeatable?: string[];
+  /** The word after a valued flag is its value whatever it starts with,
+   as gh's flag parser reads it: `--body '- fixed the bug'`. Off unless a
+   table turns it on: most programs read a leading dash as an option. */
+  dashValues?: boolean
 }
 
 /** One valued flag and its value. `flag` is the letter for a short flag
@@ -1252,7 +1255,7 @@ def readFlagWord(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
         consumed: 1
       })
     }
-    const value = nextWordValue(verb, letter, next)
+    const value = nextWordValue(verb, letter, next, spec)
     if (isFailure(value)) {
       return value
     }
@@ -1282,7 +1285,7 @@ def readWholeWord(verb: string, word: FlagWord, next: Word | null, spec: FlagSpe
   if (!spec.valued.includes(name)) {
     return failure("${verb} does not take `${name}`")
   }
-  const value = nextWordValue(verb, name, next)
+  const value = nextWordValue(verb, name, next, spec)
   if (isFailure(value)) {
     return value
   }
@@ -1308,7 +1311,7 @@ def readLongFlag(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
     return failure("${verb} does not take `${written}`")
   }
   if (word.flagValue == null) {
-    const value = nextWordValue(verb, word.flagName, next)
+    const value = nextWordValue(verb, word.flagName, next, spec)
     if (isFailure(value)) {
       return value
     }
@@ -1328,24 +1331,27 @@ def readLongFlag(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
   })
 }
 
-def nextWordValue(verb: string, flag: string, next: Word | null): Result<string> {
+def nextWordValue(verb: string, flag: string, next: Word | null, spec: FlagSpec): Result<string> {
   """
-  Read the literal word after a valued flag, refusing a leading dash.
+  Read the literal word after a valued flag, refusing a leading dash unless the table takes one.
   """
   if (next == null) {
     return failure("${verb}'s `${flagDisplay(flag)}` needs a value")
   }
+  const dashValues = spec.dashValues == true
   // The parser represents a leading dash as a flag, including negative counts.
   if (next is { tag: "flag" }) {
+    if (dashValues && next.valueIsGlob != true) {
+      return success(renderFlag(next))
+    }
     return failure("the value of `${flagDisplay(flag)}` starts with a dash")
   }
   const text = literalWordText(next)
   if (text is failure(why)) {
     return failure("the value of `${flagDisplay(flag)}` is not literal")
   }
-  const dash = refuseQuotedOption(verb, next)
-  if (isFailure(dash)) {
-    return dash
+  if (!dashValues) {
+    refuseQuotedOption(verb, next)?
   }
   return success(text.value)
 }
@@ -2256,19 +2262,37 @@ def globTargetIn(text: string, cwd: string): Result<PathTarget | null> {
  (see `runBashStep`). `byBash` is true where bash is known to run the
  command, so the bash rules decide and the table of commands safeBash
  runs itself is not asked: inside a pipeline, which bash runs whole, and
- when a step bash runs is planned again. */
+ when a step bash runs is planned again. `changed` is true once an
+ earlier command asked anything but a read (`NO_CHANGE_EFFECTS`), so a
+ file a later command reads may differ from the file on disk now. */
 type LineState = {
   cwd: string;
   written: WritePayload[];
   made: string[];
   strict: boolean;
-  byBash: boolean
+  byBash: boolean;
+  changed: boolean
 }
 
 /* The state of a line before its first command. */
 def freshLine(cwd: string): LineState {
-  return { cwd: cwd, written: [], made: [], strict: false, byBash: false }
+  return { cwd: cwd, written: [], made: [], strict: false, byBash: false, changed: false }
 }
+
+/** The effects that change nothing: file reads, the environment, a line
+  that only reads, and the git and GitHub reads. A command that asks only
+  these cannot change a file a later command of the line reads. An
+  allowlist: any other effect counts as a change. */
+static const NO_CHANGE_EFFECTS: string[] = [
+  "std::read", "std::grep", "std::ls", "std::glob", "std::env", "std::bash::readonly",
+  "std::git::status", "std::git::log", "std::git::diff", "std::git::show", "std::git::blame",
+  "std::git::branchList", "std::git::remoteList", "std::git::stashList",
+  "std::github::prGet", "std::github::prList", "std::github::prDiff", "std::github::prFiles",
+  "std::github::prReviewList", "std::github::prReviewCommentList", "std::github::prChecks",
+  "std::github::issueGet", "std::github::issueList", "std::github::issueCommentList",
+  "std::github::issueSearch", "std::github::runGet", "std::github::runLog", "std::github::runJobs",
+  "std::github::runList", "std::github::checkRunAnnotations",
+]
 
 /* The same line, for a command bash is known to run. */
 def bashLine(line: LineState): LineState {
@@ -2290,10 +2314,12 @@ def strictLine(line: LineState): LineState {
 def afterCommand(line: LineState, effects: Effect[]): LineState {
   const writes: WritePayload[] = [effect.payload for effect in effects if effect.name == "std::write"]
   const folders: string[] = [effect.payload.dir for effect in effects if effect.name == "std::mkdir"]
+  const changes = [effect for effect in effects if !NO_CHANGE_EFFECTS.includes(effect.name)]
   return {
     ...line,
     written: [...line.written, ...writes],
-    made: [...line.made, ...folders]
+    made: [...line.made, ...folders],
+    changed: line.changed || changes.length > 0
   }
 }
 
@@ -4137,8 +4163,10 @@ def flagValues(values: FlagValue[], flags: string[]): string[] {
 //
 // A `gh` read raises the std::github read effect the typed tool raises for
 // the same data, and safeBash writes the gh command that runs, with the
-// repository spelled out. Only the reads in GH_VERBS are owned. Every other
-// gh subcommand, every write included, asks std::exec.
+// repository spelled out. The reads in GH_VERBS and `gh api` are owned. A
+// post (GH_POSTS) or `gh pr create` raises its std::github write effect
+// when its rule can describe it, and asks std::exec otherwise. Every other
+// gh subcommand asks std::exec.
 // ---------------------------------------------------------------------------
 
 /** How many items a gh list reads when no --limit is given. */
@@ -4184,8 +4212,9 @@ type GhRepoFlag = "base" | "filter"
 
 type GhVerb = {
   flags: FlagSpec;
-  /** "pull" or "issues" when the subcommand takes one number or URL. */
-  target: "pull" | "issues" | "none";
+  /** "pull" or "issues" when the subcommand takes one number or URL, and
+    "run" when it takes an Actions run number. */
+  target: "pull" | "issues" | "run" | "none";
   /** How many plain words it takes besides the target: search words. */
   words: CountRange;
   repoFlag: GhRepoFlag;
@@ -4231,6 +4260,19 @@ static const GH_SEARCH_ISSUE_FIELDS: string[] = [
   "id", "isLocked", "isPullRequest", "labels", "number", "repository", "state", "title",
   "updatedAt", "url",
 ]
+static const GH_RUN_FIELDS: string[] = [
+  "attempt", "conclusion", "createdAt", "databaseId", "displayTitle", "event", "headBranch",
+  "headSha", "jobs", "name", "number", "startedAt", "status", "updatedAt", "url",
+  "workflowDatabaseId", "workflowName",
+]
+static const GH_RUN_LIST_FIELDS: string[] = [
+  "attempt", "conclusion", "createdAt", "databaseId", "displayTitle", "event", "headBranch",
+  "headSha", "name", "number", "startedAt", "status", "updatedAt", "url", "workflowDatabaseId",
+  "workflowName",
+]
+
+/** How many runs `gh run list` reads when no --limit is given. */
+static const GH_RUN_LIST_DEFAULT_LIMIT = 20
 
 // The gh reads safeBash recognizes, keyed by the group and subcommand. The
 // flags are an allowlist. A flag that changes how a result is shown, or
@@ -4321,8 +4363,46 @@ static const GH_VERBS: Record<string, GhVerb> = {
     states: ["open", "closed"],
     jsonFields: GH_SEARCH_ISSUE_FIELDS,
     heavyFields: []
+  },
+  // `gh run view` and `gh run list` asked std::exec before their rows, so
+  // a spelling these can't describe still does (GH_EXEC_FALLBACK_ROWS).
+  // `--attempt`, `--branch` and `--status` go by their long names only:
+  // GH_LONG_NAMES gives `-a`, `-b` and `-s` to other flags. Left out:
+  // `--job` (gh 2.88.1 reads the job's run and ignores the run number, so
+  // the payload's runId would be wrong), `gh run watch` (runs until the run
+  // ends), `--user`, `--event`, `--commit`, `--created`, `--all`.
+  "run view": {
+    flags: {
+      plain: ["--exit-status", "v", "--verbose", "--log", "--log-failed"],
+      valued: [...GH_REPO_FLAGS, ...GH_JSON_FLAGS, "--attempt"],
+      optionsFirst: false
+    },
+    target: "run",
+    words: NONE,
+    repoFlag: "base",
+    states: [],
+    jsonFields: GH_RUN_FIELDS,
+    heavyFields: []
+  },
+  "run list": {
+    flags: {
+      plain: [],
+      valued: [...GH_REPO_FLAGS, ...GH_JSON_FLAGS, "--branch", "w", "--workflow", "--status", "L", "--limit"],
+      optionsFirst: false
+    },
+    target: "none",
+    words: NONE,
+    repoFlag: "base",
+    states: [],
+    jsonFields: GH_RUN_LIST_FIELDS,
+    heavyFields: []
   }
 }
+
+/** The rows added after their subcommand asked std::exec. A line one of
+  them can't describe asks std::exec as before, not std::bash, so a saved
+  std::exec rule for it keeps working. */
+static const GH_EXEC_FALLBACK_ROWS: string[] = ["run view", "run list"]
 
 /** Each short flag the gh tables list, and its long name. No letter means
   two things across the rows (checked against gh 2.88.1's --help). */
@@ -4343,7 +4423,10 @@ static const GH_LONG_NAMES: Record<string, string> = {
   t: "--title",
   b: "--body",
   F: "--body-file",
-  q: "--jq"
+  q: "--jq",
+  r: "--request-changes",
+  v: "--verbose",
+  w: "--workflow"
 }
 
 /** The reads of one pull request or issue that a view can ask for. */
@@ -4375,10 +4458,10 @@ static const ISSUE_VIEW_PLAIN_READS: GhRead[] = ["get", "comments"]
 /** The order a view's effects are raised in, whatever order the fields came in. */
 static const GH_READ_ORDER: GhRead[] = ["get", "files", "comments", "reviews", "checks"]
 
-/* The row a gh command names with its first two words, or null. A flag or
-  a quoted word in either place is no row: `gh -R o/r pr view 1` keeps
-  asking std::exec. */
-def ghVerbKey(command: SimpleCommand): string | null {
+/* The group and subcommand a gh command's first two words name, such as
+  "pr view", or null. A flag or a quoted word in either place names
+  none: `gh -R o/r pr view 1` keeps asking std::exec. */
+def ghKeyOf(command: SimpleCommand): string | null {
   const args = command.args
   if (args.length < 2) {
     return null
@@ -4388,15 +4471,22 @@ def ghVerbKey(command: SimpleCommand): string | null {
   if (group.tag != "literal" || sub.tag != "literal") {
     return null
   }
-  const key = "${group.text} ${sub.text}"
-  if (GH_VERBS[key] == null) {
+  return "${group.text} ${sub.text}"
+}
+
+/* The GH_VERBS row a gh command names with its first two words, or null. */
+def ghVerbKey(command: SimpleCommand): string | null {
+  const key = ghKeyOf(command)
+  if (key == null || GH_VERBS[key] == null) {
     return null
   }
   return key
 }
 
+/* Whether the gh rule owns the line: one it can't describe asks std::bash. */
 def ghOwns(command: SimpleCommand): boolean {
-  return ghVerbKey(command) != null || ghIsApi(command)
+  const key = ghVerbKey(command)
+  return (key != null && !GH_EXEC_FALLBACK_ROWS.includes(key)) || ghIsApi(command)
 }
 
 /* `gh api`, whose rule reads a path where the other rows read a subcommand.
@@ -4448,6 +4538,7 @@ static const JQ_JOINED = "--jq="
 // not a flag waiting for its value (`endsGhFlags`).
 def ghJqProblem(command: SimpleCommand): string {
   const args = command.args
+  const dashValued = ghDashValueFlags(command)
   let index = 0
   while (index < args.length) {
     const text = ghArgText(args[index])
@@ -4464,9 +4555,47 @@ def ghJqProblem(command: SimpleCommand): string {
         return "${JQ_READS_ENVIRONMENT}, and ${problem}"
       }
     }
+    // gh reads the word after a flag that takes a value as that value, so
+    // `--body '- fixed the queue'` is a body, not a group of short flags.
+    // Only for a row whose rule reads it the same way (`dashValues`).
+    if (takesNextWord(args[index], dashValued)) {
+      index = index + 2
+      continue
+    }
     index = index + 1
   }
   return ""
+}
+
+/* The flags of the gh write whose rule reads a value that starts with a
+  dash (`dashValues`): `gh pr create` or a GH_POSTS row. null for any
+  other line, where the check reads every word. */
+def ghDashValueFlags(command: SimpleCommand): FlagSpec | null {
+  const key = ghKeyOf(command)
+  if (key == "pr create") {
+    return GH_PR_CREATE_FLAGS
+  }
+  if (key != null && GH_POSTS[key] != null) {
+    const post: GhPost = GH_POSTS[key]
+    return post.flags
+  }
+  return null
+}
+
+/* Whether `word` is one of `spec`'s valued flags written alone, so gh
+  takes the next word as its value. */
+def takesNextWord(word: Word, spec: FlagSpec | null): boolean {
+  if (spec == null) {
+    return false
+  }
+  if (!(word is { tag: "flag" }) || word.flagValue != null) {
+    return false
+  }
+  const name = word.flagName
+  if (name.startsWith("--")) {
+    return spec.valued.includes(name)
+  }
+  return name.length == 2 && spec.valued.includes(name.slice(1))
 }
 
 /* Whether the `--` at `index` ends gh's flags: the word before it is not a
@@ -4664,11 +4793,11 @@ def ghValueOf(values: FlagValue[], flag: string, fallback: string): string {
 }
 
 /** How many items a list reads: --limit, from 1 to the most GitHub returns
-  in one page, or gh's default. */
-def ghLimit(values: FlagValue[]): Result<number> {
+  in one page, or gh's default for the subcommand. */
+def ghLimit(values: FlagValue[], fallback: number): Result<number> {
   const given = flagValues(values, ["--limit"])
   if (given.length == 0) {
-    return success(GH_DEFAULT_LIMIT)
+    return success(fallback)
   }
   const limit = if (isDigits(given[0])) then digitsValue(given[0]) else 0
   if (limit < 1 || limit > GITHUB_MAX_PER_PAGE) {
@@ -4716,7 +4845,7 @@ def ghPayloads(key: string, verb: GhVerb, split: SplitArgs, target: GhTarget | n
   const values = split.values
   const number = if (target == null) then 0 else target.number
   const state = ghValueOf(values, "--state", "open")
-  const limit = ghLimit(values)?
+  const limit = ghLimit(values, GH_DEFAULT_LIMIT)?
   const fields = ghJsonFields(values)
   return match(key) {
     "pr view" => success([ghPullRead(read, number, repo) for read in ghViewReads(fields, PR_VIEW_FIELD_READS, PR_VIEW_PLAIN_READS)])
@@ -4752,8 +4881,49 @@ def ghPayloads(key: string, verb: GhVerb, split: SplitArgs, target: GhTarget | n
       }
     ])
     "search issues" => ghSearchEffects(words, split, limit, repo)
+    "run view" => ghRunViewEffects(split.plain, number, repo)
+    "run list" => ghRunListEffects(values, repo)
     _ => failure("no rule for `gh ${key}`")
   }
+}
+
+/* `gh run view N` reads the run, or with --log or --log-failed its log.
+  gh refuses the two together ("specify only one of --log or
+  --log-failed"), so the pair has no rule. */
+def ghRunViewEffects(plain: string[], runId: number, repo: GhResolved): Result<Effect[]> {
+  const full = plain.includes("--log")
+  const failedOnly = plain.includes("--log-failed")
+  if (full && failedOnly) {
+    return failure("`gh run view` takes one of --log or --log-failed")
+  }
+  if (full || failedOnly) {
+    return success([
+      {
+        name: "std::github::runLog",
+        payload: { owner: repo.owner, repo: repo.repo, runId: runId, failedOnly: failedOnly },
+        lookup: repo.lookup
+      }
+    ])
+  }
+  return success([{ name: "std::github::runGet", payload: { owner: repo.owner, repo: repo.repo, runId: runId }, lookup: repo.lookup }])
+}
+
+def ghRunListEffects(values: FlagValue[], repo: GhResolved): Result<Effect[]> {
+  const limit = ghLimit(values, GH_RUN_LIST_DEFAULT_LIMIT)?
+  return success([
+    {
+      name: "std::github::runList",
+      payload: {
+        owner: repo.owner,
+        repo: repo.repo,
+        branch: ghValueOf(values, "--branch", ""),
+        workflow: ghValueOf(values, "--workflow", ""),
+        status: ghValueOf(values, "--status", ""),
+        limit: limit
+      },
+      lookup: repo.lookup
+    }
+  ])
 }
 
 // The payload's query is the query gh sends, so a handler that reads it
@@ -4889,10 +5059,13 @@ def ghCommand(key: string, verb: GhVerb, split: SplitArgs, target: GhTarget | nu
 static const GH_PR_CREATE_FLAGS: FlagSpec = {
   plain: ["d", "--draft"],
   valued: [...GH_REPO_FLAGS, "t", "--title", "b", "--body", "F", "--body-file", "B", "--base", "H", "--head"],
-  optionsFirst: false
+  optionsFirst: false,
+  dashValues: true
 }
-static const GH_PR_CREATE_VERB: GhVerb = {
-  flags: GH_PR_CREATE_FLAGS,
+/** The row ghCheckValues and ghRepoFor read for a gh write: no --state,
+  no --json, and a --repo naming the repository it writes to. */
+static const GH_WRITE_VERB: GhVerb = {
+  flags: { plain: [], valued: [], optionsFirst: false },
   target: "none",
   words: NONE,
   repoFlag: "base",
@@ -4901,15 +5074,31 @@ static const GH_PR_CREATE_VERB: GhVerb = {
   heavyFields: []
 }
 
-/* Whether the command is `gh pr create`, with both words plain. */
-def ghIsPrCreate(command: SimpleCommand): boolean {
-  const args = command.args
-  if (args.length < 2) {
-    return false
+/** The flags whose value is free text, written back single-quoted. They
+  skip ghCheckValues: they are neither a list nor a search. */
+static const GH_FREE_TEXT_FLAGS: string[] = ["--title", "--body"]
+
+/* The rule for a gh subcommand that asked std::exec before it had one:
+  `gh pr create`, a GH_POSTS row, or a GH_EXEC_FALLBACK_ROWS read. A
+  failure means the line asks std::exec, as it did before the rule, so a
+  saved std::exec rule for it keeps working. `redirect` is what the
+  command's own redirects ask. */
+def ghExecFallbackRule(command: SimpleCommand, line: LineState, origin: GhRepo | null, redirect: Effect[]): Result<GhRule> {
+  const cwd = line.cwd
+  const key = ghKeyOf(command)
+  if (key == "pr create") {
+    return ghPrCreateRule(command, cwd, origin)
   }
-  const group = args[0]
-  const sub = args[1]
-  return group is { tag: "literal", text: "pr" } && sub is { tag: "literal", text: "create" }
+  if (key != null && GH_POSTS[key] != null) {
+    // The files this command's redirects write, which the shell opens
+    // before gh starts.
+    const redirected = afterCommand(freshLine(cwd), redirect).written
+    return ghPostRule(key, command, cwd, origin, { changedBefore: line.changed, redirected: redirected })
+  }
+  if (key != null && GH_EXEC_FALLBACK_ROWS.includes(key)) {
+    return ghEffects(command, cwd, origin)
+  }
+  return failure("no rule for this gh command")
 }
 
 def ghPrCreateRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
@@ -4936,28 +5125,39 @@ def ghPrCreateRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): 
   }
   // The title and body are free text, written back single-quoted; only
   // --repo goes through the value checks the reads use.
-  ghCheckValues("pr create", GH_PR_CREATE_VERB, [entry for entry in values if entry.flag == "--repo"])?
-  const repo = ghRepoFor(GH_PR_CREATE_VERB, values, null, cwd, origin)?
-  let bodyFile = ""
-  let reads: Effect[] = []
-  if (files.length == 1) {
-    const read = ghBodyFileRead(files[0], cwd)?
-    bodyFile = joinPath(read.dir, read.filename)
-    reads = [readEffect(read)]
-  }
-  const body = if (bodies.length == 1) then bodies[0] else ""
+  ghCheckValues("pr create", GH_WRITE_VERB, [entry for entry in values if entry.flag == "--repo"])?
+  const repo = ghRepoFor(GH_WRITE_VERB, values, null, cwd, origin)?
+  const text = ghBodyText(bodies, files, cwd)?
   const payload: GhPrCreatePayload = {
     owner: repo.owner,
     repo: repo.repo,
     base: base,
     head: head,
     title: titles[0],
-    body: body,
-    bodyFile: bodyFile,
+    body: text.body,
+    bodyFile: text.bodyFile,
     draft: split.plain.includes("--draft")
   }
   const created: Effect = { name: "std::github::prCreate", payload: payload, lookup: repo.lookup }
-  return success({ effects: [created, ...reads], command: ghPrCreateCommand(payload, command.redirects) })
+  return success({ effects: [created, ...text.reads], command: ghPrCreateCommand(payload, command.redirects) })
+}
+
+/** The text a gh write posts: `body`, or the resolved path of the file it
+  comes from in `bodyFile`, with the std::read of that file in `reads`. */
+type GhBodyText = {
+  body: string;
+  bodyFile: string;
+  reads: Effect[]
+}
+
+/* The text from the one --body or --body-file the caller already checked
+  was given. */
+def ghBodyText(bodies: string[], files: string[], cwd: string): Result<GhBodyText> {
+  if (files.length == 0) {
+    return success({ body: bodies[0], bodyFile: "", reads: [] })
+  }
+  const read = ghBodyFileRead(files[0], cwd)?
+  return success({ body: "", bodyFile: joinPath(read.dir, read.filename), reads: [readEffect(read)] })
 }
 
 /* The file --body-file names, as a std::read payload. gh reads stdin for
@@ -5007,25 +5207,258 @@ def singleQuotedOf(text: string): Word {
   return { tag: "singleQuoted", text: text }
 }
 
+// `gh pr comment`, `gh pr review`, `gh issue comment` and `gh issue
+// create` post text to GitHub. Each asks the std::github effect its typed
+// tool raises, which a person can approve for one repository from now on.
+// They are not GH_VERBS rows: as for `gh pr create`, a spelling ghPostRule
+// can't describe asks std::exec, as every post did before the rule, so a
+// saved std::exec rule for it keeps working. A post takes exactly one of
+// --body and --body-file. Left out: --web, --editor, --edit-last,
+// --delete-last, --create-if-none, --yes, --template, --project,
+// --milestone, --recover, and on `pr review` the letters `-a` and `-c`,
+// which GH_LONG_NAMES gives to --assignee and --comments.
+
+/** One thing a post can ask: a std::github post effect, with the review
+  event for prReview ("" for the others), and the flag that picks it. A
+  `flag` of "" needs no flag: the row asks this whatever is given. */
+type GhPostMode = {
+  flag: string;
+  effect: "issueComment" | "prReview" | "prApprove" | "issueCreate";
+  event: string
+}
+
+type GhPost = {
+  flags: FlagSpec;
+  /** "pull" or "issues" when it takes one number or URL. */
+  target: "pull" | "issues" | "none";
+  /** What it asks. Exactly one must apply: the one with no flag, or the
+    one whose flag was given. */
+  modes: GhPostMode[];
+  /** The valued flags it can't go without, besides the body. With no
+    --title, `gh issue create` opens an editor. */
+  required: string[]
+}
+
+static const GH_BODY_FLAGS: string[] = ["b", "--body", "F", "--body-file"]
+
+// Every post's flags take a value that starts with a dash (`dashValues`),
+// as gh reads them: a body is often a Markdown list, `--body '- fixed it'`.
+static const GH_POSTS: Record<string, GhPost> = {
+  "pr comment": {
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false, dashValues: true },
+    target: "pull",
+    modes: [{ flag: "", effect: "issueComment", event: "" }],
+    required: []
+  },
+  "pr review": {
+    flags: { plain: ["--approve", "--comment", "r", "--request-changes"], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false, dashValues: true },
+    target: "pull",
+    modes: [
+      { flag: "--approve", effect: "prApprove", event: "" },
+      { flag: "--comment", effect: "prReview", event: "COMMENT" },
+      { flag: "--request-changes", effect: "prReview", event: "REQUEST_CHANGES" },
+    ],
+    required: []
+  },
+  "issue comment": {
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false, dashValues: true },
+    target: "issues",
+    modes: [{ flag: "", effect: "issueComment", event: "" }],
+    required: []
+  },
+  "issue create": {
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS, "t", "--title", "l", "--label", "a", "--assignee"], optionsFirst: false, dashValues: true },
+    target: "none",
+    modes: [{ flag: "", effect: "issueCreate", event: "" }],
+    required: ["--title"]
+  }
+}
+
+/** What can change a post's body file between the plan and gh reading
+  it: an earlier command of the line that asked anything but a read, and
+  the files this command's own redirects write. */
+type GhPostLine = {
+  changedBefore: boolean;
+  redirected: WritePayload[]
+}
+
+def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo | null, around: GhPostLine): Result<GhRule> {
+  """
+  Classify a gh post: a std::read of its body file, the std::github effect it asks, and the gh command safeBash runs for it.
+  """
+  const post: GhPost = GH_POSTS[key]
+  const split = ghLongFlags(splitFlags("gh ${key}", gitWordsCommand(command.args.slice(2)), post.flags)?)?
+  const target = ghPostTarget(key, post, split.positionals)?
+  const modes = [mode for mode in post.modes if mode.flag == "" || split.plain.includes(mode.flag)]
+  if (modes.length != 1) {
+    return failure("`gh ${key}` needs exactly one of ${[mode.flag for mode in post.modes].join(", ")}")
+  }
+  const values = split.values
+  for (flag in post.required) {
+    if (flagValues(values, [flag]).length == 0) {
+      return failure("`gh ${key}` needs ${flag}")
+    }
+  }
+  const bodies = flagValues(values, ["--body"])
+  const files = flagValues(values, ["--body-file"])
+  if (bodies.length + files.length != 1) {
+    return failure("`gh ${key}` needs one of --body or --body-file")
+  }
+  ghCheckValues(key, GH_WRITE_VERB, [entry for entry in values if !GH_FREE_TEXT_FLAGS.includes(entry.flag)])?
+  const repo = ghRepoFor(GH_WRITE_VERB, values, target, cwd, origin)?
+  const text = ghBodyText(bodies, files, cwd)?
+  // The question shows the file's text as it is now. A file-backed post
+  // keeps its typed question only when nothing on the line before gh can
+  // change that file: every earlier effect is a read (`git switch`, `git
+  // stash pop` or a write are not), and no redirect of its own writes it.
+  if (text.bodyFile != "") {
+    if (around.changedBefore) {
+      return failure("an earlier command of the line can change `--body-file`'s file before gh reads it")
+    }
+    if ([write for write in around.redirected if joinPath(write.dir, write.filename) == text.bodyFile].length > 0) {
+      return failure("the command's redirect writes `--body-file`'s file before gh reads it")
+    }
+  }
+  const number = if (target == null) then 0 else target.number
+  const posted = ghPostEffect(modes[0], number, text, values, repo)
+  // The read is asked first, so the post's question, which shows the
+  // file's text, is built only once that read is approved.
+  return success({ effects: [...text.reads, posted], command: ghPostCommand(key, number, modes[0].flag, values, text.bodyFile, repo, command.redirects) })
+}
+
+/* The pull request or issue a post names, or null for a row that takes
+  none. With no number, gh picks one the payload could not show. */
+def ghPostTarget(key: string, post: GhPost, words: Word[]): Result<GhTarget | null> {
+  if (post.target == "none") {
+    if (words.length > 0) {
+      return failure("`gh ${key}` takes no words besides its flags")
+    }
+    return success(null)
+  }
+  if (words.length != 1) {
+    return failure("`gh ${key}` takes one number or URL")
+  }
+  const text = literalWordText(words[0])?
+  const target: GhTarget = try _ghParseTarget(text, post.target)?
+  return success(target)
+}
+
+/* The one place a post's payload is built, one arm per effect, with the
+  fields its std::github effect declares. */
+def ghPostEffect(mode: GhPostMode, number: number, text: GhBodyText, values: FlagValue[], repo: GhResolved): Effect {
+  return match(mode.effect) {
+    "issueComment" => ({
+      name: "std::github::issueComment",
+      payload: { owner: repo.owner, repo: repo.repo, number: number, body: text.body, bodyFile: text.bodyFile },
+      lookup: repo.lookup
+    })
+    "prReview" => ({
+      name: "std::github::prReview",
+      payload: { owner: repo.owner, repo: repo.repo, number: number, event: mode.event, body: text.body, bodyFile: text.bodyFile, comments: [] },
+      lookup: repo.lookup
+    })
+    "prApprove" => ({
+      name: "std::github::prApprove",
+      payload: { owner: repo.owner, repo: repo.repo, number: number, body: text.body, bodyFile: text.bodyFile },
+      lookup: repo.lookup
+    })
+    "issueCreate" => ({
+      name: "std::github::issueCreate",
+      payload: {
+        owner: repo.owner,
+        repo: repo.repo,
+        title: ghValueOf(values, "--title", ""),
+        body: text.body,
+        bodyFile: text.bodyFile,
+        labels: ghListValue(values, "--label"),
+        assignees: ghListValue(values, "--assignee")
+      },
+      lookup: repo.lookup
+    })
+  }
+}
+
+// Assembled from checked data, as ghPrCreateCommand is: long flag names,
+// every value single-quoted so bash passes it unchanged, the body file by
+// its resolved path, and --repo naming the host. On a first pass with a
+// lookup pending the pair is empty; that text never runs.
+def ghPostCommand(key: string, number: number, modeFlag: string, values: FlagValue[], bodyFile: string, repo: GhResolved, redirects: Redirect[]): SimpleCommand {
+  const numberWords: Word[] = if (number == 0) then [] else [literalWordOf("${number}")]
+  const mode: Word[] = if (modeFlag == "") then [] else [flagWordOf(modeFlag)]
+  let flags: Word[] = []
+  for (entry in values) {
+    if (entry.flag != "--repo") {
+      const value = if (entry.flag == "--body-file") then bodyFile else entry.value
+      flags = [...flags, flagWordOf(entry.flag), singleQuotedOf(value)]
+    }
+  }
+  return {
+    tag: "simpleCommand",
+    assignments: [],
+    command: GH_WORD,
+    args: [
+      ...[literalWordOf(part) for part in key.split(" ")],
+      ...numberWords,
+      ...mode,
+      ...flags,
+      flagWordOf("--repo"),
+      literalWordOf("github.com/${repo.owner}/${repo.repo}"),
+    ],
+    redirects: redirects
+  }
+}
+
+/** How much of a body file's text a post's question shows. */
+static const BODY_PREVIEW_CHARS = 500
+
+// A post from a file shows the start of its text in the question, because
+// a write effect carries the text about to be posted. ghPostRule puts the
+// file's std::read before the post, and raiseAll stops at the first
+// rejection, so this runs only after that read was approved. The text is
+// shown only to the person answering, never to the model. A file that is
+// not text shows none. gh reads the file again when it runs, so a file
+// changed after the approval posts text the person did not see.
+@capabilities(fileRead)
+def bodyFilePreview(bodyFile: string): string {
+  if (bodyFile == "") {
+    return ""
+  }
+  const name = lastSegment(bodyFile)
+  const preview = try _ghBodyPreview(parentOf(bodyFile), name, BODY_PREVIEW_CHARS)
+  if (preview is failure(why)) {
+    return ", with its text from ${name}, which could not be read"
+  }
+  const found: any = preview.value
+  if (found == null) {
+    return ", with its text from ${name}, which is not text"
+  }
+  const more = if (found.more) then "…" else ""
+  return ", with this text from ${name}:\n${found.text}${more}"
+}
+
 // `gh api` is the one gh command where the model writes the web request
-// itself. A GET of six paths has a rule (_ghParseApiPath in
+// itself. A GET of a few paths has a rule (_ghParseApiPath in
 // lib/stdlib/safeBashGh.ts holds them): a pull request, its files,
-// reviews, or review comments, an issue, or its comments. gh sends a GET
-// unless told otherwise, and switches to POST as soon as it is given a
-// field, so the only flag allowed is -X/--method GET. Left out:
-// -f/-F/--field/--raw-field/--input (they POST), --paginate and --slurp
-// (no bound on the requests), -H/--header, --hostname (safeBash writes its
-// own), -i/--include, --verbose, -p/--preview, --cache, --silent, and
-// --jq/--template.
-static const GH_API_FLAGS: FlagSpec = { plain: [], valued: ["X", "--method"], optionsFirst: false }
+// reviews, or review comments, an issue, or its comments, an Actions run
+// or its jobs, and a check run's annotations. gh sends a GET unless told
+// otherwise, and switches to POST as soon as it is given a field, so the
+// method flag may only say GET. `--paginate` reads every page of one of
+// the lists, which is bounded: each belongs to one pull request, issue,
+// run, or check run. `--jq` was checked by ghJqProblem, as on every gh
+// line. Left out: -f/-F/--field/--raw-field/--input (they POST),
+// --slurp, -H/--header, --hostname (safeBash writes its own),
+// -i/--include, --verbose, -p/--preview, --cache, --silent, and
+// --template.
+static const GH_API_FLAGS: FlagSpec = { plain: ["--paginate"], valued: ["X", "--method", "q", "--jq"], optionsFirst: false }
 
 static const GH_API_HOST: Word[] = [{ tag: "flag", flagName: "--hostname" }, { tag: "literal", text: "github.com" }]
 static const GH_API_GET: Word[] = [{ tag: "flag", flagName: "--method" }, { tag: "literal", text: "GET" }]
 
-/** One of the six `gh api` reads, as _ghParseApiPath returns it. owner and
-  repo are "" when the path used {owner} and {repo}. */
+/** One of the `gh api` reads, as _ghParseApiPath returns it. owner and
+  repo are "" when the path used {owner} and {repo}. `number` is the pull
+  request, issue, run, or check run. perPage 0 is every page. */
 type GhApiRead = {
-  endpoint: "prGet" | "prFiles" | "prReviewList" | "prReviewCommentList" | "issueGet" | "issueCommentList";
+  endpoint: "prGet" | "prFiles" | "prReviewList" | "prReviewCommentList" | "issueGet" | "issueCommentList" | "runGet" | "runJobs" | "checkRunAnnotations";
   owner: string;
   repo: string;
   number: number;
@@ -5045,9 +5478,11 @@ def ghApiRule(words: Word[], cwd: string, origin: GhRepo | null, redirects: Redi
     return failure("`gh api` takes one path")
   }
   const text = literalWordText(split.positionals[0])?
-  const read: GhApiRead = try _ghParseApiPath(text)?
+  const paginate = split.plain.includes("--paginate")
+  const read: GhApiRead = try _ghParseApiPath(text, paginate)?
   const repo = ghApiRepo(read, cwd, origin)
-  return success({ effects: ghApiEffects(read, repo)?, command: ghApiCommand(read, repo, redirects) })
+  const jq = [entry for entry in split.values if entry.flag == "--jq"]
+  return success({ effects: ghApiEffects(read, repo)?, command: ghApiCommand(read, repo, split.plain, jq, redirects) })
 }
 
 /* The repository a gh api path acts on: the names it holds, or with
@@ -5076,15 +5511,31 @@ def ghApiEffects(read: GhApiRead, repo: GhResolved): Result<Effect[]> {
     "prReviewCommentList" => success([{ name: "std::github::prReviewCommentList", payload: paged, lookup: repo.lookup }])
     "issueGet" => success([{ name: "std::github::issueGet", payload: one, lookup: repo.lookup }, { name: "std::github::prGet", payload: one, lookup: repo.lookup }])
     "issueCommentList" => success([{ name: "std::github::issueCommentList", payload: paged, lookup: repo.lookup }])
+    "runGet" => success([{ name: "std::github::runGet", payload: { owner: repo.owner, repo: repo.repo, runId: read.number }, lookup: repo.lookup }])
+    "runJobs" => success([
+      {
+        name: "std::github::runJobs",
+        payload: { owner: repo.owner, repo: repo.repo, runId: read.number, perPage: read.perPage, page: read.page },
+        lookup: repo.lookup
+      }
+    ])
+    "checkRunAnnotations" => success([
+      {
+        name: "std::github::checkRunAnnotations",
+        payload: { owner: repo.owner, repo: repo.repo, checkRunId: read.number, perPage: read.perPage, page: read.page },
+        lookup: repo.lookup
+      }
+    ])
     _ => failure("no rule for the gh api endpoint `${read.endpoint}`")
   }
 }
 
 // On a first pass with a lookup pending the names in the path are empty;
-// that text never runs.
-def ghApiCommand(read: GhApiRead, repo: GhResolved, redirects: Redirect[]): SimpleCommand {
+// that text never runs. `--paginate` and `--jq` are written back from what
+// ghLongFlags returned.
+def ghApiCommand(read: GhApiRead, repo: GhResolved, plain: string[], jq: FlagValue[], redirects: Redirect[]): SimpleCommand {
   """
-  Build the gh api command to run, with the host, the method, and the path written out.
+  Build the gh api command to run, with the host, the method, the checked flags, and the path written out.
   """
   return {
     tag: "simpleCommand",
@@ -5094,6 +5545,7 @@ def ghApiCommand(read: GhApiRead, repo: GhResolved, redirects: Redirect[]): Simp
       literalWordOf("api"),
       ...GH_API_HOST,
       ...GH_API_GET,
+      ...flagWords(plain, jq),
       { tag: "singleQuoted", text: _ghApiPath(read, repo.owner, repo.repo) },
     ],
     redirects: redirects
@@ -5963,6 +6415,7 @@ def runStepOf(source: Command, ran: Command, line: LineState, effects: Effect[],
     text: stepText(ran),
     effects: effects,
     readsStatus: readsAny(source, EXIT_STATUS),
+    afterChange: line.changed,
     inProcess: inProcess
   }])
 }
@@ -6843,7 +7296,7 @@ def waitsOnLookup(effects: Effect[], prefix: string): boolean {
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::github::issueComment, std::github::prReview, std::github::prApprove, std::github::issueCreate, std::github::runGet, std::github::runLog, std::github::runJobs, std::github::runList, std::github::checkRunAnnotations, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -8165,6 +8618,122 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       })
       return success(null)
     }
+    "std::github::issueComment" => {
+      const commentPreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::issueComment("Comment on ${effect.payload.owner}/${effect.payload.repo}#${effect.payload.number}${commentPreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        number: effect.payload.number,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::prReview" => {
+      const reviewKind = effect.payload.event.toLowerCase().replaceAll("_", " ")
+      const reviewPreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::prReview("Review ${effect.payload.owner}/${effect.payload.repo}#${effect.payload.number}: ${reviewKind}${reviewPreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        number: effect.payload.number,
+        event: effect.payload.event,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        comments: effect.payload.comments,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::prApprove" => {
+      const approvePreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::prApprove("Approve pull request ${effect.payload.owner}/${effect.payload.repo}#${effect.payload.number}${approvePreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        number: effect.payload.number,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::issueCreate" => {
+      const issuePreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::issueCreate("Open an issue on ${effect.payload.owner}/${effect.payload.repo}: ${effect.payload.title}${issuePreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        title: effect.payload.title,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        labels: effect.payload.labels,
+        assignees: effect.payload.assignees,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::runGet" => {
+      raise std::github::runGet("Read Actions run ${effect.payload.runId} on ${effect.payload.owner}/${effect.payload.repo}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        runId: effect.payload.runId,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::runLog" => {
+      const logKind = if (effect.payload.failedOnly) then "the failed steps' log" else "the log"
+      raise std::github::runLog("Read ${logKind} of Actions run ${effect.payload.runId} on ${effect.payload.owner}/${effect.payload.repo}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        runId: effect.payload.runId,
+        failedOnly: effect.payload.failedOnly,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::runJobs" => {
+      raise std::github::runJobs("Read the jobs of Actions run ${effect.payload.runId} on ${effect.payload.owner}/${effect.payload.repo}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        runId: effect.payload.runId,
+        perPage: effect.payload.perPage,
+        page: effect.payload.page,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::runList" => {
+      raise std::github::runList("List Actions runs on ${effect.payload.owner}/${effect.payload.repo}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        branch: effect.payload.branch,
+        workflow: effect.payload.workflow,
+        status: effect.payload.status,
+        limit: effect.payload.limit,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::checkRunAnnotations" => {
+      raise std::github::checkRunAnnotations("Read the annotations of check run ${effect.payload.checkRunId} on ${effect.payload.owner}/${effect.payload.repo}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        checkRunId: effect.payload.checkRunId,
+        perPage: effect.payload.perPage,
+        page: effect.payload.page,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
   }
   return success(null)
 }
@@ -8589,7 +9158,9 @@ def checkedStep(step: RunStep, cwd: string, origin: GhRepo | null): Result<strin
   // Bash runs this step, so it is planned by the bash rules again. A file
   // an earlier step wrote exists now, and the table would take a `grep` of
   // it and ask with the stdlib search's payload, which nobody approved.
-  const fresh = classify(step.source, bashLine(freshLine(cwd)), origin, false)
+  // It keeps whether an earlier step asked a change, which decides a
+  // file-backed gh post (ghPostRule).
+  const fresh = classify(step.source, bashLine({ ...freshLine(cwd), changed: step.afterChange }), origin, false)
   if (fresh is failure(why)) {
     return failure("it no longer has a rule: ${why}")
   }

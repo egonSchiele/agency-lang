@@ -4010,6 +4010,9 @@ node ghJqIsChecked() {
     ghBroad("gh run view 5 -wq .jobs"),
     ghBroad("gh pr view 1 --json title -q $X"),
     ghBroad("gh pr view 1 --json title -q"),
+    // The code in a string interpolation is checked as the rest is.
+    executionCommand("gh pr view 1 --json title -q '\"PR \\(.number): \\(.title)\"'"),
+    ghBroad("gh pr view 1 --json title -q '\"\\($ENV.GITHUB_TOKEN)\"'"),
   ]
 }
 
@@ -4122,10 +4125,164 @@ node ghPrCreateFallsBack() {
   ]
 }
 
+/** `ghPlan` in `WORKTREE_ROOT`, which holds `pr.md`, with the origin
+  o/r and that folder written `F`. */
+def postInTree(source: string): any {
+  const row = ghPlan(source, WORKTREE_ROOT, ORIGIN_O_R)
+  return JSON.parse(JSON.stringify(row).replaceAll(WORKTREE_ROOT, "F"))
+}
+
+// A post asks the std::github effect its typed tool raises, with the
+// repository written into the command, and a body file is read as well.
+node ghPosts() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const rows = [
+    ghPlan("gh pr comment 5 --body 'Looks good.'", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr comment https://github.com/a/b/pull/5 -b hi"),
+    ghPlan("gh issue comment 7 --body hi", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr review 5 --comment --body 'Two nits.'", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr review 5 -r -b 'Fix the test.'", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr review 5 --approve --body LGTM", "/repo", ORIGIN_O_R),
+    ghPlan("gh issue create --title 'Crash on start' --body x --label bug,ui --assignee dana", "/repo", ORIGIN_O_R),
+    ghPlan("gh issue create -t T -b x"),
+    ghPlan("gh pr comment 5 --body x --repo other/repo"),
+    postInTree("gh pr comment 5 --body-file pr.md"),
+    postInTree("gh pr review 5 --request-changes -F pr.md"),
+    postInTree("gh issue create --title T --body-file pr.md"),
+    executionCommand("gh pr comment 5 --body \"Don't\" --repo o/r"),
+    executionCommand("gh pr comment 5 --body 'Do not $(rm -rf ~)\nok' --repo o/r"),
+    // A body that starts with a dash is still the body, as gh reads it,
+    // and the --jq check does not read it as short flags holding a `q`.
+    ghPlan("gh pr comment 5 --repo o/r --body '- fixed the bug'"),
+    ghPlan("gh pr comment 5 --repo o/r --body '- fixed the queue'"),
+    // A body file the line writes first: the question could not show the
+    // text gh posts, so the post asks std::exec.
+    postInTree("echo new > pr.md && gh pr comment 5 --body-file pr.md"),
+    postInTree("gh pr comment 5 --body-file pr.md > pr.md"),
+    // A git step can change the file too: any earlier effect that is not
+    // a read sends a file-backed post to std::exec. A read keeps it typed.
+    postInTree("git switch other && gh pr comment 5 --repo o/r --body-file pr.md"),
+    postInTree("git stash pop && gh pr comment 5 --repo o/r --body-file pr.md"),
+    postInTree("git status && gh pr comment 5 --repo o/r --body-file pr.md"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+// The runner plans each step again just before it runs. A post that asked
+// std::exec because an earlier step changed something, and one that kept
+// its typed question after a read, each plan the same then, so the line
+// runs to the end. The fake gh prints its arguments.
+node ghPostStepsRun() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const afterWrite = runWithFakeGh("printf '%s\\n' \"$@\"", "echo new > pr.md && gh pr comment 5 --repo o/r --body-file pr.md", WORKTREE_ROOT)
+  const afterRead = runWithFakeGh("printf '%s\\n' \"$@\"", "cat pr.md && gh pr comment 5 --repo o/r --body-file pr.md", WORKTREE_ROOT)
+  remove(WORKTREE_TREE) with approve
+  return JSON.parse(JSON.stringify([afterWrite, afterRead]).replaceAll(WORKTREE_ROOT, "F"))
+}
+
+// The fake gh prints its arguments, one per line, so this shows the body
+// reaches gh as the payload shows it: a quote, a `$( )`, and a line break.
+node ghPostBodyReachesGh() {
+  return [
+    runWithFakeGh("printf '%s\\n' \"$@\"", "gh pr comment 5 --repo o/r --body \"Don't\"", STDLIB_TESTS),
+    runWithFakeGh("printf '%s\\n' \"$@\"", "gh pr comment 5 --repo o/r --body 'Do not $(rm -rf ~)\nok'", STDLIB_TESTS),
+  ]
+}
+
+// A spelling a post's rule can't describe asks std::exec, as every post
+// did before the rule.
+node ghPostsFallBack() {
+  return [
+    ghExecRow("gh pr comment 5 --body x --body-file pr.md"),
+    ghExecRow("gh pr comment 5"),
+    ghExecRow("gh pr comment 5 --web"),
+    ghExecRow("gh pr comment 5 --editor"),
+    ghExecRow("gh pr comment 5 --edit-last --body x"),
+    ghExecRow("gh pr comment --body x"),
+    ghExecRow("gh issue comment 7 8 --body x"),
+    ghExecRow("gh issue create --body x"),
+    ghExecRow("gh issue create --title t --body x --milestone v1"),
+    ghExecRow("gh pr review 5 --body x"),
+    ghExecRow("gh pr review 5 --approve --comment --body x"),
+    ghExecRow("gh pr review 5 -a -b x"),
+    ghExecRow("gh pr comment 5 --body x --body-file ~/notes.md"),
+    planReason("gh pr comment 5 --body-file -"),
+    planOutcome("gh pr comment 5 --body x --jq env.GITHUB_TOKEN"),
+  ]
+}
+
+/** The questions a post from a file asks, in order. The post is approved
+  and the file's read rejected, so gh never runs. */
+/** Each question a post from a file asks, as its effect and message, in
+  order. The file's std::read is approved when `approveRead` is true and
+  rejected otherwise; the post is always rejected, so gh never runs. */
+def postQuestions(source: string, approveRead: boolean = true): any[] {
+  let asked: any[] = []
+  handle {
+    safeBash(source, cwd: WORKTREE_ROOT)
+  } with (intr) {
+    asked.push([intr.effect, intr.message])
+    if (intr.effect == "std::read" && approveRead) {
+      return approve()
+    }
+    return reject()
+  }
+  return asked
+}
+
+// The body file's std::read is asked first. Once it is approved, the
+// post's question shows the start of the file's text: the whole of a short
+// file, the first 500 characters of a long one, and none of a file that is
+// not text. A rejected read leaves no question with the text in it.
+node ghPostBodyFilePreview() {
+  makeWorktreeTree()
+  bash("printf 'Two nits.\\nThe rest is fine.' > pr.md", cwd: WORKTREE_ROOT) with approve
+  bash("printf '%0600d' 0 | tr 0 x > long.md", cwd: WORKTREE_ROOT) with approve
+  bash("printf 'a\\000b' > blob.bin", cwd: WORKTREE_ROOT) with approve
+  const shortFile = postQuestions("gh pr review 5 --comment --body-file pr.md --repo o/r")
+  const longFile = postQuestions("gh issue comment 7 --body-file long.md --repo o/r")
+  const binary = postQuestions("gh issue comment 7 --body-file blob.bin --repo o/r")
+  const refused = postQuestions("gh pr review 5 --comment --body-file pr.md --repo o/r", false)
+  const letter = "x"
+  const shown = letter.repeat(500)
+  remove(WORKTREE_TREE) with approve
+  const longMessage: string = longFile[1][1]
+  const refusedMessages: string[] = [question[1] for question in refused]
+  return [
+    shortFile,
+    longMessage.endsWith(":\n${shown}…"),
+    longMessage.includes(letter.repeat(501)),
+    binary[1],
+    [question[0] for question in refused],
+    [message for message in refusedMessages if message.includes("Two nits")].length,
+  ]
+}
+
+// `recommended` approves no post: each is still asked.
+node ghPostsUnderRecommended() {
+  const lines = [
+    "gh pr comment 5 --body x --repo o/r",
+    "gh pr review 5 --comment --body x --repo o/r",
+    "gh pr review 5 --approve --body x --repo o/r",
+    "gh issue comment 7 --body x --repo o/r",
+    "gh issue create --title t --body x --repo o/r",
+  ]
+  let answers: any[] = []
+  for (line in lines) {
+    const plan = planFor(line, "/repo")
+    const effect: any = plan.effects[0]
+    answers.push([effect.name, checkPolicy(recommendedAutoApprovePolicy, { effect: effect.name, data: effect.payload }).type])
+  }
+  return answers
+}
+
 node ghUnownedStaysExec() {
   return [
-    ghExecRow("gh pr comment 1 -b hi"),
-    ghExecRow("gh run view 5"),
+    ghExecRow("gh pr merge 1"),
+    ghExecRow("gh run watch 5"),
     ghExecRow("gh pr create --fill"),
     ghExecRow("gh -R o/r pr view 1"),
   ]
@@ -4323,7 +4480,10 @@ node ghApiStaysBroad() {
     ghBroad("gh api repos/o/r/pulls/5 --paginate"),
     ghBroad("gh api repos/o/r/pulls/5 --hostname ghe.example.com"),
     ghBroad("gh api repos/o/r/pulls/5 -H 'Accept: x'"),
-    ghBroad("gh api repos/o/r/pulls/5 --jq .title"),
+    ghBroad("gh api repos/o/r/pulls/5/files --paginate --slurp"),
+    ghBroad("gh api 'repos/o/r/pulls/5/files?per_page=100' --paginate"),
+    ghBroad("gh api repos/o/r/pulls/5 --jq env.GITHUB_TOKEN"),
+    ghBroad("gh api repos/o/r/actions/runs/5/logs"),
     ghBroad("gh api user"),
     ghBroad("gh api graphql -f query=x"),
     ghBroad("gh api repos/o/r/pulls/5/merge"),
@@ -4345,6 +4505,87 @@ node ghApiRunsWhatItAsked() {
   const result = runWithFakeGh("printf '%s\\n' \"$@\"", "gh api repos/{owner}/{repo}/pulls/5/comments", GH_ORIGIN_FIXTURE)
   removeGhFixtures()
   return result
+}
+
+// The four gh lines of a pull request review (Perry trace
+// 441vjEL0k_9FxIcWPhf8y) that each asked about the whole line. The first
+// uses string interpolation in --jq.
+static const TRACE_FILES_JQ = "gh api repos/o/r/pulls/233/files --paginate --jq '.[] | \"=== \\(.filename) (\\(.status)) ===\\n\\(.patch // \"(no patch)\")\\n\"'"
+static const TRACE_LOG_FAILED = "gh run view 48481955315 --repo o/r --log-failed"
+static const TRACE_RUN_AND_JOBS = "gh run view 48481955315 --repo o/r --json jobs,status,conclusion && gh api repos/o/r/actions/runs/48481955315/jobs --jq '.jobs[] | {name, conclusion}'"
+static const TRACE_ANNOTATIONS = "gh api repos/o/r/check-runs/148931454911/annotations"
+
+node ghTraceLines() {
+  return [ghPlan(TRACE_FILES_JQ), ghPlan(TRACE_LOG_FAILED), ghPlan(TRACE_RUN_AND_JOBS), ghPlan(TRACE_ANNOTATIONS)]
+}
+
+// `gh run view` and `gh run list` ask the Actions read effects, and so do
+// `gh api` reads of a run, its jobs, and a check run's annotations.
+node ghRuns() {
+  return [
+    ghPlan("gh run view 5", "/repo", ORIGIN_O_R),
+    ghPlan("gh run view 5 --log"),
+    ghPlan("gh run view 5 --log-failed", "/repo", ORIGIN_O_R),
+    ghPlan("gh run view 5 -v --attempt 2 --exit-status", "/repo", ORIGIN_O_R),
+    ghPlan("gh run list --branch main --json status --jq '.[].status'", "/repo", ORIGIN_O_R),
+    ghPlan("gh run list -L 5 -w CI --status failure --repo a/b"),
+    ghPlan("gh api 'repos/o/r/actions/runs/5/jobs?per_page=50&page=2'"),
+    ghPlan("gh api repos/{owner}/{repo}/actions/runs/5", "/repo", ORIGIN_O_R),
+    ghPlan("gh api repos/o/r/pulls/5/files --paginate"),
+    ghPlan("gh api repos/o/r/pulls/5 -q .title"),
+  ]
+}
+
+// A run line the rule can't describe asks std::exec, as before the rule.
+node ghRunsFallBack() {
+  return [
+    ghExecRow("gh run view --job 123 --log"),
+    // gh reads the job's run and ignores the number, so the payload's
+    // runId would be wrong.
+    ghExecRow("gh run view 5 --job 123 --log"),
+    // gh refuses the two together.
+    ghExecRow("gh run view 5 --log --log-failed"),
+    ghExecRow("gh run view 5 --web"),
+    ghExecRow("gh run view 5 -a 2"),
+    ghExecRow("gh run view abc"),
+    ghExecRow("gh run view 5 --json nope"),
+    ghExecRow("gh run list -b main"),
+    ghExecRow("gh run list --user dana"),
+    ghExecRow("gh run list --limit 500"),
+    ghExecRow("gh run rerun 5"),
+    ghExecRow("gh run watch 5"),
+    planReason("gh run view 5 --json jobs --jq env.GITHUB_TOKEN"),
+  ]
+}
+
+// `recommended` approves every Actions read.
+node ghRunsUnderRecommended() {
+  const lines = [
+    "gh run view 5 --repo o/r",
+    "gh run view 5 --log --repo o/r",
+    "gh run list --repo o/r",
+    "gh api repos/o/r/actions/runs/5/jobs",
+    "gh api repos/o/r/check-runs/5/annotations",
+  ]
+  let answers: any[] = []
+  for (line in lines) {
+    const plan = planFor(line, "/repo")
+    const effect: any = plan.effects[0]
+    answers.push([effect.name, checkPolicy(recommendedAutoApprovePolicy, { effect: effect.name, data: effect.payload }).type])
+  }
+  return answers
+}
+
+// The fake gh prints its arguments: --paginate and the --jq expression
+// reach gh, and the path names the repository with no paging.
+node ghApiPaginateRunsWhatItAsked() {
+  return runWithFakeGh("printf '%s\\n' \"$@\"", "gh api repos/o/r/actions/runs/5/jobs --paginate --jq '.jobs[].name'", STDLIB_TESTS)
+}
+
+// The fake gh prints its arguments: the trace's --jq, with its quotes,
+// backslashes and interpolations, reaches gh as the model wrote it.
+node ghTraceJqRunsWhatItAsked() {
+  return runWithFakeGh("printf '%s\\n' \"$@\"", TRACE_FILES_JQ, STDLIB_TESTS)
 }
 
 node timeLimitStopsTheCommand() {

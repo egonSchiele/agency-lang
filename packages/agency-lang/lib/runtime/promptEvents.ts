@@ -108,6 +108,7 @@ export function emitPromptCompletion({
   stream,
   usageKind,
   decision,
+  decisionRequest,
   reasoningEffort,
 }: {
   run: Run;
@@ -121,6 +122,8 @@ export function emitPromptCompletion({
   stream: boolean;
   usageKind: ProviderUsageKind;
   decision?: DecisionLog;
+  /** The request a block sent this decision call in, with others. */
+  decisionRequest?: string;
   /** The reasoning level the call asked for, or null for the provider's
    *  default. */
   reasoningEffort: string | null;
@@ -153,6 +156,7 @@ export function emitPromptCompletion({
     threadLabel: messages.label,
     usageKind,
     decision,
+    decisionRequest,
     reasoningEffort,
     // `projectedUsage` is all zeros when the provider sent no report.
     usageReported: completion.usage != null,

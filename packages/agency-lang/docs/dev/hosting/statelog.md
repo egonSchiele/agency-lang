@@ -477,6 +477,14 @@ redaction of its own. The echoed `completion` on a decision call leaves out
 `lib/statelog/wireAccessors.ts` read the fields; both are absent on logs
 from before they were recorded.
 
+A decision call that a fork or parallel block sent with others carries
+`decisionRequest`, the id of that request, on the line that ends it:
+`promptCompletion`, an `error` of type `llmError`, or `promptCancelled`.
+The `decisionBatch` line lists the same id as each group's `requestId`.
+It is absent on a call sent alone, on a call cancelled before its request
+was sent, and on logs from before it was recorded. `decisionRequestOf`
+reads it.
+
 A completion records three thread fields:
 
 - `threadId` is the local registry key, such as `"0"`. Fresh tool stores can

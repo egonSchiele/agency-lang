@@ -100,12 +100,77 @@ for you to decide, not part of this plan.
 - Read the docs site's build for the guide (link check, `make` target if
   there is one) and run it.
 
-## Not in this plan
+## Part 2: two small code fixes
 
-- Two small code fixes the checks turned up, for the owner to decide:
-  the listener could log the `Host` it refused, and `--allowed-host`'s
-  help text ("names callers use for this agent") is wrong behind a proxy
-  that rewrites `Host`.
+The owner asked for these in the same PR. Neither changes what is
+allowed or refused, only what the owner is told.
+
+### Fix 1: say which host was refused
+
+Today an owner behind a proxy that rewrites `Host` cannot find the name
+to allow. The log says `POST /connect → 403`, and `connect` names the
+caller's own host.
+
+- **`lib/serve/http/security.ts`, `makeGuardedRequestListener`.** Before
+  the 403, log one warning with the name that was refused and the names
+  that are allowed:
+
+  ```
+  Refused a request for the host "localhost:8700". This server answers to: 8700-abc.daytonaproxy01.net.
+  ```
+
+  The `Host` value is the sender's text, so it goes through
+  `JSON.stringify` (which escapes control characters) and is cut to 100
+  characters. A missing header logs as `(none)`. This listener is shared
+  with `agency serve http`, which has no `--allowed-host` flag, so the
+  line names no flag. It gives the name, and the help text and the guide
+  say where it goes.
+- **`lib/runtime/connections/agentClient.ts`, `connectRefusal`.** The
+  caller's message keeps its first two sentences and gains a third:
+
+  ```
+  The agent at `https://8700-abc.daytonaproxy01.net` does not answer to the name `8700-abc.daytonaproxy01.net`.
+  Its owner can allow that name with --allowed-host. If a proxy stands in front of the agent,
+  the name to allow is the one the proxy sends, which the agent's log shows.
+  ```
+
+### Fix 2: the `--allowed-host` help text
+
+`scripts/agency.ts`, the `listen` command's option, and the matching
+comment on `ListenerConfig.allowedHosts` in
+`lib/serve/agent/agentServer.ts`. From:
+
+> Other names callers use for this agent, such as bmo.my-tailnet.ts.net.
+> A request must name the bound address or one of these. Required with
+> --host 0.0.0.0.
+
+To:
+
+> The host names this agent answers to, as requests arrive here: the
+> name callers use, such as bmo.my-tailnet.ts.net, or the name a proxy in
+> front of it sends, such as localhost. A request must name the bound
+> address or one of these. Required with --host 0.0.0.0.
+
+### The docs, to match
+
+- The guide's "Behind a proxy or in a hosted sandbox": the listener's log
+  now names a refused host, so that replaces the `node -e` way of finding
+  it. Show the log line.
+- The dev doc's "A refused `Host` is hard to diagnose" becomes a
+  paragraph on the log line and the caller's third sentence.
+
+### Tests
+
+- `lib/serve/agent/agentServer.test.ts`, "the agent server's Host check":
+  a new case. A request with `Host: evil.example:<port>` logs a warning
+  that names `"evil.example:<port>"` and `bmo.test`. Update the expected
+  `connect` message in the case after it.
+- `lib/runtime/connections/agentClient.test.ts`: update the expected
+  message in "does not call a refused Host name a declined connection".
+- Run those two files and `lib/serve/http/adapter.test.ts`, which uses
+  the same listener.
+
+## Not in this plan
 
 - The finding that, without the scope, an unsettled interrupt ends a
   whole `chat` turn on the serving side instead of going back to its

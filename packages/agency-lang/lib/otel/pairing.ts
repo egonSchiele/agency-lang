@@ -81,25 +81,40 @@ function pairCalls(events: readonly KeyedEvent[]): { calls: CallRecord[]; ended:
   return { calls, ended };
 }
 
+/** A `toolError` logged in the tool's own span: Agency's end for a tool
+ *  that threw (a declined approval, bad arguments, a failed sub-agent),
+ *  which logs no `toolCall`. */
+function isToolError(event: EventEnvelope): boolean {
+  return event.data.type === "error" && event.data.errorType === "toolError";
+}
+
 function pairTools(events: readonly KeyedEvent[]): ToolRecord[] {
   const tools: ToolRecord[] = [];
   const bySpan: Record<string, ToolRecord> = Object.create(null);
   for (const keyed of events) {
     const { type } = keyed.event.data;
     const spanId = keyed.event.span_id;
-    if ((type !== "toolCallStart" && type !== "toolCall") || spanId === null) {
+    if (spanId === null) {
       continue;
     }
-    let tool = bySpan[spanId];
-    if (tool === undefined) {
-      tool = { spanId, notes: [] };
-      bySpan[spanId] = tool;
-      tools.push(tool);
-    }
-    if (type === "toolCallStart") {
-      tool.start = keyed;
-    } else {
-      tool.end = keyed;
+    if (type === "toolCallStart" || type === "toolCall") {
+      let tool = bySpan[spanId];
+      if (tool === undefined) {
+        tool = { spanId, notes: [] };
+        bySpan[spanId] = tool;
+        tools.push(tool);
+      }
+      if (type === "toolCallStart") {
+        tool.start = keyed;
+      } else {
+        tool.end = keyed;
+      }
+    } else if (isToolError(keyed.event)) {
+      // The last error ends the tool, unless a `toolCall` already did.
+      const tool = bySpan[spanId];
+      if (tool !== undefined && tool.end?.event.data.type !== "toolCall") {
+        tool.end = keyed;
+      }
     }
   }
   return tools;

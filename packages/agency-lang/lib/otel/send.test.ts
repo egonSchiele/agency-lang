@@ -100,9 +100,58 @@ describe("sendOtlp", () => {
     expect(outcome).toMatchObject({ kind: "refused", status: 401 });
     expect(JSON.stringify(outcome)).not.toContain(KEY);
   });
+
+  it("never repeats the bare key an answer echoes without its scheme", async () => {
+    const { fetchFn } = fakeFetch(() => new Response(`invalid API key: ${KEY}`, { status: 401 }));
+    const outcome = await sendOtlp({ destination, request: await aRequest(), fetchFn });
+    expect(JSON.stringify(outcome)).not.toContain(KEY);
+  });
+
+  it("stops only for a wrong key or endpoint, skips a request it can't take, and waits on a timeout", async () => {
+    const request = await aRequest();
+    const outcomeFor = async (status: number): Promise<string> => {
+      const { fetchFn } = fakeFetch(() => new Response("no", { status }));
+      return (await sendOtlp({ destination, request, fetchFn })).kind;
+    };
+    for (const status of [401, 403, 404]) {
+      expect(await outcomeFor(status)).toBe("refused");
+    }
+    for (const status of [400, 413, 422]) {
+      expect(await outcomeFor(status)).toBe("rejected");
+    }
+    expect(await outcomeFor(408)).toBe("retry");
+  });
 });
 
 describe("splitRequest", () => {
+  it("splits a turn of thousands of spans in well under a second", () => {
+    const text = "x".repeat(2000);
+    const spans: OtlpSpan[] = Array.from({ length: 3000 }, (_, index) => ({
+      traceId: "0".repeat(32),
+      spanId: index.toString(16).padStart(16, "0"),
+      name: "chat m",
+      kind: 3,
+      startTimeUnixNano: "1",
+      endTimeUnixNano: "2",
+      attributes: [{ key: "gen_ai.input.messages", value: { stringValue: text } }],
+      events: [],
+      status: { code: 0 },
+    }));
+    const request: OtlpRequest = {
+      resourceSpans: [
+        { resource: { attributes: [] }, scopeSpans: [{ scope: { name: "s" }, spans }] },
+      ],
+    };
+    const started = performance.now();
+    const parts = splitRequest(request, 1024 * 1024);
+    expect(performance.now() - started).toBeLessThan(1000);
+    for (const part of parts) {
+      expect(encodeOtlpProtobuf(part).length).toBeLessThanOrEqual(1024 * 1024);
+    }
+    const counted = parts.map((part) => part.resourceSpans[0].scopeSpans[0].spans.length);
+    expect(counted.reduce((total, count) => total + count, 0)).toBe(3000);
+  });
+
   function spansOf(requests: OtlpRequest[]): OtlpSpan[] {
     return requests.flatMap((request) =>
       request.resourceSpans.flatMap((resource) =>

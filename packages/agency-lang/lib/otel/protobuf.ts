@@ -155,6 +155,12 @@ function status(value: OtlpStatus): Uint8Array {
   return writer.finish();
 }
 
+/** One span's message bytes, without its field tag and length: what
+ *  `splitRequest` measures each span by. */
+export function encodeSpan(value: OtlpSpan): Uint8Array {
+  return span(value);
+}
+
 function span(value: OtlpSpan): Uint8Array {
   const writer = new Writer().bytes(1, hexBytes(value.traceId)).bytes(2, hexBytes(value.spanId));
   if (value.parentSpanId !== undefined) {

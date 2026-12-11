@@ -23,7 +23,12 @@ export type ExportDeps = {
  *  rest were not. */
 export type ExportOutcome = { traceId: string; turns: number; problem?: string };
 
-type Delivery = { kind: "sent" } | { kind: "failed"; reason: string; refused: boolean };
+/** What a failed turn means for the rest: a refusal stops the export (the
+ *  next request would be refused the same way), a backend that stayed busy
+ *  stops this trace, and a turn the backend can't take is skipped. */
+type Then = "stopExport" | "stopTrace" | "nextTurn";
+
+type Delivery = { kind: "sent" } | { kind: "failed"; reason: string; then: Then };
 
 async function deliver(
   request: OtlpRequest,
@@ -32,21 +37,23 @@ async function deliver(
 ): Promise<Delivery> {
   for (let attempt = 0; ; attempt++) {
     const outcome = await deps.send({ destination, request });
-    if (outcome.kind === "sent") {
-      return { kind: "sent" };
+    switch (outcome.kind) {
+      case "sent":
+        return { kind: "sent" };
+      case "refused":
+        return { kind: "failed", reason: `refused: ${outcome.reason}`, then: "stopExport" };
+      case "rejected":
+        return { kind: "failed", reason: `not taken: ${outcome.reason}`, then: "nextTurn" };
+      case "retry":
+        if (attempt >= MAX_RETRIES) {
+          return { kind: "failed", reason: `gave up: ${outcome.reason}`, then: "stopTrace" };
+        }
+        await deps.wait(Math.min(outcome.afterMs, MAX_RETRY_WAIT_MS));
     }
-    if (outcome.kind === "refused") {
-      return { kind: "failed", reason: `refused: ${outcome.reason}`, refused: true };
-    }
-    if (attempt >= MAX_RETRIES) {
-      return { kind: "failed", reason: `gave up: ${outcome.reason}`, refused: false };
-    }
-    await deps.wait(Math.min(outcome.afterMs, MAX_RETRY_WAIT_MS));
   }
 }
 
-/** Sends every turn of each trace, open ones included, in order. A refusal
- *  stops the export: the next request would be refused the same way. */
+/** Sends every turn of each trace, open ones included, in order. */
 export async function exportTraces(args: {
   traces: readonly Trace[];
   destination: OtlpDestination;
@@ -76,7 +83,10 @@ export async function exportTraces(args: {
       }
       if (delivery.kind === "failed") {
         outcome.problem = delivery.reason;
-        stopped = delivery.refused;
+        stopped = delivery.then === "stopExport";
+        if (delivery.then === "nextTurn") {
+          continue;
+        }
         break;
       }
       outcome.turns++;

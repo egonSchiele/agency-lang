@@ -82,4 +82,25 @@ describe("otlpSegments", () => {
     const rest = otlpSegments(trace, { ...options, skipKeys: [all[0].key] });
     expect(rest.map((segment) => segment.key)).toEqual([all[1].key]);
   });
+
+  it("closes a tool that ended in an error, as a declined approval or bad arguments end one", async () => {
+    // Agency logs no `toolCall` for a tool that threw: its own span gets a
+    // `toolError` instead.
+    const events = [
+      event("agentStart", T0, "A", null, {}),
+      event("turnStart", T0 + 1, "N", "A", { message: "read it" }),
+      event("promptStart", T0 + 2, "L", "N", { model: '"m"' }),
+      event("promptCompletion", T0 + 3, "L", "N", { messages: [], completion: { output: "" } }),
+      event("toolCallStart", T0 + 4, "T", "L", { toolName: "read", toolCallId: "c1" }),
+      event("error", T0 + 5, "T", "L", { errorType: "toolError", message: "read refused" }),
+      event("promptStart", T0 + 6, "L", "N", { model: '"m"' }),
+      event("promptCompletion", T0 + 7, "L", "N", { messages: [], completion: { output: "ok" } }),
+    ];
+    const [segment] = otlpSegments(await traceOf(events), options);
+    expect(segment.open).toBe(false);
+    const tool = spansOf(segment).find((span) => span.name === "execute_tool read")!;
+    expect(tool.status.code).toBe(2);
+    expect(tool.endTimeUnixNano).toBe(String(BigInt(T0 + 5) * 1_000_000n));
+    expect(attribute(tool, "agency.incomplete")).toBeUndefined();
+  });
 });

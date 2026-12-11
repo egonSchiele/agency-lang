@@ -65,7 +65,10 @@ event, its whole input, or the interrupt events between its start and end.
   `promptCancelled`, an `error` of type `llmError`) share it. Rounds run one
   after another, so a start pairs with the next terminator in its span.
 - A `toolCallStart` and its `toolCall` share a `toolExecution` span and pair
-  by span id.
+  by span id. **A tool that throws logs no `toolCall`:** an `error` of type
+  `toolError` in its own span is its end. That is how a declined approval,
+  bad arguments and a failed sub-agent end, and without it their turn would
+  never count as finished.
 - A `chat` span and the `execute_tool` spans its reply asked for are
   siblings: the call ends before its tools start. A span's parent is the
   nearest `toolExecution` above it that is sent (so a sub-agent's calls sit
@@ -81,7 +84,7 @@ event, its whole input, or the interrupt events between its start and end.
 |---|---|
 | a turn | root `invoke_agent <agentName>`, kind INTERNAL |
 | `promptStart` → terminator | `chat <model>`, kind CLIENT: `gen_ai.provider.name` and `gen_ai.system` (from smoltalk's `getModel`), request and response model, `gen_ai.usage.input_tokens` / `output_tokens`, `gen_ai.response.finish_reasons`, `agency.cost_usd`, `agency.thread_id`; with content, `gen_ai.system_instructions`, `gen_ai.input.messages`, `gen_ai.output.messages` as JSON strings |
-| `toolCallStart` → `toolCall` | `execute_tool <name>`, kind INTERNAL: `gen_ai.tool.name`, `gen_ai.tool.call.id`; with content, its arguments and result |
+| `toolCallStart` → `toolCall`, or a `toolError` in its span | `execute_tool <name>`, kind INTERNAL: `gen_ai.tool.name`, `gen_ai.tool.call.id`; with content, its arguments and its result (none after an error) |
 | approval events | `agency.approval.asked` / `.decided` / `.resolved` span events |
 | `error` | status ERROR and an `exception` event |
 | `promptCancelled` | `agency.cancelled=true` |
@@ -93,12 +96,22 @@ message). An attribute over 64 KiB is cut and the span marked `agency.cut`.
 
 ## Sending
 
-`sendOtlp` makes one request and never throws: `sent` (2xx, with any
-rejected spans the answer reports), `retry` (429, 5xx, timeout, network;
-after `Retry-After`, else 30 s) or `refused` (any other status). No reason
-ever holds a header's value (`redactValues`). `splitRequest` keeps each
-request's encoding under a limit (`OTLP_MAX_REQUEST_BYTES`, 4 MiB). The CLI
-tries a busy backend three more times, waiting at most a minute each, and
+`sendOtlp` makes one request and never throws. It answers:
+
+- `sent`: a 2xx, with any rejected spans the answer reports.
+- `retry`: a 408, a 429, a 5xx, a timeout or a network failure. Wait for
+  `Retry-After`, else 30 s.
+- `rejected`: any other 4xx (400, 413, 422…). The backend can't take this
+  request (a size or span limit, say), but may take the next.
+- `refused`: a 401, 403 or 404. The key or the endpoint is wrong, so every
+  request would get the same.
+
+No reason ever holds a header's value, nor the token after a scheme
+(`Bearer <key>`): an answer can echo the key alone. `splitRequest` keeps
+each request's encoding under a limit (`OTLP_MAX_REQUEST_BYTES`, 4 MiB). It
+encodes each span once and adds up the sizes, so a turn of thousands of
+spans splits in milliseconds. The CLI tries a busy backend three more times,
+waiting at most a minute each. It skips a rejected turn and goes on, and
 stops at a refusal.
 
 ## Files

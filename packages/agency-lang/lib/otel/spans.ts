@@ -284,7 +284,9 @@ function toolSpan(tool: ToolRecord, context: TurnContext, parentSpanId: string):
     .set("gen_ai.tool.call.id", data.toolCallId);
   if (withContent(context)) {
     attributes.set("gen_ai.tool.call.arguments", json(data.args ?? null));
-    if (tool.end !== undefined) {
+    // A tool that ended in an error has no result; its error is the span's
+    // `exception` event.
+    if (tool.end?.event.data.type === "toolCall") {
       attributes.set("gen_ai.tool.call.result", toolResult(tool.end.event));
     }
   }

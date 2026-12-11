@@ -85,4 +85,17 @@ describe("exportTraces", () => {
     expect(outcomes[1].problem).toContain("not sent");
     expect(fake.sends).toBe(1);
   });
+
+  it("goes on past a turn the backend can't take, and says which", async () => {
+    const fake = deps([{ kind: "rejected", status: 413, reason: "HTTP 413: too big" }]);
+    const outcomes = await exportTraces({
+      traces: await traces(),
+      destination,
+      options,
+      deps: fake,
+    });
+    expect(outcomes).toEqual([{ traceId: "T", turns: 1, problem: "not taken: HTTP 413: too big" }]);
+    expect(fake.sends).toBe(2);
+    expect(fake.waits).toEqual([]);
+  });
 });

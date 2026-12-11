@@ -3,7 +3,7 @@
 // host can each choose how. See docs/dev/hosting/otel-export.md.
 import { redactValues } from "@/cli/statelog/redact.js";
 
-import { encodeOtlpProtobuf, rejectedSpansOf } from "./protobuf.js";
+import { encodeOtlpProtobuf, encodeSpan, rejectedSpansOf } from "./protobuf.js";
 import type { OtlpRequest, OtlpResourceSpans, OtlpSpan } from "./otlpTypes.js";
 
 /** Where traces go: a full URL, path included, and the headers to send. */
@@ -15,10 +15,17 @@ export type OtlpDestination = {
 export type SendOutcome =
   /** A 2xx. `rejectedSpans` is what the backend said it refused. */
   | { kind: "sent"; rejectedSpans: number }
-  /** A 429, a 5xx, a timeout or a network failure: try again later. */
+  /** A 408, a 429, a 5xx, a timeout or a network failure: try again later. */
   | { kind: "retry"; afterMs: number; reason: string }
-  /** Any other answer: trying again will not help. */
+  /** Another 4xx (400, 413, 422…): the backend can't take this request,
+   *  but may take the next. Sending it again will not help. */
+  | { kind: "rejected"; status: number; reason: string }
+  /** A 401, 403 or 404, or an answer that is no HTTP error: the key or the
+   *  endpoint is wrong, and every request will get the same. */
   | { kind: "refused"; status: number; reason: string };
+
+/** The statuses that say the key or the endpoint is wrong. */
+const REFUSED_STATUSES = [401, 403, 404];
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** How long to wait before a retry when the backend does not say. */
@@ -66,7 +73,17 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Sends one request. Never throws. No reason ever holds a header's value. */
+/** Every header value, and the token after a scheme in one such as
+ *  `Bearer <key>`: a backend's answer can echo the key alone. */
+function secretsOf(headers: Record<string, string>): string[] {
+  return Object.values(headers).flatMap((value) => {
+    const space = value.indexOf(" ");
+    return space > 0 ? [value, value.slice(space + 1).trim()] : [value];
+  });
+}
+
+/** Sends one request. Never throws. No reason ever holds a header's value,
+ *  nor the key in one. */
 export async function sendOtlp(args: {
   destination: OtlpDestination;
   request: OtlpRequest;
@@ -74,7 +91,7 @@ export async function sendOtlp(args: {
   timeoutMs?: number;
 }): Promise<SendOutcome> {
   const { destination } = args;
-  const secrets = Object.values(destination.headers);
+  const secrets = secretsOf(destination.headers);
   const clean = (text: string): string => redactValues(text, secrets);
   let response: Response;
   try {
@@ -90,27 +107,46 @@ export async function sendOtlp(args: {
   if (response.ok) {
     return { kind: "sent", rejectedSpans: await rejectedSpans(response) };
   }
-  const reason = clean(`HTTP ${response.status}: ${await bodyText(response)}`.trim());
-  if (response.status === 429 || response.status >= 500) {
+  const { status } = response;
+  const reason = clean(`HTTP ${status}: ${await bodyText(response)}`.trim());
+  if (status === 408 || status === 429 || status >= 500) {
     return {
       kind: "retry",
       afterMs: retryAfterMs(response.headers.get("retry-after"), Date.now()),
       reason,
     };
   }
-  return { kind: "refused", status: response.status, reason };
+  if (status >= 400 && status < 500 && !REFUSED_STATUSES.includes(status)) {
+    return { kind: "rejected", status, reason };
+  }
+  return { kind: "refused", status, reason };
 }
 
-function withSpans(resource: OtlpResourceSpans, spans: OtlpSpan[]): OtlpRequest {
+function withSpans(owner: OtlpResourceSpans, spans: OtlpSpan[]): OtlpRequest {
   return {
-    resourceSpans: [{ ...resource, scopeSpans: [{ ...resource.scopeSpans[0], spans }] }],
+    resourceSpans: [{ ...owner, scopeSpans: [{ ...owner.scopeSpans[0], spans }] }],
   };
 }
+
+/** The bytes of a varint holding `value`. */
+function varintSize(value: number): number {
+  let size = 1;
+  for (let rest = value; rest >= 0x80; rest = Math.floor(rest / 0x80)) {
+    size++;
+  }
+  return size;
+}
+
+/** What the length prefixes of the scope and the resource around the
+ *  spans can grow by, at most, as spans are added. */
+const ENVELOPE_GROWTH = 8;
 
 /**
  * The request as parts whose protobuf encodings are each at most
  * `maxBytes`, every span in exactly one. A span bigger than the limit on
  * its own is a part by itself. Each part keeps its resource and scope.
+ * Each span is encoded once: a part's size is its envelope's plus each
+ * span's field.
  */
 export function splitRequest(request: OtlpRequest, maxBytes: number): OtlpRequest[] {
   if (encodeOtlpProtobuf(request).length <= maxBytes) {
@@ -120,15 +156,19 @@ export function splitRequest(request: OtlpRequest, maxBytes: number): OtlpReques
   for (const resource of request.resourceSpans) {
     for (const scope of resource.scopeSpans) {
       const owner: OtlpResourceSpans = { ...resource, scopeSpans: [scope] };
+      const envelope = encodeOtlpProtobuf(withSpans(owner, [])).length + ENVELOPE_GROWTH;
       let current: OtlpSpan[] = [];
+      let size = envelope;
       for (const span of scope.spans) {
-        const next = [...current, span];
-        if (current.length > 0 && encodeOtlpProtobuf(withSpans(owner, next)).length > maxBytes) {
+        const length = encodeSpan(span).length;
+        const field = 1 + varintSize(length) + length;
+        if (current.length > 0 && size + field > maxBytes) {
           parts.push(withSpans(owner, current));
-          current = [span];
-        } else {
-          current = next;
+          current = [];
+          size = envelope;
         }
+        current.push(span);
+        size += field;
       }
       if (current.length > 0) {
         parts.push(withSpans(owner, current));

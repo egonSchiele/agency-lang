@@ -674,7 +674,7 @@ A call from a caller with no scope is different: its run finishes after the call
 
 Sometimes the caller cannot reach the agent's port directly. The agent runs in a cloud sandbox, behind a tunnel, or behind a reverse proxy, and the caller uses an address the proxy hands out. Four things matter then.
 
-**The address has to be enough on its own.** `connect` sends only Agency's own headers, and you cannot add one. If the proxy wants a token in a header, use a form of the address that carries the token itself, if the proxy offers one. Otherwise make the port public, and let the key and the serving policy decide who gets in.
+**The address has to be enough on its own.** `connect` sends only Agency's own headers, and you cannot add one. If the proxy wants a token in a header, use a form of the address that carries the token itself, if the proxy offers one. Otherwise make the port public, run the agent with `--keys`, and let the key and the serving policy decide who gets in.
 
 **`--allowed-host` names the host the listener sees.** That is the `Host` header as it arrives, and a proxy may change it. Daytona's proxy, for one, replaces it with `localhost:8700`, so an agent in a Daytona sandbox runs with `--allowed-host localhost`. Then the check lets through everything the proxy forwards, and the proxy's own access control is what keeps strangers out, along with your keys and policy.
 
@@ -720,10 +720,13 @@ agency listen hawk.agency --policy policy.json --keys keys.json \
   --port 8700 --host 0.0.0.0 --allowed-host localhost
 ```
 
-On your machine, connect to the signed address. It is `https://`, so the key may go without `allowHttp`:
+On your machine, connect to the signed address. It is made in TypeScript, so hand it to your Agency program, for example as an argument to the node you run. It is `https://`, so the key may go without `allowHttp`:
 
 ```ts
-const hawk = connect(url, name: "perry", key: key, scopes: ["parent"], groups: ["daytona"])?
+node main(url: string, key: string) {
+  const hawk = connect(url, name: "perry", key: key, scopes: ["parent"], groups: ["daytona"])?
+  // ...call hawk's tools, or chat with it
+}
 ```
 
 In a test, Daytona's proxy passed each line on within half a second of the agent writing it, and held a reply open for more than five minutes.

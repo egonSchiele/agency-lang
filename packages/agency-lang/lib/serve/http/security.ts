@@ -47,8 +47,10 @@ const MAX_SHOWN_HOST = 100;
 /** A refused `Host` as the check compared it, port removed, for the log
  *  and the reply. A proxy may rewrite `Host`, so this can differ from the
  *  name the caller used, and it is the name the owner has to allow. The
- *  value is the sender's text: control characters are replaced and it is
- *  cut short. */
+ *  value is the sender's text, so it is cut short, and control characters
+ *  other than tab and newline are replaced. Node's parser refuses CR and
+ *  LF in a header, and the log quotes the name with `JSON.stringify`,
+ *  which escapes a tab and a `"`. */
 function refusedHostName(hostHeader: string | undefined): string | null {
   if (!hostHeader) {
     return null;
@@ -160,7 +162,11 @@ export function makeGuardedRequestListener(opts: {
       if (host === null) {
         sendJson(403, { error: "Forbidden host" }, "no Host header");
       } else {
-        sendJson(403, { error: "Forbidden host", host }, `host "${host}" is not allowed`);
+        sendJson(
+          403,
+          { error: "Forbidden host", host },
+          `host ${JSON.stringify(host)} is not allowed`,
+        );
       }
       return;
     }

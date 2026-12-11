@@ -988,8 +988,11 @@ name the caller used in `X-Forwarded-Host`. The owner then passes
 `--allowed-host localhost`, and the check passes every request the proxy
 forwards. That is expected: the proxy's own access control takes over the
 job the check does against DNS rebinding. Reading `X-Forwarded-Host`
-instead would need its own case: unlike `Host`, it is an ordinary header
-that the sender chooses.
+instead would undo the check. A web page cannot set `Host`, but it can
+set `X-Forwarded-Host`, so a page that rebinds a name to this agent could
+send whatever name the check allows. (`curl` can set `Host` too, but the
+check is not there to stop `curl`: it stops a page in someone's
+browser.)
 
 **A refused `Host` names itself.** Behind a proxy that rewrites `Host`,
 the name to allow is not the one in the caller's address, and nothing

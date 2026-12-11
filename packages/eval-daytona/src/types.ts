@@ -26,6 +26,9 @@ export type Sandbox = {
   upload(content: Buffer, remotePath: string): Promise<void>;
   /** Throws when the file is missing. */
   download(remotePath: string): Promise<Buffer>;
+  /** An https address for `port` that works with no header: the access
+   *  token is in the address itself. It stops working after `seconds`. */
+  previewUrl(port: number, seconds: number): Promise<string>;
   delete(): Promise<void>;
 };
 

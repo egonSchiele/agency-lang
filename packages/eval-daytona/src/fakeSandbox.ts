@@ -42,6 +42,10 @@ export class FakeSandbox implements Sandbox {
     return content;
   }
 
+  async previewUrl(port: number): Promise<string> {
+    return `https://${port}-fake.preview.test`;
+  }
+
   async delete(): Promise<void> {
     this.deleted = true;
   }

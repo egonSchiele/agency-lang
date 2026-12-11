@@ -170,6 +170,23 @@ in any case.
 - The eval-daytona package's `README.md`: a short section on
   `connection-check/`, saying it is not part of the published tool.
 
+## What building it found
+
+- **The model is `gpt-6-luna`** through `openai-responses` (the owner's
+  choice): on Chat Completions its tools need reasoning effort `none`.
+- **A listener keeps one queue of scripted replies for its whole
+  process.** A second call to a listener given two replies failed with
+  "no mock provided for llm() call #3". So each check restarts the
+  listener with its own queue, and check 8's restart gets the replies
+  left after the pause.
+- **A handler can wait two minutes** before it answers: check 7 passed.
+- **A sandbox a run has just deleted stays listed for a little while,**
+  and deleting it again fails ("not found", or "state change in
+  progress"). `--clean` lists again until the list is empty.
+- **eval-daytona does not follow Prettier** on `main`, and CI's format
+  check covers only `packages/agency-lang`, so its files keep their own
+  style.
+
 ## Building it
 
 - Run `check.mjs` by hand against Daytona, with the mocks and with the

@@ -54,6 +54,7 @@ type RemoteSandbox = {
     uploadFile(file: Buffer, remotePath: string): Promise<void>;
     downloadFile(remotePath: string): Promise<Buffer>;
   };
+  getSignedPreviewUrl(port: number, expiresInSeconds?: number): Promise<{ url: string }>;
 };
 
 type Client = {
@@ -170,6 +171,12 @@ function adapt(client: Client, remote: RemoteSandbox, now: () => number): Sandbo
     },
     async download(remotePath): Promise<Buffer> {
       return remote.fs.downloadFile(remotePath);
+    },
+    // Signed, so a client that sends no headers of its own can use it:
+    // the plain preview address wants a token header.
+    async previewUrl(port, seconds): Promise<string> {
+      const signed = await remote.getSignedPreviewUrl(port, seconds);
+      return signed.url.replace(/\/+$/, "");
     },
     async delete(): Promise<void> {
       await client.delete(remote);

@@ -1,0 +1,6 @@
+{
+  "std::incomingConnection": [
+    { "match": { "name": "ci", "verified": "true" }, "action": "approve" }
+  ],
+  "std::read": [{ "action": "approve" }]
+}

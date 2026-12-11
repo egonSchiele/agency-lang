@@ -1,0 +1,87 @@
+// The calling side of the weekly connection check. check.mjs runs these
+// nodes against the agent it serves in a Daytona sandbox, and checks what
+// they return. The handlers stand in for a person at a terminal.
+import { chat, connect } from "std::connect"
+import { getCost } from "std::thread"
+
+// The names of the agent's tool calls, as this program's callback saw them.
+let seen: string = ""
+
+def theMessage(): string {
+  return "Read work/notes.txt. Write a one-line summary of it to work/summary.txt. Then run `touch work/ran-bash` with bash. Say what you did."
+}
+
+def connectToHawk(address: string, key: string) {
+  return connect(address, name: "ci", key: key, scopes: ["parent"], groups: ["daytona"])
+}
+
+// Approves the agent's writes, waiting `waitMs` first, and rejects
+// everything else it asks. Approves this program's own connect and call.
+export node handled(address: string, key: string, waitMs: number) {
+  callback("onToolCallStart") as call {
+    seen = "${seen}${call.toolName},"
+  }
+  handle {
+    const hawk = connectToHawk(address, key)?
+    const reply = chat(hawk, theMessage())
+    let agent = ""
+    if (hawk.agent != null) {
+      agent = hawk.agent.name
+    }
+    let error = ""
+    if (reply is failure(err)) {
+      error = "${err}"
+    }
+    return { scopes: hawk.scopes, agent: agent, seen: seen, error: error, cost: getCost() }
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+    if (e.effect == "std::write") {
+      if (waitMs > 0) {
+        sleep(waitMs)
+      }
+      return approve()
+    }
+    return reject()
+  }
+}
+
+// Settles only this program's own connect and call. What the agent asks
+// goes to the run's policy, and pauses the run when nothing settles it.
+export node unhandled(address: string, key: string) {
+  handle {
+    const hawk = connectToHawk(address, key)?
+    const reply = chat(hawk, theMessage())
+    if (reply is failure(err)) {
+      return "failed: ${err}"
+    }
+    return "replied"
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+  }
+}
+
+// The same call inside a guard on spend.
+export node guarded(address: string, key: string, limit: number) {
+  handle {
+    const hawk = connectToHawk(address, key)?
+    const result = guard(cost: limit) {
+      return chat(hawk, theMessage())
+    }
+    if (isFailure(result)) {
+      return "tripped:${result.data.type}"
+    }
+    return "did not trip"
+  } with (e) {
+    if (e.from == null) {
+      return approve()
+    }
+    if (e.effect == "std::write") {
+      return approve()
+    }
+    return reject()
+  }
+}

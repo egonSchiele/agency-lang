@@ -128,6 +128,44 @@ export type ResolvedImport = {
 };
 
 /**
+ * The files a crawl from `entrypoints` reaches, in the order `build`'s crawl
+ * reaches them: depth-first, a file before its imports, imports in statement
+ * order, one seen-set shared across the entries. A path is marked seen before
+ * `holds` is asked, as the crawl marks a file visited before it knows the file
+ * parses. Files `holds` rejects are left out, and their imports are not walked.
+ */
+function crawlOrder(
+  entrypoints: string[],
+  importEdges: Record<string, string[]>,
+  holds: (file: string) => boolean,
+): string[] {
+  const seen: Record<string, true> = Object.create(null);
+  const order: string[] = [];
+  const walk = (file: string): void => {
+    if (seen[file]) return;
+    seen[file] = true;
+    if (!holds(file)) return;
+    order.push(file);
+    for (const target of importEdges[file] ?? []) {
+      walk(target);
+    }
+  };
+  for (const entry of entrypoints) {
+    walk(entry);
+  }
+  return order;
+}
+
+/** The entries of `record` for `keys`, inserted in `keys` order. */
+function pickInOrder<T>(record: Record<string, T>, keys: string[]): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const key of keys) {
+    if (Object.hasOwn(record, key)) out[key] = record[key];
+  }
+  return out;
+}
+
+/**
  * Cross-file index of every declaration reachable from an entrypoint.
  * Built eagerly: parses every reachable .agency file, classifies its
  * top-level (and nested type-alias) declarations, and follows imports.
@@ -135,13 +173,51 @@ export type ResolvedImport = {
 export class SymbolTable {
   private readonly files: Record<string, FileSymbols>;
   private readonly effectDecls: Record<string, EffectDeclaration[]>;
+  /** Each crawled file's resolved imports, in statement order. `viewFrom`
+   *  replays the crawl over these. */
+  private readonly importEdges: Record<string, string[]>;
 
   constructor(
     files: Record<string, FileSymbols> = {},
     effectDecls: Record<string, EffectDeclaration[]> = {},
+    importEdges: Record<string, string[]> = {},
   ) {
     this.files = files;
     this.effectDecls = effectDecls;
+    this.importEdges = importEdges;
+  }
+
+  /**
+   * One table for a whole run, built from every entry at once. Each file then
+   * compiles against `viewFrom(file)` of it. When the build throws (a
+   * re-export cycle, for example), this logs once and returns null, and the
+   * caller builds one table per file, which reports the error where it
+   * always has.
+   */
+  static buildForRun(entrypoints: string[], config: AgencyConfig): SymbolTable | null {
+    try {
+      return SymbolTable.build(entrypoints, config);
+    } catch (e) {
+      console.error(
+        `[symbol table] could not build one table for the whole run; building one per file instead: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The table a build starting at `entry` would have produced: the files a
+   * crawl from `entry` reaches, in crawl order. Symbols are shared with this
+   * table, not copied. Null when this table does not hold `entry`.
+   */
+  viewFrom(entry: string): SymbolTable | null {
+    if (!Object.hasOwn(this.files, entry)) return null;
+    const order = crawlOrder([entry], this.importEdges, (file) => Object.hasOwn(this.files, file));
+    return new SymbolTable(
+      pickInOrder(this.files, order),
+      pickInOrder(this.effectDecls, order),
+      pickInOrder(this.importEdges, order),
+    );
   }
 
   /**
@@ -157,6 +233,7 @@ export class SymbolTable {
     overrides: Record<string, string> = {},
   ): SymbolTable {
     const parsed: Record<string, { symbols: FileSymbols; program: AgencyProgram }> = {};
+    const importEdges: Record<string, string[]> = {};
     const visited = new Set<string>();
 
     function visit(filePath: string): void {
@@ -200,6 +277,8 @@ export class SymbolTable {
       // there, which is where a generated name needs to resolve.
       const program = parseResult.result;
       parsed[absPath] = { symbols: classifySymbols(program), program };
+      const edges: string[] = [];
+      importEdges[absPath] = edges;
 
       // Following an import may throw before it can be visited — e.g. a
       // `pkg::` module that isn't installed makes `resolveAgencyImportPath`
@@ -209,7 +288,9 @@ export class SymbolTable {
       // location. Skip what won't resolve and keep crawling the rest.
       const visitImport = (modulePath: string): void => {
         try {
-          visit(resolveAgencyImportPath(modulePath, absPath));
+          const target = path.resolve(resolveAgencyImportPath(modulePath, absPath));
+          edges.push(target);
+          visit(target);
         } catch {
           /* unresolvable import path — reported downstream, not here */
         }
@@ -229,9 +310,16 @@ export class SymbolTable {
     for (const e of entrypoints) {
       visit(e);
     }
+    // The same function orders a view, so a view and a build from the same
+    // file always list their files in the same order.
+    const order = crawlOrder(
+      entrypoints.map((e) => path.resolve(e)),
+      importEdges,
+      (file) => Object.hasOwn(parsed, file),
+    );
     const files: Record<string, FileSymbols> = {};
-    for (const [filePath, { symbols }] of Object.entries(parsed)) {
-      files[filePath] = symbols;
+    for (const filePath of order) {
+      files[filePath] = parsed[filePath].symbols;
     }
 
     // Effect declarations can appear at the top level OR nested inside
@@ -239,8 +327,8 @@ export class SymbolTable {
     // body-scoped declarations are also registered in the ambient
     // registry — matches how `classifySymbols` collects type aliases.
     const effectDecls: Record<string, EffectDeclaration[]> = {};
-    for (const [filePath, { program }] of Object.entries(parsed)) {
-      const decls = effectDeclarationsWithTags(program.nodes);
+    for (const filePath of order) {
+      const decls = effectDeclarationsWithTags(parsed[filePath].program.nodes);
       if (decls.length > 0) effectDecls[filePath] = decls;
     }
 
@@ -281,7 +369,7 @@ export class SymbolTable {
       resolveReExports(filePath, []);
     }
 
-    const table = new SymbolTable(files, effectDecls);
+    const table = new SymbolTable(files, effectDecls, pickInOrder(importEdges, order));
     const programs: Record<string, AgencyProgram> = Object.create(null);
     for (const [filePath, { program }] of Object.entries(parsed)) {
       programs[filePath] = program;

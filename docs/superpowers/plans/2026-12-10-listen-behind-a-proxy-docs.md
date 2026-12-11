@@ -27,7 +27,39 @@ things had to be found by trying, and the guide says none of them:
 
 ## What changes
 
-One file: `packages/agency-lang/docs/site/guide/connecting-agents.md`.
+Two files. The owner approved the guide section, and asked for the dev
+doc too: `docs/dev/hosting/agent-connections.md` explains the `Host` check
+and the keep-alive, and says nothing about what sits between the caller
+and the listener.
+
+### The dev doc
+
+A new section, "Behind a proxy", after "What a listener of an app's own
+must do", for whoever changes this code:
+
+- The `Host` check reads `req.headers.host` (`isHostAllowed`,
+  `lib/serve/http/security.ts`) and never `X-Forwarded-Host`. A proxy that
+  sends a fixed name makes `--allowed-host` that name, and the check then
+  passes every request the proxy forwards.
+- A refused `Host` is a 403 with `Forbidden host`. The listener logs only
+  `POST /connect → 403`, without the name. `connect` (`connectRefusal`,
+  `agentClient.ts`) names the host of the caller's own address, which
+  behind such a proxy is not the one refused.
+- `connect` sends only Agency's headers (`headersFor`), so an address that
+  needs an auth header cannot be reached.
+- `caller.address` is `req.socket.remoteAddress`: behind a proxy, always
+  the proxy's.
+- What a proxy must do for a stream, and what Daytona's did when measured.
+- `from.address` on the caller's side is the address string, so a saved
+  rule stops matching when the address changes.
+
+Checked on 2026-12-10, on this Mac with a listener given
+`--allowed-host proxied.example`: `Host: proxied.example` passed the check;
+`localhost` and `127.0.0.1:8799` got `403 {"error":"Forbidden host"}`;
+`connect` said "does not answer to the name `127.0.0.1`"; the log line was
+`POST /connect → 403` with no name.
+
+### The guide
 
 A new subsection at the end of "Running an agent you own somewhere
 else", after "Serving such an agent from your own app", called
@@ -40,10 +72,10 @@ else", after "Serving such an agent from your own app", called
   `connect` sends no headers of yours. Use an address with its token
   built in, or make the port public and let the key and the serving
   policy decide who gets in.
-- **Name the host the listener sees.** A proxy may rewrite `Host`. Say
-  how to find out, with the log line the listener prints when it refuses
-  a request for its Host (checked, see below). Example: Daytona sends
-  `localhost`.
+- **Name the host the listener sees.** A proxy may rewrite `Host`. The
+  listener's log does not name a refused `Host`, and `connect`'s message
+  names the caller's, so say how to find it: a one-line server that
+  prints the `Host` it gets. Example: Daytona sends `localhost`.
 - **The proxy has to stream.** What a call needs from it: lines passed as
   written, and a request allowed to stay open thirty minutes. The 20
   second space means an idle timeout above 20 seconds is fine.
@@ -69,6 +101,11 @@ for you to decide, not part of this plan.
   there is one) and run it.
 
 ## Not in this plan
+
+- Two small code fixes the checks turned up, for the owner to decide:
+  the listener could log the `Host` it refused, and `--allowed-host`'s
+  help text ("names callers use for this agent") is wrong behind a proxy
+  that rewrites `Host`.
 
 - The finding that, without the scope, an unsettled interrupt ends a
   whole `chat` turn on the serving side instead of going back to its

@@ -444,8 +444,9 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
   if (name.text == "grep") {
     return grepRule(command, line, readsStdin, redirect)
   }
-  // A gh read raises std::github. Every other gh line falls through to
-  // verbEffects and asks std::exec. The glob and --jq checks cover both.
+  // A gh read or post raises std::github. Every other gh line falls
+  // through to verbEffects and asks std::exec. The glob and --jq checks
+  // cover both.
   if (name.text == "gh") {
     if (ghHasGlob(command)) {
       return failure("a glob in a gh line can expand to a flag, such as --jq")
@@ -458,12 +459,10 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
       const gh = ghEffects(command, cwd, origin)?
       return success({ effects: [...gh.effects, ...redirect], command: withAssignments(gh.command, command.assignments) })
     }
-    // A `gh pr create` the rule can't describe falls through to std::exec.
-    if (ghIsPrCreate(command)) {
-      const created = ghPrCreateRule(command, cwd, origin)
-      if (created is success(rule)) {
-        return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
-      }
+    // A post or `gh pr create` the rule can't describe falls through to std::exec.
+    const ruled = ghExecFallbackRule(command, cwd, origin)
+    if (ruled is success(rule)) {
+      return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
     }
   }
   const effects = verbEffects(name.text, command, line, readsStdin, redirect)?
@@ -4137,8 +4136,10 @@ def flagValues(values: FlagValue[], flags: string[]): string[] {
 //
 // A `gh` read raises the std::github read effect the typed tool raises for
 // the same data, and safeBash writes the gh command that runs, with the
-// repository spelled out. Only the reads in GH_VERBS are owned. Every other
-// gh subcommand, every write included, asks std::exec.
+// repository spelled out. The reads in GH_VERBS and `gh api` are owned. A
+// post (GH_POSTS) or `gh pr create` raises its std::github write effect
+// when its rule can describe it, and asks std::exec otherwise. Every other
+// gh subcommand asks std::exec.
 // ---------------------------------------------------------------------------
 
 /** How many items a gh list reads when no --limit is given. */
@@ -4343,7 +4344,8 @@ static const GH_LONG_NAMES: Record<string, string> = {
   t: "--title",
   b: "--body",
   F: "--body-file",
-  q: "--jq"
+  q: "--jq",
+  r: "--request-changes"
 }
 
 /** The reads of one pull request or issue that a view can ask for. */
@@ -4375,10 +4377,10 @@ static const ISSUE_VIEW_PLAIN_READS: GhRead[] = ["get", "comments"]
 /** The order a view's effects are raised in, whatever order the fields came in. */
 static const GH_READ_ORDER: GhRead[] = ["get", "files", "comments", "reviews", "checks"]
 
-/* The row a gh command names with its first two words, or null. A flag or
-  a quoted word in either place is no row: `gh -R o/r pr view 1` keeps
-  asking std::exec. */
-def ghVerbKey(command: SimpleCommand): string | null {
+/* The group and subcommand a gh command's first two words name, such as
+  "pr view", or null. A flag or a quoted word in either place names
+  none: `gh -R o/r pr view 1` keeps asking std::exec. */
+def ghKeyOf(command: SimpleCommand): string | null {
   const args = command.args
   if (args.length < 2) {
     return null
@@ -4388,8 +4390,13 @@ def ghVerbKey(command: SimpleCommand): string | null {
   if (group.tag != "literal" || sub.tag != "literal") {
     return null
   }
-  const key = "${group.text} ${sub.text}"
-  if (GH_VERBS[key] == null) {
+  return "${group.text} ${sub.text}"
+}
+
+/* The GH_VERBS row a gh command names with its first two words, or null. */
+def ghVerbKey(command: SimpleCommand): string | null {
+  const key = ghKeyOf(command)
+  if (key == null || GH_VERBS[key] == null) {
     return null
   }
   return key
@@ -4891,8 +4898,10 @@ static const GH_PR_CREATE_FLAGS: FlagSpec = {
   valued: [...GH_REPO_FLAGS, "t", "--title", "b", "--body", "F", "--body-file", "B", "--base", "H", "--head"],
   optionsFirst: false
 }
-static const GH_PR_CREATE_VERB: GhVerb = {
-  flags: GH_PR_CREATE_FLAGS,
+/** The row ghCheckValues and ghRepoFor read for a gh write: no --state,
+  no --json, and a --repo naming the repository it writes to. */
+static const GH_WRITE_VERB: GhVerb = {
+  flags: { plain: [], valued: [], optionsFirst: false },
   target: "none",
   words: NONE,
   repoFlag: "base",
@@ -4901,15 +4910,22 @@ static const GH_PR_CREATE_VERB: GhVerb = {
   heavyFields: []
 }
 
-/* Whether the command is `gh pr create`, with both words plain. */
-def ghIsPrCreate(command: SimpleCommand): boolean {
-  const args = command.args
-  if (args.length < 2) {
-    return false
+/** The flags whose value is free text, written back single-quoted. They
+  skip ghCheckValues: they are neither a list nor a search. */
+static const GH_FREE_TEXT_FLAGS: string[] = ["--title", "--body"]
+
+/* The rule for a gh write that asked std::exec before it had one: `gh pr
+  create` or a GH_POSTS row. A failure means the line asks std::exec, as
+  it did before the rule, so a saved std::exec rule for it keeps working. */
+def ghExecFallbackRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
+  const key = ghKeyOf(command)
+  if (key == "pr create") {
+    return ghPrCreateRule(command, cwd, origin)
   }
-  const group = args[0]
-  const sub = args[1]
-  return group is { tag: "literal", text: "pr" } && sub is { tag: "literal", text: "create" }
+  if (key != null && GH_POSTS[key] != null) {
+    return ghPostRule(key, command, cwd, origin)
+  }
+  return failure("no rule for this gh command")
 }
 
 def ghPrCreateRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
@@ -4936,28 +4952,39 @@ def ghPrCreateRule(command: SimpleCommand, cwd: string, origin: GhRepo | null): 
   }
   // The title and body are free text, written back single-quoted; only
   // --repo goes through the value checks the reads use.
-  ghCheckValues("pr create", GH_PR_CREATE_VERB, [entry for entry in values if entry.flag == "--repo"])?
-  const repo = ghRepoFor(GH_PR_CREATE_VERB, values, null, cwd, origin)?
-  let bodyFile = ""
-  let reads: Effect[] = []
-  if (files.length == 1) {
-    const read = ghBodyFileRead(files[0], cwd)?
-    bodyFile = joinPath(read.dir, read.filename)
-    reads = [readEffect(read)]
-  }
-  const body = if (bodies.length == 1) then bodies[0] else ""
+  ghCheckValues("pr create", GH_WRITE_VERB, [entry for entry in values if entry.flag == "--repo"])?
+  const repo = ghRepoFor(GH_WRITE_VERB, values, null, cwd, origin)?
+  const text = ghBodyText(bodies, files, cwd)?
   const payload: GhPrCreatePayload = {
     owner: repo.owner,
     repo: repo.repo,
     base: base,
     head: head,
     title: titles[0],
-    body: body,
-    bodyFile: bodyFile,
+    body: text.body,
+    bodyFile: text.bodyFile,
     draft: split.plain.includes("--draft")
   }
   const created: Effect = { name: "std::github::prCreate", payload: payload, lookup: repo.lookup }
-  return success({ effects: [created, ...reads], command: ghPrCreateCommand(payload, command.redirects) })
+  return success({ effects: [created, ...text.reads], command: ghPrCreateCommand(payload, command.redirects) })
+}
+
+/** The text a gh write posts: `body`, or the resolved path of the file it
+  comes from in `bodyFile`, with the std::read of that file in `reads`. */
+type GhBodyText = {
+  body: string;
+  bodyFile: string;
+  reads: Effect[]
+}
+
+/* The text from the one --body or --body-file the caller already checked
+  was given. */
+def ghBodyText(bodies: string[], files: string[], cwd: string): Result<GhBodyText> {
+  if (files.length == 0) {
+    return success({ body: bodies[0], bodyFile: "", reads: [] })
+  }
+  const read = ghBodyFileRead(files[0], cwd)?
+  return success({ body: "", bodyFile: joinPath(read.dir, read.filename), reads: [readEffect(read)] })
 }
 
 /* The file --body-file names, as a std::read payload. gh reads stdin for
@@ -5005,6 +5032,208 @@ def flagWordOf(name: string): Word {
 
 def singleQuotedOf(text: string): Word {
   return { tag: "singleQuoted", text: text }
+}
+
+// `gh pr comment`, `gh pr review`, `gh issue comment` and `gh issue
+// create` post text to GitHub. Each asks the std::github effect its typed
+// tool raises, which a person can approve for one repository from now on.
+// They are not GH_VERBS rows: as for `gh pr create`, a spelling ghPostRule
+// can't describe asks std::exec, as every post did before the rule, so a
+// saved std::exec rule for it keeps working. A post takes exactly one of
+// --body and --body-file. Left out: --web, --editor, --edit-last,
+// --delete-last, --create-if-none, --yes, --template, --project,
+// --milestone, --recover, and on `pr review` the letters `-a` and `-c`,
+// which GH_LONG_NAMES gives to --assignee and --comments.
+
+/** One thing a post can ask: a std::github post effect, with the review
+  event for prReview ("" for the others), and the flag that picks it. A
+  `flag` of "" needs no flag: the row asks this whatever is given. */
+type GhPostMode = {
+  flag: string;
+  effect: "issueComment" | "prReview" | "prApprove" | "issueCreate";
+  event: string
+}
+
+type GhPost = {
+  flags: FlagSpec;
+  /** "pull" or "issues" when it takes one number or URL. */
+  target: "pull" | "issues" | "none";
+  /** What it asks. Exactly one must apply: the one with no flag, or the
+    one whose flag was given. */
+  modes: GhPostMode[];
+  /** The valued flags it can't go without, besides the body. With no
+    --title, `gh issue create` opens an editor. */
+  required: string[]
+}
+
+static const GH_BODY_FLAGS: string[] = ["b", "--body", "F", "--body-file"]
+
+static const GH_POSTS: Record<string, GhPost> = {
+  "pr comment": {
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false },
+    target: "pull",
+    modes: [{ flag: "", effect: "issueComment", event: "" }],
+    required: []
+  },
+  "pr review": {
+    flags: { plain: ["--approve", "--comment", "r", "--request-changes"], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false },
+    target: "pull",
+    modes: [
+      { flag: "--approve", effect: "prApprove", event: "" },
+      { flag: "--comment", effect: "prReview", event: "COMMENT" },
+      { flag: "--request-changes", effect: "prReview", event: "REQUEST_CHANGES" },
+    ],
+    required: []
+  },
+  "issue comment": {
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS], optionsFirst: false },
+    target: "issues",
+    modes: [{ flag: "", effect: "issueComment", event: "" }],
+    required: []
+  },
+  "issue create": {
+    flags: { plain: [], valued: [...GH_REPO_FLAGS, ...GH_BODY_FLAGS, "t", "--title", "l", "--label", "a", "--assignee"], optionsFirst: false },
+    target: "none",
+    modes: [{ flag: "", effect: "issueCreate", event: "" }],
+    required: ["--title"]
+  }
+}
+
+def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo | null): Result<GhRule> {
+  """
+  Classify a gh post: the std::github effect it asks, a std::read of its body file, and the gh command safeBash runs for it.
+  """
+  const post: GhPost = GH_POSTS[key]
+  const split = ghLongFlags(splitFlags("gh ${key}", gitWordsCommand(command.args.slice(2)), post.flags)?)?
+  const target = ghPostTarget(key, post, split.positionals)?
+  const modes = [mode for mode in post.modes if mode.flag == "" || split.plain.includes(mode.flag)]
+  if (modes.length != 1) {
+    return failure("`gh ${key}` needs exactly one of ${[mode.flag for mode in post.modes].join(", ")}")
+  }
+  const values = split.values
+  for (flag in post.required) {
+    if (flagValues(values, [flag]).length == 0) {
+      return failure("`gh ${key}` needs ${flag}")
+    }
+  }
+  const bodies = flagValues(values, ["--body"])
+  const files = flagValues(values, ["--body-file"])
+  if (bodies.length + files.length != 1) {
+    return failure("`gh ${key}` needs one of --body or --body-file")
+  }
+  ghCheckValues(key, GH_WRITE_VERB, [entry for entry in values if !GH_FREE_TEXT_FLAGS.includes(entry.flag)])?
+  const repo = ghRepoFor(GH_WRITE_VERB, values, target, cwd, origin)?
+  const text = ghBodyText(bodies, files, cwd)?
+  const number = if (target == null) then 0 else target.number
+  const posted = ghPostEffect(modes[0], number, text, values, repo)
+  return success({ effects: [posted, ...text.reads], command: ghPostCommand(key, number, modes[0].flag, values, text.bodyFile, repo, command.redirects) })
+}
+
+/* The pull request or issue a post names, or null for a row that takes
+  none. With no number, gh picks one the payload could not show. */
+def ghPostTarget(key: string, post: GhPost, words: Word[]): Result<GhTarget | null> {
+  if (post.target == "none") {
+    if (words.length > 0) {
+      return failure("`gh ${key}` takes no words besides its flags")
+    }
+    return success(null)
+  }
+  if (words.length != 1) {
+    return failure("`gh ${key}` takes one number or URL")
+  }
+  const text = literalWordText(words[0])?
+  const target: GhTarget = try _ghParseTarget(text, post.target)?
+  return success(target)
+}
+
+/* The one place a post's payload is built, one arm per effect, with the
+  fields its std::github effect declares. */
+def ghPostEffect(mode: GhPostMode, number: number, text: GhBodyText, values: FlagValue[], repo: GhResolved): Effect {
+  return match(mode.effect) {
+    "issueComment" => ({
+      name: "std::github::issueComment",
+      payload: { owner: repo.owner, repo: repo.repo, number: number, body: text.body, bodyFile: text.bodyFile },
+      lookup: repo.lookup
+    })
+    "prReview" => ({
+      name: "std::github::prReview",
+      payload: { owner: repo.owner, repo: repo.repo, number: number, event: mode.event, body: text.body, bodyFile: text.bodyFile, comments: [] },
+      lookup: repo.lookup
+    })
+    "prApprove" => ({
+      name: "std::github::prApprove",
+      payload: { owner: repo.owner, repo: repo.repo, number: number, body: text.body, bodyFile: text.bodyFile },
+      lookup: repo.lookup
+    })
+    "issueCreate" => ({
+      name: "std::github::issueCreate",
+      payload: {
+        owner: repo.owner,
+        repo: repo.repo,
+        title: ghValueOf(values, "--title", ""),
+        body: text.body,
+        bodyFile: text.bodyFile,
+        labels: ghListValue(values, "--label"),
+        assignees: ghListValue(values, "--assignee")
+      },
+      lookup: repo.lookup
+    })
+  }
+}
+
+// Assembled from checked data, as ghPrCreateCommand is: long flag names,
+// every value single-quoted so bash passes it unchanged, the body file by
+// its resolved path, and --repo naming the host. On a first pass with a
+// lookup pending the pair is empty; that text never runs.
+def ghPostCommand(key: string, number: number, modeFlag: string, values: FlagValue[], bodyFile: string, repo: GhResolved, redirects: Redirect[]): SimpleCommand {
+  const numberWords: Word[] = if (number == 0) then [] else [literalWordOf("${number}")]
+  const mode: Word[] = if (modeFlag == "") then [] else [flagWordOf(modeFlag)]
+  let flags: Word[] = []
+  for (entry in values) {
+    if (entry.flag != "--repo") {
+      const value = if (entry.flag == "--body-file") then bodyFile else entry.value
+      flags = [...flags, flagWordOf(entry.flag), singleQuotedOf(value)]
+    }
+  }
+  return {
+    tag: "simpleCommand",
+    assignments: [],
+    command: GH_WORD,
+    args: [
+      ...[literalWordOf(part) for part in key.split(" ")],
+      ...numberWords,
+      ...mode,
+      ...flags,
+      flagWordOf("--repo"),
+      literalWordOf("github.com/${repo.owner}/${repo.repo}"),
+    ],
+    redirects: redirects
+  }
+}
+
+/** How much of a body file's text a post's question shows. */
+static const BODY_PREVIEW_CHARS = 500
+
+// A post from a file shows the start of its text in the question, because
+// a write effect carries the text about to be posted. It is read here, when
+// the question is built, and shown only to the person answering it, never
+// to the model. It is the one read safeBash makes before its own question
+// (the body file's std::read, asked after this one) is answered. gh reads
+// the file again when it runs, so a file changed after the approval posts
+// text the person did not see.
+@capabilities(fileRead)
+def bodyFilePreview(bodyFile: string): string {
+  if (bodyFile == "") {
+    return ""
+  }
+  const name = lastSegment(bodyFile)
+  const text = try _read(parentOf(bodyFile), name)
+  if (text is failure(why)) {
+    return ", with its text from ${name}, which could not be read: ${why}"
+  }
+  const shown: string = text.value
+  const more = if (shown.length > BODY_PREVIEW_CHARS) then "…" else ""
+  return ", with this text from ${name}:\n${shown.slice(0, BODY_PREVIEW_CHARS)}${more}"
 }
 
 // `gh api` is the one gh command where the model writes the web request
@@ -6843,7 +7072,7 @@ def waitsOnLookup(effects: Effect[], prefix: string): boolean {
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::github::issueComment, std::github::prReview, std::github::prApprove, std::github::issueCreate, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -8160,6 +8389,63 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
         body: effect.payload.body,
         bodyFile: effect.payload.bodyFile,
         draft: effect.payload.draft,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::issueComment" => {
+      const commentPreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::issueComment("Comment on ${effect.payload.owner}/${effect.payload.repo}#${effect.payload.number}${commentPreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        number: effect.payload.number,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::prReview" => {
+      const reviewKind = effect.payload.event.toLowerCase().replaceAll("_", " ")
+      const reviewPreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::prReview("Review ${effect.payload.owner}/${effect.payload.repo}#${effect.payload.number}: ${reviewKind}${reviewPreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        number: effect.payload.number,
+        event: effect.payload.event,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        comments: effect.payload.comments,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::prApprove" => {
+      const approvePreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::prApprove("Approve pull request ${effect.payload.owner}/${effect.payload.repo}#${effect.payload.number}${approvePreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        number: effect.payload.number,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::github::issueCreate" => {
+      const issuePreview = bodyFilePreview(effect.payload.bodyFile)
+      raise std::github::issueCreate("Open an issue on ${effect.payload.owner}/${effect.payload.repo}: ${effect.payload.title}${issuePreview}", {
+        owner: effect.payload.owner,
+        repo: effect.payload.repo,
+        title: effect.payload.title,
+        body: effect.payload.body,
+        bodyFile: effect.payload.bodyFile,
+        labels: effect.payload.labels,
+        assignees: effect.payload.assignees,
         command: fullCommand,
         sandboxed: inSandbox
       })

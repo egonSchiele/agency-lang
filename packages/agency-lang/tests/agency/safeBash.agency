@@ -4122,9 +4122,121 @@ node ghPrCreateFallsBack() {
   ]
 }
 
+/** `ghPlan` in `WORKTREE_ROOT`, which holds `pr.md`, with the origin
+  o/r and that folder written `F`. */
+def postInTree(source: string): any {
+  const row = ghPlan(source, WORKTREE_ROOT, ORIGIN_O_R)
+  return JSON.parse(JSON.stringify(row).replaceAll(WORKTREE_ROOT, "F"))
+}
+
+// A post asks the std::github effect its typed tool raises, with the
+// repository written into the command, and a body file is read as well.
+node ghPosts() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const rows = [
+    ghPlan("gh pr comment 5 --body 'Looks good.'", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr comment https://github.com/a/b/pull/5 -b hi"),
+    ghPlan("gh issue comment 7 --body hi", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr review 5 --comment --body 'Two nits.'", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr review 5 -r -b 'Fix the test.'", "/repo", ORIGIN_O_R),
+    ghPlan("gh pr review 5 --approve --body LGTM", "/repo", ORIGIN_O_R),
+    ghPlan("gh issue create --title 'Crash on start' --body x --label bug,ui --assignee dana", "/repo", ORIGIN_O_R),
+    ghPlan("gh issue create -t T -b x"),
+    ghPlan("gh pr comment 5 --body x --repo other/repo"),
+    postInTree("gh pr comment 5 --body-file pr.md"),
+    postInTree("gh pr review 5 --request-changes -F pr.md"),
+    postInTree("gh issue create --title T --body-file pr.md"),
+    executionCommand("gh pr comment 5 --body \"Don't\" --repo o/r"),
+    executionCommand("gh pr comment 5 --body 'Do not $(rm -rf ~)\nok' --repo o/r"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
+// The fake gh prints its arguments, one per line, so this shows the body
+// reaches gh as the payload shows it: a quote, a `$( )`, and a line break.
+node ghPostBodyReachesGh() {
+  return [
+    runWithFakeGh("printf '%s\\n' \"$@\"", "gh pr comment 5 --repo o/r --body \"Don't\"", STDLIB_TESTS),
+    runWithFakeGh("printf '%s\\n' \"$@\"", "gh pr comment 5 --repo o/r --body 'Do not $(rm -rf ~)\nok'", STDLIB_TESTS),
+  ]
+}
+
+// A spelling a post's rule can't describe asks std::exec, as every post
+// did before the rule.
+node ghPostsFallBack() {
+  return [
+    ghExecRow("gh pr comment 5 --body x --body-file pr.md"),
+    ghExecRow("gh pr comment 5"),
+    ghExecRow("gh pr comment 5 --web"),
+    ghExecRow("gh pr comment 5 --editor"),
+    ghExecRow("gh pr comment 5 --edit-last --body x"),
+    ghExecRow("gh pr comment --body x"),
+    ghExecRow("gh issue comment 7 8 --body x"),
+    ghExecRow("gh issue create --body x"),
+    ghExecRow("gh issue create --title t --body x --milestone v1"),
+    ghExecRow("gh pr review 5 --body x"),
+    ghExecRow("gh pr review 5 --approve --comment --body x"),
+    ghExecRow("gh pr review 5 -a -b x"),
+    ghExecRow("gh pr comment 5 --body x --body-file ~/notes.md"),
+    planReason("gh pr comment 5 --body-file -"),
+    planOutcome("gh pr comment 5 --body x --jq env.GITHUB_TOKEN"),
+  ]
+}
+
+/** The questions a post from a file asks, in order. The post is approved
+  and the file's read rejected, so gh never runs. */
+def postQuestions(source: string): string[] {
+  let asked: string[] = []
+  handle {
+    safeBash(source, cwd: WORKTREE_ROOT)
+  } with (intr) {
+    asked.push(intr.message)
+    if (intr.effect.startsWith("std::github::")) {
+      return approve()
+    }
+    return reject()
+  }
+  return asked
+}
+
+// The question about a post from a file shows the start of the file's
+// text: the whole of a short file, and the first 500 characters of a long
+// one. It is asked before the file's own std::read.
+node ghPostBodyFilePreview() {
+  makeWorktreeTree()
+  bash("printf 'Two nits.\\nThe rest is fine.' > pr.md", cwd: WORKTREE_ROOT) with approve
+  bash("printf '%0600d' 0 | tr 0 x > long.md", cwd: WORKTREE_ROOT) with approve
+  const shortFile = postQuestions("gh pr review 5 --comment --body-file pr.md --repo o/r")
+  const longFile = postQuestions("gh issue comment 7 --body-file long.md --repo o/r")
+  const letter = "x"
+  const shown = letter.repeat(500)
+  remove(WORKTREE_TREE) with approve
+  return [shortFile, longFile[0].endsWith(":\n${shown}…"), longFile[0].includes(letter.repeat(501))]
+}
+
+// `recommended` approves no post: each is still asked.
+node ghPostsUnderRecommended() {
+  const lines = [
+    "gh pr comment 5 --body x --repo o/r",
+    "gh pr review 5 --comment --body x --repo o/r",
+    "gh pr review 5 --approve --body x --repo o/r",
+    "gh issue comment 7 --body x --repo o/r",
+    "gh issue create --title t --body x --repo o/r",
+  ]
+  let answers: any[] = []
+  for (line in lines) {
+    const plan = planFor(line, "/repo")
+    const effect: any = plan.effects[0]
+    answers.push([effect.name, checkPolicy(recommendedAutoApprovePolicy, { effect: effect.name, data: effect.payload }).type])
+  }
+  return answers
+}
+
 node ghUnownedStaysExec() {
   return [
-    ghExecRow("gh pr comment 1 -b hi"),
+    ghExecRow("gh pr merge 1"),
     ghExecRow("gh run view 5"),
     ghExecRow("gh pr create --fill"),
     ghExecRow("gh -R o/r pr view 1"),

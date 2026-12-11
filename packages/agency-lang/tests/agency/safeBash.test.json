@@ -2258,6 +2258,61 @@
       ]
     },
     {
+      "nodeName": "ghPosts",
+      "description": "`gh pr comment` and `gh issue comment` ask std::github::issueComment, `gh pr review` asks prReview with the event for --comment and --request-changes (`-r`) and prApprove for --approve, and `gh issue create` asks issueCreate with its title, labels and assignees. The repository comes from origin, a URL, or --repo, and is left to a lookup when none names it. A --body-file is read as well, by its resolved path. The command runs with long flag names, every value single-quoted so bash passes it unchanged, and --repo naming the host.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"Looks good.\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr comment 5 --body 'Looks good.' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"hi\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"a\",\"repo\":\"b\"}]],\"gh pr comment 5 --body 'hi' --repo github.com/a/b\",[],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"hi\",\"bodyFile\":\"\",\"number\":7,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh issue comment 7 --body 'hi' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prReview\",{\"body\":\"Two nits.\",\"bodyFile\":\"\",\"comments\":[],\"event\":\"COMMENT\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr review 5 --comment --body 'Two nits.' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prReview\",{\"body\":\"Fix the test.\",\"bodyFile\":\"\",\"comments\":[],\"event\":\"REQUEST_CHANGES\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr review 5 --request-changes --body 'Fix the test.' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prApprove\",{\"body\":\"LGTM\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}]],\"gh pr review 5 --approve --body 'LGTM' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueCreate\",{\"assignees\":[\"dana\"],\"body\":\"x\",\"bodyFile\":\"\",\"labels\":[\"bug\",\"ui\"],\"owner\":\"o\",\"repo\":\"r\",\"title\":\"Crash on start\"}]],\"gh issue create --title 'Crash on start' --body 'x' --label 'bug,ui' --assignee 'dana' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueCreate\",{\"assignees\":[],\"body\":\"x\",\"bodyFile\":\"\",\"labels\":[],\"owner\":\"\",\"repo\":\"\",\"title\":\"T\"}]],\"gh issue create --title 'T' --body 'x' --repo github.com//\",[\"/repo\"],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"x\",\"bodyFile\":\"\",\"number\":5,\"owner\":\"other\",\"repo\":\"repo\"}]],\"gh pr comment 5 --body 'x' --repo github.com/other/repo\",[],null],[\"narrow\",[[\"std::github::issueComment\",{\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}],[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}]],\"gh pr comment 5 --body-file 'F/pr.md' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::prReview\",{\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"comments\":[],\"event\":\"REQUEST_CHANGES\",\"number\":5,\"owner\":\"o\",\"repo\":\"r\"}],[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}]],\"gh pr review 5 --request-changes --body-file 'F/pr.md' --repo github.com/o/r\",[],null],[\"narrow\",[[\"std::github::issueCreate\",{\"assignees\":[],\"body\":\"\",\"bodyFile\":\"F/pr.md\",\"labels\":[],\"owner\":\"o\",\"repo\":\"r\",\"title\":\"T\"}],[\"std::read\",{\"dir\":\"F\",\"filename\":\"pr.md\"}]],\"gh issue create --title 'T' --body-file 'F/pr.md' --repo github.com/o/r\",[],null],\"gh pr comment 5 --body 'Don'\\\\''t' --repo github.com/o/r\",\"gh pr comment 5 --body 'Do not $(rm -rf ~)\\nok' --repo github.com/o/r\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostBodyReachesGh",
+      "description": "With a fake gh that prints its arguments, a body holding a quote, and one holding `$(rm -rf ~)` and a line break, reach gh exactly as the payload shows them.",
+      "input": "",
+      "expectedOutput": "[[\"success\",\"pr\\ncomment\\n5\\n--body\\nDon't\\n--repo\\ngithub.com/o/r\\n\"],[\"success\",\"pr\\ncomment\\n5\\n--body\\nDo not $(rm -rf ~)\\nok\\n--repo\\ngithub.com/o/r\\n\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostsFallBack",
+      "description": "A post the rule can't describe asks std::exec, as it did before the rule: --body and --body-file together, neither, --web, --editor, --edit-last, no number, two numbers, `gh issue create` with no --title or with --milestone, `gh pr review` with no mode or two, the letter `-a`, and a body file starting with `~`. `--body-file -` can't be parsed, and a --jq that reads the environment makes the line broad.",
+      "input": "",
+      "expectedOutput": "[[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"issue\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"issue\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"issue\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"narrow\",[[\"std::exec\",\"gh\",\"pr\"]]],[\"unparseable\",\"Unexpected input after commands: \\\"-\\\"\"],\"broad\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostBodyFilePreview",
+      "description": "The question about a post from a body file shows the start of the file's text after its name, and is asked before the file's own std::read. A file longer than 500 characters shows its first 500 and an ellipsis.",
+      "input": "",
+      "expectedOutput": "[[\"Review o/r#5: comment, with this text from pr.md:\\nTwo nits.\\nThe rest is fine.\",\"Are you sure you want to read this file?\"],true,false]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "ghPostsUnderRecommended",
+      "description": "recommended approves none of the posts: each of issueComment, prReview, prApprove and issueCreate is still asked.",
+      "input": "",
+      "expectedOutput": "[[\"std::github::issueComment\",\"propagate\"],[\"std::github::prReview\",\"propagate\"],[\"std::github::prApprove\",\"propagate\"],[\"std::github::issueComment\",\"propagate\"],[\"std::github::issueCreate\",\"propagate\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "ghLinesACoderWrites",
       "description": "Three gh lines a coding agent writes to review a pull request. The pr view is narrow and asks only std::github reads. The diff line is narrow: wc reads the file the line's redirect asked to write. The commits line uses --jq, which has no rule.",
       "input": "",

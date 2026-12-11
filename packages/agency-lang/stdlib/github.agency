@@ -260,6 +260,9 @@ effect std::github::issueSearch {
 }
 
 // Write effects carry the text about to be posted, so the approver sees it.
+// A post can also come from `gh` in safeBash, where the text may be in a
+// file: `bodyFile` is then that file's path and `body` is "". The typed
+// tools send `bodyFile: ""`.
 @always(owner, repo)
 effect std::github::prReviewComment {
   owner: string;
@@ -276,6 +279,7 @@ effect std::github::prReview {
   number: number;
   event: string;
   body: string;
+  bodyFile: string;
   comments: ReviewComment[]
 }
 @always(owner, repo)
@@ -283,7 +287,8 @@ effect std::github::prApprove {
   owner: string;
   repo: string;
   number: number;
-  body: string
+  body: string;
+  bodyFile: string
 }
 @always(owner, repo)
 effect std::github::issueCreate {
@@ -291,6 +296,7 @@ effect std::github::issueCreate {
   repo: string;
   title: string;
   body: string;
+  bodyFile: string;
   labels: string[];
   assignees: string[]
 }
@@ -299,7 +305,8 @@ effect std::github::issueComment {
   owner: string;
   repo: string;
   number: number;
-  body: string
+  body: string;
+  bodyFile: string
 }
 // Opens a pull request from `head` into `base` ("" for the repository's
 // default branch). Carries the text about to be posted: `body`, or the
@@ -734,6 +741,7 @@ export def ghPrReview(
     number: number,
     event: event,
     body: body,
+    bodyFile: "",
     comments: comments
   })
   destructive {
@@ -761,7 +769,8 @@ export def ghPrApprove(
     owner: coord.owner,
     repo: coord.repo,
     number: number,
-    body: body
+    body: body,
+    bodyFile: ""
   })
   destructive {
     return _ghPrApprove(number, body, coord.owner, coord.repo)
@@ -791,6 +800,7 @@ export def ghIssueCreate(
     repo: coord.repo,
     title: title,
     body: body,
+    bodyFile: "",
     labels: labels,
     assignees: assignees
   })
@@ -819,7 +829,8 @@ export def ghIssueComment(
     owner: coord.owner,
     repo: coord.repo,
     number: number,
-    body: body
+    body: body,
+    bodyFile: ""
   })
   destructive {
     return _ghIssueComment(number, body, coord.owner, coord.repo)

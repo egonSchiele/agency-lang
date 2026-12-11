@@ -2198,13 +2198,85 @@ a search. Left out, so asking `std::exec`: `--fill` and its forms,
 projects, a fork's `owner:branch` head, and a `--body-file` starting with
 `~`. `--body-file -` is a line the parser can't read, so it stays broad.
 
-Every other `gh` subcommand asks `std::exec`. That includes the other
-writes (`gh pr comment`, `gh pr review`, `gh issue create`, `gh pr
-merge`), and `gh run view`. The agents write through the typed tools in
-`std::github`, because a write effect names its repository and a person
-can approve writes to one repository once. A line with a flag before the group, such as `gh -R o/r
-pr view 1`, is not owned either and asks `std::exec`: the rule only reads
-a line whose first two words are a row.
+Every other `gh` subcommand asks `std::exec`, the other writes such as
+`gh pr merge` included. A line with a flag before the group, such as `gh
+-R o/r pr view 1`, is not owned either and asks `std::exec`: the rule only
+reads a line whose first two words are a row.
+
+### Posts
+
+```
+gh pr review 12 --comment --body 'Two nits.'
+```
+
+In a checkout whose `origin` is `github.com/o/r`, this asks
+`std::github::prReview { owner: "o", repo: "r", number: 12, event:
+"COMMENT", body: "Two nits.", bodyFile: "", comments: [] }`, the effect
+the typed `ghPrReview` raises, and runs:
+
+```
+gh pr review 12 --comment --body 'Two nits.' --repo github.com/o/r
+```
+
+Four subcommands post text, and each asks the effect its typed tool
+raises:
+
+| Command | Effect |
+|---|---|
+| `pr comment N` | `issueComment { owner, repo, number, body, bodyFile }` |
+| `pr review N --comment` | `prReview` with `event: "COMMENT"` |
+| `pr review N --request-changes` (`-r`) | `prReview` with `event: "REQUEST_CHANGES"` |
+| `pr review N --approve` | `prApprove { owner, repo, number, body, bodyFile }` |
+| `issue comment N` | `issueComment` |
+| `issue create --title T` | `issueCreate { owner, repo, title, body, bodyFile, labels, assignees }` |
+
+A comment on a pull request's conversation is an issue comment in
+GitHub's API, so `gh pr comment` asks `issueComment`, as `ghIssueComment`
+posts it. Each effect is `@always(owner, repo)`, so a person can approve
+posting to one repository from now on. `recommended` approves none of
+them.
+
+The posts are rows of `GH_POSTS`, and one function, `ghPostRule`, applies
+any row, as `ghEffects` applies the reads. A row gives its flags, its
+target (a number or URL, or none), what it asks (`modes`: the one effect,
+or for `pr review` the flag that picks each), and the flags it can't go
+without (`gh issue create` needs `--title`, or gh opens an editor).
+`ghPostEffect` builds each effect's payload and the raise arm in
+`raiseOne` holds its words, so a new post is a row, an arm in each, and
+its effect in `SafeBashEffects`.
+
+Every post takes exactly one of `--body` (`-b`) or `--body-file` (`-F`).
+The repository comes from a URL, `--repo` or `origin`, as for the reads.
+The command is rebuilt with long names, every value single-quoted so bash
+passes it unchanged, the body file by its resolved path, and `--repo
+github.com/OWNER/REPO`. The title and body skip the value checks: they
+are free text.
+
+As for `gh pr create`, a spelling the rule can't describe asks
+`std::exec`, as every post did before the rule, so a saved `std::exec`
+rule keeps working. Left out: `--web`, `--editor`, `--edit-last`,
+`--delete-last`, `--create-if-none`, `--yes`, `--template`, `--project`,
+`--milestone`, `--recover`, a post with no number, a `--body-file`
+starting with `~`, and `-a` and `-c` on `pr review`: `GH_LONG_NAMES` gives
+those letters to `--assignee` and `--comments`, so `--approve` and
+`--comment` go by their long names.
+
+**A post from a file shows its text.** A write effect carries the text
+about to be posted (`github.agency`), and with `--body-file` the payload's
+`body` is "". So the question's message holds the first 500 characters of
+the file (`BODY_PREVIEW_CHARS`), after its name: "Review o/r#12: comment,
+with this text from notes.md: …". safeBash reads the file when it builds
+the question, and shows the text only to the person answering it, never
+to the model. It is the one read safeBash makes before its own question
+is answered: the body file's `std::read` is asked after the post's. gh
+reads the file again when it runs, so a file changed after the approval
+posts text the person did not see.
+
+**Approving pull requests from a shell line.** `gh pr review --approve`
+asks `prApprove`. Once a person saves "always approve `prApprove` on
+o/r", an agent can approve pull requests on that repository from a shell
+line without a question. The typed `ghPrApprove` allows the same after
+the same rule, so this opens nothing new.
 
 ### The number and the URL
 
@@ -2403,6 +2475,9 @@ a search query, which can name another repository or contradict
 | `issue list` | `issueList` with `state`, `labels`, `perPage` | `--state`, `--label`, `--limit`, `--author`, `--assignee`, `--mention`, `--milestone`, `--json` |
 | `search issues <words> --repo O/R` | `issueSearch` with `query`, `perPage` | `--state`, `--label`, `--author`, `--assignee`, `--limit`, `--sort`, `--order`, `--include-prs`, `--match`, `--json` |
 | `pr create` (not a row; misses ask `std::exec`) | `prCreate`, and `std::read` for `--body-file` | `-t`/`--title`, `-b`/`--body`, `-F`/`--body-file`, `-B`/`--base`, `-H`/`--head`, `-d`/`--draft` |
+| `pr comment N`, `issue comment N` (`GH_POSTS`; misses ask `std::exec`) | `issueComment`, and `std::read` for `--body-file` | `-b`/`--body`, `-F`/`--body-file` |
+| `pr review N` (`GH_POSTS`) | `prReview` or `prApprove`, and `std::read` for `--body-file` | one of `--comment`, `-r`/`--request-changes`, `--approve`; `-b`/`--body`, `-F`/`--body-file` |
+| `issue create` (`GH_POSTS`) | `issueCreate`, and `std::read` for `--body-file` | `-t`/`--title`, `-b`/`--body`, `-F`/`--body-file`, `-l`/`--label`, `-a`/`--assignee` |
 
 A plain `pr view` asks for comments, reviews, and checks because `gh`
 2.88.1 fetches them with the pull request (`defaultFields` in

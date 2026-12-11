@@ -115,7 +115,7 @@ Show a generated plan and source for approval, then run and verify it if approve
 
 **Returns:** `PlanState`
 
-**Throws:** `std::agents::planApprove`, `std::run`, `std::guard`
+**Throws:** `std::agents::planApprove`, `std::guard`, `std::run`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 

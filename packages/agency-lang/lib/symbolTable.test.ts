@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { ImportResolutionError } from "./importResolutionError.js";
 import { classifySymbols, SymbolTable } from "./symbolTable.js";
+import type { FunctionSymbol } from "./symbolTable.js";
 import { parseAgency } from "./parser.js";
 import { writeFileSync, unlinkSync } from "fs";
 import path from "path";
@@ -236,6 +237,30 @@ function withTempFiles(files: Record<string, string>): {
     },
   };
 }
+
+/** `f` in M calls g (which raises fx::a through k) and then h (fx::b through
+ *  j). Z imports h before g, so a table that holds Z processes the calls in a
+ *  different order than a table built from M alone. */
+const ORDER_FIXTURE = {
+  K: `effect fx::a { v: string }\nexport def k(): string {\n  raise fx::a("a", { v: "x" })\n  return "k"\n}\n`,
+  J: `effect fx::b { v: string }\nexport def j(): string {\n  raise fx::b("b", { v: "x" })\n  return "j"\n}\n`,
+  G: `import { k } from "@K@"\nexport def g(): string {\n  return k()\n}\n`,
+  H: `import { j } from "@J@"\nexport def h(): string {\n  return j()\n}\n`,
+  M: `import { g } from "@G@"\nimport { h } from "@H@"\nexport def f(): string {\n  const x = g()\n  return h()\n}\n`,
+  Z: `import { h } from "@H@"\nimport { g } from "@G@"\nexport def z(): string {\n  return h()\n}\n`,
+};
+
+describe("SymbolTable: propagated effect lists", () => {
+  it("stores a function's propagated effects sorted", () => {
+    const { paths, cleanup } = withTempFiles(ORDER_FIXTURE);
+    try {
+      const f = SymbolTable.build(paths.M).getFile(path.resolve(paths.M))!.f as FunctionSymbol;
+      expect(f.interruptEffects).toEqual([{ effect: "fx::a" }, { effect: "fx::b" }]);
+    } finally {
+      cleanup();
+    }
+  });
+});
 
 describe("SymbolTable: re-export reachability and merging", () => {
   it("parses a file only reachable through an exportFromStatement", () => {

@@ -265,7 +265,9 @@ function writeBack(
     // origin's answer rather than an empty one.
     const summary = summaryAt(summaries, originOf(table, { file, name }));
     if (!summary) continue;
-    view.writeBack(sym, summary.effects);
+    // Sorted so the list depends only on the set. The fixpoint appends in the
+    // order it processes functions, which depends on which files the table holds.
+    view.writeBack(sym, [...summary.effects].sort());
   }
 }
 

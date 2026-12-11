@@ -40,7 +40,7 @@ Type-check an Agency program and, when it has no errors, run it in a separate pr
 
 **Returns:** `Result`
 
-**Throws:** `std::run`, `std::guard`
+**Throws:** `std::guard`, `std::run`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 

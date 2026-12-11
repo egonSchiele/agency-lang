@@ -41,7 +41,7 @@ Start another agent on one task as a separate process, and return at once with i
 
 **Throws:** `std::spawn`
 
-**Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`
+**Needs:** `env`, `fileRead`, `fileWrite`, `subprocess`
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/spawntest.agency#L56))
 
@@ -70,6 +70,6 @@ Answer one message with the minimal brain's tool loop, plus a tool that
 
 **Throws:** `std::spawn`
 
-**Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`
+**Needs:** `env`, `fileRead`, `fileWrite`, `subprocess`
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/spawntest.agency#L78))

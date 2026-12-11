@@ -2174,11 +2174,38 @@ gh pr view 1451 --repo github.com/egonSchiele/agency-lang
 
 ### Which subcommands the rule owns
 
-Seven reads have a rule: `gh pr view`, `pr diff`, `pr checks`, `pr list`,
-`issue view`, `issue list`, and `search issues`. So does a GET of six
-paths through `gh api` (see "gh api" below). A spelling of one of these
-that fails its rule asks `std::bash`, with the reason, such as ``gh does
-not take `--web` ``.
+Nine reads have a rule: `gh pr view`, `pr diff`, `pr checks`, `pr list`,
+`issue view`, `issue list`, `search issues`, `run view`, and `run list`.
+So does a GET of nine paths through `gh api` (see "gh api" below). A
+spelling of one of the first seven, or of `gh api`, that fails its rule
+asks `std::bash`, with the reason, such as ``gh does not take `--web` ``.
+
+`run view` and `run list` asked `std::exec` before they had a rule, so a
+spelling they can't describe still asks `std::exec`
+(`GH_EXEC_FALLBACK_ROWS`), and a saved `std::exec` rule for them keeps
+working. They ask read effects that no typed tool raises yet, each
+`@always(owner, repo)` and in `GithubRead`, which `recommended` approves:
+
+| Command | Effect |
+|---|---|
+| `run view N` | `runGet { owner, repo, runId }` |
+| `run view N --log`, `--log-failed` | `runLog { owner, repo, runId, failedOnly }` |
+| `run list` | `runList { owner, repo, branch, workflow, status, limit }` |
+| `gh api …/actions/runs/N` | `runGet` |
+| `gh api …/actions/runs/N/jobs` | `runJobs { owner, repo, runId, perPage, page }` |
+| `gh api …/check-runs/N/annotations` | `checkRunAnnotations { owner, repo, checkRunId, perPage, page }` |
+
+`run view` takes `--json` and `--jq` (its fields from gh 2.88.1's
+`--help`, `GH_RUN_FIELDS`), `--attempt`, `--exit-status`, `-v`/`--verbose`,
+and `-j`/`--job` beside a run number. `gh run view --job ID --log` with no
+run number is valid gh, but the payload needs a run, so that form asks
+`std::exec`. `run list` takes `--branch`, `-w`/`--workflow`, `--status`,
+`-L`/`--limit` (1 to 100; 20 when none is given, gh's default), and
+`--json`/`--jq`. `--attempt`, `--branch` and `--status` go by their long
+names only, because `GH_LONG_NAMES` gives `-a`, `-b` and `-s` to other
+flags. Left out: `--web`, `gh run watch` (runs until the run ends), `gh
+run rerun`, `cancel`, `delete` and `download` (writes), and on `run list`
+`--user`, `--event`, `--commit`, `--created` and `--all`.
 
 `gh pr create` has a rule of its own, and it is not a row: a spelling
 it can't describe asks `std::exec`, as every `gh pr create` did before
@@ -2401,12 +2428,12 @@ takes a value the next word even when it is `--`: `gh repo view -b --
 ends the check only when the word before it doesn't start with `-` or
 holds its value (`--branch=x`). A yes-or-no flag just before `--` costs
 one broader prompt. A checked `--jq` is in
-every owned row that takes `--json`, and runs as one quoted word
-(`'--jq=.title | ascii_downcase'`). `gh api` takes none.
+every owned row that takes `--json`, and in `gh api`, and runs as one
+quoted word (`'--jq=.title | ascii_downcase'`).
 
 A `gh` line with a glob word or a glob flag value has no rule either
 (`ghHasGlob`). Bash expands the glob after the plan is made, so on a line
-that would ask `std::exec`, `gh run view 1 --json jobs *` in a folder
+that would ask `std::exec`, `gh run watch 1 *` in a folder
 holding a file named `--jq=env.GITHUB_TOKEN` would pass that file name to
 `gh` as the flag.
 
@@ -2521,8 +2548,9 @@ every repository of an owner).
 ### gh api
 
 `gh api` is the one `gh` command where the model writes the web request
-itself. A GET of six paths has a rule, each asking the effect of the typed
-tool that reads the same data:
+itself. A GET of nine paths has a rule, each asking the effect of the
+typed tool that reads the same data, or for a run the Actions read
+effects above:
 
 | Path | Effect |
 |---|---|
@@ -2532,6 +2560,9 @@ tool that reads the same data:
 | `repos/O/R/pulls/N/comments` | `prReviewCommentList` |
 | `repos/O/R/issues/N` | `issueGet` and `prGet` |
 | `repos/O/R/issues/N/comments` | `issueCommentList` |
+| `repos/O/R/actions/runs/N` | `runGet` |
+| `repos/O/R/actions/runs/N/jobs` | `runJobs` |
+| `repos/O/R/check-runs/N/annotations` | `checkRunAnnotations` |
 
 `pulls/N/comments` is how an agent reads the inline review comments on a
 pull request; no other `gh` command shows them. An issue path also asks
@@ -2551,16 +2582,27 @@ A path with a query string must be quoted. Bash reads an unquoted `?` as a
 glob, and a `gh` line with a glob has no rule.
 
 `gh api` sends a GET unless it is told otherwise, and switches to POST as
-soon as it is given a field. So the one flag allowed is `-X`/`--method`
-with `GET`, under one of its names. No rule for the field flags (`-f`,
-`-F`, `--field`, `--raw-field`, `--input`), `--paginate` and `--slurp` (no
-bound on the requests), `-H`, `--hostname`, `-i`, `--verbose`, `-p`,
-`--cache`, `--silent`, `--jq`, and `--template`.
+soon as it is given a field. So the method flag, `-X`/`--method`, may
+only say `GET`. Two more flags are allowed:
+
+- `--paginate` on a list path with no query string. gh follows each
+  page's link to the next, so the payload says every page (`perPage: 0`,
+  as a `gh pr view` payload does), and safeBash writes the path with no
+  paging. That is bounded: each list belongs to one pull request, issue,
+  run, or check run. A query string would change where the pages start
+  or how big they are, so it has no rule with `--paginate`, and neither
+  has a single item.
+- `--jq`/`-q`, checked as on every `gh` line (see below), and written
+  back as one quoted word.
+
+No rule for the field flags (`-f`, `-F`, `--field`, `--raw-field`,
+`--input`), `--slurp`, `-H`, `--hostname`, `-i`, `--verbose`, `-p`,
+`--cache`, `--silent`, and `--template`.
 
 The rule owns every `gh api` line, a quoted `'api'` included, so one it
 cannot describe, such as `gh api repos/o/r/pulls/5/commits`, `gh api
 graphql`, or a POST, asks `std::bash`. It does not fall back to
-`std::exec` the way an unowned subcommand like `gh run view` does,
+`std::exec` the way an unowned subcommand like `gh run watch` does,
 because `std::exec` names only `gh` and `api`, and a saved rule for that
 pair would approve any request.
 

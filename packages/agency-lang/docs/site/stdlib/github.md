@@ -388,6 +388,79 @@ effect std::github::issueSearch {
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L254))
 
+### std::github::runGet
+
+```ts
+@always(owner, repo)
+effect std::github::runGet {
+  owner: string;
+  repo: string;
+  runId: number
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L266))
+
+### std::github::runLog
+
+```ts
+@always(owner, repo)
+effect std::github::runLog {
+  owner: string;
+  repo: string;
+  runId: number;
+  failedOnly: boolean
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L273))
+
+### std::github::runJobs
+
+```ts
+@always(owner, repo)
+effect std::github::runJobs {
+  owner: string;
+  repo: string;
+  runId: number;
+  perPage: number;
+  page: number
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L281))
+
+### std::github::runList
+
+```ts
+@always(owner, repo)
+effect std::github::runList {
+  owner: string;
+  repo: string;
+  branch: string;
+  workflow: string;
+  status: string;
+  limit: number
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L290))
+
+### std::github::checkRunAnnotations
+
+```ts
+@always(owner, repo)
+effect std::github::checkRunAnnotations {
+  owner: string;
+  repo: string;
+  checkRunId: number;
+  perPage: number;
+  page: number
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L301))
+
 ### std::github::prReviewComment
 
 ```ts
@@ -402,7 +475,7 @@ effect std::github::prReviewComment {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L267))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L314))
 
 ### std::github::prReview
 
@@ -419,7 +492,7 @@ effect std::github::prReview {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L276))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L323))
 
 ### std::github::prApprove
 
@@ -434,7 +507,7 @@ effect std::github::prApprove {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L286))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L333))
 
 ### std::github::issueCreate
 
@@ -451,7 +524,7 @@ effect std::github::issueCreate {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L294))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L341))
 
 ### std::github::issueComment
 
@@ -466,7 +539,7 @@ effect std::github::issueComment {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L304))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L351))
 
 ### std::github::prCreate
 
@@ -484,7 +557,7 @@ effect std::github::prCreate {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L315))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L362))
 
 ### std::github::issueUpdate
 
@@ -499,7 +572,7 @@ effect std::github::issueUpdate {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L326))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L373))
 
 ### std::github::issueLabel
 
@@ -513,7 +586,7 @@ effect std::github::issueLabel {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L334))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L381))
 
 ## Functions
 
@@ -543,7 +616,7 @@ Read a pull request's details and description.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L346))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L393))
 
 ### ghPrList
 
@@ -577,7 +650,7 @@ List pull requests. Each item has no change counts; ghPrGet returns those.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L367))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L414))
 
 ### ghPrDiff
 
@@ -606,7 +679,7 @@ Read the full unified diff of a pull request as one string. GitHub refuses
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L398))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L445))
 
 ### ghPrFiles
 
@@ -638,7 +711,7 @@ List the files a pull request changes, with per-file add/delete counts and patch
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L420))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L467))
 
 ### ghPrReviews
 
@@ -670,7 +743,7 @@ Read the submitted reviews on a pull request.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L449))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L496))
 
 ### ghPrReviewComments
 
@@ -702,7 +775,7 @@ List the inline review comments on a pull request, with file and line.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L478))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L525))
 
 ### ghPrChecks
 
@@ -734,7 +807,7 @@ List the CI check runs on the head commit of a pull request.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L507))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L554))
 
 ### ghIssueGet
 
@@ -762,7 +835,7 @@ Read an issue's details and description. Pull request numbers are rejected.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L536))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L583))
 
 ### ghIssueList
 
@@ -802,7 +875,7 @@ GitHub includes pull requests in the underlying page, then this tool
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L562))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L609))
 
 ### ghIssueComments
 
@@ -834,7 +907,7 @@ List the comments on an issue.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L595))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L642))
 
 ### ghIssueSearch
 
@@ -867,7 +940,7 @@ Search issues and pull requests in one repository. The query must not
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L624))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L671))
 
 ### ghPrReviewComment
 
@@ -909,7 +982,7 @@ Use `ghPrReview` to submit several inline comments in one review. The
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L662))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L709))
 
 ### ghPrReview
 
@@ -947,7 +1020,7 @@ Submit overall feedback and inline comments together. Use `ghPrApprove`
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L719))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L766))
 
 ### ghPrApprove
 
@@ -978,7 +1051,7 @@ Approve a pull request. This is a formal review approval that can satisfy
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L753))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L800))
 
 ### ghIssueCreate
 
@@ -1012,7 +1085,7 @@ Create an issue.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L781))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L828))
 
 ### ghIssueComment
 
@@ -1042,7 +1115,7 @@ Post a comment on an issue or pull request.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L813))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L860))
 
 ### ghIssueClose
 
@@ -1072,7 +1145,7 @@ Close an issue or pull request.
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L841))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L888))
 
 ### ghIssueLabel
 
@@ -1102,4 +1175,4 @@ Add labels to an issue or pull request. Returns the full label list after the ch
 
 **Needs:** `fileRead`, `network`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L868))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/github.agency#L915))

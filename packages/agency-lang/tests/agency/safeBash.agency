@@ -4237,7 +4237,7 @@ node ghPostsUnderRecommended() {
 node ghUnownedStaysExec() {
   return [
     ghExecRow("gh pr merge 1"),
-    ghExecRow("gh run view 5"),
+    ghExecRow("gh run watch 5"),
     ghExecRow("gh pr create --fill"),
     ghExecRow("gh -R o/r pr view 1"),
   ]
@@ -4435,7 +4435,10 @@ node ghApiStaysBroad() {
     ghBroad("gh api repos/o/r/pulls/5 --paginate"),
     ghBroad("gh api repos/o/r/pulls/5 --hostname ghe.example.com"),
     ghBroad("gh api repos/o/r/pulls/5 -H 'Accept: x'"),
-    ghBroad("gh api repos/o/r/pulls/5 --jq .title"),
+    ghBroad("gh api repos/o/r/pulls/5/files --paginate --slurp"),
+    ghBroad("gh api 'repos/o/r/pulls/5/files?per_page=100' --paginate"),
+    ghBroad("gh api repos/o/r/pulls/5 --jq env.GITHUB_TOKEN"),
+    ghBroad("gh api repos/o/r/actions/runs/5/logs"),
     ghBroad("gh api user"),
     ghBroad("gh api graphql -f query=x"),
     ghBroad("gh api repos/o/r/pulls/5/merge"),
@@ -4457,6 +4460,76 @@ node ghApiRunsWhatItAsked() {
   const result = runWithFakeGh("printf '%s\\n' \"$@\"", "gh api repos/{owner}/{repo}/pulls/5/comments", GH_ORIGIN_FIXTURE)
   removeGhFixtures()
   return result
+}
+
+// The four gh lines of a pull request review (Perry trace
+// 441vjEL0k_9FxIcWPhf8y) that each asked about the whole line. The first
+// uses string interpolation in --jq.
+static const TRACE_FILES_JQ = "gh api repos/o/r/pulls/233/files --paginate --jq '.[] | \"=== \\(.filename) (\\(.status)) ===\\n\\(.patch // \"(no patch)\")\\n\"'"
+static const TRACE_LOG_FAILED = "gh run view 48481955315 --repo o/r --log-failed"
+static const TRACE_RUN_AND_JOBS = "gh run view 48481955315 --repo o/r --json jobs,status,conclusion && gh api repos/o/r/actions/runs/48481955315/jobs --jq '.jobs[] | {name, conclusion}'"
+static const TRACE_ANNOTATIONS = "gh api repos/o/r/check-runs/148931454911/annotations"
+
+node ghTraceLines() {
+  return [ghPlan(TRACE_FILES_JQ), ghPlan(TRACE_LOG_FAILED), ghPlan(TRACE_RUN_AND_JOBS), ghPlan(TRACE_ANNOTATIONS)]
+}
+
+// `gh run view` and `gh run list` ask the Actions read effects, and so do
+// `gh api` reads of a run, its jobs, and a check run's annotations.
+node ghRuns() {
+  return [
+    ghPlan("gh run view 5", "/repo", ORIGIN_O_R),
+    ghPlan("gh run view 5 --log"),
+    ghPlan("gh run view 5 --job 123 --log", "/repo", ORIGIN_O_R),
+    ghPlan("gh run view 5 -v --attempt 2 --exit-status", "/repo", ORIGIN_O_R),
+    ghPlan("gh run list --branch main --json status --jq '.[].status'", "/repo", ORIGIN_O_R),
+    ghPlan("gh run list -L 5 -w CI --status failure --repo a/b"),
+    ghPlan("gh api 'repos/o/r/actions/runs/5/jobs?per_page=50&page=2'"),
+    ghPlan("gh api repos/{owner}/{repo}/actions/runs/5", "/repo", ORIGIN_O_R),
+    ghPlan("gh api repos/o/r/pulls/5/files --paginate"),
+    ghPlan("gh api repos/o/r/pulls/5 -q .title"),
+  ]
+}
+
+// A run line the rule can't describe asks std::exec, as before the rule.
+node ghRunsFallBack() {
+  return [
+    ghExecRow("gh run view --job 123 --log"),
+    ghExecRow("gh run view 5 --web"),
+    ghExecRow("gh run view 5 -a 2"),
+    ghExecRow("gh run view abc"),
+    ghExecRow("gh run view 5 --json nope"),
+    ghExecRow("gh run list -b main"),
+    ghExecRow("gh run list --user dana"),
+    ghExecRow("gh run list --limit 500"),
+    ghExecRow("gh run rerun 5"),
+    ghExecRow("gh run watch 5"),
+    planReason("gh run view 5 --json jobs --jq env.GITHUB_TOKEN"),
+  ]
+}
+
+// `recommended` approves every Actions read.
+node ghRunsUnderRecommended() {
+  const lines = [
+    "gh run view 5 --repo o/r",
+    "gh run view 5 --log --repo o/r",
+    "gh run list --repo o/r",
+    "gh api repos/o/r/actions/runs/5/jobs",
+    "gh api repos/o/r/check-runs/5/annotations",
+  ]
+  let answers: any[] = []
+  for (line in lines) {
+    const plan = planFor(line, "/repo")
+    const effect: any = plan.effects[0]
+    answers.push([effect.name, checkPolicy(recommendedAutoApprovePolicy, { effect: effect.name, data: effect.payload }).type])
+  }
+  return answers
+}
+
+// The fake gh prints its arguments: --paginate and the --jq expression
+// reach gh, and the path names the repository with no paging.
+node ghApiPaginateRunsWhatItAsked() {
+  return runWithFakeGh("printf '%s\\n' \"$@\"", "gh api repos/o/r/actions/runs/5/jobs --paginate --jq '.jobs[].name'", STDLIB_TESTS)
 }
 
 node timeLimitStopsTheCommand() {

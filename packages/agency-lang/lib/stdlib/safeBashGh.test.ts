@@ -9,9 +9,9 @@ import {
 } from "./safeBashGh.js";
 
 describe("GH_API_ENDPOINTS", () => {
-  // The Agency side names these six in GhApiRead and in ghApiEffects
+  // The Agency side names these in GhApiRead and in ghApiEffects
   // (stdlib/safeBash.agency). A route added here needs both, then this list.
-  it("is the six endpoints the Agency rule has an arm for", () => {
+  it("is the endpoints the Agency rule has an arm for", () => {
     expect(GH_API_ENDPOINTS).toEqual([
       "prGet",
       "prFiles",
@@ -19,6 +19,9 @@ describe("GH_API_ENDPOINTS", () => {
       "prReviewCommentList",
       "issueGet",
       "issueCommentList",
+      "runGet",
+      "runJobs",
+      "checkRunAnnotations",
     ]);
   });
 });
@@ -32,8 +35,41 @@ describe("_ghParseApiPath", () => {
     ["repos/o/r/pulls/5/reviews", "prReviewList", "o", "r", 5, 30, 1],
     ["repos/o/r/issues/7", "issueGet", "o", "r", 7, 30, 1],
     ["repos/o/r/issues/7/comments?page=3", "issueCommentList", "o", "r", 7, 30, 3],
+    ["repos/o/r/actions/runs/48481955315", "runGet", "o", "r", 48481955315, 30, 1],
+    ["repos/o/r/actions/runs/5/jobs?per_page=50&page=2", "runJobs", "o", "r", 5, 50, 2],
+    [
+      "repos/o/r/check-runs/148931454911/annotations",
+      "checkRunAnnotations",
+      "o",
+      "r",
+      148931454911,
+      30,
+      1,
+    ],
   ] as const)("reads %s", (text, endpoint, owner, repo, number, perPage, page) => {
     expect(_ghParseApiPath(text)).toEqual({ endpoint, owner, repo, number, perPage, page });
+  });
+
+  it("reads every page of a list with --paginate", () => {
+    expect(_ghParseApiPath("repos/o/r/pulls/5/files", true)).toEqual({
+      endpoint: "prFiles",
+      owner: "o",
+      repo: "r",
+      number: 5,
+      perPage: 0,
+      page: 1,
+    });
+  });
+
+  it.each([
+    // One item has no pages to follow.
+    "repos/o/r/pulls/5",
+    "repos/o/r/actions/runs/5",
+    // A query string would change where the pages start, or their size.
+    "repos/o/r/pulls/5/files?per_page=100",
+    "repos/o/r/pulls/5/files?page=2",
+  ])("refuses %j with --paginate", (text) => {
+    expect(() => _ghParseApiPath(text, true)).toThrow();
   });
 
   it.each([
@@ -43,6 +79,9 @@ describe("_ghParseApiPath", () => {
     "repos/o/r/pulls/5/merge",
     "repos/o/r/pulls",
     "repos/o/r/issues/7/labels",
+    "repos/o/r/actions/runs/5/logs",
+    "repos/o/r/actions/runs",
+    "repos/o/r/check-runs/5",
     "user",
     "graphql",
     // Paging out of range, an unknown key, or a key given twice.
@@ -79,6 +118,11 @@ describe("_ghApiPath", () => {
   it("writes no query string for a single pull request or issue", () => {
     expect(_ghApiPath(_ghParseApiPath("/repos/o/r/issues/7"), "o", "r")).toBe("repos/o/r/issues/7");
   });
+
+  it("writes no query string for every page, which --paginate follows", () => {
+    const read = _ghParseApiPath("repos/{owner}/{repo}/actions/runs/5/jobs", true);
+    expect(_ghApiPath(read, "o", "r")).toBe("repos/o/r/actions/runs/5/jobs");
+  });
 });
 
 describe("_ghParseTarget", () => {
@@ -100,6 +144,15 @@ describe("_ghParseTarget", () => {
       owner: "o",
       repo: "r",
     });
+  });
+
+  it("reads an Actions run number, and refuses a URL for one", () => {
+    expect(_ghParseTarget("48481955315", "run")).toEqual({
+      number: 48481955315,
+      owner: "",
+      repo: "",
+    });
+    expect(() => _ghParseTarget("https://github.com/o/r/pull/1", "run")).toThrow();
   });
 
   it("refuses a pull request URL where an issue is wanted", () => {

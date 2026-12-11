@@ -259,6 +259,53 @@ effect std::github::issueSearch {
   page: number
 }
 
+// GitHub Actions reads. No typed tool raises these yet: safeBash asks them
+// for `gh run view`, `gh run list`, and `gh api` reads of a run.
+// Reads one workflow run: its status, conclusion, and jobs.
+@always(owner, repo)
+effect std::github::runGet {
+  owner: string;
+  repo: string;
+  runId: number
+}
+// Reads a run's log, or with `failedOnly` the log of its failed steps.
+@always(owner, repo)
+effect std::github::runLog {
+  owner: string;
+  repo: string;
+  runId: number;
+  failedOnly: boolean
+}
+// Lists a run's jobs. `perPage` 0 means every page.
+@always(owner, repo)
+effect std::github::runJobs {
+  owner: string;
+  repo: string;
+  runId: number;
+  perPage: number;
+  page: number
+}
+// Lists a repository's workflow runs. "" for a filter means none.
+@always(owner, repo)
+effect std::github::runList {
+  owner: string;
+  repo: string;
+  branch: string;
+  workflow: string;
+  status: string;
+  limit: number
+}
+// Lists the annotations a check run left, such as a failed test's message.
+// `perPage` 0 means every page.
+@always(owner, repo)
+effect std::github::checkRunAnnotations {
+  owner: string;
+  repo: string;
+  checkRunId: number;
+  perPage: number;
+  page: number
+}
+
 // Write effects carry the text about to be posted, so the approver sees it.
 // A post can also come from `gh` in safeBash, where the text may be in a
 // file: `bodyFile` is then that file's path and `body` is "". The typed

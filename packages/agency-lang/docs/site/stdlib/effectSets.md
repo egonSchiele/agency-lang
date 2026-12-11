@@ -98,11 +98,11 @@ export effectSet AwsS3 = <std::aws::s3::get, std::aws::s3::getBinary, std::aws::
 
 ### GithubRead
 
-Read-only GitHub access: pull requests, issues, and their comments.
+Read-only GitHub access: pull requests, issues, Actions runs, and their comments.
 
 ```ts
-/** Read-only GitHub access: pull requests, issues, and their comments. */
-export effectSet GithubRead = <std::github::prList, std::github::prGet, std::github::prDiff, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueList, std::github::issueGet, std::github::issueCommentList, std::github::issueSearch>
+/** Read-only GitHub access: pull requests, issues, Actions runs, and their comments. */
+export effectSet GithubRead = <std::github::prList, std::github::prGet, std::github::prDiff, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueList, std::github::issueGet, std::github::issueCommentList, std::github::issueSearch, std::github::runGet, std::github::runLog, std::github::runJobs, std::github::runList, std::github::checkRunAnnotations>
 ```
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/effectSets.agency#L45))

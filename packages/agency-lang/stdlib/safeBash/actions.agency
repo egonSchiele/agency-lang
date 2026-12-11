@@ -203,6 +203,11 @@ export type Effect =
   | { name: "std::github::prReview"; payload: GhPrReviewPayload; lookup: string | null }
   | { name: "std::github::prApprove"; payload: GhPrApprovePayload; lookup: string | null }
   | { name: "std::github::issueCreate"; payload: GhIssueCreatePayload; lookup: string | null }
+  | { name: "std::github::runGet"; payload: GhRunPayload; lookup: string | null }
+  | { name: "std::github::runLog"; payload: GhRunLogPayload; lookup: string | null }
+  | { name: "std::github::runJobs"; payload: GhRunJobsPayload; lookup: string | null }
+  | { name: "std::github::runList"; payload: GhRunListPayload; lookup: string | null }
+  | { name: "std::github::checkRunAnnotations"; payload: GhCheckRunAnnotationsPayload; lookup: string | null }
 
 export type WritePayload = {
   dir: string;
@@ -768,6 +773,50 @@ export type GhIssueCreatePayload = {
   assignees: string[]
 }
 
+// The GitHub Actions reads `gh run view`, `gh run list` and `gh api` ask.
+
+export type GhRunPayload = {
+  owner: string;
+  repo: string;
+  runId: number
+}
+
+/** `failedOnly` is true for `--log-failed`. */
+export type GhRunLogPayload = {
+  owner: string;
+  repo: string;
+  runId: number;
+  failedOnly: boolean
+}
+
+/** `perPage` 0 means every page. */
+export type GhRunJobsPayload = {
+  owner: string;
+  repo: string;
+  runId: number;
+  perPage: number;
+  page: number
+}
+
+/** "" for `branch`, `workflow` or `status` means no such filter. */
+export type GhRunListPayload = {
+  owner: string;
+  repo: string;
+  branch: string;
+  workflow: string;
+  status: string;
+  limit: number
+}
+
+/** `perPage` 0 means every page. */
+export type GhCheckRunAnnotationsPayload = {
+  owner: string;
+  repo: string;
+  checkRunId: number;
+  perPage: number;
+  page: number
+}
+
 /** The folder whose origin remote names this effect's repository, or null
   when the effect names it already or is not a std::github effect. The
   match has no `_` arm on purpose: safeBash refuses to run a plan while
@@ -790,6 +839,11 @@ def lookupOf(effect: Effect): string | null {
     "std::github::prReview" => effect.lookup
     "std::github::prApprove" => effect.lookup
     "std::github::issueCreate" => effect.lookup
+    "std::github::runGet" => effect.lookup
+    "std::github::runLog" => effect.lookup
+    "std::github::runJobs" => effect.lookup
+    "std::github::runList" => effect.lookup
+    "std::github::checkRunAnnotations" => effect.lookup
     "std::bash" => null
     "std::bash::readonly" => null
     "std::write" => null

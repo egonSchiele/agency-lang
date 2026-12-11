@@ -564,12 +564,9 @@ export class StatelogClient {
    *  event: a user cancel is not a request failure (the cancellation
    *  path skips llmError for the same reason). Without this, every
    *  healthy race() would leave its losers' starts unpaired and the
-   *  viewer would cry wolf. */
-  async promptCancelled({ threadId }: { threadId?: string | null }): Promise<void> {
-    await this.post({
-      type: "promptCancelled",
-      threadId: threadId ?? null,
-    });
+   *  viewer would cry wolf. `decisionRequest`: as on `promptCompletion`. */
+  async promptCancelled(args: { threadId?: string | null; decisionRequest?: string }) {
+    await this.post({ type: "promptCancelled", ...args, threadId: args.threadId ?? null });
   }
 
   /** Fired when Runner.thread starts invoking onThreadEnd hooks. Paired
@@ -624,6 +621,7 @@ export class StatelogClient {
     threadLabel,
     usageKind,
     decision,
+    decisionRequest,
     reasoningEffort,
     usageReported,
   }: {
@@ -656,6 +654,8 @@ export class StatelogClient {
     /** What a decision model was sent and what it answered. Only on a
      *  decision call. */
     decision?: DecisionLog;
+    /** The request a block sent this decision call in; absent if sent alone. */
+    decisionRequest?: string;
     /** The reasoning level the call asked for, such as "high". Null when
      *  it asked for none, which means the provider's default. */
     reasoningEffort?: string | null;
@@ -699,6 +699,7 @@ export class StatelogClient {
       usageKind: usageKind ?? null,
       reasoningEffort: reasoningEffort ?? null,
       ...(decision === undefined ? {} : { decision }),
+      ...(decisionRequest === undefined ? {} : { decisionRequest }),
       ...(usageReported === undefined ? {} : { usageReported }),
     });
   }
@@ -1570,6 +1571,7 @@ export class StatelogClient {
     destructiveRan,
     sourceLocation,
     tools,
+    decisionRequest,
   }: {
     errorType: StatelogErrorType;
     message: string;
@@ -1584,6 +1586,8 @@ export class StatelogClient {
      *  success. `toolsOf()` reads this the same way it reads
      *  `promptCompletion.data.tools`. */
     tools?: unknown[];
+    /** On an `llmError`: as on `promptCompletion`. */
+    decisionRequest?: string;
   }): Promise<void> {
     await this.post({
       type: "error",
@@ -1594,6 +1598,7 @@ export class StatelogClient {
       destructiveRan,
       sourceLocation,
       tools,
+      ...(decisionRequest === undefined ? {} : { decisionRequest }),
     });
   }
 

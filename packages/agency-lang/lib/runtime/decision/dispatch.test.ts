@@ -344,19 +344,31 @@ describe("dispatchDecision inside a block", () => {
       globals: {} as any,
       decisions: { collector, armKey: "arm" },
     };
-    const { completion } = await dispatchDecision(frame as any, base({ model: "jev-1.13" }));
+    const onSent = vi.fn();
+    const { completion } = await dispatchDecision(
+      frame as any,
+      base({ model: "jev-1.13" }),
+      undefined,
+      onSent,
+    );
     expect(decide).not.toHaveBeenCalled();
     expect(sent).toHaveLength(1);
     expect(Object.keys(sent[0].questions)).toEqual(["c1_answer"]);
     expect(JSON.parse(completion.output!)).toEqual({ response: "billing" });
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(onSent.mock.calls[0][0]).toMatch(/.+/);
+    // The id is the log's, never the reply's: rawData stays the model's answer.
+    expect(Object.keys(completion.rawData as object)).not.toContain("requestId");
   });
 
   it("sends directly when the run has no collector", async () => {
     const decide = okDecide(); // the file's existing helper
     const ctx = ctxWith(decide);
     const frame = { ctx, stack: {} as any, threads: {} as any, globals: {} as any };
-    await dispatchDecision(frame as any, base({ model: "jev-1.13" }));
+    const onSent = vi.fn();
+    await dispatchDecision(frame as any, base({ model: "jev-1.13" }), undefined, onSent);
     expect(decide).toHaveBeenCalledTimes(1);
+    expect(onSent).not.toHaveBeenCalled();
   });
 });
 

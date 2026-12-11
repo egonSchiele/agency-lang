@@ -266,6 +266,59 @@ describe("DecisionCollector", () => {
   });
 });
 
+describe("DecisionCollector request ids", () => {
+  it("tells the calls of one request one id, and each request its own", async () => {
+    const reports: DecisionBatchReport[] = [];
+    const collector = new DecisionCollector(["a", "b", "c"], sender([]), {
+      ...hooks(),
+      runRound: async (report, work) => {
+        reports.push(report);
+        await work();
+      },
+    });
+    const ids: Record<string, string> = {};
+    const sent = (arm: string) => (id: string) => {
+      ids[arm] = id;
+    };
+    const other = { model: "jev-other", provider: "typesafe" };
+    await Promise.all([
+      collector.submit("a", request({ onSent: sent("a") })),
+      collector.submit("b", request({ onSent: sent("b") })),
+      collector.submit("c", request({ config: other, onSent: sent("c") })),
+    ]);
+    expect(ids.a).toMatch(/.+/);
+    expect(ids.a).toBe(ids.b);
+    expect(ids.c).toMatch(/.+/);
+    expect(ids.c).not.toBe(ids.a);
+    expect(reports).toHaveLength(1);
+    expect(reports[0].groups.map((group) => group.requestId).sort()).toEqual([ids.a, ids.c].sort());
+  });
+
+  it("gives a later round's request a new id", async () => {
+    const collector = new DecisionCollector(["a"], sender([]), hooks());
+    const ids: string[] = [];
+    const onSent = (id: string) => {
+      ids.push(id);
+    };
+    await collector.submit("a", request({ onSent }));
+    await collector.submit("a", request({ onSent }));
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+
+  it("never tells a call aborted before its request was sent", async () => {
+    const collector = new DecisionCollector(["a", "b"], sender([]), hooks());
+    const controller = new AbortController();
+    const onSent = vi.fn();
+    const aborted = collector.submit("a", request({ signal: controller.signal, onSent }));
+    controller.abort(new Error("cancelled"));
+    await expect(aborted).rejects.toThrow("cancelled");
+    collector.armSettled("a");
+    await collector.submit("b", request());
+    expect(onSent).not.toHaveBeenCalled();
+  });
+});
+
 describe("DecisionCollector with two calls pending from one arm", () => {
   it("sends the second call once its first answer lands and the block is idle", async () => {
     const calls: any[] = [];

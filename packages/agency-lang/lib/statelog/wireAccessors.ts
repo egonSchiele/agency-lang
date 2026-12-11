@@ -79,6 +79,13 @@ export function decisionOf(ev: EventEnvelope): DecisionLog | undefined {
   return { state, questions, answers } as DecisionLog;
 }
 
+/** The id of the request a fork or parallel block sent a decision call
+ *  in, from the line that ended it: `promptCompletion`, an `llmError` or
+ *  `promptCancelled`. Undefined for a call sent alone and on older logs. */
+export function decisionRequestOf(ev: EventEnvelope): string | undefined {
+  return nonEmptyString(ev.data.decisionRequest);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }

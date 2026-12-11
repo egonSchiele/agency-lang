@@ -6,6 +6,7 @@
  * slice of the answers, usage, and cost. See
  * docs/dev/llm/decision-models.md, "Batching inside parallel".
  */
+import { nanoid } from "nanoid";
 import { sha256Text } from "../../utils/hash.js";
 import { failure, success, type CostEstimate, type Result } from "smoltalk";
 import type {
@@ -26,6 +27,9 @@ export type DecisionRequest = {
   /** The most questions one request to this model may carry. */
   questionCap: number;
   signal: AbortSignal;
+  /** Told the id of the request this call goes out in, when it is sent.
+   *  A call aborted before then is never told. */
+  onSent?: (requestId: string) => void;
 };
 
 export type DecisionSender = (
@@ -40,6 +44,8 @@ export type BatchGroupReport = {
   armKeys: string[];
   callCount: number;
   questionCount: number;
+  /** The id each call in this request logs as `decisionRequest`. */
+  requestId: string;
 };
 
 /** Why a round was sent: the block went idle, or a group reached the cap. */
@@ -234,13 +240,23 @@ export class DecisionCollector {
     for (const call of firing) {
       call.request.signal.removeEventListener("abort", call.onAbort);
     }
+    // Each group is one request. Its calls learn its id before it is sent,
+    // so a call that fails or times out can still log which request it
+    // was in.
+    const requestIds = groups.map(() => nanoid(12));
+    groups.forEach((group, index) => {
+      for (const call of group.calls) {
+        call.request.onSent?.(requestIds[index]);
+      }
+    });
     const report: DecisionBatchReport = {
       reason,
-      groups: groups.map((group) => ({
+      groups: groups.map((group, index) => ({
         model: group.calls[0].request.config.model,
         armKeys: group.calls.map((call) => call.armKey),
         callCount: group.calls.length,
         questionCount: group.questionCount,
+        requestId: requestIds[index],
       })),
     };
     void this.hooks.runRound(report, async () => {

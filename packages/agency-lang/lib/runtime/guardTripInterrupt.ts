@@ -319,6 +319,9 @@ export function throwRetryForResumableTrip(
   cause: { kind?: string; guardId?: string } | undefined,
   run: Run,
   stateStack: StateStack | undefined,
+  /** The request a block sent this decision call in, if any: the cancel
+   *  line carries it, as every line that ends such a call does. */
+  decisionRequest?: string,
 ): void {
   if (cause?.kind !== "guardTrip") return;
   const trippedGuard = (stateStack ?? run.ctx.stateStack).guards.find(
@@ -327,6 +330,7 @@ export function throwRetryForResumableTrip(
   if (!trippedGuard || trippedGuard.isRootBudget) return;
   run.log.promptCancelled({
     threadId: run.threads.activeId() ?? null,
+    decisionRequest,
   });
   throw new GuardTripRetry(trippedGuard.guardId);
 }

@@ -69,6 +69,32 @@ event, its whole input, or the interrupt events between its start and end.
   `toolError` in its own span is its end. That is how a declined approval,
   bad arguments and a failed sub-agent end, and without it their turn would
   never count as finished.
+- **A batched decision request is one span.** A fork or parallel block
+  sends its decision calls to the model together, and each call logs the
+  request it went out in as `decisionRequest` on the line that ends it
+  (`docs/dev/llm/decision-models.md`, "Batching inside `parallel`"). The
+  calls that share one are one `chat` span (`byDecisionRequest`,
+  `requestSpan`), answered or failed: a backend counts `chat` spans as
+  model requests, and Perry's source check would otherwise show one per
+  source. The log keeps a line per call, since each `llm()` is a call in
+  the program. A failed request's calls share one error, so its span gets
+  one `exception` event per distinct message, not one per call. Limits:
+  - A call cancelled before its request was sent has no id and stays its
+    own span, since it never went out.
+  - A thread that held only the prompt gives no state, so the span's
+    input is just the questions.
+  - A request where every call failed has no input or output: content
+    comes from `promptCompletion` lines, and `promptStart` holds no
+    messages. A timed-out source check shows that its calls failed, not
+    what was asked.
+  - A call's span id depends on whether its request's other calls had
+    ended when the turn was sent. Exporting an open turn
+    (`agency logs export` sends those) while one call of a request has
+    ended and the rest are in flight sends that call under its own id,
+    and the next export sends it again inside `request:<id>`, so the
+    backend holds both. A host that sends only finished turns, as Perry
+    does, never sees this.
+  - Logs from before the field export a span per call.
 - A `chat` span and the `execute_tool` spans its reply asked for are
   siblings: the call ends before its tools start. A span's parent is the
   nearest `toolExecution` above it that is sent (so a sub-agent's calls sit
@@ -84,6 +110,7 @@ event, its whole input, or the interrupt events between its start and end.
 |---|---|
 | a turn | root `invoke_agent <agentName>`, kind INTERNAL |
 | `promptStart` → terminator | `chat <model>`, kind CLIENT: `gen_ai.provider.name` and `gen_ai.system` (from smoltalk's `getModel`), request and response model, `gen_ai.usage.input_tokens` / `output_tokens`, `gen_ai.response.finish_reasons`, `agency.cost_usd`, `agency.thread_id`; with content, `gen_ai.system_instructions`, `gen_ai.input.messages`, `gen_ai.output.messages` as JSON strings |
+| the decision calls of one batched request (same `decisionRequest`) | one `chat <model>`, kind CLIENT: as above, with the answered calls' tokens and cost summed, `agency.decision.calls` (every call sent, answered or not), no `agency.thread_id`, ERROR if any call failed; with content, the state once, then each question, then each answer |
 | `toolCallStart` → `toolCall`, or a `toolError` in its span | `execute_tool <name>`, kind INTERNAL: `gen_ai.tool.name`, `gen_ai.tool.call.id`; with content, its arguments and its result (none after an error) |
 | approval events | `agency.approval.asked` / `.decided` / `.resolved` span events |
 | `error` | status ERROR and an `exception` event |

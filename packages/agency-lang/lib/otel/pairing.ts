@@ -7,6 +7,7 @@
 // duration but not each call's start event, its full input messages or the
 // interrupt events between its start and end, which a span needs.
 import type { EventEnvelope } from "@/logsViewer/types.js";
+import { decisionRequestOf } from "@/statelog/wireAccessors.js";
 
 /** An event and the id of the line it was stored as. */
 export type KeyedEvent = { event: EventEnvelope; rowId: string };
@@ -161,6 +162,30 @@ export function pairTurn(events: readonly KeyedEvent[], parents: SpanParents): P
     (owner === null ? rootNotes : owner.notes).push(keyed);
   }
   return { calls, tools, rootNotes };
+}
+
+/** The calls as the model got them: the decision calls whose ends carry
+ *  the same `decisionRequest` went out as one request and are one list,
+ *  answered or failed. Every other call, including one with no end, is a
+ *  list of its own. In the order of each list's first call. */
+export function byDecisionRequest(calls: readonly CallRecord[]): CallRecord[][] {
+  const lists: CallRecord[][] = [];
+  const byRequest: Record<string, CallRecord[]> = Object.create(null);
+  for (const call of calls) {
+    const request = call.end === undefined ? undefined : decisionRequestOf(call.end.event);
+    if (request === undefined) {
+      lists.push([call]);
+      continue;
+    }
+    const list = byRequest[request];
+    if (list === undefined) {
+      byRequest[request] = [call];
+      lists.push(byRequest[request]);
+    } else {
+      list.push(call);
+    }
+  }
+  return lists;
 }
 
 /** Whether a call or tool of the turn started and has not ended. */

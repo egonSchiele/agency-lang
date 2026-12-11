@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { AgencyCancelledError } from "@/runtime/errors.js";
+
 import { encodeOtlpProtobuf } from "./protobuf.js";
 import { otlpSegments } from "./segments.js";
 import { sendOtlp, splitRequest, type OtlpDestination } from "./send.js";
@@ -120,6 +122,33 @@ describe("sendOtlp", () => {
       expect(await outcomeFor(status)).toBe("rejected");
     }
     expect(await outcomeFor(408)).toBe("retry");
+  });
+
+  it("refuses an endpoint that is not an http or https URL, without trying it", async () => {
+    const request = await aRequest();
+    for (const endpoint of ["not a url", "ftp://x/y", "localhost:4318/v1/traces"]) {
+      const { fetchFn, sent } = fakeFetch(() => new Response(null, { status: 200 }));
+      const outcome = await sendOtlp({ destination: { endpoint, headers: {} }, request, fetchFn });
+      expect(outcome).toMatchObject({ kind: "refused" });
+      expect(outcome.kind === "refused" && outcome.reason).toContain(endpoint);
+      expect(sent).toHaveLength(0);
+    }
+  });
+
+  it("ends at once with a cancellation when the caller's signal fires", async () => {
+    const controller = new AbortController();
+    const fetchFn = ((_url: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      })) as typeof fetch;
+    const sending = sendOtlp({
+      destination,
+      request: await aRequest(),
+      fetchFn,
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(sending).rejects.toBeInstanceOf(AgencyCancelledError);
   });
 });
 

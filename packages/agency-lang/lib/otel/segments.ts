@@ -106,7 +106,10 @@ export function segmentsOf(source: Trace, options: OtlpOptions): Segment[] {
   const events = source.events;
   const parents = spanParentsOf(events);
   const agentName = agentNameOf(events);
-  const skip = new Set(options.skipKeys ?? []);
+  const skip: Record<string, true> = Object.create(null);
+  for (const key of options.skipKeys ?? []) {
+    skip[key] = true;
+  }
   const ranges = turnRanges(events);
   const segments: Segment[] = [];
   for (const [position, [from, to]] of ranges.entries()) {
@@ -115,7 +118,7 @@ export function segmentsOf(source: Trace, options: OtlpOptions): Segment[] {
       .map((event, offset) => ({ event, rowId: rowIdOf(source.lines[from + offset] ?? "") }));
     const key = keyed[0].rowId;
     const lastEventAt = timestampMs(keyed[keyed.length - 1].event);
-    if (skip.has(key) || (options.since !== undefined && lastEventAt < options.since)) {
+    if (skip[key] === true || (options.since !== undefined && lastEventAt < options.since)) {
       continue;
     }
     const paired = pairTurn(keyed, parents);

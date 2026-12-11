@@ -56,9 +56,10 @@ function isLlmError(event: EventEnvelope): boolean {
 
 /** The rounds of one `llm()` call share a span and run one after another,
  *  so a start pairs with the next terminator in its span. */
-function pairCalls(events: readonly KeyedEvent[]): { calls: CallRecord[]; ended: Set<KeyedEvent> } {
+function pairCalls(events: readonly KeyedEvent[]): { calls: CallRecord[]; ended: KeyedEvent[] } {
   const calls: CallRecord[] = [];
-  const ended = new Set<KeyedEvent>();
+  // The terminators that ended a call, so they are not also notes.
+  const ended: KeyedEvent[] = [];
   const waiting: Record<string, CallRecord[]> = Object.create(null);
   for (const keyed of events) {
     const { event } = keyed;
@@ -71,10 +72,10 @@ function pairCalls(events: readonly KeyedEvent[]): { calls: CallRecord[]; ended:
       const open = waiting[key]?.shift();
       if (open !== undefined) {
         open.end = keyed;
-        ended.add(keyed);
+        ended.push(keyed);
       } else if (event.data.type === "promptCompletion") {
         calls.push({ spanId: event.span_id, end: keyed });
-        ended.add(keyed);
+        ended.push(keyed);
       }
     }
   }
@@ -153,7 +154,7 @@ export function pairTurn(events: readonly KeyedEvent[], parents: SpanParents): P
   const bySpan = toolsBySpan(tools);
   const rootNotes: KeyedEvent[] = [];
   for (const keyed of events) {
-    if (!NOTES.includes(keyed.event.data.type) || ended.has(keyed)) {
+    if (!NOTES.includes(keyed.event.data.type) || ended.includes(keyed)) {
       continue;
     }
     const owner = enclosingTool({ spanId: keyed.event.span_id, parents, tools: bySpan });

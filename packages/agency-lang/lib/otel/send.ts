@@ -2,6 +2,7 @@
 // waiting and retrying are the caller's, so the CLI and a long-running
 // host can each choose how. See docs/dev/hosting/otel-export.md.
 import { redactValues } from "@/cli/statelog/redact.js";
+import { leafCancel } from "@/stdlib/abortable.js";
 
 import { encodeOtlpProtobuf, encodeSpan, rejectedSpansOf } from "./protobuf.js";
 import type { OtlpRequest, OtlpResourceSpans, OtlpSpan } from "./otlpTypes.js";
@@ -82,26 +83,53 @@ function secretsOf(headers: Record<string, string>): string[] {
   });
 }
 
-/** Sends one request. Never throws. No reason ever holds a header's value,
- *  nor the key in one. */
+/** Why `endpoint` can't be sent to, or null when it is an http or https
+ *  URL. A URL that fails here would fail on every try. */
+export function endpointProblem(endpoint: string): string | null {
+  let protocol: string;
+  try {
+    protocol = new URL(endpoint).protocol;
+  } catch {
+    return `The endpoint is not a URL: "${endpoint}". Give the full URL, such as https://host/v1/traces.`;
+  }
+  return protocol === "http:" || protocol === "https:"
+    ? null
+    : `The endpoint must be an http or https URL, not "${endpoint}".`;
+}
+
+/**
+ * Sends one request. No reason ever holds a header's value, nor the key in
+ * one. It never throws, except with an `AgencyCancelledError` when the
+ * caller's `signal` fires: a cancel ends the export, it is not a reason to
+ * try again. `fetchFn` is the host's network when Agency code sends.
+ */
 export async function sendOtlp(args: {
   destination: OtlpDestination;
   request: OtlpRequest;
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<SendOutcome> {
   const { destination } = args;
+  const problem = endpointProblem(destination.endpoint);
+  if (problem !== null) {
+    return { kind: "refused", status: 0, reason: problem };
+  }
   const secrets = secretsOf(destination.headers);
   const clean = (text: string): string => redactValues(text, secrets);
+  const timeout = AbortSignal.timeout(args.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   let response: Response;
   try {
     response = await (args.fetchFn ?? fetch)(destination.endpoint, {
       method: "POST",
       headers: { ...destination.headers, "Content-Type": "application/x-protobuf" },
       body: encodeOtlpProtobuf(args.request),
-      signal: AbortSignal.timeout(args.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      signal: args.signal === undefined ? timeout : AbortSignal.any([timeout, args.signal]),
     });
   } catch (error) {
+    if (args.signal?.aborted) {
+      throw leafCancel("sending traces cancelled", args.signal);
+    }
     return { kind: "retry", afterMs: DEFAULT_RETRY_MS, reason: clean(errorMessage(error)) };
   }
   if (response.ok) {

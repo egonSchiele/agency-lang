@@ -73,6 +73,19 @@ describe("exportTraces", () => {
     expect(fake.waits).toHaveLength(3);
   });
 
+  it("stops the export when the backend stays busy, so the next trace doesn't wait too", async () => {
+    const busy: SendOutcome = { kind: "retry", afterMs: 1, reason: "HTTP 503: down" };
+    const fake = deps([busy, busy, busy, busy]);
+    const outcomes = await exportTraces({
+      traces: [...(await traces()), ...(await traces())],
+      destination,
+      options,
+      deps: fake,
+    });
+    expect(fake.sends).toBe(4);
+    expect(outcomes[1].problem).toContain("not sent");
+  });
+
   it("stops at a refusal and sends nothing after it", async () => {
     const fake = deps([{ kind: "refused", status: 401, reason: "HTTP 401: no" }]);
     const outcomes = await exportTraces({

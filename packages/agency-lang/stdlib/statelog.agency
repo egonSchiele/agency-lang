@@ -593,7 +593,13 @@ export def logExport(
     return where
   }
   const target = _fetchTarget(endpoint, "")
-  return interrupt std::http::fetch("Allow sending this log's traces to this URL?", {
+  // The data must match `fetch`'s, so what leaves the machine is said in
+  // the message: whether the conversation's text goes with the traces.
+  let what = "this log's traces (timings, models and token counts only)"
+  if (content) {
+    what = "this log's traces, with prompts, replies, and tool arguments and results,"
+  }
+  return interrupt std::http::fetch("Allow sending ${what} to this URL?", {
     baseUrl: endpoint,
     path: "",
     method: "POST",

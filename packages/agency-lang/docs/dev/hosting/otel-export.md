@@ -96,23 +96,38 @@ message). An attribute over 64 KiB is cut and the span marked `agency.cut`.
 
 ## Sending
 
-`sendOtlp` makes one request and never throws. It answers:
+`sendOtlp` makes one request. It answers:
 
 - `sent`: a 2xx, with any rejected spans the answer reports.
 - `retry`: a 408, a 429, a 5xx, a timeout or a network failure. Wait for
   `Retry-After`, else 30 s.
 - `rejected`: any other 4xx (400, 413, 422…). The backend can't take this
   request (a size or span limit, say), but may take the next.
-- `refused`: a 401, 403 or 404. The key or the endpoint is wrong, so every
-  request would get the same.
+- `refused`: a 401, 403 or 404, or an endpoint that is not an http or https
+  URL (`endpointProblem`, checked before anything is sent). The key or the
+  endpoint is wrong, so every request would get the same.
+
+It never throws, except with an `AgencyCancelledError` when the caller's
+`signal` fires: a cancel ends the export at once.
 
 No reason ever holds a header's value, nor the token after a scheme
 (`Bearer <key>`): an answer can echo the key alone. `splitRequest` keeps
 each request's encoding under a limit (`OTLP_MAX_REQUEST_BYTES`, 4 MiB). It
 encodes each span once and adds up the sizes, so a turn of thousands of
-spans splits in milliseconds. The CLI tries a busy backend three more times,
-waiting at most a minute each. It skips a rejected turn and goes on, and
-stops at a refusal.
+spans splits in milliseconds.
+
+`exportTraces` (the CLI and `logExport`) tries a busy backend three more
+times, waiting at most a minute each. It skips a rejected turn and goes on.
+A refusal, or a backend still busy after its retries, stops the whole
+export, and the traces left are reported as not sent: otherwise each trace
+would wait through the same retries, for hours over a large log. The export
+command refuses a bad endpoint before it reads the log.
+
+`logExport` sends through the run host's `network.fetch`, as every `fetch`
+in the stdlib does, so a host that refuses or limits the network, fetch
+mocks and `--check-capabilities` all apply. It passes the run's abort
+signal to each request and to each wait, so a cancel or a `@guard`
+deadline ends it at once.
 
 ## Files
 

@@ -3,6 +3,7 @@
 // docs/dev/hosting/otel-export.md.
 import { exportRequests, exportTraces, type ExportDeps } from "@/otel/exportLog.js";
 import type { OtlpContent } from "@/otel/segments.js";
+import { endpointProblem } from "@/otel/send.js";
 import type { TraceSelectionFlags } from "@/runDirectory/traceSelection.js";
 
 import {
@@ -34,8 +35,16 @@ export function logsExport(
   options: ExportOptions,
   deps: QueryDeps & ExportDeps,
 ): Promise<QueryResult> {
-  if (!options.dryRun && (options.endpoint === undefined || options.endpoint === "")) {
-    return Promise.resolve(refusal(`${deps.names.endpoint} is needed, unless it is a dry run`));
+  if (!options.dryRun) {
+    if (options.endpoint === undefined || options.endpoint === "") {
+      return Promise.resolve(refusal(`${deps.names.endpoint} is needed, unless it is a dry run`));
+    }
+    // A URL that can't be sent to fails every request: refuse it before
+    // reading the log, not after waiting through each turn's retries.
+    const problem = endpointProblem(options.endpoint);
+    if (problem !== null) {
+      return Promise.resolve(refusal(problem));
+    }
   }
   const otlpOptions = { content: options.content, serviceName: options.serviceName };
   return withPickedTraces(options, { defaultLast: MOST_RECENT_ONLY }, deps, async (found) => {

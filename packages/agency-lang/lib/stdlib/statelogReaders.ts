@@ -9,7 +9,9 @@ import type { Host } from "../host/host.js";
 import { DEFAULT_SERVICE_NAME, logsExport } from "../logsQuery/export.js";
 import { logsOutline } from "../logsQuery/outline.js";
 import type { ExportOutcome } from "../otel/exportLog.js";
-import { sendOtlp } from "../otel/send.js";
+import type { OtlpRequest } from "../otel/otlpTypes.js";
+import { sendOtlp, type OtlpDestination } from "../otel/send.js";
+import { abortableSleep } from "./abortable.js";
 import { logsRow } from "../logsQuery/row.js";
 import { logsSearch } from "../logsQuery/search.js";
 import type { QueryDeps, QueryResult } from "../logsQuery/shared.js";
@@ -120,7 +122,9 @@ export async function _logSearch(
 
 /** `agency logs export` on approved logs, after the wrapper asked to send
  *  to `endpoint`. A turn that could not be sent is counted, not thrown, so
- *  the caller sees which; a bad selection throws, as the readers' do. */
+ *  the caller sees which; a bad selection throws, as the readers' do.
+ *  Requests go through the host's network, as every `fetch` in the stdlib
+ *  does, and the run's cancel ends the export at once. */
 export async function _logExport(
   logPaths: string | string[],
   endpoint: string,
@@ -128,10 +132,14 @@ export async function _logExport(
   select: TraceSelectionFlags,
   content: boolean,
 ): Promise<Record<string, unknown>> {
+  const host = currentHost();
+  const run = currentRunOrNone();
+  const signal = run?.ctx.getAbortSignal(run.stack);
   const deps = {
-    ...approvedLogDeps(currentHost(), logPaths),
-    send: sendOtlp,
-    wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    ...approvedLogDeps(host, logPaths),
+    send: (args: { destination: OtlpDestination; request: OtlpRequest }) =>
+      sendOtlp({ ...args, fetchFn: host.network.fetch, signal }),
+    wait: (ms: number) => abortableSleep(ms, signal),
   };
   const result = await logsExport(
     {

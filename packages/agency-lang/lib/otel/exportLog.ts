@@ -23,10 +23,11 @@ export type ExportDeps = {
  *  rest were not. */
 export type ExportOutcome = { traceId: string; turns: number; problem?: string };
 
-/** What a failed turn means for the rest: a refusal stops the export (the
- *  next request would be refused the same way), a backend that stayed busy
- *  stops this trace, and a turn the backend can't take is skipped. */
-type Then = "stopExport" | "stopTrace" | "nextTurn";
+/** What a failed turn means for the rest. A refusal, or a backend still busy
+ *  after its retries, stops the export: the next request would most likely
+ *  get the same, and each trace would wait through the same retries. A turn
+ *  the backend can't take is skipped. */
+type Then = "stopExport" | "nextTurn";
 
 type Delivery = { kind: "sent" } | { kind: "failed"; reason: string; then: Then };
 
@@ -46,7 +47,7 @@ async function deliver(
         return { kind: "failed", reason: `not taken: ${outcome.reason}`, then: "nextTurn" };
       case "retry":
         if (attempt >= MAX_RETRIES) {
-          return { kind: "failed", reason: `gave up: ${outcome.reason}`, then: "stopTrace" };
+          return { kind: "failed", reason: `gave up: ${outcome.reason}`, then: "stopExport" };
         }
         await deps.wait(Math.min(outcome.afterMs, MAX_RETRY_WAIT_MS));
     }
@@ -67,7 +68,7 @@ export async function exportTraces(args: {
       outcomes.push({
         traceId: trace.traceId,
         turns: 0,
-        problem: "not sent: the backend refused an earlier request",
+        problem: "not sent: the backend refused or stayed busy on an earlier request",
       });
       continue;
     }

@@ -8,7 +8,9 @@ import { runInTestContext } from "../runtime/asyncContext.js";
 import { RuntimeContext } from "../runtime/state/context.js";
 import { StateStack } from "../runtime/state/stateStack.js";
 import { ThreadStore } from "../runtime/state/threadStore.js";
-import { _logToRead } from "./statelogReaders.js";
+import { memoryHost } from "../host/memoryHost.js";
+import { twoTurnEvents } from "../otel/testFixtures.js";
+import { _logExport, _logToRead } from "./statelogReaders.js";
 
 // A run with a log file opens it, so the file goes in a temp directory.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "statelog-readers-"));
@@ -55,5 +57,49 @@ describe("_logToRead", () => {
     await expect(inRun({ observability: false, logFile: OWN }, "")).rejects.toThrow(
       "This run is not writing its log: observability is off. Pass a log path.",
     );
+  });
+});
+
+describe("_logExport", () => {
+  it("sends through the run host's network, not the global fetch", async () => {
+    const requests: string[] = [];
+    const log = twoTurnEvents()
+      .map((event) => JSON.stringify(event))
+      .join("\n");
+    const host = memoryHost({
+      files: { "/logs/statelog.jsonl": log + "\n" },
+      fetch: (input) => {
+        requests.push(String(input));
+        return Promise.resolve(new Response(null, { status: 200 }));
+      },
+    });
+    const ctx = new RuntimeContext({
+      statelogConfig: {
+        host: "",
+        apiKey: "",
+        projectId: "",
+        debugMode: false,
+        observability: false,
+      },
+      smoltalkDefaults: {},
+      dirname: "/tmp",
+      host,
+    });
+    const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
+    let answer: Record<string, unknown> = {};
+    await runInTestContext(ctx, new StateStack(), threads, async () => {
+      answer = await _logExport(
+        ["/logs/statelog.jsonl"],
+        "https://ingest.example.com/v1/traces",
+        {},
+        { all: true },
+        false,
+      );
+    });
+    expect(requests).toEqual([
+      "https://ingest.example.com/v1/traces",
+      "https://ingest.example.com/v1/traces",
+    ]);
+    expect(answer).toMatchObject({ sent: 2, refused: 0 });
   });
 });

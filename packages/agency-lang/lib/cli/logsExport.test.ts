@@ -103,6 +103,13 @@ describe("agency logs export", () => {
     expect(printed.at(-1)).toContain("--endpoint");
     expect(process.exitCode).toBe(1);
   });
+
+  it("refuses an endpoint with no http or https scheme before reading anything", async () => {
+    await exportLog("--endpoint", "localhost:4318/v1/traces");
+    expect(printed.at(-1)).toContain("localhost:4318/v1/traces");
+    expect(sent).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
+  });
 });
 
 describe("headersFrom", () => {

@@ -172,6 +172,43 @@ To:
 - Run those two files and `lib/serve/http/adapter.test.ts`, which uses
   the same listener.
 
+## Part 3: a test through a proxy, on every PR
+
+The tests run caller and listener on loopback with nothing between them,
+so nothing checks what Part 2 fixed: a `Host` rewritten on the way, or a
+stream passed through something else. This adds one `describe` block,
+"through a proxy that rewrites Host", to the end of
+`lib/serve/agent/agentParent.integration.test.ts`. It reuses that file's
+`serve()`, `parentOn()` and `post()`.
+
+**The proxy** is about 15 lines in the test file, used nowhere else. It is
+an `http.createServer` that forwards each request to the listener with
+`Host: localhost:<listener port>` and `X-Forwarded-Host: <the Host it
+got>`, and pipes the reply back as it arrives, as Daytona's does. The
+listener is started with `host: "0.0.0.0"`, so the Host check is on.
+
+**Cases:**
+
+1. **A call through the proxy works when `allowedHosts` is the proxy's
+   name.** With `allowedHosts: ["localhost"]`, a parent-scope call to
+   `/call/greet` through the proxy answers with an `application/x-ndjson`
+   stream that ends in the tool's result.
+2. **The caller learns the name that reached the agent.** With
+   `allowedHosts: ["proxied.example"]`, `openConnection` through the proxy
+   fails with "does not answer to the name `localhost`, which is the name
+   that reached it." This is Part 2 end to end, through a real rewrite.
+3. **Lines pass through before the reply ends.** The body of "takes a
+   decision while the call's reply is still open", run through the proxy:
+   the caller can only post its decision if the interrupt line arrived
+   while the reply was open.
+
+**Cost:** the file's other HTTP cases take a few milliseconds each, so
+about a second at most on one of the three shards, and $0 (public repo).
+
+**Not tested here:** a proxy that buffers or cuts a reply off. Nothing in
+Agency can fix that, and the docs say what a proxy must do. The weekly
+Daytona check (a separate plan) covers a real proxy.
+
 ## Not in this plan
 
 - The finding that, without the scope, an unsettled interrupt ends a

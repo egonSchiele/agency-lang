@@ -1,10 +1,12 @@
-# Faster `make`: one symbol table per run, and no tree copies for the fingerprint walk
+# Faster `make`: one symbol table build per run
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Cut the two slow steps of `make` (compiling the stdlib, and `agency doc`) by removing work they repeat for every file, without changing one byte of their output.
 
-**Architecture:** `SymbolTable.build` runs once per run instead of once per file. Each file then gets a *view* of that table: a smaller `SymbolTable` holding exactly the files, in exactly the order, that a build starting at that file would have produced. Separately, `dependencyFingerprint` reads cached syntax trees without copying them.
+**Architecture:** `SymbolTable.build` runs once per run instead of once per file. Each file then gets a *view* of that table: a smaller `SymbolTable` holding exactly the files, in exactly the order, that a build starting at that file would have produced. `build` and the view take their file order from the same function, so the two cannot drift apart.
+
+**Review:** `docs/superpowers/plans/2026-12-10-faster-make-shared-symbol-tables-REVIEW.md`. This plan already includes its changes. The fingerprint walk it moved to a follow-up is described at the end.
 
 **Tech Stack:** TypeScript, vitest.
 
@@ -12,7 +14,8 @@
 
 ## Global Constraints
 
-- The compiled `.js` for every stdlib file and every bundled agent, and every page `agency doc stdlib` writes, must be byte-for-byte identical before and after this change. Task 0 captures the "before"; Task 5 compares.
+- The compiled `.js` for every stdlib file and every bundled agent, and every page `agency doc stdlib` writes, must be byte-for-byte identical before and after this change. Task 0 captures the "before"; Task 4 compares. The symbol table decides which effects each function raises, and those effects feed the Throws column, `agency policy gen`, and the capability checks. A difference in output is therefore a safety bug.
+- Tasks 2 and 3 ship in the same PR. `make` runs the compile step and `doc` at the same time, so speeding up only one of them does not change how long `make` takes.
 - Use objects instead of maps, arrays instead of sets, and types instead of interfaces (repo `CLAUDE.md`).
 - A `catch` block logs what it caught (`docs/dev/contributing/anti-patterns.md`).
 - Format only the files this PR touches with prettier. Never run `pnpm run fmt:ts`, which formats the whole tree.
@@ -114,12 +117,6 @@ other.agency  imports helper.agency   (main never imports other)
 
 `SymbolTable.build(main)` crawls `main`, `helper`, `types`, in that order. A shared build from `[other, main]` crawls `other`, `helper`, `main`, `types`. The view `shared.viewFrom(main)` replays the crawl from `main`: `main`, then its imports in order, `helper` and `types`. That gives the same three files in the same order as `SymbolTable.build(main)`, so both lookups above return the same thing.
 
-### The fingerprint walk copies every tree it reads
-
-After compiling a stdlib file, the compiler records its dependencies in the build manifest. `agency doc` records each page's dependencies in its ledger, once before rendering and once after. Both use `dependencyFingerprint` in `lib/compiler/depFingerprint.ts`. It walks the file's imports breadth-first and reads each file through `parseAgencyFileCached`.
-
-`parseAgencyFileCached` returns a full copy (`structuredClone`) of the cached tree on every call. The copy is deliberate: later compile passes change the tree in place, so each caller needs its own copy. But the fingerprint walk only reads the tree. It checks for splices, notes `pkg::` imports, and lists import targets. Of the fingerprint's 7.6 seconds in `doc`, 3.7 seconds is copying. Another 3.0 seconds is the first parse of each file, which happens somewhere no matter what. In the compile step, copying is 1.7 of its 2.2 seconds.
-
 ### Guards against a file saved mid-run
 
 `agency doc` takes a dependency snapshot of each page right before rendering it, and a second one after. If they differ, it marks the page "do not cache", because a file changed while the page was rendering. The comment on `captureDepSnapshot` in `lib/cli/docLedger.ts` says the snapshot must come before `SymbolTable.build` reads the dependencies. With one build per run, the build moves to the start of rendering, so every page's snapshot must be taken before that build. Task 3 does this.
@@ -133,9 +130,13 @@ The compile manifest has no such guard. `ManifestTracker.record` hashes a module
 1. **`SymbolTable` remembers each file's imports**, and gains two methods:
    - `viewFrom(entry)` returns the table a build starting at `entry` would have produced, or `null` if `entry` is not in the table.
    - `SymbolTable.buildForRun(entries, config)` builds one table for a whole run. If the build throws, it logs one line and returns `null`, and the caller falls back to building one table per file, as today.
-2. **The compiler uses a view whenever it has a shared table.** `compileEntry` takes, in order: a table the caller passed in (unchanged behavior), then a view of the run's shared table, then a view of the closure's table, then a fresh build. A stdlib directory run builds its shared table once, over the files that are not up to date.
-3. **`agency doc` builds one table for the pages it renders**, after taking every page's pre-render snapshot. It gives each page a view.
-4. **`parseCache.ts` gains `readCachedProgram`**, which hands the cached tree to a read-only callback without copying it. `dependencyFingerprint` uses it.
+2. **`build` and `viewFrom` share one ordering function.** The crawl in `visit` still parses files and records their imports. But `build` takes its final file order from the same replay function `viewFrom` uses. So `build(entry)` and `build(many).viewFrom(entry)` get their order from the same code.
+3. **The compiler uses a view whenever it has a run-wide table.** `compileEntry` takes, in order: a table the caller passed in (unchanged behavior), then a view of the run's table, then a view of the closure's table, then a fresh build. A stdlib directory run builds its run table once, over the files that are not up to date.
+4. **`agency doc` builds one table for the pages it renders**, after taking every page's pre-render snapshot. It gives each page a view.
+
+### Why `build` shares the ordering function
+
+`build` gets its file order from the crawl: `visit` records a file, then follows its imports in statement order. A view has to produce that same order. If the order lived in two places, `visit` and `viewFrom`, a later change to one would make views disagree with per-file builds. The only symptom would be a wrong effect list or a wrong type match, and only a fixture that happened to expose the difference would catch it. With one ordering function, the two cannot disagree.
 
 ### Why the fallback matters
 
@@ -151,7 +152,7 @@ The compile manifest has no such guard. `ManifestTracker.record` hashes a module
 
 1. **A file saved during a stdlib compile.** After Task 2, `make` builds the stdlib symbol table once, at the start of the compile step. A stdlib file saved partway through that step could leave output built from its old contents, while the manifest records its new hash. The next `make` would then skip that output. User-directory compiles already behave this way today, because their closure is built at the start of the run. **Recommendation:** accept this. It needs a save during the roughly 15 seconds of the compile step, and `make clean` or `--force` repairs it. This is the owner's decision; if the answer is no, Task 2 gains a step that records each file's hash when the shared table is built, and passes `cacheable: false` for any file whose hash changed by the time it is recorded.
 2. **A re-export cycle anywhere in the run.** Covered by a test in Task 1 (`buildForRun` returns `null`) and a test in Task 3 (other pages keep their Throws column).
-3. **Watch mode and other long-lived sessions.** The stdlib run table is passed down through the options of one `compileDirectory` call, so it cannot outlive that call. The closure's table lives exactly as long as the closure, which `setClosure` and `reset()` already manage. No extra test.
+3. **Watch mode and other long-lived sessions.** The stdlib run table is passed down through the options of one `compileDirectory` call (as `runSymbolTable`), so it cannot outlive that call. The closure's table lives exactly as long as the closure, which `setClosure` and `reset()` already manage. No extra test.
 4. **Compiling one stdlib file** (`agency compile stdlib/shell.agency`). This takes no shared table, so it behaves exactly as today. No extra test.
 5. **The language server** passes unsaved editor text as `overrides` to `SymbolTable.build`. This plan does not touch that path.
 
@@ -161,23 +162,19 @@ The compile manifest has no such guard. `ManifestTracker.record` hashes a module
 
 | File | Change |
 |---|---|
-| `lib/symbolTable.ts` | Store each file's resolved imports. Add `viewFrom` and `buildForRun`. |
+| `lib/symbolTable.ts` | Store each file's resolved imports. Add `viewFrom` and `buildForRun`. `build` takes its file order from the function `viewFrom` uses. |
 | `lib/symbolTable.test.ts` | Tests: a view equals a per-file build; `buildForRun` falls back on a cycle. |
 | `lib/compiler/buildSession.ts` | `compileEntry` uses views; stdlib directory runs build one shared table. |
 | `lib/compiler/buildSession.test.ts` | Tests: one build for a user file; one build for a stdlib folder. |
 | `lib/cli/doc.ts` | Take every snapshot first, build one table, give each page a view. Update comments. |
 | `lib/cli/docCache.test.ts` | Tests: one build per doc run; a cycle leaves other pages their Throws. |
-| `lib/parseCache.ts` | Add `readCachedProgram`, sharing code with `parseAgencyFileCached`. |
-| `lib/parseCache.test.ts` | Tests for `readCachedProgram`. |
-| `lib/compiler/depFingerprint.ts` | Read trees through `readCachedProgram`. |
-| `lib/compiler/depFingerprint.test.ts` | Move the test mock to `readCachedProgram`; add a test that the walk leaves the cache unchanged. |
 | `docs/dev/compiler/effect-propagation.md` | New section explaining views. |
 
 ---
 
 ### Task 0: Capture the "before" output and timings
 
-This task changes no code. It records what the stdlib build and `doc` produce today, so Task 5 can prove the output did not change.
+This task changes no code. It records what the stdlib build and `doc` produce today, so Task 4 can prove the output did not change.
 
 - [ ] **Step 1: Build the worktree**
 
@@ -314,11 +311,29 @@ Expected: the three new tests fail with "viewFrom is not a function" and "buildF
 
 In `visit`, collect each successfully resolved import path, already passed through `path.resolve`, into a list for the file being visited. Keep statement order, and keep repeats as they occur. `visitImport` is where resolution happens; an import whose resolution throws is not recorded, matching what the crawl visits. Store the lists in `importEdges: Record<string, string[]>`, keyed like `parsed`, and only for files that parsed. Pass it as the new third constructor argument, `private readonly importEdges: Record<string, string[]>`.
 
-- [ ] **Step 4: Implement `viewFrom(entry: string): SymbolTable | null`**
+- [ ] **Step 4: Write the one ordering function, and use it in `build`**
 
-Return `null` when `entry` is not in `this.files`. Otherwise replay the crawl: a depth-first walk from `entry` over `importEdges`, with a `Record<string, true>` of seen paths, that visits a file's edges in stored order. Like `visit`, mark a path seen before checking whether the table holds it, and record a file *before* walking its edges, so the order matches `build`'s preorder. Build the new table from that ordered list. Copy `files` and `effectDecls` keys in the list's order, skipping paths with no entry, and copy the matching `importEdges`. The symbol objects themselves are shared, not copied.
+Add a module-level function in `lib/symbolTable.ts`:
 
-- [ ] **Step 5: Implement `static buildForRun(entrypoints: string[], config: AgencyConfig): SymbolTable | null`**
+```ts
+function crawlOrder(
+  entrypoints: string[],
+  importEdges: Record<string, string[]>,
+  holds: (file: string) => boolean,
+): string[]
+```
+
+It returns files in the order a crawl from `entrypoints` reaches them. It walks depth-first, from each entry in turn, with one `Record<string, true>` of seen paths shared across the entries. Like `visit`, it marks a path seen before asking `holds` whether the file is there, and it lists a file *before* walking that file's edges. Files for which `holds` is false are left out, and their edges are not walked.
+
+Change `build` so that it assembles `files`, `effectDecls`, and the stored `importEdges` in `crawlOrder(entrypoints, importEdges, (f) => f in parsed)` order, instead of in the insertion order of `parsed`. For any single build, this gives the same order as today: `visit` already crawls depth-first in statement order. The existing `symbolTable.test.ts` tests check that nothing changed.
+
+Re-export merging and `propagateEffects` stay where they are. They run on the full set of parsed files, which does not depend on the order.
+
+- [ ] **Step 5: Implement `viewFrom(entry: string): SymbolTable | null`**
+
+Return `null` when `entry` is not in `this.files`. Otherwise call `crawlOrder([entry], this.importEdges, (f) => f in this.files)`. Build the new table from that list: copy the `files`, `effectDecls`, and `importEdges` entries in the list's order, skipping paths with no entry. The symbol objects themselves are shared, not copied.
+
+- [ ] **Step 6: Implement `static buildForRun(entrypoints: string[], config: AgencyConfig): SymbolTable | null`**
 
 Call `SymbolTable.build(entrypoints, config)`. On a throw, log one line with `console.error`, then return `null`:
 
@@ -326,15 +341,15 @@ Call `SymbolTable.build(entrypoints, config)`. On a throw, log one line with `co
 [symbol table] could not build one table for the whole run; building one per file instead: <message>
 ```
 
-- [ ] **Step 6: Run the tests and confirm they pass**
+- [ ] **Step 7: Run the tests and confirm they pass**
 
 ```bash
 pnpm vitest run lib/symbolTable.test.ts > $TMPDIR/agency-faster-make/t1.log 2>&1; tail -30 $TMPDIR/agency-faster-make/t1.log
 ```
 
-Expected: all tests in the file pass.
+Expected: all tests in the file pass, the existing ones included.
 
-- [ ] **Step 7: Typecheck, format, commit**
+- [ ] **Step 8: Typecheck, format, commit**
 
 ```bash
 pnpm run typecheck > $TMPDIR/agency-faster-make/tc1.log 2>&1; echo $?
@@ -355,7 +370,16 @@ Expected: typecheck exits 0. Commit message: "SymbolTable: one build can give ea
 
 **Interfaces:**
 - Consumes: `viewFrom` and `buildForRun` from Task 1.
-- Produces: an internal options type, `CompileEntryOptions = CompileOptions & { sharedSymbolTable?: SymbolTable }`, used only by the private `compileDirectory` and `compileEntry`. The public `CompileOptions` type does not change.
+- Produces: an internal options type, used only by the private `compileDirectory` and `compileEntry`. The public `CompileOptions` type does not change.
+
+  ```ts
+  type CompileEntryOptions = CompileOptions & {
+    /** One table built for the whole run. Each file compiles against `viewFrom(file)` of it. */
+    runSymbolTable?: SymbolTable;
+  };
+  ```
+
+  `runSymbolTable` is different from `CompileOptions.symbolTable`. A table passed as `symbolTable` is used as it is; a parent compile passes its table that way to the files it imports. Changing that would change the output of imported files, so it is out of scope.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -399,7 +423,7 @@ Expected: the user-file test fails with 2 calls; the stdlib test fails with one 
 Change the table line so it tries these in order:
 
 1. `options?.symbolTable`, which is unchanged. A parent compile passes its table to the files it imports, and that path stays exactly as it is.
-2. `options?.sharedSymbolTable?.viewFrom(absoluteInputFile)`.
+2. `options?.runSymbolTable?.viewFrom(absoluteInputFile)`.
 3. `this.currentClosure?.symbolTable.viewFrom(absoluteInputFile)`.
 4. `SymbolTable.build(absoluteInputFile, config)`.
 
@@ -411,7 +435,7 @@ In `compileDirectory`, when `isStdlibDir` is true and `options?.symbolTable` is 
 
 1. Resolve the files, and keep the ones `this.tracker.isFresh` says are stale. The Design section explains why.
 2. If any are stale, call `SymbolTable.buildForRun(staleFiles, config)`.
-3. Pass the result to each `compileEntry` call as `sharedSymbolTable`. When it is `null`, pass nothing, so each file builds its own table as today.
+3. Pass the result to each `compileEntry` call as `runSymbolTable`. When it is `null`, pass nothing, so each file builds its own table as today.
 
 Non-stdlib directories do not need this, because their closure's table is used by step 3 of the list above.
 
@@ -492,7 +516,12 @@ Expected: "a directory run builds one symbol table" fails with 3 calls. The cycl
 Split today's single render loop into three steps:
 
 1. For every stale page, in traversal order, resolve its output path (with the existing symlink refusal) and call `captureDepSnapshot`. Keep the snapshots in a `Record<string, DepSnapshot>` keyed by file path. They must all be taken before step 2, because `SymbolTable.build` is what reads the dependencies. See the Background section on guards.
-2. Call `SymbolTable.buildForRun(staleFilePaths, config)` once, if there is at least one stale page.
+2. Call `SymbolTable.buildForRun(staleFilePaths, config)` once, if there is at least one stale page. Put this comment on the line above the call, so a later edit does not move the build above the snapshots:
+
+   ```ts
+   // Every page's captureDepSnapshot must run above this line. The build
+   // reads the dependencies, and the snapshot has to describe what it read.
+   ```
 3. Render each page exactly as today, with two changes. It uses its snapshot from step 1. Its `DocContext` gets `symbolTable: runTable?.viewFrom(info.filePath) ?? undefined`. When that is `undefined`, `symbolTableFor` builds a table for the page as it does now.
 
 Fresh pages keep their current handling, in the same position in the loop order.
@@ -522,98 +551,7 @@ Commit message: "agency doc: build the symbol table once per run and give each p
 
 ---
 
-### Task 4: The fingerprint walk reads trees without copying them
-
-**Files:**
-- Modify: `lib/parseCache.ts`, `lib/compiler/depFingerprint.ts`
-- Test: `lib/parseCache.test.ts`, `lib/compiler/depFingerprint.test.ts`
-
-**Interfaces:**
-- Produces:
-  - `export type ReadCachedResult<T> = { success: true; value: T } | { success: false; message: string }`
-  - `export function readCachedProgram<T>(absPath: string, config: AgencyConfig, applyTemplate: boolean, read: (program: AgencyProgram) => T): ReadCachedResult<T>`
-
-- [ ] **Step 1: Write the failing tests**
-
-In `lib/parseCache.test.ts`, inside the existing `describe`, using that file's helpers for temp files and `_internal.stats`:
-
-```ts
-test("readCachedProgram hands over the cached tree without a copy", () => {
-  // write a small .agency file to `file`, as the other tests in this file do
-  const first = readCachedProgram(file, {}, true, (p) => p);
-  const second = readCachedProgram(file, {}, true, (p) => p);
-  expect(first.success && second.success).toBe(true);
-  expect((first as { value: unknown }).value).toBe((second as { value: unknown }).value);
-  expect(_internal.stats.misses).toBe(1);
-});
-
-test("readCachedProgram and parseAgencyFileCached share one cache entry", () => {
-  parseAgencyFileCached(file, {}, true);
-  readCachedProgram(file, {}, true, () => null);
-  expect(_internal.stats).toEqual({ hits: 1, misses: 1 });
-});
-
-test("readCachedProgram reports a missing file as a failure", () => {
-  expect(readCachedProgram("/no/such/file.agency", {}, true, () => null).success).toBe(false);
-});
-```
-
-In `lib/compiler/depFingerprint.test.ts`:
-
-1. Change the `vi.mock("../parseCache.js", …)` block so it wraps `readCachedProgram` instead of `parseAgencyFileCached`. Keep `seam.throwNext` and the `[absPath, applyTemplate]` records. The existing tests that use them must pass unchanged.
-2. Add this test, using that file's helpers for temp trees:
-
-```ts
-test("the walk leaves the cached trees unchanged", () => {
-  // a.agency imports ./b.agency
-  const before = JSON.stringify(parseAgencyFileCached(b, {}, true));
-  dependencyFingerprint(a, {}, { resolveStdlib: false });
-  expect(JSON.stringify(parseAgencyFileCached(b, {}, true))).toBe(before);
-});
-```
-
-`parseAgencyFileCached` returns a copy of the cached tree. So if the walk changed the cached tree, the second copy would differ from the first.
-
-- [ ] **Step 2: Run the tests and confirm the new ones fail**
-
-```bash
-pnpm vitest run lib/parseCache.test.ts lib/compiler/depFingerprint.test.ts > $TMPDIR/agency-faster-make/t4.log 2>&1; tail -30 $TMPDIR/agency-faster-make/t4.log
-```
-
-Expected: the `readCachedProgram` tests fail because it does not exist. The fingerprint tests that read `seam.calls` fail, because the walk does not call `readCachedProgram` yet.
-
-- [ ] **Step 3: Implement `readCachedProgram`**
-
-Move the stat, cache lookup, parse, and store steps of `parseAgencyFileCached` into one private function that returns the cache entry or the failure. Both exported functions call it, so the validity rules and the hit/miss counts live in one place. `parseAgencyFileCached` clones the entry's program, as today. `readCachedProgram` passes the entry's program straight to `read`.
-
-Its doc comment must say that `read` may not change the tree, because the tree is the cache's only copy. A missing file returns `{ success: false, message: "Input file '<path>' not found" }`, the message `parseAgencyFileCached` uses today. Errors thrown while reading the file still propagate, because `dependencyFingerprint` classifies them.
-
-- [ ] **Step 4: Use it in `dependencyFingerprint`**
-
-Replace the `parseAgencyFileCached` call with `readCachedProgram`. The `read` callback does today's three reads of the tree: the splice check, the `pkg::` check, and `agencyImportTargets`. It returns `{ hasSplice, hasPkgImport, targets }`. The loop body then works from that value. A failure result goes to the existing `parse failed` branch.
-
-- [ ] **Step 5: Run the tests and confirm they pass**
-
-```bash
-pnpm vitest run lib/parseCache.test.ts lib/compiler/depFingerprint.test.ts lib/cli/docLedger.test.ts lib/compiler/buildManifest.test.ts > $TMPDIR/agency-faster-make/t4.log 2>&1; tail -30 $TMPDIR/agency-faster-make/t4.log
-```
-
-Expected: all pass.
-
-- [ ] **Step 6: Typecheck, format, commit**
-
-```bash
-pnpm run typecheck > $TMPDIR/agency-faster-make/tc4.log 2>&1; echo $?
-pnpm exec prettier --write lib/parseCache.ts lib/parseCache.test.ts lib/compiler/depFingerprint.ts lib/compiler/depFingerprint.test.ts
-git add lib/parseCache.ts lib/parseCache.test.ts lib/compiler/depFingerprint.ts lib/compiler/depFingerprint.test.ts
-git commit -F <message file>
-```
-
-Commit message: "Fingerprint walk: read cached trees without copying them".
-
----
-
-### Task 5: Prove the output is unchanged, measure, and document
+### Task 4: Prove the output is unchanged, measure, and document
 
 **Files:**
 - Modify: `docs/dev/compiler/effect-propagation.md`
@@ -626,7 +564,7 @@ $TMPDIR/agency-faster-make/capture.sh after
 cat $TMPDIR/agency-faster-make/after/compile.time $TMPDIR/agency-faster-make/after/doc.time
 ```
 
-Expected: both commands exit 0. Estimated `real` times are about 16–18 s for the compile and about 14 s for `doc`. These are estimates from the profiles, not thresholds; report what you measure.
+Expected: both commands exit 0. The profiles estimate about 20 s for the compile (down from 28.6 s) and about 19 s for `doc` (down from 26.8 s). That would put `make` near 30 s after a compiler change, down from about 39 s, and near 25 s after an ordinary edit. These are estimates, not thresholds; report what you measure.
 
 - [ ] **Step 2: Compare**
 
@@ -638,14 +576,16 @@ diff -r before/doc after/doc
 diff before/manifest.json after/manifest.json
 ```
 
-Expected: no output from any of the four. If only the doc ledger file differs, open it and check which fields differ. The `deps`, hashes, and `cacheable` fields must match. Anything else that differs must be explained in the PR description before going on. Any difference in compiled `.js` or a rendered page is a bug in this PR; stop and find it.
+Expected: no output from any of the four. If only the doc ledger file differs, open it and check which fields differ. The `deps`, hashes, and `cacheable` fields must match. Anything else that differs must be explained in the PR description before going on.
+
+Any difference in compiled `.js` or a rendered page is a bug in this PR; stop and find it. Treat it as a safety bug. The compiled output and the Throws column carry each function's effects, and a view that loses an effect makes a function look safer than it is.
 
 - [ ] **Step 3: Write the dev doc section**
 
 Add a section named "One build, many views" to `docs/dev/compiler/effect-propagation.md`, after "The pass". Cover these points in plain sentences:
 
 1. The compiler and `agency doc` build one table per run, with `SymbolTable.buildForRun`, and give each file `viewFrom(file)`.
-2. A view holds the files a crawl from that file reaches, in crawl order. Give the four-file example from this plan's Background.
+2. A view holds the files a crawl from that file reaches, in crawl order. Give the four-file example from this plan's Background. Say that `build` and `viewFrom` both get their order from `crawlOrder`, and that a change to the crawl order belongs there.
 3. Why the propagated effects are the same in a view and in a per-file build: effects move from callee to caller, and a file's callees are in its own crawl.
 4. Why a view is needed at all: the type lookup and the effect declarations both read every file in the table.
 5. What happens when the run-wide build throws.
@@ -665,3 +605,15 @@ Expected: the linter exits 0. Commit message: "Dev doc: one symbol table build p
 - [ ] **Step 5: Push and open the PR**
 
 Write the PR description in a file. Include the before and after times from Task 0 and Step 1, and state that the four diffs in Step 2 were empty. Open the PR with `gh pr create --body-file <file>`, then stop. The owner merges.
+
+---
+
+## Follow-up, not in this PR: the fingerprint walk copies every tree it reads
+
+After compiling a stdlib file, the compiler records the file's dependencies in the build manifest. `agency doc` records each page's dependencies in its ledger, once before rendering and once after. Both use `dependencyFingerprint` in `lib/compiler/depFingerprint.ts`. It walks the file's imports breadth-first and reads each file through `parseAgencyFileCached`.
+
+`parseAgencyFileCached` returns a full copy (`structuredClone`) of the cached tree on every call. The copy is deliberate: later compile passes change the tree in place, so each caller needs its own copy. The fingerprint walk only reads the tree, but it pays for the copy anyway. Copying costs 1.7 s of the compile step's 2.2 s of fingerprinting, and 3.7 s of `doc`'s 7.6 s.
+
+One fix is a second way to read the cache, `readCachedProgram`, which hands the cache's only copy to a callback that promises not to change it. After this PR, the change would save about 1.7 s of `make`: the compile step is then the slower of the two parallel steps, and only its share counts.
+
+It is a separate PR because of what it relaxes. Today, every caller of the parse cache gets its own copy. A future caller of `readCachedProgram` that changed the tree would corrupt every later parse of that file in the same process, including in the language server. Weigh that against 1.7 s before picking it up.

@@ -1,4 +1,4 @@
-import { describe, expect, test, afterEach } from "vitest";
+import { describe, expect, test, afterEach, vi } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -12,6 +12,8 @@ import {
   saveDocLedger,
 } from "./docLedger.js";
 import { evictParseCache } from "../parseCache.js";
+import { SymbolTable } from "../symbolTable.js";
+import { deepFreeze } from "../runtime/utils.js";
 
 const EPOCH = new Date(0);
 const dirs: string[] = [];
@@ -23,6 +25,7 @@ function tmp(prefix = "agency-doccache-"): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const d of dirs.splice(0)) {
     fs.rmSync(d, { recursive: true, force: true });
   }
@@ -574,5 +577,57 @@ describe("locking", () => {
     expect(loadDocLedger(out).authority).toBe(true);
     expect(loadDocLedger(out2).authority).toBe(true);
     expect(mdSnapshot(out)).toEqual(mdSnapshot(out2));
+  });
+});
+
+describe("symbol tables", () => {
+  test("a directory run builds one symbol table", () => {
+    const inputDir = tmp("agency-doccache-in-");
+    writeSource(inputDir, "x.agency", `export def x(): number { return 1 }\n`);
+    writeSource(
+      inputDir,
+      "a.agency",
+      `import { x } from "./x.agency"\nexport def a(): number { return x() }\n`,
+    );
+    writeSource(inputDir, "b.agency", `export def b(): number { return 2 }\n`);
+    const builds = vi.spyOn(SymbolTable, "build");
+    generateDoc({}, inputDir, tmp("agency-doccache-out-"), []);
+    expect(builds).toHaveBeenCalledTimes(1);
+  });
+
+  test("a re-export cycle in one page leaves the other pages their Throws", () => {
+    const inputDir = tmp("agency-doccache-in-");
+    writeSource(
+      inputDir,
+      "x.agency",
+      `effect docs::alpha { value: string }\n\nexport def x(): string {\n  raise docs::alpha("go", { value: "v" })\n  return "x"\n}\n`,
+    );
+    writeSource(
+      inputDir,
+      "a.agency",
+      `import { x } from "./x.agency"\n\nexport def a(): string { return x() }\n`,
+    );
+    writeSource(inputDir, "c.agency", `export * from "./d.agency"\n`);
+    writeSource(inputDir, "d.agency", `export * from "./c.agency"\n`);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = tmp("agency-doccache-out-");
+    generateDoc({}, inputDir, out, []);
+    expect(mdSnapshot(out)["a.md"]).toContain("`docs::alpha`");
+  });
+
+  test("rendering against a run table never writes into it", () => {
+    const { inputDir } = baseFixture();
+    const realBuildForRun = SymbolTable.buildForRun.bind(SymbolTable);
+    let frozen = 0;
+    vi.spyOn(SymbolTable, "buildForRun").mockImplementation((entries, config) => {
+      const table = realBuildForRun(entries, config);
+      for (const file of table?.filePaths() ?? []) {
+        deepFreeze(table!.getFile(file));
+        frozen++;
+      }
+      return table;
+    });
+    generateDoc({}, inputDir, tmp("agency-doccache-out-"), []);
+    expect(frozen).toBeGreaterThan(0);
   });
 });

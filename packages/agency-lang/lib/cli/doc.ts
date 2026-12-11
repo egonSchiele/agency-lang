@@ -37,6 +37,7 @@ import {
   releaseDocLock,
   resolveOwnedOutputPath,
   saveDocLedger,
+  type DepSnapshot,
   type DocLedgerEntry,
 } from "./docLedger.js";
 import * as fs from "fs";
@@ -51,7 +52,9 @@ type DocContext = {
   symbolRegistry: SymbolRegistry;
   currentMdPath?: string;
   config: AgencyConfig;
-  /** Built on first use, PER PAGE (each page gets a fresh DocContext). */
+  /** In directory mode, this page's view of the run's one table. Otherwise,
+   *  or when the run's table could not be built, built on first use for
+   *  this page alone. */
   symbolTable?: SymbolTable;
   /** When set, formatTypeLinked records every registry lookup it makes:
    *  name → target md path, or null for "rendered unlinked". This is the
@@ -133,6 +136,28 @@ export function generateDoc(
 }
 
 /**
+ * Each stale page's dependency snapshot, then one symbol table for all of
+ * them. The order matters: building the table is what reads the
+ * dependencies, so a snapshot taken after it could describe files the table
+ * never saw. `runTable` is null when there is nothing to render or the
+ * shared build failed; each page then builds its own table.
+ */
+function snapshotThenBuildTable(
+  staleFiles: string[],
+  config: AgencyConfig,
+  stdlibDir: string,
+): { preRenderByFile: Record<string, DepSnapshot>; runTable: SymbolTable | null } {
+  const preRenderByFile: Record<string, DepSnapshot> = {};
+  for (const filePath of staleFiles) {
+    preRenderByFile[filePath] = captureDepSnapshot(filePath, config, stdlibDir);
+  }
+  // Every page's captureDepSnapshot must run above this line. The build
+  // reads the dependencies, and the snapshot has to describe what it read.
+  const runTable = staleFiles.length > 0 ? SymbolTable.buildForRun(staleFiles, config) : null;
+  return { preRenderByFile, runTable };
+}
+
+/**
  * Directory mode with the incremental cache. The flow's invariants:
  *
  *  - Freshness and ownership are separate evidence. Identity or
@@ -143,8 +168,10 @@ export function generateDoc(
  *    last-writer-wins; fresh files contribute their cached symbols, stale
  *    files their parsed ones). Never sort the traversal.
  *  - Rendering is unchanged from the uncached path: each stale page goes
- *    through today's generateDocForFile with its own per-page context
- *    (and thus its own symbol table). Fresh pages build nothing.
+ *    through today's generateDocForFile with its own per-page context.
+ *    One symbol table is built for all stale pages, and each page gets
+ *    `viewFrom` of it, which equals a table built from that page alone.
+ *    Fresh pages build nothing.
  */
 function generateDocDirectory(
   config: AgencyConfig,
@@ -228,6 +255,11 @@ function generateDocDirectory(
   }
 
   // Pass 2 — render stale pages exactly as the uncached path does.
+  const { preRenderByFile, runTable } = snapshotThenBuildTable(
+    infos.filter((info) => !info.fresh).map((info) => info.filePath),
+    config,
+    ctx.stdlibDir,
+  );
   const newEntries: Record<string, DocLedgerEntry> = {};
   for (const info of infos) {
     if (info.fresh) {
@@ -244,10 +276,7 @@ function generateDocDirectory(
         `refusing to write documentation through a symlink: ${info.mdRelPath}`,
       );
     }
-    // Dependency snapshot BEFORE rendering: generateDocForFile's symbol
-    // table is what consumes dependency semantics, so this is the last
-    // instant the hashes are guaranteed to describe what rendering sees.
-    const preRender = captureDepSnapshot(info.filePath, config, ctx.stdlibDir);
+    const preRender = preRenderByFile[info.filePath];
     const linkRecorder: Record<string, string | null> = {};
     const program = parsedPrograms.get(info.filePath)!;
     const strayLines = strayHiddenLines(program);
@@ -262,6 +291,7 @@ function generateDocDirectory(
         currentMdPath: info.mdRelPath,
         config,
         linkRecorder,
+        symbolTable: runTable?.viewFrom(info.filePath) ?? undefined,
       },
       program,
     );
@@ -372,14 +402,13 @@ function preprocessProgram(program: AgencyProgram, config: AgencyConfig): Agency
 }
 
 /**
- * One symbol table PER PAGE, rooted at that page's own file.
+ * The page's symbol table, as rooted at the page's own file.
  *
- * The memo lives on the DocContext, and generateDoc constructs a fresh
- * context for every page — so despite the memo, no table is ever shared
- * across pages. (An older comment here claimed one table per run; the
- * code never did that.) This per-page behavior is the parity baseline the
- * incremental cache preserves: a page's Throws column is computed from a
- * crawl rooted at that page, and fresh pages build no table at all.
+ * In directory mode the context already holds the page's view of the run's
+ * one table, which equals a table built from the page alone. That equality
+ * is the parity baseline the incremental cache relies on: a page's Throws
+ * column is computed from a crawl rooted at that page. Single-file mode, and
+ * a run whose shared table could not be built, build the table here.
  */
 function symbolTableFor(filePath: string, ctx: DocContext): SymbolTable {
   if (!ctx.symbolTable) {

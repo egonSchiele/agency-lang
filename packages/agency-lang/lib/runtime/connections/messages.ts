@@ -154,7 +154,10 @@ export type CallReply = z.infer<typeof callReplySchema>;
 export const chatRequestSchema = z.object({ message: z.string() }).strict();
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
-export const errorReplySchema = z.object({ error: z.string() });
+/** `host` comes only with a refused Host name: the name as the server saw
+ *  it, so a caller behind a proxy that rewrites `Host` learns what to
+ *  allow. */
+export const errorReplySchema = z.object({ error: z.string(), host: z.string().optional() });
 export type ErrorReply = z.infer<typeof errorReplySchema>;
 
 // ── Scopes ──

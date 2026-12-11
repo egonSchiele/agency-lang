@@ -7,19 +7,24 @@ import { agentAllowedHosts, startListener } from "./agentServer.js";
 
 const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
-/** GET /tools with a chosen Host header, and the reply's status. */
-function statusFor(port: number, hostHeader: string): Promise<number> {
+/** GET /tools with a chosen Host header: the reply's status and body. */
+function replyFor(port: number, hostHeader: string): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const request = http.request(
       { host: "127.0.0.1", port, path: "/tools", method: "GET", headers: { Host: hostHeader } },
       (response) => {
-        response.resume();
-        resolve(response.statusCode ?? 0);
+        let body = "";
+        response.on("data", (chunk) => (body += chunk));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
       },
     );
     request.on("error", reject);
     request.end();
   });
+}
+
+async function statusFor(port: number, hostHeader: string): Promise<number> {
+  return (await replyFor(port, hostHeader)).status;
 }
 
 describe("agentAllowedHosts", () => {
@@ -282,13 +287,13 @@ describe("the agent server's Host check on a non-loopback address", () => {
     server = undefined;
   });
 
-  async function listen(allowedHosts: string[]): Promise<number> {
+  async function listen(allowedHosts: string[], logger: Logger = quiet): Promise<number> {
     server = startListener({
       handler: async () => ({ status: 200, body: { reached: true } }),
       port: 0,
       host: "0.0.0.0",
       allowedHosts,
-      logger: quiet,
+      logger,
     });
     await new Promise((ready) => server!.once("listening", ready));
     return (server.address() as { port: number }).port;
@@ -304,7 +309,18 @@ describe("the agent server's Host check on a non-loopback address", () => {
     expect(await statusFor(port, `evil.example:${port}`)).toBe(403);
   });
 
-  it("tells a caller that used a name it does not allow, not that it declined", async () => {
+  // Behind a proxy that rewrites `Host`, the refused name is not the one
+  // the caller used, so the reply and the log both say which it was.
+  it("names the refused host, without its port, in the reply and the log", async () => {
+    const lines: string[] = [];
+    const port = await listen(["bmo.test"], { ...quiet, info: (line) => lines.push(line) });
+    const reply = await replyFor(port, `localhost:${port}`);
+    expect(reply.status).toBe(403);
+    expect(JSON.parse(reply.body)).toEqual({ error: "Forbidden host", host: "localhost" });
+    expect(lines.some((line) => line.endsWith(`: host "localhost" is not allowed`))).toBe(true);
+  });
+
+  it("tells a caller the name that reached it, not that it declined", async () => {
     const port = await listen(["bmo.test"]);
     const address = `http://127.0.0.1:${port}`;
     const deps = { fetch: globalThis.fetch, signal: new AbortController().signal };
@@ -312,8 +328,8 @@ describe("the agent server's Host check on a non-loopback address", () => {
     expect(result).toEqual({
       success: false,
       error:
-        `The agent at \`${address}\` does not answer to the name \`127.0.0.1\`. ` +
-        `Its owner can allow that name with --allowed-host.`,
+        `The agent at \`${address}\` does not answer to the name \`127.0.0.1\`, ` +
+        `which is the name that reached it. Its owner can allow it with --allowed-host.`,
     });
   });
 });

@@ -669,3 +669,64 @@ A call from a caller with no scope is different: its run finishes after the call
 ### Serving such an agent from your own app
 
 `agency listen`, `listen` and `startListener` need nothing more. A server of your own that passes requests to `agent.handle` must also pass `writeLine`, which writes one line of a reply. Without it, no caller of that server is a parent, and every call is answered as it was before scopes.
+
+### Behind a proxy or in a hosted sandbox
+
+Sometimes the caller cannot reach the agent's port directly. The agent runs in a cloud sandbox, behind a tunnel, or behind a reverse proxy, and the caller uses an address the proxy hands out. Four things matter then.
+
+**The address has to be enough on its own.** `connect` sends only Agency's own headers, and you cannot add one. If the proxy wants a token in a header, use a form of the address that carries the token itself, if the proxy offers one. Otherwise make the port public, run the agent with `--keys`, and let the key and the serving policy decide who gets in.
+
+**`--allowed-host` names the host the listener sees.** That is the `Host` header as it arrives, and a proxy may change it. Daytona's proxy, for one, replaces it with `localhost:8700`, so an agent in a Daytona sandbox runs with `--allowed-host localhost`. Then the check lets through everything the proxy forwards, and the proxy's own access control is what keeps strangers out, along with your keys and policy.
+
+When the name is wrong, every request fails, and `connect` says which name reached the agent:
+
+```
+The agent at `https://8700-abc.example.net` does not answer to the name `localhost`, which is the name that reached it. Its owner can allow it with --allowed-host.
+```
+
+The listener's log names it too:
+
+```
+POST /connect → 403 (1ms): host "localhost" is not allowed
+```
+
+**The proxy has to pass a long reply through as it is written.** A call's reply stays open while the agent works and while someone decides, for up to thirty minutes. With the `parent` scope, what the agent does arrives as lines while it runs. When there is nothing else to send, `agency listen` sends a space every 20 seconds. So the proxy must:
+
+- pass each line on when it is written, and not hold the reply until it ends. A proxy that holds it makes your callbacks fire only at the end.
+- keep a request open as long as your calls take, up to thirty minutes. A limit on how long a connection may stay quiet is fine if it is over 20 seconds.
+
+**If the address changes, write your rules by group.** Answering "always" to a prompt from the agent saves a rule with its `from.address`. Some addresses do not last: a signed address expires, and a new sandbox has a new one. A rule with `from.group` keeps matching, because the group is a label your own program gives the connection:
+
+```json
+{ "std::write": [{ "match": { "from.group": "daytona" }, "action": "approve" }] }
+```
+
+#### Example: an agent in a Daytona sandbox
+
+Daytona gives each port of a sandbox a preview address. The plain one needs a token header. A signed one carries the token in its host name, so `connect` can use it as it is:
+
+```ts
+import { Daytona } from "@daytona/sdk"
+
+const sandbox = await new Daytona().get(sandboxId)
+// Valid for a day. Make a new one when it expires.
+const { url } = await sandbox.getSignedPreviewUrl(8700, 24 * 3600)
+```
+
+In the sandbox, serve the agent for the name Daytona's proxy sends:
+
+```bash
+agency listen hawk.agency --policy policy.json --keys keys.json \
+  --port 8700 --host 0.0.0.0 --allowed-host localhost
+```
+
+On your machine, connect to the signed address. It is made in TypeScript, so hand it to your Agency program, for example as an argument to the node you run. It is `https://`, so the key may go without `allowHttp`:
+
+```ts
+node main(url: string, key: string) {
+  const hawk = connect(url, name: "perry", key: key, scopes: ["parent"], groups: ["daytona"])?
+  // ...call hawk's tools, or chat with it
+}
+```
+
+In a test, Daytona's proxy passed each line on within half a second of the agent writing it, and held a reply open for more than five minutes.

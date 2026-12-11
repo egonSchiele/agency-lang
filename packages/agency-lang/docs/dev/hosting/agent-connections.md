@@ -972,6 +972,66 @@ parent, and every reply is as it was before scopes.
   is written and not yet sent, and the `x-agency-callbacks` and
   `x-agency-trace` headers as they were sent.
 
+### Behind a proxy
+
+An agent often runs where its caller cannot reach the port directly: a
+cloud sandbox, a tunnel, a reverse proxy. The caller then talks to the
+proxy. Nothing in this code knows a proxy is there, so each part below
+behaves in a way that is easy to get wrong. The user guide's "Behind a
+proxy or in a hosted sandbox" gives owners the short version.
+
+**The `Host` check reads `Host` and nothing else.** `isHostAllowed`
+(`lib/serve/http/security.ts`) compares `req.headers.host`, port
+stripped, with the allowed names. It never reads `X-Forwarded-Host`. A
+proxy may replace `Host`: Daytona's sends `localhost:8700`, and puts the
+name the caller used in `X-Forwarded-Host`. The owner then passes
+`--allowed-host localhost`, and the check passes every request the proxy
+forwards. That is expected: the proxy's own access control takes over the
+job the check does against DNS rebinding. Reading `X-Forwarded-Host`
+instead would undo the check. A web page cannot set `Host`, but it can
+set `X-Forwarded-Host`, so a page that rebinds a name to this agent could
+send whatever name the check allows. (`curl` can set `Host` too, but the
+check is not there to stop `curl`: it stops a page in someone's
+browser.)
+
+**A refused `Host` names itself.** Behind a proxy that rewrites `Host`,
+the name to allow is not the one in the caller's address, and nothing
+else tells the owner what it is. So the 403 carries it, port removed, as
+`{"error":"Forbidden host","host":"localhost"}`, and the request's log
+line ends `: host "localhost" is not allowed`. `connectRefusal`
+(`lib/runtime/connections/agentClient.ts`) puts that name in its
+message, and falls back to the address's own name for an agent that
+sends none. The name is the other side's text: the server replaces
+control characters and cuts it to 100 characters (`refusedHostName` in
+`security.ts`), and the client uses it only when it looks like a host
+name, because a model may read the message.
+
+**`connect` sends only Agency's headers.** `headersFor` and
+`parentHeaders` in `agentClient.ts` send `Content-Type`, the connection
+headers and the parent headers. `connect` takes no headers of the
+caller's. So a proxy that wants a token in a header cannot be reached.
+The address has to carry everything: Daytona's signed preview URL puts
+its token in the host name, and works. Its plain preview URL, which wants
+`X-Daytona-Preview-Token`, does not.
+
+**`caller.address` is the proxy's.** `agentServer.ts` sets it from
+`req.socket.remoteAddress`, so a serving rule on `address` cannot tell
+callers behind one proxy apart. See "Connections".
+
+**A stream needs a proxy that passes lines on.** A proxy that buffers a
+reply until it ends makes the caller's callbacks fire only at the end,
+and undoes the keep-alive of "A reply that takes a long time", so a call
+over 300 seconds fails. A proxy that caps a request's total time below
+thirty minutes ends long waits early. Measured through Daytona's proxy:
+lines arrived about 0.35 seconds after they were written, and a reply
+held 340 seconds came through whole.
+
+**`from.address` is the address string the caller connected to.** An
+"always" answer to a remote interrupt saves a rule with it. A proxy's
+address may not last: a signed URL expires, and a new sandbox has a new
+host name. The saved rule then never matches again. A `from.group` rule
+does not depend on the address.
+
 ## Chat
 
 ```agency

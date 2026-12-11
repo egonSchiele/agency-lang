@@ -111,28 +111,30 @@ Today an owner behind a proxy that rewrites `Host` cannot find the name
 to allow. The log says `POST /connect → 403`, and `connect` names the
 caller's own host.
 
-- **`lib/serve/http/security.ts`, `makeGuardedRequestListener`.** Before
-  the 403, log one warning with the name that was refused and the names
-  that are allowed:
+Revised after the architecture review (options A, B, C, approved):
+
+- **A: the log.** `lib/serve/http/security.ts`, `makeGuardedRequestListener`.
+  The request's existing log line gains the reason, so a refusal is still
+  one line: `POST /connect → 403 (1ms): host "localhost" is not allowed`.
+  The allowed names are already in the startup line. This listener is
+  shared with `agency serve http`, which has no `--allowed-host` flag, so
+  the line names no flag.
+- **B: the reply.** The 403 body carries the refused name, port removed:
+  `{"error":"Forbidden host","host":"localhost"}`. The server replaces
+  control characters with `stripControlCharacters` and cuts it to 100
+  characters. `errorReplySchema` (`messages.ts`) gets an optional `host`.
+  `connectRefusal` (`agentClient.ts`) names it, if it looks like a host
+  name:
 
   ```
-  Refused a request for the host "localhost:8700". This server answers to: 8700-abc.daytonaproxy01.net.
+  The agent at `https://8700-abc.daytonaproxy01.net` does not answer to the name `localhost`,
+  which is the name that reached it. Its owner can allow it with --allowed-host.
   ```
 
-  The `Host` value is the sender's text, so it goes through
-  `JSON.stringify` (which escapes control characters) and is cut to 100
-  characters. A missing header logs as `(none)`. This listener is shared
-  with `agency serve http`, which has no `--allowed-host` flag, so the
-  line names no flag. It gives the name, and the help text and the guide
-  say where it goes.
-- **`lib/runtime/connections/agentClient.ts`, `connectRefusal`.** The
-  caller's message keeps its first two sentences and gains a third:
-
-  ```
-  The agent at `https://8700-abc.daytonaproxy01.net` does not answer to the name `8700-abc.daytonaproxy01.net`.
-  Its owner can allow that name with --allowed-host. If a proxy stands in front of the agent,
-  the name to allow is the one the proxy sends, which the agent's log shows.
-  ```
+  An agent that sends no `host`, or one that is not a host name, gets
+  today's message.
+- **C: the dev doc** points to "Connections" and "A reply that takes a
+  long time" instead of repeating them.
 
 ### Fix 2: the `--allowed-host` help text
 

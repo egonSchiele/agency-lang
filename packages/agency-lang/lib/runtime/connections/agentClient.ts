@@ -246,15 +246,28 @@ function connectRequest(args: ConnectArgs): ConnectRequest {
   return request;
 }
 
+/** What a refused Host name may look like before it goes in a message a
+ *  model may read. It is the other agent's text, so anything else is
+ *  ignored. */
+const HOST_NAME = /^[A-Za-z0-9.\-[\]:]{1,100}$/;
+
 /** The failure for a 403 reply to Connect. The serving policy's refusal
  *  carries `DECLINED_ERROR`. The agent server's other 403 is its Host
  *  check, which refuses a request addressed to a name its owner did not
  *  allow. Saying "declined" for that one would send its owner to the
- *  policy file. */
+ *  policy file. A server that sends the name it refused is named exactly:
+ *  behind a proxy that rewrites `Host`, that name is not the address's. */
 function connectRefusal(body: unknown, address: string): ClientFailure {
   const refusal = errorReplySchema.safeParse(body);
   if (refusal.success && refusal.data.error === DECLINED_ERROR) {
     return fail(`The agent at \`${address}\` declined the connection.`);
+  }
+  const received = refusal.success ? refusal.data.host : undefined;
+  if (received !== undefined && HOST_NAME.test(received)) {
+    return fail(
+      `The agent at \`${address}\` does not answer to the name \`${received}\`, ` +
+        `which is the name that reached it. Its owner can allow it with --allowed-host.`,
+    );
   }
   const name = new URL(address).hostname;
   return fail(

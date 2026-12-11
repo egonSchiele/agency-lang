@@ -6,6 +6,7 @@
  */
 import http from "http";
 import type { Logger } from "../../logger.js";
+import { stripControlCharacters } from "../../utils/controlCharacters.js";
 import { checkAuth } from "./auth.js";
 import { errorMessage, parseJsonBody } from "../util.js";
 
@@ -39,6 +40,20 @@ export function isHostAllowed(
   if (!hostHeader) return false;
   const hostOnly = stripPort(hostHeader).toLowerCase();
   return allowed.some((a) => a.toLowerCase() === hostOnly);
+}
+
+const MAX_SHOWN_HOST = 100;
+
+/** A refused `Host` as the check compared it, port removed, for the log
+ *  and the reply. A proxy may rewrite `Host`, so this can differ from the
+ *  name the caller used, and it is the name the owner has to allow. The
+ *  value is the sender's text: control characters are replaced and it is
+ *  cut short. */
+function refusedHostName(hostHeader: string | undefined): string | null {
+  if (!hostHeader) {
+    return null;
+  }
+  return stripControlCharacters(stripPort(hostHeader)).slice(0, MAX_SHOWN_HOST);
 }
 
 function stripPort(hostHeader: string): string {
@@ -127,10 +142,11 @@ export function makeGuardedRequestListener(opts: {
     const path = rawUrl.split("?")[0];
     const start = Date.now();
 
-    const sendJson = (status: number, body: unknown) => {
+    const sendJson = (status: number, body: unknown, note: string = "") => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body) + "\n");
-      logger.info(`${method} ${path} → ${status} (${Date.now() - start}ms)`);
+      const reason = note === "" ? "" : `: ${note}`;
+      logger.info(`${method} ${path} → ${status} (${Date.now() - start}ms)${reason}`);
     };
 
     const sendStatus = (status: number, headers: Record<string, string> = {}) => {
@@ -140,7 +156,12 @@ export function makeGuardedRequestListener(opts: {
     };
 
     if (!isHostAllowed(req.headers.host, allowedHosts)) {
-      sendJson(403, { error: "Forbidden host" });
+      const host = refusedHostName(req.headers.host);
+      if (host === null) {
+        sendJson(403, { error: "Forbidden host" }, "no Host header");
+      } else {
+        sendJson(403, { error: "Forbidden host", host }, `host "${host}" is not allowed`);
+      }
       return;
     }
 

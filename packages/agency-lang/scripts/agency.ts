@@ -3122,7 +3122,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
     )
     .option(
       "--allowed-host <names...>",
-      "Other names callers use for this agent, such as bmo.my-tailnet.ts.net. A request must name the bound address or one of these. Required with --host 0.0.0.0.",
+      "The host names this agent answers to, as requests arrive here: the name callers use, such as bmo.my-tailnet.ts.net, or the name a proxy in front of it sends, such as localhost. A request must name the bound address or one of these. Required with --host 0.0.0.0.",
     )
     .option(
       "--policy <name|path>",

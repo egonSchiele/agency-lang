@@ -25,9 +25,11 @@ export type ListenerConfig = {
   port: number;
   /** Interface to bind to. Default "127.0.0.1" (loopback only). */
   host?: string;
-  /** Other names callers use for this agent, such as a Tailscale name. A
-   *  request must name the bound address or one of these in its `Host`
-   *  header. Required when listening on every address. */
+  /** The host names this agent answers to, as requests arrive: the name
+   *  callers use, such as a Tailscale name, or the name a proxy in front
+   *  of it sends, such as `localhost`. A request must name the bound
+   *  address or one of these in its `Host` header. Required when
+   *  listening on every address. */
   allowedHosts?: string[];
   logger: Logger;
   /** How often a space is sent to keep a slow reply alive. Defaults to

@@ -678,17 +678,16 @@ Sometimes the caller cannot reach the agent's port directly. The agent runs in a
 
 **`--allowed-host` names the host the listener sees.** That is the `Host` header as it arrives, and a proxy may change it. Daytona's proxy, for one, replaces it with `localhost:8700`, so an agent in a Daytona sandbox runs with `--allowed-host localhost`. Then the check lets through everything the proxy forwards, and the proxy's own access control is what keeps strangers out, along with your keys and policy.
 
-When the name is wrong, every request fails, and `connect` says:
+When the name is wrong, every request fails, and `connect` says which name reached the agent:
 
 ```
-The agent at `https://8700-abc.example.net` does not answer to the name `8700-abc.example.net`. Its owner can allow that name with --allowed-host.
+The agent at `https://8700-abc.example.net` does not answer to the name `localhost`, which is the name that reached it. Its owner can allow it with --allowed-host.
 ```
 
-Behind a proxy that changes `Host`, the name in that message is the one the caller used, not the one the listener refused. The listener's log does not name it either. To find it, stop the agent and serve the same port with a few lines that print the `Host` they get:
+The listener's log names it too:
 
-```bash
-node -e 'require("http").createServer((req, res) => res.end(req.headers.host + "\n")).listen(8700, "0.0.0.0")'
-curl https://8700-abc.example.net/
+```
+POST /connect → 403 (1ms): host "localhost" is not allowed
 ```
 
 **The proxy has to pass a long reply through as it is written.** A call's reply stays open while the agent works and while someone decides, for up to thirty minutes. With the `parent` scope, what the agent does arrives as lines while it runs. When there is nothing else to send, `agency listen` sends a space every 20 seconds. So the proxy must:

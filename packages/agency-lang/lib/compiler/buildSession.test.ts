@@ -9,6 +9,8 @@ import { RunStrategy } from "../importStrategy.js";
 import { SymbolTable } from "../symbolTable.js";
 import { CompileClosureError } from "./compileClosure.js";
 import { compile, resetCompilationCache } from "./defaultSession.js";
+import { getStdlibDir } from "../importPaths.js";
+import { deepFreeze } from "../runtime/utils.js";
 
 const TRIVIAL = 'node main() {\n  return "ok"\n}\n';
 const HELPER = 'export def helper(): string {\n  return "shared"\n}\n';
@@ -554,5 +556,55 @@ describe("module ids do not depend on the current folder", () => {
     const rebuilt = fs.readFileSync(output, "utf-8");
     expect(rebuilt).toContain('"main.agency"');
     expect(rebuilt).not.toContain('"src/main.agency"');
+  });
+});
+
+describe("symbol tables are built once per run", () => {
+  /** A scratch outDir for compiling the real stdlib/ui folder. The output path
+   *  of an absolute input nests the whole path under outDir, and the compiler
+   *  only creates outDir itself, so the nested folder is made here. */
+  function stdlibUiOutDir(): string {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-buildsession-out-"));
+    fs.mkdirSync(path.join(outDir, getStdlibDir(), "ui"), { recursive: true });
+    return outDir;
+  }
+
+  test("a user file builds one table: the closure's", () => {
+    const dir = writeTempDir({ "helper.agency": HELPER, "main.agency": IMPORTS_HELPER });
+    const builds = vi.spyOn(SymbolTable, "build");
+    createBuildSession().compile({}, { entries: [path.join(dir, "main.agency")], quiet: true });
+    expect(builds).toHaveBeenCalledTimes(1);
+  });
+
+  test("a stdlib folder builds one table for all of its files", () => {
+    const outDir = stdlibUiOutDir();
+    const uiDir = path.join(getStdlibDir(), "ui");
+    const uiFiles = fs.readdirSync(uiDir).filter((f) => f.endsWith(".agency"));
+    const builds = vi.spyOn(SymbolTable, "build");
+    // `ts: true` resolves freshness to "always": no manifest reads or writes.
+    // `outDir` keeps the output out of the stdlib folder.
+    createBuildSession().compile({ outDir }, { entries: [uiDir], quiet: true, ts: true });
+    expect(builds).toHaveBeenCalledTimes(1);
+    expect((builds.mock.calls[0][0] as string[]).length).toBe(uiFiles.length);
+  });
+
+  test("compiling against a run table never writes into it", () => {
+    const outDir = stdlibUiOutDir();
+    const realBuildForRun = SymbolTable.buildForRun.bind(SymbolTable);
+    let frozen = 0;
+    vi.spyOn(SymbolTable, "buildForRun").mockImplementation((entries, config) => {
+      const table = realBuildForRun(entries, config);
+      for (const file of table?.filePaths() ?? []) {
+        deepFreeze(table!.getFile(file));
+        frozen++;
+      }
+      return table;
+    });
+    // ES modules run in strict mode, so a write to a frozen object throws.
+    createBuildSession().compile(
+      { outDir },
+      { entries: [path.join(getStdlibDir(), "ui")], quiet: true, ts: true },
+    );
+    expect(frozen).toBeGreaterThan(0);
   });
 });

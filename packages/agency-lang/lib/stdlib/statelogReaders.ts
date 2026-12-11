@@ -1,11 +1,15 @@
-// The std::statelog readers: logTraces, logOutline, logSearch, and logRow.
-// Each is one of the `agency logs` query functions (lib/logsQuery/) called
-// on the logs the Agency wrapper named, took the real paths of, and got
-// approved under `std::read`: the log, after any moved aside before it.
+// The std::statelog readers: logTraces, logOutline, logSearch and logRow,
+// and logExport. Each is one of the `agency logs` query functions
+// (lib/logsQuery/) called on the logs the Agency wrapper named, took the
+// real paths of, and got approved under `std::read`: the log, after any
+// moved aside before it. logExport's wrapper also asks to send.
 import path from "path";
 
 import type { Host } from "../host/host.js";
+import { DEFAULT_SERVICE_NAME, logsExport } from "../logsQuery/export.js";
 import { logsOutline } from "../logsQuery/outline.js";
+import type { ExportOutcome } from "../otel/exportLog.js";
+import { sendOtlp } from "../otel/send.js";
 import { logsRow } from "../logsQuery/row.js";
 import { logsSearch } from "../logsQuery/search.js";
 import type { QueryDeps, QueryResult } from "../logsQuery/shared.js";
@@ -112,6 +116,45 @@ export async function _logSearch(
       deps,
     ),
   );
+}
+
+/** `agency logs export` on approved logs, after the wrapper asked to send
+ *  to `endpoint`. A turn that could not be sent is counted, not thrown, so
+ *  the caller sees which; a bad selection throws, as the readers' do. */
+export async function _logExport(
+  logPaths: string | string[],
+  endpoint: string,
+  headers: Record<string, string>,
+  select: TraceSelectionFlags,
+  content: boolean,
+): Promise<Record<string, unknown>> {
+  const deps = {
+    ...approvedLogDeps(currentHost(), logPaths),
+    send: sendOtlp,
+    wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  };
+  const result = await logsExport(
+    {
+      ...select,
+      json: true,
+      endpoint,
+      headers,
+      content: content ? "full" : "none",
+      serviceName: DEFAULT_SERVICE_NAME,
+      dryRun: false,
+    },
+    deps,
+  );
+  const json = result.json as { error?: string; traces?: ExportOutcome[] };
+  if (json.error !== undefined || json.traces === undefined) {
+    throw new Error(result.text);
+  }
+  return {
+    sent: json.traces.reduce((total, trace) => total + trace.turns, 0),
+    refused: json.traces.filter((trace) => trace.problem !== undefined).length,
+    traces: json.traces,
+    text: result.text,
+  };
 }
 
 export async function _logRow(

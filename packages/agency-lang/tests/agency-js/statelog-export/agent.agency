@@ -1,0 +1,68 @@
+// std::statelog's logExport on this program's own log. test.js runs `work`
+// once, then `send`, which exports the log to a server test.js runs, then
+// `refusedSend`, whose request is rejected, and `fetchPayload`, which asks
+// what std::http's fetch would ask for the same URL.
+import { logExport } from "std::statelog"
+import { fetch } from "std::http"
+
+def lookUp(topic: string): string {
+  """
+  Look up notes on a topic.
+
+  @param topic - The topic to look up
+  """
+  return "notes about ${topic}"
+}
+
+node work(question: string): string {
+  const answer: string = llm(question, { tools: [lookUp] })
+  return answer
+}
+
+node send(endpoint: string): any {
+  const effects: string[] = []
+  const fetchPayloads: any[] = []
+  handle {
+    const sent = logExport("", endpoint, { "x-test": "yes" }, { all: true })
+    if (isFailure(sent)) {
+      return { failed: "logExport: ${sent.error}" }
+    }
+    return {
+      sent: sent.value.sent,
+      refused: sent.value.refused,
+      effects: effects,
+      fetchPayloads: fetchPayloads
+    }
+  } with (intr) {
+    effects.push(intr.effect)
+    if (intr.effect == "std::http::fetch") {
+      fetchPayloads.push(intr.data)
+    }
+    return approve()
+  }
+}
+
+node refusedSend(endpoint: string): boolean {
+  handle {
+    const sent = logExport("", endpoint, {}, { all: true })
+    return isFailure(sent)
+  } with (intr) {
+    if (intr.effect == "std::http::fetch") {
+      return reject()
+    }
+    return approve()
+  }
+}
+
+node fetchPayload(endpoint: string): any {
+  const payloads: any[] = []
+  handle {
+    const result = fetch(endpoint, method: "POST")
+  } with (intr) {
+    if (intr.effect == "std::http::fetch") {
+      payloads.push(intr.data)
+    }
+    return reject()
+  }
+  return payloads[0]
+}

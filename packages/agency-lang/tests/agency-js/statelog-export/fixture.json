@@ -1,0 +1,16 @@
+{
+  "failed": null,
+  "sentATurn": true,
+  "refused": 0,
+  "requestsArrived": true,
+  "contentType": "application/x-protobuf",
+  "testHeader": "yes",
+  "noPromptText": true,
+  "effects": [
+    "std::http::fetch",
+    "std::read"
+  ],
+  "samePayloadAsFetch": true,
+  "rejectedSendFailed": true,
+  "rejectedSendSentNothing": true
+}

@@ -94,6 +94,21 @@ Agency's LLM library can also send its own log of every model request. This is s
 
 It needs the host, the project id, and an API key in `STATELOG_SMOLTALK_API_KEY`. Without all three, it sends nothing.
 
+## Sending logs to an OpenTelemetry backend
+
+`agency logs export` sends a log file to any backend that takes OpenTelemetry traces over HTTP (OTLP), such as Langfuse, LangSmith, Datadog or Phoenix. Each turn becomes one trace, with a span for every model call and tool call. Every span of a run carries the run's trace id as `gen_ai.conversation.id`, so the backend shows the turns as one conversation.
+
+```bash
+export TRACES_KEY=...
+agency logs export --log logs.jsonl --all \
+  --endpoint https://ingest.example.com/v1/traces \
+  --header-env Authorization=TRACES_KEY
+```
+
+`--header-env` reads a header's value from an environment variable, so the key stays out of your shell history; `--header name=value` gives one directly. Prompts, replies, and tool arguments and results are sent unless you pass `--no-content`. `--dry-run` prints what would be sent, as JSON, and sends nothing. The same selection flags as `agency logs traces` pick the runs; with none, the most recent run is sent.
+
+`std::statelog`'s `logExport` does the same from a program, after asking to read the log and to send to the endpoint.
+
 ## Inspecting logs
 
 The log file will be in JSONL format, which means one JSON object per line. This can be hard to read, so Agency comes with a log viewer.

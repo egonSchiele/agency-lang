@@ -1,0 +1,4 @@
+[
+  {"toolCall": {"name": "lookUp", "args": {"topic": "zephyrine"}}},
+  {"return": "done"}
+]

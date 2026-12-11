@@ -418,6 +418,7 @@ Other process docs:
 - `docs/dev/hosting/hosted-agent-execution.md` — Deploying an agent to a hosted statelog instance and running it over HTTP.
 - `docs/dev/hosting/how-hosted-serving-works.md` — How serving works: deploy, compile, the four routes, and how an interrupt becomes an HTTP round trip. Read this one first.
 - `docs/dev/hosting/invocation-usage-accounting.md` — How a hosted invocation reports its full cost and token breakdown, including across a subprocess.
+- `docs/dev/hosting/otel-export.md` — Sending a statelog to an OpenTelemetry backend: one trace per turn, the mapping, pairing, protobuf, `agency logs export`.
 - `docs/dev/hosting/per-invocation-config.md` — Letting one invocation carry its own config override and trace id.
 - `docs/dev/hosting/remote-secrets.md` — Managing a hosted project's secrets against a write-only store, and the rules that keep values out of argv and output.
 - `docs/dev/hosting/schedule-remote-backend.md` — Managing schedules that live on a hosted statelog server rather than locally.

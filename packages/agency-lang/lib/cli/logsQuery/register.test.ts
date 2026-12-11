@@ -24,6 +24,10 @@ describe("addLogsQueryCommands", () => {
       writeStdout: (text) => {
         printed.push(text);
       },
+      // `export` is tested in lib/cli/logsExport.test.ts.
+      send: async () => ({ kind: "sent", rejectedSpans: 0 }),
+      wait: async () => {},
+      env: {},
     }));
     process.exitCode = undefined;
   });

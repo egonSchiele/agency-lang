@@ -746,7 +746,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "logTraces",
     "logOutline",
     "logSearch",
-    "logRow"
+    "logRow",
+    "logExport"
   ],
   "std::strategy": [
     "sample",

@@ -177,6 +177,7 @@
     "eslint": "^10.3.0",
     "playwright-core": "^1.63.0",
     "prettier": "^3.9.6",
+    "protobufjs": "7.6.6",
     "tsc-alias": "^1.8.16",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.59.2",

@@ -15,8 +15,10 @@ import {
   _logOutline,
   _logSearch,
   _logRow,
+  _logExport,
 } from "agency-lang/stdlib-lib/statelogReaders.js"
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js"
+import { _fetchTarget } from "agency-lang/stdlib-lib/http.js"
 import { dirname, basename } from "std::path"
 
 /** @module
@@ -85,6 +87,25 @@ import { dirname, basename } from "std::path"
   A log that was moved aside when it grew too big goes in `olderLogs`,
   oldest first. It is read with `log` as one, so a run that wrote to both
   is one trace, and each file raises its own `std::read`.
+
+  ## Sending a log to an OpenTelemetry backend
+
+  `logExport` sends a log's runs to a backend that takes OpenTelemetry
+  traces over HTTP, as `agency logs export` does: each turn is one trace.
+  It asks to read the log, then raises `std::http::fetch` for a POST to the
+  endpoint, with the same data `fetch` gives for that URL. Prompts, replies,
+  and tool arguments and results are left out unless `content` is true.
+
+  ```ts
+  import { logExport } from "std::statelog"
+
+  node main() {
+    const sent = logExport("./statelog.jsonl", "https://ingest.example.com/v1/traces", { Authorization: "Bearer ${env("TRACES_KEY")}" })
+    if (isSuccess(sent)) {
+      print(sent.value.text)
+    }
+  }
+  ```
 */
 
 // `std::read` is also declared in the prelude. A module that raises an
@@ -94,6 +115,10 @@ effect std::read {
   dir: string;
   filename: string
 }
+
+// Declared as std::http declares it, for `logExport`.
+@always(method, baseUrl)
+effect std::http::fetch { baseUrl: string, path: string, method: string, scheme: string, network: string }
 
 /** An eval input or output with its thread and time in milliseconds since trace start. */
 export type StatelogEvalValue = {
@@ -528,4 +553,58 @@ export idempotent def logRow(
     return where
   }
   return try _logRow(where.value, address, maxChars, events)
+}
+
+/** What `logExport` sent: how many turns, how many runs it could not send
+ *  in full, and the lines `agency logs export` prints. */
+export type StatelogExportResult = {
+  sent: number;
+  refused: number;
+  traces: Record<string, any>[];
+  text: string
+}
+
+/**
+  Send a log's runs to an OpenTelemetry backend, one trace per turn, as
+  `agency logs export` does. Asks to read the log, then to POST to
+  `endpoint`.
+*/
+@capabilities(fileRead, network)
+export def logExport(
+  log: string,
+  endpoint: string,
+  headers: Record<string, string> = {},
+  select: StatelogTraceSelection = {},
+  content: boolean = false,
+  olderLogs: string[] = [],
+): Result<StatelogExportResult> raises <std::read, std::http::fetch> {
+  """
+  Send a statelog file's turns to an OpenTelemetry backend over OTLP/HTTP.
+
+  @param log - The statelog file, relative to the working directory or absolute. Empty sends this run's own log.
+  @param endpoint - The backend's full URL, such as https://host/v1/traces.
+  @param headers - Headers to send, such as an Authorization header.
+  @param select - Which traces: trace (an id or unique prefix), last (how many), since (30m, 2h, 3d, or an ISO date), or all. With none, the most recent.
+  @param content - Also send prompts, replies, and tool arguments and results.
+  @param olderLogs - Logs moved aside before this one, oldest first, read with it as one.
+  """
+  const where = approvedLogs(log, olderLogs)
+  if (isFailure(where)) {
+    return where
+  }
+  const target = _fetchTarget(endpoint, "")
+  // The data must match `fetch`'s, so what leaves the machine is said in
+  // the message: whether the conversation's text goes with the traces.
+  let what = "this log's traces (timings, models and token counts only)"
+  if (content) {
+    what = "this log's traces, with prompts, replies, and tool arguments and results,"
+  }
+  return interrupt std::http::fetch("Allow sending ${what} to this URL?", {
+    baseUrl: endpoint,
+    path: "",
+    method: "POST",
+    scheme: target.scheme,
+    network: target.network
+  })
+  return try _logExport(where.value, endpoint, headers, select, content)
 }

@@ -1,0 +1,15 @@
+// The agent the weekly connection check serves in a Daytona sandbox. It is
+// an ordinary agent: nothing here knows about the parent scope, which
+// keys.json and policy.json turn on.
+import { Caller } from "std::connect"
+import { bash } from "std::shell"
+import { ensureSystemMessage } from "std::thread"
+
+public node tools(caller: Caller) {
+  return []
+}
+
+public node chat(caller: Caller, message: string) {
+  ensureSystemMessage("You are Hawk, an agent in a Linux sandbox. Use your tools to do what you are asked, then say in one sentence what you did. If a tool call is not approved, carry on with the rest.")
+  return llm(message, tools: [read, write, bash])
+}

@@ -1032,6 +1032,16 @@ address may not last: a signed URL expires, and a new sandbox has a new
 host name. The saved rule then never matches again. A `from.group` rule
 does not depend on the address.
 
+**A weekly check covers a real proxy.** The tests in this package run
+caller and listener on loopback, which is enough for everything Agency
+itself does here: a rewritten `Host` is just a request with `Host:
+localhost`. What only a real proxy can break is checked every Sunday by
+`packages/eval-daytona/connection-check/`: an agent served in a Daytona
+sandbox and called over HTTPS with the `parent` scope, through approvals,
+policy rules for the group, a reply held open two minutes, a restart of
+the listener mid-call, spend and a guard, no scope, and one turn of a
+real model. Its README says how to run it by hand.
+
 ## Chat
 
 ```agency

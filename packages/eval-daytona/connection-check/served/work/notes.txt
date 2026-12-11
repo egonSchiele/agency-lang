@@ -1,0 +1,4 @@
+Release checklist:
+1. Run the migrations on staging.
+2. Check the invoice totals against last month's.
+3. Watch the error rate for an hour before the full rollout.

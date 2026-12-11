@@ -10,12 +10,21 @@ type Recorded = {
   sessionCommands: { command: string; runAsync?: boolean }[];
   deleted: string[];
   listQueries: unknown[];
+  previews: { port: number; expiresInSeconds: number | undefined }[];
 };
 
 function fakeClient(
   overrides: { failCreates?: number; createError?: () => Error; exec?: () => unknown; clock?: number[] } = {},
 ) {
-  const recorded: Recorded = { creates: [], execs: [], sessions: [], sessionCommands: [], deleted: [], listQueries: [] };
+  const recorded: Recorded = {
+    creates: [],
+    execs: [],
+    sessions: [],
+    sessionCommands: [],
+    deleted: [],
+    listQueries: [],
+    previews: [],
+  };
   let failures = overrides.failCreates ?? 0;
   const remote = (id: string, labels: Record<string, string>) => ({
     id,
@@ -40,6 +49,10 @@ function fakeClient(
       async downloadFile() {
         return Buffer.from("x");
       },
+    },
+    async getSignedPreviewUrl(port: number, expiresInSeconds?: number) {
+      recorded.previews.push({ port, expiresInSeconds });
+      return { url: `https://${port}-token.proxy.test/` };
     },
   });
   const client = {
@@ -98,6 +111,12 @@ it("returns a non-zero exit as a result", async () => {
   const { deps } = fakeClient();
   const sandbox = await createDaytonaSandbox({ image: "node:22" }, deps);
   expect(await sandbox.exec("false")).toEqual({ exitCode: 3, output: "bad" });
+});
+it("gives a signed preview address for a port, with no trailing slash", async () => {
+  const { recorded, deps } = fakeClient();
+  const sandbox = await createDaytonaSandbox({ image: "node:22" }, deps);
+  expect(await sandbox.previewUrl(8700, 1200)).toBe("https://8700-token.proxy.test");
+  expect(recorded.previews).toEqual([{ port: 8700, expiresInSeconds: 1200 }]);
 });
 it("runs the line with bash", async () => {
   const { recorded, deps } = fakeClient();

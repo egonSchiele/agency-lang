@@ -123,3 +123,8 @@ pnpm run test:integration    # real containers; needs DAYTONA_API_KEY; calls no 
 ```
 
 This is a tool package: it has a `bin` and no `index.agency`.
+
+`connection-check/` is not part of the tool, and is not published. It is
+agency-lang's weekly check of agent connections through a real Daytona
+sandbox, kept here because this package already depends on the Daytona
+SDK. See its README.

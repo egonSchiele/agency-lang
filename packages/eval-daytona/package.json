@@ -27,6 +27,7 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:integration": "vitest run -c vitest.integration.config.ts",
+    "connection-check": "tsc && agency compile connection-check/caller.agency && node connection-check/check.mjs",
     "prepublishOnly": "tsc"
   },
   "dependencies": {

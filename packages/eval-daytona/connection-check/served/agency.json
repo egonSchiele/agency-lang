@@ -1,0 +1,6 @@
+{
+  "client": {
+    "defaultModel": "gpt-6-luna",
+    "defaultProvider": "openai-responses"
+  }
+}

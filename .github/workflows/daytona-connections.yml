@@ -1,0 +1,74 @@
+# Weekly check of agent connections through a real network: an agent served
+# with `agency listen` in a Daytona sandbox, behind Daytona's proxy, called
+# over HTTPS with the `parent` scope. The connection tests on every PR run
+# on loopback; this is what they cannot reach. It never runs on a PR, and
+# costs about 2 cents a run (the sandbox and one gpt-6-luna turn).
+#
+# The run makes a signed address and a caller key that would let anyone
+# drive the served agent while it lives. check.mjs never prints them and
+# masks them here, because this repo's logs are public.
+#
+# Exit 1 means a check failed. Exit 2 means setup failed (Daytona, or the
+# install in the sandbox), so nothing about connections was checked.
+# See packages/eval-daytona/connection-check/README.md.
+name: Daytona connections (weekly)
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# --clean deletes every sandbox this check made, so a second run at the
+# same time would lose its sandbox to the first. Queue it instead.
+concurrency:
+  group: daytona-connections
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Forks have neither the secrets nor a reason to spend them.
+    if: github.repository == 'egonSchiele/agency-lang'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ci-credentials
+    # Each secret is set on the steps that need it, never job-wide, so
+    # the install and the build cannot read them. The model key is a
+    # dedicated one with its own spend limit, because it goes into a
+    # sandbox where a model runs.
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install
+      - run: make
+        working-directory: packages/agency-lang
+      - name: Pack agency-lang for the sandbox
+        working-directory: packages/agency-lang
+        run: |
+          npm pack --silent
+          echo "AGENCY_TARBALL=$PWD/$(ls agency-lang-*.tgz)" >> "$GITHUB_ENV"
+      - name: Run the checks
+        id: checks
+        working-directory: packages/eval-daytona
+        env:
+          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.CONNECTION_CHECK_OPENAI_API_KEY }}
+        run: pnpm run connection-check
+      # Skipped when the checks never started: then no sandbox was made,
+      # and check.mjs, which needs the build, would fail to load.
+      - name: Delete any sandbox the run left
+        if: always() && steps.checks.outcome != 'skipped'
+        working-directory: packages/eval-daytona
+        env:
+          DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
+        run: node connection-check/check.mjs --clean

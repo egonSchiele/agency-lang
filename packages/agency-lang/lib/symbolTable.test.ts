@@ -1,6 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { ImportResolutionError } from "./importResolutionError.js";
 import { classifySymbols, SymbolTable } from "./symbolTable.js";
+import type { FunctionSymbol } from "./symbolTable.js";
 import { parseAgency } from "./parser.js";
 import { writeFileSync, unlinkSync } from "fs";
 import path from "path";
@@ -236,6 +237,30 @@ function withTempFiles(files: Record<string, string>): {
     },
   };
 }
+
+/** `f` in M calls g (which raises fx::a through k) and then h (fx::b through
+ *  j). Z imports h before g, so a table that holds Z processes the calls in a
+ *  different order than a table built from M alone. */
+const ORDER_FIXTURE = {
+  K: `effect fx::a { v: string }\nexport def k(): string {\n  raise fx::a("a", { v: "x" })\n  return "k"\n}\n`,
+  J: `effect fx::b { v: string }\nexport def j(): string {\n  raise fx::b("b", { v: "x" })\n  return "j"\n}\n`,
+  G: `import { k } from "@K@"\nexport def g(): string {\n  return k()\n}\n`,
+  H: `import { j } from "@J@"\nexport def h(): string {\n  return j()\n}\n`,
+  M: `import { g } from "@G@"\nimport { h } from "@H@"\nexport def f(): string {\n  const x = g()\n  return h()\n}\n`,
+  Z: `import { h } from "@H@"\nimport { g } from "@G@"\nexport def z(): string {\n  return h()\n}\n`,
+};
+
+describe("SymbolTable: propagated effect lists", () => {
+  it("stores a function's propagated effects sorted", () => {
+    const { paths, cleanup } = withTempFiles(ORDER_FIXTURE);
+    try {
+      const f = SymbolTable.build(paths.M).getFile(path.resolve(paths.M))!.f as FunctionSymbol;
+      expect(f.interruptEffects).toEqual([{ effect: "fx::a" }, { effect: "fx::b" }]);
+    } finally {
+      cleanup();
+    }
+  });
+});
 
 describe("SymbolTable: re-export reachability and merging", () => {
   it("parses a file only reachable through an exportFromStatement", () => {
@@ -637,6 +662,82 @@ describe("SymbolTable.build: an unresolvable import doesn't abort the crawl", ()
       // The good dependency was still crawled.
       expect(st.getFile(path.resolve(paths.dep))?.helper?.kind).toBe("function");
     } finally {
+      cleanup();
+    }
+  });
+});
+
+/** What a table answers: its files in order with their symbols, and its
+ *  effect declarations. Two tables with equal snapshots give every caller
+ *  the same answers. */
+function tableSnapshot(table: SymbolTable) {
+  return {
+    files: table.filePaths().map((p) => [p, table.getFile(p)]),
+    effects: table.allEffectDeclarations(),
+  };
+}
+
+describe("viewFrom", () => {
+  it("gives each file the table a build from that file would give", () => {
+    const { paths, cleanup } = withTempFiles({
+      main: `import { helper } from "@helper@"\nimport { Payload } from "@types@"\n\nexport def run(p: Payload): string {\n  return helper()\n}\n`,
+      helper: `effect fx::go { v: string }\n\nexport def helper(): string {\n  raise fx::go("go", { v: "x" })\n  return "h"\n}\n`,
+      types: `export type Payload = { p: number }\n`,
+      other: `import { helper } from "@helper@"\neffect fx::go { v: number }\nexport type Payload = { q: string }\n\nexport def other(): string {\n  return helper()\n}\n`,
+    });
+    try {
+      // `other` first, so the shared crawl order differs from main's own.
+      const shared = SymbolTable.build([paths.other, paths.main]);
+      for (const p of [paths.main, paths.helper, paths.types, paths.other]) {
+        expect(tableSnapshot(shared.viewFrom(path.resolve(p))!)).toEqual(
+          tableSnapshot(SymbolTable.build(p)),
+        );
+      }
+      expect(shared.viewFrom(path.resolve(paths.main))!.filePaths()).not.toContain(
+        path.resolve(paths.other),
+      );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("returns null for a file the table does not hold", () => {
+    const { paths, cleanup } = withTempFiles({
+      a: `export def a(): number { return 1 }\n`,
+      b: `export def b(): number { return 2 }\n`,
+    });
+    try {
+      expect(SymbolTable.build(paths.a).viewFrom(path.resolve(paths.b))).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("gives the same effect lists when other files change the processing order", () => {
+    const { paths, cleanup } = withTempFiles(ORDER_FIXTURE);
+    try {
+      const shared = SymbolTable.build([paths.Z, paths.M]);
+      expect(tableSnapshot(shared.viewFrom(path.resolve(paths.M))!)).toEqual(
+        tableSnapshot(SymbolTable.build(paths.M)),
+      );
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("buildForRun", () => {
+  it("returns null and logs once when the build throws", () => {
+    const { paths, cleanup } = withTempFiles({
+      a: `export * from "@b@"`,
+      b: `export * from "@a@"`,
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(SymbolTable.buildForRun([paths.a], {})).toBeNull();
+      expect(errors).toHaveBeenCalledTimes(1);
+    } finally {
+      errors.mockRestore();
       cleanup();
     }
   });

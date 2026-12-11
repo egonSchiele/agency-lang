@@ -84,6 +84,13 @@ export type CompileOptions = {
   freshness?: Freshness;
 };
 
+/** Options for the private per-file compile. A table passed as `symbolTable`
+ *  is used as it is: a parent compile passes its own to the files it imports. */
+type CompileEntryOptions = CompileOptions & {
+  /** One table built for the whole run. Each file compiles against `viewFrom(file)` of it. */
+  runSymbolTable?: SymbolTable;
+};
+
 export type CompileRequest = {
   /** Files or directories. One entry = the legacy per-entry path
    *  (covers-check closure, stdlib carve-out); many = one union closure. */
@@ -371,7 +378,7 @@ export class BuildSession {
   private compileDirectory(
     config: AgencyConfig,
     inputFile: string,
-    options?: CompileOptions,
+    options?: CompileEntryOptions,
   ): null {
     const files = [...findRecursively(inputFile)].map((f) => f.path);
     const absDir = path.resolve(inputFile);
@@ -395,17 +402,32 @@ export class BuildSession {
         throw e;
       }
     }
+    const runSymbolTable =
+      isStdlibDir && !options?.symbolTable ? this.stdlibRunTable(files, config) : null;
+    const entryOptions = runSymbolTable ? { ...options, runSymbolTable } : options;
     for (const file of files) {
-      this.compileEntry(config, file, undefined, options);
+      this.compileEntry(config, file, undefined, entryOptions);
     }
     return null;
+  }
+
+  /**
+   * One symbol table for a stdlib folder run, built over the files the
+   * manifest says must recompile. A one-file edit then reads only those
+   * files' imports, not the whole stdlib: a crawl from a typical stdlib file
+   * reaches a few files, while all of them are about 1.4 MB. Non-stdlib
+   * folders need no run table, because their closure already holds one.
+   */
+  private stdlibRunTable(files: string[], config: AgencyConfig): SymbolTable | null {
+    const stale = files.map((f) => path.resolve(f)).filter((f) => !this.tracker.isFresh(f));
+    return stale.length > 0 ? SymbolTable.buildForRun(stale, config) : null;
   }
 
   private compileEntry(
     config: AgencyConfig,
     inputFile: string,
     _outputFile?: string,
-    options?: CompileOptions,
+    options?: CompileEntryOptions,
   ): string | null {
     if (!fs.existsSync(inputFile)) {
       console.error(`Error: Input file '${inputFile}' not found`);
@@ -456,7 +478,11 @@ export class BuildSession {
     const symbolTable = timed(
       `Built symbol table for ${absoluteInputFile}`,
       verbose,
-      () => options?.symbolTable ?? SymbolTable.build(absoluteInputFile, config),
+      () =>
+        options?.symbolTable ??
+        options?.runSymbolTable?.viewFrom(absoluteInputFile) ??
+        this.currentClosure?.symbolTable.viewFrom(absoluteInputFile) ??
+        SymbolTable.build(absoluteInputFile, config),
     );
 
     const compilationUnitStartTime = performance.now();

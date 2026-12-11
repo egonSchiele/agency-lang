@@ -456,7 +456,7 @@ fails with them, as `checkWorkflow` does, and starts no process.
 
 **Returns:** `Result<CheckedWorkflow, WorkflowFailure>`
 
-**Throws:** `std::run`, `std::guard`, `std::read`
+**Throws:** `std::guard`, `std::run`, `std::read`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
@@ -526,7 +526,7 @@ It does not pin the inputs or the workflow's contents.
 
 **Returns:** `Result<Json>`
 
-**Throws:** `std::workflow::run`, `std::run`, `std::guard`, `std::read`
+**Throws:** `std::workflow::run`, `std::guard`, `std::run`, `std::read`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
@@ -555,7 +555,7 @@ A name shared with a supplied tool is refused.
 
 **Returns:** `Result`
 
-**Throws:** `std::run`, `std::guard`, `std::read`
+**Throws:** `std::guard`, `std::run`, `std::read`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
@@ -616,7 +616,7 @@ Saving an existing name replaces its file.
 
 **Returns:** `Result<WorkflowEntry>`
 
-**Throws:** `std::workflow::save`, `std::run`, `std::guard`, `std::read`
+**Throws:** `std::workflow::save`, `std::guard`, `std::run`, `std::read`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
@@ -785,7 +785,7 @@ edited workflow, which is checked and saved without another draft.
 
 **Returns:** `Result<WorkflowEntry>`
 
-**Throws:** `std::workflow::review`, `std::workflow::save`, `std::run`, `std::guard`, `std::read`
+**Throws:** `std::workflow::review`, `std::workflow::save`, `std::guard`, `std::run`, `std::read`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `terminal`
 

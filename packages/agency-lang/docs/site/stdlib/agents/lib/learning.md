@@ -50,7 +50,7 @@ Rebuild the learned tools from their records. Call it each time the
 
 **Returns:** `any[]`
 
-**Throws:** `std::run`, `std::guard`
+**Throws:** `std::guard`, `std::run`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
@@ -85,7 +85,7 @@ Learn the functions and record them. The whole batch is refused when a
 
 **Returns:** `Result<string[]>`
 
-**Throws:** `std::run`, `std::guard`
+**Throws:** `std::guard`, `std::run`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 

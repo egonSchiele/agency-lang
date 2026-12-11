@@ -74,7 +74,7 @@ Run the `agency` CLI with the given arguments. Returns an object with
 
 **Returns:** `any`
 
-**Throws:** `std::read`, `std::guard`, `std::run`, `std::exec`
+**Throws:** `std::guard`, `std::read`, `std::run`, `std::exec`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 

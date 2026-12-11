@@ -2295,9 +2295,7 @@ As for `gh pr create`, a spelling the rule can't describe asks
 rule keeps working. Left out: `--web`, `--editor`, `--edit-last`,
 `--delete-last`, `--create-if-none`, `--yes`, `--template`, `--project`,
 `--milestone`, `--recover`, a post with no number, a `--body-file`
-starting with `~`, a body file the line writes before gh reads it (`echo
-x > pr.md && gh pr comment 5 --body-file pr.md`, or a redirect on the gh
-command itself), and `-a` and `-c` on `pr review`: `GH_LONG_NAMES` gives
+starting with `~`, and `-a` and `-c` on `pr review`: `GH_LONG_NAMES` gives
 those letters to `--assignee` and `--comments`, so `--approve` and
 `--comment` go by their long names.
 
@@ -2313,9 +2311,21 @@ rejects puts no text in any message, the run log included.
 keeps the bytes 500 characters can take, so a large file is not read
 whole, and a file that is not UTF-8 text, or holds a NUL byte, shows no
 text. The text is shown only to the person answering, never to the model.
-gh reads the file again when it runs, so a file changed after the
-approval, by something outside the line, posts text the person did not
-see.
+
+The preview is the file as it is when the line is planned, so a
+file-backed post keeps its typed question only when nothing on the line
+before gh can change the file: every effect asked earlier in the line is
+a read (`NO_CHANGE_EFFECTS`: file reads, `std::env`, and the git and
+GitHub reads), and no redirect of the gh command itself writes the file.
+Otherwise it asks `std::exec`. So `git status && gh pr comment 5
+--body-file pr.md` keeps `issueComment`, while `git switch other && …`,
+`git stash pop && …` and `echo x > pr.md && …` ask `std::exec`. There is
+no list of the git commands that change files: anything that is not a
+read counts. `LineState.changed` carries this along the line, and each
+run step keeps it (`RunStep.afterChange`), so the check the runner makes
+just before the step plans the post the same way. gh reads the file
+again when it runs, so a file changed after the approval, by something
+outside the line, posts text the person did not see.
 
 **Approving pull requests from a shell line.** `gh pr review --approve`
 asks `prApprove`. Once a person saves "always approve `prApprove` on
@@ -3028,7 +3038,9 @@ a folder that vanished after approval is not the folder that was
 approved.
 
 The fresh plan knows nothing of what earlier steps wrote or made, while
-the up-front plan used `written` and `made`. That matters only when the
+the up-front plan used `written` and `made`. It does keep whether an
+earlier step asked anything but a read (`RunStep.afterChange`), which
+decides a file-backed gh post (see "Posts"). That matters only when the
 two give different payloads; for a folder the line made, a file it wrote,
 and a second write to that file they give the same ones
 (`harmlessLinesDoNotStop`).

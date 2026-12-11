@@ -4160,9 +4160,27 @@ node ghPosts() {
     // text gh posts, so the post asks std::exec.
     postInTree("echo new > pr.md && gh pr comment 5 --body-file pr.md"),
     postInTree("gh pr comment 5 --body-file pr.md > pr.md"),
+    // A git step can change the file too: any earlier effect that is not
+    // a read sends a file-backed post to std::exec. A read keeps it typed.
+    postInTree("git switch other && gh pr comment 5 --repo o/r --body-file pr.md"),
+    postInTree("git stash pop && gh pr comment 5 --repo o/r --body-file pr.md"),
+    postInTree("git status && gh pr comment 5 --repo o/r --body-file pr.md"),
   ]
   remove(WORKTREE_TREE) with approve
   return rows
+}
+
+// The runner plans each step again just before it runs. A post that asked
+// std::exec because an earlier step changed something, and one that kept
+// its typed question after a read, each plan the same then, so the line
+// runs to the end. The fake gh prints its arguments.
+node ghPostStepsRun() {
+  makeWorktreeTree()
+  bash("echo body > pr.md", cwd: WORKTREE_ROOT) with approve
+  const afterWrite = runWithFakeGh("printf '%s\\n' \"$@\"", "echo new > pr.md && gh pr comment 5 --repo o/r --body-file pr.md", WORKTREE_ROOT)
+  const afterRead = runWithFakeGh("printf '%s\\n' \"$@\"", "cat pr.md && gh pr comment 5 --repo o/r --body-file pr.md", WORKTREE_ROOT)
+  remove(WORKTREE_TREE) with approve
+  return JSON.parse(JSON.stringify([afterWrite, afterRead]).replaceAll(WORKTREE_ROOT, "F"))
 }
 
 // The fake gh prints its arguments, one per line, so this shows the body

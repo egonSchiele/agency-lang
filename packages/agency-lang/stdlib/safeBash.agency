@@ -460,9 +460,7 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
       return success({ effects: [...gh.effects, ...redirect], command: withAssignments(gh.command, command.assignments) })
     }
     // A post or `gh pr create` the rule can't describe falls through to std::exec.
-    // What the line wrote before gh runs: earlier commands, and this one's redirects.
-    const written = afterCommand(line, redirect).written
-    const ruled = ghExecFallbackRule(command, cwd, origin, written)
+    const ruled = ghExecFallbackRule(command, line, origin, redirect)
     if (ruled is success(rule)) {
       return success({ effects: [...rule.effects, ...redirect], command: withAssignments(rule.command, command.assignments) })
     }
@@ -2264,19 +2262,37 @@ def globTargetIn(text: string, cwd: string): Result<PathTarget | null> {
  (see `runBashStep`). `byBash` is true where bash is known to run the
  command, so the bash rules decide and the table of commands safeBash
  runs itself is not asked: inside a pipeline, which bash runs whole, and
- when a step bash runs is planned again. */
+ when a step bash runs is planned again. `changed` is true once an
+ earlier command asked anything but a read (`NO_CHANGE_EFFECTS`), so a
+ file a later command reads may differ from the file on disk now. */
 type LineState = {
   cwd: string;
   written: WritePayload[];
   made: string[];
   strict: boolean;
-  byBash: boolean
+  byBash: boolean;
+  changed: boolean
 }
 
 /* The state of a line before its first command. */
 def freshLine(cwd: string): LineState {
-  return { cwd: cwd, written: [], made: [], strict: false, byBash: false }
+  return { cwd: cwd, written: [], made: [], strict: false, byBash: false, changed: false }
 }
+
+/** The effects that change nothing: file reads, the environment, a line
+  that only reads, and the git and GitHub reads. A command that asks only
+  these cannot change a file a later command of the line reads. An
+  allowlist: any other effect counts as a change. */
+static const NO_CHANGE_EFFECTS: string[] = [
+  "std::read", "std::grep", "std::ls", "std::glob", "std::env", "std::bash::readonly",
+  "std::git::status", "std::git::log", "std::git::diff", "std::git::show", "std::git::blame",
+  "std::git::branchList", "std::git::remoteList", "std::git::stashList",
+  "std::github::prGet", "std::github::prList", "std::github::prDiff", "std::github::prFiles",
+  "std::github::prReviewList", "std::github::prReviewCommentList", "std::github::prChecks",
+  "std::github::issueGet", "std::github::issueList", "std::github::issueCommentList",
+  "std::github::issueSearch", "std::github::runGet", "std::github::runLog", "std::github::runJobs",
+  "std::github::runList", "std::github::checkRunAnnotations",
+]
 
 /* The same line, for a command bash is known to run. */
 def bashLine(line: LineState): LineState {
@@ -2298,10 +2314,12 @@ def strictLine(line: LineState): LineState {
 def afterCommand(line: LineState, effects: Effect[]): LineState {
   const writes: WritePayload[] = [effect.payload for effect in effects if effect.name == "std::write"]
   const folders: string[] = [effect.payload.dir for effect in effects if effect.name == "std::mkdir"]
+  const changes = [effect for effect in effects if !NO_CHANGE_EFFECTS.includes(effect.name)]
   return {
     ...line,
     written: [...line.written, ...writes],
-    made: [...line.made, ...folders]
+    made: [...line.made, ...folders],
+    changed: line.changed || changes.length > 0
   }
 }
 
@@ -5063,15 +5081,19 @@ static const GH_FREE_TEXT_FLAGS: string[] = ["--title", "--body"]
 /* The rule for a gh subcommand that asked std::exec before it had one:
   `gh pr create`, a GH_POSTS row, or a GH_EXEC_FALLBACK_ROWS read. A
   failure means the line asks std::exec, as it did before the rule, so a
-  saved std::exec rule for it keeps working. `written` is every file the
-  line writes before gh runs. */
-def ghExecFallbackRule(command: SimpleCommand, cwd: string, origin: GhRepo | null, written: WritePayload[]): Result<GhRule> {
+  saved std::exec rule for it keeps working. `redirect` is what the
+  command's own redirects ask. */
+def ghExecFallbackRule(command: SimpleCommand, line: LineState, origin: GhRepo | null, redirect: Effect[]): Result<GhRule> {
+  const cwd = line.cwd
   const key = ghKeyOf(command)
   if (key == "pr create") {
     return ghPrCreateRule(command, cwd, origin)
   }
   if (key != null && GH_POSTS[key] != null) {
-    return ghPostRule(key, command, cwd, origin, written)
+    // The files this command's redirects write, which the shell opens
+    // before gh starts.
+    const redirected = afterCommand(freshLine(cwd), redirect).written
+    return ghPostRule(key, command, cwd, origin, { changedBefore: line.changed, redirected: redirected })
   }
   if (key != null && GH_EXEC_FALLBACK_ROWS.includes(key)) {
     return ghEffects(command, cwd, origin)
@@ -5252,7 +5274,15 @@ static const GH_POSTS: Record<string, GhPost> = {
   }
 }
 
-def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo | null, written: WritePayload[]): Result<GhRule> {
+/** What can change a post's body file between the plan and gh reading
+  it: an earlier command of the line that asked anything but a read, and
+  the files this command's own redirects write. */
+type GhPostLine = {
+  changedBefore: boolean;
+  redirected: WritePayload[]
+}
+
+def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo | null, around: GhPostLine): Result<GhRule> {
   """
   Classify a gh post: a std::read of its body file, the std::github effect it asks, and the gh command safeBash runs for it.
   """
@@ -5277,9 +5307,17 @@ def ghPostRule(key: string, command: SimpleCommand, cwd: string, origin: GhRepo 
   ghCheckValues(key, GH_WRITE_VERB, [entry for entry in values if !GH_FREE_TEXT_FLAGS.includes(entry.flag)])?
   const repo = ghRepoFor(GH_WRITE_VERB, values, target, cwd, origin)?
   const text = ghBodyText(bodies, files, cwd)?
-  // The question would show the file's text before the line rewrites it.
-  if (text.bodyFile != "" && [write for write in written if joinPath(write.dir, write.filename) == text.bodyFile].length > 0) {
-    return failure("the line writes `--body-file`'s file before gh reads it")
+  // The question shows the file's text as it is now. A file-backed post
+  // keeps its typed question only when nothing on the line before gh can
+  // change that file: every earlier effect is a read (`git switch`, `git
+  // stash pop` or a write are not), and no redirect of its own writes it.
+  if (text.bodyFile != "") {
+    if (around.changedBefore) {
+      return failure("an earlier command of the line can change `--body-file`'s file before gh reads it")
+    }
+    if ([write for write in around.redirected if joinPath(write.dir, write.filename) == text.bodyFile].length > 0) {
+      return failure("the command's redirect writes `--body-file`'s file before gh reads it")
+    }
   }
   const number = if (target == null) then 0 else target.number
   const posted = ghPostEffect(modes[0], number, text, values, repo)
@@ -6377,6 +6415,7 @@ def runStepOf(source: Command, ran: Command, line: LineState, effects: Effect[],
     text: stepText(ran),
     effects: effects,
     readsStatus: readsAny(source, EXIT_STATUS),
+    afterChange: line.changed,
     inProcess: inProcess
   }])
 }
@@ -9119,7 +9158,9 @@ def checkedStep(step: RunStep, cwd: string, origin: GhRepo | null): Result<strin
   // Bash runs this step, so it is planned by the bash rules again. A file
   // an earlier step wrote exists now, and the table would take a `grep` of
   // it and ask with the stdlib search's payload, which nobody approved.
-  const fresh = classify(step.source, bashLine(freshLine(cwd)), origin, false)
+  // It keeps whether an earlier step asked a change, which decides a
+  // file-backed gh post (ghPostRule).
+  const fresh = classify(step.source, bashLine({ ...freshLine(cwd), changed: step.afterChange }), origin, false)
   if (fresh is failure(why)) {
     return failure("it no longer has a rule: ${why}")
   }

@@ -1056,6 +1056,10 @@ export type RunStep = {
   effects: Effect[];
   /** Whether a word of the command reads `$?`, the status of the step before. */
   readsStatus: boolean;
+  /** Whether an earlier command of the line asked anything but a read.
+    The step is planned again with it, so a rule that depends on it gives
+    the same effects as the up-front plan. */
+  afterChange: boolean;
   /** Null when the step goes through bash. Otherwise the in-process
     execution. */
   inProcess: StepExec | null

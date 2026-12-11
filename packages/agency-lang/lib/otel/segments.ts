@@ -113,14 +113,17 @@ export function segmentsOf(source: Trace, options: OtlpOptions): Segment[] {
   const ranges = turnRanges(events);
   const segments: Segment[] = [];
   for (const [position, [from, to]] of ranges.entries()) {
-    const keyed: KeyedEvent[] = events
-      .slice(from, to)
-      .map((event, offset) => ({ event, rowId: rowIdOf(source.lines[from + offset] ?? "") }));
-    const key = keyed[0].rowId;
-    const lastEventAt = timestampMs(keyed[keyed.length - 1].event);
+    // Only the first line is hashed before the checks: a host asks with
+    // every turn it sent in `skipKeys`, and asks often.
+    const key = rowIdOf(source.lines[from] ?? "");
+    const lastEventAt = timestampMs(events[to - 1]);
     if (skip[key] === true || (options.since !== undefined && lastEventAt < options.since)) {
       continue;
     }
+    const keyed: KeyedEvent[] = events.slice(from, to).map((event, offset) => ({
+      event,
+      rowId: offset === 0 ? key : rowIdOf(source.lines[from + offset] ?? ""),
+    }));
     const paired = pairTurn(keyed, parents);
     if (paired.calls.length === 0 && paired.tools.length === 0) {
       continue;

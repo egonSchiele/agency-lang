@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { otlpSegments, type OtlpOptions, type Segment } from "./segments.js";
 import type { OtlpSpan } from "./otlpTypes.js";
-import { CONTENT_STRINGS, subAgentEvents, traceOf, twoTurnEvents } from "./testFixtures.js";
+import type { EventEnvelope } from "@/logsViewer/types.js";
+import {
+  CONTENT_STRINGS,
+  decisionForkEvents,
+  subAgentEvents,
+  T0,
+  traceOf,
+  twoTurnEvents,
+} from "./testFixtures.js";
 
 const full: OtlpOptions = { content: "full", serviceName: "test" };
 
@@ -157,5 +165,121 @@ describe("the spans of a turn", () => {
       key: "telemetry.sdk.name",
       value: { stringValue: "agency-lang" },
     });
+  });
+});
+
+/** The fixture's events with no `decisionRequest`, as an older log has them. */
+function withoutRequests(events: EventEnvelope[]): EventEnvelope[] {
+  return events.map((item) => {
+    const { decisionRequest: _dropped, ...data } = item.data;
+    return { ...item, data: data as EventEnvelope["data"] };
+  });
+}
+
+/** The fixture with the calls in `spans` failed: each completion becomes an
+ *  `llmError` that keeps its request, as a failed batched call logs it. */
+function failing(events: EventEnvelope[], spans: string[]): EventEnvelope[] {
+  return events.map((item) => {
+    if (item.data.type !== "promptCompletion" || !spans.includes(item.span_id ?? "")) {
+      return item;
+    }
+    const data = {
+      type: "error",
+      timestamp: item.data.timestamp,
+      errorType: "llmError",
+      message: "JEV-IS-DOWN",
+      decisionRequest: item.data.decisionRequest,
+    };
+    return { ...item, data: data as EventEnvelope["data"] };
+  });
+}
+
+async function decisionChats(events: EventEnvelope[] = decisionForkEvents(), options = full) {
+  return named(spansOf(otlpSegments(await traceOf(events), options)[0]), "chat ");
+}
+
+function nanosAt(seconds: number): string {
+  return String(BigInt(T0 + seconds * 1000) * 1_000_000n);
+}
+
+describe("a batched decision request", () => {
+  it("sends the calls of one request as one chat span, with summed tokens and cost", async () => {
+    const chats = await decisionChats();
+    expect(chats).toHaveLength(2);
+    const [request] = chats;
+    expect(request.name).toBe("chat jev-1.14");
+    expect(request.kind).toBe(3);
+    expect(attribute(request, "agency.decision.calls")).toBe("3");
+    expect(attribute(request, "gen_ai.usage.input_tokens")).toBe("30");
+    expect(attribute(request, "gen_ai.usage.output_tokens")).toBe("3");
+    expect(attribute(request, "agency.cost_usd")).toBeCloseTo(33 / 1_000_000);
+    expect(attribute(request, "agency.thread_id")).toBeUndefined();
+    expect(request.startTimeUnixNano).toBe(nanosAt(0.2));
+    expect(request.endTimeUnixNano).toBe(nanosAt(1.5));
+    expect(request.status.code).toBe(0);
+  });
+
+  it("sends the shared state once, then each question, and each answer in order", async () => {
+    const [request] = await decisionChats();
+    const input = JSON.parse(String(attribute(request, "gen_ai.input.messages")));
+    expect(
+      input.map((message: { parts: Array<{ content: string }> }) => message.parts[0].content),
+    ).toEqual(["STATE-TEXT", "QUESTION-1-TEXT", "QUESTION-2-TEXT", "QUESTION-3-TEXT"]);
+    const output = JSON.parse(String(attribute(request, "gen_ai.output.messages")));
+    expect(
+      output.map((message: { parts: Array<{ content: string }> }) => message.parts[0].content),
+    ).toEqual(["ANSWER-1-TEXT", "ANSWER-2-TEXT", "ANSWER-3-TEXT"]);
+  });
+
+  it("gives a request's span the same id on every translation", async () => {
+    const [first] = await decisionChats();
+    const [again] = await decisionChats();
+    expect(again.spanId).toBe(first.spanId);
+    expect(first.spanId).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("sends a request of one call as the call's own span", async () => {
+    const [, single] = await decisionChats();
+    expect(attribute(single, "agency.decision.calls")).toBeUndefined();
+    expect(attribute(single, "agency.thread_id")).toBe("t4");
+    const old = await decisionChats(withoutRequests(decisionForkEvents()));
+    expect(single.spanId).toBe(old[3].spanId);
+  });
+
+  it("sends one span per call for decision calls logged without a request", async () => {
+    const chats = await decisionChats(withoutRequests(decisionForkEvents()));
+    expect(chats).toHaveLength(4);
+    for (const chat of chats) {
+      expect(attribute(chat, "agency.decision.calls")).toBeUndefined();
+    }
+  });
+
+  it("sends a failed request as one error span", async () => {
+    const chats = await decisionChats(failing(decisionForkEvents(), ["D1", "D2", "D3"]));
+    expect(chats).toHaveLength(2);
+    const [request] = chats;
+    expect(attribute(request, "agency.decision.calls")).toBe("3");
+    expect(request.status.code).toBe(2);
+    expect(request.events.filter((note) => note.name === "exception")).toHaveLength(3);
+    expect(attribute(request, "gen_ai.usage.input_tokens")).toBeUndefined();
+  });
+
+  it("sends a partly failed request as one error span with the answered calls' tokens", async () => {
+    const chats = await decisionChats(failing(decisionForkEvents(), ["D3"]));
+    expect(chats).toHaveLength(2);
+    const [request] = chats;
+    expect(attribute(request, "agency.decision.calls")).toBe("3");
+    expect(request.status.code).toBe(2);
+    expect(attribute(request, "gen_ai.usage.input_tokens")).toBe("20");
+    expect(request.endTimeUnixNano).toBe(nanosAt(1.5));
+  });
+
+  it("sends no state, question or answer text when content is none", async () => {
+    const chats = await decisionChats(decisionForkEvents(), { ...full, content: "none" });
+    const text = JSON.stringify(chats);
+    for (const content of ["STATE-TEXT", "QUESTION-1-TEXT", "ANSWER-1-TEXT", "JEV-IS-DOWN"]) {
+      expect(text).not.toContain(content);
+    }
+    expect(text).toContain("gen_ai.usage.input_tokens");
   });
 });

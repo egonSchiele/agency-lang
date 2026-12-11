@@ -5,6 +5,7 @@ import { getModel } from "smoltalk";
 import type { EventEnvelope } from "@/logsViewer/types.js";
 import {
   cost,
+  decisionRequestOf,
   hasTokenUsage,
   modelOf,
   timestampMs,
@@ -16,6 +17,7 @@ import {
 import { otlpSpanId } from "./ids.js";
 import { inputOf, outputOf, userMessage } from "./messages.js";
 import {
+  byDecisionRequest,
   enclosingTool,
   toolsBySpan,
   type CallRecord,
@@ -217,35 +219,83 @@ function contentAttributes(attributes: Attributes, completion: EventEnvelope): v
     .set("gen_ai.output.messages", json(outputOf(completion)));
 }
 
-function callSpan(call: CallRecord, context: TurnContext, parentSpanId: string): OtlpSpan {
-  const model = modelOfCall(call);
+/** A batched decision request's content. Every call's input is the shared
+ *  state and then its own question, so the state is sent once, then each
+ *  question, then each answer, in call order. */
+function requestContentAttributes(attributes: Attributes, completions: EventEnvelope[]): void {
+  const inputs = completions.map((completion) => inputOf(completion));
+  const [first] = inputs;
+  const state = first.messages.slice(0, -1);
+  const questions = inputs.flatMap((input) => input.messages.slice(-1));
+  attributes
+    .set("gen_ai.system_instructions", first.system.length > 0 ? json(first.system) : undefined)
+    .set("gen_ai.input.messages", json([...state, ...questions]))
+    .set("gen_ai.output.messages", json(completions.flatMap((item) => outputOf(item))));
+}
+
+/** The attributes every model span has: what was called. */
+function chatAttributes(context: TurnContext, model: string): Attributes {
   const provider = providerOf(model);
-  const end = call.end?.event;
-  const completed = end?.data.type === "promptCompletion" ? end : undefined;
-  const attributes = common(context, "chat")
+  return common(context, "chat")
     .set("gen_ai.provider.name", provider)
     .set("gen_ai.system", provider)
-    .set("gen_ai.request.model", model === "" ? undefined : model)
-    .set("agency.thread_id", (call.start ?? call.end)!.event.data.threadId ?? undefined);
-  if (completed !== undefined) {
-    const responseModel = completed.data.completion?.model;
-    attributes.set(
-      "gen_ai.response.model",
-      typeof responseModel === "string" ? responseModel : model,
-    );
-    if (hasTokenUsage(completed)) {
-      attributes.int("gen_ai.usage.input_tokens", tokensIn(completed));
-      attributes.int("gen_ai.usage.output_tokens", tokensOut(completed));
-    }
-    if (typeof completed.data.finishReason === "string") {
-      attributes.set("gen_ai.response.finish_reasons", [completed.data.finishReason]);
-    }
-    if (completed.data.cost != null) {
-      attributes.set("agency.cost_usd", cost(completed));
-    }
-    if (withContent(context)) {
-      contentAttributes(attributes, completed);
-    }
+    .set("gen_ai.request.model", model === "" ? undefined : model);
+}
+
+function sumOf(events: EventEnvelope[], read: (event: EventEnvelope) => number): number {
+  return events.reduce((total, event) => total + read(event), 0);
+}
+
+/** What the answered calls of a span came to: the first's response model
+ *  and finish reason, and every call's tokens and cost, summed. */
+function answerAttributes(attributes: Attributes, completions: EventEnvelope[], model: string) {
+  const [first] = completions;
+  if (first === undefined) {
+    return;
+  }
+  const responseModel = first.data.completion?.model;
+  attributes.set(
+    "gen_ai.response.model",
+    typeof responseModel === "string" ? responseModel : model,
+  );
+  const counted = completions.filter((completion) => hasTokenUsage(completion));
+  if (counted.length > 0) {
+    attributes.int("gen_ai.usage.input_tokens", sumOf(counted, tokensIn));
+    attributes.int("gen_ai.usage.output_tokens", sumOf(counted, tokensOut));
+  }
+  if (typeof first.data.finishReason === "string") {
+    attributes.set("gen_ai.response.finish_reasons", [first.data.finishReason]);
+  }
+  const costed = completions.filter((completion) => completion.data.cost != null);
+  if (costed.length > 0) {
+    attributes.set("agency.cost_usd", sumOf(costed, cost));
+  }
+}
+
+function isCompletion(event: EventEnvelope | undefined): event is EventEnvelope {
+  return event?.data.type === "promptCompletion";
+}
+
+/** The `exception` events of the calls that ended in an error, and the
+ *  status they give the span. */
+function failuresOf(calls: CallRecord[], context: TurnContext) {
+  const failed = calls.flatMap((call) => (call.end?.event.data.type === "error" ? [call.end] : []));
+  return failed.length > 0
+    ? notesOf(failed, context)
+    : { events: [], status: { code: 0 } as OtlpStatus };
+}
+
+function callSpan(call: CallRecord, context: TurnContext, parentSpanId: string): OtlpSpan {
+  const model = modelOfCall(call);
+  const end = call.end?.event;
+  const completed = isCompletion(end) ? end : undefined;
+  const attributes = chatAttributes(context, model).set(
+    "agency.thread_id",
+    (call.start ?? call.end)!.event.data.threadId ?? undefined,
+  );
+  answerAttributes(attributes, completed === undefined ? [] : [completed], model);
+  if (completed !== undefined && withContent(context)) {
+    contentAttributes(attributes, completed);
   }
   if (end?.data.type === "promptCancelled") {
     attributes.set("agency.cancelled", true);
@@ -253,10 +303,7 @@ function callSpan(call: CallRecord, context: TurnContext, parentSpanId: string):
   if (end === undefined) {
     attributes.set("agency.incomplete", true);
   }
-  const failed = end?.data.type === "error";
-  const notes = failed
-    ? notesOf([call.end!], context)
-    : { events: [], status: { code: 0 } as OtlpStatus };
+  const notes = failuresOf([call], context);
   return {
     traceId: context.otlpTraceId,
     spanId: otlpSpanId(context.statelogTraceId, (call.start ?? call.end)!.rowId),
@@ -265,6 +312,35 @@ function callSpan(call: CallRecord, context: TurnContext, parentSpanId: string):
     kind: 3,
     startTimeUnixNano: nanos(startOf(call.start, call.end)),
     endTimeUnixNano: nanos(end ? timestampMs(end) : context.lastEventAt),
+    attributes: attributes.done(),
+    events: notes.events,
+    status: notes.status,
+  };
+}
+
+/** One span for the decision calls a block sent to the model as one
+ *  request (`byDecisionRequest`): every part has an end that names it. */
+function requestSpan(parts: CallRecord[], context: TurnContext, parentSpanId: string): OtlpSpan {
+  const model = modelOfCall(parts[0]);
+  const ends = parts.map((part) => part.end!.event);
+  const completions = ends.filter(isCompletion);
+  const attributes = chatAttributes(context, model).int("agency.decision.calls", parts.length);
+  answerAttributes(attributes, completions, model);
+  if (completions.length > 0 && withContent(context)) {
+    requestContentAttributes(attributes, completions);
+  }
+  if (ends.every((end) => end.data.type === "promptCancelled")) {
+    attributes.set("agency.cancelled", true);
+  }
+  const notes = failuresOf(parts, context);
+  return {
+    traceId: context.otlpTraceId,
+    spanId: otlpSpanId(context.statelogTraceId, `request:${decisionRequestOf(ends[0])}`),
+    parentSpanId,
+    name: model === "" ? "chat" : `chat ${model}`,
+    kind: 3,
+    startTimeUnixNano: nanos(Math.min(...parts.map((part) => startOf(part.start, part.end)))),
+    endTimeUnixNano: nanos(Math.max(...ends.map((end) => timestampMs(end)))),
     attributes: attributes.done(),
     events: notes.events,
     status: notes.status,
@@ -343,9 +419,12 @@ export function turnSpans(args: {
   const root = rootSpan(events, paired, context);
   const tools = toolsBySpan(paired.tools);
   const children = [
-    ...paired.calls.map((call) =>
-      callSpan(call, context, parentOf(call.spanId, context, tools, root.spanId)),
-    ),
+    ...byDecisionRequest(paired.calls).map((calls) => {
+      const parent = parentOf(calls[0].spanId, context, tools, root.spanId);
+      return calls.length === 1
+        ? callSpan(calls[0], context, parent)
+        : requestSpan(calls, context, parent);
+    }),
     ...paired.tools.map((tool) =>
       toolSpan(
         tool,

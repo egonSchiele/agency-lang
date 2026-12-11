@@ -564,8 +564,7 @@ export class StatelogClient {
    *  event: a user cancel is not a request failure (the cancellation
    *  path skips llmError for the same reason). Without this, every
    *  healthy race() would leave its losers' starts unpaired and the
-   *  viewer would cry wolf. */
-  /** `decisionRequest`: as on `promptCompletion`. */
+   *  viewer would cry wolf. `decisionRequest`: as on `promptCompletion`. */
   async promptCancelled(args: { threadId?: string | null; decisionRequest?: string }) {
     await this.post({ type: "promptCancelled", ...args, threadId: args.threadId ?? null });
   }

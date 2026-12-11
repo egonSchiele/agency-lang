@@ -279,7 +279,13 @@ function isCompletion(event: EventEnvelope | undefined): event is EventEnvelope 
 /** The `exception` events of the calls that ended in an error, and the
  *  status they give the span. */
 function failuresOf(calls: CallRecord[], context: TurnContext) {
-  const failed = calls.flatMap((call) => (call.end?.event.data.type === "error" ? [call.end] : []));
+  const errors = calls.flatMap((call) => (call.end?.event.data.type === "error" ? [call.end] : []));
+  // A failed request fails each of its calls with the same error: one
+  // event per distinct message, not one per call.
+  const failed = errors.filter(
+    (error, index) =>
+      errors.findIndex((other) => other.event.data.message === error.event.data.message) === index,
+  );
   return failed.length > 0
     ? notesOf(failed, context)
     : { events: [], status: { code: 0 } as OtlpStatus };

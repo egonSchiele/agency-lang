@@ -77,10 +77,24 @@ event, its whole input, or the interrupt events between its start and end.
   `requestSpan`), answered or failed: a backend counts `chat` spans as
   model requests, and Perry's source check would otherwise show one per
   source. The log keeps a line per call, since each `llm()` is a call in
-  the program. Two limits: a call cancelled before its request was sent
-  has no id and stays its own span, since it never went out; and a thread
-  that held only the prompt gives no state, so the span's input is just
-  the questions. Logs from before the field export a span per call.
+  the program. A failed request's calls share one error, so its span gets
+  one `exception` event per distinct message, not one per call. Limits:
+  - A call cancelled before its request was sent has no id and stays its
+    own span, since it never went out.
+  - A thread that held only the prompt gives no state, so the span's
+    input is just the questions.
+  - A request where every call failed has no input or output: content
+    comes from `promptCompletion` lines, and `promptStart` holds no
+    messages. A timed-out source check shows that its calls failed, not
+    what was asked.
+  - A call's span id depends on whether its request's other calls had
+    ended when the turn was sent. Exporting an open turn
+    (`agency logs export` sends those) while one call of a request has
+    ended and the rest are in flight sends that call under its own id,
+    and the next export sends it again inside `request:<id>`, so the
+    backend holds both. A host that sends only finished turns, as Perry
+    does, never sees this.
+  - Logs from before the field export a span per call.
 - A `chat` span and the `execute_tool` spans its reply asked for are
   siblings: the call ends before its tools start. A span's parent is the
   nearest `toolExecution` above it that is sent (so a sub-agent's calls sit

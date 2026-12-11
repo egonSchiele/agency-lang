@@ -260,8 +260,19 @@ describe("a batched decision request", () => {
     const [request] = chats;
     expect(attribute(request, "agency.decision.calls")).toBe("3");
     expect(request.status.code).toBe(2);
-    expect(request.events.filter((note) => note.name === "exception")).toHaveLength(3);
+    // One request failed once: its calls share one error, sent once.
+    expect(request.events.filter((note) => note.name === "exception")).toHaveLength(1);
     expect(attribute(request, "gen_ai.usage.input_tokens")).toBeUndefined();
+  });
+
+  it("keeps one exception event per distinct error in a request", async () => {
+    const events = failing(decisionForkEvents(), ["D1", "D2", "D3"]).map((item) =>
+      item.span_id === "D3" && item.data.type === "error"
+        ? { ...item, data: { ...item.data, message: "ANSWER-DID-NOT-FIT" } }
+        : item,
+    );
+    const [request] = await decisionChats(events);
+    expect(request.events.filter((note) => note.name === "exception")).toHaveLength(2);
   });
 
   it("sends a partly failed request as one error span with the answered calls' tokens", async () => {

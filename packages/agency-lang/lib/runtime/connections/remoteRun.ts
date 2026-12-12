@@ -149,11 +149,10 @@ const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolv
  * the other agent does not take it, this sends it once more, and when
  * that fails too it ends the call with a failure.
  *
- * The other run waits for the decision until its own deadline, thirty
- * minutes after the call arrived, and then counts a rejection. Without
- * this, one lost request would turn an approval into that wait and a
- * rejection, with this side reading the stream the whole time and
- * nothing to say why.
+ * The other run waits for the decision until the call ends, with no time
+ * limit. Without this, one lost request would leave the call waiting
+ * until a person stopped it, with this side reading the stream the whole
+ * time and nothing to say why.
  *
  * Nothing is done for a call that has already ended or been cancelled:
  * no run waits for the decision then.

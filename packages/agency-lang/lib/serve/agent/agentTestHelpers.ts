@@ -148,7 +148,6 @@ type AgentOptions = {
   identity?: AgentHandlerOptions["identity"];
   onUnansweredInterrupts?: OnUnansweredInterrupts;
   onPausedCallEnded?: OnPausedCallEnded;
-  waitLimitMs?: number;
 };
 
 export async function agentOn(
@@ -169,7 +168,6 @@ export async function agentOn(
     logger,
     onUnansweredInterrupts: options.onUnansweredInterrupts,
     onPausedCallEnded: options.onPausedCallEnded,
-    waitLimitMs: options.waitLimitMs,
   });
   const handler = agent.handle;
   const send: TestAgent["send"] = (method, route, connection, body, signal) => {

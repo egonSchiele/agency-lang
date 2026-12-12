@@ -1,11 +1,16 @@
 // The paused-call store against a scripted program: each resume returns the
 // next outcome in a list. The integration tests cover the same store
 // behind a real compiled program.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Interrupt } from "../../runtime/interrupts.js";
 import { approve, type InterruptResponse } from "../../runtime/interruptResponse.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
-import { createPausedCalls, type OfferedRun, type PausedCall } from "./pausedCalls.js";
+import {
+  createPausedCalls,
+  type OfferedRun,
+  type PausedCall,
+  type PausedCallEndReason,
+} from "./pausedCalls.js";
 import { reply, type AgentReply } from "./replies.js";
 
 type Outcome = ServedInvocationOutcome<unknown>;
@@ -40,6 +45,7 @@ type Options = {
 
 function setUp(options: Options = {}) {
   const told: PausedCall[] = [];
+  const ended: { paused: PausedCall; reason: PausedCallEndReason }[] = [];
   const resumed: InterruptResponse[][] = [];
   const remaining = [...(options.resumes ?? [])];
   const calls = createPausedCalls({
@@ -53,7 +59,9 @@ function setUp(options: Options = {}) {
       told.push(paused);
       return options.callback?.(paused);
     },
-    waitLimitMs: 60_000,
+    onPausedCallEnded: (paused, reason) => {
+      ended.push({ paused, reason });
+    },
     logger: quiet,
   });
   const run = (overrides: Partial<OfferedRun> = {}): OfferedRun => ({
@@ -66,7 +74,6 @@ function setUp(options: Options = {}) {
     },
     call: { type: "tool", name: "getWorkouts" },
     signal: new AbortController().signal,
-    receivedAt: Date.now(),
     finish: (outcome) => {
       const result = outcome.status === "returned" ? outcome.value : undefined;
       return reply(200, { success: true, value: (result as { data?: unknown })?.data });
@@ -74,7 +81,7 @@ function setUp(options: Options = {}) {
     dropWhenRejected: false,
     ...overrides,
   });
-  return { calls, told, resumed, run };
+  return { calls, told, ended, resumed, run };
 }
 
 /** Lets promise callbacks that are already queued run. */
@@ -97,22 +104,36 @@ describe("the calls that paused", () => {
     });
   });
 
-  describe("the wait limit", () => {
-    // The caller's own limit started when it sent the request. A tool that
-    // worked for a while before it paused leaves less of it.
-    it("counts from when the request arrived, not from the pause", async () => {
-      const { calls, told, run } = setUp();
-      const answer = calls.settle(run({ receivedAt: Date.now() - 59_990 }), pausedOn("a"));
-      expect(told).toHaveLength(1);
-      expect((await answer).body).toEqual(NOT_APPROVED);
-      expect(calls.isWaiting([interrupt("a")])).toBe(false);
+  describe("a call that waits for its owner", () => {
+    // No time ends the wait: only an answer, or the caller leaving.
+    it("is held for as long as its caller waits, and then answered", async () => {
+      vi.useFakeTimers();
+      try {
+        const { calls, told, ended, run } = setUp();
+        const answer = calls.settle(run(), pausedOn("a"));
+        await vi.advanceTimersByTimeAsync(31 * 60 * 1000);
+        expect(calls.isWaiting([interrupt("a")])).toBe(true);
+        expect(await calls.respondToInterrupts(told[0].interrupts, [approve()])).toEqual({
+          type: "finished",
+        });
+        expect((await answer).body).toEqual({ success: true, value: "done" });
+        expect(ended).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
-    it("does not hold, or tell the host about, a call that paused after it", async () => {
-      const { calls, told, resumed, run } = setUp();
-      const answered = await calls.settle(run({ receivedAt: Date.now() - 60_000 }), pausedOn("a"));
-      expect(answered.body).toEqual(NOT_APPROVED);
-      expect(told).toEqual([]);
+    it("ends when its caller leaves, and the host is told why", async () => {
+      const gone = new AbortController();
+      const { calls, told, ended, resumed, run } = setUp();
+      const answer = calls.settle(run({ signal: gone.signal }), pausedOn("a"));
+      gone.abort();
+      expect((await answer).body).toEqual(NOT_APPROVED);
+      expect(ended).toEqual([{ paused: told[0], reason: "callerLeft" }]);
+      expect(calls.isWaiting([interrupt("a")])).toBe(false);
+      expect(await calls.respondToInterrupts(told[0].interrupts, [approve()])).toEqual({
+        type: "nobodyWaiting",
+      });
       expect(resumed).toEqual([]);
     });
   });
@@ -224,7 +245,6 @@ describe("the calls that paused", () => {
         onUnansweredInterrupts: (paused) => {
           told.push(paused);
         },
-        waitLimitMs: 60_000,
         logger: quiet,
       });
       return { calls, told, stored };
@@ -271,7 +291,6 @@ describe("the calls that paused", () => {
           throw new Error("the disk is full");
         },
         onUnansweredInterrupts: undefined,
-        waitLimitMs: 60_000,
         logger: quiet,
       });
       const { run } = setUp();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../../logger.js";
 import {
   REPLY_TOO_LARGE,
@@ -16,6 +16,7 @@ import {
 
 const ONE = "conn-000000000001";
 const TWO = "conn-000000000002";
+const MINUTE = 60 * 1000;
 
 const interrupt = {
   effect: "std::bash",
@@ -42,7 +43,6 @@ function setUp(run: Partial<RunOfCaller> = {}) {
       lines.push(line);
     },
     signal: new AbortController().signal,
-    deadline: Date.now() + 60_000,
     ...run,
   });
   return { channels, channel, lines, logged };
@@ -105,12 +105,20 @@ describe("the channel between a served run and its caller", () => {
     expect(lines).toEqual([]);
   });
 
-  // A listener of an app's own may pass no signal.
-  it("rejects what waits at the deadline, with no signal", async () => {
-    const { channels, channel } = setUp({ deadline: Date.now() + 20 });
-    const outcome = await sendInterruptOn(channel.parent, interrupt, "int-1");
-    expect(outcome).toEqual({ kind: "rejected", value: CALLER_DID_NOT_ANSWER });
-    expect(channels.decide(ONE, "int-1", { kind: "approved", value: true })).toBe(false);
+  // Only the caller leaving ends a wait. No time does.
+  it("sends an interrupt raised long after the request arrived, and waits for it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { channels, channel, lines } = setUp();
+      await vi.advanceTimersByTimeAsync(31 * MINUTE);
+      const outcome = sendInterruptOn(channel.parent, interrupt, "int-1");
+      expect(lines).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(31 * MINUTE);
+      expect(channels.decide(ONE, "int-1", { kind: "approved", value: true })).toBe(true);
+      expect(await outcome).toEqual({ kind: "approved", value: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves nothing waiting once it is closed, and writes nothing after", () => {

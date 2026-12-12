@@ -23,8 +23,8 @@ import { lastLine, type AgentReply } from "./replies.js";
  *  loses events, and the server's memory stays bounded. */
 export const UNSENT_MAX_BYTES = 16 * 1024 * 1024;
 
-/** The outcome a run is given for an interrupt its caller did not answer:
- *  the caller left, or the wait limit passed. */
+/** The outcome a run is given for an interrupt its caller did not answer
+ *  because it left. */
 export const CALLER_DID_NOT_ANSWER = "The caller did not answer.";
 
 const TOO_LARGE: ResultLine = {
@@ -39,12 +39,9 @@ export type RunOfCaller = {
   writeLine: (line: unknown) => void;
   /** How many bytes of the reply are written and not yet sent. */
   unsentBytes?: () => number;
-  /** Aborted when the caller's request closes. */
+  /** Aborted when the caller's request closes. It is what ends a wait for
+   *  a decision from a caller that has gone: a wait has no time limit. */
   signal: AbortSignal;
-  /** When a wait for a decision ends as a rejection, in milliseconds
-   *  since the Unix epoch. A listener may pass no signal, so this is what
-   *  ends a wait for a caller that has gone. */
-  deadline: number;
   /** The only callbacks to write, or undefined for every one. */
   callbacks?: string[];
 };
@@ -100,7 +97,6 @@ export function createCallerChannels(logger: Logger): CallerChannels {
     const stopRun = new AbortController();
     let listeners: ((message: unknown) => void)[] = [];
     let asked: string[] = [];
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
     let tooLarge = false;
     let droppedForBacklog = false;
@@ -130,7 +126,6 @@ export function createCallerChannels(logger: Logger): CallerChannels {
       asked = [...asked, interruptId];
       waiting[connectionId] ??= Object.create(null);
       waiting[connectionId][interruptId] = (outcome) => deliver(interruptId, outcome);
-      timer ??= setTimeout(rejectAll, Math.max(0, run.deadline - Date.now()));
     };
 
     function sendInterrupt(message: unknown): void {
@@ -153,7 +148,7 @@ export function createCallerChannels(logger: Logger): CallerChannels {
         }
         return;
       }
-      if (run.signal?.aborted || Date.now() >= run.deadline) {
+      if (run.signal.aborted) {
         deliver(line.data.interruptId, { kind: "rejected", value: CALLER_DID_NOT_ANSWER });
         return;
       }
@@ -207,7 +202,7 @@ export function createCallerChannels(logger: Logger): CallerChannels {
       }
     }
 
-    run.signal?.addEventListener("abort", rejectAll, { once: true });
+    run.signal.addEventListener("abort", rejectAll, { once: true });
 
     return {
       parent: {
@@ -219,12 +214,11 @@ export function createCallerChannels(logger: Logger): CallerChannels {
           };
         },
       },
-      signal: run.signal ? AbortSignal.any([run.signal, stopRun.signal]) : stopRun.signal,
+      signal: AbortSignal.any([run.signal, stopRun.signal]),
       end: (line) => (tooLarge ? lastLine(TOO_LARGE) : streamEnd(line)),
       close: () => {
         closed = true;
-        clearTimeout(timer);
-        run.signal?.removeEventListener("abort", rejectAll);
+        run.signal.removeEventListener("abort", rejectAll);
         // The listeners are kept: they are how an interrupt sent after
         // this is given its rejection. Each one is removed by the code
         // that added it.

@@ -26,15 +26,12 @@ export type PausedCall = {
   /** The array the paused run returned, unchanged. Give it back to
    *  `respondToInterrupts` with one response for each interrupt. */
   interrupts: Interrupt[];
-  /** When the caller stops waiting, in milliseconds since the Unix epoch:
-   *  the time its request arrived plus the wait limit. An answer after
-   *  this runs nothing. */
-  deadline: number;
 };
 
 /** Why a paused call ended with no answer. `callerLeft`: the caller closed
- *  its request. `deadline`: the wait limit passed. */
-export type PausedCallEndReason = "callerLeft" | "deadline";
+ *  its request. A paused call has no time limit: it waits for an answer
+ *  for as long as its caller waits. */
+export type PausedCallEndReason = "callerLeft";
 
 /** Called when a paused call ends with no answer, so a host can take down
  *  what it showed its owner. Not called for a call that was answered. */
@@ -72,12 +69,9 @@ export type StreamOut = {
 
 /** How long a caller is waiting on its request. */
 export type CallerWait = {
-  /** Aborted when the caller's connection closes. */
+  /** Aborted when the caller's connection closes. It is what ends a wait
+   *  for the owner's answer: a wait has no time limit. */
   signal: AbortSignal;
-  /** When the request arrived, from `Date.now()`. The caller's own limit
-   *  started then, so the wait limit is counted from here and not from
-   *  the pause. */
-  receivedAt: number;
   /** Told when the run starts, so the listener can keep the reply alive.
    *  `"stream"` says the reply will be a stream of lines. */
   onRunStarted?: (reply?: "stream") => void;
@@ -113,8 +107,6 @@ type WaitingCall = {
    *  host passes back is only used to find this entry. */
   interrupts: Interrupt[];
   answerCaller: (result: AgentReply) => void;
-  /** When the handler stops waiting for an answer. */
-  deadline: number;
   stopWaiting: () => void;
 };
 
@@ -134,9 +126,6 @@ export type PausedCallsConfig = {
   onUnansweredInterrupts: OnUnansweredInterrupts | undefined;
   /** Told when a call the host was told about ends with no answer. */
   onPausedCallEnded?: OnPausedCallEnded;
-  /** How long after its request arrived a paused call is kept. The caller
-   *  stops waiting after this long, so a later answer has nobody to reach. */
-  waitLimitMs: number;
   logger: Logger;
 };
 
@@ -265,8 +254,7 @@ async function storePauseForCaller(
 }
 
 export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
-  const { hasInterrupts, resume, onUnansweredInterrupts, onPausedCallEnded, waitLimitMs, logger } =
-    config;
+  const { hasInterrupts, resume, onUnansweredInterrupts, onPausedCallEnded, logger } = config;
   // Keyed by the first interrupt's id. No prototype: the keys are ids.
   const waiting: Record<string, WaitingCall> = Object.create(null);
 
@@ -285,42 +273,36 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     return entry;
   }
 
-  /** Keeps a paused call, and tells the host about it. Returns false, and
-   *  keeps nothing, when the caller has already left or its wait limit has
-   *  passed: the signal's listener would never fire, and the host would be
-   *  asked about a call nobody is waiting for. */
+  /** Keeps a paused call until it is answered or its caller leaves, and
+   *  tells the host about it. Returns false, and keeps nothing, when the
+   *  caller has already left: the signal's listener would never fire, and
+   *  the host would be asked about a call nobody is waiting for. */
   function hold(
     run: OfferedRun,
     interrupts: Interrupt[],
     answerCaller: (result: AgentReply) => void,
-    deadline: number,
   ): boolean {
-    if (run.signal?.aborted || Date.now() >= deadline) {
+    if (run.signal.aborted) {
       logger.info(`${describe(run)} paused after ${callerLabel(run.caller)} stopped waiting`);
       answerCaller(run.whenUnanswered ?? NOT_APPROVED_REPLY);
       return false;
     }
     const id = interrupts[0].interruptId;
-    const paused: PausedCall = { caller: run.caller, call: run.call, interrupts, deadline };
+    const paused: PausedCall = { caller: run.caller, call: run.call, interrupts };
     const giveUp = () => {
       if (take(id) !== null) {
-        const reason: PausedCallEndReason = run.signal?.aborted ? "callerLeft" : "deadline";
-        logger.info(`${describe(run)}: nobody answered in time for ${callerLabel(run.caller)}`);
+        const reason: PausedCallEndReason = "callerLeft";
+        logger.info(`${describe(run)}: ${callerLabel(run.caller)} left before anyone answered`);
         answerCaller(run.whenUnanswered ?? NOT_APPROVED_REPLY);
         tellEnded({ callback: onPausedCallEnded, logger, paused, reason });
       }
     };
-    const timer = setTimeout(giveUp, deadline - Date.now());
-    run.signal?.addEventListener("abort", giveUp, { once: true });
+    run.signal.addEventListener("abort", giveUp, { once: true });
     waiting[id] = {
       run,
       interrupts,
       answerCaller,
-      deadline,
-      stopWaiting: () => {
-        clearTimeout(timer);
-        run.signal?.removeEventListener("abort", giveUp);
-      },
+      stopWaiting: () => run.signal.removeEventListener("abort", giveUp),
     };
     tellHost(id, paused);
     return true;
@@ -355,7 +337,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     entry: WaitingCall,
     responses: InterruptResponse[],
   ): Promise<AnswerOutcome> {
-    const { run, interrupts, answerCaller, deadline } = entry;
+    const { run, interrupts, answerCaller } = entry;
     const rejected = responses.some((response) => response.type === "reject");
     if (rejected && run.dropWhenRejected) {
       logger.info(`${describe(run)} was not approved for ${callerLabel(run.caller)}`);
@@ -374,7 +356,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
       return { type: "finished" };
     }
     if (again !== null && onUnansweredInterrupts) {
-      const held = hold(run, again, answerCaller, deadline);
+      const held = hold(run, again, answerCaller);
       return { type: held ? "pausedAgain" : "nobodyWaiting" };
     }
     if (again !== null) {
@@ -395,14 +377,13 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     // The effect's name goes to the log and never to the caller.
     const effects = interrupts.map((each) => each.effect).join(", ");
     return new Promise<AgentReply>((answerCaller) => {
-      const deadline = run.receivedAt + waitLimitMs;
       if (onUnansweredInterrupts) {
         logger.info(`${describe(run)} paused on ${effects} for ${callerLabel(run.caller)}`);
-        hold(run, interrupts, answerCaller, deadline);
+        hold(run, interrupts, answerCaller);
         return;
       }
       logger.error(`${describe(run)} raised an interrupt nobody answered: ${effects}`);
-      void answer(notHeld({ run, interrupts, answerCaller, deadline }), rejections(interrupts));
+      void answer(notHeld({ run, interrupts, answerCaller }), rejections(interrupts));
     });
   }
 
@@ -432,8 +413,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
 
   const resumeForCaller: PausedCalls["resumeForCaller"] = (run, interrupts, responses) =>
     new Promise<AgentReply>((answerCaller) => {
-      // No deadline: the run was on disk until now.
-      void answer(notHeld({ run, interrupts, answerCaller, deadline: Infinity }), responses);
+      void answer(notHeld({ run, interrupts, answerCaller }), responses);
     });
 
   return { settle, respondToInterrupts, isWaiting, resumeForCaller };

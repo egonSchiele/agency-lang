@@ -56,13 +56,11 @@ export type AgentHandlerOptions = {
    */
   onUnansweredInterrupts?: OnUnansweredInterrupts;
   /** Called when a paused call that `onUnansweredInterrupts` was told about
-   *  ends with no answer: the caller closed its request (`"callerLeft"`),
-   *  or the wait limit passed (`"deadline"`). A host takes down what it
-   *  showed its owner. The handler does not wait for it. */
+   *  ends with no answer: the caller closed its request (`"callerLeft"`).
+   *  A host takes down what it showed its owner. The handler does not wait
+   *  for it. A paused call has no time limit: it waits for as long as its
+   *  caller does. */
   onPausedCallEnded?: OnPausedCallEnded;
-  /** How long after its request arrived a paused call is kept. Defaults to
-   *  how long a caller waits. */
-  waitLimitMs?: number;
 };
 
 const RECOMPILE = "Recompile it with the current Agency.";
@@ -181,6 +179,5 @@ export async function createAgentHandlerWith(
     dirs: resolvePolicyDirs(host),
     onUnansweredInterrupts: options.onUnansweredInterrupts,
     onPausedCallEnded: options.onPausedCallEnded,
-    waitLimitMs: options.waitLimitMs,
   });
 }

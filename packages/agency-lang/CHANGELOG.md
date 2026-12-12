@@ -1,3 +1,15 @@
+## Unreleased
+
+### Breaking
+
+- **`PausedCall.deadline` and the `"deadline"` reason of `onPausedCallEnded` are removed** from `agency-lang/serve`. A paused call waits for its owner until the owner answers or the caller hangs up, so `onPausedCallEnded` is called only with `"callerLeft"`. A host that set a timer from `deadline` should drop it.
+- **The `waitLimitMs` option of `createAgentHandler` is removed.**
+- **`AgentRequest.signal` is required.** A server of your own that passes requests to `agent.handle` must pass a signal that aborts when the caller's connection closes. With no time limit, it is the only thing that ends a wait for a caller that has gone. `startListener` and `listen` already pass one.
+
+### Connecting agents
+
+- A call to a connected agent has no time limit. It used to fail at 30 minutes, and an agent that asked for an approval after working for 30 minutes had it rejected. A call now fails only when the other agent sends nothing for 90 seconds, with "The agent at … stopped answering." `agency listen` sends a byte every 20 seconds while it works, so that happens only when the agent has died or the network has dropped. Wrap a call in a guard to bound how long you wait.
+
 ## Dec 10 2026 — v0.55.0
 
 ### Breaking

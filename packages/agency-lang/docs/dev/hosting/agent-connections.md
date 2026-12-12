@@ -46,6 +46,7 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/runtime/connections/messages.ts` | The zod schema of every request and reply. Both sides import it. |
 | `lib/runtime/connections/wireTool.ts` | The two functions that convert a tool's description to and from its wire shape. |
 | `lib/runtime/connections/agentClient.ts` | The requests the calling side sends, and what each reply becomes. |
+| `lib/runtime/connections/replyLimit.ts` | What ends a request that has not finished: a total limit, or a limit on silence. |
 | `lib/runtime/connections/avatar.ts` | What both sides check about a picture: its type, read from its bytes, and its hash. |
 | `lib/serve/agent/identity.ts` | The identity a handler serves, and the read of its picture file. |
 | `lib/runtime/connections/heldConnections.ts` | The connections a run holds, and how a checkpoint's list is merged in. |
@@ -433,8 +434,9 @@ interrupt, a callback, and spend.
 holds the scope, and the listener passed `writeLine` in its
 `AgentRequest`. `createCallerParents` in `callerPauses.ts` returns null
 otherwise, and the call is answered byte for byte as it was before
-scopes: one JSON value, the owner asked about a pause, a 30-minute wait in
-memory, and a rejected chat turn dropped.
+scopes: one JSON value, the owner asked about a pause, a wait in memory
+until the owner answers or the caller hangs up, and a rejected chat turn
+dropped.
 
 ### The stream
 
@@ -548,14 +550,14 @@ outcome (`mergeChainOutcomes`), by the table for a child process:
   another connection, or for an interrupt that is not waiting, is a 404
   with "This agent is no longer waiting for that answer." The run still
   waits.
-- **A decision that does not come is a rejection.** The wait ends when
-  the request's signal aborts, and at the request's arrival plus the wait
-  limit. The second matters for an app's own listener, which may pass no
-  signal. It also ends when the request is over (`close` in
-  `callerChannel.ts`): an interrupt that still waits then, or that the
-  run sends afterwards, is rejected with "The caller did not answer."
-  Nothing sends one that late today. The rule is there so that code
-  which keeps working after its node returns can never wait forever.
+- **A decision that does not come is a rejection, once the caller has
+  gone.** No time ends the wait. It ends when the request's signal aborts,
+  which is why `AgentRequest.signal` is required. It also ends when the
+  request is over (`close` in `callerChannel.ts`): an interrupt that
+  still waits then, or that the run sends afterwards, is rejected with
+  "The caller did not answer." Nothing sends one that late today. The
+  rule is there so that code which keeps working after its node returns
+  can never wait forever.
 - **The owner is not asked about such a run.** By granting the scope they
   handed that to the caller.
 
@@ -729,14 +731,10 @@ request's signal.
   edits those in place does change what is resumed.
 - **A call that pauses after its caller left is not kept.** The host is
   not told, and nothing is resumed.
-- **`PausedCall.deadline` says when the caller stops waiting:** the time
-  its request arrived plus the wait limit, in milliseconds since the Unix
-  epoch.
 - **`onPausedCallEnded(call, reason)` says a call ended with no answer.**
-  The reason is `"callerLeft"` when the caller closed its request, and
-  `"deadline"` when the wait limit passed. `call` is the object the host
-  was given. It is not called for a call that was answered. A host takes
-  down what it showed its owner.
+  The reason is `"callerLeft"`: the caller closed its request. `call` is
+  the object the host was given. It is not called for a call that was
+  answered. A host takes down what it showed its owner.
 - **A reply that cannot be built still answers the caller.** A chat turn's
   save can fail after its resume. The caller then gets a 500, and the
   connection's "one Chat at a time" mark is released.
@@ -753,23 +751,25 @@ request's signal.
 
 ### When the caller stops waiting
 
-A caller waits `CALL_LIMIT_MS`, thirty minutes. Two things take
-an entry out, and after either one `respondToInterrupts` runs nothing and
-returns `nobodyWaiting`:
+A paused call has no time limit. It waits for the owner for as long as
+its caller waits, and the caller has no limit on a call's total time
+(see "A call"). One thing takes an entry out other than an answer: the
+request's `signal` fires. `agentServer.ts` aborts it when the caller's
+connection closes before the reply is written. An app with its own
+listener passes its own, and `AgentRequest.signal` is required for that
+reason: with no signal, nothing would ever end the wait. After the signal
+fires, `respondToInterrupts` runs nothing and returns `nobodyWaiting`,
+and `onPausedCallEnded` is told `"callerLeft"`. A call that pauses after
+its caller left is not kept, and the host is not told.
 
-- The request's `signal` fires. `agentServer.ts` aborts it when the
-  caller's connection closes before the reply is written. An app with its
-  own listener passes its own.
-- The handler's own limit passes. It is the same number, counted from
-  when the request arrived, as the caller's is. A tool that worked for a
-  minute before it paused leaves a minute less to answer it. A call that
-  pauses after the limit has passed is not kept, and the host is not
-  told. So an app that passes no signal still runs nothing for a caller
-  that has given up. An open request then gets "The call was not
-  approved."
+A call whose caller left may still have run: the owner can approve just
+before the caller hangs up, and the tool then finishes after nobody is
+waiting for it.
 
-A call that timed out may still have run: the owner can approve just
-before the limit, and the tool then finishes after the caller has gone.
+Agency bounds work with guards. A caller that wants to wait less wraps
+the call in a guard of its own, and an agent that wants to bound the work
+it does for others gives its served node a guard, as `served.agency`
+does for `agency agent --listen`.
 
 ### `agency listen --interactive`
 
@@ -929,6 +929,20 @@ If the handler throws, or returns another status, after the headers have
 gone, the caller gets that same failure body and the reason goes to the
 log.
 
+The caller relies on the beat. A call, an answer and a scope request
+have no limit on their total time. The caller fails one only when its
+body brings no byte for `SILENCE_LIMIT_MS`, 90 seconds
+(`replyLimit.ts`), which is four missed beats: an agent that died, or a
+network that dropped. The clock starts when the headers arrive and
+starts again with every chunk, a space included. Before the headers the
+wait is the platform's, 300 seconds on Node. The failure is "The agent
+at `…` stopped answering.", on the plain path and the streamed one. The
+handshake requests (Connect, List, Describe, Check, a decision) keep a
+total limit of 30 seconds instead: a request has one limit or the other,
+never neither. An agent that is alive and stuck still beats, so nothing
+here ends its call. The caller's own guard does, as it does for any
+stuck tool.
+
 ### What a listener of an app's own must do
 
 An app that calls `createAgentHandler` needs a listener. It can start the
@@ -943,9 +957,11 @@ to do what that listener does:
 
 - **Check the `Host` header**, as above.
 - **Pass `signal`**, aborted when the caller's connection closes, so a
-  call held for its owner is dropped when the caller leaves.
+  call held for its owner is dropped when the caller leaves. It is
+  required: nothing else ends that wait.
 - **Keep a slow reply alive after `onRunStarted`**, as above, or its
-  callers stop waiting at five minutes. A listener that does must also
+  callers stop waiting: at 90 seconds of silence once the headers have
+  gone, and at five minutes before. A listener that does must also
   turn a handler that throws into the 200 failure body, because by then
   its status has gone. `handle` can throw after a run has started: a chat
   turn's save can fail.
@@ -1021,8 +1037,11 @@ callers behind one proxy apart. See "Connections".
 **A stream needs a proxy that passes lines on.** A proxy that buffers a
 reply until it ends makes the caller's callbacks fire only at the end,
 and undoes the keep-alive of "A reply that takes a long time", so a call
-over 300 seconds fails. A proxy that caps a request's total time below
-thirty minutes ends long waits early. Measured through Daytona's proxy:
+over 300 seconds fails. A proxy that caps a request's total time ends a
+call that runs longer, and nothing on either side can fix that. A proxy
+that buffers a few bytes before passing them on can hold back spaces for
+long enough to trip the caller's 90-second silence limit. Measured
+through Daytona's proxy:
 lines arrived about 0.35 seconds after they were written, and a reply
 held 340 seconds came through whole.
 
@@ -1193,8 +1212,9 @@ after List (`_requestScopes`, and `requestScopes` in `agentClient.ts`).
 - **Only what was asked for is taken from the reply,** and only a scope
   in `KNOWN_SCOPES`. An agent cannot hand a caller a scope it did not ask
   for.
-- **The request waits as long as a call,** thirty minutes. The other
-  agent's owner may be the one who answers.
+- **The request has no total limit, as a call has none.** The other
+  agent's owner may be the one who answers. It has the same silence
+  limit: see "A reply that takes a long time".
 - **The grant is kept on the held connection.** That record decides how
   a call is sent. `scopes` on the `Connection` value is a copy for the
   program to read.
@@ -1390,11 +1410,13 @@ length limit.
 ### A call
 
 Each call raises `std::agentCall` with the held address, the tool's name,
-and the arguments, then sends Call. A call waits thirty minutes
-(`CALL_LIMIT_MS`). That is one number for every call, so a tool on an
-agent that has hung holds its caller that long. A wait past five minutes
-depends on the offering side keeping its reply alive: see "A reply that
-takes a long time".
+and the arguments, then sends Call. A call has no limit on its total
+time: it waits as long as the other agent works and its owner takes to
+answer. It fails when the reply brings no byte for 90 seconds
+(`SILENCE_LIMIT_MS`), which needs the offering side to keep its reply
+alive: see "A reply that takes a long time". An agent that is alive and
+stuck keeps beating, so a caller that wants to wait less wraps the call
+in a guard.
 
 A 400 from the other agent, such as an argument of the wrong type, comes
 back as a failure with that agent's own text, so a calling model can
@@ -1459,11 +1481,10 @@ it once more. When that fails too it calls `abort`, and the call fails
 with "The agent at … could not be told this program's answer to its
 interrupt."
 
-- **Why.** The other run waits for the decision until its deadline,
-  thirty minutes after the call arrived, and then counts a rejection.
-  One lost request would turn an approval into that wait and a
-  rejection, with this side reading the stream all the while and nothing
-  to say why.
+- **Why.** The other run waits for the decision until the call ends,
+  with no time limit. One lost request would leave the call waiting
+  until a person stopped it, with this side reading the stream all the
+  while and nothing to say why.
 - **Each try waits at most 30 seconds,** so the call fails within about
   a minute.
 - **Nothing is done for a call that has ended or been cancelled.** No
@@ -1561,9 +1582,9 @@ Easy to miss:
   writes to a copy.
 - **A surfaced interrupt has the caller's run id,** not the other
   agent's. A resume reads the run to carry on from it.
-- **The call waits thirty minutes for each reply,** as a plain call does.
-  A paused run does not hold a request open: the reply ended when the run
-  paused.
+- **Each reply has the silence limit and no total limit,** as a plain
+  call does. A paused run does not hold a request open: the reply ended
+  when the run paused.
 - **A forwarded event's callbacks are not waited for.** `follow` waits
   one turn of the event loop after the last line, so the callbacks for
   the lines that came with it have run when the call returns. A callback

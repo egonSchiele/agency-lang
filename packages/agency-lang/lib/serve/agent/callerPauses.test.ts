@@ -73,13 +73,11 @@ async function setUp(resumes: (Outcome | Error)[] = []) {
     },
     storeForCaller: keepForCaller(store, quiet),
     onUnansweredInterrupts: undefined,
-    waitLimitMs: 60_000,
     logger: quiet,
   });
   const parents = createCallerParents({
     channels: createCallerChannels(quiet),
     invocation: { policy: {} },
-    waitLimitMs: 60_000,
   });
   const answers = createCallerAnswers({
     store,
@@ -94,8 +92,7 @@ async function setUp(resumes: (Outcome | Error)[] = []) {
   });
   const lines: unknown[] = [];
   const wait = (): CallerWait => ({
-    signal: undefined,
-    receivedAt: Date.now(),
+    signal: new AbortController().signal,
     stream: { writeLine: (line) => lines.push(line) },
   });
   const run: OfferedRun = {
@@ -117,8 +114,7 @@ async function setUp(resumes: (Outcome | Error)[] = []) {
 
 describe("the run id of a run whose caller sent a trace id", () => {
   const traced = (trace: string | undefined): CallerWait => ({
-    signal: undefined,
-    receivedAt: Date.now(),
+    signal: new AbortController().signal,
     stream: { writeLine: () => {}, trace },
   });
 

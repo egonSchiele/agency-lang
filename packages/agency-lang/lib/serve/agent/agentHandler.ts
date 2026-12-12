@@ -34,7 +34,6 @@ import {
 } from "../../runtime/connections/messages.js";
 import { toWireTool } from "../../runtime/connections/wireTool.js";
 import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
-import { CALL_LIMIT_MS } from "../../runtime/connections/agentClient.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
 import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import { CHAT_AS_A_TOOL, createChat } from "./agentChat.js";
@@ -74,8 +73,10 @@ export type AgentRequest = {
   address: string;
   /** Aborted when the caller's connection closes. A call that is waiting
    *  for its owner's answer is dropped then, and a later answer runs
-   *  nothing. An app with its own listener passes its own signal. */
-  signal?: AbortSignal;
+   *  nothing. An app with its own listener passes its own signal.
+   *  Required: a call waits for as long as its caller does, so this is
+   *  the only thing that ends a wait for a caller that has gone. */
+  signal: AbortSignal;
   /** Called when a tool or a chat turn starts to run. Every reply after
    *  that is a 200, so a listener may send its headers then and keep the
    *  reply alive while the run works or waits for its owner
@@ -161,11 +162,8 @@ export type AgentHandlerConfig = {
    *  settled. Absent means nobody can be asked, and it is rejected. */
   onUnansweredInterrupts?: OnUnansweredInterrupts;
   /** Told when a paused call the host was told about ends with no answer:
-   *  the caller left, or the wait limit passed. */
+   *  the caller left. */
   onPausedCallEnded?: OnPausedCallEnded;
-  /** How long after its request arrived a paused call is kept. Defaults to
-   *  the caller's own limit. */
-  waitLimitMs?: number;
 };
 
 type Route =
@@ -213,7 +211,6 @@ function waitOf(request: AgentRequest): CallerWait {
   const { writeLine, unsentBytes, callbacks, trace } = request;
   return {
     signal: request.signal,
-    receivedAt: Date.now(),
     onRunStarted: request.onRunStarted,
     stream: writeLine === undefined ? undefined : { writeLine, unsentBytes, callbacks, trace },
   };
@@ -513,9 +510,8 @@ async function runTool(
 function createRunners(config: AgentHandlerConfig) {
   const { program, policy, store, logger } = config;
   const invocation: InvocationOptions = { policy };
-  const waitLimitMs = config.waitLimitMs ?? CALL_LIMIT_MS;
   const channels = createCallerChannels(logger);
-  const parents = createCallerParents({ channels, invocation, waitLimitMs });
+  const parents = createCallerParents({ channels, invocation });
   const pausedCalls = createPausedCalls({
     hasInterrupts: program.hasInterrupts,
     // The policy again: a checkpoint holds no handlers, so a resume that
@@ -528,7 +524,6 @@ function createRunners(config: AgentHandlerConfig) {
     storeForCaller: keepForCaller(store, logger),
     onUnansweredInterrupts: config.onUnansweredInterrupts,
     onPausedCallEnded: config.onPausedCallEnded,
-    waitLimitMs,
     logger,
   });
   const chat = createChat({ program, store, logger, invocation, pausedCalls, parents });

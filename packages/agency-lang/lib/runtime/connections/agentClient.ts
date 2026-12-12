@@ -38,6 +38,7 @@ import {
   type WireTool,
 } from "./messages.js";
 import type { HeldConnection } from "./heldConnections.js";
+import { silenceLimit, totalLimit, type ReplyLimit } from "./replyLimit.js";
 import { LineTooLong, endsTheReply, readLine, textLines } from "./streamLines.js";
 import { fromWireTool } from "./wireTool.js";
 
@@ -46,11 +47,37 @@ export type AgentClientDeps = {
   /** The run's own abort signal. A request it cancels throws, as any
    *  cancelled work does. It is never turned into a failure. */
   signal: AbortSignal;
+  /** How long a call's reply may be silent. Defaults to
+   *  `SILENCE_LIMIT_MS`. A test passes a short one. */
+  silenceLimitMs?: number;
 };
 
 /** How long Connect, List, and Describe wait. They do no work on the other
  *  side beyond running its `tools` node. */
 export const HANDSHAKE_LIMIT_MS = 30_000;
+
+/**
+ * How long a call, an answer, or a scope request may go with no byte of
+ * its reply: 90 seconds. These have no limit on their total time, since
+ * the other agent's work, or its owner's decision, takes as long as it
+ * takes. `agency listen` sends its headers once the run has started and a
+ * space every 20 seconds until the reply is ready
+ * (`lib/serve/agent/keptAliveReply.ts`), so 90 seconds is four missed
+ * beats: an agent that died, or a network that dropped.
+ *
+ * Node's built-in `fetch` already gives up when a body is silent for 300
+ * seconds. This makes that 90 seconds, and gives a limit at all on a host
+ * whose `fetch` has none. Before the headers arrive the wait is the
+ * platform's: Node gives up at 300 seconds, which is what a call to an
+ * agent that does not keep its replies alive gets. Measured on Node 25.1:
+ * a reply kept alive this way for 330 seconds was read correctly, and the
+ * same reply with nothing before it failed after 301 seconds with
+ * `UND_ERR_HEADERS_TIMEOUT`.
+ *
+ * An agent that is alive and stuck still sends its beat. The caller's own
+ * guard, or its user's stop, ends that call, as it ends any stuck tool.
+ */
+export const SILENCE_LIMIT_MS = 90_000;
 
 /** The `Connection` value Agency code holds. Plain data, with no secret. */
 export type Connection = {
@@ -89,12 +116,19 @@ export type ConnectArgs = {
 };
 
 type Answer =
-  { kind: "reply"; status: number; body: unknown } | { kind: "unreachable" } | { kind: "timedOut" };
+  | { kind: "reply"; status: number; body: unknown }
+  /** Nothing answered: no headers arrived. */
+  | { kind: "unreachable" }
+  /** The headers arrived, and the body broke off before it was whole. */
+  | { kind: "cutOff" }
+  | { kind: ReplyLimit["kind"] };
 
 type RequestOptions = {
   method: "GET" | "POST";
   path: string;
-  limitMs: number;
+  /** The longest the whole request may take. Left out, the reply has the
+   *  silence limit instead. */
+  limitMs?: number;
   held?: HeldConnection;
   body?: unknown;
   /** Headers beyond the connection's own. */
@@ -189,10 +223,10 @@ function request(
   });
 }
 
-/** The response's body as JSON. A body that is not JSON comes back as
- *  `undefined`, which no schema accepts. */
-async function jsonAnswer(response: Response): Promise<Answer> {
-  const text = await response.text();
+/** The response's body as JSON, read under `limit`. A body that is not
+ *  JSON comes back as `undefined`, which no schema accepts. */
+async function jsonAnswer(response: Response, limit: ReplyLimit): Promise<Answer> {
+  const text = response.body === null ? "" : await new Response(limit.read(response.body)).text();
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -203,21 +237,44 @@ async function jsonAnswer(response: Response): Promise<Answer> {
   return { kind: "reply", status: response.status, body };
 }
 
+/** What ends a request: its total limit when it has one, and otherwise
+ *  the silence limit. Every request has one or the other. */
+function limitFor(deps: AgentClientDeps, options: RequestOptions): ReplyLimit {
+  return options.limitMs === undefined
+    ? silenceLimit(deps.silenceLimitMs ?? SILENCE_LIMIT_MS)
+    : totalLimit(options.limitMs);
+}
+
+/** What a request that failed, for a reason other than the run's own
+ *  cancel, answers. A failure after the headers arrived is the agent
+ *  stopping partway, which a model must not read as a wrong address. */
+function failedAnswer(limit: ReplyLimit, headersArrived: boolean): Answer {
+  if (limit.signal.aborted) {
+    return { kind: limit.kind };
+  }
+  return headersArrived ? { kind: "cutOff" } : { kind: "unreachable" };
+}
+
 /** Sends one request and reads the reply as JSON. */
 export async function send(
   deps: AgentClientDeps,
   address: string,
   options: RequestOptions,
 ): Promise<Answer> {
-  const limit = AbortSignal.timeout(options.limitMs);
-  const signal = AbortSignal.any([deps.signal, limit]);
+  const limit = limitFor(deps, options);
+  const signal = AbortSignal.any([deps.signal, limit.signal]);
+  let headersArrived = false;
   try {
-    return await jsonAnswer(await request(deps, address, { ...options, signal }));
+    const response = await request(deps, address, { ...options, signal });
+    headersArrived = true;
+    return await jsonAnswer(response, limit);
   } catch (error) {
     if (deps.signal.aborted) {
       throw error;
     }
-    return limit.aborted ? { kind: "timedOut" } : { kind: "unreachable" };
+    return failedAnswer(limit, headersArrived);
+  } finally {
+    limit.stop();
   }
 }
 
@@ -345,15 +402,30 @@ export async function openConnection(
   return { success: true, connection, held };
 }
 
+/** The failure of a reply that broke off after its headers arrived. */
+const cutOff = (address: string): ClientFailure =>
+  fail(`The agent at \`${address}\` stopped before its reply was whole.`);
+
+/** The failure of a request its limit ended. */
+function limitFailure(kind: ReplyLimit["kind"], address: string): ClientFailure {
+  return kind === "timedOut"
+    ? fail(`The agent at \`${address}\` did not answer in time.`)
+    : fail(`The agent at \`${address}\` stopped answering.`);
+}
+
 /** The failure for an answer that every later message can get: nothing
- *  answered, the time ran out, or the other side no longer knows the
- *  connection. Null for any other answer. */
+ *  answered, the reply broke off, the time ran out, the reply went
+ *  silent, or the other side no longer knows the connection. Null for any
+ *  other answer. */
 function commonFailure(answer: Answer, address: string): ClientFailure | null {
   if (answer.kind === "unreachable") {
     return fail(`Could not reach an agent at \`${address}\`.`);
   }
-  if (answer.kind === "timedOut") {
-    return fail(`The agent at \`${address}\` did not answer in time.`);
+  if (answer.kind === "cutOff") {
+    return cutOff(address);
+  }
+  if (answer.kind !== "reply") {
+    return limitFailure(answer.kind, address);
   }
   if (answer.status === 401) {
     return fail(`The agent at \`${address}\` no longer accepts this connection. Connect again.`);
@@ -529,38 +601,16 @@ export async function describeTool(
   return { success: true, definition: fromWireTool(tool) };
 }
 
-/**
- * The longest a call waits for the other agent: thirty minutes. That is
- * long enough for an agent's whole turn, or for an owner to answer an
- * approval. The offering side keeps a paused call for this long too
- * (`pausedCalls.ts`).
- *
- * Node's built-in `fetch` gives up when no response headers arrive for
- * 300 seconds, and again when the body is silent for 300 seconds. So a
- * wait this long depends on the offering side: `agency listen` sends
- * its headers once the run has started and a space every 20 seconds until
- * the reply is ready (`lib/serve/agent/keptAliveReply.ts`). Measured on
- * Node 25.1: a reply sent that way after 330 seconds was read correctly,
- * and the same reply with nothing before it failed after 301 seconds with
- * `UND_ERR_HEADERS_TIMEOUT`. An agent served by something that does not
- * keep its replies alive still ends a call at 300 seconds, as a network
- * failure.
- */
-export const CALL_LIMIT_MS = 30 * 60 * 1000;
-
 export type Called = { success: true; value: unknown };
 
-/** The request a call sends. The chat endpoint has a route of its own. */
-function callRequest(
-  toolName: string,
-  args: Record<string, unknown>,
-  limitMs: number,
-): RequestOptions {
+/** The request a call sends. The chat endpoint has a route of its own. A
+ *  call has no total limit: its reply has the silence limit. */
+function callRequest(toolName: string, args: Record<string, unknown>): RequestOptions {
   if (toolName === CHAT_TOOL_NAME) {
-    return { method: "POST", path: "/chat", limitMs, body: args };
+    return { method: "POST", path: "/chat", body: args };
   }
   const path = `/call/${encodeURIComponent(toolName)}`;
-  return { method: "POST", path, limitMs, body: { args } };
+  return { method: "POST", path, body: { args } };
 }
 
 /** The error text of a reply that refused the request itself, such as
@@ -603,10 +653,9 @@ export async function callTool(
   held: HeldConnection,
   toolName: string,
   args: Record<string, unknown>,
-  limitMs: number = CALL_LIMIT_MS,
 ): Promise<Called | ClientFailure> {
   const { address } = held;
-  const answer = await send(deps, address, { ...callRequest(toolName, args, limitMs), held });
+  const answer = await send(deps, address, { ...callRequest(toolName, args), held });
   const read = replyToCall(answer, address, toolName);
   if ("success" in read) {
     return read;
@@ -616,10 +665,10 @@ export async function callTool(
 }
 
 /** Asks the other agent for scopes on this connection, and returns the
- *  ones it granted. Its policy or its owner decides, so this can wait as
- *  long as a call. An agent built before scopes answers 404, which grants
- *  none and is no failure. A scope that was not asked for, or that this
- *  version does not know, is never taken from the reply. */
+ *  ones it granted. Its policy or its owner decides, so this has no total
+ *  limit, as a call has none. An agent built before scopes answers 404,
+ *  which grants none and is no failure. A scope that was not asked for, or
+ *  that this version does not know, is never taken from the reply. */
 export async function requestScopes(
   deps: AgentClientDeps,
   held: HeldConnection,
@@ -629,7 +678,6 @@ export async function requestScopes(
   const answer = await send(deps, address, {
     method: "POST",
     path: "/scopes",
-    limitMs: CALL_LIMIT_MS,
     held,
     body: { scopes },
   });
@@ -701,7 +749,10 @@ export function isCallFailure(ending: CallEnding): ending is ClientFailure {
 
 export type OpenCall = {
   /** Each line that is not the last, in order, as it arrives. A
-   *  `callback` or usage line that cannot be read is skipped. */
+   *  `callback` or usage line that cannot be read is skipped. Keep
+   *  reading: the silence limit counts from the last chunk read, so a
+   *  reader that waits on a line for longer than the limit fails the call
+   *  (`replyLimit.ts`). */
   lines: AsyncIterable<StreamLine>;
   /** The `result` or `interrupted` line, or a failure when the reply
    *  ended with neither. It settles once `lines` has been read to its
@@ -731,7 +782,7 @@ type OpenRequest = {
   deps: AgentClientDeps;
   held: HeldConnection;
   /** Ends the wait. */
-  limit: AbortSignal;
+  limit: ReplyLimit;
   /** Aborted by `drop`, and when the reply has been read. */
   dropped: AbortController;
 };
@@ -745,10 +796,10 @@ function brokenOff(open: OpenRequest, error: unknown): ClientFailure {
   if (open.dropped.signal.aborted) {
     return fail(`The call to the agent at \`${address}\` was dropped.`);
   }
-  if (open.limit.aborted) {
-    return fail(`The agent at \`${address}\` did not answer in time.`);
+  if (open.limit.signal.aborted) {
+    return limitFailure(open.limit.kind, address);
   }
-  return fail(`The agent at \`${address}\` stopped before its reply was whole.`);
+  return cutOff(address);
 }
 
 /** Reads the lines of a streamed reply. Returns how the reply ended once
@@ -775,7 +826,7 @@ async function* readStream(
       yield read.line;
     }
   }
-  return fail(`The agent at \`${held.address}\` stopped before its reply was whole.`);
+  return cutOff(held.address);
 }
 
 function streamedCall(open: OpenRequest, body: ReadableStream<Uint8Array>): OpenCall {
@@ -811,9 +862,14 @@ function streamedCall(open: OpenRequest, body: ReadableStream<Uint8Array>): Open
       }
       // Nothing more is read, so the request is closed.
       open.dropped.abort();
+      open.limit.stop();
     }
   }
-  return { lines: lines(), end, drop: () => open.dropped.abort() };
+  const drop = () => {
+    open.dropped.abort();
+    open.limit.stop();
+  };
+  return { lines: lines(), end, drop };
 }
 
 /** A reply that was plain JSON, as an `OpenCall` with no lines. */
@@ -839,20 +895,29 @@ async function openStream(
   plain: (answer: Answer) => ReplyRead,
 ): Promise<OpenCall | ClientFailure> {
   const { held } = options;
-  const limit = AbortSignal.timeout(options.limitMs);
+  const limit = limitFor(deps, options);
   const dropped = new AbortController();
-  const signal = AbortSignal.any([deps.signal, limit, dropped.signal]);
+  const signal = AbortSignal.any([deps.signal, limit.signal, dropped.signal]);
+  let streams = false;
+  let headersArrived = false;
   try {
     const response = await request(deps, held.address, { ...options, signal });
+    headersArrived = true;
     if (isStream(response) && response.body !== null) {
-      return streamedCall({ deps, held, limit, dropped }, response.body);
+      streams = true;
+      return streamedCall({ deps, held, limit, dropped }, limit.read(response.body));
     }
-    return plainCall(plain(await jsonAnswer(response)));
+    return plainCall(plain(await jsonAnswer(response, limit)));
   } catch (error) {
     if (deps.signal.aborted) {
       throw error;
     }
-    return plainCall(plain(limit.aborted ? { kind: "timedOut" } : { kind: "unreachable" }));
+    return plainCall(plain(failedAnswer(limit, headersArrived)));
+  } finally {
+    // A stream is still being read. Its reader stops the limit when done.
+    if (!streams) {
+      limit.stop();
+    }
   }
 }
 
@@ -863,7 +928,7 @@ export async function openCall(
   held: HeldConnection,
   call: CallToOpen,
 ): Promise<OpenCall | ClientFailure> {
-  const options = { ...callRequest(call.tool, call.args, CALL_LIMIT_MS), held };
+  const options = { ...callRequest(call.tool, call.args), held };
   return openStream(deps, { ...options, headers: parentHeaders(call) }, (answer) =>
     replyToCall(answer, held.address, call.tool),
   );
@@ -898,7 +963,6 @@ export async function openAnswers(
   const options: RequestOptions & { held: HeldConnection } = {
     method: "POST",
     path: "/answers",
-    limitMs: CALL_LIMIT_MS,
     held,
     body: { answers: sent.answers },
     headers: parentHeaders(sent),

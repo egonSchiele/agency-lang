@@ -182,7 +182,7 @@ describe("asking for a scope", () => {
       },
       { listKey: "the-list-key" },
     );
-    const request = { address: "127.0.0.1", method: "POST" };
+    const request = { address: "127.0.0.1", method: "POST", signal: new AbortController().signal };
     const connected = await handle.handle({
       ...request,
       path: "/connect",

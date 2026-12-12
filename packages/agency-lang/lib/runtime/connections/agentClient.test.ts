@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  CALL_LIMIT_MS,
   openConnection,
   connectionStatus,
   fetchAvatar,
@@ -479,14 +478,5 @@ describe("connectionStatus", () => {
   it("is unreachable when what answers is not an agent's reply", async () => {
     const { deps } = scripted({ "GET /connection": { status: 404, body: { error: "Not found" } } });
     expect(await connectionStatus(deps, held)).toBe("unreachable");
-  });
-});
-
-describe("the limit on a call", () => {
-  it("is thirty minutes", () => {
-    // Long enough for an agent's whole turn, or for an owner to answer.
-    // The offering side keeps the reply alive that long. See the comment
-    // on the constant.
-    expect(CALL_LIMIT_MS).toBe(30 * 60 * 1000);
   });
 });

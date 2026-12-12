@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { callTool, describeTool } from "./agentClient.js";
+import { describe, expect, it, vi } from "vitest";
+import { HANDSHAKE_LIMIT_MS, callTool, describeTool } from "./agentClient.js";
 import type { HeldConnection } from "./heldConnections.js";
 import { scripted, type ScriptedRoute } from "./scriptedNetwork.js";
 
@@ -95,6 +95,20 @@ describe("describeTool", () => {
     });
   });
 
+  it("fails when the agent does not answer in time", async () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = describe_("hangs");
+      await vi.advanceTimersByTimeAsync(HANDSHAKE_LIMIT_MS);
+      expect(await result).toEqual({
+        success: false,
+        error: `The agent at \`${ADDRESS}\` did not answer in time.`,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails when nothing answers", async () => {
     const { result } = describe_("unreachable");
     expect(await result).toEqual({
@@ -105,9 +119,9 @@ describe("describeTool", () => {
 });
 
 describe("callTool", () => {
-  const call = (route: ScriptedRoute, limitMs?: number) => {
+  const call = (route: ScriptedRoute) => {
     const { deps, seen } = scripted({ "POST /call/getWorkouts": route });
-    return { result: callTool(deps, HELD, "getWorkouts", { days: 7 }, limitMs), seen };
+    return { result: callTool(deps, HELD, "getWorkouts", { days: 7 }), seen };
   };
 
   it("sends the arguments and returns the value", async () => {
@@ -140,14 +154,6 @@ describe("callTool", () => {
     expect(await result).toEqual({
       success: false,
       error: `The agent at \`${ADDRESS}\` sent a reply this version cannot read.`,
-    });
-  });
-
-  it("fails when the agent does not answer in time", async () => {
-    const { result } = call("hangs", 20);
-    expect(await result).toEqual({
-      success: false,
-      error: `The agent at \`${ADDRESS}\` did not answer in time.`,
     });
   });
 

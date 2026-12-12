@@ -1047,7 +1047,10 @@ that buffers a few bytes before passing them on can hold back spaces for
 long enough to trip the caller's 90-second silence limit. Measured
 through Daytona's proxy:
 lines arrived about 0.35 seconds after they were written, and a reply
-held 340 seconds came through whole.
+held 340 seconds came through whole. On 2026-12-12, two calls of 1,860
+seconds (31 minutes) each came through too: a plain call, and a call over
+`parent` whose tool raised a `std::write` 31 minutes in. The caller's
+decision for that write reached the agent, and the write ran.
 
 **`from.address` is the address string the caller connected to.** An
 "always" answer to a remote interrupt saves a rule with it. A proxy's

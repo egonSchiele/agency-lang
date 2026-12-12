@@ -274,7 +274,7 @@ const agent = await createAgentHandler("dist/bmo.js", {
 await agent.respondToInterrupts(interrupts, [{ type: "approve" }])
 ```
 
-This is the same loop as [responding to interrupts from TypeScript](/guide/interrupts-from-typescript): the run stops, you are handed its interrupts, and you resume it with one response for each. `call` says what was called: `{ type: "tool", name: "getWorkouts" }` or `{ type: "chat" }`. `deadline` is when the caller stops waiting, in milliseconds since the Unix epoch.
+This is the same loop as [responding to interrupts from TypeScript](/guide/interrupts-from-typescript): the run stops, you are handed its interrupts, and you resume it with one response for each. `call` says what was called: `{ type: "tool", name: "getWorkouts" }` or `{ type: "chat" }`.
 
 When a paused call ends with no answer, `onPausedCallEnded` tells you, so you can take the card down:
 
@@ -283,7 +283,7 @@ const agent = await createAgentHandler("dist/bmo.js", {
   policy,
   onUnansweredInterrupts: showCard,
   onPausedCallEnded: (call, reason) => {
-    // reason is "callerLeft" or "deadline".
+    // reason is "callerLeft": the caller closed its request.
     removeCard(call.interrupts)
   },
 })
@@ -304,7 +304,7 @@ startListener({
 
 If your app passes requests to `agent.handle` from a server of its own, that server has two more jobs, which the listener does for you:
 
-- **Pass a `signal` that fires when the caller hangs up.** That is how the handler learns that nobody is waiting any more, so a late answer runs nothing:
+- **Pass a `signal` that fires when the caller hangs up.** It is required. A paused call has no time limit, so this is the only way the handler learns that nobody is waiting any more, and a late answer runs nothing:
 
   ```ts
   const gone = new AbortController()
@@ -350,12 +350,12 @@ const agent = await createAgentHandler("dist/bmo.js", { policy, keyHashes })
 
 ### How long the caller waits
 
-The caller's request stays open while the owner decides. It waits thirty minutes.
+The caller's request stays open while the owner decides, for as long as the owner takes. It ends only when the owner answers or the caller hangs up.
 
-`agency listen` keeps the request alive that long. If your own app is the server, it has to do the same, or callers give up at five minutes: when the handler calls `request.onRunStarted()`, send the response headers and then a space every 20 seconds until the reply is ready.
+`agency listen` keeps the request alive: it sends the response headers once the run has started, and then a space every 20 seconds until the reply is ready. A caller gives up on a reply that sends nothing for 90 seconds. If your own app is the server, it has to do the same: when the handler calls `request.onRunStarted()`, send the headers and then a space every 20 seconds.
 
-- An answer given after that runs nothing. `respondToInterrupts` returns `{ type: "nobodyWaiting" }`, so your app can take its card down.
-- A call that timed out may still have run. If the owner approves just before the limit, the tool can finish after the caller has stopped waiting.
+- An answer given after the caller hung up runs nothing. `respondToInterrupts` returns `{ type: "nobodyWaiting" }`, and `onPausedCallEnded` has already told you, so your app can take its card down.
+- A call whose caller hung up may still have run. If the owner approves just before the caller leaves, the tool can finish after nobody is waiting for it.
 
 ## What a caller is never sent
 
@@ -504,7 +504,7 @@ Then `askAgent` connects and calls the agent. It approves the `std::connect` and
 
 When the agent does not answer at all, or you rejected the call, `askAgent` returns the failure.
 
-**A call waits at most 30 minutes in all.** That includes the other agent's own work. If the other agent asks its owner to approve something, the owner has 30 minutes minus that work to answer.
+**A call has no time limit.** It waits for the other agent's work, and for its owner's answers, for as long as they take. It fails when the other agent stops answering: 90 seconds with nothing from it, which `agency listen` never lets happen while it works. To bound how long you wait, wrap the call in a guard, as you would any other slow tool.
 
 ### `agency agent --listen`
 
@@ -690,10 +690,10 @@ The listener's log names it too:
 POST /connect → 403 (1ms): host "localhost" is not allowed
 ```
 
-**The proxy has to pass a long reply through as it is written.** A call's reply stays open while the agent works and while someone decides, for up to thirty minutes. With the `parent` scope, what the agent does arrives as lines while it runs. When there is nothing else to send, `agency listen` sends a space every 20 seconds. So the proxy must:
+**The proxy has to pass a long reply through as it is written.** A call's reply stays open while the agent works and while someone decides, for as long as that takes. With the `parent` scope, what the agent does arrives as lines while it runs. When there is nothing else to send, `agency listen` sends a space every 20 seconds. So the proxy must:
 
 - pass each line on when it is written, and not hold the reply until it ends. A proxy that holds it makes your callbacks fire only at the end.
-- keep a request open as long as your calls take, up to thirty minutes. A limit on how long a connection may stay quiet is fine if it is over 20 seconds.
+- keep a request open as long as your calls take. A limit on how long a connection may stay quiet is fine if it is over 20 seconds.
 
 **If the address changes, write your rules by group.** Answering "always" to a prompt from the agent saves a rule with its `from.address`. Some addresses do not last: a signed address expires, and a new sandbox has a new one. A rule with `from.group` keeps matching, because the group is a label your own program gives the connection:
 

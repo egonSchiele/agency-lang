@@ -116,8 +116,9 @@ What an answering run runs under:
 - **The default brain**, with none of the terminal agent's own tools. It
   has no tool that asks another agent, so two sessions cannot ask each
   other without end.
-- **A budget** of $2 and 25 minutes for each question, under the half
-  hour a caller waits. Both are constants in `served.agency`.
+- **A budget** of $2 and 25 minutes for each question. A caller has no
+  time limit of its own, so this is what bounds the work another agent
+  asks for. Both are constants in `served.agency`.
 
 ## Which sessions can serve
 

@@ -1,7 +1,14 @@
 import http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Logger } from "../../logger.js";
-import { openConnection } from "../../runtime/connections/agentClient.js";
+import {
+  callTool,
+  openCall,
+  openConnection,
+  type AgentClientDeps,
+} from "../../runtime/connections/agentClient.js";
+import type { HeldConnection } from "../../runtime/connections/heldConnections.js";
+import { STREAM_CONTENT_TYPE } from "../../runtime/connections/messages.js";
 import type { AgentHandler } from "./agentHandler.js";
 import { agentAllowedHosts, startListener } from "./agentServer.js";
 
@@ -136,6 +143,106 @@ describe("a reply that takes a long time", () => {
     expect(await response.json()).toEqual({
       success: false,
       error: "The agent could not answer.",
+    });
+  });
+});
+
+// A call has no limit on its total time. The caller fails it only when its
+// reply goes silent for the silence limit, which the beat above prevents.
+describe("the caller's silence limit, against a real listener", () => {
+  let server: http.Server | undefined;
+
+  afterEach(() => {
+    // A silent server holds its connection open, so it is cut here.
+    server?.closeAllConnections();
+    server?.close();
+    server = undefined;
+  });
+
+  const BEAT_MS = 15;
+  // Wide, so a busy machine that stalls the event loop for a moment does
+  // not miss a beat by the limit's measure.
+  const SILENCE_MS = 500;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const deps: AgentClientDeps = {
+    fetch: globalThis.fetch,
+    signal: new AbortController().signal,
+    silenceLimitMs: SILENCE_MS,
+  };
+
+  async function listening(made: http.Server): Promise<HeldConnection> {
+    server = made;
+    await new Promise((ready) => made.once("listening", ready));
+    const address = `http://127.0.0.1:${(made.address() as { port: number }).port}`;
+    return { id: "conn-0123456789ab", address, secret: "s" };
+  }
+
+  /** A server that sends its headers and one space, and then nothing,
+   *  while it keeps the connection open: an agent that stopped. */
+  function silentServer(contentType: string): http.Server {
+    const made = http.createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": contentType });
+      response.write(" ");
+    });
+    return made.listen(0, "127.0.0.1");
+  }
+
+  /** A server that sends its headers and one space, and then drops the
+   *  connection: an agent whose process was killed partway. */
+  function droppingServer(): http.Server {
+    const made = http.createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.write(" ", () => response.socket?.destroy());
+    });
+    return made.listen(0, "127.0.0.1");
+  }
+
+  it("answers a call that works for several silence limits while the beat runs", async () => {
+    const held = await listening(
+      startListener({
+        port: 0,
+        logger: quiet,
+        keepAliveMs: BEAT_MS,
+        handler: async (request) => {
+          request.onRunStarted?.();
+          await wait(SILENCE_MS * 3);
+          return { status: 200, body: { success: true, value: "done" } };
+        },
+      }),
+    );
+    expect(await callTool(deps, held, "slow", {})).toEqual({ success: true, value: "done" });
+  });
+
+  it("fails a call whose reply goes silent", async () => {
+    const held = await listening(silentServer("application/json"));
+    expect(await callTool(deps, held, "slow", {})).toEqual({
+      success: false,
+      error: `The agent at \`${held.address}\` stopped answering.`,
+    });
+  });
+
+  // Its headers arrived, so the agent was reached: saying it could not be
+  // would send a model looking for a wrong address.
+  it("says a call stopped partway when its connection drops after the headers", async () => {
+    const held = await listening(droppingServer());
+    expect(await callTool(deps, held, "slow", {})).toEqual({
+      success: false,
+      error: `The agent at \`${held.address}\` stopped before its reply was whole.`,
+    });
+  });
+
+  it("fails a call over `parent` whose stream goes silent", async () => {
+    const held = await listening(silentServer(STREAM_CONTENT_TYPE));
+    const call = await openCall(deps, held, { tool: "slow", args: {} });
+    if ("success" in call) {
+      throw new Error(call.error);
+    }
+    for await (const _line of call.lines) {
+      // A space is no line, so there is nothing to read.
+    }
+    expect(await call.end).toEqual({
+      success: false,
+      error: `The agent at \`${held.address}\` stopped answering.`,
     });
   });
 });

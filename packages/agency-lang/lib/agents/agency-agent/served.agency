@@ -18,7 +18,8 @@ import { _answeringPolicy, _servedSettings } from "agency-lang/stdlib-lib/agentS
 /** The most one question may cost. */
 static const QUESTION_COST = $2.00
 
-/** The longest one question may take: under the half hour a caller waits. */
+/** The longest one question may take. The caller would wait longer: this
+  is the session's own limit on work another agent asked for. */
 static const QUESTION_TIME = 25m
 
 static const NOBODY_TO_ASK = "Declined: this agent is answering a question from another agent. It may read this folder and may not change anything, and there is nobody to ask. Take an approach that does not need this."

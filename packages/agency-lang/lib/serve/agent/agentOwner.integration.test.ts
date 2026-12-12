@@ -17,7 +17,6 @@ import type { AgentHandle } from "./agentHandler.js";
 import { createAgentHandler } from "./createAgentHandler.js";
 import { ownerPrompt } from "./ownerPrompt.js";
 import type { PausedCall, PausedCallEndReason } from "./pausedCalls.js";
-import { CALL_LIMIT_MS } from "../../runtime/connections/agentClient.js";
 
 const SOURCE = [
   'import { Caller } from "std::connect"',
@@ -115,13 +114,12 @@ describe("asking the owner of the offering agent", () => {
     removeFixtures(fixture);
   });
 
-  async function offering(options: { policy?: Policy; waitLimitMs?: number } = {}) {
+  async function offering(options: { policy?: Policy } = {}) {
     const owner = host();
     const test = await agentOn(fixture.compiledPath("offering"), {
       policy: { ...OPEN_DOOR, ...options.policy },
       onUnansweredInterrupts: owner.onUnansweredInterrupts,
       onPausedCallEnded: owner.onPausedCallEnded,
-      waitLimitMs: options.waitLimitMs,
     });
     const { connection } = await test.connect("perry");
     const call = (tool: string, args: Record<string, unknown> = {}, signal?: AbortSignal) =>
@@ -131,12 +129,8 @@ describe("asking the owner of the offering agent", () => {
 
   it("tells the host once, with the caller, the call, and the interrupts", async () => {
     const { owner, call, agent } = await offering();
-    const sent = Date.now();
     const reply = call("needsApproval", { what: "x" });
     const paused = await owner.paused(1);
-    // The caller's limit, counted from when its request arrived.
-    expect(paused.deadline).toBeGreaterThanOrEqual(sent + CALL_LIMIT_MS);
-    expect(paused.deadline).toBeLessThanOrEqual(Date.now() + CALL_LIMIT_MS);
     expect(paused.caller.name).toBe("perry");
     expect(paused.call).toEqual({ type: "tool", name: "needsApproval" });
     expect(paused.interrupts).toHaveLength(1);
@@ -260,17 +254,6 @@ describe("asking the owner of the offering agent", () => {
       });
       expect((await reply).body).toEqual(NOT_APPROVED);
       expect(owner.ended).toEqual([{ call: paused, reason: "callerLeft" }]);
-    });
-
-    it("tells an open request the call was not approved when the limit passes", async () => {
-      const { owner, call, agent } = await offering({ waitLimitMs: 20 });
-      const reply = call("needsApproval", { what: "x" });
-      const paused = await owner.paused(1);
-      expect((await reply).body).toEqual(NOT_APPROVED);
-      expect(owner.ended).toEqual([{ call: paused, reason: "deadline" }]);
-      expect(await agent.respondToInterrupts(paused.interrupts, [approve()])).toEqual({
-        type: "nobodyWaiting",
-      });
     });
 
     it("runs nothing for a second answer to the same interrupts", async () => {

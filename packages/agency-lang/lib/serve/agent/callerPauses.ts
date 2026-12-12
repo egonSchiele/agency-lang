@@ -61,8 +61,6 @@ export type CallerParentsConfig = {
   channels: CallerChannels;
   /** The options every run gets: the serving policy. */
   invocation: InvocationOptions;
-  /** How long after its request arrived a run waits for a decision. */
-  waitLimitMs: number;
 };
 
 /** The callback names in an `x-agency-callbacks` header, or undefined for
@@ -88,7 +86,6 @@ export function createCallerParents(config: CallerParentsConfig): CallerParents 
       writeLine: stream.writeLine,
       unsentBytes: stream.unsentBytes,
       signal: wait.signal,
-      deadline: wait.receivedAt + config.waitLimitMs,
       callbacks: namedCallbacks(stream.callbacks),
     });
     const invocation: InvocationOptions = {

@@ -580,6 +580,7 @@ describe("the agent handler", () => {
         body: undefined,
         connection,
         address: "10.0.0.2",
+        signal: new AbortController().signal,
       });
       expect(reply.status).toBe(200);
       expect(reply.bytes?.type).toBe("image/png");
@@ -624,6 +625,7 @@ describe("the agent handler", () => {
         body,
         connection: withConnection ? connection : undefined,
         address: "10.0.0.2",
+        signal: new AbortController().signal,
         onRunStarted: () => {
           reported += 1;
         },

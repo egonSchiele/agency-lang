@@ -40,7 +40,7 @@ export type RunOfCaller = {
   /** How many bytes of the reply are written and not yet sent. */
   unsentBytes?: () => number;
   /** Aborted when the caller's request closes. */
-  signal: AbortSignal | undefined;
+  signal: AbortSignal;
   /** When a wait for a decision ends as a rejection, in milliseconds
    *  since the Unix epoch. A listener may pass no signal, so this is what
    *  ends a wait for a caller that has gone. */

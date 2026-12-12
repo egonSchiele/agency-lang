@@ -73,7 +73,7 @@ export type StreamOut = {
 /** How long a caller is waiting on its request. */
 export type CallerWait = {
   /** Aborted when the caller's connection closes. */
-  signal: AbortSignal | undefined;
+  signal: AbortSignal;
   /** When the request arrived, from `Date.now()`. The caller's own limit
    *  started then, so the wait limit is counted from here and not from
    *  the pause. */

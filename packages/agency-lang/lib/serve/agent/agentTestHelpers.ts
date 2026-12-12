@@ -24,6 +24,10 @@ import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js
 
 const TMP_ROOT = path.resolve(__dirname, "../../../.agency-tmp");
 
+/** The signal of a caller that never leaves, for a request a test sends
+ *  with no signal of its own. */
+const neverLeaves = (): AbortSignal => new AbortController().signal;
+
 /** Approves every incoming connection, and nothing else. */
 export const OPEN_DOOR: Policy = { "std::incomingConnection": [{ action: "approve" }] };
 
@@ -175,7 +179,7 @@ export async function agentOn(
       body,
       connection,
       address: "10.0.0.2",
-      signal,
+      signal: signal ?? neverLeaves(),
     };
     return handler(request);
   };
@@ -186,6 +190,7 @@ export async function agentOn(
       path: "/connect",
       body: { name, ...fields },
       address,
+      signal: neverLeaves(),
     });
     const connection =
       reply.status === 200
@@ -201,7 +206,7 @@ export async function agentOn(
       body,
       connection,
       address: "10.0.0.2",
-      signal: extra.signal,
+      signal: extra.signal ?? neverLeaves(),
       writeLine: (line) => {
         // Through JSON, as a listener sends it.
         const sent = JSON.parse(JSON.stringify(line));

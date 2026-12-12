@@ -41,7 +41,7 @@ function setUp(run: Partial<RunOfCaller> = {}) {
     writeLine: (line) => {
       lines.push(line);
     },
-    signal: undefined,
+    signal: new AbortController().signal,
     deadline: Date.now() + 60_000,
     ...run,
   });

@@ -94,7 +94,7 @@ async function setUp(resumes: (Outcome | Error)[] = []) {
   });
   const lines: unknown[] = [];
   const wait = (): CallerWait => ({
-    signal: undefined,
+    signal: new AbortController().signal,
     receivedAt: Date.now(),
     stream: { writeLine: (line) => lines.push(line) },
   });
@@ -117,7 +117,7 @@ async function setUp(resumes: (Outcome | Error)[] = []) {
 
 describe("the run id of a run whose caller sent a trace id", () => {
   const traced = (trace: string | undefined): CallerWait => ({
-    signal: undefined,
+    signal: new AbortController().signal,
     receivedAt: Date.now(),
     stream: { writeLine: () => {}, trace },
   });

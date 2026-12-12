@@ -65,7 +65,7 @@ function setUp(options: Options = {}) {
       callback: null,
     },
     call: { type: "tool", name: "getWorkouts" },
-    signal: undefined,
+    signal: new AbortController().signal,
     receivedAt: Date.now(),
     finish: (outcome) => {
       const result = outcome.status === "returned" ? outcome.value : undefined;

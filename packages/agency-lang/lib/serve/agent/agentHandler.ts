@@ -74,8 +74,10 @@ export type AgentRequest = {
   address: string;
   /** Aborted when the caller's connection closes. A call that is waiting
    *  for its owner's answer is dropped then, and a later answer runs
-   *  nothing. An app with its own listener passes its own signal. */
-  signal?: AbortSignal;
+   *  nothing. An app with its own listener passes its own signal.
+   *  Required: a call waits for as long as its caller does, so this is
+   *  the only thing that ends a wait for a caller that has gone. */
+  signal: AbortSignal;
   /** Called when a tool or a chat turn starts to run. Every reply after
    *  that is a 200, so a listener may send its headers then and keep the
    *  reply alive while the run works or waits for its owner

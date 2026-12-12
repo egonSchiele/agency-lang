@@ -294,6 +294,7 @@ describe("chat with an agent", () => {
           body: { message },
           connection,
           address: "10.0.0.2",
+          signal: new AbortController().signal,
           onRunStarted: () => {
             started[which] += 1;
           },

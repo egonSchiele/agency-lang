@@ -934,9 +934,13 @@ have no limit on their total time. The caller fails one only when its
 body brings no byte for `SILENCE_LIMIT_MS`, 90 seconds
 (`replyLimit.ts`), which is four missed beats: an agent that died, or a
 network that dropped. The clock starts when the headers arrive and
-starts again with every chunk, a space included. Before the headers the
-wait is the platform's, 300 seconds on Node. The failure is "The agent
-at `…` stopped answering.", on the plain path and the streamed one. The
+starts again with every chunk read, a space included. Before the headers
+the wait is the platform's, 300 seconds on Node. The failure is "The
+agent at `…` stopped answering.", on the plain path and the streamed
+one. A reply whose connection drops after its headers arrived, as when
+the agent's process is killed, fails at once with "The agent at `…`
+stopped before its reply was whole.", on both paths too. "Could not
+reach an agent" is kept for a request that got no headers at all. The
 handshake requests (Connect, List, Describe, Check, a decision) keep a
 total limit of 30 seconds instead: a request has one limit or the other,
 never neither. An agent that is alive and stuck still beats, so nothing
@@ -1562,7 +1566,11 @@ and `streamLines.ts`. The other agent wrote every byte:
 | A plain JSON reply | Reads it as a call with no lines. An agent built before scopes, and one that gave this connection none, answer this way. |
 
 `OpenCall.lines` reads the body as it is asked for the next line, so a
-caller that is slow to act on lines slows the read. `OpenCall.end`
+caller that is slow to act on lines slows the read. The silence limit
+counts from the last chunk read, not the last one that arrived, so a
+caller that waits on one line for 90 seconds fails the call while the
+agent is still beating. `follow` in `remoteRun.ts` hands each line on
+without waiting for it, so nothing does this today. `OpenCall.end`
 settles once `lines` has been read to its end.
 
 Easy to miss:

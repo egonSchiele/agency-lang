@@ -4,6 +4,7 @@
 
 - **`PausedCall.deadline` and the `"deadline"` reason of `onPausedCallEnded` are removed** from `agency-lang/serve`. A paused call waits for its owner until the owner answers or the caller hangs up, so `onPausedCallEnded` is called only with `"callerLeft"`. A host that set a timer from `deadline` should drop it.
 - **The `waitLimitMs` option of `createAgentHandler` is removed.**
+- **A server of your own that keeps a reply alive must send something at least every 90 seconds once its headers have gone.** Before, Node's own limit of 300 seconds was the bound, so a server that sent its headers early and a space every two minutes worked. Its callers now fail with "The agent at … stopped answering." `agency listen` sends a space every 20 seconds.
 - **`AgentRequest.signal` is required.** A server of your own that passes requests to `agent.handle` must pass a signal that aborts when the caller's connection closes. With no time limit, it is the only thing that ends a wait for a caller that has gone. `startListener` and `listen` already pass one.
 
 ### Connecting agents

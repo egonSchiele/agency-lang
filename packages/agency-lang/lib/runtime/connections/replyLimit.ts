@@ -15,7 +15,12 @@ export type ReplyLimit = {
   kind: "timedOut" | "silent";
   /** The body to read in place of the response's. Under a silence limit
    *  the clock starts when this is called, which is when the headers
-   *  have arrived, and starts again with each chunk. */
+   *  have arrived, and starts again with each chunk that is read. A chunk
+   *  that has arrived and is not yet read does not count: a reader that
+   *  stops reading for longer than the limit fails the request while the
+   *  agent is still sending its beat. So a reader must keep reading, and
+   *  hand each line on without waiting for what is done with it, as
+   *  `follow` in `remoteRun.ts` does. */
   read: (body: ReadableStream<Uint8Array>) => ReadableStream<Uint8Array>;
   /** Stops the clock. Call it once the request is over, however it ended,
    *  so no timer outlives it. */

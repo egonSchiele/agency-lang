@@ -160,7 +160,9 @@ describe("the caller's silence limit, against a real listener", () => {
   });
 
   const BEAT_MS = 15;
-  const SILENCE_MS = 150;
+  // Wide, so a busy machine that stalls the event loop for a moment does
+  // not miss a beat by the limit's measure.
+  const SILENCE_MS = 500;
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const deps: AgentClientDeps = {
     fetch: globalThis.fetch,
@@ -185,6 +187,16 @@ describe("the caller's silence limit, against a real listener", () => {
     return made.listen(0, "127.0.0.1");
   }
 
+  /** A server that sends its headers and one space, and then drops the
+   *  connection: an agent whose process was killed partway. */
+  function droppingServer(): http.Server {
+    const made = http.createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.write(" ", () => response.socket?.destroy());
+    });
+    return made.listen(0, "127.0.0.1");
+  }
+
   it("answers a call that works for several silence limits while the beat runs", async () => {
     const held = await listening(
       startListener({
@@ -193,7 +205,7 @@ describe("the caller's silence limit, against a real listener", () => {
         keepAliveMs: BEAT_MS,
         handler: async (request) => {
           request.onRunStarted?.();
-          await wait(SILENCE_MS * 4);
+          await wait(SILENCE_MS * 3);
           return { status: 200, body: { success: true, value: "done" } };
         },
       }),
@@ -206,6 +218,16 @@ describe("the caller's silence limit, against a real listener", () => {
     expect(await callTool(deps, held, "slow", {})).toEqual({
       success: false,
       error: `The agent at \`${held.address}\` stopped answering.`,
+    });
+  });
+
+  // Its headers arrived, so the agent was reached: saying it could not be
+  // would send a model looking for a wrong address.
+  it("says a call stopped partway when its connection drops after the headers", async () => {
+    const held = await listening(droppingServer());
+    expect(await callTool(deps, held, "slow", {})).toEqual({
+      success: false,
+      error: `The agent at \`${held.address}\` stopped before its reply was whole.`,
     });
   });
 

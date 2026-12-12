@@ -1,8 +1,7 @@
 // The silence limit on a call's reply, on a fake clock. A call has no limit
 // on its total time: it fails only when its reply goes quiet for
-// `SILENCE_LIMIT_MS`. The integration tests in
-// lib/serve/agent/listen.integration.test.ts run the same against a real
-// listener.
+// `SILENCE_LIMIT_MS`. The tests in lib/serve/agent/agentServer.test.ts run
+// the same against a real listener.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SILENCE_LIMIT_MS,
@@ -45,6 +44,8 @@ function writtenByHand(contentType: string, headersAfterMs = 0) {
     deps,
     write: (text: string) => body.enqueue(encoder.encode(text)),
     end: () => body.close(),
+    /** The connection drops, as when the agent's process is killed. */
+    drop: () => body.error(new TypeError("terminated")),
   };
 }
 
@@ -103,6 +104,18 @@ describe("a plain call", () => {
     reply.write(JSON.stringify({ success: true, value: "late" }));
     reply.end();
     expect(await result).toEqual({ success: true, value: "late" });
+  });
+
+  it("says it stopped partway when its connection drops after the headers", async () => {
+    const reply = writtenByHand("application/json");
+    const result = callTool(reply.deps, HELD, "work", {});
+    await beatFor(reply.write, 20 * 60 * 1000);
+    reply.drop();
+    expect(await result).toEqual({
+      success: false,
+      error: `The agent at \`${ADDRESS}\` stopped before its reply was whole.`,
+    });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

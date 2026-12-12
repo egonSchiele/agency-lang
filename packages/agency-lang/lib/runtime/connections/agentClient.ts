@@ -117,7 +117,10 @@ export type ConnectArgs = {
 
 type Answer =
   | { kind: "reply"; status: number; body: unknown }
+  /** Nothing answered: no headers arrived. */
   | { kind: "unreachable" }
+  /** The headers arrived, and the body broke off before it was whole. */
+  | { kind: "cutOff" }
   | { kind: ReplyLimit["kind"] };
 
 type RequestOptions = {
@@ -242,6 +245,16 @@ function limitFor(deps: AgentClientDeps, options: RequestOptions): ReplyLimit {
     : totalLimit(options.limitMs);
 }
 
+/** What a request that failed, for a reason other than the run's own
+ *  cancel, answers. A failure after the headers arrived is the agent
+ *  stopping partway, which a model must not read as a wrong address. */
+function failedAnswer(limit: ReplyLimit, headersArrived: boolean): Answer {
+  if (limit.signal.aborted) {
+    return { kind: limit.kind };
+  }
+  return headersArrived ? { kind: "cutOff" } : { kind: "unreachable" };
+}
+
 /** Sends one request and reads the reply as JSON. */
 export async function send(
   deps: AgentClientDeps,
@@ -250,13 +263,16 @@ export async function send(
 ): Promise<Answer> {
   const limit = limitFor(deps, options);
   const signal = AbortSignal.any([deps.signal, limit.signal]);
+  let headersArrived = false;
   try {
-    return await jsonAnswer(await request(deps, address, { ...options, signal }), limit);
+    const response = await request(deps, address, { ...options, signal });
+    headersArrived = true;
+    return await jsonAnswer(response, limit);
   } catch (error) {
     if (deps.signal.aborted) {
       throw error;
     }
-    return limit.signal.aborted ? { kind: limit.kind } : { kind: "unreachable" };
+    return failedAnswer(limit, headersArrived);
   } finally {
     limit.stop();
   }
@@ -386,6 +402,10 @@ export async function openConnection(
   return { success: true, connection, held };
 }
 
+/** The failure of a reply that broke off after its headers arrived. */
+const cutOff = (address: string): ClientFailure =>
+  fail(`The agent at \`${address}\` stopped before its reply was whole.`);
+
 /** The failure of a request its limit ended. */
 function limitFailure(kind: ReplyLimit["kind"], address: string): ClientFailure {
   return kind === "timedOut"
@@ -394,11 +414,15 @@ function limitFailure(kind: ReplyLimit["kind"], address: string): ClientFailure 
 }
 
 /** The failure for an answer that every later message can get: nothing
- *  answered, the time ran out, the reply went silent, or the other side
- *  no longer knows the connection. Null for any other answer. */
+ *  answered, the reply broke off, the time ran out, the reply went
+ *  silent, or the other side no longer knows the connection. Null for any
+ *  other answer. */
 function commonFailure(answer: Answer, address: string): ClientFailure | null {
   if (answer.kind === "unreachable") {
     return fail(`Could not reach an agent at \`${address}\`.`);
+  }
+  if (answer.kind === "cutOff") {
+    return cutOff(address);
   }
   if (answer.kind !== "reply") {
     return limitFailure(answer.kind, address);
@@ -725,7 +749,10 @@ export function isCallFailure(ending: CallEnding): ending is ClientFailure {
 
 export type OpenCall = {
   /** Each line that is not the last, in order, as it arrives. A
-   *  `callback` or usage line that cannot be read is skipped. */
+   *  `callback` or usage line that cannot be read is skipped. Keep
+   *  reading: the silence limit counts from the last chunk read, so a
+   *  reader that waits on a line for longer than the limit fails the call
+   *  (`replyLimit.ts`). */
   lines: AsyncIterable<StreamLine>;
   /** The `result` or `interrupted` line, or a failure when the reply
    *  ended with neither. It settles once `lines` has been read to its
@@ -772,7 +799,7 @@ function brokenOff(open: OpenRequest, error: unknown): ClientFailure {
   if (open.limit.signal.aborted) {
     return limitFailure(open.limit.kind, address);
   }
-  return fail(`The agent at \`${address}\` stopped before its reply was whole.`);
+  return cutOff(address);
 }
 
 /** Reads the lines of a streamed reply. Returns how the reply ended once
@@ -799,7 +826,7 @@ async function* readStream(
       yield read.line;
     }
   }
-  return fail(`The agent at \`${held.address}\` stopped before its reply was whole.`);
+  return cutOff(held.address);
 }
 
 function streamedCall(open: OpenRequest, body: ReadableStream<Uint8Array>): OpenCall {
@@ -872,8 +899,10 @@ async function openStream(
   const dropped = new AbortController();
   const signal = AbortSignal.any([deps.signal, limit.signal, dropped.signal]);
   let streams = false;
+  let headersArrived = false;
   try {
     const response = await request(deps, held.address, { ...options, signal });
+    headersArrived = true;
     if (isStream(response) && response.body !== null) {
       streams = true;
       return streamedCall({ deps, held, limit, dropped }, limit.read(response.body));
@@ -883,7 +912,7 @@ async function openStream(
     if (deps.signal.aborted) {
       throw error;
     }
-    return plainCall(plain(limit.signal.aborted ? { kind: limit.kind } : { kind: "unreachable" }));
+    return plainCall(plain(failedAnswer(limit, headersArrived)));
   } finally {
     // A stream is still being read. Its reader stops the limit when done.
     if (!streams) {

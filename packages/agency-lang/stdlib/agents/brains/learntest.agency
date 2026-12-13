@@ -1,20 +1,19 @@
 /** @module
-  @summary A trial brain: the minimal brain with `learn` on, so it can
-  learn new tools from Agency files on disk.
+  @summary A trial brain: the minimal brain with `learn`, so it can learn
+  new tools from Agency files on disk.
 
-  A brain of the Agency agent. It is the minimal brain with
-  `AgentSettings.learn` set, which adds one tool and a few lines to the
-  next model call (`std::agents/lib/learnTool`):
+  A brain of the Agency agent. It is the minimal brain with one more tool
+  and a few lines on the next model call (`std::agents/lib/learnTool`):
 
   - `learn` takes the path of an Agency file and the names of functions in
-    it, and continues the turn with those functions as tools.
+    it. The functions are offered as tools from the model's next step.
   - The lines say where the stdlib's Agency files are, and where the list
     of the ones worth learning is.
 
   The model finds a tool with its own `read` and `bash` tools, so the
   whole library costs a few lines of context until a tool is learned. Any
-  brain can offer `learn` the same way; this one exists so the trial keeps
-  its name.
+  caller can offer `learn` the same way: add `learnTools()` to its tools
+  and send `learnPrimer()`.
 
   The brain installs no handler. Reading the stdlib folder raises the
   ordinary read effects. `learn` raises `std::run` to inspect the file, and
@@ -23,8 +22,10 @@
   in one run share them.
 */
 import { minimalBrain } from "std::agents/brains/minimal"
-import { AgentSettings } from "std::agents/brains/settings"
-import { Attachment } from "std::thread"
+import { AgentSettings, promptFor } from "std::agents/brains/settings"
+import { learnPrimer, learnTools } from "std::agents/lib/learnTool"
+import { CODING_RULES } from "std::agents/lib/toolkits"
+import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
 
 export def learntestBrain(
   prompt: string | (string | Attachment)[],
@@ -39,5 +40,10 @@ export def learntestBrain(
   @param settings - The call's settings
   @param extraTools - Tools added to the brain's own
   """
-  return minimalBrain(prompt, { ...settings, learn: true }, extraTools)
+  // The minimal brain's prompt first, so the primer follows it, as it did
+  // when the minimal brain sent the primer itself. Its own
+  // ensureSystemMessage then finds the prompt already there.
+  ensureSystemMessage(promptFor(settings, CODING_RULES))
+  systemMessage(learnPrimer(), expires: "llmCall")
+  return minimalBrain(prompt, settings, [...learnTools(), ...extraTools])
 }

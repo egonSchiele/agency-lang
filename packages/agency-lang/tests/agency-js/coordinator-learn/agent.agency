@@ -1,10 +1,11 @@
-// The coordinator with `learn` on, driven by a scripted model in test.js:
-// `learn` carries on the turn with the coordinator's own tools plus the
-// new one.
+// The coordinator with `learn` among its extra tools, driven by a scripted
+// model in test.js. The coordinator passes its tools to llm() as a
+// function, so the request after the learn offers the new tool.
 import { coordinatorBrain } from "std::agents/brains/coordinator"
 import { AgentSettings } from "std::agents/brains/settings"
+import { learnTools } from "std::agents/lib/learnTool"
 
-def learnSettings(): AgentSettings {
+def settings(): AgentSettings {
   return {
     context: "",
     model: "",
@@ -15,13 +16,12 @@ def learnSettings(): AgentSettings {
     judgeProvider: "",
     imageModel: "",
     imageProvider: "",
-    coderTools: [],
-    learn: true
+    coderTools: []
   }
 }
 
 def answer(message: string): string {
-  const reply = coordinatorBrain(message, learnSettings(), [])
+  const reply = coordinatorBrain(message, settings(), learnTools())
   if (reply is success(text)) {
     return text
   }
@@ -36,9 +36,9 @@ node main() {
   }
 }
 
-// No handler: the learn's own std::run leaves the run with `learnFromFile`
-// on the stack, whose frame holds the coordinator's options builder as a
-// partial function. test.js answers it from a fresh copy of the program.
+// No handler: the learn's own std::run leaves the run paused inside the
+// `learn` tool call, with the coordinator's tool list saved on the loop's
+// frame. test.js answers it from a fresh copy of the program.
 node pausesAtTheLearn() {
   return answer("Learn the series tool again.")
 }

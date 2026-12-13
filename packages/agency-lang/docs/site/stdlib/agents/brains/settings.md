@@ -45,9 +45,6 @@ export type AgentSettings = {
   // the brain's own (`brainPrompt` in std::agents/agency returns it). A
   // trial brain's primer is not its prompt, and stays.
   systemPrompt?: string;
-  // Whether the main agent gets `learn`, which learns new tools as it works
-  // (std::agents/lib/learnTool). Missing means off.
-  learn?: boolean;
   // The file limits every file and shell tool the call hands out is bound
   // with (see "File limits" in docs/dev/stdlib/safe-bash.md). Missing means
   // none.
@@ -69,7 +66,7 @@ export type ModelChoice = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L70))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L67))
 
 ## Functions
 
@@ -89,7 +86,7 @@ Return the call's file limits, or no limits when it sets none.
 
 **Returns:** [FileLimits](../../index.md#filelimits)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L45))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L42))
 
 ### promptFor
 
@@ -109,7 +106,7 @@ Return the prompt a brain puts on the thread: the call's `systemPrompt`
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L54))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L51))
 
 ### commandJudgeFor
 
@@ -129,7 +126,7 @@ Return the judge for broad shell lines, or null when no judge model is
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L76))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L73))
 
 ### commandJudgeOf
 
@@ -147,4 +144,4 @@ Return the call's judge for broad shell lines, or null when it has none.
 
 **Returns:** `ModelChoice | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L93))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/settings.agency#L90))

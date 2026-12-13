@@ -8,8 +8,8 @@
   "absentBeforeLearning": true,
   "internalClockIsBound": true,
   "sameTurnOffered": true,
-  "handoffKeepsRequest": true,
-  "handoffKeepsGrounding": true,
+  "afterLearnKeepsRequest": true,
+  "afterLearnKeepsGrounding": true,
   "aliasCallRan": true,
   "nextTurnOffered": true,
   "nextTurnCallRan": true,
@@ -23,5 +23,5 @@
     "names": ["session_echo"]
   },
   "failedLearningReply": "learning failed; conversation continues",
-  "failedLearningStayedInCaller": true
+  "failedLearningReachedModel": true
 }

@@ -108,10 +108,10 @@ node failedLearns() {
 }
 
 // The inspection is approved here. The learned call's std::run gets no
-// answer, so the run pauses inside the learn handoff and test.js resumes it.
-// The caller passes a tool of its own, so the checkpoint holds a `learn`
-// tool with a function bound into it.
-node pausesInsideTheHandoff() {
+// answer, so the run pauses inside that call and test.js resumes it. The
+// caller passes a tool of its own, so the tool list saved on the loop's
+// frame holds it, beside the learned tool.
+node pausesInTheLearnedCall() {
   handle {
     const reply = turn("Learn the series tool and call it.", [learnedNames])
     return {

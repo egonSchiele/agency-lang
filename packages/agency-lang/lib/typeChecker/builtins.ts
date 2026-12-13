@@ -11,6 +11,8 @@ import {
 
 const anyArray = { type: "arrayType", elementType: ANY_T } as const;
 const stringArray = { type: "arrayType", elementType: string } as const;
+/** `() -> any[]`: what `llm()`'s `tools` accepts besides a list. */
+const toolListFunction: VariableType = { type: "blockType", params: [], returnType: anyArray };
 const messageArray: VariableType = {
   type: "arrayType",
   elementType: {
@@ -169,7 +171,9 @@ const llmOptionProperties: { key: string; value: VariableType }[] = [
       ],
     }),
   },
-  { key: "tools", value: optional(anyArray) },
+  // A list, or a function the tool loop calls for the list before the first
+  // request and after each round. See docs/dev/runtime/tool-lists.md.
+  { key: "tools", value: optional({ type: "unionType", types: [anyArray, toolListFunction] }) },
   // Seed the conversation: these messages are appended to the active thread
   // ahead of the prompt. See the `messages` handling in lib/runtime/prompt.ts.
   { key: "messages", value: optional(messageArray) },

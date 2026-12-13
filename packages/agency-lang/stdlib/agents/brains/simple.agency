@@ -4,7 +4,6 @@
 */
 import { AgentSettings, promptFor } from "std::agents/brains/settings"
 import { getGeneratedTools } from "std::agents/lib/learning"
-import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
 import { modelOptions } from "std::llm"
 import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
 
@@ -24,7 +23,6 @@ export def simpleBrain(
   @param extraTools - The tools the call offers
   """
   ensureSystemMessage(promptFor(settings, SIMPLE_PROMPT))
-  addLearnPrimer(settings)
   if (settings.context != "") {
     systemMessage(settings.context, expires: "llmCall")
   }
@@ -34,14 +32,20 @@ export def simpleBrain(
 
 export def simpleOptions(settings: AgentSettings, extraTools: any[]): any {
   """
-  Return the `llm` options of the simple brain: the main model, `learn`
-  when it is on, `extraTools`, and the tools learned in this run.
+  Return the `llm` options of the simple brain: the main model,
+  `extraTools`, and the tools learned in this run.
 
   @param settings - The call's settings
   @param extraTools - The caller's tools
   """
   return {
     ...modelOptions(settings.model, settings.provider),
-    tools: [...learnToolFor(simpleOptions, settings, extraTools), ...extraTools, ...getGeneratedTools()]
+    tools: simpleToolList.partial(extraTools: extraTools)
   }
+}
+
+/** Passed to `llm` as a function, so the loop asks for the list again after
+  each round and a tool learned in a round is offered in the next one. */
+def simpleToolList(extraTools: any[]): any[] {
+  return [...extraTools, ...getGeneratedTools()]
 }

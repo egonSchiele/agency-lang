@@ -55,19 +55,24 @@ const failed = await failedBatches();
 const failedTurn = await failedLearningTurn();
 const toolIn = (index) => requests[index]?.tools.find((tool) => tool.name === "session_seriesInfo");
 const contains = (index, text) => JSON.stringify(requests[index]?.messages).includes(text);
+const lastToolResult = (index) =>
+  JSON.stringify(
+    (requests[index]?.messages ?? []).filter((message) => message.role === "tool").at(-1)?.content ?? "",
+  );
 writeFileSync("__result.json", JSON.stringify({
   data: result.data,
   requestCount: requests.length,
   absentBeforeLearning: toolIn(0) === undefined,
   internalClockIsBound: requests[0].tools.find((tool) => tool.name === "learnTools").schema.properties.turnStart === undefined,
   sameTurnOffered: toolIn(1)?.schema.properties.seriesId.type === "string",
-  handoffKeepsRequest: contains(1, "ORIGINAL-REQUEST-MARKER"),
-  handoffKeepsGrounding: contains(1, "SESSION-TOOLS-GROUNDING"),
+  afterLearnKeepsRequest: contains(1, "ORIGINAL-REQUEST-MARKER"),
+  afterLearnKeepsGrounding: contains(1, "SESSION-TOOLS-GROUNDING"),
   aliasCallRan: contains(2, "series:UNRATE"),
   nextTurnOffered: toolIn(3) !== undefined,
   nextTurnCallRan: contains(4, "series:GDP"),
   freshCount: fresh.data,
   failedBatches: failed.data,
   failedLearningReply: failedTurn.data,
-  failedLearningStayedInCaller: contains(6, "learnTools stopped before finishing") && contains(6, "missing"),
+  // learnTools is an ordinary tool: its failure is the tool's result.
+  failedLearningReachedModel: lastToolResult(6).includes("missing"),
 }, null, 2));

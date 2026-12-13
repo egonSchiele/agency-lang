@@ -5,7 +5,7 @@
  * See docs/dev/stdlib/fetch-cache.md.
  */
 import type { Run } from "./asyncContext.js";
-import type { StateStack } from "./state/stateStack.js";
+import { currentToolCall, type ToolCallRecord } from "./toolCallRecord.js";
 
 /** One fetched URL: how the model spelled it, which tool fetched it, the
  *  thread whose conversation it was fetched for, the fetch's number in
@@ -80,38 +80,8 @@ function isCacheable(request: FetchRequest): boolean {
   return request.method.toUpperCase() === "GET" && request.body == null && noHeaders;
 }
 
-/** Where the tool loop records what it knows about a tool call: on the
- *  call's branch stack, which the body reads as `run.toolInvocationStack`.
- *  The body runs on a thread store of its own (`invokeOnFreshThreadStore`),
- *  so it cannot find the conversation its result goes to by itself. */
-const TOOL_CALL_KEY = "fetchCacheToolCall";
-
 /** The module the three fetch functions are compiled from. */
 const HTTP_MODULE = "stdlib/http.agency";
-
-/** What the loop records for one tool call: the threads whose messages
- *  the call's result will sit among (the conversation's thread and its
- *  ancestors, nearest first, from `ThreadStore.lineageOf`), and which
- *  function the model called. */
-export type ToolCallRecord = {
-  conversation: string[];
-  tool: { module: string; registeredName: string };
-};
-
-/** Record a tool call on its branch stack: the function the model called
- *  and the conversation its result goes to. The tool loop calls this
- *  before it invokes the tool. */
-export function recordToolCall(
-  branchStack: StateStack,
-  tool: { module: string; registeredName: string },
-  conversation: string[],
-): void {
-  const record: ToolCallRecord = {
-    conversation,
-    tool: { module: tool.module, registeredName: tool.registeredName },
-  };
-  branchStack.other[TOOL_CALL_KEY] = record;
-}
 
 /** The tool call this fetch is, when the fetch function itself is the
  *  tool the model called, or null. Null outside a tool call: a program
@@ -121,8 +91,8 @@ export function recordToolCall(
  *  connector that reads an API through `fetchJSON` expects JSON back,
  *  and the model called the connector, not the fetch. */
 function directToolCall(run: Run, request: FetchRequest): ToolCallRecord | null {
-  const record = run.toolInvocationStack?.other[TOOL_CALL_KEY] as ToolCallRecord | undefined;
-  if (record === undefined) return null;
+  const record = currentToolCall(run);
+  if (record === null) return null;
   const { module, registeredName } = record.tool;
   return module === HTTP_MODULE && registeredName === request.tool ? record : null;
 }

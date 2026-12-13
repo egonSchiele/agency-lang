@@ -33,9 +33,6 @@ export type AgentSettings = {
   // the brain's own (`brainPrompt` in std::agents/agency returns it). A
   // trial brain's primer is not its prompt, and stays.
   systemPrompt?: string;
-  // Whether the main agent gets `learn`, which learns new tools as it works
-  // (std::agents/lib/learnTool). Missing means off.
-  learn?: boolean;
   // The file limits every file and shell tool the call hands out is bound
   // with (see "File limits" in docs/dev/stdlib/safe-bash.md). Missing means
   // none.

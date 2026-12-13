@@ -271,7 +271,7 @@ Other process docs:
 - `docs/dev/runtime/expiring-messages.md` — Messages the runtime adds to a thread and later removes, who owns each one, and when it expires.
 - `docs/dev/runtime/trace.md` — Execution traces: a checkpoint per step, written to a file the debugger can replay.
 - `docs/dev/runtime/trusted-modules.md` — The `sandbox.trustedModules` config: how a trusted module is compiled and loaded, and how a child process gets the list.
-- `docs/dev/runtime/tool-lists.md` — The checks on an `llm()` call's tool list, and hidden tools: `setHiddenTools`, what is sent, and how the switches are recorded.
+- `docs/dev/runtime/tool-lists.md` — An `llm()` call's `tools:` as a list or a function, the checks every list gets, and hidden tools (`setHiddenTools`).
 
 ### Compiler and type checker
 

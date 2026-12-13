@@ -1,0 +1,81 @@
+// `tools:` as a function, driven by a scripted model in test.js. The loop
+// calls the function before the first request and after each round.
+
+// How many times the list function ran, and the tools a tool added.
+let listCalls: number = 0
+let added: any[] = []
+
+def getWeather(city: string): string {
+  """
+  Get the current weather for a city.
+  """
+  return "${city}: 18C"
+}
+
+def getWeatherAfterApproval(city: string): string {
+  """
+  Get the current weather for a city, after the user approves.
+  """
+  const answer = interrupt("approve the weather call")
+  return "${city}: 18C"
+}
+
+def addWeather(): string {
+  """
+  Add the weather tool.
+  """
+  added = [getWeather]
+  return "added"
+}
+
+def addPausingWeather(): string {
+  """
+  Add the weather tool that asks first.
+  """
+  added = [getWeatherAfterApproval]
+  return "added"
+}
+
+def growingTools(): any[] {
+  listCalls = listCalls + 1
+  return [addWeather, addPausingWeather, ...added]
+}
+
+// A list that grows: the request after the round that called addWeather
+// offers getWeather, and its call runs.
+node grows() {
+  const reply: string = llm("weather in Oslo", tools: growingTools)
+  return { reply: reply, listCalls: listCalls }
+}
+
+// A pause in round 2's tool. The resume finishes round 2 from the saved
+// list, so the function runs once more after round 2 and not again for it.
+node pausesLater() {
+  const reply: string = llm("weather in Oslo", tools: growingTools)
+  return { reply: reply, listCalls: listCalls }
+}
+
+def pausingList(): any[] {
+  const answer = interrupt("pick the tools")
+  return [getWeather]
+}
+
+// The list function pauses before the first request; the resume continues
+// it from its interrupt line.
+node listPauses() {
+  const reply: string = llm("weather in Oslo", tools: pausingList)
+  return reply
+}
+
+def failingList(): any[] {
+  return failure("no tools today")
+}
+
+// A failure from the list function ends the llm() call with it.
+node listFails() {
+  const reply = llm("weather in Oslo", tools: failingList)
+  if (reply is failure) {
+    return "failed: ${reply.error}"
+  }
+  return "no failure"
+}

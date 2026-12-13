@@ -2,7 +2,7 @@ import {
   main,
   stdlibPath,
   failedLearns,
-  pausesInsideTheHandoff,
+  pausesInTheLearnedCall,
   approve,
   hasInterrupts,
   respondToInterrupts,
@@ -38,7 +38,7 @@ const script = [
   "missing file; conversation continues",
   { name: "learn", args: { file: collide, names: ["read"] } },
   "name taken; conversation continues",
-  // pausesInsideTheHandoff
+  // pausesInTheLearnedCall
   { name: "learn", args: { file: series, names: ["seriesInfo"] } },
   { name: "seriesInfo", args: { seriesId: "UNRATE" } },
   "answer after resume",
@@ -84,7 +84,7 @@ const contains = (index, text) => JSON.stringify(requests[index]?.messages).incl
 const learned = await main();
 const fromStdlib = await stdlibPath();
 const failed = await failedLearns();
-const paused = await pausesInsideTheHandoff();
+const paused = await pausesInTheLearnedCall();
 const pausedOnce = hasInterrupts(paused.data) && paused.data.length === 1;
 const requestsBeforeResume = requests.length;
 const resumed = pausedOnce
@@ -99,10 +99,10 @@ writeFileSync(
       firstTools: requests[0].tools.map((tool) => tool.name),
       learnParameters: Object.keys(toolIn(0, "learn").schema.properties),
       sameTurnOffered: toolIn(1, "seriesInfo")?.schema.properties.seriesId.type === "string",
-      handoffKeepsRequest: contains(1, "ORIGINAL-REQUEST-MARKER"),
-      handoffKeepsPrimer: contains(1, "You can gain tools"),
-      handoffKeepsContext: contains(1, "CALLER-CONTEXT-MARKER"),
-      handoffKeepsLearn: toolIn(1, "learn") !== undefined,
+      afterLearnKeepsRequest: contains(1, "ORIGINAL-REQUEST-MARKER"),
+      afterLearnKeepsPrimer: contains(1, "You can gain tools"),
+      afterLearnKeepsContext: contains(1, "CALLER-CONTEXT-MARKER"),
+      afterLearnKeepsLearn: toolIn(1, "learn") !== undefined,
       learnedCallRan: contains(2, "series:UNRATE"),
       nextTurnOffered: toolIn(3, "seriesInfo") !== undefined,
       nextTurnCallRan: contains(4, "series:GDP"),

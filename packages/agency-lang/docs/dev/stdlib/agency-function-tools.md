@@ -183,15 +183,12 @@ checkpoints. Rebuilding from records makes a between-turn restore use
 the saved prepared program, even if the original source files disappear.
 A fresh run starts with empty program and record arrays.
 
-The coordinator's `learnTools` is a handoff. It learns the functions and
-continues the caller's conversation with a freshly assembled tool list.
-It uses the same model and memory options as the main agent. When that
-continuation finishes, `endTurn()` returns its answer to the caller. A
-failed learning request returns its failure to the ordinary loop.
-The scripted spike confirmed that the continuation sees the original
-request and system prompt, calls the new tool in the same turn, and
-leaves it available on the next user turn. No tool-loop refresh was
-needed.
+The coordinator's `learnTools` and the `learn` tool are ordinary tools.
+Each brain passes its tools to `llm` as a function that ends with
+`...getGeneratedTools()`, and the tool loop calls it again after each
+round, so the request after a learn offers the learned tools in the same
+turn (`docs/dev/runtime/tool-lists.md`). A failed learning request
+returns its failure to the model like any failed tool call.
 
 ## Checkpoints during a call
 

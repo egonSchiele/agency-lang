@@ -1,0 +1,13 @@
+{
+  "grew": { "reply": "grew", "listCalls": 3 },
+  "firstOffersWeather": false,
+  "secondOffersWeather": true,
+  "pausedLater": true,
+  "listPaused": true,
+  "listPausedBeforeAnyRequest": true,
+  "failed": "failed: no tools today",
+  "weatherRan": true,
+  "resumedLater": { "reply": "resumed later", "listCalls": 3 },
+  "resumedList": "list resumed",
+  "listRequestOffersWeather": true
+}

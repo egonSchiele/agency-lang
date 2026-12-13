@@ -8,7 +8,6 @@
 import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { modelOptions } from "std::llm"
 import { getGeneratedTools } from "std::agents/lib/learning"
-import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
 import { agencyCodeAgent, codeAgent } from "std::agents/brains/coordinator/code"
 import { explorerAgent } from "std::agents/brains/coordinator/explorer"
 import { generateImageFile, viewImageFile } from "std::agents/brains/coordinator/images"
@@ -145,9 +144,8 @@ def routeFor(
 export def coordinatorOptions(turnStart: any, settings: AgentSettings, extraTools: any[]): any {
   """
   Return the `llm` options of the coordinator's own call: the chat model,
-  its tools, `learn` when it is on, `extraTools`, and the tools
-  learned in this run. `learn` gets this function with `turnStart` bound,
-  so the call it makes after learning keeps the same clock.
+  and its tools as a function that returns the coordinator's tools,
+  `extraTools`, and the tools learned in this run.
 
   @param turnStart - When the turn started
   @param settings - The call's settings
@@ -156,13 +154,23 @@ export def coordinatorOptions(turnStart: any, settings: AgentSettings, extraTool
   return {
     ...modelOptions(settings.model, settings.provider),
     memory: true,
-    tools: [
-      ...coordinatorTools(settings, turnStart),
-      ...learnToolFor(coordinatorOptions.partial(turnStart: turnStart), settings, extraTools),
-      ...extraTools,
-      ...getGeneratedTools(),
-    ]
+    tools: coordinatorToolList.partial(turnStart: turnStart, settings: settings, extraTools: extraTools)
   }
+}
+
+/** The coordinator's tools. Passed to `llm` as a function, so the loop asks
+  for the list again after each round and a tool learned in a round is
+  offered in the next one. */
+export def coordinatorToolList(turnStart: any, settings: AgentSettings, extraTools: any[]): any[] {
+  """
+  Return the coordinator's tools: its own, `extraTools`, and the tools
+  learned in this run.
+
+  @param turnStart - When the turn started
+  @param settings - The call's settings
+  @param extraTools - Tools added to the coordinator's own
+  """
+  return [...coordinatorTools(settings, turnStart), ...extraTools, ...getGeneratedTools()]
 }
 
 export def coordinatorBrain(
@@ -206,7 +214,6 @@ export def coordinatorBrain(
   } else {
     // The coordinator holds the whole conversation and makes every
     // routing decision.
-    addLearnPrimer(settings)
     const reply: string = llm(prompt, coordinatorOptions(turnStart, settings, extraTools))
     result = success(reply)
   }

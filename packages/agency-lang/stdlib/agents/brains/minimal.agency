@@ -8,29 +8,33 @@ import { AgentSettings, commandJudgeOf, fileLimitsOf, promptFor } from "std::age
 import { modelOptions } from "std::llm"
 import { AGENT_SPILL_OVER } from "std::agents/lib/shared"
 import { getGeneratedTools } from "std::agents/lib/learning"
-import { addLearnPrimer, learnToolFor } from "std::agents/lib/learnTool"
 import { codingFileAndShellTools, CODING_RULES } from "std::agents/lib/toolkits"
 import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
+
+/** Passed to `llm` as a function, so the loop asks for the list again after
+  each round and a tool learned in a round is offered in the next one. */
+def minimalToolList(settings: AgentSettings, extraTools: any[]): any[] {
+  return [
+    ...codingFileAndShellTools(commandJudgeOf(settings), fileLimitsOf(settings)),
+    ...extraTools,
+    ...getGeneratedTools(),
+  ]
+}
 
 /** A brain built on this one calls this for an `llm` call of its own, so
   the call gets the same model, tools, and spill limit as `minimalBrain`'s. */
 export def minimalOptions(settings: AgentSettings, extraTools: any[]): any {
   """
   Return the `llm` options of the minimal brain: the main model, the four
-  coding tools, `learn` when it is on, `extraTools`, and the tools learned
-  in this run, and the spill limit.
+  coding tools, `extraTools`, and the tools learned in this run, and the
+  spill limit.
 
   @param settings - The call's settings
   @param extraTools - Tools added to the four
   """
   return {
     ...modelOptions(settings.model, settings.provider),
-    tools: [
-      ...codingFileAndShellTools(commandJudgeOf(settings), fileLimitsOf(settings)),
-      ...learnToolFor(minimalOptions, settings, extraTools),
-      ...extraTools,
-      ...getGeneratedTools(),
-    ],
+    tools: minimalToolList.partial(settings: settings, extraTools: extraTools),
     spillToolResultsOver: AGENT_SPILL_OVER
   }
 }
@@ -49,7 +53,6 @@ export def minimalBrain(
   @param extraTools - Tools added to the four
   """
   ensureSystemMessage(promptFor(settings, CODING_RULES))
-  addLearnPrimer(settings)
   if (settings.context != "") {
     systemMessage(settings.context, expires: "llmCall")
   }

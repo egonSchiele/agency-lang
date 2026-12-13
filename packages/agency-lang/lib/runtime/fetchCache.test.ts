@@ -4,10 +4,10 @@ import {
   FETCH_CACHE_MODULE,
   MAX_CACHED_CHARS,
   normalizeFetchUrl,
-  recordToolCall,
   recordFetch,
   type FetchRequest,
 } from "./fetchCache.js";
+import { recordToolCall } from "./toolCallRecord.js";
 import { MessageThread } from "./state/messageThread.js";
 import { inFrameOf, makeMockCtx } from "./__tests__/testHelpers.js";
 import { runAsToolInvocation } from "./toolInvocation.js";
@@ -40,7 +40,12 @@ function inToolCall<T>(
     registeredName: "fetchMarkdown",
   },
 ): Promise<T> {
-  recordToolCall(run.stack, tool, run.threads.lineageOf(thread));
+  recordToolCall(run.stack, {
+    conversation: run.threads.lineageOf(thread),
+    tool,
+    offered: [],
+    hidden: [],
+  });
   return runAsToolInvocation(run, run.stack, fn);
 }
 

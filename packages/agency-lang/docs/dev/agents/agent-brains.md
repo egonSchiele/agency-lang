@@ -446,14 +446,14 @@ costs context on every call. This brain is given five tools and is told
 where more are.
 
 `learntestBrain` in `stdlib/agents/brains/learntest.agency` is the minimal
-brain with `AgentSettings.learn` on. Any brain offers the same tool when
-`learn` is on (see "`learn` on any brain" below); this brain keeps the
-trial's name. With it on, a brain has one more tool and four sentences on
-its next model call:
+brain with `learnTools()` added to its tools and `learnPrimer()` sent
+before the call. Any caller can offer `learn` the same way (see "`learn`
+on any brain" below); this brain keeps the trial's name. It has one more
+tool and four sentences on its next model call:
 
 - `learn(file, names)` takes the path of an Agency file and the names of
-  functions in it. Those functions become tools for the rest of the
-  conversation.
+  functions in it. Those functions are offered as tools from the model's
+  next step, for the rest of the conversation.
 - The sentences give the path of the stdlib's Agency files and the path
   of `stdlib/agents/prompts/learnable-tools.md`, which lists the modules
   worth learning, one per line.
@@ -471,12 +471,11 @@ hnStories ...
 It is built on the minimal brain so that it can be benchmarked against
 it: the two differ only in the tool and the sentences.
 
-- **`learn` is a handoff.** The tool list of a running `llm` call is
-  fixed, so a tool learned during a call cannot join it. `learnFromFile`
-  (`stdlib/agents/lib/learnTool.agency`) learns, makes its own `llm` call
-  on the caller's thread with the longer tool list, and calls `endTurn()`.
-  That call uses the options builder the brain bound when it offered the
-  tool, so the model keeps every tool it had.
+- **`learn` is an ordinary tool.** Every brain passes its tools to `llm`
+  as a function that ends with `...getGeneratedTools()`. The tool loop
+  calls that function again after each round, so the request after the
+  round in which `learn` ran offers the learned tools
+  (`docs/dev/runtime/tool-lists.md`).
 - **The path rules** are in `_learnSource` (`lib/stdlib/learnSource.ts`).
   A leading `~` is expanded. A relative path is looked up in the agent's
   working directory, then in the stdlib folder, so the model can pass a
@@ -489,12 +488,16 @@ it: the two differ only in the tool and the sentences.
 - **Only a `.agency` file is accepted.** `learn` reads and parses the file
   in the agent's own process before it raises its first interrupt. The
   rule limits that read to Agency source files.
-- **A name already in the model's tools is refused.** `wikipedia` and
-  `web/search` both export `search`, so a model that learned one cannot
-  learn the other. The check is by name alone, so it cannot tell the same
-  function from another one with that name. The message for a learned
-  name says both: call the tool if it is the one you want, and a second
-  function with that name cannot be learned.
+- **A name already taken is refused.** `wikipedia` and `web/search` both
+  export `search`, so a model that learned one cannot learn the other.
+  `learn` checks the names its call offers (`offeredToolNames()`), the
+  names already learned, and the names in the thread's hidden tools
+  (`hiddenToolNames()`). A learned tool is a new function, so one with a
+  hidden tool's name would make the next request fail its duplicate-name
+  check. The check is by name alone, so it cannot tell the same function
+  from another one with that name. The message for a learned name says
+  both: call the tool if it is the one you want, and a second function
+  with that name cannot be learned.
 - **An empty `names` list is refused.** The library's `learn` takes it to
   mean every public function, which would add a whole module to the
   context.
@@ -515,23 +518,19 @@ it: the two differ only in the tool and the sentences.
 
 ## `learn` on any brain, and the run's learned tools
 
-- **`AgentSettings.learn`** (and `agencyAgent`'s `learn`) turns `learn` on
-  for the brain's main agent. Each brain adds `learnToolFor(optionsFor,
-  settings, extraTools)` to its own tool list, binding its own options
-  builder as `optionsFor`: `minimalOptions`, `simpleOptions`, or
-  `coordinatorOptions` with `turnStart` bound, so the call after a learn
-  keeps the coordinator's clock. There is no table of brains; a new brain
-  binds its own builder.
-- **The primer expires with the next call** (`addLearnPrimer`, a system
-  message with `expires: "llmCall"`). Turning `learn` off between turns
-  takes it away. It is still there for the handoff's own call, which runs
-  inside the call that offered `learn`.
-- **The agent's own `learnTools` handoff** (`cliTools.agency`, a tool with
-  a namespace) builds its continued call from `coordinatorOptions`, with
-  the CLI tools as the caller's, so a model that uses it keeps `learn` and
-  every other tool for the rest of the turn.
+- **A caller offers `learn`.** No brain builds it. A caller adds
+  `...learnTools()` to the extra tools it passes, and sends
+  `learnPrimer()` as a system message with `expires: "llmCall"`, so the
+  primer goes away on a turn that does not offer `learn`.
+- **Each brain's tools are a function** bound with `.partial`:
+  `minimalToolList`, `simpleToolList`, and `coordinatorToolList`, which
+  the options builders return as `tools:`. A tool learned in a round is
+  in the list the loop asks for after it.
+- **The agent's own `learnTools`** (`cliTools.agency`, a tool with a
+  namespace) is an ordinary tool too. It refuses the names offered and
+  hidden, and the coordinator offers what it learned from the next step.
 - **Every brain offers the run's learned tools,** after its own and the
-  caller's, whether `learn` is on or not. A caller can learn tools itself
+  caller's, whether `learn` is offered or not. A caller can learn tools itself
   with `learnSessionTools` and they reach the main agent. Subagents don't
   get them.
 - **The records name their source.** `learnedTools()` lists each learned

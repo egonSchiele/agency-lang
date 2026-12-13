@@ -46,10 +46,11 @@ import {
 } from "./promptRunner.js";
 import { withCallDepth } from "./callDepth.js";
 import { partitionIntrinsicCalls, runIntrinsicCall } from "./intrinsicTools.js";
-import { recordToolCall } from "./fetchCache.js";
+import { recordToolCall } from "./toolCallRecord.js";
+import { callOnBranch } from "./branchCall.js";
 import type { RunBatchResult } from "./runBatch.js";
 import { warnOnOversizedToolSchemas } from "./toolSchemaSize.js";
-import { assertNoHiddenNameClash, checkToolList } from "./toolList.js";
+import { assertNoHiddenNameClash, checkToolList, type CheckedToolList } from "./toolList.js";
 import { readHiddenCatalog, syncShownTools } from "./hiddenTools.js";
 import {
   computeGateVerdict,
@@ -251,15 +252,20 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   // frame) because it belongs to the CALLER, not to runPrompt's own frame.
   const destructiveSink: { __destructiveRan?: boolean } | undefined = args.destructiveSink;
 
-  const checkedTools = checkToolList(
-    args.clientConfig?.tools || [],
-    removedTools,
-    args.draftSchema,
-  );
-  const agencyFunctions: AgencyFunction[] = checkedTools.all;
-  let tools = checkedTools.definitions;
-  warnOnOversizedToolSchemas(ctx, run.log, tools);
-  let toolFunctions = checkedTools.offered;
+  // `tools:` is a list, or a function the loop calls for the list before
+  // the first request and after each round. The three values below are
+  // the current round's list; `useToolList` is the only place that sets
+  // them. See docs/dev/runtime/tool-lists.md.
+  const toolsOption: unknown = args.clientConfig?.tools;
+  const listFunction = AgencyFunction.isAgencyFunction(toolsOption) ? toolsOption : null;
+  const toolArray: unknown[] = listFunction === null ? ((toolsOption as unknown[]) ?? []) : [];
+  /** Every function in the list, removed ones included. `handlerFor` looks
+   *  a call's function up here. */
+  let agencyFunctions: AgencyFunction[] = [];
+  /** The functions still offered. */
+  let toolFunctions: AgencyFunction[] = [];
+  /** The definitions sent to the provider. */
+  let tools: Tool[] = [];
   // True when the round a request's tool calls would run as is past the
   // cap, which allows rounds 0 to roundLimit - 1; such a request offers no
   // hosted tools (toolsOffered, configOffered). The first request and a
@@ -396,8 +402,27 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   // The thread's hidden tools, from the function setHiddenTools gave it.
   // A plain call, on every entry, a resume included; never saved. See
   // readHiddenCatalog for why it is not a step and not a branch.
-  const hiddenCatalog = await readHiddenCatalog(run, messages, removedTools, args.draftSchema);
-  assertNoHiddenNameClash(toolFunctions, hiddenCatalog.offered);
+  let hiddenCatalog = await readHiddenCatalog(run, messages, removedTools, args.draftSchema);
+
+  /** `entries` checked, with no name shared with a different hidden tool. */
+  const checkedList = (entries: unknown[]): CheckedToolList => {
+    const checked = checkToolList(entries, removedTools, args.draftSchema);
+    assertNoHiddenNameClash(checked.offered, hiddenCatalog.offered);
+    return checked;
+  };
+  /** Make `entries` the list the loop offers and dispatches from. */
+  const useToolList = (entries: unknown[]): void => {
+    const checked = checkedList(entries);
+    agencyFunctions = checked.all;
+    toolFunctions = checked.offered;
+    tools = checked.definitions;
+    warnOnOversizedToolSchemas(ctx, run.log, tools);
+  };
+  /** The list the current round's request was sent with. For the function
+   *  form it is saved on the frame, so a resume reads the same list. */
+  const currentToolList = (): unknown[] =>
+    listFunction === null ? toolArray : (self.toolList ?? []);
+  useToolList(currentToolList());
 
   /** The ONE way this function snapshots the thread for checkpoint/resume.
    *
@@ -537,9 +562,11 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       }
     }
   };
-  /** Send the thread to the model and keep what it returned. */
-  const sendRequest = async (atCap: boolean): Promise<void> => {
-    const offered = toolsOffered(tools, atCap);
+  /** Send the thread to the model and keep what it returned. `definitions`
+   *  is the list the request offers: the current round's, unless the
+   *  request after a round sends the next round's. */
+  const sendRequest = async (atCap: boolean, definitions: Tool[] = tools): Promise<void> => {
+    const offered = toolsOffered(definitions, atCap);
     // Switch the thread's hidden tools to match this request. Skipped when
     // nothing is offered (the round cap, or a call with no tools): that
     // request sends no tools, and a "switch everything off" would stay in
@@ -570,6 +597,41 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     self.lastStopReason = result.stopReason ?? null;
     self.lastRequestOfferedTools = offered.length > 0;
     lastUsageKind = result.usageKind;
+  };
+
+  /** Call the list function on the branch `key` and hand its list to
+   *  `save`. It is called the way the tool batch is called, with no step
+   *  around it: a step whose body returns interrupts makes a checkpoint of
+   *  its own, beside the one `runBatch` makes for the same pause. A saved
+   *  list, or a saved failure, is what says the call finished. Returns
+   *  `stop` with what runToolLoop returns when the call paused or failed. */
+  const fetchToolList = async (
+    fn: AgencyFunction,
+    key: string,
+    save: (list: unknown[]) => void,
+  ): Promise<{ stop: false } | { stop: true; value: unknown }> => {
+    if (self.runnerState.toolListFailure === undefined) {
+      const outcome = await callOnBranch({ runner: pr, run, stack, key, fn });
+      if (outcome.kind === "interrupts") {
+        shouldRelease = false;
+        return { stop: true, value: outcome.interrupts };
+      }
+      if (!isFailure(outcome.value)) {
+        if (!Array.isArray(outcome.value)) {
+          throw new TypeError(
+            `The tools function ${fn.name} returned ${typeof outcome.value}, not a list of tools.`,
+          );
+        }
+        checkedList(outcome.value);
+        save(outcome.value);
+        return { stop: false };
+      }
+      self.runnerState.toolListFailure = outcome.value;
+    }
+    // The last request's charge may have crossed a limit, and this call
+    // has no next round to raise it at.
+    await pr.step("guardGate.final", guardGate);
+    return { stop: true, value: self.runnerState.toolListFailure };
   };
 
   /** The key of the messages that expire when this request returns. */
@@ -688,6 +750,18 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       messages.push(smoltalk.userMessage(prompt), callLabel);
       self.messagesJSON = snapshotThread();
     });
+    // The function form's first list. Once saved, a resume reads it from
+    // the frame and does not call the function again.
+    if (listFunction !== null && self.toolList === null) {
+      const fetched = await fetchToolList(listFunction, "toolList.initial", (list) => {
+        self.toolList = list;
+        self.toolNames = checkedList(list).all.map((fn) => fn.name);
+      });
+      if (fetched.stop) {
+        return fetched.value;
+      }
+      useToolList(currentToolList());
+    }
     // The initial request is a step so it is idempotent on resume
     // (re-entries after a later tool-batch bailout skip it).
     await requestStepWithTripRetry({ first: true }, async () => {
@@ -829,11 +903,17 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       let toolResult: any;
       ctx.enterToolCall();
       try {
-        // For the fetch cache: which function the model called, and the
-        // conversation the result goes to. The body runs on a thread store
-        // of its own and cannot see `messages`, so the loop records both
-        // on the stack the body reads as `run.toolInvocationStack`.
-        recordToolCall(branchStack, handler, args.run.threads.lineageOf(messages));
+        // Which function the model called, the conversation the result goes
+        // to, and the names offered and hidden, for the fetch cache,
+        // `offeredToolNames`, and `hiddenToolNames`. The body runs on a
+        // thread store of its own and cannot see them, so the loop records
+        // them on the stack the body reads as `run.toolInvocationStack`.
+        recordToolCall(branchStack, {
+          conversation: args.run.threads.lineageOf(messages),
+          tool: handler,
+          offered: tools.map((tool) => tool.name),
+          hidden: hiddenCatalog.definitions.map((tool) => tool.name),
+        });
         const invokeAsTool = (threadRun: Run) =>
           runAsToolInvocation(threadRun, branchStack, (toolRun) =>
             handler.invoke(toolRun, callFromOutside(namedArgs)),
@@ -1657,8 +1737,26 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           run.log.error({ errorType: "limitExceeded", message });
           return failure(message);
         }
-        tools = tools.filter((t) => !removedTools.includes(t.name));
-        toolFunctions = toolFunctions.filter((fn) => !removedTools.includes(fn.name));
+        // The function form's list for the next request, computed once
+        // every call of this round has finished and saved beside this
+        // round's list. This round's list stays current until the next
+        // request has gone out: a resume before then walks this round's
+        // calls again, and they must find their handlers. Skipped at the
+        // cap, where the next request offers no tools.
+        if (listFunction !== null && !atRoundCap(round + 1) && self.nextToolList === null) {
+          // A tool the round added (a learn) may be in the catalog now, so
+          // read the catalog again: then it is sent hidden, not at the
+          // front. Not saved; a resume reads it at entry.
+          hiddenCatalog = await readHiddenCatalog(run, messages, removedTools, args.draftSchema);
+          const fetched = await fetchToolList(listFunction, `round.${round}.toolList`, (list) => {
+            self.nextToolList = list;
+          });
+          if (fetched.stop) {
+            return fetched.value;
+          }
+        }
+        // Tools removed during the round leave what is offered.
+        useToolList(currentToolList());
 
         // The round boundary: after ALL tool results (provider adjacency
         // rules require the assistant's tool calls to be answered by
@@ -1676,7 +1774,20 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         // do NOT close/reopen it here — this round's promptCompletion
         // nests under the same span as the first round's.
         await requestStepWithTripRetry({ afterToolRound: round }, async () => {
-          await sendRequest(atRoundCap(round + 1));
+          const next: unknown[] | null = self.nextToolList;
+          await sendRequest(
+            atRoundCap(round + 1),
+            next === null ? tools : checkedList(next).definitions,
+          );
+          // The request went out with the next list, so it is now the
+          // current one. At the cap no next list was made, and the
+          // current list stays.
+          if (next !== null) {
+            self.toolList = next;
+            self.nextToolList = null;
+            self.toolNames = checkedList(next).all.map((fn) => fn.name);
+            useToolList(next);
+          }
           // Increment the round counter only after a successful LLM round,
           // so resume after a tool-batch interrupt re-enters the SAME round.
           self.toolCallRound = round + 1;

@@ -26,6 +26,7 @@ import { __call } from "../runtime/call.js";
 import { CostGuard, TimeGuard } from "../runtime/guard.js";
 import { AgencyFunction } from "../runtime/agencyFunction.js";
 import { isBlockName } from "../runtime/blockNames.js";
+import { currentToolCall } from "../runtime/toolCallRecord.js";
 import type { ModelUsage } from "../runtime/utils.js";
 import type { UsageEntry, UsageKind } from "../runtime/invocationUsage.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
@@ -362,6 +363,20 @@ export function _setHiddenTools(tools: unknown): void {
     );
   }
   currentRun().threads.getOrCreateActive().hiddenToolsFunction = tools;
+}
+
+/** Backs `std::thread.offeredToolNames`: the tools offered by the request
+ *  of the innermost tool call this code runs in, or none outside one. */
+export function _offeredToolNames(): string[] {
+  const frame = currentRunOrNone();
+  return frame ? (currentToolCall(frame)?.offered ?? []) : [];
+}
+
+/** Backs `std::thread.hiddenToolNames`: the hidden catalog of the thread
+ *  of the innermost tool call this code runs in, or none outside one. */
+export function _hiddenToolNames(): string[] {
+  const frame = currentRunOrNone();
+  return frame ? (currentToolCall(frame)?.hidden ?? []) : [];
 }
 
 /** Backs `std::thread.endTurn`. Marks the current tool invocation so the

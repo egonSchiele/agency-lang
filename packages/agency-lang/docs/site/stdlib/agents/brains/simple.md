@@ -15,7 +15,7 @@ tools of its own, on the caller's conversation thread.
 export static const SIMPLE_PROMPT = "You are a helpful assistant. Answer directly and concisely."
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/simple.agency#L11))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/simple.agency#L10))
 
 ## Functions
 
@@ -42,7 +42,7 @@ Answer one message with one LLM call. The call offers `extraTools` and
 
 **Returns:** `Result<string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/simple.agency#L13))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/simple.agency#L12))
 
 ### simpleOptions
 
@@ -50,8 +50,8 @@ Answer one message with one LLM call. The call offers `extraTools` and
 simpleOptions(settings: AgentSettings, extraTools: any[]): any
 ```
 
-Return the `llm` options of the simple brain: the main model, `learn`
-  when it is on, `extraTools`, and the tools learned in this run.
+Return the `llm` options of the simple brain: the main model,
+  `extraTools`, and the tools learned in this run.
 
 **Parameters:**
 
@@ -62,4 +62,4 @@ Return the `llm` options of the simple brain: the main model, `learn`
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/simple.agency#L35))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/simple.agency#L33))

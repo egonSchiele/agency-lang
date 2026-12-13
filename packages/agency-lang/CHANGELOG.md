@@ -1,3 +1,7 @@
+## Dec 13 2026 — v0.56.3
+
+Leave a hidden tool out of a request that does not offer it
+
 ## Dec 12 2026 — v0.56.2
 
 ### Breaking

@@ -777,7 +777,7 @@ Stage changes for commit.
 gitCommit(message: string, cwd: string = ""): string raises <std::git::commit>
 ```
 
-Create a commit from the staged changes.
+Create a commit from the staged changes. Repository hooks such as pre-commit do not run. Run the project's checks yourself before committing.
 
 **Parameters:**
 

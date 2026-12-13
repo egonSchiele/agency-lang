@@ -80,6 +80,11 @@ is never saved.
   and the function is given a new frame.
 - The function may not pause. A result with interrupts is an error that
   names the function, and so is a failure or a value that is not a list.
+- It runs as a callback body runs (`run.activeCallbacks`). The debugger
+  does not stop inside it, and an outside pause waits until it returns.
+  A stop there has no step address a resume could come back to, and it
+  would come back as an interrupt and fail the call.
+- A call with no tools does not read the catalog. It could never use it.
 - A catalog tool with the same name as a different offered function is an
   error. Two entries are the same function when they have the same
   registered name and module, so a `.partial()` or `.rename()` of a tool is

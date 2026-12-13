@@ -50,7 +50,7 @@ import { recordToolCall } from "./fetchCache.js";
 import type { RunBatchResult } from "./runBatch.js";
 import { warnOnOversizedToolSchemas } from "./toolSchemaSize.js";
 import { assertNoHiddenNameClash, checkToolList } from "./toolList.js";
-import { readHiddenCatalog, syncShownTools } from "./hiddenTools.js";
+import { NO_CATALOG, readHiddenCatalog, syncShownTools } from "./hiddenTools.js";
 import {
   computeGateVerdict,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
@@ -396,7 +396,12 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   // The thread's hidden tools, from the function setHiddenTools gave it.
   // A plain call, on every entry, a resume included; never saved. See
   // readHiddenCatalog for why it is not a step and not a branch.
-  const hiddenCatalog = await readHiddenCatalog(run, messages, removedTools, args.draftSchema);
+  // A call with no tools can never use the catalog, so it does not pay for
+  // reading it.
+  const hiddenCatalog =
+    agencyFunctions.length > 0
+      ? await readHiddenCatalog(run, messages, removedTools, args.draftSchema)
+      : NO_CATALOG;
   assertNoHiddenNameClash(toolFunctions, hiddenCatalog.offered);
 
   /** The ONE way this function snapshots the thread for checkpoint/resume.

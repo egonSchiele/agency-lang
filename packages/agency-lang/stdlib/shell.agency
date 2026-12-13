@@ -1,4 +1,4 @@
-import { applyAgentCwd } from "std::index"
+import { applyAgentCwd, getAgentCwd } from "std::index"
 import { isAbsolute } from "std::path"
 
 import {
@@ -221,6 +221,10 @@ export idempotent def ls(
   allowedPaths: string[] = [],
   useAgentCwd: boolean = false,
   respectGitignore: boolean = true,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::ls> {
   """
   List directory entries, optionally including subdirectories. A recursive
@@ -228,14 +232,25 @@ export idempotent def ls(
   anything .gitignore ignores. To list an ignored folder, pass it as dir.
   Narrow dir or raise maxResults when the listing reaches its limit.
 
-  @param allowedPaths - Restrict searches to these directories, or leave empty for no restriction.
+  @param allowedPaths - Folders dir must be inside; empty means any. Unlike the four lists below, it only limits where a listing starts.
   @param useAgentCwd - Resolve a relative dir against the agent working directory when set.
   @param respectGitignore - Skip what .gitignore ignores in a recursive listing; false includes ignored files.
+  @param allowedDirs - Folders the listing must stay in; empty means any
+  @param allowedFiles - Files the listing may show, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders the listing never shows or enters
+  @param disallowedFiles - Files the listing never shows
   """
   if (useAgentCwd) {
     dir = applyAgentCwd(dir)
   }
-  const target = try _searchTarget(dir, "ls")
+  const base = if (useAgentCwd) then getAgentCwd() else ""
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
+  }
+  const target = try _searchTarget(dir, "ls", limits, base)
   if (isFailure(target)) {
     return target
   }
@@ -245,7 +260,7 @@ export idempotent def ls(
     maxResults: maxResults
   })
 
-  return try _ls(target.value.dir, ".", recursive, maxResults, allowedPaths, respectGitignore)
+  return try _ls(target.value.dir, ".", recursive, maxResults, allowedPaths, respectGitignore, limits, base)
 }
 
 type GrepMatch = {
@@ -276,6 +291,10 @@ export idempotent def grep(
   filesOnly: boolean = false,
   invert: boolean = false,
   respectGitignore: boolean = true,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::grep> {
   """
   Search a file or directory recursively with a JavaScript regular expression.
@@ -285,12 +304,16 @@ export idempotent def grep(
 
   @param path - Directory or single file to search. The path from a "saved as a file" notice can be searched too, and needs no approval.
   @param flags - Regex flags i, m, s, or u; use the named options for whole-word and inverted searches.
-  @param allowedPaths - Restrict searches to these directories, or leave empty for no restriction.
+  @param allowedPaths - Folders path must be inside; empty means any. Unlike the four lists below, it only limits where a search starts.
   @param useAgentCwd - Resolve a relative path against the agent working directory when set.
   @param wholeWord - Match only whole words.
   @param filesOnly - Return matching file paths instead of lines.
   @param invert - Return nonmatching lines.
   @param respectGitignore - Honor .gitignore during directory searches; false includes ignored files.
+  @param allowedDirs - Folders the search must stay in; empty means any
+  @param allowedFiles - Files the search may read, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders the search never reads in or enters
+  @param disallowedFiles - Files the search never reads
   """
   const query = {
     pattern: pattern,
@@ -304,6 +327,8 @@ export idempotent def grep(
   // searched in the store with no question. This branch never reads the disk.
   // With `allowedPaths` set, the developer has said where this tool may
   // search, so the path goes through the ordinary checks below instead.
+  // The file limits are about the disk, so they leave this branch alone,
+  // as they do for `read`.
   const saved = _savedOutputAt("", path)
   if (saved != null && allowedPaths.length == 0) {
     return try _grepSaved(saved, query, maxResults)
@@ -311,7 +336,14 @@ export idempotent def grep(
   if (useAgentCwd) {
     path = applyAgentCwd(path)
   }
-  const target = try _searchTarget(path, "grep")
+  const base = if (useAgentCwd) then getAgentCwd() else ""
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
+  }
+  const target = try _searchTarget(path, "grep", limits, base)
   if (isFailure(target)) {
     return target
   }
@@ -335,6 +367,8 @@ export idempotent def grep(
     allowedPaths,
     respectGitignore,
     target.value.file,
+    limits,
+    base,
   )
 }
 
@@ -352,6 +386,10 @@ export idempotent def glob(
   allowedPaths: string[] = [],
   useAgentCwd: boolean = false,
   respectGitignore: boolean = true,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::glob> {
   """
   Find files matching a glob such as "src/**/*.ts". The search skips
@@ -359,14 +397,25 @@ export idempotent def glob(
   ignores. To search an ignored folder, pass it as dir or start the pattern
   with it. Symlinked entries are omitted.
 
-  @param allowedPaths - Restrict searches to these directories, or leave empty for no restriction.
+  @param allowedPaths - Folders dir must be inside; empty means any. Unlike the four lists below, it only limits where a search starts.
   @param useAgentCwd - Resolve a relative dir against the agent working directory when set.
   @param respectGitignore - Skip what .gitignore ignores; false includes ignored files.
+  @param allowedDirs - Folders the search must stay in; empty means any
+  @param allowedFiles - Files the search may list, and only inside allowedDirs if that is set; empty means any
+  @param disallowedDirs - Folders the search never lists or enters
+  @param disallowedFiles - Files the search never lists
   """
   if (useAgentCwd) {
     dir = applyAgentCwd(dir)
   }
-  const target = try _searchTarget(dir, "glob")
+  const base = if (useAgentCwd) then getAgentCwd() else ""
+  const limits = {
+    allowedDirs: allowedDirs,
+    allowedFiles: allowedFiles,
+    disallowedDirs: disallowedDirs,
+    disallowedFiles: disallowedFiles
+  }
+  const target = try _searchTarget(dir, "glob", limits, base)
   if (isFailure(target)) {
     return target
   }
@@ -376,7 +425,7 @@ export idempotent def glob(
     maxResults: maxResults
   })
 
-  return try _glob(target.value.dir, ".", pattern, maxResults, allowedPaths, respectGitignore)
+  return try _glob(target.value.dir, ".", pattern, maxResults, allowedPaths, respectGitignore, limits, base)
 }
 
 type StatInfo = {

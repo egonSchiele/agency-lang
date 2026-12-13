@@ -154,6 +154,21 @@ describe("fileLimitsRefusal", () => {
       "allowedDirs",
     );
   });
+
+  // A search starts in a folder and walks past others: the file lists say
+  // nothing about a folder, the folder lists still do.
+  it("checks a folder against the folder lists only", () => {
+    const docs = { realPath: "/repo/docs" };
+    const onlyMarkdown = limits({ allowedFiles: ["**/*.md"], disallowedFiles: ["**/docs"] });
+    expect(fileLimitsRefusal(docs, onlyMarkdown, "/repo", "folder")).toBeNull();
+    expect(fileLimitsRefusal(docs, onlyMarkdown, "/repo")).toContain("disallowedFiles");
+    expect(
+      fileLimitsRefusal(docs, limits({ disallowedDirs: ["**/docs"] }), "/repo", "folder"),
+    ).toContain("disallowedDirs");
+    expect(
+      fileLimitsRefusal(docs, limits({ allowedDirs: ["/repo/src"] }), "/repo", "folder"),
+    ).toContain("allowedDirs");
+  });
 });
 
 describe("accessesRefusal", () => {

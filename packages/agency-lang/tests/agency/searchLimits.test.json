@@ -1,0 +1,39 @@
+{
+  "tests": [
+    {
+      "nodeName": "walksSkipRefused",
+      "description": "grep, glob and a recursive ls leave out what the limits refuse as they walk, and a plain ls leaves it out of the listing",
+      "input": "",
+      "expectedOutput": "{\"grep\":[\"notes.md\",\"serving/key.json\"],\"glob\":[\"serving/key.json\"],\"recursiveLs\":[\"notes.md\",\"secret.json\"],\"plainLs\":[\"notes.md\",\"serving\"]}",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "refusedStart",
+      "description": "a search starting at a refused folder or file fails with the limits' refusal, before any question",
+      "input": "",
+      "expectedOutput": "\"prep prep prep\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "allowedFilesOnly",
+      "description": "with allowedFiles set, a search starts and walks, and shows only the allowed files",
+      "input": "",
+      "expectedOutput": "{\"glob\":[\"a.md\",\"docs/c.md\"],\"grep\":[\"a.md\",\"docs/c.md\"]}",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "bundleSearchKeepsLimits",
+      "description": "readOnlyFileTools binds the limits on its grep",
+      "input": "",
+      "expectedOutput": "[\"notes.md\",\"serving/key.json\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "safeBashGrepKeepsLimits",
+      "description": "Safe Bash's grep -r over an allowed folder does not read a disallowed file inside it",
+      "input": "",
+      "expectedOutput": "\"notes=true secret=false\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

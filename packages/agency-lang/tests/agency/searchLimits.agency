@@ -1,0 +1,114 @@
+import { ls, grep, glob } from "std::shell"
+import { write, FileLimits, NO_FILE_LIMITS } from "std::index"
+import { join } from "std::path"
+import { safeBash } from "std::safeBash"
+import { readOnlyFileTools } from "std::agents/lib/toolkits"
+
+// ls, grep and glob take the four file limit lists `read` takes. A search
+// never shows what they refuse: not where it starts, and not what it walks
+// past. "handler" means a question was asked; "prep" is the limits' own
+// refusal before any question.
+def classify(err: string): string {
+  if (err =~ re/HANDLER_REACHED/) {
+    return "handler"
+  }
+  if (err =~ re/This tool may not touch/) {
+    return "prep"
+  }
+  return "other: ${err}"
+}
+
+// A fresh folder, under /tmp: `notes.md`, `secret.json` and
+// `serving/key.json`, each holding the word "token".
+def freshFolder(label: string): string {
+  const dir = "/tmp/agency-search-limits-${label}-${Math.floor(Math.random() * 1000000000)}"
+  write(join(dir, "notes.md"), "token\n") with approve
+  write(join(dir, "secret.json"), "token\n") with approve
+  write(join(dir, "serving/key.json"), "token\n") with approve
+  return dir
+}
+
+static const SECRET: FileLimits = { ...NO_FILE_LIMITS, disallowedFiles: ["**/secret.json"] }
+
+def sorted(items: string[]): string[] {
+  return [...items].sort()
+}
+
+/** A search's value, or its failure's message, which then shows in the
+  test's diff. */
+def valueOf(result: Result): any {
+  return match(result) {
+    success(value) => value
+    failure(why) => "failed: ${why}"
+  }
+}
+
+def paths(result: Result): string[] {
+  return sorted(map(valueOf(result), \entry -> entry.path))
+}
+
+node walksSkipRefused(): any {
+  const dir = freshFolder("walk")
+  const found = grep("token", dir, filesOnly: true, disallowedFiles: SECRET.disallowedFiles) with approve
+  const globbed = glob("**/*.json", dir, disallowedFiles: SECRET.disallowedFiles) with approve
+  const listed = ls(dir, recursive: true, disallowedDirs: ["**/serving"]) with approve
+  const plain = ls(dir, disallowedFiles: SECRET.disallowedFiles) with approve
+  return {
+    grep: sorted(valueOf(found)),
+    glob: sorted(valueOf(globbed)),
+    recursiveLs: paths(listed),
+    plainLs: paths(plain)
+  }
+}
+
+def outcomeOf(run: any): string {
+  let outcome = ""
+  handle {
+    const result = run()
+    outcome = if (result is failure(err)) then classify("${err}") else "ran"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+  return outcome
+}
+
+node refusedStart(): string {
+  const dir = freshFolder("start")
+  const lsServing = outcomeOf(\ -> ls(join(dir, "serving"), disallowedDirs: ["**/serving"]))
+  const grepSecret = outcomeOf(\ -> grep("token", join(dir, "secret.json"), disallowedFiles: SECRET.disallowedFiles))
+  const globServing = outcomeOf(\ -> glob("*", join(dir, "serving"), disallowedDirs: ["**/serving"]))
+  return "${lsServing} ${grepSecret} ${globServing}"
+}
+
+// A folder is never a file, so `allowedFiles` alone refuses no folder:
+// the search starts and walks, and shows only the files it allows.
+node allowedFilesOnly(): any {
+  const dir = "/tmp/agency-search-limits-allowed-${Math.floor(Math.random() * 1000000000)}"
+  write(join(dir, "a.md"), "token\n") with approve
+  write(join(dir, "b.json"), "token\n") with approve
+  write(join(dir, "docs/c.md"), "token\n") with approve
+  const globbed = glob("**/*.*", dir, allowedFiles: ["**/*.md"]) with approve
+  const found = grep("token", dir, filesOnly: true, allowedFiles: ["**/*.md"]) with approve
+  return { glob: sorted(valueOf(globbed)), grep: sorted(valueOf(found)) }
+}
+
+// The read-only bundle binds the limits on its search tools as on `read`.
+node bundleSearchKeepsLimits(): string[] {
+  const dir = freshFolder("bundle")
+  const grepTool = filter(readOnlyFileTools(SECRET), \tool -> tool.name == "grep")[0]
+  const found = grepTool("token", dir) with approve
+  return sorted(map(valueOf(found), \hit -> hit.file))
+}
+
+// Safe Bash runs `grep -r` with the grep tool's own walk. The line names
+// only the folder, which the limits allow, so it is the walk that must
+// keep out the file.
+node safeBashGrepKeepsLimits(): string {
+  const dir = freshFolder("safebash")
+  const out = safeBash("grep -r token .", cwd: dir, disallowedFiles: SECRET.disallowedFiles) with approve
+  if (out is failure(err)) {
+    return "failed: ${err}"
+  }
+  const text = "${out.value}"
+  return "notes=${text.includes("notes.md")} secret=${text.includes("secret.json")}"
+}

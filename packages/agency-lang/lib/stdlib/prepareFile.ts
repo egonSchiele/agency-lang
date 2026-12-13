@@ -9,7 +9,9 @@ import {
 import { resolvePolicyDirs } from "../runtime/policyDirs.js";
 import {
   accessesRefusal,
-  fileLimitsRefusal,
+  compiledRefusal,
+  compileFileLimits,
+  type CompiledLimits,
   type FileAccess,
   type FileLimits,
 } from "./fileLimits.js";
@@ -32,17 +34,14 @@ export async function prepareFile(
   baseDir: string,
 ): Promise<ContainedPath> {
   const host = currentHost();
-  const realDir = (dir: string): Promise<string> => host.files.realDir(dir);
-  const placeholders = resolvePolicyDirs(host);
-  const realBase = await realDir(baseDir === "" ? host.system.cwd() : baseDir);
-  const realLimits = await realFileLimits(limits, { realBase, placeholders, realDir });
+  const { compiled } = await realLimitsAt(limits, baseDir);
   const resolved = withBase(file, baseDir);
   const located = await host.files.locateFile(resolved, operation, mayBeMissing);
   const checked = {
     realPath: path.join(located.dir, located.filename),
     lexicalPath: path.resolve(host.system.cwd(), resolved),
   };
-  const refusal = fileLimitsRefusal(checked, realLimits, realBase);
+  const refusal = compiledRefusal(checked, compiled);
   if (refusal !== null) {
     throw new Error(refusal);
   }
@@ -55,6 +54,27 @@ type EntryContext = {
   placeholders: PolicyDirs;
   realDir: (dir: string) => Promise<string>;
 };
+
+/** The limits with every entry spelled for matching, the real folder a
+ *  `.` in them stands for, and the same limits compiled, for checking many
+ *  paths (`compiledRefusal`). */
+export type RealLimits = { limits: FileLimits; realBase: string; compiled: CompiledLimits };
+
+/**
+ * `limits` made ready to match real paths: `.` becomes the real path of
+ * `baseDir` (the host's working folder when it is ""), the placeholders
+ * are filled in, and each entry's literal folders are spelled as their
+ * real path. Every check of file limits starts here, so a file tool, a
+ * shell line and a search read the same entries the same way.
+ */
+export async function realLimitsAt(limits: FileLimits, baseDir: string): Promise<RealLimits> {
+  const host = currentHost();
+  const realDir = (dir: string): Promise<string> => host.files.realDir(dir);
+  const placeholders = resolvePolicyDirs(host);
+  const realBase = await realDir(baseDir === "" ? host.system.cwd() : baseDir);
+  const real = await realFileLimits(limits, { realBase, placeholders, realDir });
+  return { limits: real, realBase, compiled: compileFileLimits(real, realBase) };
+}
 
 /**
  * Why a shell line may not touch one of its file accesses, or null. Each
@@ -70,9 +90,7 @@ export async function realAccessesRefusal(
 ): Promise<string | null> {
   const host = currentHost();
   const realDir = (dir: string): Promise<string> => host.files.realDir(dir);
-  const placeholders = resolvePolicyDirs(host);
-  const realBase = await realDir(baseDir === "" ? host.system.cwd() : baseDir);
-  const realLimits = await realFileLimits(limits, { realBase, placeholders, realDir });
+  const { limits: realLimits, realBase } = await realLimitsAt(limits, baseDir);
   const realAccesses: FileAccess[] = [];
   for (const access of accesses) {
     realAccesses.push({ mode: access.mode, path: await realLiteralFolders(access.path, realDir) });

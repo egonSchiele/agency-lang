@@ -1,3 +1,20 @@
+## Dec 12 2026 — v0.56.2
+
+### Breaking
+
+- **`agencyAgent` loses its `learn` parameter, and `AgentSettings` loses `learn`.** To give an agent `learn`, add `learnTools()` (from `std::agents/lib/learnTool`) to its tools and send `learnPrimer()` with the prompt.
+
+### Tools
+
+- An `llm()` call's `tools:` can be a function. It is called before the first request and after each round, so a tool added in one round is offered in the next. The function can raise an interrupt, and a failure from it ends the `llm()` call.
+- `setHiddenTools(fn)` in `std::thread` declares tools that a later `llm()` call may offer. On Anthropic models that support it, adding one of these tools keeps the prompt cache. Other models ignore the list.
+- `offeredToolNames()` and `hiddenToolNames()` in `std::thread` tell a tool which tool names its call offers and its thread hides.
+- `learn` is now an ordinary tool instead of a handoff that made a second `llm()` call.
+
+### Other
+
+- smoltalk is updated to 0.22.0.
+
 ## Dec 12 2026 — v0.56.1
 
 Searches honour file limits

@@ -1712,7 +1712,7 @@ This asks `std::git::log` with `ref: ""` and `path: "src"`, the effect the
 `gitLog` tool raises, and runs:
 
 ```
-git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks log --oneline -n '5' -- src
+git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never --no-optional-locks log --no-ext-diff --no-textconv --oneline -n '5' -- src
 ```
 
 ### The rule
@@ -1976,14 +1976,43 @@ diff /dev/null -- <file>` is "bad revision", and `git checkout '*.py' --`
 is "invalid reference". So `gitCommand` assembles the command:
 
 ```
-git <fixed flags> <subcommand> <flags> <refs> <names> -- <paths>
+git <fixed flags> <subcommand> <subcommand flags> <flags> <refs> <names> -- <paths>
 ```
 
 1. The fixed flags are `GIT_HARDENING_FLAGS`, the list the git tools put
    on every git command (`lib/stdlib/gitCore.ts`), read through
-   `_gitHardeningFlags` so the two paths cannot drift. They turn off
-   `core.fsmonitor`, a setting in the repository's config that names a
-   program git runs on `git status`.
+   `_gitHardeningFlags` so the two paths cannot drift. Each one stops a
+   setting in the repository's own `.git/config` or `.git/hooks` from
+   making git run a program:
+   - `-c core.pager=cat`: no pager.
+   - `-c core.fsmonitor=false`: no fsmonitor program, which git would run
+     on `git status`.
+   - `-c core.hooksPath=/dev/null`: git finds no hooks. Repository hooks
+     such as pre-commit do not run on a commit made through safeBash or
+     the git tools, so the project's checks (formatting, lint) don't run
+     either. The `commit` tool's docstring tells the model to run them
+     itself before committing. Git 2.39 has no hooks defined in config
+     (`hook.<name>.command`); a newer git that does would need its own
+     flag.
+   - `-c core.sshCommand=ssh`: a repository's own ssh command is never
+     used. The git tools go further: `gitRunImpl` replaces `ssh` with the
+     user's own global or system `core.sshCommand` (`readUserSshCommand`,
+     read once per process with the scrubbed environment), so a user's
+     `ssh -i ~/.ssh/work_key` keeps working. safeBash keeps the fixed
+     text, so the commands it plans don't depend on the machine; a git
+     command bash runs uses plain `ssh`.
+   - `-c protocol.ext.allow=never`: no `ext::` transport, which runs a
+     command as a remote.
+   - `--no-optional-locks`: `git status` does not write the index.
+
+   The subcommand flags come from `subcommandHardeningFlags`, read
+   through `_gitSubcommandFlags`: `--no-ext-diff --no-textconv` on `diff`,
+   `show`, and `log`, and `--no-textconv` on `blame`. They stop
+   `diff.external` and a textconv driver that `.gitattributes` selects.
+   The git tools' argument builders use the same function. Not covered
+   yet: clean and smudge filters, `credential.helper`, `gpg.program`, and
+   `core.gitProxy`
+   ([#1653](https://github.com/egonSchiele/agency-lang/issues/1653)).
 2. The flags are built from what `splitFlags` returned, and are not
    copied from the model's text. `splitFlags` returns checked data, a
    list of plain flags and a list of flags with values, and does not keep
@@ -2117,7 +2146,10 @@ run other programs. The shell path and the git tools compare like this:
 
 | | Git tool | Git through safeBash |
 |---|---|---|
-| `core.fsmonitor`, the pager, optional locks | fixed flags | the same fixed flags |
+| The pager, `core.fsmonitor`, hooks, `ext::`, optional locks | fixed flags | the same fixed flags |
+| A repository's `core.sshCommand` | ignored; the user's own global or system value is used, else `ssh` | ignored; plain `ssh` |
+| `diff.external`, textconv drivers | `--no-ext-diff --no-textconv` (`--no-textconv` on blame) | the same flags |
+| Filters, `credential.helper`, `gpg.program`, `core.gitProxy` | not covered ([#1653](https://github.com/egonSchiele/agency-lang/issues/1653)) | not covered |
 | Refs and paths | separated with `--` | separated with `--` |
 | `git diff` outside a repository | compares files | does not run |
 | `GIT_DIR` and the other variables | removed | removed (see "Which shell runs the text") |

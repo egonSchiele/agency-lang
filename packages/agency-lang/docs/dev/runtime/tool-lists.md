@@ -131,10 +131,12 @@ kilobytes. `_setHiddenTools` refuses:
 |---|---|
 | In `tools:`, not in the catalog | At the front, as an ordinary tool |
 | In `tools:` and in the catalog | Declared hidden, and switched on by a message |
-| In the catalog only | Declared hidden. The model cannot see or call it |
+| In the catalog only, never switched on | Declared hidden. The model cannot see or call it |
+| In the catalog only, switched on earlier in the thread | Left out of the request, with its switch |
 
-Agency passes smoltalk every offered tool in `tools` and the catalog in
-`hiddenTools`. smoltalk decides how to send them. A model that cannot
+Agency passes smoltalk every offered tool in `tools`, and the catalog
+without the tools of the last row in `hiddenTools`
+(`declaredHiddenTools`). smoltalk decides how to send them. A model that cannot
 switch tools gets `tools` as ordinary tools, and the catalog and every
 switch are ignored. Only Anthropic can switch tools today
 (`supportsHiddenTools` in smoltalk).
@@ -173,30 +175,47 @@ The switches ride on messages. A user message or a tool result can carry a
 or off after it. There is no stored list: `shownToolNames` reads the
 changes in the thread in order.
 
-Before each request, `sendRequest` calls `syncShownTools`. It compares the
-tools that are on with the offered tools that are in the catalog, and puts
-the difference on the last message that can carry it: a user message or a
+Before each request, `sendRequest` calls `syncShownTools`. It switches on
+the offered tools that are in the catalog and are not on yet, by putting
+the change on the last message that can carry it: a user message or a
 tool result with no expiry. A message that expires would take its change
 with it. The message is replaced with a copy, because threads share
 message instances, and a change it already carries is combined with the
-new one.
+new one. `syncShownTools` never switches a tool off.
 
 Rules that follow from this:
 
 - **It is safe to run twice.** A request sent again after a guard trip or
   a resume finds the names already on.
 - **A request that offers nothing records nothing.** At the round cap, and
-  in a call with no `tools:`, a "switch everything off" would stay in the
-  thread for the next call to undo.
-- **A removed tool switches off by itself.** It leaves the offered list.
+  in a call with no `tools:`, there is nothing to switch on.
+- **A tool that leaves the offered list is left out of the request.** The
+  thread keeps its switch. smoltalk drops a name the request does not
+  declare from the switch messages it sends (`changeForDeclared`), so the
+  model sees neither the tool nor its description. When the tool is
+  offered again it is declared again, and the old switch holds.
+- **The tools nobody has switched on stay declared.** This keeps the
+  hidden list from being empty. On Haiku 5.5, a hidden list that grows
+  from 12 tools to 24, or changes to a different 12, keeps the cache. A
+  hidden list that becomes empty misses it, because smoltalk sends a
+  request with no hidden tools in plain mode. If every catalog tool is on
+  and a call offers none of them, that request does go in plain mode.
 - **A dropped carrier is repaired by the next request.** When compaction
   removes the message that switched a tool on, the thread no longer says
   it is on, and the next request switches it on again. A stored list would
   disagree with the provider here.
-- **A handoff on the caller's thread changes the switches.** The coder's
-  first request switches the coordinator's tools off and its own on, and
-  the coordinator's next request switches them back. Neither misses the
-  cache on Anthropic.
+- **A handoff on the caller's thread leaves the caller's tools out.** The
+  coder's request declares only the catalog tools it offers or that are
+  not on yet, and switches its own on. The coordinator's next request
+  declares its tools again and leaves the coder's out, so it reads its
+  earlier requests from the cache. Switching the coordinator's tools off
+  and on again instead would add their descriptions to the chat a second
+  time: on Haiku 5.5, one hidden tool of about 1,400 tokens cost 1,848
+  input tokens switched on, 1,876 switched on and off, and 3,274 switched
+  on, off, and on.
+- **Taking a tool away misses the cache once.** The earlier switch message
+  is sent with one name fewer, so the provider reads the chat again from
+  that message. Adding a tool is free.
 
 ### The warning
 

@@ -104,10 +104,10 @@ shows what they refuse. With `disallowedFiles: ["**/secret.json"]`,
   in or walks into, and every search would fail.
 - **`.` in an entry** is the agent working folder with `useAgentCwd`, or
   else the run's working folder, as for `read`.
-- **`allowedPaths` is not a file limit.** It lists path prefixes, as
-  written, that the starting path must be under, and says nothing about
-  what the walk shows. The limits are globs on the real path, checked at
-  the start and at every entry.
+- **`allowedPaths` is not a file limit.** It lists folders the starting
+  path must be inside (`assertContained` expands `~` and compares real
+  paths), and says nothing about what the walk shows. The limits are
+  globs on the real path, checked at the start and at every entry.
 - **Saved output ignores the limits,** as it does for `read`. It is text
   the conversation already has, and the limits are about the disk.
 - **The stdlib agents search within their limits.** `findTools(limits)`

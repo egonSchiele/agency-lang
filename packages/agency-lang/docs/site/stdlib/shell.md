@@ -250,7 +250,7 @@ Symlinked entries are omitted.
 | dir | `string` | "." |  |
 | recursive | `boolean` | false |  |
 | maxResults | `number` | 1000 |  |
-| allowedPaths | `string[]` | [] | Path prefixes, as written, that dir must be under; empty means any. Unlike the four lists below, it says only where a listing may start. |
+| allowedPaths | `string[]` | [] | Folders dir must be inside; empty means any. Unlike the four lists below, it only limits where a listing starts. |
 | useAgentCwd | `boolean` | false | Resolve a relative dir against the agent working directory when set. |
 | respectGitignore | `boolean` | true | Skip what .gitignore ignores in a recursive listing; false includes ignored files. |
 | allowedDirs | `string[]` | [] | Folders the listing must stay in; empty means any |
@@ -309,7 +309,7 @@ they contain the filename. Use `filesOnly` when you only need matching paths.
 | path (also `dir`) | `string` | "." | Directory or single file to search. The path from a "saved as a file" notice can be searched too, and needs no approval. |
 | flags | `string` | "" | Regex flags i, m, s, or u; use the named options for whole-word and inverted searches. |
 | maxResults | `number` | 200 |  |
-| allowedPaths | `string[]` | [] | Path prefixes, as written, that path must be under; empty means any. Unlike the four lists below, it says only where a search may start. |
+| allowedPaths | `string[]` | [] | Folders path must be inside; empty means any. Unlike the four lists below, it only limits where a search starts. |
 | useAgentCwd | `boolean` | false | Resolve a relative path against the agent working directory when set. |
 | ignoreCase | `boolean` | false |  |
 | wholeWord | `boolean` | false | Match only whole words. |
@@ -363,7 +363,7 @@ omitted.
 | pattern | `string` |  |  |
 | dir | `string` | "." |  |
 | maxResults | `number` | 500 |  |
-| allowedPaths | `string[]` | [] | Path prefixes, as written, that dir must be under; empty means any. Unlike the four lists below, it says only where a search may start. |
+| allowedPaths | `string[]` | [] | Folders dir must be inside; empty means any. Unlike the four lists below, it only limits where a search starts. |
 | useAgentCwd | `boolean` | false | Resolve a relative dir against the agent working directory when set. |
 | respectGitignore | `boolean` | true | Skip what .gitignore ignores; false includes ignored files. |
 | allowedDirs | `string[]` | [] | Folders the search must stay in; empty means any |

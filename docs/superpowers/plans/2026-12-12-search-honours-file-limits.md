@@ -15,7 +15,7 @@ The same gap lets `grep x .` in a repo search inside `.git`, which a limit of `*
 
 **The Agency functions.** `ls`, `grep` and `glob` take the same four limit arguments as `read`, with the same defaults (none). `limited(…)` passes them through, as it does for `read`.
 
-- The docstrings say how they differ from the existing `allowedPaths`. `allowedPaths` says where a search may start, by path prefix as written. The file limits are globs matched on the real path. They decide where a search may start and also what its walk may show.
+- The docstrings say how they differ from the existing `allowedPaths`. `allowedPaths` lists folders a search must start inside (real paths, `~` expanded). The file limits are globs matched on the real path. They decide where a search may start and also what its walk may show.
 - **`findTools(limits)`** wraps each tool in `limited(…)`. Its one caller, `readOnlyFileTools`, passes its limits on, and `writableFileTools` gets them through `readOnlyFileTools`. Both docstrings change to name the search tools: "File limits to bind on the read and search tools", and "…on the read, search, write and edit tools". Every stdlib agent that takes `fileLimits` (coding, verifier, explorer, oracle, planner, the TypeScript reviewer) then searches within them, as its parameter already promises.
 - **Safe Bash** carries the limits it gives `limitRefusalOf` on to `grepResults` (in `GrepExec`), which passes them to `_grep` with the line's folder as the base.
 

@@ -20,7 +20,7 @@ import { assertContained } from "./assertContained.js";
 import { resolveCwdPath, resolveDir } from "./resolveDir.js";
 import { expandTilde, resolveBashPath, type TildeMode } from "./prepareContainedPath.js";
 import {
-  fileLimitsRefusal,
+  compiledRefusal,
   hasFileLimits,
   NO_FILE_LIMITS,
   type CheckedPath,
@@ -479,7 +479,7 @@ function kindOf(entry: Entry): PathKind {
 /** Why the limits keep a search away from `realPath`, or null. */
 function limitsRefusal(realPath: string, kind: PathKind, limits: RealLimits | null): string | null {
   if (limits === null) return null;
-  return fileLimitsRefusal({ realPath }, limits.limits, limits.realBase, kind);
+  return compiledRefusal({ realPath }, limits.compiled, kind);
 }
 
 /** Throws the limits' refusal for where a search starts: `rel` under the
@@ -681,7 +681,7 @@ async function assertWithinLimits(
 ): Promise<void> {
   if (!hasFileLimits(limits)) return;
   const real = await realLimitsAt(limits, baseDir);
-  const refusal = fileLimitsRefusal(checked, real.limits, real.realBase, kind);
+  const refusal = compiledRefusal(checked, real.compiled, kind);
   if (refusal !== null) {
     throw new Error(refusal);
   }

@@ -38,17 +38,46 @@ function pathAndAncestors(realPath: string): string[] {
  *  Ignoring case there only ever refuses more. */
 type MatchOptions = { baseDir: string; ignoreCase: boolean };
 
-function matchesEntry(candidate: string, entry: string, options: MatchOptions): boolean {
+/** One list entry, ready to match: the entry as written, which a refusal
+ *  names, and its glob compiled. */
+type EntryMatcher = { entry: string; matches: (candidate: string) => boolean };
+
+/** The four lists with each entry's glob compiled once. `picomatch.isMatch`
+ *  compiles its pattern again on every call, and a search checks every
+ *  entry it walks past, and each folder above it, against every list:
+ *  about a second more for a walk of 20,000 entries. */
+export type CompiledLimits = {
+  allowedDirs: EntryMatcher[];
+  allowedFiles: EntryMatcher[];
+  disallowedDirs: EntryMatcher[];
+  disallowedFiles: EntryMatcher[];
+};
+
+function compileEntry(entry: string, options: MatchOptions): EntryMatcher {
   const stripped = entry.length > 1 && entry.endsWith("/") ? entry.slice(0, -1) : entry;
-  return picomatch.isMatch(candidate, substituteDot(stripped, options.baseDir), {
+  const matcher = picomatch(substituteDot(stripped, options.baseDir), {
     dot: true,
     nocase: options.ignoreCase,
   });
+  return { entry, matches: (candidate) => matcher(candidate) };
 }
 
-function firstMatch(candidates: string[], entries: string[], options: MatchOptions): string | null {
-  for (const entry of entries) {
-    if (candidates.some((candidate) => matchesEntry(candidate, entry, options))) return entry;
+/** `limits` compiled for matching, `.` in an entry standing for
+ *  `baseDir`. The disallowed lists ignore case (see `MatchOptions`). */
+export function compileFileLimits(limits: FileLimits, baseDir: string): CompiledLimits {
+  const compile = (entries: string[], ignoreCase: boolean): EntryMatcher[] =>
+    entries.map((entry) => compileEntry(entry, { baseDir, ignoreCase }));
+  return {
+    allowedDirs: compile(limits.allowedDirs, false),
+    allowedFiles: compile(limits.allowedFiles, false),
+    disallowedDirs: compile(limits.disallowedDirs, true),
+    disallowedFiles: compile(limits.disallowedFiles, true),
+  };
+}
+
+function firstMatch(candidates: string[], matchers: EntryMatcher[]): string | null {
+  for (const matcher of matchers) {
+    if (candidates.some((candidate) => matcher.matches(candidate))) return matcher.entry;
   }
   return null;
 }
@@ -72,33 +101,38 @@ export type PathKind = "file" | "folder";
  *  are checked against both spellings, so a link named `.env` whose target
  *  has another name is still refused; the allowed lists see only the real
  *  path, so a link cannot reach outside them. A folder is checked against
- *  the two folder lists only; a file against all four. */
+ *  the two folder lists only; a file against all four. For many paths
+ *  under the same limits, compile them once and call `compiledRefusal`. */
 export function fileLimitsRefusal(
   checked: CheckedPath,
   limits: FileLimits,
   baseDir: string,
   kind: PathKind = "file",
 ): string | null {
+  return compiledRefusal(checked, compileFileLimits(limits, baseDir), kind);
+}
+
+/** `fileLimitsRefusal` with the limits already compiled. */
+export function compiledRefusal(
+  checked: CheckedPath,
+  limits: CompiledLimits,
+  kind: PathKind = "file",
+): string | null {
   const { realPath } = checked;
   const spellings = uniqueSpellings(realPath, checked.lexicalPath ?? realPath);
-  const disallowedMatch = { baseDir, ignoreCase: true };
   const isFile = kind === "file";
 
-  const dirHit = firstMatch(
-    spellings.flatMap(pathAndAncestors),
-    limits.disallowedDirs,
-    disallowedMatch,
-  );
+  const dirHit = firstMatch(spellings.flatMap(pathAndAncestors), limits.disallowedDirs);
   if (dirHit !== null) return disallowedRefusal(realPath, "disallowedDirs", dirHit);
-  const fileHit = isFile ? firstMatch(spellings, limits.disallowedFiles, disallowedMatch) : null;
+  const fileHit = isFile ? firstMatch(spellings, limits.disallowedFiles) : null;
   if (fileHit !== null) return disallowedRefusal(realPath, "disallowedFiles", fileHit);
 
   // The allowed lists narrow each other: each non-empty one must hold, so
   // a caller given one cannot widen it with the other.
-  if (outsideAllowed(pathAndAncestors(realPath), limits.allowedDirs, baseDir)) {
+  if (outsideAllowed(pathAndAncestors(realPath), limits.allowedDirs)) {
     return notAllowedRefusal(realPath, "allowedDirs");
   }
-  if (isFile && outsideAllowed([realPath], limits.allowedFiles, baseDir)) {
+  if (isFile && outsideAllowed([realPath], limits.allowedFiles)) {
     return notAllowedRefusal(realPath, "allowedFiles");
   }
   return null;
@@ -120,10 +154,8 @@ function uniqueSpellings(realPath: string, lexicalPath: string): string[] {
 
 /** Whether a non-empty allowed list leaves out every candidate. An empty
  *  list sets no limit. */
-function outsideAllowed(candidates: string[], entries: string[], baseDir: string): boolean {
-  return (
-    entries.length > 0 && firstMatch(candidates, entries, { baseDir, ignoreCase: false }) === null
-  );
+function outsideAllowed(candidates: string[], matchers: EntryMatcher[]): boolean {
+  return matchers.length > 0 && firstMatch(candidates, matchers) === null;
 }
 
 function notAllowedRefusal(realPath: string, listName: string): string {
@@ -151,16 +183,23 @@ export function accessesRefusal(
   limits: FileLimits,
   baseDir: string,
 ): string | null {
+  const compiled = compileFileLimits(limits, baseDir);
   for (const access of accesses) {
     const refusal = BASH_GLOB.test(access.path)
-      ? globRefusal(access.path, limits, baseDir)
-      : fileLimitsRefusal({ realPath: access.path }, limits, baseDir);
+      ? globRefusal({ glob: access.path, limits, compiled, baseDir })
+      : compiledRefusal({ realPath: access.path }, compiled);
     if (refusal !== null) return refusal;
   }
   return null;
 }
 
-function globRefusal(glob: string, limits: FileLimits, baseDir: string): string | null {
+function globRefusal(args: {
+  glob: string;
+  limits: FileLimits;
+  compiled: CompiledLimits;
+  baseDir: string;
+}): string | null {
+  const { glob, limits, baseDir } = args;
   const dirHit = limits.disallowedDirs.find((entry) => globMayName(glob, entry, baseDir, true));
   if (dirHit !== undefined) return disallowedRefusal(glob, "disallowedDirs", dirHit);
   const fileHit = limits.disallowedFiles.find((entry) => globMayName(glob, entry, baseDir, false));
@@ -170,7 +209,7 @@ function globRefusal(glob: string, limits: FileLimits, baseDir: string): string 
   if (limits.allowedFiles.length > 0) return notAllowedRefusal(glob, "allowedFiles");
   // Every name a glob can stand for sits under its literal folders, so
   // those folders inside an allowed folder are enough.
-  if (outsideAllowed(pathAndAncestors(literalFolders(glob)), limits.allowedDirs, baseDir)) {
+  if (outsideAllowed(pathAndAncestors(literalFolders(glob)), args.compiled.allowedDirs)) {
     return notAllowedRefusal(glob, "allowedDirs");
   }
   return null;

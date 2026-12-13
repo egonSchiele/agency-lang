@@ -16,6 +16,8 @@ import {
   _endTurn,
   _handBack,
   _setHiddenTools,
+  _offeredToolNames,
+  _hiddenToolNames,
   _insideToolCall,
   _viewFilePrecheck,
   _getCost,
@@ -254,6 +256,26 @@ export def setHiddenTools(tools: () -> any[]) {
   @param tools - A named function that takes nothing and returns the tools
   """
   _setHiddenTools(tools)
+}
+
+/** The names come from the innermost tool call: a tool that a subagent's
+own `llm` call runs sees the subagent's tools. A tool that adds tools, such
+as `learn`, uses these two to refuse a name that is already taken. */
+export def offeredToolNames(): string[] {
+  """
+  Return the names of the tools offered by the `llm` call that is running
+  this tool. Outside a tool call it returns an empty list.
+  """
+  return _offeredToolNames()
+}
+
+export def hiddenToolNames(): string[] {
+  """
+  Return the names of the tools declared hidden on the thread of the `llm`
+  call that is running this tool. Outside a tool call, or with no hidden
+  tools, it returns an empty list.
+  """
+  return _hiddenToolNames()
 }
 
 /** This replaces the default user-role message after a handoff returns.

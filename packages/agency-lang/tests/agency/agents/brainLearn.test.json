@@ -2,17 +2,17 @@
   "sourceFile": "brainLearn.agency",
   "tests": [
     {
-      "nodeName": "coordinatorOffersLearnWhenAsked",
-      "description": "With learn on, the coordinator offers learn and sends the primer.",
+      "nodeName": "coordinatorOffersLearnWhenGiven",
+      "description": "Given learnTools() among its extra tools, the coordinator offers learn.",
       "input": "",
-      "expectedOutput": "\"true|true\"",
+      "expectedOutput": "\"true\"",
       "evaluationCriteria": [{ "type": "exact" }],
       "useTestLLMProvider": true,
       "llmMocks": [{ "return": "hi" }]
     },
     {
       "nodeName": "coordinatorHasNoLearnByDefault",
-      "description": "With learn off, the coordinator offers no learn and sends no primer.",
+      "description": "By default the coordinator offers no learn and sends no primer.",
       "input": "",
       "expectedOutput": "\"false|false\"",
       "evaluationCriteria": [{ "type": "exact" }],
@@ -20,8 +20,8 @@
       "llmMocks": [{ "return": "hi" }]
     },
     {
-      "nodeName": "simpleOffersLearnWhenAsked",
-      "description": "With learn on, the simple brain offers learn.",
+      "nodeName": "simpleOffersLearnWhenGiven",
+      "description": "Given learnTools() among its extra tools, the simple brain offers learn.",
       "input": "",
       "expectedOutput": "\"true\"",
       "evaluationCriteria": [{ "type": "exact" }],
@@ -30,7 +30,7 @@
     },
     {
       "nodeName": "everyBrainOffersLearnedTools",
-      "description": "A tool the caller learned is offered by the minimal and simple brains with learn off.",
+      "description": "A tool the caller learned is offered by the minimal and simple brains with no learn offered.",
       "input": "",
       "expectedOutput": "\"true|true\"",
       "evaluationCriteria": [{ "type": "exact" }],

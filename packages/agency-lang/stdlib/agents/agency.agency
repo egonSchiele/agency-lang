@@ -148,7 +148,6 @@ export def agencyAgent(
   extraTools: AgentExtraTools = {},
   attachments: Attachment[] = [],
   systemPrompt: string = "",
-  learn: boolean = false,
   fileLimits: FileLimits | null = null,
 ): Result<string> {
   """
@@ -173,7 +172,6 @@ export def agencyAgent(
   @param extraTools - Extra tools: `main` for the model that answers, `coder` for the coders
   @param attachments - Images or files sent with the task
   @param systemPrompt - A prompt in place of the brain's own, or "" for the brain's own
-  @param learn - Whether the main agent gets `learn`, which learns new tools as it works
   @param fileLimits - Limits every file and shell tool the agent hands out is bound with, or null for none
   """
   const settings: AgentSettings = {
@@ -188,7 +186,6 @@ export def agencyAgent(
     imageProvider: imageProvider,
     coderTools: extraTools.coder ?? [],
     systemPrompt: systemPrompt,
-    learn: learn,
     fileLimits: fileLimits ?? NO_FILE_LIMITS
   }
   const mainTools = extraTools.main ?? []

@@ -148,7 +148,6 @@ agencyAgent(
   extraTools: AgentExtraTools = {},
   attachments: Attachment[] = [],
   systemPrompt: string = "",
-  learn: boolean = false,
   fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
@@ -183,7 +182,6 @@ A negative `maxCost` or `maxTime` means no limit. A model that is given
 | extraTools | [AgentExtraTools](#agentextratools) | {} | Extra tools: `main` for the model that answers, `coder` for the coders |
 | attachments | `Attachment[]` | [] | Images or files sent with the task |
 | systemPrompt | `string` | "" | A prompt in place of the brain's own, or "" for the brain's own |
-| learn | `boolean` | false | Whether the main agent gets `learn`, which learns new tools as it works |
 | fileLimits | `FileLimits \| null` | null | Limits every file and shell tool the agent hands out is bound with, or null for none |
 
 **Returns:** `Result<string>`

@@ -23,7 +23,7 @@ Return the coordinator's own prompt, coordinator.md, or a failure that
 
 **Returns:** `Result<string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L54))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L53))
 
 ### coordinatorTools
 
@@ -43,7 +43,7 @@ Return the coordinator's own tools. The subagents get `settings` bound,
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L62))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L61))
 
 ### coordinatorOptions
 
@@ -56,9 +56,8 @@ coordinatorOptions(
 ```
 
 Return the `llm` options of the coordinator's own call: the chat model,
-  its tools, `learn` when it is on, `extraTools`, and the tools
-  learned in this run. `learn` gets this function with `turnStart` bound,
-  so the call it makes after learning keeps the same clock.
+  and its tools as a function that returns the coordinator's tools,
+  `extraTools`, and the tools learned in this run.
 
 **Parameters:**
 
@@ -70,7 +69,36 @@ Return the `llm` options of the coordinator's own call: the chat model,
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L145))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L144))
+
+### coordinatorToolList
+
+```ts
+coordinatorToolList(
+  turnStart: any,
+  settings: AgentSettings,
+  extraTools: any[],
+): any[]
+```
+
+Return the coordinator's tools: its own, `extraTools`, and the tools
+  learned in this run.
+
+The coordinator's tools. Passed to `llm` as a function, so the loop asks
+  for the list again after each round and a tool learned in a round is
+  offered in the next one.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| turnStart | `any` |  | When the turn started |
+| settings | [AgentSettings](settings.md#agentsettings) |  | The call's settings |
+| extraTools | `any[]` |  | Tools added to the coordinator's own |
+
+**Returns:** `any[]`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L164))
 
 ### coordinatorBrain
 
@@ -98,4 +126,4 @@ Answer one message as the coordinator: route it, or answer it with one
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L168))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator.agency#L176))

@@ -1,0 +1,60 @@
+import { hiddenToolNames, offeredToolNames, setHiddenTools } from "std::thread"
+import { learnTools } from "std::agents/lib/learnTool"
+
+// What the tool saw, written from inside the tool call.
+let seenOffered: string[] = []
+let seenHidden: string[] = []
+
+// Every model request, in order.
+let calls: any[] = []
+
+callback("onLLMCallStart") as data {
+  calls = [...calls, data]
+}
+
+def names(): string {
+  """
+  Record the tool names this call offers.
+  """
+  seenOffered = offeredToolNames()
+  seenHidden = hiddenToolNames()
+  return "recorded"
+}
+
+def note(text: string): string {
+  """
+  Write a note.
+  """
+  return text
+}
+
+def catalog(): any[] {
+  return [note]
+}
+
+// Inside a tool, the names of the call's offered tools and the thread's
+// hidden tools.
+node insideATool() {
+  setHiddenTools(catalog)
+  const reply: string = llm("record the names", tools: [names, note])
+  return "${seenOffered.join(",")}|${seenHidden.join(",")}"
+}
+
+// Outside a tool call, both lists are empty.
+node outsideATool() {
+  return "${offeredToolNames().length}|${hiddenToolNames().length}"
+}
+
+// `learn` refuses a name the thread's hidden tools hold, before it reads
+// any file.
+node learnRefusesAHiddenName() {
+  setHiddenTools(catalog)
+  const reply: string = llm("learn note", tools: learnTools())
+  for (message in calls[1].messages) {
+    const content = "${message.content}"
+    if (message.role == "tool" && content.includes("already exists in this conversation")) {
+      return "refused"
+    }
+  }
+  return "not refused"
+}

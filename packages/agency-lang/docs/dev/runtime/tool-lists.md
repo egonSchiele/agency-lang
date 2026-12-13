@@ -20,6 +20,80 @@ request carries it:
 The schema size warning stays in `prompt.ts`, because it needs the
 context and the logger.
 
+`useToolList` in `runToolLoop` is the only place the loop's three list
+values are set: every function in the list (`handlerFor` looks calls up
+here), the functions still offered, and the definitions sent. It runs the
+checks above, the size warning, and the check against the hidden catalog
+below. It runs at entry, after each round (so a tool removed during the
+round leaves what is offered), and when a new list comes in.
+
+## `tools:` as a function
+
+```ts
+def myTools(): any[] {
+  return [read, ...learnTools(), ...getGeneratedTools()]
+}
+
+node main() {
+  const reply = llm("What is the weather in Oslo?", tools: myTools)
+  return reply
+}
+```
+
+The loop calls the function before the first request and after every
+round, so a tool `learn` adds in round 2 is offered from round 3. A
+function with parameters is bound first, with `.partial(...)`. The list
+form is unchanged.
+
+**The call is on a branch.** The function can raise an interrupt, and a
+branch is how a paused function's frame gets into the saved state
+(`callOnBranch` in `lib/runtime/branchCall.ts`). The call runs on an
+empty thread, so an `llm()` call inside it stays out of the
+conversation. It is not wrapped in a step: a step whose body returns
+interrupts makes a checkpoint of its own, beside the one `runBatch`
+makes for the same pause. The tool batch is called the same way. The
+saved list is what says the call finished.
+
+`runBatch` removes every branch on the frame when a batch succeeds, so
+the call is made only when no other branch is live: before any tool has
+run, and after every call of a round has finished. The other side of the
+same rule: no batch may run again while the call's branch is live. So a
+round's finished handoff batch is recorded (`finishedHandoffBatches`) and
+skipped on a resume, as the first batch is (`finishedFirstBatches`).
+
+**Two saved lists.** `self.toolList` is the list the current round's
+request was sent with, and `self.nextToolList` is the next request's,
+computed after a round. The request after the round sends the next list
+and, once it has gone out, makes it current. The two exist because a
+resume walks the current round's calls again, in plain code, and those
+calls look up their handlers. Say round 3 finishes, round 4's list is
+computed, and the guard gate before the next request pauses the run. On
+the resume, round 3's calls must still find round 3's tools, even ones
+round 4's list dropped.
+
+At the round cap the next request offers no tools, so no next list is
+made, and the current list stays.
+
+**What the function may return.** A list of tools. A failure ends the
+`llm()` call with that failure (`runnerState.toolListFailure`). Anything
+else is a `TypeError` that names the function.
+
+**Static analysis sees less.** The compiler counts the functions written
+in a call's arguments (`functionRefsInArgs` in
+`lib/typeChecker/interruptAnalysis.ts`). It does not look at what a
+function returns. So `agency policy gen` and the unhandled-effect warning
+do not see the tools a list function returns.
+
+**Keep the order fixed.** A list that returns the same tools in another
+order changes the front of the request and misses the cache.
+
+**A tool can ask about its call.** `offeredToolNames()` and
+`hiddenToolNames()` in `std::thread` return the names the innermost tool
+call's request offered and the thread's hidden catalog held. The loop
+records both on the call's branch stack (`recordToolCall` in
+`lib/runtime/toolCallRecord.ts`). `learn` uses them to refuse a name that
+is taken.
+
 ## Hidden tools
 
 ```ts
@@ -68,8 +142,10 @@ switch are ignored. Only Anthropic can switch tools today
 ### Reading the catalog
 
 `readHiddenCatalog` in `lib/runtime/hiddenTools.ts` calls the function at
-the start of `runToolLoop`, on every entry, a resume included. The result
-is never saved.
+the start of `runToolLoop`, on every entry, a resume included. When
+`tools:` is a function, it is called again before each round's list, so a
+tool the round learned is in the catalog and is sent hidden, not at the
+front. The result is never saved.
 
 - It is not a step, because nothing is saved to skip it with.
 - It is not a branch. `runBatch` removes every branch on the frame when a

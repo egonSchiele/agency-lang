@@ -1,0 +1,34 @@
+{
+  "tests": [
+    {
+      "nodeName": "insideATool",
+      "input": "",
+      "expectedOutput": "\"names,note|note\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "Inside a tool, offeredToolNames and hiddenToolNames name the call's offered tools and the thread's hidden tools",
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "toolCall": { "name": "names", "args": {} } }, { "return": "done" }]
+    },
+    {
+      "nodeName": "outsideATool",
+      "input": "",
+      "expectedOutput": "\"0|0\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "Outside a tool call, both lists are empty",
+      "useTestLLMProvider": true,
+      "llmMocks": []
+    },
+    {
+      "nodeName": "learnRefusesAHiddenName",
+      "input": "",
+      "expectedOutput": "\"refused\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "learn refuses a name the thread's hidden tools hold, before it reads any file",
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        { "toolCall": { "name": "learn", "args": { "file": "nowhere.agency", "names": ["note"] } } },
+        { "return": "done" }
+      ]
+    }
+  ]
+}

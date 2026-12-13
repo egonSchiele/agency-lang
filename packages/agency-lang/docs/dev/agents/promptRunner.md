@@ -72,6 +72,14 @@ rounds.
   records nothing: its invoke step must re-run on resume to consume
   the user's response. Aborted results bypass the end hook.
 
+When `tools:` is a function, the loop keeps the lists it returns on the
+frame: `self.toolList`, the list the current round's request was sent
+with, and `self.nextToolList`, the next request's, computed after a
+round. `runnerState.toolListFailure` is a failure the function returned.
+These are the records that say the function was called, because the
+call is not a step: it runs on a branch, like the tool batch. See
+`docs/dev/runtime/tool-lists.md`.
+
 Deterministic reads need no record. Deriving `namedArgs` from
 `toolCall.arguments` inline is fine, because the checkpoint restores the
 same tool calls.

@@ -21,8 +21,15 @@ export function initLoopFrame(self: Record<string, any>, args: Record<string, an
   }
   // Recorded so a debugger's edit can check a tool name against them; a
   // checkpoint from before the field has none, and any name is accepted.
-  const tools: any[] = args.clientConfig?.tools || [];
-  self.toolNames ??= tools.map((tool) => tool.name);
+  // For a function in `tools:`, the loop records the names of each list
+  // it gets (docs/dev/runtime/tool-lists.md).
+  const tools: unknown = args.clientConfig?.tools;
+  self.toolNames ??= Array.isArray(tools) ? tools.map((tool) => tool.name) : [];
+  // The function form's lists: the one the current round's request was
+  // sent with, and the next request's, computed after a round. Null until
+  // there is one, and always null for a plain list.
+  self.toolList ??= null;
+  self.nextToolList ??= null;
   // Names this llm() call as the owner of the messages that expire with it
   // (docs/dev/runtime/expiring-messages.md). Kept on the frame, so a resume
   // reads the same key.

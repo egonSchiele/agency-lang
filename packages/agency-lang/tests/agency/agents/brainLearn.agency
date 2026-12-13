@@ -1,13 +1,14 @@
-// Any brain offers `learn` when `AgentSettings.learn` is on, every brain
+// Any brain offers `learn` when the caller adds `learnTools()` to its
+// tools, no brain offers it or sends the primer by itself, every brain
 // offers the run's learned tools, and `learnedTools` names each one's
-// source. The learn handoff carrying on with the coordinator's tools is
-// covered by tests/agency-js/coordinator-learn, where a scripted model
-// calls it.
+// source. A learned tool offered in the same llm() call is covered by
+// tests/agency-js/coordinator-learn, where a scripted model calls `learn`.
 import { coordinatorBrain } from "std::agents/brains/coordinator"
 import { minimalBrain } from "std::agents/brains/minimal"
 import { AgentSettings } from "std::agents/brains/settings"
 import { simpleBrain } from "std::agents/brains/simple"
 import { learnSessionTools, learnedTools } from "std::agents/lib/learning"
+import { learnTools } from "std::agents/lib/learnTool"
 
 // Every model request, in order.
 let calls: any[] = []
@@ -16,7 +17,7 @@ callback("onLLMCallStart") as data {
   calls = [...calls, data]
 }
 
-def settingsWithLearn(learn: boolean): AgentSettings {
+def settings(): AgentSettings {
   return {
     context: "",
     model: "",
@@ -27,8 +28,7 @@ def settingsWithLearn(learn: boolean): AgentSettings {
     judgeProvider: "",
     imageModel: "",
     imageProvider: "",
-    coderTools: [],
-    learn: learn
+    coderTools: []
   }
 }
 
@@ -46,27 +46,28 @@ def sentSystemText(call: any, text: string): boolean {
   return false
 }
 
-node coordinatorOffersLearnWhenAsked(): string {
-  coordinatorBrain(["say hi"], settingsWithLearn(true), [])
-  return "${offered(calls[0], "learn")}|${sentSystemText(calls[0], "You can gain tools")}"
+node coordinatorOffersLearnWhenGiven(): string {
+  coordinatorBrain(["say hi"], settings(), learnTools())
+  return "${offered(calls[0], "learn")}"
 }
 
+// The primer is the caller's to send, so a brain sends none.
 node coordinatorHasNoLearnByDefault(): string {
-  coordinatorBrain(["say hi"], settingsWithLearn(false), [])
+  coordinatorBrain(["say hi"], settings(), [])
   return "${offered(calls[0], "learn")}|${sentSystemText(calls[0], "You can gain tools")}"
 }
 
-node simpleOffersLearnWhenAsked(): string {
-  simpleBrain(["say hi"], settingsWithLearn(true), [])
+node simpleOffersLearnWhenGiven(): string {
+  simpleBrain(["say hi"], settings(), learnTools())
   return "${offered(calls[0], "learn")}"
 }
 
 // A tool the caller learned is offered by the minimal and simple brains,
-// with `learn` off.
+// with no `learn` offered.
 node everyBrainOffersLearnedTools(): string {
   learnSessionTools({ kind: "module", module: "std::weather" }, ["celsiusToFahrenheit"], "weather") with approve
-  minimalBrain(["say hi"], settingsWithLearn(false), [])
-  simpleBrain(["say hi"], settingsWithLearn(false), [])
+  minimalBrain(["say hi"], settings(), [])
+  simpleBrain(["say hi"], settings(), [])
   return "${offered(calls[0], "weather_celsiusToFahrenheit")}|${offered(calls[1], "weather_celsiusToFahrenheit")}"
 }
 

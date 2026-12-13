@@ -93,6 +93,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "coordinatorPrompt",
     "coordinatorTools",
     "coordinatorOptions",
+    "coordinatorToolList",
     "coordinatorBrain"
   ],
   "std::agents/brains/coordinator/budgets": [
@@ -202,8 +203,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   ],
   "std::agents/lib/learnTool": [
     "learnPrimer",
-    "addLearnPrimer",
-    "learnToolFor"
+    "learnTools"
   ],
   "std::agents/lib/learning": [
     "getGeneratedTools",
@@ -799,6 +799,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "attachToReply",
     "endTurn",
     "setHiddenTools",
+    "offeredToolNames",
+    "hiddenToolNames",
     "handBack",
     "viewFile",
     "assistantMessage",

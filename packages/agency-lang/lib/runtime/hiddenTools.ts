@@ -1,0 +1,153 @@
+import * as smoltalk from "smoltalk";
+import type { ToolChange } from "smoltalk";
+import type { Run } from "./asyncContext.js";
+import { hasInterrupts } from "./isInterrupt.js";
+import { isFailure } from "./result.js";
+import type { MessageThread } from "./state/messageThread.js";
+import { expiryOf } from "./state/messageMetadata.js";
+import { callFromOutside, invokeOnFreshThreadStore } from "./toolInvocation.js";
+import { checkToolList, type CheckedToolList } from "./toolList.js";
+
+/**
+ * Hidden tools, from Agency's side. A thread's hidden-tools function
+ * (`setHiddenTools`) returns the catalog. Before each request the loop makes
+ * the thread's switched-on tools match the request: the offered tools that
+ * are in the catalog. The switches ride on messages as `toolChange`, so the
+ * thread itself says which tools are on. smoltalk turns them into the
+ * provider's switch messages. See docs/dev/runtime/tool-lists.md.
+ */
+
+const NO_CATALOG: CheckedToolList = { all: [], offered: [], definitions: [] };
+
+/**
+ * Call the thread's hidden-tools function and check what it returns, or
+ * return an empty catalog when the thread has none.
+ *
+ * It is a plain call, not a step and not a branch. Not a step, because the
+ * catalog is never saved: every entry to the loop, a resume included, calls
+ * the function again. Not a branch, because the function may not pause, and
+ * because `runBatch` removes every branch on the frame when a batch
+ * succeeds, which on a resume would remove the branches of paused tool
+ * calls. A plain call is safe on a resume: the loop's frame is the deepest
+ * saved frame on its stack, since tool calls keep their frames on branches,
+ * so the function is given a new frame.
+ */
+export async function readHiddenCatalog(
+  run: Run,
+  thread: MessageThread,
+  removedTools: string[],
+  draftSchema: unknown,
+): Promise<CheckedToolList> {
+  const fn = thread.hiddenToolsFunction;
+  if (fn === null) {
+    return NO_CATALOG;
+  }
+  const result = await invokeOnFreshThreadStore(run, (inner) =>
+    fn.invoke(inner, callFromOutside({})),
+  );
+  if (hasInterrupts(result)) {
+    throw new Error(
+      `The hidden-tools function ${fn.name} raised an interrupt. A hidden-tools function ` +
+        `cannot pause, because its result is never saved. Handle the interrupt inside it, ` +
+        `or compute the list before calling setHiddenTools.`,
+    );
+  }
+  if (isFailure(result)) {
+    throw new Error(`The hidden-tools function ${fn.name} failed: ${result.error}`);
+  }
+  if (!Array.isArray(result)) {
+    throw new TypeError(
+      `The hidden-tools function ${fn.name} returned ${typeof result}, not a list of tools.`,
+    );
+  }
+  return checkToolList(result, removedTools, draftSchema);
+}
+
+/** The change a message carries, or null. Only a user message or a tool
+ *  result carries one. */
+function changeOf(message: smoltalk.Message): ToolChange | null {
+  if (message instanceof smoltalk.UserMessage || message instanceof smoltalk.ToolMessage) {
+    return message.toolChange ?? null;
+  }
+  return null;
+}
+
+/** The names switched on in this thread, read from its messages in order,
+ *  in the order they were first switched on. */
+export function shownToolNames(thread: MessageThread): string[] {
+  let shown: string[] = [];
+  for (const message of thread.getMessages()) {
+    const change = changeOf(message);
+    if (change === null) {
+      continue;
+    }
+    shown = shown.filter((name) => !change.removed.includes(name));
+    for (const name of change.added) {
+      if (!shown.includes(name)) {
+        shown.push(name);
+      }
+    }
+  }
+  return shown;
+}
+
+/** The change that takes the thread from `shown` to `wanted`, or null when
+ *  they already match. */
+export function nextToolChange(shown: string[], wanted: string[]): ToolChange | null {
+  const added = wanted.filter((name) => !shown.includes(name));
+  const removed = shown.filter((name) => !wanted.includes(name));
+  if (added.length === 0 && removed.length === 0) {
+    return null;
+  }
+  return { added, removed };
+}
+
+/** True for a message that can carry a change: a user message or a tool
+ *  result that stays in the thread. A message with an expiry is removed
+ *  later, and its change would go with it. */
+function canCarry(message: smoltalk.Message): boolean {
+  return (message.role === "user" || message.role === "tool") && expiryOf(message) === null;
+}
+
+/** Put `change` on the last message that can carry one, combined with any
+ *  change it already carries. Returns false when no message can carry it.
+ *  The message is replaced with a copy built from its JSON: the runtime
+ *  never changes a message in place, because threads share instances. */
+export function recordToolChange(thread: MessageThread, change: ToolChange): boolean {
+  const messages = thread.getMessages();
+  let index = messages.length - 1;
+  while (index >= 0 && !canCarry(messages[index])) {
+    index -= 1;
+  }
+  if (index < 0) {
+    return false;
+  }
+  const carrier = messages[index];
+  const existing = changeOf(carrier);
+  const combined = existing === null ? change : smoltalk.combineToolChanges([existing, change]);
+  const json = { ...carrier.toJSON() } as smoltalk.MessageJSON & { toolChange?: ToolChange };
+  if (combined === null) {
+    delete json.toolChange;
+  } else {
+    json.toolChange = combined;
+  }
+  thread.replaceAt(index, smoltalk.messageFromJSON(json));
+  return true;
+}
+
+/** Make the thread's switched-on tools match this request: the offered
+ *  tools that are in the hidden catalog. Returns true when it changed the
+ *  thread. Safe to run twice for one request: the second run finds the
+ *  names already on. */
+export function syncShownTools(
+  thread: MessageThread,
+  offeredNames: string[],
+  catalogNames: string[],
+): boolean {
+  const wanted = offeredNames.filter((name) => catalogNames.includes(name));
+  const change = nextToolChange(shownToolNames(thread), wanted);
+  if (change === null) {
+    return false;
+  }
+  return recordToolChange(thread, change);
+}

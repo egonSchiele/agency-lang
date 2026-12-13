@@ -161,6 +161,7 @@ export async function _runPrompt({
   run,
   messages,
   tools,
+  hiddenTools,
   prompt,
   responseFormat,
   clientConfig,
@@ -171,6 +172,9 @@ export async function _runPrompt({
   run: Run;
   messages: MessageThread;
   tools: Tool[];
+  /** The thread's hidden tools, declared to a provider that can switch
+   *  them on. See docs/dev/runtime/tool-lists.md. */
+  hiddenTools?: Tool[];
   prompt: string | UserContentInput;
   responseFormat?: any;
   clientConfig: Partial<smoltalk.SmolConfig>;
@@ -221,6 +225,7 @@ export async function _runPrompt({
     ...clientConfig,
     messages: messages.getMessages(),
     tools,
+    ...(hiddenTools && hiddenTools.length > 0 && { hiddenTools }),
     responseFormat,
     abortSignal: ctx.getAbortSignal(stateStack),
     metadata: clientConfig,

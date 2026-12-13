@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as smoltalk from "smoltalk";
 import { MessageThread } from "./messageThread.js";
+import { AgencyFunction } from "../agencyFunction.js";
 
 describe("MessageThread defaults", () => {
   it("has hidden=false, label=null, summary=null, parentId=null by default", () => {
@@ -488,5 +489,40 @@ describe("MessageThread and reasoning records", () => {
       .getMessages()
       .at(-1) as smoltalk.AssistantMessage;
     expect(reply.reasoning).toBeUndefined();
+  });
+});
+
+describe("MessageThread hidden-tools function", () => {
+  const catalog = new AgencyFunction({
+    name: "catalog",
+    module: "test.agency",
+    fn: () => [],
+    params: [],
+    toolDefinition: null,
+  });
+
+  it("writes no key when the thread has none", () => {
+    expect(Object.keys(new MessageThread().toJSON())).not.toContain("hiddenToolsFunction");
+  });
+
+  it("keeps the function through toJSON and fromJSON", () => {
+    const thread = new MessageThread();
+    thread.hiddenToolsFunction = catalog;
+    expect(MessageThread.fromJSON(thread.toJSON()).hiddenToolsFunction).toBe(catalog);
+  });
+
+  it("ignores a value that is not a function", () => {
+    const json = { messages: [], hiddenToolsFunction: { name: "catalog" } } as any;
+    expect(MessageThread.fromJSON(json).hiddenToolsFunction).toBeNull();
+  });
+
+  it("is copied to a subthread and by adoptFrom", () => {
+    const parent = new MessageThread();
+    parent.hiddenToolsFunction = catalog;
+    expect(parent.newSubthreadChild(null).hiddenToolsFunction).toBe(catalog);
+    expect(parent.newChild().hiddenToolsFunction).toBeNull();
+    const destination = new MessageThread();
+    destination.adoptFrom(parent);
+    expect(destination.hiddenToolsFunction).toBe(catalog);
   });
 });

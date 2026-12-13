@@ -27,6 +27,8 @@ export function makeCtx(): RuntimeContext<any> {
 export class RecordingClient implements LLMClient {
   readonly offered: string[][] = [];
   readonly hosted: string[][] = [];
+  /** The hidden tools each request declared. */
+  readonly hidden: string[][] = [];
   /** The messages each request carried, copied when it was sent. */
   readonly requests: smoltalk.Message[][] = [];
   private readonly inner: DeterministicClient;
@@ -38,6 +40,7 @@ export class RecordingClient implements LLMClient {
   private record(config: PromptConfig): void {
     this.offered.push((config.tools ?? []).map((tool) => tool.name));
     this.hosted.push(config.hostedTools ?? []);
+    this.hidden.push((config.hiddenTools ?? []).map((tool) => tool.name));
     this.requests.push([...config.messages]);
   }
 

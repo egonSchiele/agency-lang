@@ -1,0 +1,45 @@
+import { setHiddenTools } from "std::thread"
+
+def note(text: string): string {
+  """
+  Write a note.
+  """
+  return text
+}
+
+def pausing(text: string): string {
+  """
+  Write a note after the user approves.
+  """
+  const answer = interrupt("pause in a tool")
+  return "approved:" + text
+}
+
+// `size` is bound with .partial, as Perry binds its settings.
+def catalog(size: number): any[] {
+  let tools: any[] = []
+  for (i in range(size)) {
+    tools = [...tools, note.rename("hidden${i}")]
+  }
+  return tools
+}
+
+node withCatalog(size: number) {
+  setHiddenTools(catalog.partial(size: size))
+  const reply: string = llm("write a note", tools: [note, pausing])
+  return reply
+}
+
+node withoutCatalog() {
+  const reply: string = llm("write a note", tools: [note, pausing])
+  return reply
+}
+
+// A thrown error in a stdlib function comes back as a failure.
+node blockRefused() {
+  const result = setHiddenTools(\ -> [note])
+  if (result is failure) {
+    return result.error
+  }
+  return "the block was kept"
+}

@@ -29,7 +29,8 @@ export type StatelogWarnType =
   | "failureData"
   | "decisionBatchCap"
   | "endTurn"
-  | "replyCutOff";
+  | "replyCutOff"
+  | "hiddenToolsUnused";
 
 export type EventEnvelope = {
   format_version: number;

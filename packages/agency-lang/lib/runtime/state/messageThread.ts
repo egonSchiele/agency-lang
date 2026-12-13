@@ -1,5 +1,6 @@
 import * as smoltalk from "smoltalk";
 import { nanoid } from "nanoid";
+import type { AgencyFunction } from "../agencyFunction.js";
 import {
   expiryOf,
   labelOf,
@@ -17,6 +18,12 @@ import {
  *  undefined while bootstrapThreadStore's `extends` evaluates. */
 const cloneQueue = (q: QueuedMessage[]): QueuedMessage[] => JSON.parse(JSON.stringify(q));
 
+/** `AgencyFunction.isAgencyFunction`, without importing the class at run
+ *  time: agencyFunction.ts imports the runtime, which imports this file. */
+function isAgencyFunctionValue(value: unknown): value is AgencyFunction {
+  return typeof value === "object" && value !== null && (value as any).__agencyFunction === true;
+}
+
 export type MessageThreadJSON = {
   id?: string;
   messages: smoltalk.MessageJSON[];
@@ -30,6 +37,9 @@ export type MessageThreadJSON = {
   summary?: string | null;
   queuedMessages?: QueuedMessage[];
   repairs?: number;
+  /** Written only when set. A checkpoint's serializer turns it into a
+   *  function reference and back (`FunctionRefReviver`). */
+  hiddenToolsFunction?: AgencyFunction | null;
 };
 
 /** A message waiting on a thread for delivery at the thread's next
@@ -100,6 +110,11 @@ export class MessageThread {
    *  loop; never sent to the provider directly from here. Serialized
    *  only when non-empty. */
   queuedMessages: QueuedMessage[] = [];
+  /** The function `setHiddenTools` gave this thread: it returns the tools
+   *  every `llm()` call on the thread declares hidden. Null when none was
+   *  set. A subthread starts with its parent's. See
+   *  docs/dev/runtime/tool-lists.md. */
+  hiddenToolsFunction: AgencyFunction | null = null;
 
   constructor(messages: smoltalk.Message[] = []) {
     this.messages = messages;
@@ -164,6 +179,7 @@ export class MessageThread {
     // toJSON but not adoptFrom would be dropped exactly on resume.
     this.queuedMessages = cloneQueue(other.queuedMessages);
     this.repairs = other.repairs;
+    this.hiddenToolsFunction = other.hiddenToolsFunction;
   }
 
   /** Record that this thread was repaired. Monotonic on purpose — the
@@ -325,6 +341,9 @@ export class MessageThread {
   newSubthreadChild(parentRegistryId: string | null): MessageThread {
     const child = new MessageThread(this.cloneMessages());
     child.parentId = parentRegistryId;
+    // The child has the parent's switch messages, so it needs the same
+    // hidden tools for them to name.
+    child.hiddenToolsFunction = this.hiddenToolsFunction;
     return child;
   }
 
@@ -346,6 +365,9 @@ export class MessageThread {
     }
     if (this.repairs > 0) {
       json.repairs = this.repairs;
+    }
+    if (this.hiddenToolsFunction !== null) {
+      json.hiddenToolsFunction = this.hiddenToolsFunction;
     }
     return json;
   }
@@ -415,6 +437,11 @@ export class MessageThread {
     // resume — it revives as an empty queue, same as the absent key.
     if (!Array.isArray(json) && "queuedMessages" in json && Array.isArray(json.queuedMessages)) {
       thread.queuedMessages = cloneQueue(json.queuedMessages);
+    }
+    // A checkpoint is parsed with the reviver that rebuilds functions, so a
+    // saved one arrives as a function. Anything else is ignored.
+    if (!Array.isArray(json) && isAgencyFunctionValue(json.hiddenToolsFunction)) {
+      thread.hiddenToolsFunction = json.hiddenToolsFunction;
     }
 
     return thread;

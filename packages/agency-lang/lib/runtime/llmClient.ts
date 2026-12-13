@@ -19,6 +19,10 @@ export type ToolCall = {
 export type PromptConfig = {
   messages: Message[];
   tools?: ToolDefinition[];
+  /** Tools declared hidden: sent so a later message can switch one on
+   *  without a cache miss. A client with no hidden tools ignores them and
+   *  sends `tools` as usual. See docs/dev/runtime/tool-lists.md. */
+  hiddenTools?: ToolDefinition[];
   /** Server-side hosted tools to enable for this call, by capability name
    *  (e.g. ["web_search"]). Distinct from `tools` (client functions): hosted
    *  tools run on the provider and return results inline. A client that does
@@ -473,6 +477,7 @@ export function toSmolConfig(config: PromptConfig): Omit<SmolConfig, "stream"> {
     logprobs,
     metadata,
     hostedTools,
+    hiddenTools,
   } = config;
 
   const metaApiKey = (metadata as { apiKey?: SmolConfig["apiKey"] } | undefined)?.apiKey;
@@ -497,6 +502,7 @@ export function toSmolConfig(config: PromptConfig): Omit<SmolConfig, "stream"> {
     reasoningEffort,
     logprobs,
     hostedTools,
+    ...(hiddenTools && { hiddenTools }),
     ...(apiKey ? { apiKey: { ...metaApiKey, ...apiKey } } : {}),
   } as Omit<SmolConfig, "stream">;
 }

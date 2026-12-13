@@ -51,7 +51,12 @@ import { callOnBranch } from "./branchCall.js";
 import type { RunBatchResult } from "./runBatch.js";
 import { warnOnOversizedToolSchemas } from "./toolSchemaSize.js";
 import { assertNoHiddenNameClash, checkToolList, type CheckedToolList } from "./toolList.js";
-import { NO_CATALOG, readHiddenCatalog, syncShownTools } from "./hiddenTools.js";
+import {
+  declaredHiddenTools,
+  NO_CATALOG,
+  readHiddenCatalog,
+  syncShownTools,
+} from "./hiddenTools.js";
 import {
   computeGateVerdict,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
@@ -572,24 +577,18 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
    *  request after a round sends the next round's. */
   const sendRequest = async (atCap: boolean, definitions: Tool[] = tools): Promise<void> => {
     const offered = toolsOffered(definitions, atCap);
-    // Switch the thread's hidden tools to match this request. Skipped when
-    // nothing is offered (the round cap, or a call with no tools): that
-    // request sends no tools, and a "switch everything off" would stay in
-    // the thread for the next call to undo.
+    // Switch on the offered catalog tools, and leave out of the request a
+    // catalog tool that is on and not offered. See hiddenTools.ts.
     const offeredNames = offered.map((tool) => tool.name);
     const catalogNames = hiddenCatalog.definitions.map((tool) => tool.name);
-    if (
-      catalogNames.length > 0 &&
-      offeredNames.length > 0 &&
-      syncShownTools(messages, offeredNames, catalogNames)
-    ) {
+    if (syncShownTools(messages, offeredNames, catalogNames)) {
       self.messagesJSON = snapshotThread();
     }
     const result = await _runPrompt({
       run,
       messages,
       tools: offered,
-      hiddenTools: hiddenCatalog.definitions,
+      hiddenTools: declaredHiddenTools(messages, offeredNames, hiddenCatalog.definitions),
       prompt,
       responseFormat,
       clientConfig: configOffered(clientConfig, atCap),

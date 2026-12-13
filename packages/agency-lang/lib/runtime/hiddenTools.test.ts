@@ -2,7 +2,13 @@ import { describe, it, expect } from "vitest";
 import * as smoltalk from "smoltalk";
 import { MessageThread } from "./state/messageThread.js";
 import { labelOf } from "./state/messageMetadata.js";
-import { nextToolChange, recordToolChange, shownToolNames, syncShownTools } from "./hiddenTools.js";
+import {
+  declaredHiddenTools,
+  recordToolChange,
+  shownToolNames,
+  syncShownTools,
+} from "./hiddenTools.js";
+import type { Tool } from "./promptRequest.js";
 
 const on = (...names: string[]) => ({ added: names, removed: [] });
 const off = (...names: string[]) => ({ added: [], removed: names });
@@ -34,13 +40,33 @@ describe("shownToolNames", () => {
   });
 });
 
-describe("nextToolChange", () => {
-  it("is null when the lists match", () => {
-    expect(nextToolChange(["a", "b"], ["b", "a"])).toBeNull();
+describe("declaredHiddenTools", () => {
+  const catalog: Tool[] = ["runOn", "startMachine"].map((name) => ({ name, schema: {} }));
+  const declaredNames = (thread: MessageThread, offeredNames: string[]) =>
+    declaredHiddenTools(thread, offeredNames, catalog).map((tool) => tool.name);
+
+  it("keeps a catalog tool that was never switched on", () => {
+    const thread = new MessageThread([smoltalk.userMessage("go")]);
+    expect(declaredNames(thread, ["note"])).toEqual(["runOn", "startMachine"]);
   });
 
-  it("adds what is wanted and removes what is not", () => {
-    expect(nextToolChange(["a", "b"], ["b", "c"])).toEqual({ added: ["c"], removed: ["a"] });
+  it("keeps a tool that is on and offered", () => {
+    const thread = new MessageThread([smoltalk.userMessage("go", { toolChange: on("runOn") })]);
+    expect(declaredNames(thread, ["note", "runOn"])).toEqual(["runOn", "startMachine"]);
+  });
+
+  it("leaves out a tool that is on and not offered", () => {
+    const thread = new MessageThread([smoltalk.userMessage("go", { toolChange: on("runOn") })]);
+    expect(declaredNames(thread, ["note"])).toEqual(["startMachine"]);
+  });
+
+  it("keeps a tool that an older thread switched on and then off", () => {
+    const thread = new MessageThread([
+      smoltalk.userMessage("a", { toolChange: on("runOn") }),
+      smoltalk.assistantMessage("ok"),
+      smoltalk.userMessage("b", { toolChange: off("runOn") }),
+    ]);
+    expect(declaredNames(thread, ["note"])).toEqual(["runOn", "startMachine"]);
   });
 });
 
@@ -88,5 +114,16 @@ describe("syncShownTools", () => {
     // A request step that runs again finds the names already on.
     expect(syncShownTools(thread, ["note", "runOn"], ["runOn", "startMachine"])).toBe(false);
     expect(changeAt(thread, 0)).toEqual(on("runOn"));
+  });
+
+  it("records no change when a tool that is on leaves the offered list", () => {
+    const thread = new MessageThread([
+      smoltalk.userMessage("go", { toolChange: on("runOn") }),
+      smoltalk.assistantMessage("ok"),
+      smoltalk.userMessage("again"),
+    ]);
+    expect(syncShownTools(thread, ["note"], ["runOn", "startMachine"])).toBe(false);
+    expect(changeAt(thread, 2)).toBeUndefined();
+    expect(shownToolNames(thread)).toEqual(["runOn"]);
   });
 });

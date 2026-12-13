@@ -7,14 +7,16 @@ import type { MessageThread } from "./state/messageThread.js";
 import { expiryOf } from "./state/messageMetadata.js";
 import { callFromOutside, invokeOnFreshThreadStore } from "./toolInvocation.js";
 import { checkToolList, type CheckedToolList } from "./toolList.js";
+import type { Tool } from "./promptRequest.js";
 
 /**
  * Hidden tools, from Agency's side. A thread's hidden-tools function
- * (`setHiddenTools`) returns the catalog. Before each request the loop makes
- * the thread's switched-on tools match the request: the offered tools that
- * are in the catalog. The switches ride on messages as `toolChange`, so the
- * thread itself says which tools are on. smoltalk turns them into the
- * provider's switch messages. See docs/dev/runtime/tool-lists.md.
+ * (`setHiddenTools`) returns the catalog. Before each request the loop
+ * switches on the offered tools that are in the catalog, and leaves out of
+ * the request a tool that is on and not offered. The switches ride on
+ * messages as `toolChange`, so the thread itself says which tools are on.
+ * smoltalk turns them into the provider's switch messages. See
+ * docs/dev/runtime/tool-lists.md.
  */
 
 /** The catalog of a thread with no hidden-tools function, and of a call
@@ -105,17 +107,6 @@ export function shownToolNames(thread: MessageThread): string[] {
   return shown;
 }
 
-/** The change that takes the thread from `shown` to `wanted`, or null when
- *  they already match. */
-export function nextToolChange(shown: string[], wanted: string[]): ToolChange | null {
-  const added = wanted.filter((name) => !shown.includes(name));
-  const removed = shown.filter((name) => !wanted.includes(name));
-  if (added.length === 0 && removed.length === 0) {
-    return null;
-  }
-  return { added, removed };
-}
-
 /** True for a message that can carry a change: a user message or a tool
  *  result that stays in the thread. A message with an expiry is removed
  *  later, and its change would go with it. */
@@ -149,19 +140,33 @@ export function recordToolChange(thread: MessageThread, change: ToolChange): boo
   return true;
 }
 
-/** Make the thread's switched-on tools match this request: the offered
- *  tools that are in the hidden catalog. Returns true when it changed the
- *  thread. Safe to run twice for one request: the second run finds the
- *  names already on. */
+/** Switch on the offered tools that are in the hidden catalog and are not
+ *  on yet. It never switches a tool off: a tool the call does not offer is
+ *  left out of the request (`declaredHiddenTools`). Returns true when it
+ *  changed the thread. Safe to run twice for one request: the second run
+ *  finds the names already on. */
 export function syncShownTools(
   thread: MessageThread,
   offeredNames: string[],
   catalogNames: string[],
 ): boolean {
-  const wanted = offeredNames.filter((name) => catalogNames.includes(name));
-  const change = nextToolChange(shownToolNames(thread), wanted);
-  if (change === null) {
+  const shown = shownToolNames(thread);
+  const added = offeredNames.filter((name) => catalogNames.includes(name) && !shown.includes(name));
+  if (added.length === 0) {
     return false;
   }
-  return recordToolChange(thread, change);
+  return recordToolChange(thread, { added, removed: [] });
+}
+
+/** The hidden tools this request declares: the catalog without the tools
+ *  that are on in the thread and that this request does not offer. A tool
+ *  nobody has switched on stays declared, so the list is not empty: a
+ *  request with no hidden tools goes in plain mode and misses the cache. */
+export function declaredHiddenTools(
+  thread: MessageThread,
+  offeredNames: string[],
+  catalog: Tool[],
+): Tool[] {
+  const shown = shownToolNames(thread);
+  return catalog.filter((tool) => offeredNames.includes(tool.name) || !shown.includes(tool.name));
 }

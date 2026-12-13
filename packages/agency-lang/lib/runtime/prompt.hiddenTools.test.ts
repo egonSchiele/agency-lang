@@ -89,18 +89,21 @@ describe("hidden tools in the tool loop", () => {
     expect(changesIn(second)).toEqual([{ added: ["runOn"], removed: [] }]);
   });
 
-  it("switches off a catalog tool that leaves the offered list", async () => {
-    const s = setup([{ return: "one" }, { return: "two" }]);
+  it("leaves out a catalog tool that is on and leaves the offered list", async () => {
+    const s = setup([{ return: "one" }, { return: "two" }, { return: "three" }]);
     const thread = new MessageThread();
     thread.hiddenToolsFunction = catalogOf(runOn);
     await runInTestContext(s.ctx, s.ctx.stateStack, s.threads, async (run) => {
       await call(run, thread, [note, runOn]);
       await call(run, thread, [note]);
+      await call(run, thread, [note, runOn]);
     });
-    expect(changesIn(s.client.requests[1])).toEqual([
-      { added: ["runOn"], removed: [] },
-      { added: [], removed: ["runOn"] },
-    ]);
+    // The second request switches nothing off and does not declare runOn.
+    expect(s.client.hidden[1]).toEqual([]);
+    expect(changesIn(s.client.requests[1])).toEqual([{ added: ["runOn"], removed: [] }]);
+    // Offered again, it is declared and the first switch still holds.
+    expect(s.client.hidden[2]).toEqual(["runOn"]);
+    expect(changesIn(s.client.requests[2])).toEqual([{ added: ["runOn"], removed: [] }]);
   });
 
   it("refuses a call to a tool that is only in the catalog", async () => {
@@ -260,7 +263,7 @@ describe("hidden tools in the tool loop", () => {
     expect(changesIn(s.client.requests[1])).toEqual([{ added: ["runOn"], removed: [] }]);
   });
 
-  it("switches the caller's tools off for a handoff on its thread, and on again after", async () => {
+  it("leaves the caller's tools out of a handoff's request on its thread, and its own out after", async () => {
     const codeTool = tool("codeTool");
     const coder = new AgencyFunction({
       name: "coder",
@@ -286,14 +289,18 @@ describe("hidden tools in the tool loop", () => {
       call(run, thread, [note, runOn, coder]),
     );
     expect(s.client.requests).toHaveLength(3);
-    expect(changesIn(s.client.requests[1]).at(-1)).toEqual({
-      added: ["codeTool"],
-      removed: ["runOn"],
-    });
-    expect(changesIn(s.client.requests[2]).at(-1)).toEqual({
-      added: ["runOn"],
-      removed: ["codeTool"],
-    });
+    // The coder switches its own tool on and leaves runOn out.
+    expect(changesIn(s.client.requests[1])).toEqual([
+      { added: ["runOn"], removed: [] },
+      { added: ["codeTool"], removed: [] },
+    ]);
+    expect(s.client.hidden[1]).toEqual(["codeTool"]);
+    // The coordinator records nothing new, and leaves codeTool out.
+    expect(changesIn(s.client.requests[2])).toEqual([
+      { added: ["runOn"], removed: [] },
+      { added: ["codeTool"], removed: [] },
+    ]);
+    expect(s.client.hidden[2]).toEqual(["runOn"]);
   });
 
   it("names the function when the hidden-tools function returns something that is not a list", async () => {

@@ -1,6 +1,6 @@
 import * as smoltalk from "smoltalk";
 import type { ToolChange } from "smoltalk";
-import type { Run } from "./asyncContext.js";
+import { withChildRun, type Run } from "./asyncContext.js";
 import { hasInterrupts } from "./isInterrupt.js";
 import { isFailure } from "./result.js";
 import type { MessageThread } from "./state/messageThread.js";
@@ -17,7 +17,9 @@ import { checkToolList, type CheckedToolList } from "./toolList.js";
  * provider's switch messages. See docs/dev/runtime/tool-lists.md.
  */
 
-const NO_CATALOG: CheckedToolList = { all: [], offered: [], definitions: [] };
+/** The catalog of a thread with no hidden-tools function, and of a call
+ *  that offers no tools and so can never use one. */
+export const NO_CATALOG: CheckedToolList = { all: [], offered: [], definitions: [] };
 
 /**
  * Call the thread's hidden-tools function and check what it returns, or
@@ -31,6 +33,10 @@ const NO_CATALOG: CheckedToolList = { all: [], offered: [], definitions: [] };
  * calls. A plain call is safe on a resume: the loop's frame is the deepest
  * saved frame on its stack, since tool calls keep their frames on branches,
  * so the function is given a new frame.
+ *
+ * It runs as a callback body: the debugger hook and an outside pause skip
+ * callback bodies, and a stop inside this function would otherwise come
+ * back as an interrupt and fail the `llm()` call.
  */
 export async function readHiddenCatalog(
   run: Run,
@@ -42,8 +48,16 @@ export async function readHiddenCatalog(
   if (fn === null) {
     return NO_CATALOG;
   }
+  // Run as a callback body runs: the debugger does not stop in it and an
+  // outside pause waits for it to return, because a stop there has no step
+  // address a resume could come back to.
   const result = await invokeOnFreshThreadStore(run, (inner) =>
-    fn.invoke(inner, callFromOutside({})),
+    withChildRun(
+      inner,
+      { activeCallbacks: [...inner.activeCallbacks, fn] },
+      "a hidden-tools function",
+      (callbackRun) => fn.invoke(callbackRun, callFromOutside({})),
+    ),
   );
   if (hasInterrupts(result)) {
     throw new Error(

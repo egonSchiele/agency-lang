@@ -67,13 +67,39 @@ node listPauses() {
   return reply
 }
 
-def failingList(): any[] {
+let pastTheInterrupt: number = 0
+
+handoff def coder(): string {
+  """
+  Write the code.
+  """
+  return "coded"
+}
+
+def listThatPausesSecond(): any[] {
+  listCalls = listCalls + 1
+  if (listCalls == 2) {
+    const answer = interrupt("approve the next tools")
+    pastTheInterrupt = pastTheInterrupt + 1
+  }
+  return [coder]
+}
+
+// A handoff runs in round 1, then the list function pauses. The resume
+// continues the function past its interrupt once: the finished handoff
+// batch is not run again, so the function's branch is kept.
+node handoffThenListPauses() {
+  const reply: string = llm("write it", tools: listThatPausesSecond)
+  return { reply: reply, listCalls: listCalls, pastTheInterrupt: pastTheInterrupt }
+}
+
+def failingList(): Result<any[]> {
   return failure("no tools today")
 }
 
 // A failure from the list function ends the llm() call with it.
 node listFails() {
-  const reply = llm("weather in Oslo", tools: failingList)
+  const reply: Result<string> = llm("weather in Oslo", tools: failingList)
   if (reply is failure) {
     return "failed: ${reply.error}"
   }

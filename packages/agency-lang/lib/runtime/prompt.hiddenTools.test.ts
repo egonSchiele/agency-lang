@@ -9,6 +9,7 @@ import { MessageThread } from "./state/messageThread.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { makeCtx, RecordingClient } from "./promptTestHelpers.js";
 import { compactedMessages } from "../stdlib/agentCompaction.js";
+import { isInsideCallback } from "./hooks.js";
 
 /** The loop's side of hidden tools: what each request declares hidden, and
  *  the switch changes it records on the thread. See
@@ -145,6 +146,45 @@ describe("hidden tools in the tool loop", () => {
     thread.hiddenToolsFunction = catalogOf(runOn);
     await runInTestContext(s.ctx, s.ctx.stateStack, s.threads, (run) => call(run, thread, []));
     expect(changesIn(thread.getMessages())).toEqual([]);
+  });
+
+  it("does not call the hidden-tools function for a call that offers no tools", async () => {
+    const s = setup([{ return: "summary" }]);
+    let calls = 0;
+    const thread = new MessageThread();
+    thread.hiddenToolsFunction = new AgencyFunction({
+      name: "countingCatalog",
+      module: "test.agency",
+      fn: () => {
+        calls += 1;
+        return [runOn];
+      },
+      params: [],
+      toolDefinition: null,
+    });
+    await runInTestContext(s.ctx, s.ctx.stateStack, s.threads, (run) => call(run, thread, []));
+    expect(calls).toBe(0);
+    expect(s.client.hidden).toEqual([[]]);
+  });
+
+  it("runs the hidden-tools function as a callback body, so the debugger does not stop in it", async () => {
+    const s = setup([{ return: "done" }]);
+    let insideCallback: boolean | null = null;
+    const thread = new MessageThread();
+    thread.hiddenToolsFunction = new AgencyFunction({
+      name: "watchingCatalog",
+      module: "test.agency",
+      fn: (run: Run) => {
+        insideCallback = isInsideCallback(run);
+        return [runOn];
+      },
+      params: [],
+      toolDefinition: null,
+    });
+    await runInTestContext(s.ctx, s.ctx.stateStack, s.threads, (run) =>
+      call(run, thread, [note, runOn]),
+    );
+    expect(insideCallback).toBe(true);
   });
 
   it("warns once per llm() call when the model cannot use hidden tools", async () => {

@@ -11,8 +11,10 @@ import {
 
 const anyArray = { type: "arrayType", elementType: ANY_T } as const;
 const stringArray = { type: "arrayType", elementType: string } as const;
-/** `() -> any[]`: what `llm()`'s `tools` accepts besides a list. */
-const toolListFunction: VariableType = { type: "blockType", params: [], returnType: anyArray };
+/** What `llm()`'s `tools` accepts besides a list: a function that takes
+ *  nothing. It returns the list, or a `Result` whose failure ends the call,
+ *  so the return type is `any`; the tool loop checks for a list. */
+const toolListFunction: VariableType = { type: "blockType", params: [], returnType: ANY_T };
 const messageArray: VariableType = {
   type: "arrayType",
   elementType: {

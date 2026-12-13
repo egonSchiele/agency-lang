@@ -5,9 +5,11 @@
   "pausedLater": true,
   "listPaused": true,
   "listPausedBeforeAnyRequest": true,
+  "handoffPaused": true,
   "failed": "failed: no tools today",
   "weatherRan": true,
   "resumedLater": { "reply": "resumed later", "listCalls": 3 },
   "resumedList": "list resumed",
+  "resumedHandoff": { "reply": "handoff resumed", "listCalls": 2, "pastTheInterrupt": 1 },
   "listRequestOffersWeather": true
 }

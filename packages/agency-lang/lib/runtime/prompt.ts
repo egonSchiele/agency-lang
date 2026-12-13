@@ -51,7 +51,7 @@ import { callOnBranch } from "./branchCall.js";
 import type { RunBatchResult } from "./runBatch.js";
 import { warnOnOversizedToolSchemas } from "./toolSchemaSize.js";
 import { assertNoHiddenNameClash, checkToolList, type CheckedToolList } from "./toolList.js";
-import { readHiddenCatalog, syncShownTools } from "./hiddenTools.js";
+import { NO_CATALOG, readHiddenCatalog, syncShownTools } from "./hiddenTools.js";
 import {
   computeGateVerdict,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
@@ -402,7 +402,12 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   // The thread's hidden tools, from the function setHiddenTools gave it.
   // A plain call, on every entry, a resume included; never saved. See
   // readHiddenCatalog for why it is not a step and not a branch.
-  let hiddenCatalog = await readHiddenCatalog(run, messages, removedTools, args.draftSchema);
+  // A call with no tools can never use the catalog, so it does not pay for
+  // reading it. A function in `tools:` may return tools, so it reads it.
+  const offersTools = listFunction !== null || toolArray.length > 0;
+  let hiddenCatalog = offersTools
+    ? await readHiddenCatalog(run, messages, removedTools, args.draftSchema)
+    : NO_CATALOG;
 
   /** `entries` checked, with no name shared with a different hidden tool. */
   const checkedList = (entries: unknown[]): CheckedToolList => {
@@ -1678,7 +1683,12 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         const handoffItem = dispatchItems.find(
           (item) => handlerFor(item.toolCall)?.markers?.handoff && proceeds(item),
         );
-        if (handoffItem !== undefined) {
+        // A finished handoff batch is recorded and never re-run, like the
+        // first batch: on a resume that re-ran it, its success would pop
+        // every branch on this frame, the branch of a `tools:` function
+        // paused after this round included.
+        self.runnerState.finishedHandoffBatches ??= [];
+        if (handoffItem !== undefined && !self.runnerState.finishedHandoffBatches.includes(round)) {
           await runHandoffGate(round, boundaryCtx(), (reason) =>
             pushToolNotice(
               handoffNotStartedMessage(handoffItem.toolCall.name, reason),
@@ -1700,6 +1710,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
             return handoffResult.interrupts;
           }
           stack.popBranches();
+          self.runnerState.finishedHandoffBatches.push(round);
         }
 
         // Did a tool end the turn? Decided once every call has run, from

@@ -3,6 +3,7 @@ import {
   pausesLater,
   listPauses,
   listFails,
+  handoffThenListPauses,
   hasInterrupts,
   __setLLMClient,
 } from "./agent.js";
@@ -23,6 +24,8 @@ const { client, requests } = scriptedClient([
   // pausesLater: round 2's tool pauses
   { name: "addPausingWeather", args: {} },
   { name: "getWeatherAfterApproval", args: { city: "Oslo" } },
+  // handoffThenListPauses: the handoff runs, then the list function pauses
+  { name: "coder", args: {} },
 ]);
 __setLLMClient(client);
 
@@ -30,10 +33,16 @@ const grew = await grows();
 const pausedLater = await pausesLater();
 const listPaused = await listPauses();
 const failed = await listFails();
+const requestsBeforeHandoff = requests.length;
+const handoffPaused = await handoffThenListPauses();
 
 writeFileSync(
   "test-output/pauses.json",
-  JSON.stringify({ later: pausedLater.data, list: listPaused.data }),
+  JSON.stringify({
+    later: pausedLater.data,
+    list: listPaused.data,
+    handoff: handoffPaused.data,
+  }),
 );
 // A new process answers both pauses from their checkpoints.
 execFileSync(process.execPath, ["./resume-stage.js"], { stdio: "inherit" });
@@ -51,7 +60,8 @@ writeFileSync(
       secondOffersWeather: offers(1, "getWeather"),
       pausedLater: hasInterrupts(pausedLater.data),
       listPaused: hasInterrupts(listPaused.data),
-      listPausedBeforeAnyRequest: requests.length === 5,
+      listPausedBeforeAnyRequest: requestsBeforeHandoff === 5,
+      handoffPaused: hasInterrupts(handoffPaused.data),
       failed: failed.data,
       weatherRan,
       ...resumed,

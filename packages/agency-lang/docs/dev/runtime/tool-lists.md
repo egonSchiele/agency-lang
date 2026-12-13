@@ -56,7 +56,10 @@ saved list is what says the call finished.
 
 `runBatch` removes every branch on the frame when a batch succeeds, so
 the call is made only when no other branch is live: before any tool has
-run, and after every call of a round has finished.
+run, and after every call of a round has finished. The other side of the
+same rule: no batch may run again while the call's branch is live. So a
+round's finished handoff batch is recorded (`finishedHandoffBatches`) and
+skipped on a resume, as the first batch is (`finishedFirstBatches`).
 
 **Two saved lists.** `self.toolList` is the list the current round's
 request was sent with, and `self.nextToolList` is the next request's,
@@ -153,6 +156,11 @@ front. The result is never saved.
   and the function is given a new frame.
 - The function may not pause. A result with interrupts is an error that
   names the function, and so is a failure or a value that is not a list.
+- It runs as a callback body runs (`run.activeCallbacks`). The debugger
+  does not stop inside it, and an outside pause waits until it returns.
+  A stop there has no step address a resume could come back to, and it
+  would come back as an interrupt and fail the call.
+- A call with no tools does not read the catalog. It could never use it.
 - A catalog tool with the same name as a different offered function is an
   error. Two entries are the same function when they have the same
   registered name and module, so a `.partial()` or `.rename()` of a tool is

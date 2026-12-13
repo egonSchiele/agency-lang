@@ -107,8 +107,10 @@ export function assertBranchAllowed(branch: string, protectedBranches: string[])
  *  - a pager (`core.pager`) and an fsmonitor (`core.fsmonitor`);
  *  - hooks such as `.git/hooks/pre-commit` (`hooksPath=/dev/null` finds
  *    none), so a commit made through the git tools skips the project's hooks;
- *  - the repo's `core.sshCommand` (`gitRunImpl` swaps in the user's own
- *    global or system value, or plain `ssh`);
+ *  - the repo's `core.sshCommand`. `gitRunImpl` swaps in the user's own
+ *    global or system value (`withSshCommand`), or plain `ssh` when there
+ *    is none. safeBash's commands, which bash runs, keep plain `ssh`, so
+ *    the text it plans does not depend on the machine;
  *  - the `ext::` transport, which runs a command as a remote.
  *  `NO_DIFF_PROGRAM_FLAGS` below covers `diff.external` and textconv drivers.
  *  Not covered yet: clean/smudge filters, `credential.helper`, `gpg.program`
@@ -127,6 +129,20 @@ export const GIT_HARDENING_FLAGS: string[] = [
   "protocol.ext.allow=never",
   "--no-optional-locks",
 ];
+
+const FIXED_SSH_COMMAND_FLAG = "core.sshCommand=ssh";
+
+/** `flags` with the fixed `core.sshCommand=ssh` replaced by the user's own
+ *  ssh command. An empty `sshCommand` keeps plain `ssh`. */
+export function withSshCommand(flags: string[], sshCommand: string): string[] {
+  const command = sshCommand.trim() || "ssh";
+  return flags.map((flag) => {
+    if (flag === FIXED_SSH_COMMAND_FLAG) {
+      return `core.sshCommand=${command}`;
+    }
+    return flag;
+  });
+}
 
 /** Flags for a subcommand that prints a patch. They stop git running a diff
  *  program the repo's config names: `diff.external`, and a textconv driver

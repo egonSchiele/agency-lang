@@ -11,6 +11,7 @@ import {
   branchListArgs,
   remoteListArgs,
   blameArgs,
+  withSshCommand,
   stashListArgs,
   addArgs,
   commitArgs,
@@ -269,5 +270,21 @@ describe("argv builders — writes", () => {
       "a.ts",
     ]);
     expect(() => restoreArgs({ paths: ["-x"], staged: false })).toThrow(/path/);
+  });
+});
+
+describe("withSshCommand", () => {
+  it("keeps plain ssh when the user has none", () => {
+    expect(withSshCommand(GIT_HARDENING_FLAGS, "")).toEqual(GIT_HARDENING_FLAGS);
+    expect(withSshCommand(GIT_HARDENING_FLAGS, "  ")).toContain("core.sshCommand=ssh");
+  });
+  it("passes the user's command through and leaves the other flags alone", () => {
+    const flags = withSshCommand(GIT_HARDENING_FLAGS, "ssh -i /k");
+    expect(flags).toContain("core.sshCommand=ssh -i /k");
+    expect(flags).not.toContain("core.sshCommand=ssh");
+    expect(flags.length).toBe(GIT_HARDENING_FLAGS.length);
+    expect(flags.filter((flag) => !flag.startsWith("core.sshCommand="))).toEqual(
+      GIT_HARDENING_FLAGS.filter((flag) => !flag.startsWith("core.sshCommand=")),
+    );
   });
 });

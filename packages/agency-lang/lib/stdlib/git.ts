@@ -4,7 +4,12 @@ import { currentHost } from "../runtime/currentHost.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { abortableSpawn } from "./abortable.js";
 import { assertContained } from "./assertContained.js";
-import { GIT_HARDENING_FLAGS, scrubEnv, subcommandHardeningFlags } from "./gitCore.js";
+import {
+  GIT_HARDENING_FLAGS,
+  scrubEnv,
+  subcommandHardeningFlags,
+  withSshCommand,
+} from "./gitCore.js";
 
 // Re-export the pure core + parsers so stdlib/git.agency imports everything
 // from one "agency-lang/stdlib-lib/git.js".
@@ -16,6 +21,56 @@ const DEFAULT_GIT_TIMEOUT_MS = 30_000;
 // Cap returned output so an auto-approved read can't blow context/memory.
 // (spawn has no maxBuffer; we truncate the returned string.)
 const DEFAULT_MAX_OUTPUT_BYTES = 2_000_000;
+// Reading one config value is quick; a stuck read falls back to plain ssh.
+const SSH_COMMAND_READ_TIMEOUT_MS = 5_000;
+// `git config --get` exits 1 when the key is not set.
+const CONFIG_KEY_UNSET_EXIT_CODE = 1;
+const USER_CONFIG_SCOPES: string[] = ["--global", "--system"];
+
+/**
+ * The user's own `core.sshCommand`, from their global config file, else the
+ * system one, or "" when neither sets it. `--global` and `--system` never
+ * read the repository's `.git/config`, so a repository cannot pick this
+ * value. `env` is used as given: gitRunImpl passes its scrubbed env, so
+ * `GIT_CONFIG_GLOBAL` and friends are gone and git reads `$HOME/.gitconfig`.
+ */
+export async function readUserSshCommand(
+  host: Host,
+  cwd: string,
+  env: Record<string, string>,
+): Promise<string> {
+  for (const scope of USER_CONFIG_SCOPES) {
+    const res = await abortableSpawn(host, "git", ["config", scope, "--get", "core.sshCommand"], {
+      cwd,
+      env,
+      timeout: SSH_COMMAND_READ_TIMEOUT_MS,
+      sandboxed: shellSandboxOf(host) !== null,
+    });
+    const value = res.stdout.trim();
+    if (res.exitCode === 0 && value) {
+      return value;
+    }
+    if (res.exitCode !== 0 && res.exitCode !== CONFIG_KEY_UNSET_EXIT_CODE) {
+      // A config file git cannot read: report it, and use plain ssh.
+      console.warn(`git: could not read ${scope} core.sshCommand: ${res.stderr.trim()}`);
+    }
+  }
+  return "";
+}
+
+// Read once per process: the user's config does not change during a run.
+let userSshCommand: Promise<string> | null = null;
+
+function cachedUserSshCommand(
+  host: Host,
+  cwd: string,
+  env: Record<string, string>,
+): Promise<string> {
+  if (userSshCommand === null) {
+    userSshCommand = readUserSshCommand(host, cwd, env);
+  }
+  return userSshCommand;
+}
 
 /**
  * Run git against an EXPLICIT repo directory. Never inherits process.cwd():
@@ -50,7 +105,10 @@ export async function gitRunImpl(
   const env = scrubEnv(opts?.env ?? host.env.all());
   // Bound stdout in abortableSpawn (UTF-8 bytes, kills the child once
   // exceeded) so an auto-approved read can't buffer unbounded memory.
-  const res = await abortableSpawn(host, "git", [...GIT_HARDENING_FLAGS, ...args], {
+  // Only the repository's own core.sshCommand is ignored; the user's is kept.
+  const sshCommand = await cachedUserSshCommand(host, cwd, env);
+  const flags = withSshCommand(GIT_HARDENING_FLAGS, sshCommand);
+  const res = await abortableSpawn(host, "git", [...flags, ...args], {
     cwd,
     env,
     signal: opts?.signal,

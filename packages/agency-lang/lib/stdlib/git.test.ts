@@ -43,26 +43,59 @@ const host = nodeHost();
 describe("gitRunImpl ignores the repo's hooks", () => {
   it("does not run a pre-commit hook on commit", async () => {
     const repo = await seedRepo();
-    const marker = path.join(repo, "hook-ran.txt");
-    const hook = path.join(repo, ".git", "hooks", "pre-commit");
-    await fs.writeFile(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
-    // Control: plain git runs the hook, so the check below means something.
-    await pexec("git", ["commit", "-q", "--allow-empty", "-m", "control"], { cwd: repo });
-    expect(
-      await fs.stat(marker).then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(true);
-    await fs.rm(marker);
-    await gitRunImpl(host, repo, ["commit", "-q", "--allow-empty", "-m", "hardened"]);
-    expect(
-      await fs.stat(marker).then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(false);
-    await fs.rm(repo, { recursive: true, force: true });
+    try {
+      const marker = path.join(repo, "hook-ran.txt");
+      const hook = path.join(repo, ".git", "hooks", "pre-commit");
+      await fs.writeFile(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+      // Control: plain git runs the hook, so the check below means something.
+      await pexec("git", ["commit", "-q", "--allow-empty", "-m", "control"], { cwd: repo });
+      expect(
+        await fs.stat(marker).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(true);
+      await fs.rm(marker);
+      await gitRunImpl(host, repo, ["commit", "-q", "--allow-empty", "-m", "hardened"]);
+      expect(
+        await fs.stat(marker).then(
+          () => true,
+          () => false,
+        ),
+      ).toBe(false);
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("does not run a repo's diff.external or textconv driver on diff and show", async () => {
+    const repo = await seedRepo();
+    try {
+      const marker = path.join(repo, "diff-ran.txt");
+      const script = path.join(repo, "diff-program.sh");
+      await fs.writeFile(script, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+      await pexec("git", ["config", "diff.external", script], { cwd: repo });
+      await pexec("git", ["config", "diff.x.textconv", script], { cwd: repo });
+      await fs.writeFile(path.join(repo, ".gitattributes"), "* diff=x\n");
+      await fs.writeFile(path.join(repo, "new.txt"), "new\n");
+      await pexec("git", ["add", "new.txt"], { cwd: repo });
+      const markerExists = () =>
+        fs.stat(marker).then(
+          () => true,
+          () => false,
+        );
+      // Control: plain git runs the program, so the checks below mean something.
+      await pexec("git", ["diff", "--staged"], { cwd: repo });
+      expect(await markerExists()).toBe(true);
+      await fs.rm(marker);
+      await gitRunImpl(host, repo, diffArgs({ ref: "", ref2: "", staged: true, path: "" }));
+      expect(await markerExists()).toBe(false);
+      await pexec("git", ["commit", "-q", "-m", "add new"], { cwd: repo });
+      await gitRunImpl(host, repo, showArgs({ ref: "HEAD" }));
+      expect(await markerExists()).toBe(false);
+    } finally {
+      await fs.rm(repo, { recursive: true, force: true });
+    }
   });
 });
 

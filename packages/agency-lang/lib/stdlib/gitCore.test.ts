@@ -148,7 +148,7 @@ describe("argv builders — reads", () => {
   });
   it("diffArgs emits the patch and places -- immediately before the path", () => {
     const args = diffArgs({ ref: "HEAD", ref2: "", staged: false, path: "src/x.ts" });
-    expect(args[0]).toBe("diff");
+    expect(args.slice(0, 3)).toEqual(["diff", "--no-ext-diff", "--no-textconv"]);
     expect(args).toContain("--patch");
     expect(args[args.indexOf("src/x.ts") - 1]).toBe("--");
   });
@@ -159,8 +159,10 @@ describe("argv builders — reads", () => {
     expect(args.indexOf("B")).toBeGreaterThan(args.indexOf("A"));
   });
   it("diffArgs always ends in -- and exactly one pathspec", () => {
-    const tail = (opts: { ref: string; ref2: string; path: string }) =>
-      diffArgs({ ...opts, staged: false }).slice(4);
+    const tail = (opts: { ref: string; ref2: string; path: string }) => {
+      const args = diffArgs({ ...opts, staged: false });
+      return args.slice(args.indexOf("--end-of-options") + 1);
+    };
     expect(tail({ ref: "", ref2: "", path: "" })).toEqual(["--", ":/"]);
     expect(tail({ ref: "A", ref2: "", path: "" })).toEqual(["A", "--", ":/"]);
     expect(tail({ ref: "A", ref2: "B", path: "" })).toEqual(["A", "B", "--", ":/"]);
@@ -174,6 +176,8 @@ describe("argv builders — reads", () => {
   it("showArgs", () => {
     expect(showArgs({ ref: "HEAD" })).toEqual([
       "show",
+      "--no-ext-diff",
+      "--no-textconv",
       "--patch",
       "-M",
       "--end-of-options",
@@ -184,12 +188,14 @@ describe("argv builders — reads", () => {
   it("blameArgs uses --line-porcelain, hardens path/ref, no --end-of-options (git blame rejects it before --)", () => {
     expect(blameArgs({ path: "a.ts", ref: "" })).toEqual([
       "blame",
+      "--no-textconv",
       "--line-porcelain",
       "--",
       "a.ts",
     ]);
     expect(blameArgs({ path: "a.ts", ref: "HEAD" })).toEqual([
       "blame",
+      "--no-textconv",
       "--line-porcelain",
       "HEAD",
       "--",

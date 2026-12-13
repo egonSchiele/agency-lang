@@ -102,11 +102,18 @@ export function assertBranchAllowed(branch: string, protectedBranches: string[])
 }
 
 /** Config flags prepended to every git invocation (before the subcommand).
- *  Each one turns off a setting in the repo's own `.git/config` or
- *  `.git/hooks` that would make git run a program: a pager, an fsmonitor,
- *  a hook such as `.git/hooks/pre-commit` (`hooksPath=/dev/null` finds no
- *  hooks), an ssh command (plain `ssh` keeps fetch over ssh working), and
- *  the `ext::` transport, which runs a command as a remote. */
+ *  They turn off these settings in the repo's own `.git/config` or
+ *  `.git/hooks` that make git run a program:
+ *  - a pager (`core.pager`) and an fsmonitor (`core.fsmonitor`);
+ *  - hooks such as `.git/hooks/pre-commit` (`hooksPath=/dev/null` finds
+ *    none), so a commit made through the git tools skips the project's hooks;
+ *  - the repo's `core.sshCommand` (`gitRunImpl` swaps in the user's own
+ *    global or system value, or plain `ssh`);
+ *  - the `ext::` transport, which runs a command as a remote.
+ *  `NO_DIFF_PROGRAM_FLAGS` below covers `diff.external` and textconv drivers.
+ *  Not covered yet: clean/smudge filters, `credential.helper`, `gpg.program`
+ *  and `core.gitProxy`; see
+ *  https://github.com/egonSchiele/agency-lang/issues/1653. */
 export const GIT_HARDENING_FLAGS: string[] = [
   "-c",
   "core.pager=cat",
@@ -120,6 +127,11 @@ export const GIT_HARDENING_FLAGS: string[] = [
   "protocol.ext.allow=never",
   "--no-optional-locks",
 ];
+
+/** Flags for a subcommand that prints a patch. They stop git running a diff
+ *  program the repo's config names: `diff.external`, and a textconv driver
+ *  that a `.gitattributes` line such as `* diff=x` selects. */
+export const NO_DIFF_PROGRAM_FLAGS: string[] = ["--no-ext-diff", "--no-textconv"];
 
 // Env vars we strip before invoking git: the ones that run a program or
 // load config, the ones that name the program git connects with, and the
@@ -215,7 +227,7 @@ export function diffArgs(opts: {
   staged: boolean;
   path: string;
 }): string[] {
-  const args: string[] = ["diff", "--patch", "-M"];
+  const args: string[] = ["diff", ...NO_DIFF_PROGRAM_FLAGS, "--patch", "-M"];
   if (opts.staged) {
     args.push("--staged");
   }
@@ -231,7 +243,7 @@ export function diffArgs(opts: {
 }
 
 export function showArgs(opts: { ref: string }): string[] {
-  const args: string[] = ["show", "--patch", "-M", "--end-of-options"];
+  const args: string[] = ["show", ...NO_DIFF_PROGRAM_FLAGS, "--patch", "-M", "--end-of-options"];
   if (opts.ref) {
     args.push(hardenPositional(opts.ref, "ref"));
   }
@@ -259,7 +271,7 @@ export function blameArgs(opts: { path: string; ref: string }): string[] {
   // NOTE: `git blame` (unlike log/diff/show) rejects `--end-of-options`
   // followed by `--`, so we omit it here. The ref is still guarded by
   // hardenPositional (leading "-" rejected) and the path sits after `--`.
-  const args: string[] = ["blame", "--line-porcelain"];
+  const args: string[] = ["blame", "--no-textconv", "--line-porcelain"];
   if (opts.ref) {
     args.push(hardenPositional(opts.ref, "ref"));
   }

@@ -23,8 +23,6 @@ const DEFAULT_GIT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 2_000_000;
 // Reading one config value is quick; a stuck read falls back to plain ssh.
 const SSH_COMMAND_READ_TIMEOUT_MS = 5_000;
-// `git config --get` exits 1 when the key is not set.
-const CONFIG_KEY_UNSET_EXIT_CODE = 1;
 const USER_CONFIG_SCOPES: string[] = ["--global", "--system"];
 
 /**
@@ -46,13 +44,12 @@ export async function readUserSshCommand(
       timeout: SSH_COMMAND_READ_TIMEOUT_MS,
       sandboxed: shellSandboxOf(host) !== null,
     });
+    // Exit 1 means the key is not set. Any other failure is a config file
+    // git cannot read; that also means plain ssh. The host has no warning
+    // channel, and gitRunImpl's own git call reports a broken config itself.
     const value = res.stdout.trim();
     if (res.exitCode === 0 && value) {
       return value;
-    }
-    if (res.exitCode !== 0 && res.exitCode !== CONFIG_KEY_UNSET_EXIT_CODE) {
-      // A config file git cannot read: report it, and use plain ssh.
-      console.warn(`git: could not read ${scope} core.sshCommand: ${res.stderr.trim()}`);
     }
   }
   return "";

@@ -1,0 +1,9 @@
+{
+  "bothPaused": true,
+  "firstRequestHidden": 200,
+  "withoutCatalogHidden": 0,
+  "checkpointGrowthWithinLimit": true,
+  "blockRefused": true,
+  "resumedReply": "done",
+  "resumedRequestHidden": 200
+}

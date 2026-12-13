@@ -1,0 +1,31 @@
+{
+  "tests": [
+    {
+      "nodeName": "onActiveThread",
+      "input": "",
+      "expectedOutput": "[1,0]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "setHiddenTools puts the function on the active thread, and the thread's llm() call reads it",
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "secondCallReplaces",
+      "input": "",
+      "expectedOutput": "[0,1]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "A second setHiddenTools replaces the first",
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "subthreadAndNewThread",
+      "input": "",
+      "expectedOutput": "[1,0]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "A subthread has its parent's hidden-tools function, and a new thread has none",
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "one" }, { "return": "two" }]
+    }
+  ]
+}

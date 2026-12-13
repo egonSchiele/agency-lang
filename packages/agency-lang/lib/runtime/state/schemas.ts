@@ -19,6 +19,9 @@ export const messageThreadJSONSchema = z.object({
   summary: z.string().nullable().optional(),
   queuedMessages: z.array(z.any()).optional(),
   repairs: z.number().int().nonnegative().optional(),
+  // A function reference, revived by FunctionRefReviver before or after
+  // this schema runs, so its shape is not checked here.
+  hiddenToolsFunction: z.any().optional(),
 });
 
 // ThreadStoreJSON

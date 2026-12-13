@@ -190,6 +190,7 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
     "file",
     "audio",
     "endTurn",
+    "setHiddenTools",
     "handBack",
     "getCost",
     "threadIsNew",

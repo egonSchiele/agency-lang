@@ -1,0 +1,53 @@
+import { setHiddenTools } from "std::thread"
+
+// Each catalog counts its calls. The loop calls a thread's hidden-tools
+// function once when an llm() call on that thread starts, so the counts
+// show which function each thread holds.
+let firstCalls: number = 0
+let secondCalls: number = 0
+
+def note(text: string): string {
+  """
+  Write a note.
+  """
+  return text
+}
+
+def firstCatalog(): any[] {
+  firstCalls = firstCalls + 1
+  return [note]
+}
+
+def secondCatalog(): any[] {
+  secondCalls = secondCalls + 1
+  return [note]
+}
+
+// The function is on the active thread, and the thread's llm() call reads it.
+node onActiveThread() {
+  setHiddenTools(firstCatalog)
+  const reply: string = llm("hello", tools: [note])
+  return [firstCalls, secondCalls]
+}
+
+// A second call replaces the first.
+node secondCallReplaces() {
+  setHiddenTools(firstCatalog)
+  setHiddenTools(secondCatalog)
+  const reply: string = llm("hello", tools: [note])
+  return [firstCalls, secondCalls]
+}
+
+// A subthread has its parent's function, and a new thread has none.
+node subthreadAndNewThread() {
+  thread {
+    setHiddenTools(firstCatalog)
+    subthread {
+      const inSub: string = llm("in the subthread", tools: [note])
+    }
+    thread {
+      const inNew: string = llm("in a new thread", tools: [note])
+    }
+  }
+  return [firstCalls, secondCalls]
+}

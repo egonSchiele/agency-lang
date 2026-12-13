@@ -15,6 +15,7 @@ import {
   _attachToReply,
   _endTurn,
   _handBack,
+  _setHiddenTools,
   _insideToolCall,
   _viewFilePrecheck,
   _getCost,
@@ -221,6 +222,38 @@ export def endTurn(scope: "llm" | "turn" = "llm") {
   @param scope - Use "turn" only when the answer covers the whole request and should end enclosing LLM calls too.
   """
   _endTurn(scope)
+}
+
+/** Hidden tools only change cost. On Anthropic models that support it, a
+tool that is in both the hidden list and an `llm` call's `tools` is sent
+hidden and switched on by a message in the thread, so adding it later
+keeps the prompt cache. On every other model the hidden list is ignored.
+The function is called when each `llm` call on the thread starts. It must
+not raise an interrupt. A subthread starts with its parent's function.
+
+```ts
+def catalog(): any[] {
+  return [...machineTools(), ...githubTools()]
+}
+
+node main(message: string) {
+  setHiddenTools(catalog)
+  const reply = llm(message, tools: [read, ...machineTools()])
+  return reply
+}
+```
+*/
+export def setHiddenTools(tools: () -> any[]) {
+  """
+  Declare tools that may be offered later on this thread, so that adding
+  one costs no cache miss on a provider that supports hidden tools. It
+  offers nothing: a tool can be called only when it is in the `tools` of
+  an `llm` call. Pass the function itself, without parentheses. A second
+  call replaces the first.
+
+  @param tools - A named function that takes nothing and returns the tools
+  """
+  _setHiddenTools(tools)
 }
 
 /** This replaces the default user-role message after a handoff returns.

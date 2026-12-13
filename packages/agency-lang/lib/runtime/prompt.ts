@@ -45,10 +45,12 @@ import {
   type WhichLlmCall,
 } from "./promptRunner.js";
 import { withCallDepth } from "./callDepth.js";
-import { findIntrinsic, partitionIntrinsicCalls, runIntrinsicCall } from "./intrinsicTools.js";
+import { partitionIntrinsicCalls, runIntrinsicCall } from "./intrinsicTools.js";
 import { recordToolCall } from "./fetchCache.js";
 import type { RunBatchResult } from "./runBatch.js";
 import { warnOnOversizedToolSchemas } from "./toolSchemaSize.js";
+import { assertNoHiddenNameClash, checkToolList } from "./toolList.js";
+import { NO_CATALOG, readHiddenCatalog, syncShownTools } from "./hiddenTools.js";
 import {
   computeGateVerdict,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
@@ -89,7 +91,6 @@ import {
 } from "./handoff.js";
 import { isAborted } from "./abortedResult.js";
 import {
-  assertUniqueToolNames,
   dropNullDefaultedArgs,
   failureTier,
   invokeOnFreshThreadStore,
@@ -250,46 +251,15 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   // frame) because it belongs to the CALLER, not to runPrompt's own frame.
   const destructiveSink: { __destructiveRan?: boolean } | undefined = args.destructiveSink;
 
-  const rawTools: any[] = args.clientConfig?.tools || [];
-  const agencyFunctions: AgencyFunction[] = rawTools.map((entry: any) => {
-    if (!AgencyFunction.isAgencyFunction(entry)) {
-      const receivedType = entry === null ? "null" : Array.isArray(entry) ? "array" : typeof entry;
-      throw new TypeError(
-        `Invalid tool in clientConfig.tools. Expected an AgencyFunction instance, but received ${receivedType}.`,
-      );
-    }
-    return entry;
-  });
-  // Drop removed tools first — they're never exposed to the LLM, so they
-  // shouldn't block the call with a backstop error for an unbound block
-  // they wouldn't have been asked to invoke anyway.
-  const exposedFunctions = agencyFunctions.filter((fn) => !removedTools.includes(fn.name));
-  // Runtime backstop for compile-time-undetectable cases (dynamic tool
-  // assembly, hand-written TS). Runs once per exposed tool — before the
-  // LLM ever sees the schema — so failures surface at registration time,
-  // not deep inside an invocation when the missing block is called.
-  for (const fn of exposedFunctions) {
-    fn.validateForLLM();
-  }
-  // An intrinsic tool (currently only the stdlib saveDraft) gets a
-  // SYNTHESIZED definition — its value schema comes from the schema
-  // the llm() codegen threaded from the enclosing def's declared
-  // return type, not from the def's own signature.
-  let tools = exposedFunctions
-    .filter((fn) => fn.toolDefinition)
-    .map(
-      (fn) =>
-        findIntrinsic(fn)?.buildDefinition({
-          draftSchema: args.draftSchema,
-          fn,
-        }) ?? fn.toolDefinition!,
-    );
-  // Pre-flight: reject duplicate tool names before they reach the provider,
-  // where they surface as an opaque 400 with no request payload in the
-  // statelog. See assertUniqueToolNames.
-  assertUniqueToolNames(tools);
+  const checkedTools = checkToolList(
+    args.clientConfig?.tools || [],
+    removedTools,
+    args.draftSchema,
+  );
+  const agencyFunctions: AgencyFunction[] = checkedTools.all;
+  let tools = checkedTools.definitions;
   warnOnOversizedToolSchemas(ctx, run.log, tools);
-  let toolFunctions = exposedFunctions;
+  let toolFunctions = checkedTools.offered;
   // True when the round a request's tool calls would run as is past the
   // cap, which allows rounds 0 to roundLimit - 1; such a request offers no
   // hosted tools (toolsOffered, configOffered). The first request and a
@@ -422,6 +392,17 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       messages.push(seeded);
     }
   }
+
+  // The thread's hidden tools, from the function setHiddenTools gave it.
+  // A plain call, on every entry, a resume included; never saved. See
+  // readHiddenCatalog for why it is not a step and not a branch.
+  // A call with no tools can never use the catalog, so it does not pay for
+  // reading it.
+  const hiddenCatalog =
+    agencyFunctions.length > 0
+      ? await readHiddenCatalog(run, messages, removedTools, args.draftSchema)
+      : NO_CATALOG;
+  assertNoHiddenNameClash(toolFunctions, hiddenCatalog.offered);
 
   /** The ONE way this function snapshots the thread for checkpoint/resume.
    *
@@ -564,10 +545,24 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   /** Send the thread to the model and keep what it returned. */
   const sendRequest = async (atCap: boolean): Promise<void> => {
     const offered = toolsOffered(tools, atCap);
+    // Switch the thread's hidden tools to match this request. Skipped when
+    // nothing is offered (the round cap, or a call with no tools): that
+    // request sends no tools, and a "switch everything off" would stay in
+    // the thread for the next call to undo.
+    const offeredNames = offered.map((tool) => tool.name);
+    const catalogNames = hiddenCatalog.definitions.map((tool) => tool.name);
+    if (
+      catalogNames.length > 0 &&
+      offeredNames.length > 0 &&
+      syncShownTools(messages, offeredNames, catalogNames)
+    ) {
+      self.messagesJSON = snapshotThread();
+    }
     const result = await _runPrompt({
       run,
       messages,
       tools: offered,
+      hiddenTools: hiddenCatalog.definitions,
       prompt,
       responseFormat,
       clientConfig: configOffered(clientConfig, atCap),
@@ -680,6 +675,16 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     // below is re-issue-safe: an in-process trip retry (or a resumed
     // replay) re-runs the request body without duplicating the user
     // message.
+    // A catalog the model cannot use costs a cache miss with no other
+    // sign, so say so once per llm() call.
+    await pr.step("hiddenTools.unused", async () => {
+      if (hiddenCatalog.definitions.length > 0 && !smoltalk.supportsHiddenTools(clientConfig)) {
+        void run.log.warn({
+          warnType: "hiddenToolsUnused",
+          message: `This thread declares hidden tools, but ${JSON.stringify(clientConfig.model)} cannot use them. The tools are sent as ordinary tools, so changing them misses the prompt cache.`,
+        });
+      }
+    });
     await pr.step("pushPrompt", async () => {
       // Messages Agency code pushed to expire with "the next llm() call"
       // belong to this one. Inside the step, so a resume does not claim

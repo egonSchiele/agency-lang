@@ -798,6 +798,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "audio",
     "attachToReply",
     "endTurn",
+    "setHiddenTools",
     "handBack",
     "viewFile",
     "assistantMessage",

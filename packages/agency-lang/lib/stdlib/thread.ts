@@ -24,6 +24,8 @@ import {
 import { __tryCall, type ResultValue } from "../runtime/result.js";
 import { __call } from "../runtime/call.js";
 import { CostGuard, TimeGuard } from "../runtime/guard.js";
+import { AgencyFunction } from "../runtime/agencyFunction.js";
+import { isBlockName } from "../runtime/blockNames.js";
 import type { ModelUsage } from "../runtime/utils.js";
 import type { UsageEntry, UsageKind } from "../runtime/invocationUsage.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
@@ -336,6 +338,30 @@ async function inlinePathSource(
   return {
     part: { ...part, source: { kind: "base64", base64: encodeBase64(bytes), mimeType } },
   };
+}
+
+/** Backs `std::thread.setHiddenTools`. Gives the active thread the
+ *  function that returns its hidden tools, replacing any earlier one. An
+ *  inline block is refused: a saved block comes back from a checkpoint as a
+ *  stub, and nothing binds it again, because the call that set it finished
+ *  long before. See docs/dev/runtime/tool-lists.md. */
+export function _setHiddenTools(tools: unknown): void {
+  if (!AgencyFunction.isAgencyFunction(tools)) {
+    throw new TypeError("setHiddenTools: pass a function that returns the hidden tools.");
+  }
+  if (isBlockName(tools.name)) {
+    throw new TypeError(
+      "setHiddenTools: an inline block cannot be kept on a thread. Pass a named function, such as `setHiddenTools(catalog)`.",
+    );
+  }
+  const required = tools.getUnboundParams().filter((param) => !param.hasDefault && !param.variadic);
+  if (required.length > 0) {
+    const names = required.map((param) => param.name).join(", ");
+    throw new TypeError(
+      `setHiddenTools: ${tools.name} still needs ${names}. Bind them first with .partial(...).`,
+    );
+  }
+  currentRun().threads.getOrCreateActive().hiddenToolsFunction = tools;
 }
 
 /** Backs `std::thread.endTurn`. Marks the current tool invocation so the

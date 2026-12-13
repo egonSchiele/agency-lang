@@ -4,7 +4,7 @@ import { currentHost } from "../runtime/currentHost.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { abortableSpawn } from "./abortable.js";
 import { assertContained } from "./assertContained.js";
-import { GIT_HARDENING_FLAGS, scrubEnv } from "./gitCore.js";
+import { GIT_HARDENING_FLAGS, scrubEnv, subcommandHardeningFlags } from "./gitCore.js";
 
 // Re-export the pure core + parsers so stdlib/git.agency imports everything
 // from one "agency-lang/stdlib-lib/git.js".
@@ -79,6 +79,13 @@ export async function gitRunImpl(
  *  the git commands it runs through bash, so the two paths cannot drift. */
 export function _gitHardeningFlags(): string[] {
   return [...GIT_HARDENING_FLAGS];
+}
+
+/** The flags safeBash writes right after a git subcommand's words, the
+ *  same ones the git tools' argument builders use. A two-word subcommand
+ *  such as `stash list` gets none. */
+export function _gitSubcommandFlags(subcommand: string[]): string[] {
+  return subcommandHardeningFlags(subcommand.join(" "));
 }
 
 /** ALS-reading wrapper Agency calls; mirrors `_exec` in shell.ts. */

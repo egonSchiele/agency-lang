@@ -107,7 +107,7 @@ import { _prepareSpillFiles, _grepSaved, _grepPipedText, _readSpill, _spillPathP
 import { keepOutput } from "std::spill"
 import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
 import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from "agency-lang/stdlib-lib/safeBashRemove.js"
-import { _gitHardeningFlags } from "agency-lang/stdlib-lib/git.js"
+import { _gitHardeningFlags, _gitSubcommandFlags } from "agency-lang/stdlib-lib/git.js"
 import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder, _cloneHost } from "agency-lang/stdlib-lib/gitNames.js"
 import { _worktreeTarget, _cloneTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
 import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath, _ghBodyPreview } from "agency-lang/stdlib-lib/safeBashGh.js"
@@ -4046,6 +4046,7 @@ def gitCommand(subcommand: string[], args: GitArgs, kind: GitWords, redirects: R
     args: [
       ...fixedFlagWords(),
       ...[literalWordOf(word) for word in subcommand],
+      ...[fixedWord(text) for text in _gitSubcommandFlags(subcommand)],
       ...flagWords(args.plain, args.values),
       ...wordsOf(args.refs),
       ...wordsOf(args.names),

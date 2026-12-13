@@ -133,6 +133,26 @@ export const GIT_HARDENING_FLAGS: string[] = [
  *  that a `.gitattributes` line such as `* diff=x` selects. */
 export const NO_DIFF_PROGRAM_FLAGS: string[] = ["--no-ext-diff", "--no-textconv"];
 
+// The flags each subcommand gets right after its name. `log` is here for
+// `log -p`, which safeBash allows. `blame` never runs an external diff,
+// but it does run a textconv driver.
+const SUBCOMMAND_HARDENING_FLAGS: Record<string, string[]> = {
+  diff: NO_DIFF_PROGRAM_FLAGS,
+  show: NO_DIFF_PROGRAM_FLAGS,
+  log: NO_DIFF_PROGRAM_FLAGS,
+  blame: ["--no-textconv"],
+};
+
+/** The flags written right after a subcommand's name, so the git tools
+ *  and safeBash's built commands cannot drift apart. Empty for a
+ *  subcommand with none. */
+export function subcommandHardeningFlags(subcommand: string): string[] {
+  if (!Object.hasOwn(SUBCOMMAND_HARDENING_FLAGS, subcommand)) {
+    return [];
+  }
+  return [...SUBCOMMAND_HARDENING_FLAGS[subcommand]];
+}
+
 // Env vars we strip before invoking git: the ones that run a program or
 // load config, the ones that name the program git connects with, and the
 // ones that retarget git away from `cwd`. The last would defeat the
@@ -185,7 +205,7 @@ export function logArgs(opts: {
   ref: string;
   author: string;
 }): string[] {
-  const args: string[] = ["log"];
+  const args: string[] = ["log", ...subcommandHardeningFlags("log")];
   if (opts.count > 0) {
     args.push("-n", String(opts.count));
   }
@@ -227,7 +247,7 @@ export function diffArgs(opts: {
   staged: boolean;
   path: string;
 }): string[] {
-  const args: string[] = ["diff", ...NO_DIFF_PROGRAM_FLAGS, "--patch", "-M"];
+  const args: string[] = ["diff", ...subcommandHardeningFlags("diff"), "--patch", "-M"];
   if (opts.staged) {
     args.push("--staged");
   }
@@ -243,7 +263,13 @@ export function diffArgs(opts: {
 }
 
 export function showArgs(opts: { ref: string }): string[] {
-  const args: string[] = ["show", ...NO_DIFF_PROGRAM_FLAGS, "--patch", "-M", "--end-of-options"];
+  const args: string[] = [
+    "show",
+    ...subcommandHardeningFlags("show"),
+    "--patch",
+    "-M",
+    "--end-of-options",
+  ];
   if (opts.ref) {
     args.push(hardenPositional(opts.ref, "ref"));
   }
@@ -271,7 +297,7 @@ export function blameArgs(opts: { path: string; ref: string }): string[] {
   // NOTE: `git blame` (unlike log/diff/show) rejects `--end-of-options`
   // followed by `--`, so we omit it here. The ref is still guarded by
   // hardenPositional (leading "-" rejected) and the path sits after `--`.
-  const args: string[] = ["blame", "--no-textconv", "--line-porcelain"];
+  const args: string[] = ["blame", ...subcommandHardeningFlags("blame"), "--line-porcelain"];
   if (opts.ref) {
     args.push(hardenPositional(opts.ref, "ref"));
   }

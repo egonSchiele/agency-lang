@@ -411,9 +411,15 @@ they are best effort, not a wall):
 - **A program an agent writes and runs** (`runCode`: the planner's
   generated program, the scripttest brain's `agencyScript`) runs in another
   process, and the agents it composes take no limits from here.
-- **A recursive read or search of a folder holding `.git` reads it.**
-  `grep -rn token .` reads `.git/config`. The limits guard writes into
-  git's own files; they don't hide `.git` from reads.
+- **A recursive search keeps to the limits only when Safe Bash runs it
+  itself.** The line's check sees only the folder a `grep -r` names. A
+  lone grep Safe Bash runs with the grep tool's walk ("A lone grep runs
+  the tool's search") leaves out what the lists refuse: `runPlanned`
+  carries the limits down to `grepResults`, which hands them to `_grep`,
+  with `.` standing for the line's folder. A grep Safe Bash writes for
+  real bash ("Any other grep runs real grep, written by safeBash") skips
+  only the walk's `SKIP_DIRS` names, so it reads a disallowed file under
+  the folder it names. So do other programs that read a folder's files.
 - **Links named like a disallowed entry.** Safe Bash resolves links while
   it plans a line, so its limit check sees only a file's real path. A link
   whose name matches a disallowed entry but whose target's name doesn't (a

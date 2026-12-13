@@ -226,6 +226,10 @@ ls(
   allowedPaths: string[] = [],
   useAgentCwd: boolean = false,
   respectGitignore: boolean = true,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::ls>
 ```
 
@@ -246,9 +250,13 @@ Symlinked entries are omitted.
 | dir | `string` | "." |  |
 | recursive | `boolean` | false |  |
 | maxResults | `number` | 1000 |  |
-| allowedPaths | `string[]` | [] | Restrict searches to these directories, or leave empty for no restriction. |
+| allowedPaths | `string[]` | [] | Path prefixes, as written, that dir must be under; empty means any. Unlike the four lists below, it says only where a listing may start. |
 | useAgentCwd | `boolean` | false | Resolve a relative dir against the agent working directory when set. |
 | respectGitignore | `boolean` | true | Skip what .gitignore ignores in a recursive listing; false includes ignored files. |
+| allowedDirs | `string[]` | [] | Folders the listing must stay in; empty means any |
+| allowedFiles | `string[]` | [] | Files the listing may show, and only inside allowedDirs if that is set; empty means any |
+| disallowedDirs | `string[]` | [] | Folders the listing never shows or enters |
+| disallowedFiles | `string[]` | [] | Files the listing never shows |
 
 **Returns:** `Result`
 
@@ -273,6 +281,10 @@ grep(
   filesOnly: boolean = false,
   invert: boolean = false,
   respectGitignore: boolean = true,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::grep>
 ```
 
@@ -297,13 +309,17 @@ they contain the filename. Use `filesOnly` when you only need matching paths.
 | path (also `dir`) | `string` | "." | Directory or single file to search. The path from a "saved as a file" notice can be searched too, and needs no approval. |
 | flags | `string` | "" | Regex flags i, m, s, or u; use the named options for whole-word and inverted searches. |
 | maxResults | `number` | 200 |  |
-| allowedPaths | `string[]` | [] | Restrict searches to these directories, or leave empty for no restriction. |
+| allowedPaths | `string[]` | [] | Path prefixes, as written, that path must be under; empty means any. Unlike the four lists below, it says only where a search may start. |
 | useAgentCwd | `boolean` | false | Resolve a relative path against the agent working directory when set. |
 | ignoreCase | `boolean` | false |  |
 | wholeWord | `boolean` | false | Match only whole words. |
 | filesOnly | `boolean` | false | Return matching file paths instead of lines. |
 | invert | `boolean` | false | Return nonmatching lines. |
 | respectGitignore | `boolean` | true | Honor .gitignore during directory searches; false includes ignored files. |
+| allowedDirs | `string[]` | [] | Folders the search must stay in; empty means any |
+| allowedFiles | `string[]` | [] | Files the search may read, and only inside allowedDirs if that is set; empty means any |
+| disallowedDirs | `string[]` | [] | Folders the search never reads in or enters |
+| disallowedFiles | `string[]` | [] | Files the search never reads |
 
 **Returns:** `Result`
 
@@ -311,7 +327,7 @@ they contain the filename. Use `filesOnly` when you only need matching paths.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L267))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L282))
 
 ### glob
 
@@ -323,6 +339,10 @@ glob(
   allowedPaths: string[] = [],
   useAgentCwd: boolean = false,
   respectGitignore: boolean = true,
+  allowedDirs: string[] = [],
+  allowedFiles: string[] = [],
+  disallowedDirs: string[] = [],
+  disallowedFiles: string[] = [],
 ): Result raises <std::glob>
 ```
 
@@ -343,9 +363,13 @@ omitted.
 | pattern | `string` |  |  |
 | dir | `string` | "." |  |
 | maxResults | `number` | 500 |  |
-| allowedPaths | `string[]` | [] | Restrict searches to these directories, or leave empty for no restriction. |
+| allowedPaths | `string[]` | [] | Path prefixes, as written, that dir must be under; empty means any. Unlike the four lists below, it says only where a search may start. |
 | useAgentCwd | `boolean` | false | Resolve a relative dir against the agent working directory when set. |
 | respectGitignore | `boolean` | true | Skip what .gitignore ignores; false includes ignored files. |
+| allowedDirs | `string[]` | [] | Folders the search must stay in; empty means any |
+| allowedFiles | `string[]` | [] | Files the search may list, and only inside allowedDirs if that is set; empty means any |
+| disallowedDirs | `string[]` | [] | Folders the search never lists or enters |
+| disallowedFiles | `string[]` | [] | Files the search never lists |
 
 **Returns:** `Result`
 
@@ -353,7 +377,7 @@ omitted.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L348))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L382))
 
 ### stat
 
@@ -381,7 +405,7 @@ Return metadata about a filesystem entry: whether it exists, its type ("file", "
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L390))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L439))
 
 ### exists
 
@@ -409,7 +433,7 @@ Return true if a file or directory exists at the given path. A symlink below dir
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L414))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L463))
 
 ### which
 
@@ -429,4 +453,4 @@ Find an executable in PATH, or return an empty string if absent.
 
 **Needs:** `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L438))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/shell.agency#L487))

@@ -20,6 +20,15 @@ import { assertContained } from "./assertContained.js";
 import { resolveCwdPath, resolveDir } from "./resolveDir.js";
 import { expandTilde, resolveBashPath, type TildeMode } from "./prepareContainedPath.js";
 import {
+  fileLimitsRefusal,
+  hasFileLimits,
+  NO_FILE_LIMITS,
+  type CheckedPath,
+  type FileLimits,
+  type PathKind,
+} from "./fileLimits.js";
+import { realLimitsAt, type RealLimits } from "./prepareFile.js";
+import {
   type GitignoreFile,
   ignoresWholeDirectory,
   isIgnored,
@@ -363,8 +372,10 @@ function relativeTo(dir: string, rel: string): string {
  * a link below the root is never followed, so there is nothing to say
  * about it. A plain listing shows every entry. A recursive listing skips
  * SKIP_DIRS and, unless `respectGitignore` is false, what .gitignore
- * ignores. An unreadable `dir` fails the call, while an unreadable
- * subdirectory during a recursive walk is skipped.
+ * ignores. Both leave out what `limits` refuse, `.` in them standing for
+ * `baseDir` (the working folder when it is ""). An unreadable `dir` fails
+ * the call, while an unreadable subdirectory during a recursive walk is
+ * skipped.
  */
 export async function _ls(
   rootDir: string,
@@ -373,9 +384,13 @@ export async function _ls(
   maxResults: number = DEFAULT_LS_MAX_RESULTS,
   allowedPaths?: string[],
   respectGitignore: boolean = true,
+  limits: FileLimits = NO_FILE_LIMITS,
+  baseDir: string = "",
 ): Promise<LsEntry[]> {
   const host = currentHost();
   const approved = await approvedRoot(host, rootDir, dir, allowedPaths);
+  const kept = await searchLimits(limits, baseDir);
+  await assertSearchStart(host, approved, dir, "folder", kept);
   // Coerce the cap so a non-finite value (e.g. NaN) can't silently
   // disable the bound and reintroduce unbounded recursion. `0` (and any
   // value <= 0) is a valid request that yields an empty result.
@@ -391,11 +406,14 @@ export async function _ls(
   };
 
   if (!recursive) {
+    const base = await host.files.resolvePath(approved, ".");
     for (const entry of await host.files.list(approved, dir)) {
       if (out.length >= cap) {
         break;
       }
-      add(joinRel(dir, entry.name), entry);
+      const rel = joinRel(dir, entry.name);
+      if (limitsRefusal(path.join(base, rel), kindOf(entry), kept) !== null) continue;
+      add(rel, entry);
     }
     return out;
   }
@@ -411,7 +429,7 @@ export async function _ls(
       add(rel, entry);
       return true;
     },
-    { respectGitignore, failOnUnreadableStart: true },
+    { respectGitignore, failOnUnreadableStart: true, limits: kept },
   );
   return out;
 }
@@ -443,7 +461,44 @@ type WalkOptions = {
   /** Throw when the starting directory cannot be listed, instead of
    * yielding nothing. An unreadable directory below it is still skipped. */
   failOnUnreadableStart?: boolean;
+  /** Skip what these file limits refuse, and don't enter a refused folder.
+   * Null or missing: no limits. */
+  limits?: RealLimits | null;
 };
+
+/** The file limits a search keeps to, made real, or null when there are
+ *  none, so a search with no limits does exactly what it did before. */
+async function searchLimits(limits: FileLimits, baseDir: string): Promise<RealLimits | null> {
+  return hasFileLimits(limits) ? realLimitsAt(limits, baseDir) : null;
+}
+
+function kindOf(entry: Entry): PathKind {
+  return entry.type === "dir" ? "folder" : "file";
+}
+
+/** Why the limits keep a search away from `realPath`, or null. */
+function limitsRefusal(realPath: string, kind: PathKind, limits: RealLimits | null): string | null {
+  if (limits === null) return null;
+  return fileLimitsRefusal({ realPath }, limits.limits, limits.realBase, kind);
+}
+
+/** Throws the limits' refusal for where a search starts: `rel` under the
+ *  approved root, a folder or the one file `grep` was given. The wrappers
+ *  check this before their question (`_searchTarget`); a search checks it
+ *  again here, so it keeps to its limits whoever calls it. */
+async function assertSearchStart(
+  host: Host,
+  approved: Root,
+  rel: string,
+  kind: PathKind,
+  limits: RealLimits | null,
+): Promise<void> {
+  if (limits === null) return;
+  const refusal = limitsRefusal(await host.files.resolvePath(approved, rel), kind, limits);
+  if (refusal !== null) {
+    throw new Error(refusal);
+  }
+}
 
 /** A root and where it sits, for a walk that spells every entry in full
  *  for the gitignore rules. */
@@ -557,7 +612,12 @@ async function walkDir(
     for (const entry of entries) {
       if (SKIP_DIRS.has(entry.name)) continue;
       const entryRel = joinRel(rel, entry.name);
+      // Already a real path: the root is fixed and the walk never follows
+      // a link.
       const full = path.join(walkRoot.base, entryRel);
+      // Left out with no message, as a .gitignore match is, and a refused
+      // folder is never entered.
+      if (limitsRefusal(full, kindOf(entry), options.limits ?? null) !== null) continue;
       if (options.respectGitignore && isIgnored(full, entry.type === "dir", scoped)) continue;
       if (!(await visit(entryRel, entry))) return false;
       if (entry.type !== "dir") {
@@ -578,11 +638,15 @@ export type SearchTarget = { dir: string; file: string | null };
 /** What `ls`, `grep`, and `glob` were pointed at. `grep` may be pointed at
  *  one file, which it then searches alone; `ls` and `glob` need a
  *  directory. The wrappers call this before their interrupt, so a bad
- *  path fails before anyone is asked to approve a search of it, and the
- *  message tells the model what to do instead. */
+ *  path, or one the file `limits` refuse, fails before anyone is asked to
+ *  approve a search of it, and the message tells the model what to do
+ *  instead. A `.` in the limits stands for `baseDir` (the working folder
+ *  when it is ""). */
 export async function _searchTarget(
   given: string,
   tool: "ls" | "grep" | "glob",
+  limits: FileLimits = NO_FILE_LIMITS,
+  baseDir: string = "",
 ): Promise<SearchTarget> {
   const host = currentHost();
   const resolved = await host.files.root(given);
@@ -593,16 +657,34 @@ export async function _searchTarget(
       `No file or directory at "${real}". Check the spelling, or call ls on its parent directory to see what is there.`,
     );
   }
-  if (info.kind === "dir") {
-    return { dir: real, file: null };
-  }
-  if (info.kind !== "file") {
+  if (info.kind !== "dir" && info.kind !== "file") {
     throw new Error(`"${real}" is not a file or a directory.`);
   }
-  if (tool === "grep") {
-    return { dir: path.dirname(real), file: path.basename(real) };
+  if (info.kind === "file" && tool !== "grep") {
+    throw new Error(`"${real}" is a file, not a directory. ${FILE_INSTEAD[tool]}`);
   }
-  throw new Error(`"${real}" is a file, not a directory. ${FILE_INSTEAD[tool]}`);
+  const kind: PathKind = info.kind === "dir" ? "folder" : "file";
+  const lexicalPath = path.resolve(host.system.cwd(), given);
+  await assertWithinLimits({ realPath: real, lexicalPath }, kind, limits, baseDir);
+  return kind === "folder"
+    ? { dir: real, file: null }
+    : { dir: path.dirname(real), file: path.basename(real) };
+}
+
+/** Throws the refusal when `limits` keep a search away from `checked`,
+ *  in both its spellings, as `prepareFile` checks a file tool's path. */
+async function assertWithinLimits(
+  checked: CheckedPath,
+  kind: PathKind,
+  limits: FileLimits,
+  baseDir: string,
+): Promise<void> {
+  if (!hasFileLimits(limits)) return;
+  const real = await realLimitsAt(limits, baseDir);
+  const refusal = fileLimitsRefusal(checked, real.limits, real.realBase, kind);
+  if (refusal !== null) {
+    throw new Error(refusal);
+  }
 }
 
 /** A grep path resolved for safeBash. `argument` is the path as bash
@@ -634,7 +716,9 @@ export type GrepResults = GrepMatch[] | string[];
 
 /** Search `dir` under `rootDir`, or just `file` under `dir` when one is
  *  given. Returned `file` paths are relative to `dir` so callers can hand
- *  them to `read(join(dir, file))`. */
+ *  them to `read(join(dir, file))`. A file or folder `limits` refuse is
+ *  never read, `.` in them standing for `baseDir` (the working folder when
+ *  it is ""). */
 export async function _grep(
   rootDir: string,
   dir: string,
@@ -643,10 +727,14 @@ export async function _grep(
   allowedPaths?: string[],
   respectGitignore: boolean = true,
   file: string | null = null,
+  limits: FileLimits = NO_FILE_LIMITS,
+  baseDir: string = "",
 ): Promise<GrepResults> {
   const host = currentHost();
   const target = file === null ? dir : joinRel(dir, file);
   const approved = await approvedRoot(host, rootDir, target, allowedPaths);
+  const kept = await searchLimits(limits, baseDir);
+  await assertSearchStart(host, approved, target, file === null ? "folder" : "file", kept);
   const plan = compileGrepQuery(query);
   const matches: GrepMatch[] = [];
 
@@ -677,7 +765,7 @@ export async function _grep(
         }
         return matches.length < maxResults;
       },
-      { respectGitignore },
+      { respectGitignore, limits: kept },
     );
   }
 
@@ -716,7 +804,9 @@ export function firstMatchingLines(text: string, plan: GrepPlan, limit: number):
 
 /** Glob under `dir` in `rootDir`. Returned paths are relative to `dir`.
  *  With `respectGitignore`, skips what .gitignore ignores. A folder named
- *  as `dir` or at the start of the pattern is searched even when ignored. */
+ *  as `dir` or at the start of the pattern is searched even when ignored.
+ *  What `limits` refuse is never listed, `.` in them standing for
+ *  `baseDir` (the working folder when it is ""). */
 export async function _glob(
   rootDir: string,
   dir: string,
@@ -724,10 +814,14 @@ export async function _glob(
   maxResults: number,
   allowedPaths?: string[],
   respectGitignore: boolean = true,
+  limits: FileLimits = NO_FILE_LIMITS,
+  baseDir: string = "",
 ): Promise<string[]> {
   const host = currentHost();
   if (maxResults <= 0) return [];
   const approved = await approvedRoot(host, rootDir, dir, allowedPaths);
+  const kept = await searchLimits(limits, baseDir);
+  await assertSearchStart(host, approved, dir, "folder", kept);
   // Before globStart, which relies on this refusing an unmatched brace.
   const re = globToRegExp(pattern);
   const results: string[] = [];
@@ -746,7 +840,9 @@ export async function _glob(
       }
       return true;
     },
-    { respectGitignore },
+    // A folder the pattern starts with (`serving/**`) is not checked as a
+    // start, but every entry under it is, with the folders above it.
+    { respectGitignore, limits: kept },
   );
 
   return results;

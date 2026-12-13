@@ -32,10 +32,7 @@ export async function prepareFile(
   baseDir: string,
 ): Promise<ContainedPath> {
   const host = currentHost();
-  const realDir = (dir: string): Promise<string> => host.files.realDir(dir);
-  const placeholders = resolvePolicyDirs(host);
-  const realBase = await realDir(baseDir === "" ? host.system.cwd() : baseDir);
-  const realLimits = await realFileLimits(limits, { realBase, placeholders, realDir });
+  const { limits: realLimits, realBase } = await realLimitsAt(limits, baseDir);
   const resolved = withBase(file, baseDir);
   const located = await host.files.locateFile(resolved, operation, mayBeMissing);
   const checked = {
@@ -56,6 +53,25 @@ type EntryContext = {
   realDir: (dir: string) => Promise<string>;
 };
 
+/** The limits with every entry spelled for matching, and the real folder
+ *  a `.` in them stands for. */
+export type RealLimits = { limits: FileLimits; realBase: string };
+
+/**
+ * `limits` made ready to match real paths: `.` becomes the real path of
+ * `baseDir` (the host's working folder when it is ""), the placeholders
+ * are filled in, and each entry's literal folders are spelled as their
+ * real path. Every check of file limits starts here, so a file tool, a
+ * shell line and a search read the same entries the same way.
+ */
+export async function realLimitsAt(limits: FileLimits, baseDir: string): Promise<RealLimits> {
+  const host = currentHost();
+  const realDir = (dir: string): Promise<string> => host.files.realDir(dir);
+  const placeholders = resolvePolicyDirs(host);
+  const realBase = await realDir(baseDir === "" ? host.system.cwd() : baseDir);
+  return { limits: await realFileLimits(limits, { realBase, placeholders, realDir }), realBase };
+}
+
 /**
  * Why a shell line may not touch one of its file accesses, or null. Each
  * access's literal folders (up to its first glob) and each list entry are
@@ -70,9 +86,7 @@ export async function realAccessesRefusal(
 ): Promise<string | null> {
   const host = currentHost();
   const realDir = (dir: string): Promise<string> => host.files.realDir(dir);
-  const placeholders = resolvePolicyDirs(host);
-  const realBase = await realDir(baseDir === "" ? host.system.cwd() : baseDir);
-  const realLimits = await realFileLimits(limits, { realBase, placeholders, realDir });
+  const { limits: realLimits, realBase } = await realLimitsAt(limits, baseDir);
   const realAccesses: FileAccess[] = [];
   for (const access of accesses) {
     realAccesses.push({ mode: access.mode, path: await realLiteralFolders(access.path, realDir) });

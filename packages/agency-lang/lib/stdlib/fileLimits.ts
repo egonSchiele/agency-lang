@@ -62,19 +62,27 @@ function disallowedRefusal(realPath: string, listName: string, entry: string): s
  *  real one. */
 export type CheckedPath = { realPath: string; lexicalPath?: string };
 
+/** What a checked path is. A search starts in a folder and walks past
+ *  others, and a folder is never a file: `allowedFiles: ["**\/*.md"]`
+ *  would otherwise refuse every folder a search starts in or walks into. */
+export type PathKind = "file" | "folder";
+
 /** Why a file tool may not touch the path, or null when it may. All
  *  arguments are absolute; nothing is read from disk. The disallowed lists
  *  are checked against both spellings, so a link named `.env` whose target
  *  has another name is still refused; the allowed lists see only the real
- *  path, so a link cannot reach outside them. */
+ *  path, so a link cannot reach outside them. A folder is checked against
+ *  the two folder lists only; a file against all four. */
 export function fileLimitsRefusal(
   checked: CheckedPath,
   limits: FileLimits,
   baseDir: string,
+  kind: PathKind = "file",
 ): string | null {
   const { realPath } = checked;
   const spellings = uniqueSpellings(realPath, checked.lexicalPath ?? realPath);
   const disallowedMatch = { baseDir, ignoreCase: true };
+  const isFile = kind === "file";
 
   const dirHit = firstMatch(
     spellings.flatMap(pathAndAncestors),
@@ -82,7 +90,7 @@ export function fileLimitsRefusal(
     disallowedMatch,
   );
   if (dirHit !== null) return disallowedRefusal(realPath, "disallowedDirs", dirHit);
-  const fileHit = firstMatch(spellings, limits.disallowedFiles, disallowedMatch);
+  const fileHit = isFile ? firstMatch(spellings, limits.disallowedFiles, disallowedMatch) : null;
   if (fileHit !== null) return disallowedRefusal(realPath, "disallowedFiles", fileHit);
 
   // The allowed lists narrow each other: each non-empty one must hold, so
@@ -90,10 +98,20 @@ export function fileLimitsRefusal(
   if (outsideAllowed(pathAndAncestors(realPath), limits.allowedDirs, baseDir)) {
     return notAllowedRefusal(realPath, "allowedDirs");
   }
-  if (outsideAllowed([realPath], limits.allowedFiles, baseDir)) {
+  if (isFile && outsideAllowed([realPath], limits.allowedFiles, baseDir)) {
     return notAllowedRefusal(realPath, "allowedFiles");
   }
   return null;
+}
+
+/** Whether any of the four lists has an entry. */
+export function hasFileLimits(limits: FileLimits): boolean {
+  return (
+    limits.allowedDirs.length > 0 ||
+    limits.allowedFiles.length > 0 ||
+    limits.disallowedDirs.length > 0 ||
+    limits.disallowedFiles.length > 0
+  );
 }
 
 function uniqueSpellings(realPath: string, lexicalPath: string): string[] {

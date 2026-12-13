@@ -82,6 +82,12 @@ The walk goes in `lib/stdlib/shell.test.ts`:
 - `disallowedDirs: ["**/serving"]`: a recursive `ls` of the folder doesn't list `serving` itself.
 - A plain (non-recursive) `ls` doesn't list a disallowed file.
 
+## As built
+
+- `_ls`, `_grep` and `_glob` also check where they start, after the approval, so they keep to their limits whoever calls them. Safe Bash calls `_grep` directly.
+- Safe Bash passes the limits from `runPlanned` through `runSteps`, the steps' state, `printStep`, `printGrep` and `printPipe` to `grepResults`. It doesn't store them in `GrepExec`, which is built while the line is planned, before the limits are known.
+- **Not covered:** a grep Safe Bash writes for real bash, when it can't run the grep with the tool's walk. Real `grep -r` skips only the `SKIP_DIRS` names, so it reads a disallowed file under the folder it names. `docs/dev/stdlib/safe-bash.md` lists this among the known limits. Shell commands in the shell sandbox are kept out of the agent home by the sandbox itself.
+
 ## Release
 
 A minor release, with new optional arguments. The stdlib bundles carry the limits, so Perry binds nothing new. Perry then does Task 2.3 step 2 of its plan (`docs/superpowers/plans/2026-12-12-fewer-asks.md` in Perry):

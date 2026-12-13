@@ -78,6 +78,44 @@ field like a missing one. `_grep` reads the file named outright whatever
 `.gitignore` says, the way `grep` searches a file named on its command
 line.
 
+## File limits
+
+`ls`, `grep` and `glob` take the four lists `read` takes: `allowedDirs`,
+`allowedFiles`, `disallowedDirs` and `disallowedFiles`. A search never
+shows what they refuse. With `disallowedFiles: ["**/secret.json"]`,
+`grep("token", "~/project")` finds no line of `secret.json`, and
+`glob("**/*.json", "~/project")` doesn't list it.
+
+- **Where a search starts.** `_searchTarget` checks the starting folder,
+  or the one file `grep` was given, before the interrupt. It checks both
+  spellings (real and as written), as `prepareFile` checks a file tool's
+  path. A refused start fails with the limits' message, and nothing is
+  asked.
+- **What it walks past.** `_ls`, `_grep` and `_glob` make the lists real
+  after the approval (`realLimitsAt`, in `prepareFile.ts`). The walk then
+  leaves out each refused entry with no message, as it leaves out a
+  `.gitignore` match, and never enters a refused folder. A plain `ls`
+  checks each entry it lists. All three check the start again, so a
+  search keeps to its limits whoever calls it: Safe Bash calls `_grep`
+  directly.
+- **A folder is checked against the folder lists only.** A file is
+  checked against all four (`kind` on `fileLimitsRefusal`). Without this,
+  `allowedFiles: ["**/*.md"]` would refuse every folder a search starts
+  in or walks into, and every search would fail.
+- **`.` in an entry** is the agent working folder with `useAgentCwd`, or
+  else the run's working folder, as for `read`.
+- **`allowedPaths` is not a file limit.** It lists path prefixes, as
+  written, that the starting path must be under, and says nothing about
+  what the walk shows. The limits are globs on the real path, checked at
+  the start and at every entry.
+- **Saved output ignores the limits,** as it does for `read`. It is text
+  the conversation already has, and the limits are about the disk.
+- **The stdlib agents search within their limits.** `findTools(limits)`
+  in `std::agents/lib/toolkits` binds them on the search tools as on
+  `read`, so every agent given `fileLimits` keeps to them.
+- **`_globIncludingIgnored` takes no limits.** Each of its callers lists
+  a folder the program owns, such as a skills or workflows folder.
+
 ## `.gitignore`
 
 `grep`, `glob`, and a recursive `ls` skip what `.gitignore` ignores, so
@@ -154,6 +192,12 @@ table above is not involved. See `docs/dev/stdlib/safe-bash.md`, "grep".
   all three tools, the `file` field in the interrupt payload, and a model
   calling `grep` with `dir`. The `_searchTarget` and single-file `_grep`
   cases in `lib/stdlib/shell.test.ts` cover the messages.
+- `tests/agency/searchLimits.agency` covers the file limits from Agency:
+  the walk, a plain `ls`, a refused start, `allowedFiles` alone, the
+  read-only bundle's `grep`, and Safe Bash's `grep -r`. The "searches keep
+  to file limits" cases in `lib/stdlib/shell.test.ts` cover the walk, `.`
+  in an entry, and the start check, and `lib/stdlib/fileLimits.test.ts`
+  covers the folder rule.
 - `lib/stdlib/gitignore.test.ts` covers the ignore rules and
   `ignoresWholeDirectory`. The `.gitignore` cases for `_grep`, `_glob`, and
   `_ls` in `lib/stdlib/shell.test.ts` cover the walk, the named-folder rule,

@@ -137,18 +137,19 @@ export def readOnlyFileTools(limits: FileLimits | null = null): any[] {
   """
   Return file inspection tools rooted in the agent's working directory.
 
-  @param limits - File limits to bind on the read tool, or null for none
+  @param limits - File limits to bind on the read and search tools, or null for none
   """
-  return [limited(read.partial(useAgentCwd: true), limits), ...findTools()]
+  return [limited(read.partial(useAgentCwd: true), limits), ...findTools(limits)]
 }
 
 // The tools that list and search files. Every bundle with file tools
-// takes them from here, so a change to one reaches all of them.
-def findTools(): any[] {
+// takes them from here, so a change to one reaches all of them. The limits
+// are bound as on `read`: a search never shows what read would refuse.
+def findTools(limits: FileLimits | null): any[] {
   return [
-    ls.partial(useAgentCwd: true, respectGitignore: true),
-    glob.partial(useAgentCwd: true, respectGitignore: true),
-    grep.partial(useAgentCwd: true, respectGitignore: true),
+    limited(ls.partial(useAgentCwd: true, respectGitignore: true), limits),
+    limited(glob.partial(useAgentCwd: true, respectGitignore: true), limits),
+    limited(grep.partial(useAgentCwd: true, respectGitignore: true), limits),
   ]
 }
 
@@ -156,7 +157,7 @@ export def writableFileTools(limits: FileLimits | null = null): any[] {
   """
   Return file inspection, write, and edit tools.
 
-  @param limits - File limits to bind on the read, write and edit tools, or null for none
+  @param limits - File limits to bind on the read, search, write and edit tools, or null for none
   """
   return [
     ...readOnlyFileTools(limits),

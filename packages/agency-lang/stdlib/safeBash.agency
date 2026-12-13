@@ -7358,7 +7358,7 @@ def runApproved(command: string, cwd: string, timeout: number, commandJudge: Com
     return approved
   }
   const inSandbox = wanted && leaveReasonOf(approved.value) == "" && startsShell(approved.value.execution)
-  return runPlanned(approved.value, dir, command, timeout, inSandbox)
+  return runPlanned(approved.value, dir, command, timeout, limits, inSandbox)
 }
 
 // What the leave question says, when a policy rule makes it ask. It
@@ -7586,8 +7586,10 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   return success(toRaise)
 }
 
-// Runs a plan approvedPlan returned, in the foreground.
-def runPlanned(plan: Plan, dir: string, command: string, timeout: number, sandboxed: boolean = false): Result<string> {
+// Runs a plan approvedPlan returned, in the foreground. `limits` are the
+// ones approvedPlan checked the line against: a grep Safe Bash runs itself
+// keeps to them as it walks (`grepResults`).
+def runPlanned(plan: Plan, dir: string, command: string, timeout: number, limits: FileLimits, sandboxed: boolean = false): Result<string> {
   """
   Run an approved plan and return its output.
   """
@@ -7596,7 +7598,7 @@ def runPlanned(plan: Plan, dir: string, command: string, timeout: number, sandbo
   // approval. Every executor applies the same long-output handling.
   return match(exec) {
     { kind: "agency", args } => runAgency(args, dir, command)
-    { kind: "steps" } => runSteps(exec, dir, command, timeout, plan, sandboxed)
+    { kind: "steps" } => runSteps(exec, dir, command, timeout, plan, limits, sandboxed)
     { kind: "bash", command as text } => runBash(text, dir, command, timeout, plan.verbs, plan.savedPaths, sandboxed)
     // Unreachable — approvedPlan already returned a refusal. The arm
     // exists only to keep the match exhaustive over Execution.
@@ -7847,7 +7849,7 @@ export def startShellJob(
   if (!foreground) {
     return failure(FOREGROUND_REFUSAL)
   }
-  const ran = runPlanned(plan, dir, command, FOREGROUND_TIMEOUT_SECONDS)
+  const ran = runPlanned(plan, dir, command, FOREGROUND_TIMEOUT_SECONDS, limits)
   if (isFailure(ran)) {
     return ran
   }
@@ -8854,12 +8856,12 @@ def timeoutFailure(command: string, seconds: number, stdout: string, stderr: str
 }
 
 @capabilities(fileRead)
-def printGrep(exec: GrepExec): Result<string> {
+def printGrep(exec: GrepExec, limits: FileLimits, limitsBase: string): Result<string> {
   """
   Execute an approved grep plan and return its full output.
   No matches return a failure carrying any search notes.
   """
-  const found = grepResults(exec)
+  const found = grepResults(exec, limits, limitsBase)
   if (isFailure(found)) {
     return found
   }
@@ -8871,10 +8873,13 @@ def printGrep(exec: GrepExec): Result<string> {
 }
 
 @capabilities(fileRead)
-def grepResults(exec: GrepExec): Result<any[]> {
+def grepResults(exec: GrepExec, limits: FileLimits, limitsBase: string): Result<any[]> {
   // `_grep`, NOT `grep`, for the reason `runBash` gives: the `grep` tool
   // raises its own std::grep, and the caller already raised one carrying
   // this same payload. The only path here runs through `raiseAll`.
+  // `limitRefusalOf` checked the folder the line names; the walk keeps to
+  // the same limits for each file it meets under it (`grep -r token ~`
+  // must not read a disallowed file inside).
   const payload = exec.payload
   const query = {
     pattern: payload.pattern,
@@ -8889,7 +8894,7 @@ def grepResults(exec: GrepExec): Result<any[]> {
   if (exec.saved != null) {
     return try _grepSaved(exec.saved, query, payload.maxResults)
   }
-  return try _grep(payload.dir, ".", query, payload.maxResults, [], true, payload.file)
+  return try _grep(payload.dir, ".", query, payload.maxResults, [], true, payload.file, limits, limitsBase)
 }
 
 // Append search notes after the rendered matches.
@@ -9001,14 +9006,20 @@ type StepsState = {
     destructive work ran. */
   wrote: boolean;
   /** Whether each bash step runs in the host's shell sandbox. */
-  sandboxed: boolean
+  sandboxed: boolean;
+  /** The file limits the line was checked against, which a grep Safe Bash
+    runs itself keeps to as it walks. */
+  limits: FileLimits;
+  /** The folder a `.` in `limits` stands for: the line's own, as
+    `limitRefusalOf` reads it, whatever `cd` did since. */
+  limitsBase: string
 }
 
 // Runs an approved steps plan, a step at a time, with bash's rule for
 // each join. Every question was raised in approvedPlan before this runs,
 // and nothing here raises one.
 @capabilities(fileRead, fileWrite, subprocess)
-def runSteps(exec: StepsExec, dir: string, source: string, timeout: number, plan: Plan, sandboxed: boolean = false): Result<string> {
+def runSteps(exec: StepsExec, dir: string, source: string, timeout: number, plan: Plan, limits: FileLimits, sandboxed: boolean = false): Result<string> {
   // The copies first, right before the first shell starts, for the reason
   // runBash gives. A line that starts no shell reads the store by name and
   // needs no copy.
@@ -9032,7 +9043,9 @@ def runSteps(exec: StepsExec, dir: string, source: string, timeout: number, plan
     ran: [],
     timedOut: false,
     wrote: false,
-    sandboxed: sandboxed
+    sandboxed: sandboxed,
+    limits: limits,
+    limitsBase: dir
   }
   const done = runStepList(exec.steps, start, exec.origin)
   const outcome = stepsResult(done, timeout, plan.verbs)
@@ -9123,7 +9136,7 @@ def runOneStep(step: RunStep, state: StepsState, origin: GhRepo | null): StepsSt
 @capabilities(fileRead, fileWrite)
 def runInProcess(exec: StepExec, state: StepsState): StepsState {
   const wrote = state.wrote || exec.kind == "write"
-  const printed = printStep(exec)
+  const printed = printStep(exec, state.limits, state.limitsBase)
   if (printed is failure(why)) {
     const before = if (state.stderr == "" || state.stderr.endsWith("\n")) then state.stderr else "${state.stderr}\n"
     return { ...state, status: 1, stderr: "${before}${why}", wrote: wrote }
@@ -9349,16 +9362,16 @@ def skipsStep(join: Join, ok: boolean): boolean {
 }
 
 @capabilities(fileRead, fileWrite)
-def printStep(exec: StepExec): Result<string> {
+def printStep(exec: StepExec, limits: FileLimits, limitsBase: string): Result<string> {
   """
   Execute an approved in-process step before saving long output.
   """
   return match(exec) {
     { kind: "echo", content } => success(content)
     { kind: "write" } => runWrite(exec)
-    { kind: "grep" } => printGrep(exec)
+    { kind: "grep" } => printGrep(exec, limits, limitsBase)
     { kind: "read" } => printRead(exec)
-    { kind: "pipe" } => printPipe(exec)
+    { kind: "pipe" } => printPipe(exec, limits, limitsBase)
   }
 }
 
@@ -9374,14 +9387,14 @@ type PipedText = {
 // failure: bash runs the later stages on empty input, and the pipeline's
 // status is its last stage's.
 @capabilities(fileRead)
-def firstStageText(first: EchoExec | GrepExec | ReadExec): Result<PipedText> {
+def firstStageText(first: EchoExec | GrepExec | ReadExec, limits: FileLimits, limitsBase: string): Result<PipedText> {
   return match(first) {
     { kind: "echo", content } => success({ text: content, notes: "" })
     { kind: "read" } => match(printRead(first)) {
       success(text) => success({ text: text, notes: "" })
       failure(why) => failure(why)
     }
-    { kind: "grep" } => match(grepResults(first)) {
+    { kind: "grep" } => match(grepResults(first, limits, limitsBase)) {
       success(results) => success({ text: _renderGrepOutput(results, first.render), notes: grepNotes(first.payload, results.length) })
       failure(why) => failure(why)
     }
@@ -9410,11 +9423,11 @@ def matchedLines(text: string, filter: TextFilter): string {
 // of the stage before it. The pipeline fails only as its last stage
 // would: a `grep` that keeps no line is exit status 1.
 @capabilities(fileRead)
-def printPipe(exec: PipeExec): Result<string> {
+def printPipe(exec: PipeExec, limits: FileLimits, limitsBase: string): Result<string> {
   """
   Execute an approved in-process pipeline and return its last stage's output.
   """
-  const first = firstStageText(exec.first)?
+  const first = firstStageText(exec.first, limits, limitsBase)?
   let text = first.text
   let lastKeptNothing = false
   for (filter in exec.filters) {

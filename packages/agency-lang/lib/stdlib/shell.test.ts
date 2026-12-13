@@ -877,3 +877,85 @@ describe("_grep searches one file when given its name", () => {
     expect(hits).toEqual([{ file: "deep.md", line: 1, text: "needle" }]);
   });
 });
+
+describe("searches keep to file limits", () => {
+  let root: string;
+  const none = { allowedDirs: [], allowedFiles: [], disallowedDirs: [], disallowedFiles: [] };
+  const query = {
+    pattern: "token",
+    flags: "",
+    ignoreCase: false,
+    wholeWord: false,
+    filesOnly: true,
+    invert: false,
+  };
+  const paths = (entries: LsEntry[]) => entries.map((entry) => entry.path).sort();
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "agency-search-limits-"));
+    fs.writeFileSync(path.join(root, "notes.md"), "token\n");
+    fs.writeFileSync(path.join(root, "secret.json"), "token\n");
+    // A dot folder the walk does not skip by name, as it skips `.git`.
+    fs.mkdirSync(path.join(root, ".secrets"));
+    fs.writeFileSync(path.join(root, ".secrets", "key.txt"), "token\n");
+    fs.mkdirSync(path.join(root, "serving"));
+    fs.writeFileSync(path.join(root, "serving", "key.json"), "token\n");
+  });
+
+  afterEach(async () => {
+    await safeDeleteDirectory(root);
+  });
+
+  it("grep finds nothing inside a disallowed folder, and still searches the rest", async () => {
+    const limits = { ...none, disallowedDirs: ["**/.secrets"] };
+    const hits = (await _grep(root, ".", query, 100, [], false, null, limits)) as string[];
+    expect(hits.sort()).toEqual(["notes.md", "secret.json", "serving/key.json"]);
+  });
+
+  it("a recursive ls does not list a disallowed folder itself", async () => {
+    const limits = { ...none, disallowedDirs: ["**/serving"] };
+    expect(paths(await _ls(root, ".", true, 1000, [], false, limits))).toEqual([
+      ".secrets",
+      ".secrets/key.txt",
+      "notes.md",
+      "secret.json",
+    ]);
+  });
+
+  it("a plain ls does not list a disallowed file", async () => {
+    const limits = { ...none, disallowedFiles: ["**/secret.json"] };
+    expect(paths(await _ls(root, ".", false, 1000, [], false, limits))).toEqual([
+      ".secrets",
+      "notes.md",
+      "serving",
+    ]);
+  });
+
+  it("reads `.` in an entry as baseDir", async () => {
+    const limits = { ...none, disallowedFiles: ["./secret.json"] };
+    const found = await _glob(root, ".", "*.{md,json}", 100, [], false, limits, root);
+    expect(found.sort()).toEqual(["notes.md"]);
+  });
+
+  it("refuses to start in a refused folder, and to grep a refused file", async () => {
+    const serving = { ...none, disallowedDirs: ["**/serving"] };
+    await expect(_ls(root, "serving", false, 1000, [], false, serving)).rejects.toThrow(
+      /disallowedDirs/,
+    );
+    await expect(_searchTarget(path.join(root, "serving"), "ls", serving)).rejects.toThrow(
+      /disallowedDirs/,
+    );
+    const secret = { ...none, disallowedFiles: ["**/secret.json"] };
+    await expect(_searchTarget(path.join(root, "secret.json"), "grep", secret)).rejects.toThrow(
+      /disallowedFiles/,
+    );
+    await expect(_grep(root, ".", query, 100, [], false, "secret.json", secret)).rejects.toThrow(
+      /disallowedFiles/,
+    );
+  });
+
+  it("starts in a folder when only allowedFiles is set", async () => {
+    const markdown = { ...none, allowedFiles: ["**/*.md"] };
+    await expect(_searchTarget(root, "glob", markdown)).resolves.toEqual({ dir: root, file: null });
+  });
+});

@@ -40,6 +40,32 @@ async function seedRepo(): Promise<string> {
 
 const host = nodeHost();
 
+describe("gitRunImpl ignores the repo's hooks", () => {
+  it("does not run a pre-commit hook on commit", async () => {
+    const repo = await seedRepo();
+    const marker = path.join(repo, "hook-ran.txt");
+    const hook = path.join(repo, ".git", "hooks", "pre-commit");
+    await fs.writeFile(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+    // Control: plain git runs the hook, so the check below means something.
+    await pexec("git", ["commit", "-q", "--allow-empty", "-m", "control"], { cwd: repo });
+    expect(
+      await fs.stat(marker).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(true);
+    await fs.rm(marker);
+    await gitRunImpl(host, repo, ["commit", "-q", "--allow-empty", "-m", "hardened"]);
+    expect(
+      await fs.stat(marker).then(
+        () => true,
+        () => false,
+      ),
+    ).toBe(false);
+    await fs.rm(repo, { recursive: true, force: true });
+  });
+});
+
 describe("gitRunImpl explicit-cwd contract", () => {
   let repo: string;
   beforeAll(async () => {

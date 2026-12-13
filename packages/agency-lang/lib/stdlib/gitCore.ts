@@ -101,12 +101,23 @@ export function assertBranchAllowed(branch: string, protectedBranches: string[])
   }
 }
 
-/** Config flags prepended to every git invocation (before the subcommand). */
+/** Config flags prepended to every git invocation (before the subcommand).
+ *  Each one turns off a setting in the repo's own `.git/config` or
+ *  `.git/hooks` that would make git run a program: a pager, an fsmonitor,
+ *  a hook such as `.git/hooks/pre-commit` (`hooksPath=/dev/null` finds no
+ *  hooks), an ssh command (plain `ssh` keeps fetch over ssh working), and
+ *  the `ext::` transport, which runs a command as a remote. */
 export const GIT_HARDENING_FLAGS: string[] = [
   "-c",
   "core.pager=cat",
   "-c",
   "core.fsmonitor=false",
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "core.sshCommand=ssh",
+  "-c",
+  "protocol.ext.allow=never",
   "--no-optional-locks",
 ];
 

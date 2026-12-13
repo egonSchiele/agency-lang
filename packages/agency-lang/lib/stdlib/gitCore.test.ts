@@ -57,6 +57,12 @@ describe("GIT_HARDENING_FLAGS", () => {
       "core.pager=cat",
       "-c",
       "core.fsmonitor=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "core.sshCommand=ssh",
+      "-c",
+      "protocol.ext.allow=never",
       "--no-optional-locks",
     ]);
   });

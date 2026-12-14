@@ -44,10 +44,28 @@ describe("learnLlamaContext", () => {
 });
 
 describe("llamaFitTarget", () => {
+  const GIB = 1024 ** 3;
+  const deps = { availableMemory: async () => ({ available: 40 * GIB, total: 64 * GIB }) };
+
   it("gives the floor when llama-server is missing", async () => {
-    const target = await llamaFitTarget(() => ({ missing: "no llama-server" }), {
-      availableMemory: async () => ({ available: 1e9, total: 1e10 }),
+    const target = await llamaFitTarget({
+      llamaServer: () => ({ missing: "no llama-server" }),
+      keepBytes: 0,
+      deps,
     });
     expect(target).toBe(FIT_FLOOR_MIB);
   });
+
+  // The margin from available memory applies where the GPU shares it.
+  it.skipIf(process.platform !== "darwin")(
+    "keeps room for the config's models not loaded yet",
+    async () => {
+      const llamaServer = () => ({ path: "/opt/llama-server", deviceFreeMiB: 48 * 1024 });
+      const alone = await llamaFitTarget({ llamaServer, keepBytes: 0, deps });
+      const withAnother = await llamaFitTarget({ llamaServer, keepBytes: 6 * GIB, deps });
+      // 40 GiB available, less a 2 GiB reserve, leaves 38 GiB of a 48 GiB device.
+      expect(alone).toBe(10 * 1024);
+      expect(withAnother).toBe(16 * 1024);
+    },
+  );
 });

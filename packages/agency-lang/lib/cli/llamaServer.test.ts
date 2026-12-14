@@ -132,10 +132,19 @@ describe("llamaServerArgs", () => {
     ]);
   });
 
-  it("leaves the context to --fit, with the margin, and one slot", () => {
+  it("leaves the context to --fit, with the margin, never below 32,768, and one slot", () => {
     const args = llamaServerArgs(base);
     expect(args).not.toContain("-c");
-    expect(args.slice(7, 13)).toEqual(["--fit", "on", "--fit-target", "2048", "-np", "1"]);
+    expect(args.slice(7, 15)).toEqual([
+      "--fit",
+      "on",
+      "--fit-target",
+      "2048",
+      "--fit-ctx",
+      "32768",
+      "-np",
+      "1",
+    ]);
   });
 
   it("passes a ceiling as -c", () => {

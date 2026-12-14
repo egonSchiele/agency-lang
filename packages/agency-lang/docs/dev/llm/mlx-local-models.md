@@ -635,13 +635,27 @@ Things that are easy to get wrong:
   --list-devices`, read once by the locator's probe: it is the same for
   every new process. Off macOS, a GPU has memory of its own that llama.cpp
   measures itself, and the margin is its default 1,024 MiB.
+- **The room is not all for this model.** `stillToLoad` in `poolFor`
+  takes out `estimatedNeed` of every other model in the pool that is
+  `stopped`: lazy models not loaded yet, eager ones after it. Without
+  that, an eager GGUF model loaded first took the room of the config's
+  other models: a lazy one was then refused, and an eager one loaded with
+  no check at all (`makeRoom` runs only before a lazy load) and the
+  machine swapped. A model added later through the load route isn't in
+  the pool yet, so nothing is kept for it.
+- **Never below 32,768: `--fit-ctx`.** `available` leaves out memory
+  macOS could compress, so on a small or busy Mac fit alone gave a model
+  less than the fixed 32,768 it had before, and a request that used to
+  work failed. Below the minimum, fit moves layers to the CPU: slower, but
+  it runs. llama.cpp caps the minimum at the model's own context (8,192
+  for SmolLM2), and keeps it under pressure (a margin that cut SmolLM2 to
+  5,120 left it at a 6,144 minimum).
 - **`-c` turns fit off for the context.** Fit adjusts only arguments that
   are not set; with `-c N` too big it moves layers to the CPU instead,
   which on a Mac frees nothing and runs slower, with no error. So
   `maxContext` is documented as a way to ask for less. It is per model
-  (an entry's `maxContext`, else the config's, else `--max-context`)
-  because two GGUF models need it: the first to load otherwise sizes its
-  cache to nearly all the memory.
+  (an entry's `maxContext`, else the config's, else `--max-context`), and
+  is the way to keep room for a model the load route adds later.
 - **`--fit` is passed although recent builds default it on.** The probe
   refuses a `llama-server` whose `--help` lacks it, with "update
   llama.cpp", rather than start one with no size, which would reserve the

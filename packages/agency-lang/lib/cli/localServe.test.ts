@@ -1764,6 +1764,33 @@ describe("serveTargets", () => {
       expect(spawned).toEqual([]);
     });
 
+    // The margin from available memory applies where the GPU shares it.
+    it.skipIf(process.platform !== "darwin")(
+      "leaves room for a lazy model in the same config that has not loaded",
+      async () => {
+        ggufModel(URI);
+        const lazyMlx = recordedModel("org/a", true);
+        deps.configuredLlamaServer = "/opt/llama-server";
+        deps.probeLlamaServer = () => ({ fits: true, deviceFreeMiB: 48 * 1024 });
+        deps.availableMemory = async () => ({ available: 40 * 1024 ** 3, total: 64 * 1024 ** 3 });
+        const fitTarget = (args: string[]) => Number(args[args.indexOf("--fit-target") + 1]);
+
+        const alone = await serveTargets([{ model: URI }], { port: 0 }, deps);
+        await alone.close();
+        const both = await serveTargets(
+          [{ model: URI }, { model: lazyMlx, lazy: true }],
+          { port: 0 },
+          deps,
+        );
+        await both.close();
+        const ggufSpawns = spawned.filter((args) => args.includes("--fit-target"));
+        // The MLX model needs its 8 bytes on disk plus 1 GiB of headroom,
+        // which the margin rounds to whole MiB.
+        const kept = fitTarget(ggufSpawns[1]) - fitTarget(ggufSpawns[0]);
+        expect([1024, 1025]).toContain(kept);
+      },
+    );
+
     it("serves a GGUF model downloaded before the folders, from the manifest's loose file", async () => {
       // The layout `agency local download` used before each model got a
       // folder: a loose file, named in downloads.json. The download command

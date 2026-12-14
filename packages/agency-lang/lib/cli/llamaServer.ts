@@ -222,6 +222,10 @@ export function ggufFileOf(
   }
 }
 
+/** The least context fit may give a GGUF model: the fixed size every served
+ *  GGUF model had before fit, and what in-process llama.cpp gives one. */
+export const MIN_FIT_CONTEXT = 32768;
+
 /** The arguments `llama-server` is started with. `--jinja` formats prompts
  *  with the model's own chat template, which tool calls need.
  *
@@ -234,6 +238,14 @@ export function ggufFileOf(
  *  `maxContext` becomes `-c`, used as given: fit leaves a size it is given
  *  alone and moves layers to the CPU instead, which on a Mac frees no
  *  memory. So a ceiling is for asking for less.
+ *
+ *  `--fit-ctx`: fit never goes below `MIN_FIT_CONTEXT`, the fixed context
+ *  every served GGUF model had before fit. `available` leaves out memory
+ *  macOS could compress, so on a small or busy Mac fit alone could give a
+ *  model less, and a request that used to work would fail. Below the
+ *  minimum, fit moves layers to the CPU instead: slower, but it runs.
+ *  llama.cpp caps the minimum at the model's own context (checked: 8,192
+ *  for SmolLM2 with a 32,768 minimum).
  *
  *  `-np 1`: one slot, so the whole context is one request's. llama-server's
  *  default splits it across several, and a request's context shrinks
@@ -257,7 +269,8 @@ export function llamaServerArgs(args: {
   return [
     ...["-m", args.file, "--host", "127.0.0.1", "--port", String(args.port), "--jinja"],
     ...context,
-    ...["--fit", "on", "--fit-target", String(args.fitTargetMiB), "-np", "1"],
+    ...["--fit", "on", "--fit-target", String(args.fitTargetMiB)],
+    ...["--fit-ctx", String(MIN_FIT_CONTEXT), "-np", "1"],
     ...["-n", String(args.maxTokens), "--reasoning-budget", String(budget)],
   ];
 }

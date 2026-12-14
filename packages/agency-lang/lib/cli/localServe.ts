@@ -1269,7 +1269,15 @@ function poolFor(args: {
     return deps.spawn(process.execPath, [LLAMA_SERVER_WRAPPER, located.path, ...processArgs]);
   };
   const usesLlamaServer = (model: Planned): boolean => chatSpecOf(model)?.llamaServer === true;
-  return createModelPool(
+  // What the config's other models need that isn't in use yet: a GGUF
+  // model leaves room for them rather than fit its context into it.
+  const stillToLoad = (name: string): number =>
+    pool
+      .status()
+      .filter((row) => row.model !== name && row.state === "stopped")
+      .map((row) => plannedByName[row.model])
+      .reduce((total, other) => total + (other === undefined ? 0 : estimatedNeed(other)), 0);
+  const pool: ModelPool = createModelPool(
     planned.map((model) => modelPlanOf(model, learned)),
     {
       now: Date.now,
@@ -1285,7 +1293,9 @@ function poolFor(args: {
             `Drafting for ${model.name} with ${model.draft.name} (${formatGB(model.draft.sizeBytes)})`,
           );
         }
-        const fitTarget = usesLlamaServer(model) ? await llamaFitTarget(llamaServer, deps) : null;
+        const fitTarget = usesLlamaServer(model)
+          ? await llamaFitTarget({ llamaServer, keepBytes: stillToLoad(model.name), deps })
+          : null;
         const processArgs = argsFor({
           model,
           launch: { port, settings: settingsFor(model, shared), fitTargetMiB: fitTarget },
@@ -1307,6 +1317,7 @@ function poolFor(args: {
       },
     },
   );
+  return pool;
 }
 
 /** How a planned model is served, for a later load to compare with. */

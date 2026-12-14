@@ -29,18 +29,20 @@ export async function learnLlamaContext(args: {
 }
 
 /** The margin llama.cpp keeps free for a GGUF model about to start, from
- *  the memory available now. A missing `llama-server` gets the floor; the
- *  spawn refuses it anyway. */
-export async function llamaFitTarget(
-  llamaServer: LlamaServerLocator,
-  deps: { availableMemory: () => Promise<MemorySnapshot> },
-): Promise<number> {
-  const located = llamaServer();
-  const memory = await deps.availableMemory();
+ *  the memory available now, less `keepBytes`: what the config's other
+ *  models, not loaded yet, are expected to need. A missing `llama-server`
+ *  gets the floor; the spawn refuses it anyway. */
+export async function llamaFitTarget(args: {
+  llamaServer: LlamaServerLocator;
+  keepBytes: number;
+  deps: { availableMemory: () => Promise<MemorySnapshot> };
+}): Promise<number> {
+  const located = args.llamaServer();
+  const memory = await args.deps.availableMemory();
   return fitTargetMiB({
     deviceFreeMiB: "missing" in located ? null : located.deviceFreeMiB,
     availableBytes: memory.available,
-    reserveBytes: memoryReserve(memory),
+    reserveBytes: memoryReserve(memory) + args.keepBytes,
     sharedMemory: process.platform === "darwin",
   });
 }

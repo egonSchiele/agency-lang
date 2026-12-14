@@ -985,7 +985,7 @@ A typed `llm()` call on a local model gets a reply that fits the type, because a
 
 The prompt, the thinking, and the answer all share one context window. llama.cpp inside your program gives a model 32,768 tokens of it. A prompt near that size leaves no room for a reply, and the call fails with a context error. The MLX server uses the model's own limit, which is usually larger.
 
-A GGUF model on `agency local serve` gets as much of its own context as fits in memory. llama.cpp reserves memory for the whole context when the model loads, so the server asks it for as much as the memory free right then allows, leaving a little for the rest of the machine. Qwen 3.8 Flash Next on a 256 GB Mac gets its whole 262,144 tokens: its cache takes 24 KB a token, 6.4 GB in all. An ordinary model of 8 billion parameters takes about 128 KB a token, and would need 34 GB for the same context. The server prints what each model got when it loads:
+A GGUF model on `agency local serve` gets as much of its own context as fits in memory, and never less than 32,768 tokens. llama.cpp reserves memory for the whole context when the model loads, so the server asks it for as much as the memory free right then allows, less what the other models in the config will need and a little for the rest of the machine. When even 32,768 does not fit, llama.cpp moves part of the model off the GPU, which runs slower. Qwen 3.8 Flash Next on a 256 GB Mac gets its whole 262,144 tokens: its cache takes 24 KB a token, 6.4 GB in all. An ordinary model of 8 billion parameters takes about 128 KB a token, and would need 34 GB for the same context. The server prints what each model got when it loads:
 
 ```
   unsloth/Qwen3.8-Flash-Next-GGUF:UD-Q4_K_XL: 262,144 tokens of context
@@ -1002,7 +1002,7 @@ Set a ceiling to ask for less: `agency local serve --max-context 32768`, or `max
 }
 ```
 
-A ceiling is used as given, even when it does not fit. llama.cpp then moves part of the model off the GPU, which on a Mac frees no memory and only makes it slower. So use one to ask for less, never more. Two models on one server need one: without one, the first to load takes nearly all the memory, and the second loads only by stopping the first (when it is lazy) or not at all. The server needs a llama.cpp recent enough to have `--fit` (`brew upgrade llama.cpp`), and says so when it is older.
+A ceiling is used as given, even when it does not fit. llama.cpp then moves part of the model off the GPU, which on a Mac frees no memory and only makes it slower. So use one to ask for less, never more. A model you load later with `POST /v1/agency/load` is not in the config, so a GGUF model loaded before it may have taken its room; a ceiling keeps that room free. The server needs a llama.cpp recent enough to have `--fit` (`brew upgrade llama.cpp`), and says so when it is older.
 
 ### llama.cpp and the MLX server, side by side
 

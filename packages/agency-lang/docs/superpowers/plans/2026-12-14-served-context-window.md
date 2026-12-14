@@ -22,6 +22,8 @@ available context size (32768 tokens)". `LLAMA_SERVER_CONTEXT` started every GGU
   `--fit-target = max(1,024 MiB, deviceFree - (available - reserve))`, with `deviceFree` from
   `llama-server --list-devices` (read once) and `available`/`reserve` the pool's own measure.
   Elsewhere, llama.cpp's own 1,024 MiB.
+- **Added in review:** `--fit-ctx 32768`, so fit never gives less than the old fixed size, and
+  the margin also keeps what the config's models not loaded yet are estimated to need.
 - **A ceiling:** `maxContext` per model entry, at the top of the serve config, and
   `--max-context`. It becomes `-c`, used as given. Not taken by the load route. Refused on MLX.
 - **"Update llama.cpp":** a `llama-server` whose `--help` lacks `--fit` is refused.

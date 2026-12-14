@@ -84,6 +84,20 @@
       ]
     },
     {
+      "nodeName": "memoryToolsFollowScope",
+      "description": "The coder and researcher offer remember and recall inside the memory block. Both omit them after the block ends.",
+      "input": "",
+      "expectedOutput": "[[\"remember\",\"recall\"],[\"remember\",\"recall\"],[],[]]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        { "return": "The code reads the file." },
+        { "return": "The docs describe a file read." },
+        { "return": "The code still reads the file." },
+        { "return": "The docs still describe a file read." }
+      ]
+    },
+    {
       "nodeName": "coderGetsCoderTools",
       "description": "The coder's request offers the coder tools from the settings, and the oracle's does not.",
       "input": "",

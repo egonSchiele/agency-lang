@@ -38,8 +38,11 @@ request, so the list holds only what `bash` cannot do:
 - **One fetch tool**, from `fetchTools()`, and none of the Wikipedia tools
   that `webTools()` adds. `fetchMarkdown` reads a Wikipedia page like any
   other.
-- `setAgentCwd` and `getAgentCwd`, `githubAgent`, the memory tools, the
-  search tools, `question`, and the agent's skills.
+- `setAgentCwd` and `getAgentCwd`, `githubAgent`, the search tools and the
+  agent's skills.
+- `remember` and `recall` when memory is active on the current branch.
+  The coder and the coordinator's researcher both call `memoryTools()`
+  when they build their tool lists.
 
 On SWE-bench Verified, a coder with 16 more tools than the six took about
 1.8 times the input tokens per task and passed the same number of tasks.

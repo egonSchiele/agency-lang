@@ -7,8 +7,10 @@ import { coordinatorBrain } from "std::agents/brains/coordinator"
 import test { coordinatorPromptOrFailure } from "std::agents/brains/coordinator"
 import { codeAgent } from "std::agents/brains/coordinator/code"
 import { oracleAgent } from "std::agents/brains/coordinator/oracle"
+import { researchAgent } from "std::agents/brains/coordinator/research"
 import { reviewAgent } from "std::agents/brains/coordinator/review"
 import { AgentSettings } from "std::agents/brains/settings"
+import { memory } from "std::memory"
 import { currentThreadId, getThread, image, listThreads, systemMessage } from "std::thread"
 
 static const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
@@ -154,6 +156,21 @@ node routerFailureIsEmitted(): string {
   const second = coordinatorBrain(["and the one before it?"], settings, []) with approve
   const failures = [event for event in events if event.type == "agencyAgent.routerFailed"]
   return "${textOf(first)}|${textOf(second)}|${failures.length}"
+}
+
+def offeredMemoryTools(call: any): string[] {
+  return [name for name in toolNames(call) if name == "remember" || name == "recall"]
+}
+
+node memoryToolsFollowScope(): any[] {
+  const settings = plainSettings()
+  memory({ dir: ".agency-tmp/coordinator-memory-tools" }) as {
+    codeAgent(settings, "check the code") with approve
+    researchAgent(settings, "check the docs") with approve
+  }
+  codeAgent(settings, "check again") with approve
+  researchAgent(settings, "check again") with approve
+  return [offeredMemoryTools(call) for call in calls]
 }
 
 // The coders get the coder tools; the oracle does not.

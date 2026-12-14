@@ -49,12 +49,13 @@ Guarding against false information needs a different mechanism.
 
 ## The research tools carry no `print`
 
-The agency agent's `researchTools`
-(`stdlib/agents/brains/coordinator/research.agency`)
-are the memory and todo tools. Do not add `print`: given it, models wrote
-the whole report to the terminal and replied "the full answer is printed
-above", so the reply held no findings. The reply is the only place an
-answer goes.
+The coordinator's researcher adds `remember` and `recall` only when
+memory is active. See `researchTools` in
+`stdlib/agents/brains/coordinator/research.agency`.
+
+Keep `print` out of this list. When models had it, they wrote the whole
+report to the terminal and replied "the full answer is printed above",
+so the reply held no findings. The reply is the only place an answer goes.
 
 ## Tests
 

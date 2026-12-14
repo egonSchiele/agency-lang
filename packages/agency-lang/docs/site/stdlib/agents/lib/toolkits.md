@@ -5,10 +5,10 @@ description: "Compose agents from named bundles of file, web, GitHub, and other 
 
 # toolkits
 
-Build an agent's tool list by combining the bundles it needs. Construct
-lists inside a function when they include `searchTools`, so API-key
-selection happens at call time. Bundle membership describes the tools
-available; the caller's handlers still decide their interrupts.
+Build an agent's tool list by combining the bundles it needs. Call
+`searchTools()` and `memoryTools()` inside a function so they use the
+current API keys and memory settings. The caller's handlers still
+decide which actions to approve.
 
 ```ts
 import { readOnlyFileTools, webTools } from "std::agents/lib/toolkits"
@@ -66,7 +66,7 @@ export static const CODING_RULES = """You are a coding assistant. Help users ins
 export static const PROGRESS_NOTE = "- When you call a tool, write one short sentence in the same response saying what you are doing. That sentence is how the user follows your progress."
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L467))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L471))
 
 ### SAVE_DRAFT_HINT
 
@@ -74,7 +74,7 @@ export static const PROGRESS_NOTE = "- When you call a tool, write one short sen
 export static const SAVE_DRAFT_HINT = "\n\nIf you might run low on time or budget, call `saveDraft` with your best answer so far as you work, and update it as you improve. If the run is cut short, the last draft you saved is what the user receives — a run that saved nothing returns nothing."
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L472))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L476))
 
 ## Functions
 
@@ -408,7 +408,8 @@ Use parse and typecheck for source text that has not been saved.
 memoryTools(): any[]
 ```
 
-Return fact storage and retrieval tools for enabled memory.
+Return `remember` and `recall` when memory is active on this branch.
+  Otherwise return an empty list.
 
 **Returns:** `any[]`
 
@@ -430,4 +431,4 @@ Return the `saveDraft` tool, or no tools when `offer` is false.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L477))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L481))

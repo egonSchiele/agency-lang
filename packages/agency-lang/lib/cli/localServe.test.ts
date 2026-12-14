@@ -208,9 +208,16 @@ describe("configFromCommandLine", () => {
     return file;
   }
 
-  it("declares only the names, --file, --port and --log-prompts", () => {
+  it("declares only the names, --file, --port, --max-context and --log-prompts", () => {
     const longs = serveCommand().options.map((option) => option.long);
-    expect(longs.sort()).toEqual(["--file", "--log-prompts", "--port"]);
+    expect(longs.sort()).toEqual(["--file", "--log-prompts", "--max-context", "--port"]);
+  });
+
+  it("--max-context overrides the file's ceiling", () => {
+    const file = configFile({ maxContext: 65536, models: ["a"] });
+    expect(configFromCommandLine([], { file })?.maxContext).toBe(65536);
+    expect(configFromCommandLine([], { file, maxContext: 8192 })?.maxContext).toBe(8192);
+    expect(configFromCommandLine(["a"], { maxContext: 4096 })?.maxContext).toBe(4096);
   });
 
   it("serves the named models, loaded at startup, on 8080", () => {
@@ -795,6 +802,7 @@ describe("serveTargets", () => {
       home: "/home/me",
       env: {},
       configuredPython: undefined,
+      probeLlamaServer: () => ({ fits: true, deviceFreeMiB: null }),
       adaptersDir: null,
       controlnetsDir: null,
       useColor: false,
@@ -868,6 +876,14 @@ describe("serveTargets", () => {
     await expect(
       serveTargets([{ model, vlm: true, draft: model }], { port: 0 }, deps),
     ).rejects.toThrow("draft is not taken by mlx_vlm.server");
+    expect(spawned).toEqual([]);
+  });
+
+  it("refuses a context ceiling on an MLX model, whose cache grows as it goes", async () => {
+    const model = recordedModel("org/a", true);
+    await expect(serveTargets([{ model, maxContext: 8192 }], { port: 0 }, deps)).rejects.toThrow(
+      "maxContext is not taken by mlx_lm.server",
+    );
     expect(spawned).toEqual([]);
   });
 
@@ -1648,7 +1664,7 @@ describe("serveTargets", () => {
         expect(spawned[0][1]).toMatch(/llamaServerWrapper\.mjs$/);
         expect(spawned[0][2]).toBe("/opt/llama-server");
         expect(spawned[0].slice(3, 5)).toEqual(["-m", file]);
-        expect(probes).toEqual(["GET /health"]);
+        expect(probes).toEqual(["GET /health", "GET /props"]);
         expect(handle.models).toEqual(["org/tiny-GGUF:Q4_K_M"]);
         expect(log.join("\n")).toContain("  org/tiny-GGUF:Q4_K_M  [llama-cpp]");
       } finally {
@@ -1660,7 +1676,10 @@ describe("serveTargets", () => {
       ggufModel(URI);
       deps.configuredLlamaServer = "/opt/llama-server";
       let probes = 0;
-      deps.fetch = (async () => {
+      deps.fetch = (async (url: string) => {
+        if (new URL(url).pathname !== "/health") {
+          return new Response("{}", { status: 200 });
+        }
         probes += 1;
         return new Response("{}", { status: probes < 3 ? 503 : 200 });
       }) as unknown as typeof fetch;
@@ -1668,6 +1687,109 @@ describe("serveTargets", () => {
       await handle.close();
       expect(probes).toBe(3);
     });
+
+    /** A fake llama-server that answers /health, and /props with `context`. */
+    function answeringProps(context: number): typeof fetch {
+      return (async (url: string) => {
+        const body =
+          new URL(url).pathname === "/props"
+            ? { default_generation_settings: { n_ctx: context } }
+            : {};
+        return new Response(JSON.stringify(body), { status: 200 });
+      }) as unknown as typeof fetch;
+    }
+
+    it("leaves the context to --fit, with a margin, and passes a ceiling as -c", async () => {
+      ggufModel(URI);
+      deps.configuredLlamaServer = "/opt/llama-server";
+      const fitted = await serveTargets([{ model: URI }], { port: 0 }, deps);
+      await fitted.close();
+      expect(spawned[0]).not.toContain("-c");
+      expect(spawned[0]).toEqual(expect.arrayContaining(["--fit", "on", "--fit-target"]));
+
+      spawned = [];
+      const capped = await serveTargets([{ model: URI, maxContext: 8192 }], { port: 0 }, deps);
+      await capped.close();
+      const at = spawned[0].indexOf("-c");
+      expect(spawned[0].slice(at, at + 2)).toEqual(["-c", "8192"]);
+    });
+
+    it("takes the server's ceiling for a model whose entry gives none", async () => {
+      ggufModel(URI);
+      deps.configuredLlamaServer = "/opt/llama-server";
+      const handle = await serveTargets([{ model: URI }], { port: 0, maxContext: 4096 }, deps);
+      await handle.close();
+      const at = spawned[0].indexOf("-c");
+      expect(spawned[0].slice(at, at + 2)).toEqual(["-c", "4096"]);
+    });
+
+    it("reports the context llama-server chose at GET /v1/models/{model}", async () => {
+      ggufModel(URI);
+      deps.configuredLlamaServer = "/opt/llama-server";
+      deps.fetch = answeringProps(262144);
+      const handle = await serveTargets([{ model: URI }], { port: 0 }, deps);
+      try {
+        const res = await fetch(`${handle.url}/models/${encodeURIComponent(handle.models[0])}`);
+        expect(await res.json()).toEqual({
+          id: "org/tiny-GGUF:Q4_K_M",
+          object: "model",
+          contextWindow: 262144,
+        });
+        expect(log.join("\n")).toContain("org/tiny-GGUF:Q4_K_M: 262,144 tokens of context");
+      } finally {
+        await handle.close();
+      }
+    });
+
+    it("reports no context for a lazy GGUF model that has not loaded", async () => {
+      ggufModel(URI);
+      deps.configuredLlamaServer = "/opt/llama-server";
+      deps.fetch = answeringProps(262144);
+      const handle = await serveTargets([{ model: URI, lazy: true }], { port: 0 }, deps);
+      try {
+        const res = await fetch(`${handle.url}/models/org/tiny-GGUF:Q4_K_M`);
+        expect((await res.json()).contextWindow).toBeNull();
+      } finally {
+        await handle.close();
+      }
+    });
+
+    it("refuses a llama-server without --fit before loading anything", async () => {
+      ggufModel(URI);
+      deps.configuredLlamaServer = "/opt/llama-server";
+      deps.probeLlamaServer = () => ({ fits: false, deviceFreeMiB: null });
+      await expect(serveTargets([{ model: URI }], { port: 0 }, deps)).rejects.toThrow(
+        "brew upgrade llama.cpp",
+      );
+      expect(spawned).toEqual([]);
+    });
+
+    // The margin from available memory applies where the GPU shares it.
+    it.skipIf(process.platform !== "darwin")(
+      "leaves room for a lazy model in the same config that has not loaded",
+      async () => {
+        ggufModel(URI);
+        const lazyMlx = recordedModel("org/a", true);
+        deps.configuredLlamaServer = "/opt/llama-server";
+        deps.probeLlamaServer = () => ({ fits: true, deviceFreeMiB: 48 * 1024 });
+        deps.availableMemory = async () => ({ available: 40 * 1024 ** 3, total: 64 * 1024 ** 3 });
+        const fitTarget = (args: string[]) => Number(args[args.indexOf("--fit-target") + 1]);
+
+        const alone = await serveTargets([{ model: URI }], { port: 0 }, deps);
+        await alone.close();
+        const both = await serveTargets(
+          [{ model: URI }, { model: lazyMlx, lazy: true }],
+          { port: 0 },
+          deps,
+        );
+        await both.close();
+        const ggufSpawns = spawned.filter((args) => args.includes("--fit-target"));
+        // The MLX model needs its 8 bytes on disk plus 1 GiB of headroom,
+        // which the margin rounds to whole MiB.
+        const kept = fitTarget(ggufSpawns[1]) - fitTarget(ggufSpawns[0]);
+        expect([1024, 1025]).toContain(kept);
+      },
+    );
 
     it("serves a GGUF model downloaded before the folders, from the manifest's loose file", async () => {
       // The layout `agency local download` used before each model got a

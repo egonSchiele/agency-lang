@@ -505,6 +505,45 @@ function unloadRoute(pool: ModelPool, inProgress: Record<string, InProgress[]>):
   };
 }
 
+const ONE_MODEL_PATH = "/v1/models/";
+
+/** The model id a `GET /v1/models/{model}` asks about, both as sent and
+ *  decoded, or null for any other path. Ids have slashes (`org/repo:QUANT`)
+ *  and can be absolute paths (`/v1/models//Users/me/m.gguf`), so the id is
+ *  the whole rest of the path. A client may encode it or not. */
+export function modelIdOf(url: string): { raw: string; decoded: string } | null {
+  const pathOnly = url.split("?")[0];
+  if (!pathOnly.startsWith(ONE_MODEL_PATH)) {
+    return null;
+  }
+  const raw = pathOnly.slice(ONE_MODEL_PATH.length);
+  if (raw === "") {
+    return null;
+  }
+  try {
+    return { raw, decoded: decodeURIComponent(raw) };
+  } catch {
+    return { raw, decoded: raw };
+  }
+}
+
+/** `GET /v1/models/{model}`: one served model, as OpenAI's retrieve-model
+ *  route shapes it, with what the server knows about it (`ModelFacts`). A
+ *  model the server does not serve is a 404 naming the ones it does. */
+function oneModelReply(
+  pool: ModelPool,
+  asked: { raw: string; decoded: string },
+): { status: number; body: unknown } {
+  const served = pool.models();
+  const model = servedModelFor(served, asked.decoded) ?? servedModelFor(served, asked.raw);
+  const plan = model === undefined ? undefined : pool.plan(model);
+  if (model === undefined || plan === undefined) {
+    return errorReply(404, notServedMessage(served, asked.decoded, ""));
+  }
+  const facts = plan.facts?.() ?? { contextWindow: null };
+  return { status: 200, body: { id: model, object: "model", ...facts } };
+}
+
 /** Listen on `port` (0 for any) and forward each request to the process of
  *  the model its body names. A request for a model that is not served gets
  *  a 404 and reaches no process. With `logging`, every request is printed
@@ -533,6 +572,13 @@ export function startFrontDoor(
     };
     if (refusingNew) {
       refuse(SHUTTING_DOWN, "This server is shutting down.");
+      return;
+    }
+    const asked = req.method === "GET" ? modelIdOf(req.url ?? "") : null;
+    if (asked !== null) {
+      const reply = oneModelReply(pool, asked);
+      json(res, reply.status, reply.body);
+      record.finish(ownReply(reply.status, JSON.stringify(reply.body)));
       return;
     }
     const admin = adminRoutes.find((row) => row.method === req.method && row.path === req.url);

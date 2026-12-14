@@ -109,7 +109,7 @@ agency local serve --port 8080 --verbose coder         # ...and log every reques
 agency local serve --file serve.json                   # anything more: see "The serve config"
 ```
 
-The command line takes model names, `--file`, `--port`, and `--log-prompts` (or the CLI's `--verbose`). Each model named on it is loaded at startup. Everything else about a model, such as loading it on demand, a draft, or its reply limits, goes in a serve config file. Names and `--file` cannot be given together.
+The command line takes model names, `--file`, `--port`, `--max-context`, and `--log-prompts` (or the CLI's `--verbose`). Each model named on it is loaded at startup. Everything else about a model, such as loading it on demand, a draft, or its reply limits, goes in a serve config file. Names and `--file` cannot be given together.
 
 Models that are not chat models answer a different route and run a different program. `serve` reads each model's kind from the catalog, the download's record, or its files, so they are named like any other:
 
@@ -170,6 +170,7 @@ This serves three models. `florence-2` loads before the port opens and stays loa
 |---|---|---|
 | `port` | int 0–65535 | `--port`, else 8080 on the command line; any free port from `serve()` |
 | `maxTokens` | int > 0 | 16384: the longest reply the server allows |
+| `maxContext` | int > 0 | `--max-context`; none: each GGUF model gets as much context as fits in memory |
 | `logPrompts` | bool | false |
 | `models` | names or model entries, at least one | — |
 
@@ -184,8 +185,9 @@ This serves three models. `florence-2` loads before the port opens and stays loa
 | `reasoningBudget`, `hedgeLimit`, `repeatLimit` | int ≥ 0 | the reply limits for this model; 0 turns one off |
 | `limitAnswers` | bool | watch answers for loops too, not only thinking |
 | `prefillStep` | int > 0 | tokens of prompt read per pass (default: 2048, 4096, or 8192 by the machine's memory) |
+| `maxContext` | int > 0 | the most context this GGUF model gets, over the server's `maxContext` |
 
-A field the model's program does not take is refused, naming the model: `draft` and the reply limits are for a chat model on mlx_lm, and `vlm` for an MLX chat model. A model named twice, even under two spellings, is refused. The Python to serve with is a setting for the machine, so it is `client.mlx.python` in `agency.json`, not a field here.
+A field the model's program does not take is refused, naming the model: `draft` and the reply limits are for a chat model on mlx_lm, `vlm` for an MLX chat model, and `maxContext` for a GGUF model. A model named twice, even under two spellings, is refused. The Python to serve with is a setting for the machine, so it is `client.mlx.python` in `agency.json`, not a field here.
 
 The decision whether a model fits is an estimate: its size on disk, plus 4 GB for an image model or 1 GB for any other kind, against the memory available now less a small reserve. `AGENCY_ALLOW_MEMORY_OVERCOMMIT=1` loads a lazy model even when the estimate says no, for a machine where it is too cautious.
 
@@ -223,7 +225,11 @@ Agency finds `llama-server` at `client.llamaCpp.server` in `agency.json`, then `
 
 A GGUF model from Hugging Face is served under its `hf:` URI without the prefix, `unsloth/SmolLM2-135M-Instruct-GGUF:Q4_K_M` (or `org/repo/file.gguf` for a URI that names a file), so the name is the same on every machine. A loose `.gguf` file is served under its absolute path. An app calls it the way it calls an MLX model on the server: provider `mlx` and that name. `agency run --local <gguf>` still runs the model inside the program; it does not use a server.
 
-Requests reach it shaped for mlx_lm. The sampling, `chat_template_kwargs` and `reasoning_effort` go through; mlx_lm's loop limits (`hedge_limit`, `repeat_limit`, `limit_answers`) and `reasoning_budget` are dropped, as in-process GGUF drops them. The model card's sampling is found by the served name, as for a GGUF model run in-process. A served GGUF model takes text only, has a context of 32,768 tokens as in-process GGUF does, and answers one request at a time; the others wait their turn.
+Requests reach it shaped for mlx_lm. The sampling, `chat_template_kwargs` and `reasoning_effort` go through; mlx_lm's loop limits (`hedge_limit`, `repeat_limit`, `limit_answers`) and `reasoning_budget` are dropped, as in-process GGUF drops them. The model card's sampling is found by the served name, as for a GGUF model run in-process. A served GGUF model takes text only, and answers one request at a time; the others wait their turn.
+
+**Its context.** llama.cpp reserves memory for a model's whole context when it loads. So `llama-server` starts with `--fit on`, which begins at the context in the model's file and lowers it until the model fits, `--fit-ctx 32768`, below which it moves layers to the CPU instead (the fixed context served GGUF models had before), and `--fit-target`, the memory to leave free. On a Mac, where the GPU shares memory with everything else, that margin is what llama.cpp counts as free on its GPU (`llama-server --list-devices`) less the memory actually available now, less the reserve the fit check above keeps, less what the config's models that have not loaded are estimated to need; elsewhere, llama.cpp's own 1,024 MiB. The server prints the context each model got, and `GET /v1/models/{model}` reports it as `contextWindow` (null until the model has loaded). A `maxContext` becomes `-c` and is used as given, even when it does not fit; then llama.cpp moves part of the model off the GPU, which on a Mac frees no memory. Use one to ask for less. A model added later through `POST /v1/agency/load` is not in the config, so nothing was kept for it; a ceiling on the GGUF model keeps its room. A `llama-server` without `--fit` is refused with a message to update llama.cpp.
+
+`GET /v1/models/{model}` answers for any served model, on any address, as `/v1/models` does: `{"id": ..., "object": "model", "contextWindow": ...}`, or a 404 naming the served models. The id is the rest of the path, sent as it is or encoded, so `org/repo:QUANT` and an absolute path both work. For an MLX chat model, `contextWindow` is the `contextWindow` Agency knows for it (the catalog, or an alias in `agency.json`), and null when it knows none.
 
 Image models run on diffusers rather than MLX. Any diffusers model is served as an image model:
 

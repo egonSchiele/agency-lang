@@ -17,7 +17,9 @@ const count = z.number().int().nonnegative();
 /** The fields of one model to serve. `backend` says which backend runs it,
  *  and is read from the model's files when left out. `vlm` serves a chat
  *  model on mlx-vlm, so it reads images. The reply limits and
- *  `prefillStep` go to that model's own chat server. Kept apart from the
+ *  `prefillStep` go to that model's own chat server. `maxContext` is a
+ *  ceiling on a GGUF model's context (llama-server's `-c`); left out, the
+ *  context is fit to memory. Kept apart from the
  *  refinement below, because zod cannot pick fields from a refined object
  *  and the load route picks its fields from these. */
 const ModelEntryFields = z.strictObject({
@@ -33,6 +35,7 @@ const ModelEntryFields = z.strictObject({
   repeatLimit: count.optional(),
   limitAnswers: z.boolean().optional(),
   prefillStep: z.number().int().positive().optional(),
+  maxContext: z.number().int().positive().optional(),
 });
 
 /** One model to serve. */
@@ -49,6 +52,8 @@ export type ServedModel = z.infer<typeof ModelEntrySchema>;
 export const ServeConfigSchema = z.strictObject({
   port: z.number().int().min(0).max(65535).optional(),
   maxTokens: z.number().int().positive().optional(),
+  // The ceiling for every GGUF model whose entry gives none.
+  maxContext: z.number().int().positive().optional(),
   logPrompts: z.boolean().optional(),
   models: z
     .array(z.union([z.string().min(1), ModelEntrySchema]))
@@ -80,6 +85,7 @@ function entriesFromStrings(raw: unknown): unknown {
 export type ServeConfig = {
   port?: number;
   maxTokens?: number;
+  maxContext?: number;
   logPrompts?: boolean;
   models: ServedModel[];
 };

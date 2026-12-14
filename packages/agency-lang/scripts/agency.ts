@@ -2490,15 +2490,25 @@ export function createProgram(deps: CliDependencies = {}): Command {
       "A JSON serve config: the models, each with its own settings, and the server's settings",
     )
     .option("--port <n>", "Port to listen on (default: the file's port, or 8080)", parsePositiveInt)
+    .option(
+      "--max-context <n>",
+      "Most tokens of context a GGUF model gets (default: as much as fits in memory)",
+      parsePositiveInt,
+    )
     .option("--log-prompts", "Log each request's full body and reply, not just a summary line")
-    .action((models: string[], opts: { file?: string; port?: number; logPrompts?: boolean }) =>
-      // `--verbose` is the whole CLI's own flag, so serve cannot declare it
-      // again; it means the same thing here, so honor it either way.
-      localServe(models, {
-        file: opts.file,
-        port: opts.port,
-        logPrompts: opts.logPrompts === true || program.opts().verbose === true,
-      }),
+    .action(
+      (
+        models: string[],
+        opts: { file?: string; port?: number; maxContext?: number; logPrompts?: boolean },
+      ) =>
+        // `--verbose` is the whole CLI's own flag, so serve cannot declare it
+        // again; it means the same thing here, so honor it either way.
+        localServe(models, {
+          file: opts.file,
+          port: opts.port,
+          maxContext: opts.maxContext,
+          logPrompts: opts.logPrompts === true || program.opts().verbose === true,
+        }),
     );
   localCmd
     .command("remove")

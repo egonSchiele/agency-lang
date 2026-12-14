@@ -1,3 +1,27 @@
+## Dec 14 2026 — v0.56.4
+
+### Breaking
+
+- **The git tools no longer run a repository's hooks, its `core.sshCommand`, the `ext::` transport, or a remote that is a local path.**
+
+### LLM providers
+
+- Adding support for a new provider, `openai-subscription`, which allows users to use their OpenAI ChatGPT subscription. It uses an oauth token, read through `OPENAI_SUBSCRIPTION_TOKEN`.
+- A new callback, `onLLMError`, fires when an LLM call errors.
+
+### Local models
+
+- `agency local serve` was previously artificially limiting every model to 32,000 tokens of context. We now vary it based on the model's actual context. Note that llama.cpp needs to reserve memory for the full context ahead of time, so models with large context now take up much more memory, because a lot of it is reserved for the context itself. `mlx` does not have this issue, because it can request additional memory as the context grows.
+- `GET /v1/models/{model}` returns a served model's `contextWindow`.
+
+### Agents
+
+- The coding agent and the researcher offer `remember` and `recall` only when memory is on.
+
+### Other
+
+- smoltalk is updated to 0.23.0.
+
 ## Dec 13 2026 — v0.56.3
 
 Leave a hidden tool out of a request that does not offer it

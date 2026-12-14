@@ -4,7 +4,7 @@ import { dispatchDecision, isDecisionCall, prepareDecision } from "./decision/di
 import type { DecisionPlan } from "./decision/questions.js";
 import type { DecisionLog } from "../statelog/wireTypes.js";
 import { AgencyCancelledError, makeAbortCause, readCause } from "./errors.js";
-import { callHook } from "./hooks.js";
+import { callHook, type LLMErrorEvent } from "./hooks.js";
 import type { ProviderUsageKind as UsageKind } from "./invocationUsage.js";
 import type { NormalizedLLMError, PromptConfig } from "./llmClient.js";
 import { decideRetry, enrichSchemaLimitationError } from "./llmRetry.js";
@@ -144,7 +144,26 @@ type RetryHooks = {
     detail: string;
   }) => void | Promise<void>;
   onTimeout: (d: { limitMs: number; attempt: number }) => void | Promise<void>;
+  /** The call gave up, just before it throws. */
+  onError?: (d: LLMErrorEvent) => void | Promise<void>;
 };
+
+/** What `onLLMError` reports for a call that gave up after `attempts`
+ *  attempts and fails with `message`. */
+function llmErrorEvent(
+  normalized: NormalizedLLMError,
+  attempts: number,
+  message: string,
+): LLMErrorEvent {
+  return {
+    attempts,
+    message,
+    status: normalized.status,
+    kind: normalized.kind,
+    code: normalized.code,
+    param: normalized.param,
+  };
+}
 
 /**
  * Run `dispatch(signal)` under the retry policy. Each attempt is bounded by a
@@ -207,7 +226,10 @@ export async function runWithRetry<T>(
         // Error → the function/node catch ladder converts it to a Failure.
         // Known schema-limitation 400s are rethrown with actionable
         // guidance (#487) — the raw provider text names zod internals.
-        throw enrichSchemaLimitationError(err) ?? err;
+        const thrown = enrichSchemaLimitationError(err) ?? err;
+        const message = thrown instanceof Error ? thrown.message : String(thrown);
+        await hooks.onError?.(llmErrorEvent(normalized, attempt + 1, message));
+        throw thrown;
       }
       if (decision.kind === "surfaceFailure") {
         // Retries exhausted. Surface a plain Error (NOT an AgencyAbort) so the
@@ -215,9 +237,11 @@ export async function runWithRetry<T>(
         // the run — this is what `try llm(...)` catches. The +1 in
         // `attempt + 1` makes "1 attempt" read correctly when retries:0.
         const attempts = attempt + 1;
-        throw new Error(
+        const exhausted = new Error(
           `LLM call failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} (${decision.reason}): ${decision.detail}`,
         );
+        await hooks.onError?.(llmErrorEvent(normalized, attempts, exhausted.message));
+        throw exhausted;
       }
 
       // decision.kind === "retry"
@@ -280,6 +304,7 @@ export async function dispatchWithRetry(args: {
     }) => callHook(run, { name: "onLLMRetry", data }),
     onTimeout: (data: { limitMs: number; attempt: number }) =>
       callHook(run, { name: "onLLMTimeout", data }),
+    onError: (data: LLMErrorEvent) => callHook(run, { name: "onLLMError", data }),
   };
 
   const targetStack = stateStack ?? ctx.stateStack;

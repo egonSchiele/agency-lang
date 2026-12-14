@@ -9,6 +9,19 @@ import type {
 } from "smoltalk";
 import type { CallbackName } from "../types/function.js";
 import type { LLMRetryReason } from "./llmRetry.js";
+import type { NormalizedLLMError } from "./llmClient.js";
+
+/** What `onLLMError` gets. */
+export type LLMErrorEvent = {
+  /** Attempts made, the first included. */
+  attempts: number;
+  /** The message the call fails with. */
+  message: string;
+  status?: number;
+  kind?: NormalizedLLMError["kind"];
+  code?: string;
+  param?: string;
+};
 import { AgencyFunction } from "./agencyFunction.js";
 import { assertUsable, callPlain, RunInUseError, withChildRun, type Run } from "./asyncContext.js";
 import { CALLBACK_PAYLOAD_LIMIT, sendCallbackToParent } from "./callbackForwarding.js";
@@ -86,6 +99,12 @@ export type CallbackMap = {
     detail: string;
   };
   onLLMTimeout: { limitMs: number; attempt: number };
+  /** An LLM call gave up: the provider's error can't be retried, or the
+   *  retries ran out. The call then fails with `message`, which is all a
+   *  failure keeps, so the provider's classification comes here: an app
+   *  picks its recovery from `kind` and `code` (a used-up plan or credit is
+   *  `kind: "quota"`). Not fired for a cancel. */
+  onLLMError: LLMErrorEvent;
   onStream: StreamSource & StreamEvent;
   onTrace: TraceEvent;
   /** One statement checkpoint on the top-level stack, fired from `debugStep`

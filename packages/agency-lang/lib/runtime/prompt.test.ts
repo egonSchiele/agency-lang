@@ -400,6 +400,57 @@ describe("runWithRetry", () => {
     expect(fired[1].delayMs).toBeGreaterThanOrEqual(fired[0].delayMs);
   });
 
+  it("fires onError with the provider's kind and code before a terminal error", async () => {
+    const events: unknown[] = [];
+    const hooks = {
+      ...noHooks,
+      onError: (event: unknown) => {
+        events.push(event);
+      },
+    };
+    const quota = new SmolError("Usage limit reached.", { status: 429 });
+    const dispatch = async () => {
+      throw quota;
+    };
+    const normalizeQuota = () => ({
+      kind: "quota" as const,
+      status: 429,
+      code: "subscription_sharing_usage_limit_exceeded",
+      message: "Usage limit reached.",
+    });
+    const promise = _internal.runWithRetry(dispatch, policy, undefined, hooks, normalizeQuota);
+    await expect(promise).rejects.toBe(quota);
+    expect(events).toEqual([
+      {
+        attempts: 1,
+        message: "Usage limit reached.",
+        status: 429,
+        kind: "quota",
+        code: "subscription_sharing_usage_limit_exceeded",
+        param: undefined,
+      },
+    ]);
+  });
+
+  it("fires onError once when the retries run out", async () => {
+    const events: Array<{ attempts: number; message: string }> = [];
+    const hooks = {
+      ...noHooks,
+      onError: (event: { attempts: number; message: string }) => {
+        events.push(event);
+      },
+    };
+    const dispatch = async () => {
+      throw new SmolError("503", { status: 503 });
+    };
+    await expect(
+      _internal.runWithRetry(dispatch, policy, undefined, hooks, normalize),
+    ).rejects.toThrow(/after 3 attempts/);
+    expect(events).toHaveLength(1);
+    expect(events[0].attempts).toBe(3);
+    expect(events[0].message).toMatch(/after 3 attempts/);
+  });
+
   it("rethrows a terminal circular-schema 400 ENRICHED (wiring for enrichSchemaLimitationError)", async () => {
     // Pins the prompt.ts terminal-branch wiring, not just the pure helper:
     // reverting `throw enrichSchemaLimitationError(err) ?? err` back to

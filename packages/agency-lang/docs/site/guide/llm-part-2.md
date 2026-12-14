@@ -102,7 +102,7 @@ Connection drops (ECONNRESET, fetch failed, …), `5xx`, `429`. A `429` is for r
 
 ### What's not retried
 
-`400`/auth errors, if a [guard](/guide/guards) fires
+`400`/auth errors, if a [guard](/guide/guards) fires, and a used-up allowance or credit (OpenAI's `insufficient_quota`, or a ChatGPT plan's usage limit). Those last ones come as a `429`, but waiting won't help, so they fail at once. The [`onLLMError`](/guide/callbacks#onllmerror) callback tells them apart from other errors.
 
 
 ### When you run out of retries

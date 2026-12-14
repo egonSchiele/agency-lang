@@ -108,6 +108,16 @@ Called whenever an LLM call exceeds its per-call deadline (`timeout`), whether o
 - `limitMs`: the deadline that was exceeded
 - `attempt`: the 0-based attempt that timed out
 
+### onLLMError
+Called when an LLM call gives up: the provider's error can't be retried, or the retries ran out. The call then fails with `message`. A failure keeps only its message, so use this callback when your app needs to tell errors apart, for example to show "your plan's usage is used up" rather than a generic error. Not called when the call is cancelled.
+
+- `attempts`: how many attempts were made, the first included
+- `message`: the message the call fails with
+- `status`: the HTTP status, when there was one
+- `kind`: what the provider's error was, when the client recognized it: `"quota"` (the account's allowance or credit is used up), `"auth"`, `"rateLimit"`, `"overloaded"`, `"contentPolicy"`, `"contextWindow"`, `"structuredOutput"` or `"requestTimeout"`
+- `code`: the provider's error code, such as OpenAI's `insufficient_quota`
+- `param`: the request field the provider blamed, when it named one
+
 ### onOAuthRequired
 Called when an MCP server needs OAuth authorization before it can be used.
 

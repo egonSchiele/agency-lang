@@ -20,7 +20,9 @@ import { ThreadStore } from "./state/threadStore.js";
 function ctxWith(client: Record<string, unknown>) {
   return {
     llmClient: client,
-    stateStack: {},
+    // A call that gives up fires onLLMError, which looks for callbacks.
+    stateStack: { collectScopedCallbacks: () => [] },
+    callbacks: {},
     isCancelled: () => false,
   } as any;
 }

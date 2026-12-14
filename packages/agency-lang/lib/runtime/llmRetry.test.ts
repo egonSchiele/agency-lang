@@ -62,6 +62,11 @@ describe("classifyLlmError", () => {
     );
   });
 
+  it("a used-up allowance is terminal even though its status is 429", () => {
+    const normalized: NormalizedLLMError = { kind: "quota", status: 429, message: "x" };
+    expect(classifyLlmError(new Error("x"), normalized).kind).toBe("terminal");
+  });
+
   it("the client's own requestTimeout is retryable (transport)", () => {
     expect(
       classifyLlmError(new Error("x"), { kind: "requestTimeout", message: "x" }),

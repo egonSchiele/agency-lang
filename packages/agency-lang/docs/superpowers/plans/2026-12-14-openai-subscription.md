@@ -26,7 +26,7 @@ and stop retrying an allowance that is used up.
    out). An app such as Perry picks its recovery from it.
 4. **Docs.** `docs/site/guide/callbacks.md` (`onLLMError`), `llm-part-2.md` (what is not
    retried), `custom-providers.md` (the provider), `docs/dev/llm/smoltalk.md`.
-5. **smoltalk 0.23.0.** Bump once it is released.
+5. **smoltalk 0.23.0.** Pinned in `package.json`.
 
 Nothing else in Agency names the provider. The agent's own provider list is unchanged: it cannot
 sign a user in, and without a token the provider refuses before sending anything.

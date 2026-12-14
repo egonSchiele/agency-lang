@@ -124,11 +124,21 @@ fixes them. Since smoltalk 0.23.0 both are `SmolQuotaError`;
 treats as terminal, so the call fails on the first attempt.
 
 `normalizeError` also copies the provider's `code` and `param` from the
-`SmolError`. A failed call keeps only its message (the catch ladder's
-`coerceMessage`), so these reach an app through the `onLLMError` callback,
-which `runWithRetry` fires just before it throws, for a terminal error and
-for retries that ran out. Changing the failure's shape to carry them would
-touch every failure in the language; the callback touches nothing else.
+`SmolError`. When a call gives up (a terminal error, or retries that ran
+out), `runWithRetry` throws an `LLMCallError` (`lib/runtime/errors.ts`)
+with the call's message and, as `data`, `attempts`, `status`, `kind`,
+`code` and `param`. The catch ladder (`__tryCall`, `runtimeFailure`) puts
+that `data` on the Failure, so Agency code can branch on it:
+`if (isFailure(r) && r.data.kind == "quota")`. Every Failure already has a
+`data` object, and a runtime failure's is otherwise empty, so no other
+failure changes. Only `LLMCallError` is copied: many library errors have a
+`.data` field that was never meant for the program.
+
+`runWithRetry` also fires the `onLLMError` callback with the same fields
+and the message, for an app that watches every call without changing its
+Agency code. Events are not tied to failures: when two calls run at once
+(a `fork`, parallel tool calls, a subagent), two events can't be matched
+to their two failures. To act on one call, read its Failure.
 
 ## ChatGPT subscriptions
 

@@ -102,12 +102,25 @@ Connection drops (ECONNRESET, fetch failed, …), `5xx`, `429`. A `429` is for r
 
 ### What's not retried
 
-`400`/auth errors, if a [guard](/guide/guards) fires, and a used-up allowance or credit (OpenAI's `insufficient_quota`, or a ChatGPT plan's usage limit). Those last ones come as a `429`, but waiting won't help, so they fail at once. The [`onLLMError`](/guide/callbacks#onllmerror) callback tells them apart from other errors.
+`400`/auth errors, if a [guard](/guide/guards) fires, and a used-up allowance or credit (OpenAI's `insufficient_quota`, or a ChatGPT plan's usage limit). Those last ones come as a `429`, but waiting won't help, so they fail at once.
 
 
-### When you run out of retries
+### When the call fails
 
-The call returns a `Failure`, which is covered in the chapter on [error handling](/guide/error-handling). 
+When the retries run out, or the error can't be retried, the call returns a `Failure`, which is covered in the chapter on [error handling](/guide/error-handling). Its `data` says what went wrong, as far as the provider said:
+
+- `attempts`: how many attempts were made
+- `status`: the HTTP status, when there was one
+- `kind`: `"quota"` (the account's allowance or credit is used up), `"auth"`, `"rateLimit"`, `"overloaded"`, `"contentPolicy"`, `"contextWindow"`, `"structuredOutput"` or `"requestTimeout"`, when the client recognized the error
+- `code`: the provider's error code, such as OpenAI's `insufficient_quota`
+- `param`: the request field the provider blamed
+
+```ts
+const r = try llm("Summarize this.")
+if (isFailure(r) && r.data.kind == "quota") {
+  print("The plan's usage is used up.")
+}
+```
 
 ## Other options to llm()
 

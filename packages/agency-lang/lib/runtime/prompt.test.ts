@@ -12,7 +12,7 @@ import {
   TIER_SUFFIX,
   MAX_TOOL_FAILURES,
 } from "./toolInvocation.js";
-import { AgencyCancelledError, makeAbortCause, readCause } from "./errors.js";
+import { AgencyCancelledError, LLMCallError, makeAbortCause, readCause } from "./errors.js";
 import { RuntimeContext } from "./state/context.js";
 import { meteredDispatch } from "./recordPaidUsage.js";
 import type { GraphState } from "./types.js";
@@ -362,7 +362,7 @@ describe("runWithRetry", () => {
     backoff: { initial: 1, factor: 2, max: 10 },
     validationRetries: 0,
   };
-  const noHooks = { onRetry: async () => {}, onTimeout: async () => {} };
+  const noHooks = { onRetry: async () => {}, onTimeout: async () => {}, onError: async () => {} };
   // Test normalizer: read status off a SmolError, else just the message.
   const normalize = (err: unknown) => {
     if (err instanceof SmolError && err.status !== undefined) {
@@ -390,6 +390,7 @@ describe("runWithRetry", () => {
         fired.push(d);
       },
       onTimeout: async () => {},
+      onError: async () => {},
     };
 
     const result = await _internal.runWithRetry(dispatch, policy, undefined, hooks, normalize);
@@ -400,7 +401,7 @@ describe("runWithRetry", () => {
     expect(fired[1].delayMs).toBeGreaterThanOrEqual(fired[0].delayMs);
   });
 
-  it("fires onError with the provider's kind and code before a terminal error", async () => {
+  it("throws a terminal error with the provider's kind and code, and fires onError with them", async () => {
     const events: unknown[] = [];
     const hooks = {
       ...noHooks,
@@ -418,8 +419,17 @@ describe("runWithRetry", () => {
       code: "subscription_sharing_usage_limit_exceeded",
       message: "Usage limit reached.",
     });
-    const promise = _internal.runWithRetry(dispatch, policy, undefined, hooks, normalizeQuota);
-    await expect(promise).rejects.toBe(quota);
+    const thrown = await _internal
+      .runWithRetry(dispatch, policy, undefined, hooks, normalizeQuota)
+      .catch((err: unknown) => err);
+    expect(thrown).toBeInstanceOf(LLMCallError);
+    expect((thrown as LLMCallError).message).toBe("Usage limit reached.");
+    expect((thrown as LLMCallError).cause).toBe(quota);
+    expect((thrown as LLMCallError).data).toMatchObject({
+      attempts: 1,
+      kind: "quota",
+      code: "subscription_sharing_usage_limit_exceeded",
+    });
     expect(events).toEqual([
       {
         attempts: 1,
@@ -488,6 +498,7 @@ describe("runWithRetry", () => {
         ac.abort(new AgencyCancelledError(undefined, makeAbortCause({ kind: "userInterrupt" })));
       },
       onTimeout: async () => {},
+      onError: async () => {},
     };
 
     const promise = _internal.runWithRetry(dispatch, policy, ac.signal, hooks, normalize);
@@ -514,6 +525,7 @@ describe("runWithRetry", () => {
       onTimeout: () => {
         timeouts += 1;
       },
+      onError: async () => {},
     };
 
     const promise = _internal.runWithRetry(dispatch, timeoutPolicy, undefined, hooks, normalize);
@@ -547,6 +559,7 @@ describe("runWithRetry", () => {
       onTimeout: () => {
         order.push("timeout");
       },
+      onError: async () => {},
     };
     const timeoutPolicy = {
       retries: 1,

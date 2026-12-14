@@ -20,10 +20,12 @@ and stop retrying an allowance that is used up.
    kind, `quota`, which the retry classifier treats as terminal. It covers OpenAI's
    `insufficient_quota` and a plan's `subscription_sharing_usage_limit_exceeded`, both `429`s
    that waiting does not fix.
-3. **The error's code.** `normalizeError` copies the provider's `code` and `param`. A failure
-   keeps only its message, so a new callback, `onLLMError`, reports `attempts`, `message`,
-   `status`, `kind`, `code` and `param` when a call gives up (a terminal error, or retries run
-   out). An app such as Perry picks its recovery from it.
+3. **The error's code.** `normalizeError` copies the provider's `code` and `param`. A call that
+   gives up (a terminal error, or retries run out) throws an `LLMCallError` whose `data` is
+   `attempts`, `status`, `kind`, `code` and `param`, and the catch ladder puts that on the
+   Failure's `data`, so Agency code can branch on `r.data.kind`. A new callback, `onLLMError`,
+   reports the same fields for an app that watches every call; its events can't be matched to
+   failures when calls run at once.
 4. **Docs.** `docs/site/guide/callbacks.md` (`onLLMError`), `llm-part-2.md` (what is not
    retried), `custom-providers.md` (the provider), `docs/dev/llm/smoltalk.md`.
 5. **smoltalk 0.23.0.** Pinned in `package.json`.
@@ -36,4 +38,7 @@ sign a user in, and without a token the provider refuses before sending anything
 - `llmClient.test.ts`: the token's slot, the token kept out of the key table, the agreement
   check against smoltalk's `resolveApiKey` over both tables, `quota`, and `code`/`param`.
 - `llmRetry.test.ts`: `quota` with a `429` is terminal.
-- `prompt.test.ts`: `onLLMError` before a terminal error, and once when retries run out.
+- `prompt.test.ts`: a terminal error is thrown as an `LLMCallError` with its data, and
+  `onLLMError` fires before it, and once when retries run out.
+- `result.test.ts`: `__tryCall` and `runtimeFailure` copy an `LLMCallError`'s data onto the
+  Failure, and leave it empty for another error with a `.data` field.

@@ -3,7 +3,7 @@ import { abortableSleep } from "../stdlib/abortable.js";
 import { dispatchDecision, isDecisionCall, prepareDecision } from "./decision/dispatch.js";
 import type { DecisionPlan } from "./decision/questions.js";
 import type { DecisionLog } from "../statelog/wireTypes.js";
-import { AgencyCancelledError, makeAbortCause, readCause } from "./errors.js";
+import { AgencyCancelledError, LLMCallError, makeAbortCause, readCause } from "./errors.js";
 import { callHook, type LLMErrorEvent } from "./hooks.js";
 import type { ProviderUsageKind as UsageKind } from "./invocationUsage.js";
 import type { NormalizedLLMError, PromptConfig } from "./llmClient.js";
@@ -145,24 +145,29 @@ type RetryHooks = {
   }) => void | Promise<void>;
   onTimeout: (d: { limitMs: number; attempt: number }) => void | Promise<void>;
   /** The call gave up, just before it throws. */
-  onError?: (d: LLMErrorEvent) => void | Promise<void>;
+  onError: (d: LLMErrorEvent) => void | Promise<void>;
 };
 
-/** What `onLLMError` reports for a call that gave up after `attempts`
- *  attempts and fails with `message`. */
-function llmErrorEvent(
-  normalized: NormalizedLLMError,
-  attempts: number,
-  message: string,
-): LLMErrorEvent {
-  return {
+/** The error a call that gave up after `attempts` attempts throws, with
+ *  the provider's classification as its data, so the catch ladder puts it
+ *  on the Failure. Fires `onError` with the same fields first. */
+async function giveUp(args: {
+  normalized: NormalizedLLMError;
+  attempts: number;
+  message: string;
+  cause: unknown;
+  hooks: RetryHooks;
+}): Promise<LLMCallError> {
+  const { normalized, attempts, message, cause, hooks } = args;
+  const data = {
     attempts,
-    message,
     status: normalized.status,
     kind: normalized.kind,
     code: normalized.code,
     param: normalized.param,
   };
+  await hooks.onError({ ...data, message });
+  return new LLMCallError(message, data, cause);
 }
 
 /**
@@ -227,9 +232,13 @@ export async function runWithRetry<T>(
         // Known schema-limitation 400s are rethrown with actionable
         // guidance (#487) — the raw provider text names zod internals.
         const thrown = enrichSchemaLimitationError(err) ?? err;
-        const message = thrown instanceof Error ? thrown.message : String(thrown);
-        await hooks.onError?.(llmErrorEvent(normalized, attempt + 1, message));
-        throw thrown;
+        throw await giveUp({
+          normalized,
+          attempts: attempt + 1,
+          message: thrown instanceof Error ? thrown.message : String(thrown),
+          cause: thrown,
+          hooks,
+        });
       }
       if (decision.kind === "surfaceFailure") {
         // Retries exhausted. Surface a plain Error (NOT an AgencyAbort) so the
@@ -237,11 +246,13 @@ export async function runWithRetry<T>(
         // the run — this is what `try llm(...)` catches. The +1 in
         // `attempt + 1` makes "1 attempt" read correctly when retries:0.
         const attempts = attempt + 1;
-        const exhausted = new Error(
-          `LLM call failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} (${decision.reason}): ${decision.detail}`,
-        );
-        await hooks.onError?.(llmErrorEvent(normalized, attempts, exhausted.message));
-        throw exhausted;
+        throw await giveUp({
+          normalized,
+          attempts,
+          message: `LLM call failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} (${decision.reason}): ${decision.detail}`,
+          cause: err,
+          hooks,
+        });
       }
 
       // decision.kind === "retry"

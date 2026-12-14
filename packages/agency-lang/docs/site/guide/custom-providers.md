@@ -29,8 +29,9 @@ token fails without sending anything.
 Your Agency code doesn't change: `llm()` works as with any provider. Options
 OpenAI refuses on this route, such as `maxTokens` and `temperature`, are left
 out with a warning. The call reports token counts and no cost. When the
-plan's usage runs out, the call fails at once, without retries, and
-[`onLLMError`](/guide/callbacks#onllmerror) reports `kind: "quota"`.
+plan's usage runs out, the call fails at once, without retries, and the
+failure's `data.kind` is `"quota"` (see
+[when the call fails](/guide/llm-part-2#when-the-call-fails)).
 
 ## Hosted open-model providers (built in)
 

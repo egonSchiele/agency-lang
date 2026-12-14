@@ -9,28 +9,19 @@ import type {
 } from "smoltalk";
 import type { CallbackName } from "../types/function.js";
 import type { LLMRetryReason } from "./llmRetry.js";
-import type { NormalizedLLMError } from "./llmClient.js";
-
-/** What `onLLMError` gets. */
-export type LLMErrorEvent = {
-  /** Attempts made, the first included. */
-  attempts: number;
-  /** The message the call fails with. */
-  message: string;
-  status?: number;
-  kind?: NormalizedLLMError["kind"];
-  code?: string;
-  param?: string;
-};
 import { AgencyFunction } from "./agencyFunction.js";
 import { assertUsable, callPlain, RunInUseError, withChildRun, type Run } from "./asyncContext.js";
 import { CALLBACK_PAYLOAD_LIMIT, sendCallbackToParent } from "./callbackForwarding.js";
 import { parentOf } from "./runParent.js";
-import { AgencyAbort, RunControlSignal } from "./errors.js";
+import { AgencyAbort, RunControlSignal, type LLMCallErrorData } from "./errors.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { CheckpointJSON, TraceEvent } from "./trace/types.js";
 import type { RunNodeResult } from "./types.js";
+
+/** What `onLLMError` gets: the failed call's `data`, which its Failure
+ *  also carries, and the message it fails with. */
+export type LLMErrorEvent = LLMCallErrorData & { message: string };
 
 /** Where a streamed chunk came from. `callId` is new for each streaming
  *  model call, a retry included. `threadId` is the call's thread in the
@@ -100,10 +91,11 @@ export type CallbackMap = {
   };
   onLLMTimeout: { limitMs: number; attempt: number };
   /** An LLM call gave up: the provider's error can't be retried, or the
-   *  retries ran out. The call then fails with `message`, which is all a
-   *  failure keeps, so the provider's classification comes here: an app
-   *  picks its recovery from `kind` and `code` (a used-up plan or credit is
-   *  `kind: "quota"`). Not fired for a cancel. */
+   *  retries ran out. Not fired for a cancel. The call's Failure carries
+   *  the same fields in `data`; this is for an app that watches every call
+   *  without changing its Agency code, such as for logs. Events are not
+   *  tied to failures: when calls run at once, two events can't be matched
+   *  to their two failures. To act on one call, read its Failure. */
   onLLMError: LLMErrorEvent;
   onStream: StreamSource & StreamEvent;
   onTrace: TraceEvent;

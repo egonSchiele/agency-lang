@@ -274,6 +274,50 @@ export class CallDepthExceededError extends AgencyAbort {
   }
 }
 
+/** What a failed LLM call knows about why it failed. It goes into the
+ *  Failure's `data`, so Agency code can branch on it
+ *  (`r.data.kind == "quota"`), and to the `onLLMError` callback. */
+export type LLMCallErrorData = {
+  /** Attempts made, the first included. */
+  attempts: number;
+  /** The HTTP status, when there was one. */
+  status?: number;
+  /** The client's classification: `quota`, `auth`, `rateLimit`, … */
+  kind?: string;
+  /** The provider's error code, such as OpenAI's `insufficient_quota`. */
+  code?: string;
+  /** The request field the provider blamed. */
+  param?: string;
+};
+
+/** Thrown by an LLM call that gave up (a terminal provider error, or the
+ *  retries ran out), with the message the call fails with. The catch
+ *  ladder copies `data` into the Failure for this class only: many library
+ *  errors have a `.data` field that was never meant for the program. */
+export class LLMCallError extends Error {
+  readonly data: LLMCallErrorData;
+  constructor(message: string, data: LLMCallErrorData, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.name = "LLMCallError";
+    this.data = data;
+  }
+}
+
+/** The `data` a thrown error gives its Failure: a failed LLM call's
+ *  classification, and nothing for any other error. */
+export function failureDataFor(error: unknown): Record<string, unknown> | null {
+  if (!(error instanceof LLMCallError)) {
+    return null;
+  }
+  const data: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(error.data)) {
+    if (value !== undefined) {
+      data[field] = value;
+    }
+  }
+  return data;
+}
+
 /** Thrown by `runHandlerChain` (lib/runtime/interrupts.ts) when nested
  *  handler-chain dispatch depth exceeds `MAX_HANDLER_CHAIN_DEPTH`. Almost
  *  always indicates a handler raised an interrupt that re-enters the same

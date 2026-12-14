@@ -16,6 +16,7 @@ import {
 import {
   AgencyAbort,
   AgencyCancelledError,
+  LLMCallError,
   makeAbortCause,
   PauseSignal,
   RestoreSignal,
@@ -24,6 +25,43 @@ import {
 import { makeCheckpoint } from "./checkpointTestHelpers.js";
 import { AbortedResult } from "./abortedResult.js";
 import { State } from "./state/stateStack.js";
+
+describe("a failed LLM call's data on its Failure", () => {
+  const quota = () =>
+    new LLMCallError("Usage limit reached.", {
+      attempts: 1,
+      status: 429,
+      kind: "quota",
+      code: "subscription_sharing_usage_limit_exceeded",
+      param: undefined,
+    });
+
+  it("__tryCall copies the call's classification into data", async () => {
+    const result = await __tryCall(undefined, () => {
+      throw quota();
+    });
+    expect(isFailure(result)).toBe(true);
+    expect((result as ResultFailure).error).toBe("Usage limit reached.");
+    expect((result as ResultFailure).data).toEqual({
+      attempts: 1,
+      status: 429,
+      kind: "quota",
+      code: "subscription_sharing_usage_limit_exceeded",
+    });
+  });
+
+  it("runtimeFailure copies it too", () => {
+    expect(runtimeFailure(quota(), {}).data).toMatchObject({ kind: "quota" });
+  });
+
+  it("leaves data empty for another error that happens to have a data field", async () => {
+    const libraryError = Object.assign(new Error("boom"), { data: { secret: "x" } });
+    const result = await __tryCall(undefined, () => {
+      throw libraryError;
+    });
+    expect((result as ResultFailure).data).toEqual({});
+  });
+});
 
 describe("__tryCall — guardTrip cause conversion (the CI-crash fix)", () => {
   it("converts a guardTrip-cause-carrying abort to a timeoutFailure (NOT a throw)", async () => {

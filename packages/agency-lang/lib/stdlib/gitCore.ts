@@ -107,11 +107,13 @@ export function assertBranchAllowed(branch: string, protectedBranches: string[])
  *  - a pager (`core.pager`) and an fsmonitor (`core.fsmonitor`);
  *  - hooks such as `.git/hooks/pre-commit` (`hooksPath=/dev/null` finds
  *    none), so a commit made through the git tools skips the project's hooks;
- *  - the repo's `core.sshCommand`. `gitRunImpl` swaps in the user's own
- *    global or system value (`withSshCommand`), or plain `ssh` when there
- *    is none. safeBash's commands, which bash runs, keep plain `ssh`, so
- *    the text it plans does not depend on the machine;
- *  - the `ext::` transport, which runs a command as a remote.
+ *  - the repo's `core.sshCommand`. `gitRunImpl`, and safeBash's push, fetch
+ *    and clone, swap in the user's own global or system value
+ *    (`withSshCommand`), or plain `ssh` when there is none;
+ *  - the `ext::` transport, which runs a command as a remote;
+ *  - the `file` transport, a remote that is a local path: git runs the
+ *    repo's `remote.<name>.uploadpack` (or `receivepack`) on this machine
+ *    for one, so `uploadpack = touch x; git-upload-pack` runs on `fetch`.
  *  `NO_DIFF_PROGRAM_FLAGS` below covers `diff.external` and textconv drivers.
  *  Not covered yet: clean/smudge filters, `credential.helper`, `gpg.program`
  *  and `core.gitProxy`; see
@@ -127,6 +129,8 @@ export const GIT_HARDENING_FLAGS: string[] = [
   "core.sshCommand=ssh",
   "-c",
   "protocol.ext.allow=never",
+  "-c",
+  "protocol.file.allow=never",
   "--no-optional-locks",
 ];
 
@@ -142,6 +146,42 @@ export function withSshCommand(flags: string[], sshCommand: string): string[] {
     }
     return flag;
   });
+}
+
+/** The subcommands that reach a remote, so the only ones that use ssh. */
+export const REMOTE_SUBCOMMANDS: string[] = ["fetch", "push", "clone", "ls-remote", "pull"];
+
+/** One line of `git config --show-scope --get-all <key>`: where the value
+ *  came from (`system`, `global`, `local`, `worktree`, or `command` for a
+ *  `-c` flag) and the value. */
+export type ScopedConfigValue = { scope: string; value: string };
+
+/** The config files a person writes themselves, as `--show-scope` names
+ *  them. A repository can't write either. */
+export const USER_CONFIG_SCOPES: string[] = ["system", "global"];
+
+/** Every scope but `command`, which is where the hardening flags' own `-c`
+ *  values show up. */
+export const CONFIG_FILE_SCOPES: string[] = ["system", "global", "local", "worktree"];
+
+/** Parse `git config --show-scope --get-all <key>`: one `scope<TAB>value`
+ *  per line. */
+export function parseScopedConfig(output: string): ScopedConfigValue[] {
+  const values: ScopedConfigValue[] = [];
+  for (const line of output.split("\n")) {
+    const tab = line.indexOf("\t");
+    if (tab > 0) {
+      values.push({ scope: line.slice(0, tab), value: line.slice(tab + 1) });
+    }
+  }
+  return values;
+}
+
+/** The value git would use among the entries from `scopes`: the last one,
+ *  since git uses the last value it reads. "" when none is from `scopes`. */
+export function lastValueIn(values: ScopedConfigValue[], scopes: string[]): string {
+  const kept = values.filter((entry) => scopes.includes(entry.scope));
+  return kept.length === 0 ? "" : kept[kept.length - 1].value.trim();
 }
 
 /** Flags for a subcommand that prints a patch. They stop git running a diff

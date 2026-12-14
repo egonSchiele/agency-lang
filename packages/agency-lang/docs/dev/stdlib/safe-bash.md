@@ -1712,7 +1712,7 @@ This asks `std::git::log` with `ref: ""` and `path: "src"`, the effect the
 `gitLog` tool raises, and runs:
 
 ```
-git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never --no-optional-locks log --no-ext-diff --no-textconv --oneline -n '5' -- src
+git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks log --no-ext-diff --no-textconv --oneline -n '5' -- src
 ```
 
 ### The rule
@@ -1995,14 +1995,25 @@ git <fixed flags> <subcommand> <subcommand flags> <flags> <refs> <names> -- <pat
      (`hook.<name>.command`); a newer git that does would need its own
      flag.
    - `-c core.sshCommand=ssh`: a repository's own ssh command is never
-     used. The git tools go further: `gitRunImpl` replaces `ssh` with the
-     user's own global or system `core.sshCommand` (`readUserSshCommand`,
-     read once per process with the scrubbed environment), so a user's
-     `ssh -i ~/.ssh/work_key` keeps working. safeBash keeps the fixed
-     text, so the commands it plans don't depend on the machine; a git
-     command bash runs uses plain `ssh`.
+     used. A command that reaches a remote runs with the user's own
+     `core.sshCommand` in place of `ssh`, so a user's
+     `ssh -i ~/.ssh/work_key` in `~/.gitconfig` keeps working.
+     `readUserSshCommand` reads it with `git config --includes
+     --show-scope --get-all core.sshCommand` in the repository's folder
+     and keeps the last value from the `global` or `system` scope, so an
+     `includeIf "gitdir:~/work/"` block counts and the repository's own
+     value does not. The git tools read it on every `fetch`, `push`,
+     `clone`, `ls-remote` and `pull`; safeBash reads it in the lookup
+     pass and writes it, quoted, into the push, fetch or clone it runs.
+     A `GIT_SSH_COMMAND` the person set still wins in safeBash's shell,
+     since it is kept there and git prefers it to any config.
    - `-c protocol.ext.allow=never`: no `ext::` transport, which runs a
      command as a remote.
+   - `-c protocol.file.allow=never`: no remote that is a local path. For
+     one, git runs the repository's `remote.<name>.uploadpack` (or
+     `receivepack`) on this machine, so `uploadpack = touch x;
+     git-upload-pack` would run on `git fetch origin`. A remote on the
+     same disk stops working through these tools.
    - `--no-optional-locks`: `git status` does not write the index.
 
    The subcommand flags come from `subcommandHardeningFlags`, read
@@ -2146,8 +2157,8 @@ run other programs. The shell path and the git tools compare like this:
 
 | | Git tool | Git through safeBash |
 |---|---|---|
-| The pager, `core.fsmonitor`, hooks, `ext::`, optional locks | fixed flags | the same fixed flags |
-| A repository's `core.sshCommand` | ignored; the user's own global or system value is used, else `ssh` | ignored; plain `ssh` |
+| The pager, `core.fsmonitor`, hooks, `ext::`, local-path remotes, optional locks | fixed flags | the same fixed flags |
+| A repository's `core.sshCommand` | ignored; the user's own global or system value is used, else `ssh` | the same, read in the lookup pass for a push, fetch or clone |
 | `diff.external`, textconv drivers | `--no-ext-diff --no-textconv` (`--no-textconv` on blame) | the same flags |
 | Filters, `credential.helper`, `gpg.program`, `core.gitProxy` | not covered ([#1653](https://github.com/egonSchiele/agency-lang/issues/1653)) | not covered |
 | Refs and paths | separated with `--` | separated with `--` |
@@ -2417,9 +2428,14 @@ The lookup is the one thing safeBash runs before an approval, and after
 `GIT_*` variables, and `git remote get-url` runs no hook or pager. The
 same pass reads what a git push, fetch or worktree add needs
 (`_gitFolderFacts`: `git rev-parse --is-bare-repository` and
-`--show-toplevel`, `git remote`, `git config --get core.hooksPath`, and
-`git rev-parse --git-common-dir`), and the answers ride on the same value
-into the second plan and every step's check.
+`--show-toplevel`, `git remote`, `git config --show-scope --get-all
+core.hooksPath`, `git rev-parse --git-common-dir`, and the user's own
+`core.sshCommand`), and the answers ride on the same value into the second
+plan and every step's check. The hooks path is read with `--show-scope`
+because the hardening flags set `core.hooksPath=/dev/null` on the lookup's
+own git command; that value has the scope `command` and is skipped, so
+the check sees the folder the repository's config names, which plain git
+in a person's terminal still runs hooks from.
 
 A line gets one lookup. When its commands need lookups in two folders,
 as in `(cd a && gh pr view 1); gh pr view 2` or `git -C a push origin x

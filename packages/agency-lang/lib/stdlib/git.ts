@@ -6,6 +6,10 @@ import { abortableSpawn } from "./abortable.js";
 import { assertContained } from "./assertContained.js";
 import {
   GIT_HARDENING_FLAGS,
+  REMOTE_SUBCOMMANDS,
+  USER_CONFIG_SCOPES,
+  lastValueIn,
+  parseScopedConfig,
   scrubEnv,
   subcommandHardeningFlags,
   withSshCommand,
@@ -23,50 +27,43 @@ const DEFAULT_GIT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 2_000_000;
 // Reading one config value is quick; a stuck read falls back to plain ssh.
 const SSH_COMMAND_READ_TIMEOUT_MS = 5_000;
-const USER_CONFIG_SCOPES: string[] = ["--global", "--system"];
 
 /**
- * The user's own `core.sshCommand`, from their global config file, else the
- * system one, or "" when neither sets it. `--global` and `--system` never
- * read the repository's `.git/config`, so a repository cannot pick this
- * value. `env` is used as given: gitRunImpl passes its scrubbed env, so
- * `GIT_CONFIG_GLOBAL` and friends are gone and git reads `$HOME/.gitconfig`.
+ * The user's own `core.sshCommand` in `cwd`, or "" when they set none: the
+ * last value from their global or system config, as git would pick it.
+ * Git reads every file here, includes too, so an `[includeIf "gitdir:~/work/"]`
+ * block in `~/.gitconfig` that names a work key counts for a repository
+ * under `~/work`. Values from the repository's own files are skipped, so a
+ * repository cannot pick this command. `env` is used as given: gitRunImpl
+ * passes its scrubbed env, so `GIT_CONFIG_GLOBAL` and the `-c` values a
+ * parent git passes down are gone. Read on every call that reaches a
+ * remote, and never cached, because the answer depends on the folder.
  */
 export async function readUserSshCommand(
   host: Host,
   cwd: string,
   env: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<string> {
-  for (const scope of USER_CONFIG_SCOPES) {
-    const res = await abortableSpawn(host, "git", ["config", scope, "--get", "core.sshCommand"], {
+  const res = await abortableSpawn(
+    host,
+    "git",
+    ["config", "--includes", "--show-scope", "--get-all", "core.sshCommand"],
+    {
       cwd,
       env,
+      signal,
       timeout: SSH_COMMAND_READ_TIMEOUT_MS,
       sandboxed: shellSandboxOf(host) !== null,
-    });
-    // Exit 1 means the key is not set. Any other failure is a config file
-    // git cannot read; that also means plain ssh. The host has no warning
-    // channel, and gitRunImpl's own git call reports a broken config itself.
-    const value = res.stdout.trim();
-    if (res.exitCode === 0 && value) {
-      return value;
-    }
+    },
+  );
+  // Exit 1 means the key is not set. Any other failure is a config file git
+  // cannot read; that also means plain ssh, and gitRunImpl's own git call
+  // reports the broken config.
+  if (res.exitCode !== 0) {
+    return "";
   }
-  return "";
-}
-
-// Read once per process: the user's config does not change during a run.
-let userSshCommand: Promise<string> | null = null;
-
-function cachedUserSshCommand(
-  host: Host,
-  cwd: string,
-  env: Record<string, string>,
-): Promise<string> {
-  if (userSshCommand === null) {
-    userSshCommand = readUserSshCommand(host, cwd, env);
-  }
-  return userSshCommand;
+  return lastValueIn(parseScopedConfig(res.stdout), USER_CONFIG_SCOPES);
 }
 
 /**
@@ -102,8 +99,11 @@ export async function gitRunImpl(
   const env = scrubEnv(opts?.env ?? host.env.all());
   // Bound stdout in abortableSpawn (UTF-8 bytes, kills the child once
   // exceeded) so an auto-approved read can't buffer unbounded memory.
-  // Only the repository's own core.sshCommand is ignored; the user's is kept.
-  const sshCommand = await cachedUserSshCommand(host, cwd, env);
+  // Only the repository's own core.sshCommand is ignored; the user's is kept
+  // for a command that reaches a remote. Any other command never runs ssh.
+  const sshCommand = REMOTE_SUBCOMMANDS.includes(args[0])
+    ? await readUserSshCommand(host, cwd, env, opts?.signal)
+    : "";
   const flags = withSshCommand(GIT_HARDENING_FLAGS, sshCommand);
   const res = await abortableSpawn(host, "git", [...flags, ...args], {
     cwd,
@@ -130,10 +130,12 @@ export async function gitRunImpl(
   return res.stdout;
 }
 
-/** The flags every git command starts with. safeBash puts the same list on
- *  the git commands it runs through bash, so the two paths cannot drift. */
-export function _gitHardeningFlags(): string[] {
-  return [...GIT_HARDENING_FLAGS];
+/** The flags every git command starts with, with `sshCommand` (the user's
+ *  own, from the lookup pass) in place of plain `ssh` when it isn't "".
+ *  safeBash puts the same list on the git commands it runs through bash, so
+ *  the two paths cannot drift. */
+export function _gitHardeningFlags(sshCommand: string = ""): string[] {
+  return withSshCommand(GIT_HARDENING_FLAGS, sshCommand);
 }
 
 /** The flags safeBash writes right after a git subcommand's words, the

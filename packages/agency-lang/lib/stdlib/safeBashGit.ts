@@ -1,11 +1,12 @@
 // What safeBash checks before a git command it lets leave the sandbox:
 // the folder a worktree add or a clone makes, and the facts the lookup
 // pass reads from the repository (its configured remotes and its
-// core.hooksPath).
+// core.hooksPath) and the user's own core.sshCommand.
 import path from "#path";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
-import { gitRunImpl } from "./git.js";
+import { gitRunImpl, readUserSshCommand } from "./git.js";
+import { CONFIG_FILE_SCOPES, lastValueIn, parseScopedConfig, scrubEnv } from "./gitCore.js";
 import { isContained } from "./isContained.js";
 
 export const WORKTREE_OUTSIDE = "`git worktree add` takes a path inside the folder it runs in";
@@ -56,6 +57,10 @@ export type GitFolderFacts = {
   branches: string[];
   hooksPath: string;
   gitDir: string;
+  /** The user's own core.sshCommand here ("" when none), which a push,
+   *  fetch or clone runs with in place of plain `ssh`. Read also where git
+   *  finds no work tree, since a clone runs there. */
+  sshCommand: string;
 };
 
 const NO_WORK_TREE: GitFolderFacts = {
@@ -64,6 +69,7 @@ const NO_WORK_TREE: GitFolderFacts = {
   branches: [],
   hooksPath: "",
   gitDir: "",
+  sshCommand: "",
 };
 
 function refused(problem: string): WorktreeTarget {
@@ -168,10 +174,11 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const host = ctx.host;
   const signal = ctx.getAbortSignal(stack);
   const git = (args: string[]): Promise<string> => gitRunImpl(host, cwd, args, { signal });
+  const sshCommand = await readUserSshCommand(host, cwd, scrubEnv(host.env.all()), signal);
   const bare = await answerOrNull(git, ["rev-parse", "--is-bare-repository"], signal);
   const top = await answerOrNull(git, ["rev-parse", "--show-toplevel"], signal);
   if (bare === null || bare !== "false" || top === null) {
-    return NO_WORK_TREE;
+    return { ...NO_WORK_TREE, sshCommand };
   }
   const remotes = lines(await git(["remote"]));
   const branches = lines(await git(["branch", "--list", "--format=%(refname:short)"]));
@@ -182,7 +189,7 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const hooksPath = configured === "" ? "" : await host.files.realDir(path.resolve(top, expanded));
   const commonDir = (await git(["rev-parse", "--git-common-dir"])).trim();
   const gitDir = await host.files.realDir(path.resolve(cwd, commonDir));
-  return { workTree: true, remotes, branches, hooksPath, gitDir };
+  return { workTree: true, remotes, branches, hooksPath, gitDir, sshCommand };
 }
 
 /** git's output, one trimmed entry per line that isn't empty. */
@@ -210,12 +217,16 @@ async function answerOrNull(
   }
 }
 
-// `git config --get` exits 1 with nothing on stderr when the key is unset.
-// Any other failure is passed on, so a config git can't read is not taken
-// for "no hooks path".
+// The hooks folder the repository's config names, which plain git (a
+// person's own terminal) runs hooks from. The git tools' own
+// `-c core.hooksPath=/dev/null` shows up with the scope `command`, so only
+// values from config files count. `git config` exits 1 with nothing on
+// stderr when the key is unset. Any other failure is passed on, so a config
+// git can't read is not taken for "no hooks path".
 async function configuredHooksPath(git: (args: string[]) => Promise<string>): Promise<string> {
   try {
-    return (await git(["config", "--get", "core.hooksPath"])).trim();
+    const output = await git(["config", "--show-scope", "--get-all", "core.hooksPath"]);
+    return lastValueIn(parseScopedConfig(output), CONFIG_FILE_SCOPES);
   } catch (error) {
     if (error instanceof Error && error.message === "git exited with code 1") {
       return "";

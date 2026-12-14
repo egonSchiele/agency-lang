@@ -47,40 +47,70 @@ const fileExists = (file: string) =>
     () => false,
   );
 
+// A test repo whose folder is removed when the test ends, pass or fail.
+async function withSeedRepo(body: (repo: string) => Promise<void>): Promise<void> {
+  const repo = await seedRepo();
+  try {
+    await body(repo);
+  } finally {
+    safeDeleteDirectoryWithin(os.tmpdir(), repo);
+  }
+}
+
 describe("readUserSshCommand", () => {
   // HOME and the system file point into a temp folder, so the machine's
   // own config never decides the result.
-  async function envFor(home: string, system: string): Promise<Record<string, string>> {
+  function envFor(home: string): Record<string, string> {
     return {
       PATH: process.env.PATH ?? "",
       HOME: home,
       XDG_CONFIG_HOME: path.join(home, "xdg"),
-      GIT_CONFIG_SYSTEM: system,
+      GIT_CONFIG_SYSTEM: path.join(home, "system-gitconfig"),
     };
   }
-  it("returns the global value, then the system one, else empty", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "sshcmd-"));
+  const sshConfig = (command: string) => `[core]\n\tsshCommand = ${command}\n`;
+
+  it("returns the global value over the system one, and never the repo's", async () => {
+    const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "sshcmd-")));
     try {
-      const system = path.join(home, "system-gitconfig");
-      const env = await envFor(home, system);
-      expect(await readUserSshCommand(host, home, env)).toBe("");
-      await fs.writeFile(system, "[core]\n\tsshCommand = ssh -i /tmp/system-key\n");
-      expect(await readUserSshCommand(host, home, env)).toBe("ssh -i /tmp/system-key");
+      const env = envFor(home);
+      const repo = path.join(home, "repo");
+      await pexec("git", ["init", "-q", repo]);
+      await pexec("git", ["config", "core.sshCommand", "ssh -i /keys/repo"], { cwd: repo });
+      expect(await readUserSshCommand(host, repo, env)).toBe("");
+      await fs.writeFile(env.GIT_CONFIG_SYSTEM, sshConfig("ssh -i /keys/system"));
+      expect(await readUserSshCommand(host, repo, env)).toBe("ssh -i /keys/system");
+      await fs.writeFile(path.join(home, ".gitconfig"), sshConfig("ssh -i /keys/global"));
+      expect(await readUserSshCommand(host, repo, env)).toBe("ssh -i /keys/global");
+    } finally {
+      safeDeleteDirectoryWithin(os.tmpdir(), home);
+    }
+  });
+
+  it("follows an includeIf in the global config for the folder it reads in", async () => {
+    const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "sshcmd-")));
+    try {
+      const env = envFor(home);
+      const work = path.join(home, "work", "repo");
+      const personal = path.join(home, "personal", "repo");
+      await pexec("git", ["init", "-q", work]);
+      await pexec("git", ["init", "-q", personal]);
+      await fs.writeFile(path.join(home, "work.gitconfig"), sshConfig("ssh -i /keys/work"));
       await fs.writeFile(
         path.join(home, ".gitconfig"),
-        "[core]\n\tsshCommand = ssh -i /tmp/fixer-key\n",
+        `[includeIf "gitdir:${home}/work/"]\n\tpath = ${home}/work.gitconfig\n`,
       );
-      expect(await readUserSshCommand(host, home, env)).toBe("ssh -i /tmp/fixer-key");
+      expect(await readUserSshCommand(host, work, env)).toBe("ssh -i /keys/work");
+      expect(await readUserSshCommand(host, personal, env)).toBe("");
     } finally {
-      await fs.rm(home, { recursive: true, force: true });
+      safeDeleteDirectoryWithin(os.tmpdir(), home);
     }
   });
 });
 
-describe("gitRunImpl ignores the repo's ssh command and ext:: transport", () => {
-  it("does not run a repo's core.sshCommand", async () => {
-    const repo = await seedRepo();
-    try {
+describe("gitRunImpl ignores the repo's ssh command and transports that run a program", () => {
+  it("does not run a repo's core.sshCommand", () =>
+    withSeedRepo(async (repo) => {
       const marker = path.join(repo, "ssh-ran.txt");
       const script = path.join(repo, "ssh-program.sh");
       await fs.writeFile(script, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, { mode: 0o755 });
@@ -92,13 +122,10 @@ describe("gitRunImpl ignores the repo's ssh command and ext:: transport", () => 
       await fs.rm(marker);
       await expect(gitRunImpl(host, repo, args, { timeoutMs: 15_000 })).rejects.toThrow();
       expect(await fileExists(marker)).toBe(false);
-    } finally {
-      await fs.rm(repo, { recursive: true, force: true });
-    }
-  });
-  it("does not run the ext:: transport even when the repo allows it", async () => {
-    const repo = await seedRepo();
-    try {
+    }));
+
+  it("does not run the ext:: transport even when the repo allows it", () =>
+    withSeedRepo(async (repo) => {
       const marker = path.join(repo, "ext-ran.txt");
       await pexec("git", ["config", "protocol.ext.allow", "always"], { cwd: repo });
       const args = ["ls-remote", `ext::sh -c touch% ${marker}`];
@@ -108,43 +135,41 @@ describe("gitRunImpl ignores the repo's ssh command and ext:: transport", () => 
       await fs.rm(marker);
       await expect(gitRunImpl(host, repo, args, { timeoutMs: 15_000 })).rejects.toThrow();
       expect(await fileExists(marker)).toBe(false);
-    } finally {
-      await fs.rm(repo, { recursive: true, force: true });
-    }
-  });
+    }));
+
+  it("does not run a local remote's uploadpack on fetch", () =>
+    withSeedRepo((source) =>
+      withSeedRepo(async (repo) => {
+        const marker = path.join(repo, "uploadpack-ran.txt");
+        await pexec("git", ["remote", "add", "origin", source], { cwd: repo });
+        const uploadPack = `touch "${marker}"; git-upload-pack`;
+        await pexec("git", ["config", "remote.origin.uploadpack", uploadPack], { cwd: repo });
+        // Control: plain git runs the repo's uploadpack for a path remote.
+        await pexec("git", ["fetch", "-q", "origin"], { cwd: repo });
+        expect(await fileExists(marker)).toBe(true);
+        await fs.rm(marker);
+        await expect(gitRunImpl(host, repo, ["fetch", "-q", "origin"])).rejects.toThrow();
+        expect(await fileExists(marker)).toBe(false);
+      }),
+    ));
 });
 
 describe("gitRunImpl ignores the repo's hooks", () => {
-  it("does not run a pre-commit hook on commit", async () => {
-    const repo = await seedRepo();
-    try {
+  it("does not run a pre-commit hook on commit", () =>
+    withSeedRepo(async (repo) => {
       const marker = path.join(repo, "hook-ran.txt");
       const hook = path.join(repo, ".git", "hooks", "pre-commit");
       await fs.writeFile(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
       // Control: plain git runs the hook, so the check below means something.
       await pexec("git", ["commit", "-q", "--allow-empty", "-m", "control"], { cwd: repo });
-      expect(
-        await fs.stat(marker).then(
-          () => true,
-          () => false,
-        ),
-      ).toBe(true);
+      expect(await fileExists(marker)).toBe(true);
       await fs.rm(marker);
       await gitRunImpl(host, repo, ["commit", "-q", "--allow-empty", "-m", "hardened"]);
-      expect(
-        await fs.stat(marker).then(
-          () => true,
-          () => false,
-        ),
-      ).toBe(false);
-    } finally {
-      await fs.rm(repo, { recursive: true, force: true });
-    }
-  });
+      expect(await fileExists(marker)).toBe(false);
+    }));
 
-  it("does not run a repo's diff.external or textconv driver on diff and show", async () => {
-    const repo = await seedRepo();
-    try {
+  it("does not run a repo's diff.external or textconv driver on diff and show", () =>
+    withSeedRepo(async (repo) => {
       const marker = path.join(repo, "diff-ran.txt");
       const script = path.join(repo, "diff-program.sh");
       await fs.writeFile(script, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
@@ -153,24 +178,16 @@ describe("gitRunImpl ignores the repo's hooks", () => {
       await fs.writeFile(path.join(repo, ".gitattributes"), "* diff=x\n");
       await fs.writeFile(path.join(repo, "new.txt"), "new\n");
       await pexec("git", ["add", "new.txt"], { cwd: repo });
-      const markerExists = () =>
-        fs.stat(marker).then(
-          () => true,
-          () => false,
-        );
       // Control: plain git runs the program, so the checks below mean something.
       await pexec("git", ["diff", "--staged"], { cwd: repo });
-      expect(await markerExists()).toBe(true);
+      expect(await fileExists(marker)).toBe(true);
       await fs.rm(marker);
       await gitRunImpl(host, repo, diffArgs({ ref: "", ref2: "", staged: true, path: "" }));
-      expect(await markerExists()).toBe(false);
+      expect(await fileExists(marker)).toBe(false);
       await pexec("git", ["commit", "-q", "-m", "add new"], { cwd: repo });
       await gitRunImpl(host, repo, showArgs({ ref: "HEAD" }));
-      expect(await markerExists()).toBe(false);
-    } finally {
-      await fs.rm(repo, { recursive: true, force: true });
-    }
-  });
+      expect(await fileExists(marker)).toBe(false);
+    }));
 });
 
 describe("gitRunImpl explicit-cwd contract", () => {

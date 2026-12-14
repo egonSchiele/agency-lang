@@ -3397,6 +3397,31 @@ node gitFetchIntoABranch() {
   ]
 }
 
+/** What the lookup pass finds in /repo when the user's ~/.gitconfig names
+  an ssh command with a key. */
+static const LOOKUP_WITH_SSH: GhRepo = {
+  owner: "",
+  repo: "",
+  gitFolder: "/repo",
+  workTree: true,
+  remotes: ["origin"],
+  branches: [],
+  hooksPath: "",
+  gitDir: "/repo/.git",
+  sshCommand: "ssh -i '/keys/work'"
+}
+
+// A push, fetch or clone runs with the user's own ssh command from the
+// lookup, quoted as one word; a command that reaches no remote keeps
+// plain ssh.
+node gitUserSshCommand() {
+  return [
+    bashTextOf(planFor("git push origin fix/x", "/repo", LOOKUP_WITH_SSH)),
+    bashTextOf(planFor("git fetch origin main", "/repo", LOOKUP_WITH_SSH)),
+    bashTextOf(planFor("git status", "/repo", LOOKUP_WITH_SSH)),
+  ]
+}
+
 // A `test` or `[` command as the parser will give it: tarsec 0.6.1 can't
 // parse a `[`, a `!` or a `!=` yet. `-x` is a flag word and `$X` a
 // variable.

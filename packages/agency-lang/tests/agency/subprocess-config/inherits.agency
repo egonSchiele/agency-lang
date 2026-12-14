@@ -9,6 +9,12 @@ import { join } from "std::path"
 
 const OUT = __dirname + "/test-output"
 
+/** Matches a request the log records for any model but gpt-4o-mini, such
+  as the built-in default. It names no default, so it keeps working when
+  the default changes. A log line looks like
+  `"type":"promptStart","model":"\"gpt-4o-mini\""`. */
+const OTHER_MODEL = re/"promptStart","model":"\\"(?!gpt-4o-mini\\")/
+
 /** Runs `source`'s main in a child that logs to `logName`, approving every
   prompt, and returns [the child's result, the log text]. */
 def runLogged(source: string, logName: string): Result<any[]> {
@@ -45,7 +51,7 @@ node main(): string {
     return "${err}"
   }
   const log = got.value[1]
-  return [got.value[0], log =~ re/gpt-4o-mini/, log =~ re/gpt-6\.1-terra/]
+  return [got.value[0], log =~ re/gpt-4o-mini/, log =~ OTHER_MODEL]
 }
 
 /** The child compiles and runs a grandchild. The child was itself compiled
@@ -80,5 +86,5 @@ node main(): string {
   if (log is failure(err)) {
     return "read failed: ${err}"
   }
-  return [got.value[0], log.value =~ re/gpt-4o-mini/, log.value =~ re/gpt-6\.1-terra/]
+  return [got.value[0], log.value =~ re/gpt-4o-mini/, log.value =~ OTHER_MODEL]
 }

@@ -261,7 +261,7 @@
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
       "sandboxed": true
     },
     {
@@ -293,15 +293,19 @@
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
       "sandboxed": true
     },
     {
@@ -550,7 +554,7 @@
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
       "sandboxed": false
     },
     {
@@ -586,15 +590,19 @@
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
       "sandboxed": false
     },
     {

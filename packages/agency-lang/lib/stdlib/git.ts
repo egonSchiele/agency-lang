@@ -4,7 +4,16 @@ import { currentHost } from "../runtime/currentHost.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { abortableSpawn } from "./abortable.js";
 import { assertContained } from "./assertContained.js";
-import { GIT_HARDENING_FLAGS, scrubEnv } from "./gitCore.js";
+import {
+  GIT_HARDENING_FLAGS,
+  REMOTE_SUBCOMMANDS,
+  USER_CONFIG_SCOPES,
+  lastValueIn,
+  parseScopedConfig,
+  scrubEnv,
+  subcommandHardeningFlags,
+  withSshCommand,
+} from "./gitCore.js";
 
 // Re-export the pure core + parsers so stdlib/git.agency imports everything
 // from one "agency-lang/stdlib-lib/git.js".
@@ -16,6 +25,46 @@ const DEFAULT_GIT_TIMEOUT_MS = 30_000;
 // Cap returned output so an auto-approved read can't blow context/memory.
 // (spawn has no maxBuffer; we truncate the returned string.)
 const DEFAULT_MAX_OUTPUT_BYTES = 2_000_000;
+// Reading one config value is quick; a stuck read falls back to plain ssh.
+const SSH_COMMAND_READ_TIMEOUT_MS = 5_000;
+
+/**
+ * The user's own `core.sshCommand` in `cwd`, or "" when they set none: the
+ * last value from their global or system config, as git would pick it.
+ * Git reads every file here, includes too, so an `[includeIf "gitdir:~/work/"]`
+ * block in `~/.gitconfig` that names a work key counts for a repository
+ * under `~/work`. Values from the repository's own files are skipped, so a
+ * repository cannot pick this command. `env` is used as given: gitRunImpl
+ * passes its scrubbed env, so `GIT_CONFIG_GLOBAL` and the `-c` values a
+ * parent git passes down are gone. Read on every call that reaches a
+ * remote, and never cached, because the answer depends on the folder.
+ */
+export async function readUserSshCommand(
+  host: Host,
+  cwd: string,
+  env: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<string> {
+  const res = await abortableSpawn(
+    host,
+    "git",
+    ["config", "--includes", "--show-scope", "--get-all", "core.sshCommand"],
+    {
+      cwd,
+      env,
+      signal,
+      timeout: SSH_COMMAND_READ_TIMEOUT_MS,
+      sandboxed: shellSandboxOf(host) !== null,
+    },
+  );
+  // Exit 1 means the key is not set. Any other failure is a config file git
+  // cannot read; that also means plain ssh, and gitRunImpl's own git call
+  // reports the broken config.
+  if (res.exitCode !== 0) {
+    return "";
+  }
+  return lastValueIn(parseScopedConfig(res.stdout), USER_CONFIG_SCOPES);
+}
 
 /**
  * Run git against an EXPLICIT repo directory. Never inherits process.cwd():
@@ -50,7 +99,13 @@ export async function gitRunImpl(
   const env = scrubEnv(opts?.env ?? host.env.all());
   // Bound stdout in abortableSpawn (UTF-8 bytes, kills the child once
   // exceeded) so an auto-approved read can't buffer unbounded memory.
-  const res = await abortableSpawn(host, "git", [...GIT_HARDENING_FLAGS, ...args], {
+  // Only the repository's own core.sshCommand is ignored; the user's is kept
+  // for a command that reaches a remote. Any other command never runs ssh.
+  const sshCommand = REMOTE_SUBCOMMANDS.includes(args[0])
+    ? await readUserSshCommand(host, cwd, env, opts?.signal)
+    : "";
+  const flags = withSshCommand(GIT_HARDENING_FLAGS, sshCommand);
+  const res = await abortableSpawn(host, "git", [...flags, ...args], {
     cwd,
     env,
     signal: opts?.signal,
@@ -75,10 +130,19 @@ export async function gitRunImpl(
   return res.stdout;
 }
 
-/** The flags every git command starts with. safeBash puts the same list on
- *  the git commands it runs through bash, so the two paths cannot drift. */
-export function _gitHardeningFlags(): string[] {
-  return [...GIT_HARDENING_FLAGS];
+/** The flags every git command starts with, with `sshCommand` (the user's
+ *  own, from the lookup pass) in place of plain `ssh` when it isn't "".
+ *  safeBash puts the same list on the git commands it runs through bash, so
+ *  the two paths cannot drift. */
+export function _gitHardeningFlags(sshCommand: string = ""): string[] {
+  return withSshCommand(GIT_HARDENING_FLAGS, sshCommand);
+}
+
+/** The flags safeBash writes right after a git subcommand's words, the
+ *  same ones the git tools' argument builders use. A two-word subcommand
+ *  such as `stash list` gets none. */
+export function _gitSubcommandFlags(subcommand: string[]): string[] {
+  return subcommandHardeningFlags(subcommand.join(" "));
 }
 
 /** ALS-reading wrapper Agency calls; mirrors `_exec` in shell.ts. */

@@ -101,14 +101,113 @@ export function assertBranchAllowed(branch: string, protectedBranches: string[])
   }
 }
 
-/** Config flags prepended to every git invocation (before the subcommand). */
+/** Config flags prepended to every git invocation (before the subcommand).
+ *  They turn off these settings in the repo's own `.git/config` or
+ *  `.git/hooks` that make git run a program:
+ *  - a pager (`core.pager`) and an fsmonitor (`core.fsmonitor`);
+ *  - hooks such as `.git/hooks/pre-commit` (`hooksPath=/dev/null` finds
+ *    none), so a commit made through the git tools skips the project's hooks;
+ *  - the repo's `core.sshCommand`. `gitRunImpl`, and safeBash's push, fetch
+ *    and clone, swap in the user's own global or system value
+ *    (`withSshCommand`), or plain `ssh` when there is none;
+ *  - the `ext::` transport, which runs a command as a remote;
+ *  - the `file` transport, a remote that is a local path: git runs the
+ *    repo's `remote.<name>.uploadpack` (or `receivepack`) on this machine
+ *    for one, so `uploadpack = touch x; git-upload-pack` runs on `fetch`.
+ *  `NO_DIFF_PROGRAM_FLAGS` below covers `diff.external` and textconv drivers.
+ *  Not covered yet: clean/smudge filters, `credential.helper`, `gpg.program`
+ *  and `core.gitProxy`; see
+ *  https://github.com/egonSchiele/agency-lang/issues/1653. */
 export const GIT_HARDENING_FLAGS: string[] = [
   "-c",
   "core.pager=cat",
   "-c",
   "core.fsmonitor=false",
+  "-c",
+  "core.hooksPath=/dev/null",
+  "-c",
+  "core.sshCommand=ssh",
+  "-c",
+  "protocol.ext.allow=never",
+  "-c",
+  "protocol.file.allow=never",
   "--no-optional-locks",
 ];
+
+const FIXED_SSH_COMMAND_FLAG = "core.sshCommand=ssh";
+
+/** `flags` with the fixed `core.sshCommand=ssh` replaced by the user's own
+ *  ssh command. An empty `sshCommand` keeps plain `ssh`. */
+export function withSshCommand(flags: string[], sshCommand: string): string[] {
+  const command = sshCommand.trim() || "ssh";
+  return flags.map((flag) => {
+    if (flag === FIXED_SSH_COMMAND_FLAG) {
+      return `core.sshCommand=${command}`;
+    }
+    return flag;
+  });
+}
+
+/** The subcommands that reach a remote, so the only ones that use ssh. */
+export const REMOTE_SUBCOMMANDS: string[] = ["fetch", "push", "clone", "ls-remote", "pull"];
+
+/** One line of `git config --show-scope --get-all <key>`: where the value
+ *  came from (`system`, `global`, `local`, `worktree`, or `command` for a
+ *  `-c` flag) and the value. */
+export type ScopedConfigValue = { scope: string; value: string };
+
+/** The config files a person writes themselves, as `--show-scope` names
+ *  them. A repository can't write either. */
+export const USER_CONFIG_SCOPES: string[] = ["system", "global"];
+
+/** Every scope but `command`, which is where the hardening flags' own `-c`
+ *  values show up. */
+export const CONFIG_FILE_SCOPES: string[] = ["system", "global", "local", "worktree"];
+
+/** Parse `git config --show-scope --get-all <key>`: one `scope<TAB>value`
+ *  per line. */
+export function parseScopedConfig(output: string): ScopedConfigValue[] {
+  const values: ScopedConfigValue[] = [];
+  for (const line of output.split("\n")) {
+    const tab = line.indexOf("\t");
+    if (tab > 0) {
+      values.push({ scope: line.slice(0, tab), value: line.slice(tab + 1) });
+    }
+  }
+  return values;
+}
+
+/** The value git would use among the entries from `scopes`: the last one,
+ *  since git uses the last value it reads. "" when none is from `scopes`. */
+export function lastValueIn(values: ScopedConfigValue[], scopes: string[]): string {
+  const kept = values.filter((entry) => scopes.includes(entry.scope));
+  return kept.length === 0 ? "" : kept[kept.length - 1].value.trim();
+}
+
+/** Flags for a subcommand that prints a patch. They stop git running a diff
+ *  program the repo's config names: `diff.external`, and a textconv driver
+ *  that a `.gitattributes` line such as `* diff=x` selects. */
+export const NO_DIFF_PROGRAM_FLAGS: string[] = ["--no-ext-diff", "--no-textconv"];
+
+// The flags each subcommand gets right after its name. `log` is here for
+// `log -p`, which safeBash allows. `blame` never runs an external diff,
+// but it does run a textconv driver.
+const SUBCOMMAND_HARDENING_FLAGS: Record<string, string[]> = {
+  diff: NO_DIFF_PROGRAM_FLAGS,
+  show: NO_DIFF_PROGRAM_FLAGS,
+  log: NO_DIFF_PROGRAM_FLAGS,
+  blame: ["--no-textconv"],
+};
+
+/** The flags written right after a subcommand's name, so the git tools
+ *  and safeBash's built commands cannot drift apart. Empty for a
+ *  subcommand with none. */
+export function subcommandHardeningFlags(subcommand: string): string[] {
+  if (!Object.hasOwn(SUBCOMMAND_HARDENING_FLAGS, subcommand)) {
+    return [];
+  }
+  return [...SUBCOMMAND_HARDENING_FLAGS[subcommand]];
+}
 
 // Env vars we strip before invoking git: the ones that run a program or
 // load config, the ones that name the program git connects with, and the
@@ -162,7 +261,7 @@ export function logArgs(opts: {
   ref: string;
   author: string;
 }): string[] {
-  const args: string[] = ["log"];
+  const args: string[] = ["log", ...subcommandHardeningFlags("log")];
   if (opts.count > 0) {
     args.push("-n", String(opts.count));
   }
@@ -204,7 +303,7 @@ export function diffArgs(opts: {
   staged: boolean;
   path: string;
 }): string[] {
-  const args: string[] = ["diff", "--patch", "-M"];
+  const args: string[] = ["diff", ...subcommandHardeningFlags("diff"), "--patch", "-M"];
   if (opts.staged) {
     args.push("--staged");
   }
@@ -220,7 +319,13 @@ export function diffArgs(opts: {
 }
 
 export function showArgs(opts: { ref: string }): string[] {
-  const args: string[] = ["show", "--patch", "-M", "--end-of-options"];
+  const args: string[] = [
+    "show",
+    ...subcommandHardeningFlags("show"),
+    "--patch",
+    "-M",
+    "--end-of-options",
+  ];
   if (opts.ref) {
     args.push(hardenPositional(opts.ref, "ref"));
   }
@@ -248,7 +353,7 @@ export function blameArgs(opts: { path: string; ref: string }): string[] {
   // NOTE: `git blame` (unlike log/diff/show) rejects `--end-of-options`
   // followed by `--`, so we omit it here. The ref is still guarded by
   // hardenPositional (leading "-" rejected) and the path sits after `--`.
-  const args: string[] = ["blame", "--line-porcelain"];
+  const args: string[] = ["blame", ...subcommandHardeningFlags("blame"), "--line-porcelain"];
   if (opts.ref) {
     args.push(hardenPositional(opts.ref, "ref"));
   }

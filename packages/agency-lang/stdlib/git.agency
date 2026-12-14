@@ -334,7 +334,7 @@ export def gitAdd(paths: string[] = [], all: boolean = false, allowedPaths: stri
 @capabilities(fileRead, subprocess, env)
 export def gitCommit(message: string, cwd: string = ""): string raises <std::git::commit> {
   """
-  Create a commit from the staged changes.
+  Create a commit from the staged changes. Repository hooks such as pre-commit do not run. Run the project's checks yourself before committing.
   @param cwd - An absolute repository directory, or empty to use the agent working directory.
   """
   const dir = repoDir(cwd)

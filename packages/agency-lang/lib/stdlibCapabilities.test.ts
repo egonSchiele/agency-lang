@@ -181,6 +181,7 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
     "hostedModelInfo",
     "modelSupportsInput",
     "isMemoryActive",
+    "agents/lib/toolkits.agency: memoryTools",
     "setMemoryId",
     "getMemoryId",
     "systemMessage",

@@ -102,7 +102,7 @@ describe("smoltalkDefaults codegen", () => {
 
   it("bakes the built-in provider with the built-in model when nothing is configured", () => {
     const out = generate(PROGRAM);
-    expect(out).toMatch(/model:\s*"gpt-5-mini"/);
+    expect(out).toMatch(/model:\s*"gpt-6\.1-terra"/);
     expect(out).toMatch(/provider:\s*"openai-responses"/);
   });
 

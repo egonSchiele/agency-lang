@@ -203,13 +203,16 @@ identifier survive as the model name.
 
 With no model anywhere (no flag, no `client.defaultModel`), codegen bakes
 `DEFAULT_MODEL` and `DEFAULT_PROVIDER` from `lib/config/config.ts` together
-(`gpt-5-mini` through `openai-responses`; the provider is named because the
+(`gpt-6.1-terra` through `openai-responses`; the provider is named because the
 inferred route for an OpenAI model is the base `openai` client, which has no
 hosted web search). A configured model without a provider is baked alone, so
 smoltalk infers the provider for the model the user named. The same constant
 is the fallback in the memory manager, the optimizer's mutator, and
-`SimpleOpenAIClient`. Note that the gpt-5 family rejects `temperature`; a
-program that sets it must also name a model that accepts it.
+`SimpleOpenAIClient`. `SimpleOpenAIClient` sends Chat Completions requests,
+and `gpt-6.1-terra` accepts tools only through the Responses API, so a call
+with tools through that client needs a model that accepts tools over Chat
+Completions, such as `gpt-4o-mini`. Note that the gpt-5 family rejects
+`temperature`; a program that sets it must also name a model that accepts it.
 
 Three things about this are easy to get wrong later.
 

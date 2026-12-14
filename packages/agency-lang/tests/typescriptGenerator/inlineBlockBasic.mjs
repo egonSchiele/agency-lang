@@ -70,7 +70,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-5-mini",
+    model: "gpt-6.1-terra",
     logLevel: "warn",
     provider: "openai-responses"
   },

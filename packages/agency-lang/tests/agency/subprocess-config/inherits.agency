@@ -45,7 +45,7 @@ node main(): string {
     return "${err}"
   }
   const log = got.value[1]
-  return [got.value[0], log =~ re/gpt-4o-mini/, log =~ re/gpt-5-mini/]
+  return [got.value[0], log =~ re/gpt-4o-mini/, log =~ re/gpt-6\.1-terra/]
 }
 
 /** The child compiles and runs a grandchild. The child was itself compiled
@@ -80,5 +80,5 @@ node main(): string {
   if (log is failure(err)) {
     return "read failed: ${err}"
   }
-  return [got.value[0], log.value =~ re/gpt-4o-mini/, log.value =~ re/gpt-5-mini/]
+  return [got.value[0], log.value =~ re/gpt-4o-mini/, log.value =~ re/gpt-6\.1-terra/]
 }

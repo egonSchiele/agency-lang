@@ -164,7 +164,7 @@ The one exception is a trusted module, which `std::workflow` alone compiles agai
 
 ## What a child inherits
 
-A child's program is compiled in the sandbox with no `agency.json`, so its header bakes the built-in model and provider (`gpt-5-mini` through `openai-responses`). The parent fixes that by sending its own settings in the `configOverrides` of the `run` and `resume` instructions. `_runFor` in `lib/runtime/ipc.ts` builds them in three steps:
+A child's program is compiled in the sandbox with no `agency.json`, so its header bakes the built-in model and provider (`gpt-6.1-terra` through `openai-responses`). The parent fixes that by sending its own settings in the `configOverrides` of the `run` and `resume` instructions. `_runFor` in `lib/runtime/ipc.ts` builds them in three steps:
 
 1. `parentConfigOverrides` turns the parent's settings into a config, and `withParentConfig` puts the caller's explicit overrides over it, key by key. `run(logFile:)` is such an override, so it still wins. The model and its provider are the one exception to key by key: an override that names `client.defaultModel` without `client.defaultProvider` drops the parent's provider, the rule `applyCliFlags` applies to a bare `--model`, so the child does not run the override's model on the parent's provider.
 2. `withParentProviderModules` adds the parent's provider modules, with each path made absolute so it resolves under any `run(cwd:)`.

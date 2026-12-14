@@ -24,6 +24,8 @@ node main() {
 const client = SimpleOpenAIClient({ apiKey: "sk-...", model: "gpt-4o" })
 ```
 
+The simple client sends OpenAI Responses API requests (`/v1/responses`), not Chat Completions, because the newer OpenAI models accept tools only through the Responses API. It does not convert messages itself: each smoltalk message turns itself into Responses API input items with `toOpenAIResponseInputItem()`. For example, an assistant's tool call becomes a `function_call` item, and the tool's result becomes a `function_call_output` item with the same `call_id`.
+
 The simple client does not support real streaming. Its `textStream` makes a non-streaming call and yields the result as a single `done` chunk. It also reports every cost as zero rather than estimating one.
 
 ## Building your own client

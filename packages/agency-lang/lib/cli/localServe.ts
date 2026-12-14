@@ -44,15 +44,30 @@ import { startFrontDoor, type FrontDoor } from "./mlxServer.js";
 import { createLoader, servedNameOf, type ServedAs } from "./loadModel.js";
 import { LLAMA_SERVER_RULES } from "./llamaServerRules.js";
 import {
+  FIT_FLOOR_MIB,
   ggufFileOf,
   llamaServerArgs,
   llamaServerLocator,
   LLAMA_SERVER_READINESS,
   LLAMA_SERVER_WRAPPER,
   type LlamaServerLocator,
+  type LlamaServerProbe,
   type ReadinessProbe,
 } from "./llamaServer.js";
-import { createModelPool, type ModelPlan, type ModelPool, type ModelStatus } from "./modelPool.js";
+import {
+  catalogContextWindowOf,
+  learnLlamaContext,
+  llamaFitTarget,
+  type LearnedContexts,
+} from "./servedContext.js";
+import { waitForReadiness, type ReadinessOptions } from "./readiness.js";
+import {
+  createModelPool,
+  type ModelFacts,
+  type ModelPlan,
+  type ModelPool,
+  type ModelStatus,
+} from "./modelPool.js";
 import { availableMemory, estimatedNeed, type MemorySnapshot } from "./availableMemory.js";
 import { formatElapsed } from "../eval/run/statusBoard.js";
 import { color, plainColor, autoUseColor } from "../utils/termcolors.js";
@@ -120,6 +135,9 @@ export function serveArgs(
 
 export type ChatServerSettings = {
   maxTokens: number;
+  /** The most context a GGUF model gets: llama-server's `-c`. Left out,
+   *  llama.cpp fits the context to memory. */
+  maxContext?: number;
   promptCacheBytes: number;
   prefillStepSize: number;
   limits: ReplyLimits;
@@ -243,34 +261,39 @@ export function imageServeArgs(
   return args;
 }
 
-/** The argv for one process, by its kind. */
-function argsFor(
-  model: Planned,
-  internalPort: number,
-  settings: ChatServerSettings,
-  modelsDir: string,
-  adaptersDir: string | null,
-  controlnetsDir: string | null,
-): string[] {
+/** The argv for one process, by its kind. `launch.fitTargetMiB` is the
+ *  margin a GGUF model's llama-server keeps free, and null for any other. */
+function argsFor(args: {
+  model: Planned;
+  launch: { port: number; settings: ChatServerSettings; fitTargetMiB: number | null };
+  deps: Pick<ServeDeps, "cacheDir" | "adaptersDir" | "controlnetsDir">;
+}): string[] {
+  const { model, launch, deps } = args;
+  const internalPort = launch.port;
   if (model.kind === "embedding") {
     return embedServeArgs(embedServerScript(), model.dir, internalPort, EMBED_MAX_LENGTH);
   }
   if (model.kind === "speech") {
-    return speechServeArgs(speechServerScript(), model.dir, internalPort, modelsDir);
+    return speechServeArgs(speechServerScript(), model.dir, internalPort, deps.cacheDir);
   }
   if (model.kind === "image") {
     return imageServeArgs(
       imageServerScript(),
       model.dir,
       internalPort,
-      adaptersDir,
-      controlnetsDir,
+      deps.adaptersDir,
+      deps.controlnetsDir,
     );
   }
   if (model.kind === "vision") {
     return visionServeArgs(visionServerScript(), model.dir, internalPort);
   }
-  return chatSpecOf(model)!.args({ modelDir: model.dir, port: internalPort, settings });
+  return chatSpecOf(model)!.args({
+    modelDir: model.dir,
+    port: internalPort,
+    settings: launch.settings,
+    fitTargetMiB: launch.fitTargetMiB ?? FIT_FLOOR_MIB,
+  });
 }
 
 /** How a process is named in messages: which program, for which model. */
@@ -520,103 +543,17 @@ const NAME_A_PYTHON =
   "set client.mlx.python in agency.json, or AGENCY_MLX_PYTHON, to its path " +
   "(serve() takes a python option)";
 
-export type ReadinessOptions = {
-  fetch?: typeof fetch;
-  retryMs?: number;
-  /** Resolves with what happened ("mlx_lm.server for X exited with 1") when
-   *  the process exits. Readiness stops waiting and rejects. */
-  gone?: Promise<string>;
-  /** An embedding process cannot answer a chat completion, so it is probed
-   *  with an embeddings request instead, and a speech process with GET
-   *  /health. Default chat. */
-  kind?: ServeKind;
-  label?: string;
-  /** The runtime's own probe, which outranks the kind's. Its
-   *  `retryStatuses` mean "still loading" (llama-server's 503). */
-  probe?: ReadinessProbe;
-};
+export type { ReadinessOptions };
 
-type Probe = { method: "GET" | "POST"; path: string; body?: string };
-
-/** The one-request probe for each kind of process. The chat and embedding
- *  probes name the model the process was started with and ask for as little
- *  work as possible. The speech and image scripts generate once before they
- *  open their port, so an answer on /health already means they can
- *  generate; which family needs what stays in the Python rules modules. */
-function readinessRequest(kind: ServeKind, upstreamModel: string): Probe {
-  if (kind === "embedding") {
-    return {
-      method: "POST",
-      path: "/v1/embeddings",
-      body: JSON.stringify({ model: upstreamModel, input: "hi" }),
-    };
-  }
-  if (kind === "speech" || kind === "image" || kind === "vision" || kind === "controlnet") {
-    return { method: "GET", path: "/health" };
-  }
-  return {
-    method: "POST",
-    path: "/v1/chat/completions",
-    body: JSON.stringify({
-      model: upstreamModel,
-      messages: [{ role: "user", content: "hi" }],
-      max_tokens: 1,
-    }),
-  };
-}
-
-/** `mlx_lm.server` prints nothing when its model has loaded. The only
- *  readiness signal is a completion request that answers. Send a one-token
- *  one, naming the model the process was started with, and retry while the
- *  port is not open. A reply other than 2xx is a misconfigured server, and
- *  the wait fails with the status and body. */
-export async function waitUntilLoaded(
+/** Waits until a model's process has loaded its model (`readiness.ts`).
+ *  With no label, the process is named by its kind. */
+export function waitUntilLoaded(
   port: number,
   upstreamModel: string,
   options: ReadinessOptions = {},
 ): Promise<void> {
-  const fetchFn = options.fetch ?? fetch;
-  const retryMs = options.retryMs ?? 500;
-  // Raced against every attempt, so a process that exits while a request is
-  // still open (the server blocks while loading) ends the wait at once.
-  const goneFails: Promise<never> =
-    options.gone === undefined
-      ? new Promise<never>(() => {})
-      : options.gone.then((why) => Promise.reject(new Error(`${why} before it was ready.`)));
-  goneFails.catch(() => {});
-  const kind = options.kind ?? "chat";
-  const probe = options.probe ?? readinessRequest(kind, upstreamModel);
-  const stillLoading = options.probe?.retryStatuses ?? [];
-  const attempt = async (): Promise<"ready" | "retry"> => {
-    let res: Response;
-    try {
-      res = await fetchFn(`http://127.0.0.1:${port}${probe.path}`, {
-        method: probe.method,
-        headers: { "content-type": "application/json" },
-        body: probe.body,
-      });
-    } catch {
-      return "retry";
-    }
-    if (res.ok) {
-      return "ready";
-    }
-    if (stillLoading.includes(res.status)) {
-      await res.body?.cancel();
-      return "retry";
-    }
-    const text = (await res.text()).slice(0, 500);
-    throw new Error(
-      `${options.label ?? labelOf({ kind, name: upstreamModel })} answered ${res.status} to the readiness request: ${text}`,
-    );
-  };
-  for (;;) {
-    const outcome = await Promise.race([attempt(), goneFails]);
-    if (outcome === "ready") {
-      return;
-    }
-    await Promise.race([new Promise((r) => setTimeout(r, retryMs)), goneFails]);
-  }
+  const label = options.label ?? labelOf({ kind: options.kind ?? "chat", name: upstreamModel });
+  return waitForReadiness(port, upstreamModel, { ...options, label });
 }
 
 export type ExecResult = { status: number | null; error?: { code?: string } };
@@ -713,6 +650,9 @@ export type ServeDeps = {
   configuredLlamaServer?: string;
   /** Finds a program on PATH. Default `findOnPath`. */
   findOnPath?: (name: string) => string | null;
+  /** Asks a found `llama-server` whether it has `--fit`, and the free
+   *  memory of its device. Default `probeLlamaServer`, which runs it. */
+  probeLlamaServer?: (program: string) => LlamaServerProbe;
   /** `client.adaptersDir`, absolute, or null when unset. */
   adaptersDir: string | null;
   /** `client.controlnetsDir`, absolute, or null when unset. */
@@ -759,6 +699,8 @@ export type ServeSettings = {
   /** The port to listen on. 0 asks the operating system for a free one. */
   port?: number;
   maxTokens?: number;
+  /** The ceiling on the context of every GGUF model whose entry gives none. */
+  maxContext?: number;
   /** The Python to run the model servers with. `serve()` takes it; the
    *  serve file does not, since it is a setting for the machine
    *  (`client.mlx.python`). */
@@ -808,6 +750,12 @@ type Planned = {
    *  server. */
   limits: ReplyLimits;
   prefillStep: number | undefined;
+  /** The ceiling its entry puts on a GGUF model's context. */
+  maxContext?: number;
+  /** An MLX chat model's context, from what Agency knows of the model (the
+   *  catalog and `client.modelAliases`), or null. mlx_lm grows its cache as
+   *  it goes, so this is the model's own limit. */
+  catalogContextWindow?: number | null;
   /** The chat model that drafts for this one, planned the same way. */
   draft?: { name: string; dir: string; sizeBytes: number; tokens: number };
 };
@@ -992,6 +940,11 @@ export function planTarget(entry: ServedModel, cacheDir: string): Planned {
     lazy: entry.lazy === true,
     limits: limitsOf(entry),
     prefillStep: entry.prefillStep,
+    maxContext: entry.maxContext,
+    catalogContextWindow:
+      planned.kind === "chat" && planned.backend === "mlx"
+        ? catalogContextWindowOf(entry.model)
+        : null,
   };
 }
 
@@ -1014,6 +967,7 @@ const RUNTIME_FIELDS: ChatFlag[] = [
   "limitAnswers",
   "prefillStep",
   "draft",
+  "maxContext",
 ];
 
 /** Refuses a field the planned model's runtime does not take. Which
@@ -1087,12 +1041,13 @@ function withDraft(model: Planned, entry: ServedModel, cacheDir: string): Planne
 }
 
 /** The chat server settings for one model: the machine's, with its own
- *  reply limits, prefill step and draft. */
+ *  reply limits, prefill step, context ceiling and draft. */
 function settingsFor(model: Planned, shared: ChatServerSettings): ChatServerSettings {
   const own: ChatServerSettings = {
     ...shared,
     limits: model.limits,
     prefillStepSize: model.prefillStep ?? shared.prefillStepSize,
+    maxContext: model.maxContext ?? shared.maxContext,
   };
   if (model.draft === undefined) {
     return own;
@@ -1227,6 +1182,7 @@ export function serveConfig(
   const settings: ServeSettings = {
     port: config.port,
     maxTokens: config.maxTokens,
+    maxContext: config.maxContext,
     logPrompts: config.logPrompts,
   };
   return serveTargets(config.models, settings, deps);
@@ -1245,9 +1201,11 @@ function loaderFor(args: {
   python: string;
   checkedModules: string[];
   llamaServer: LlamaServerLocator;
+  learned: LearnedContexts;
   deps: ServeDeps;
 }): (entry: ServedModel) => Promise<string> {
-  const { pool, servedAs, plannedByName, python, checkedModules, llamaServer, deps } = args;
+  const { pool, servedAs, plannedByName, python, checkedModules, llamaServer, learned, deps } =
+    args;
   return createLoader({
     pool,
     servedAs,
@@ -1265,7 +1223,7 @@ function loaderFor(args: {
           log: deps.log,
         });
       }
-      return { plan: modelPlanOf(model), servedAs: servedAsOf(entry, model) };
+      return { plan: modelPlanOf(model, learned), servedAs: servedAsOf(entry, model) };
     },
     checkRuntime: (plan) => {
       const model = plannedByName[plan.model];
@@ -1296,9 +1254,10 @@ function poolFor(args: {
   python: string;
   llamaServer: LlamaServerLocator;
   shared: ChatServerSettings;
+  learned: LearnedContexts;
   deps: ServeDeps;
 }): ModelPool {
-  const { planned, plannedByName, python, llamaServer, shared, deps } = args;
+  const { planned, plannedByName, python, llamaServer, shared, learned, deps } = args;
   const start = (model: Planned, processArgs: string[]): Child => {
     if (chatSpecOf(model)?.llamaServer !== true) {
       return deps.spawn(python, processArgs);
@@ -1309,39 +1268,45 @@ function poolFor(args: {
     }
     return deps.spawn(process.execPath, [LLAMA_SERVER_WRAPPER, located.path, ...processArgs]);
   };
-  return createModelPool(planned.map(modelPlanOf), {
-    now: Date.now,
-    availableMemory: deps.availableMemory,
-    allowOvercommit: deps.env.AGENCY_ALLOW_MEMORY_OVERCOMMIT === "1",
-    log: deps.log,
-    wait: deps.wait,
-    spawn: async (plan) => {
-      const model = plannedByName[plan.model];
-      const port = await deps.freePort();
-      if (model.draft !== undefined) {
-        deps.log(
-          `Drafting for ${model.name} with ${model.draft.name} (${formatGB(model.draft.sizeBytes)})`,
-        );
-      }
-      const processArgs = argsFor(
-        model,
-        port,
-        settingsFor(model, shared),
-        deps.cacheDir,
-        deps.adaptersDir,
-        deps.controlnetsDir,
-      );
-      return { child: start(model, processArgs), port };
+  const usesLlamaServer = (model: Planned): boolean => chatSpecOf(model)?.llamaServer === true;
+  return createModelPool(
+    planned.map((model) => modelPlanOf(model, learned)),
+    {
+      now: Date.now,
+      availableMemory: deps.availableMemory,
+      allowOvercommit: deps.env.AGENCY_ALLOW_MEMORY_OVERCOMMIT === "1",
+      log: deps.log,
+      wait: deps.wait,
+      spawn: async (plan) => {
+        const model = plannedByName[plan.model];
+        const port = await deps.freePort();
+        if (model.draft !== undefined) {
+          deps.log(
+            `Drafting for ${model.name} with ${model.draft.name} (${formatGB(model.draft.sizeBytes)})`,
+          );
+        }
+        const fitTarget = usesLlamaServer(model) ? await llamaFitTarget(llamaServer, deps) : null;
+        const processArgs = argsFor({
+          model,
+          launch: { port, settings: settingsFor(model, shared), fitTargetMiB: fitTarget },
+          deps,
+        });
+        return { child: start(model, processArgs), port };
+      },
+      waitReady: async (plan, running, gone) => {
+        await waitUntilLoaded(running.port, plan.upstreamModel, {
+          fetch: deps.fetch,
+          gone,
+          kind: plan.kind,
+          label: plan.label,
+          probe: plan.readiness ?? undefined,
+        });
+        if (usesLlamaServer(plannedByName[plan.model])) {
+          await learnLlamaContext({ model: plan.model, port: running.port, learned, deps });
+        }
+      },
     },
-    waitReady: (plan, running, gone) =>
-      waitUntilLoaded(running.port, plan.upstreamModel, {
-        fetch: deps.fetch,
-        gone,
-        kind: plan.kind,
-        label: plan.label,
-        probe: plan.readiness ?? undefined,
-      }),
-  });
+  );
 }
 
 /** How a planned model is served, for a later load to compare with. */
@@ -1350,9 +1315,18 @@ function servedAsOf(entry: ServedModel, model: Planned): ServedAs {
 }
 
 /** What the pool needs to know about a planned model. Exported for the
- *  contract test, which plans its models the way serve does. */
-export function modelPlanOf(model: Planned): ModelPlan {
+ *  contract test, which plans its models the way serve does. `learned`
+ *  holds the contexts GGUF models got when they loaded; the plan's facts
+ *  read it then, so they report the context of the latest load. */
+export function modelPlanOf(model: Planned, learned: LearnedContexts = {}): ModelPlan {
+  const facts = (): ModelFacts => ({
+    contextWindow:
+      chatSpecOf(model)?.llamaServer === true
+        ? (learned[model.name] ?? null)
+        : (model.catalogContextWindow ?? null),
+  });
   return {
+    facts,
     model: model.name,
     upstreamModel: model.dir,
     label: labelOf(model),
@@ -1405,6 +1379,7 @@ export async function serveTargets(
     agencyJson: deps.configuredLlamaServer,
     env: deps.env.AGENCY_LLAMA_SERVER,
     which: deps.findOnPath,
+    probe: deps.probeLlamaServer,
   });
   const needsLlamaServer = planned.some((model) => chatSpecOf(model)?.llamaServer === true);
   const located = needsLlamaServer ? llamaServer() : null;
@@ -1414,6 +1389,7 @@ export async function serveTargets(
 
   const shared: ChatServerSettings = {
     maxTokens,
+    maxContext: settings.maxContext,
     promptCacheBytes: promptCacheBudget(deps.totalmem()),
     prefillStepSize: prefillStepSize(deps.totalmem()),
     limits: {},
@@ -1424,7 +1400,8 @@ export async function serveTargets(
   const servedAs: Record<string, ServedAs> = Object.fromEntries(
     planned.map((model, index) => [model.name, servedAsOf(models[index], model)]),
   );
-  const pool = poolFor({ planned, plannedByName, python, llamaServer, shared, deps });
+  const learned: LearnedContexts = {};
+  const pool = poolFor({ planned, plannedByName, python, llamaServer, shared, learned, deps });
   for (const model of planned.filter((p) => !p.lazy)) {
     deps.log(`Loading ${model.name} (${formatGB(model.sizeBytes)})…`);
     const started = Date.now();
@@ -1444,6 +1421,7 @@ export async function serveTargets(
     python,
     checkedModules: [...modules],
     llamaServer,
+    learned,
     deps,
   });
 
@@ -1516,8 +1494,21 @@ export { servedNameOf };
 
 export type ChatRuntime = "mlx-lm" | "mlx-vlm" | "llama-server";
 export type ChatFlag =
-  "reasoningBudget" | "hedgeLimit" | "repeatLimit" | "limitAnswers" | "prefillStep" | "draft";
-export type ChatLaunch = { modelDir: string; port: number; settings: ChatServerSettings };
+  | "reasoningBudget"
+  | "hedgeLimit"
+  | "repeatLimit"
+  | "limitAnswers"
+  | "prefillStep"
+  | "draft"
+  | "maxContext";
+/** One chat process's start. `fitTargetMiB` is the memory llama-server's
+ *  `--fit` keeps free; the other runtimes ignore it. */
+export type ChatLaunch = {
+  modelDir: string;
+  port: number;
+  settings: ChatServerSettings;
+  fitTargetMiB: number;
+};
 export type ChatRuntimeSpec = {
   program: string;
   modules: string[];
@@ -1603,8 +1594,10 @@ export const CHAT_RUNTIMES: Record<ChatRuntime, ChatRuntimeSpec> = {
         file: launch.modelDir,
         port: launch.port,
         maxTokens: launch.settings.maxTokens,
+        maxContext: launch.settings.maxContext,
+        fitTargetMiB: launch.fitTargetMiB,
       }),
-    flags: [],
+    flags: ["maxContext"],
     bannerNote: "",
     example: servedGgufExample,
     rules: LLAMA_SERVER_RULES,

@@ -2,7 +2,13 @@ import { MLX_VLM_RULES } from "./vlmChat.js";
 import { LLAMA_SERVER_RULES } from "./llamaServerRules.js";
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import * as http from "node:http";
-import { servedModelFor, startFrontDoor, type DoorLogging, type FrontDoor } from "./mlxServer.js";
+import {
+  modelIdOf,
+  servedModelFor,
+  startFrontDoor,
+  type DoorLogging,
+  type FrontDoor,
+} from "./mlxServer.js";
 import { createModelPool, type ModelPlan, type ModelPool } from "./modelPool.js";
 import type { RequestRules } from "./requestRules.js";
 import type { Child, ServeKind } from "./localServe.js";
@@ -1505,5 +1511,104 @@ describe("shutting down", () => {
     } finally {
       await shutting.close();
     }
+  });
+});
+
+describe("modelIdOf", () => {
+  it("takes the whole rest of the path, encoded or not", () => {
+    expect(modelIdOf("/v1/models/org/repo:Q4_K_M")).toEqual({
+      raw: "org/repo:Q4_K_M",
+      decoded: "org/repo:Q4_K_M",
+    });
+    expect(modelIdOf("/v1/models/org%2Frepo%3AQ4_K_M?x=1")).toEqual({
+      raw: "org%2Frepo%3AQ4_K_M",
+      decoded: "org/repo:Q4_K_M",
+    });
+    expect(modelIdOf("/v1/models//Users/me/m.gguf")?.decoded).toBe("/Users/me/m.gguf");
+  });
+
+  it("is null for the list and other paths", () => {
+    expect(modelIdOf("/v1/models")).toBeNull();
+    expect(modelIdOf("/v1/models/")).toBeNull();
+    expect(modelIdOf("/v1/chat/completions")).toBeNull();
+  });
+});
+
+describe("GET /v1/models/{model}", () => {
+  let door: FrontDoor;
+
+  /** A loaded model whose plan reports `contextWindow`, or no facts at all. */
+  function planFor(model: string, contextWindow: number | null | undefined): ModelPlan {
+    return {
+      model,
+      upstreamModel: model,
+      label: model,
+      kind: "chat",
+      rules: null,
+      lazy: false,
+      needBytes: 0,
+      stopsOnClose: () => true,
+      ...(contextWindow === undefined ? {} : { facts: () => ({ contextWindow }) }),
+    };
+  }
+
+  beforeAll(async () => {
+    const plans = [
+      planFor("org/tiny-GGUF:Q4_K_M", 262144),
+      planFor("mlx-community/Qwen3-0.6B-4bit", null),
+      planFor("/Users/me/m.gguf", undefined),
+    ];
+    const pool = createModelPool(plans, {
+      now: Date.now,
+      spawn: async () => ({ child: exitsWhenKilled(), port: 1 }),
+      waitReady: async () => {},
+      availableMemory: async () => ({ available: 1e12, total: 1e12 }),
+      allowOvercommit: false,
+      log: () => {},
+      wait: async () => {},
+    });
+    for (const plan of plans) {
+      await pool.load(plan.model);
+    }
+    door = await startFrontDoor(0, pool);
+  });
+
+  afterAll(async () => {
+    await door.close();
+  });
+
+  async function asked(id: string): Promise<{ status: number; body: Record<string, unknown> }> {
+    const res = await fetch(`http://127.0.0.1:${door.port}/v1/models/${id}`);
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it("reports a model's context, with the id raw or encoded", async () => {
+    const expected = { id: "org/tiny-GGUF:Q4_K_M", object: "model", contextWindow: 262144 };
+    expect(await asked("org/tiny-GGUF:Q4_K_M")).toEqual({ status: 200, body: expected });
+    expect(await asked(encodeURIComponent("org/tiny-GGUF:Q4_K_M"))).toEqual({
+      status: 200,
+      body: expected,
+    });
+  });
+
+  it("reports null for a model whose context the server does not know", async () => {
+    expect((await asked("mlx-community/Qwen3-0.6B-4bit")).body.contextWindow).toBeNull();
+    const byPath = await asked("/Users/me/m.gguf");
+    expect(byPath).toEqual({
+      status: 200,
+      body: { id: "/Users/me/m.gguf", object: "model", contextWindow: null },
+    });
+  });
+
+  it("answers 404 for a model it does not serve, naming the ones it does", async () => {
+    const reply = await asked("org/other");
+    expect(reply.status).toBe(404);
+    expect(JSON.stringify(reply.body)).toContain("org/tiny-GGUF:Q4_K_M");
+  });
+
+  it("leaves the list of models as it was", async () => {
+    const res = await fetch(`http://127.0.0.1:${door.port}/v1/models`);
+    const body = (await res.json()) as { data: Record<string, unknown>[] };
+    expect(body.data[0]).toEqual({ id: "org/tiny-GGUF:Q4_K_M", object: "model" });
   });
 });

@@ -37,7 +37,15 @@ export type ModelPlan = {
   needBytes: number;
   stopsOnClose: (body: Record<string, unknown>) => boolean;
   readiness?: ReadinessProbe | null;
+  /** What the server can say about the model, read when asked: a GGUF
+   *  model's context is known only once it has loaded. */
+  facts?: () => ModelFacts;
 };
+
+/** What `GET /v1/models/{model}` reports about one model, besides its id.
+ *  `contextWindow`: the most tokens a request to the model may hold, or
+ *  null when the server does not know it. */
+export type ModelFacts = { contextWindow: number | null };
 
 /** A model process and the port it listens on. */
 export type Running = { child: Child; port: number };

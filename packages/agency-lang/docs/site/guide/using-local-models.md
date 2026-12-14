@@ -983,7 +983,26 @@ A typed `llm()` call on a local model gets a reply that fits the type, because a
 
 ### The context window is smaller than you think
 
-The prompt, the thinking, and the answer all share one context window. llama.cpp gives a model 32,768 tokens of it in Agency. A prompt near that size leaves no room for a reply, and the call fails with a context error. The MLX server uses the model's own limit, which is usually larger.
+The prompt, the thinking, and the answer all share one context window. llama.cpp inside your program gives a model 32,768 tokens of it. A prompt near that size leaves no room for a reply, and the call fails with a context error. The MLX server uses the model's own limit, which is usually larger.
+
+A GGUF model on `agency local serve` gets as much of its own context as fits in memory. llama.cpp reserves memory for the whole context when the model loads, so the server asks it for as much as the memory free right then allows, leaving a little for the rest of the machine. Qwen 3.8 Flash Next on a 256 GB Mac gets its whole 262,144 tokens: its cache takes 24 KB a token, 6.4 GB in all. An ordinary model of 8 billion parameters takes about 128 KB a token, and would need 34 GB for the same context. The server prints what each model got when it loads:
+
+```
+  unsloth/Qwen3.8-Flash-Next-GGUF:UD-Q4_K_XL: 262,144 tokens of context
+```
+
+A program asks for it with `GET /v1/models/{model}`, which answers `{ "id": …, "object": "model", "contextWindow": 262144 }`. The model's id can be sent as it is or encoded with `encodeURIComponent`. `contextWindow` is null for a GGUF model that has not loaded yet, and for an MLX model Agency knows no limit for.
+
+Set a ceiling to ask for less: `agency local serve --max-context 32768`, or `maxContext` in the serve config, at the top for every GGUF model or on one model's entry:
+
+```json
+{
+  "maxContext": 32768,
+  "models": [{ "model": "qwen3.8-flash-next", "maxContext": 131072 }, "smollm2-135m"]
+}
+```
+
+A ceiling is used as given, even when it does not fit. llama.cpp then moves part of the model off the GPU, which on a Mac frees no memory and only makes it slower. So use one to ask for less, never more. Two models on one server need one: without one, the first to load takes nearly all the memory, and the second loads only by stopping the first (when it is lazy) or not at all. The server needs a llama.cpp recent enough to have `--fit` (`brew upgrade llama.cpp`), and says so when it is older.
 
 ### llama.cpp and the MLX server, side by side
 
@@ -997,7 +1016,7 @@ The prompt, the thinking, and the answer all share one context window. llama.cpp
 | Watches for loops      | no                           | yes                                    |
 | Speculative decoding   | `agency run --draft`, greedy only | `draft` in the serve config       |
 | Output cap             | 16,384 unless the call says  | the serve config's `maxTokens`         |
-| Context window         | 32,768 tokens                | the model's own                        |
+| Context window         | 32,768 tokens (on `agency local serve`, as much as fits) | the model's own |
 | Where it runs          | any machine                  | Apple Silicon only                     |
 
 ## See also

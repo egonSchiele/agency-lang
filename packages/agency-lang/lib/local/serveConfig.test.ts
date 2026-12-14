@@ -31,6 +31,20 @@ describe("parseServeConfig", () => {
     });
   });
 
+  it("takes a context ceiling for the server and for one model", () => {
+    const config = parseServeConfig(
+      { maxContext: 65536, models: [{ model: "a.gguf", maxContext: 8192 }] },
+      "/cfg",
+    );
+    expect(config.maxContext).toBe(65536);
+    expect(config.models[0].maxContext).toBe(8192);
+    expect(() => parseServeConfig({ maxContext: 0, models: ["a"] }, "/cfg")).toThrow(/maxContext/);
+  });
+
+  it("refuses a context ceiling at the load route, which takes only some fields", () => {
+    expect(() => checkLoadEntry({ model: "a", maxContext: 8192 })).toThrow(/maxContext/);
+  });
+
   it("refuses a misspelt key", () => {
     expect(() => parseServeConfig({ models: [{ model: "a", lazzy: true }] }, "/cfg")).toThrow(
       /models\[0\]/,

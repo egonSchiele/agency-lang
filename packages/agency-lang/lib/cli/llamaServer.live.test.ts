@@ -11,7 +11,8 @@ import { serve, type LocalServer } from "../local/serve.js";
 //   AGENCY_LLAMA_SERVER_LOAD_MS  how long loading may take (default 120000);
 //                                a 100 GB model needs several minutes
 //
-// It checks a request with tools, a JSON schema after tools with
+// It checks the context --fit gives the model and that a ceiling holds,
+// a request with tools, a JSON schema after tools with
 // tool_choice "none" (smoltalk's two-request shape), and whether an
 // abandoned request that is not streamed frees the model for the next one.
 //
@@ -82,6 +83,31 @@ describe.skipIf(!live)("llama-server, live", () => {
     const body = (await res.json()) as Chat;
     expect(body.choices[0].message).toBeDefined();
   }, 60_000);
+
+  it("reports the context --fit gave the model at GET /v1/models/{model}", async () => {
+    const res = await fetch(`${server.url}/models/${encodeURIComponent(served)}`);
+    const body = (await res.json()) as { contextWindow: number | null };
+    // The whole of smollm2-135m's 8,192 fits on any machine; a big model
+    // may get less, but always some.
+    expect(body.contextWindow).toBeGreaterThan(0);
+    if (smallDefault) {
+      expect(body.contextWindow).toBe(8192);
+    }
+  });
+
+  it(
+    "gives a model with a ceiling that much context",
+    async () => {
+      const capped = await serve({ models: [{ model, maxContext: 4096 }] });
+      try {
+        const res = await fetch(`${capped.url}/models/${encodeURIComponent(capped.models[0])}`);
+        expect(((await res.json()) as { contextWindow: number }).contextWindow).toBe(4096);
+      } finally {
+        await capped.close();
+      }
+    },
+    loadMs,
+  );
 
   it("answers a request with tools", async () => {
     const res = await chat({

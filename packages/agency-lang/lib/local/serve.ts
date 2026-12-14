@@ -45,6 +45,7 @@ export async function serveWithDeps(
   const settings = {
     port: parsed.port ?? 0,
     maxTokens: parsed.maxTokens,
+    maxContext: parsed.maxContext,
     logPrompts: parsed.logPrompts,
     python: options.python,
   };

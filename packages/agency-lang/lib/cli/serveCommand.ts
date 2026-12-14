@@ -21,6 +21,9 @@ export type ServeCommandLine = {
   file?: string;
   /** Overrides the file's port. */
   port?: number;
+  /** Overrides the file's `maxContext`, the ceiling for GGUF models whose
+   *  entry gives none. */
+  maxContext?: number;
   logPrompts?: boolean;
 };
 
@@ -52,6 +55,9 @@ export function configFromCommandLine(
     return null;
   }
   const config: ServeConfig = { ...base, port: opts.port ?? base.port ?? DEFAULT_SERVE_PORT };
+  if (opts.maxContext !== undefined) {
+    config.maxContext = opts.maxContext;
+  }
   if (opts.logPrompts === true) {
     config.logPrompts = true;
   }

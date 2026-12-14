@@ -285,7 +285,12 @@ This server is serving X and Y. It is not serving Z. Start it with: agency local
 ```
 
 `GET /v1/models` answers with the served list. `mlxServerModels` and
-`mlxServerRunning` in `std::agency/local` read it. Replies are piped
+`mlxServerRunning` in `std::agency/local` read it. `GET /v1/models/{model}`
+answers for one model with `{id, object: "model", ...ModelFacts}`: the
+facts a plan's `facts()` gives when asked, today `contextWindow`. It is
+matched before the admin rows, since its path has an id in it, and takes
+the id raw or percent-encoded (`modelIdOf`). A new fact about a model goes
+in `ModelFacts`, not in a route of its own. Replies are piped
 through, so streaming works. A client that disconnects mid-reply destroys
 the upstream request. Cancellation of generation depends on the runtime;
 see the non-streaming limitation under "Chat with pictures".
@@ -601,17 +606,55 @@ catalog says is something else, such as `nomic-embed-text`.
 given to `waitUntilLoaded` as `probe`: `GET /health`, with 503 in
 `retryStatuses`, which `llama-server` answers while it loads.
 
-**Arguments.** `-m <file> --host 127.0.0.1 --port <n> --jinja -c 32768
--np 1 -n <max tokens> --reasoning-budget <half of it>`. `--jinja` uses the model's own chat template, which tool calls
-need. The context (`LLAMA_SERVER_CONTEXT`, what in-process llama.cpp gives
-a model in Agency) and one slot are set on purpose: `llama-server`'s own
-defaults vary by build, and are either a small context split across
-several slots, which shrinks one request's context without a word, or the
-model's whole trained context, whose cache is allocated up front and can
-be far more than the "file + 1 GB" estimate `makeRoom` relies on. One
-slot means requests to one GGUF model run one at a time, waiting in
-`llama-server`'s queue, as in-process GGUF does. The live check did not
-try more slots or a larger context, so both stay.
+**Arguments.** `-m <file> --host 127.0.0.1 --port <n> --jinja [-c <maxContext>]
+--fit on --fit-target <MiB> -np 1 -n <max tokens> --reasoning-budget <half of it>`.
+`--jinja` uses the model's own chat template, which tool calls need. One
+slot, because `llama-server`'s default splits the context across several
+and shrinks one request's context without a word; requests to one GGUF
+model run one at a time, waiting in `llama-server`'s queue, as in-process
+GGUF does.
+
+**The context.** llama.cpp allocates the cache for the whole context at
+load, so a fixed size is either too small (32,768 used to be fixed, and a
+coding agent's first turn passed it) or, at the model's trained length,
+more than memory. `--fit on` starts from the length in the GGUF file and
+lowers it until weights, cache and compute buffers fit, keeping
+`--fit-target` MiB free. It works the per-token cost out for every
+architecture (a Qwen3-Next-style model keeps a cache in 12 of 48 layers,
+24 KB a token; a dense 8B, 128 KB), which Agency could not.
+
+Things that are easy to get wrong:
+
+- **llama.cpp's "free" on Metal is its whole GPU limit,** about 75% of
+  memory, with nothing subtracted for other processes (measured: 18,185
+  MiB "free" of an 18,186 MiB limit with apps open). So `fitTargetMiB`
+  makes the margin `deviceFree - (available - reserve)`: llama.cpp may use
+  what `availableMemory()` (vm_stat) says is free, less `memoryReserve`,
+  the same room `makeRoom` gives a lazy load. That covers other apps,
+  other models and their caches. `deviceFree` comes from `llama-server
+  --list-devices`, read once by the locator's probe: it is the same for
+  every new process. Off macOS, a GPU has memory of its own that llama.cpp
+  measures itself, and the margin is its default 1,024 MiB.
+- **`-c` turns fit off for the context.** Fit adjusts only arguments that
+  are not set; with `-c N` too big it moves layers to the CPU instead,
+  which on a Mac frees nothing and runs slower, with no error. So
+  `maxContext` is documented as a way to ask for less. It is per model
+  (an entry's `maxContext`, else the config's, else `--max-context`)
+  because two GGUF models need it: the first to load otherwise sizes its
+  cache to nearly all the memory.
+- **`--fit` is passed although recent builds default it on.** The probe
+  refuses a `llama-server` whose `--help` lacks it, with "update
+  llama.cpp", rather than start one with no size, which would reserve the
+  model's whole trained context. A program that cannot run fails the same
+  probe.
+- **The context a model got is read once, when it is ready,** from
+  `/props` (`default_generation_settings.n_ctx`, build 12774) into the
+  serve's `learned` record, logged, and reported by `GET
+  /v1/models/{model}` through the plan's `facts`. Null until the first
+  load. It is the context of the latest load, which another load may size
+  differently.
+- **In-process GGUF still gets 32,768** (smoltalk-llama-cpp's own
+  maximum). The same model now gets more served than in process.
 
 Most requests name no reply length: smoltalk sends one only when a call
 sets `maxTokens`. The front door gives such a request `max_tokens` equal

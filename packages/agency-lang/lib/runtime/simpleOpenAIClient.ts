@@ -1,3 +1,4 @@
+import { ToolCall, promptResult } from "smoltalk";
 import type { PromptResult, StreamChunk, TokenUsage, CostEstimate } from "smoltalk";
 import type { Result } from "smoltalk";
 import { DEFAULT_EMBEDDING_MODEL } from "../constants.js";
@@ -5,8 +6,12 @@ import { DEFAULT_MODEL } from "@/config/config.js";
 import type { HostNetwork } from "../host/host.js";
 import { currentHost } from "./currentHost.js";
 
-import type { EmbedConfig, EmbedResult, LLMClient, PromptConfig, ToolCall } from "./llmClient.js";
+import type { EmbedConfig, EmbedResult, LLMClient, PromptConfig } from "./llmClient.js";
 
+/** An `LLMClient` that calls OpenAI's Responses API with `fetch`, without
+ *  smoltalk's provider clients. smoltalk's messages still do the conversion:
+ *  each one turns itself into Responses API input items, so a tool call and
+ *  its result keep their shared `call_id`. */
 export class SimpleOpenAIClient implements LLMClient {
   private apiKey: string;
   private defaultModel: string;
@@ -31,7 +36,7 @@ export class SimpleOpenAIClient implements LLMClient {
     const body = this.buildRequestBody(config, model);
 
     try {
-      const response = await this.network.fetch("https://api.openai.com/v1/chat/completions", {
+      const response = await this.network.fetch("https://api.openai.com/v1/responses", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -47,18 +52,17 @@ export class SimpleOpenAIClient implements LLMClient {
       }
 
       const data = await response.json();
-      const choice = data.choices?.[0];
-      const output = choice?.message?.content || "";
+      const items: any[] = data.output || [];
 
       return {
         success: true,
-        value: {
-          output,
-          toolCalls: this.extractToolCalls(choice),
+        value: promptResult({
+          output: this.extractText(items),
+          toolCalls: this.extractToolCalls(items),
           usage: this.extractUsage(data),
           cost: { inputCost: 0, outputCost: 0, totalCost: 0, currency: "USD" } as CostEstimate,
           model,
-        } as PromptResult,
+        }),
       };
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -109,36 +113,25 @@ export class SimpleOpenAIClient implements LLMClient {
   }
 
   private buildRequestBody(config: PromptConfig, model: string): any {
-    const messages = (config.messages || []).map((m: any) => {
-      const json = typeof m.toJSON === "function" ? m.toJSON() : m;
-      return {
-        role: json.role,
-        content: json.content,
-        ...(json.tool_calls ? { tool_calls: json.tool_calls } : {}),
-        ...(json.tool_call_id ? { tool_call_id: json.tool_call_id } : {}),
-      };
-    });
+    const input = (config.messages || []).flatMap((m) => m.toOpenAIResponseInputItem());
+    const body: any = { model, input };
 
-    const body: any = { model, messages };
-
-    if (config.maxTokens) body.max_tokens = config.maxTokens;
+    if (config.maxTokens) body.max_output_tokens = config.maxTokens;
     if (config.temperature !== undefined) body.temperature = config.temperature;
 
     if (config.tools && config.tools.length > 0) {
-      body.tools = config.tools.map((t: any) => ({
+      body.tools = config.tools.map((t) => ({
         type: "function",
-        function: {
-          name: t.name,
-          description: t.description || "",
-          parameters: t.schema.toJSONSchema(),
-        },
+        name: t.name,
+        description: t.description || "",
+        parameters: t.schema.toJSONSchema(),
       }));
     }
 
     if (config.responseFormat) {
-      body.response_format = {
-        type: "json_schema",
-        json_schema: {
+      body.text = {
+        format: {
+          type: "json_schema",
           name: "response",
           schema: config.responseFormat.toJSONSchema(),
           strict: true,
@@ -149,22 +142,31 @@ export class SimpleOpenAIClient implements LLMClient {
     return body;
   }
 
-  private extractToolCalls(choice: any): ToolCall[] {
-    return (choice?.message?.tool_calls || []).map((tc: any) => {
-      let args: Record<string, any> = {};
-      try {
-        args = JSON.parse(tc.function.arguments);
-      } catch {}
-      return { id: tc.id, name: tc.function.name, arguments: args };
-    });
+  /** The reply's text: every `output_text` part of its `message` items. */
+  private extractText(items: any[]): string {
+    return items
+      .filter((item) => item.type === "message")
+      .flatMap((item) => item.content || [])
+      .filter((part: any) => part.type === "output_text")
+      .map((part: any) => part.text)
+      .join("");
+  }
+
+  /** smoltalk `ToolCall` objects, not plain ones: the runtime keeps them on
+   *  the assistant message and serializes them with their own methods. The
+   *  constructor parses the JSON `arguments` string. */
+  private extractToolCalls(items: any[]): ToolCall[] {
+    return items
+      .filter((item) => item.type === "function_call")
+      .map((item) => new ToolCall(item.call_id, item.name, item.arguments));
   }
 
   private extractUsage(data: any): TokenUsage {
     if (data.usage) {
       return {
-        inputTokens: data.usage.prompt_tokens || 0,
-        outputTokens: data.usage.completion_tokens || 0,
-        cachedInputTokens: 0,
+        inputTokens: data.usage.input_tokens || 0,
+        outputTokens: data.usage.output_tokens || 0,
+        cachedInputTokens: data.usage.input_tokens_details?.cached_tokens || 0,
         totalTokens: data.usage.total_tokens || 0,
       };
     }

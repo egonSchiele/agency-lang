@@ -1070,7 +1070,7 @@ export function applyCliFlags(config: AgencyConfig, flags: CliFlags, input?: str
  *  one, and the provider it routes through. The provider is named rather than
  *  inferred because the inferred route for an OpenAI model is the base "openai"
  *  client, which has no hosted web search; "openai-responses" does. */
-export const DEFAULT_MODEL = "gpt-5-mini";
+export const DEFAULT_MODEL = "gpt-6-luna";
 export const DEFAULT_PROVIDER = "openai-responses";
 
 /** The model and provider a `client` block selects, over a fallback. A

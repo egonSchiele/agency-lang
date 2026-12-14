@@ -1,0 +1,4 @@
+[
+  { "toolCall": { "name": "secretWord", "args": {} } },
+  { "return": "The word is periwinkle-42." }
+]

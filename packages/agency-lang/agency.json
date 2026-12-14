@@ -7,7 +7,7 @@
   },
   "client": {
     "logLevel": "warn",
-    "defaultModel": "gpt-5-mini",
+    "defaultModel": "gpt-6-luna",
     "defaultProvider": "openai-responses"
   },
   "typechecker": {

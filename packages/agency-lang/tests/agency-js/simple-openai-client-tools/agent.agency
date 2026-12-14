@@ -1,0 +1,11 @@
+def secretWord(): string {
+  """Return today's secret word."""
+  return "periwinkle-42"
+}
+
+// The model can only name the word if the tool ran and its result reached
+// the model in a second request.
+node main() {
+  const answer: string = llm("Call the secretWord tool, then reply with the word it returned.", tools: [secretWord])
+  return { usedResult: answer =~ re/periwinkle-42/ }
+}

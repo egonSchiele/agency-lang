@@ -114,6 +114,57 @@ the normal policy (two retries with backoff) instead of failing at once. A
 400 that names the field it rejected, such as `messages.1.content: ...`, is
 still terminal.
 
+### A used-up allowance, and the error's code
+
+A `429` usually means "slow down", and Agency retries it. OpenAI's
+`insufficient_quota`, and a ChatGPT plan's
+`subscription_sharing_usage_limit_exceeded`, are also `429`s, but no wait
+fixes them. Since smoltalk 0.23.0 both are `SmolQuotaError`;
+`normalizeError` turns that into `kind: "quota"`, which the classifier
+treats as terminal, so the call fails on the first attempt.
+
+`normalizeError` also copies the provider's `code` and `param` from the
+`SmolError`. When a call gives up (a terminal error, or retries that ran
+out), `runWithRetry` throws an `LLMCallError` (`lib/runtime/errors.ts`)
+with the call's message and, as `data`, `attempts`, `status`, `kind`,
+`code` and `param`. The catch ladder (`__tryCall`, `runtimeFailure`) puts
+that `data` on the Failure, so Agency code can branch on it:
+`if (isFailure(r) && r.data.kind == "quota")`. Every Failure already has a
+`data` object, and a runtime failure's is otherwise empty, so no other
+failure changes. Only `LLMCallError` is copied: many library errors have a
+`.data` field that was never meant for the program.
+
+`runWithRetry` also fires the `onLLMError` callback with the same fields
+and the message, for an app that watches every call without changing its
+Agency code. Events are not tied to failures: when two calls run at once
+(a `fork`, parallel tool calls, a subagent), two events can't be matched
+to their two failures. To act on one call, read its Failure.
+
+## ChatGPT subscriptions
+
+smoltalk's `openai-subscription` provider is OpenAI's Responses API paid
+from the user's ChatGPT plan, with the user's OAuth access token in place of
+an API key. Agency's only part is getting the token to it:
+`PROVIDER_TOKEN_VARIABLES` (`lib/runtime/llmClient.ts`) maps the
+`openAiSubscription` slot to `OPENAI_SUBSCRIPTION_TOKEN`, and
+`apiKeysFromSettings` reads it from the run's host on every call, with the
+keys.
+
+It is kept apart from `PROVIDER_KEY_VARIABLES` on purpose:
+
+- **It is never baked.** The compiler bakes each key variable into the
+  generated module at load (`buildSmoltalkDefaults`), and a baked value wins
+  over the host's. The token expires after an hour, and the app that signed
+  the user in replaces it, so the host's fresh one must win.
+- **It is not an API key.** `std::apiKeys` loads and saves the variables in
+  `PROVIDER_KEY_VARIABLES` in the keyring. A token there would be stale
+  within the hour.
+
+The test that checks Agency's variables against smoltalk's `resolveApiKey`
+compares both tables together. Everything else about the provider (the
+pinned address, the fields it leaves out, streaming, no cost) is in
+smoltalk.
+
 ## What an OpenRouter call records
 
 OpenRouter passes each call on to one of several companies that host the model. Its reply names that company in a top-level `provider` field (for example `"OpenInference"`), and a reasoning model's thinking arrives as plain text in `message.reasoning`. smoltalk puts these on the result as `servedBy` and `reasoning`.

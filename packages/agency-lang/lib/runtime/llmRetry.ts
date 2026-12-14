@@ -59,6 +59,9 @@ export function classifyLlmError(err: unknown, normalized: NormalizedLLMError): 
       case "contextWindow":
       case "structuredOutput":
       case "auth":
+      // A used-up allowance or credit often comes as a 429, but retrying
+      // can't help until the account holder adds credit or raises a limit.
+      case "quota":
         return { kind: "terminal", detail: normalized.message };
       case "requestTimeout":
         // The provider SDK's own request timeout — the request didn't

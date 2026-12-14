@@ -13,11 +13,15 @@ import { AgencyFunction } from "./agencyFunction.js";
 import { assertUsable, callPlain, RunInUseError, withChildRun, type Run } from "./asyncContext.js";
 import { CALLBACK_PAYLOAD_LIMIT, sendCallbackToParent } from "./callbackForwarding.js";
 import { parentOf } from "./runParent.js";
-import { AgencyAbort, RunControlSignal } from "./errors.js";
+import { AgencyAbort, RunControlSignal, type LLMCallErrorData } from "./errors.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { CheckpointJSON, TraceEvent } from "./trace/types.js";
 import type { RunNodeResult } from "./types.js";
+
+/** What `onLLMError` gets: the failed call's `data`, which its Failure
+ *  also carries, and the message it fails with. */
+export type LLMErrorEvent = LLMCallErrorData & { message: string };
 
 /** Where a streamed chunk came from. `callId` is new for each streaming
  *  model call, a retry included. `threadId` is the call's thread in the
@@ -86,6 +90,13 @@ export type CallbackMap = {
     detail: string;
   };
   onLLMTimeout: { limitMs: number; attempt: number };
+  /** An LLM call gave up: the provider's error can't be retried, or the
+   *  retries ran out. Not fired for a cancel. The call's Failure carries
+   *  the same fields in `data`; this is for an app that watches every call
+   *  without changing its Agency code, such as for logs. Events are not
+   *  tied to failures: when calls run at once, two events can't be matched
+   *  to their two failures. To act on one call, read its Failure. */
+  onLLMError: LLMErrorEvent;
   onStream: StreamSource & StreamEvent;
   onTrace: TraceEvent;
   /** One statement checkpoint on the top-level stack, fired from `debugStep`

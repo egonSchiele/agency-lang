@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isAbortError, readCause, RunControlSignal } from "./errors.js";
+import { failureDataFor, isAbortError, readCause, RunControlSignal } from "./errors.js";
 import { truncate } from "./truncate.js";
 import { isPlainObject } from "../utils/isPlainObject.js";
 import { isAborted, type AbortLog } from "./abortedResult.js";
@@ -204,9 +204,11 @@ export function failure(
  *  exception converted at a function boundary, a rejected interrupt, a tool
  *  that crashed. None of these carry user data. Most are written from
  *  templates the compiler does not check, which is why they get an entry point
- *  with no positional slot to get wrong. Pass the raw error; it coerces. */
+ *  with no positional slot to get wrong. Pass the raw error; it coerces.
+ *  A failed LLM call is the one error that carries data: its
+ *  classification (see `failureDataFor`). */
 export function runtimeFailure(error: unknown, opts: FailureOpts): ResultFailure {
-  return failure(error, null, opts);
+  return failure(error, failureDataFor(error), opts);
 }
 
 /** A Result that imported TypeScript built by hand, rather than by calling
@@ -390,7 +392,7 @@ export async function __tryCall(
     // the `guardCause?.kind === "guardTrip"` branch above already converts it
     // (reading the same dimension/limit/spent off the cause). That branch is
     // the single place a guard trip becomes a Failure.
-    return failure(error, null, opts);
+    return failure(error, failureDataFor(error), opts);
   }
 }
 

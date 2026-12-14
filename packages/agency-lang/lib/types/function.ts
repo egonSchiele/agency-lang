@@ -276,6 +276,7 @@ export const VALID_CALLBACK_NAMES = [
   "onThreadEnd",
   "onLLMRetry",
   "onLLMTimeout",
+  "onLLMError",
 ] as const;
 
 export type CallbackName = (typeof VALID_CALLBACK_NAMES)[number];

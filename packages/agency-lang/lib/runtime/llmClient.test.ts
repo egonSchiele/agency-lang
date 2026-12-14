@@ -13,9 +13,11 @@ import {
   SmolRateLimitError,
   SmolOverloadedError,
   SmolAuthError,
+  SmolQuotaError,
 } from "smoltalk";
 import {
   PROVIDER_KEY_VARIABLES,
+  PROVIDER_TOKEN_VARIABLES,
   SmoltalkClient,
   apiKeysFromSettings,
   toSmolConfig,
@@ -47,6 +49,27 @@ describe("SmoltalkClient.normalizeError", () => {
     );
     expect(client.normalizeError(new SmolTimeoutError("timed out")).kind).toBe("requestTimeout");
     expect(client.normalizeError(new SmolAuthError("bad key")).kind).toBe("auth");
+  });
+
+  it("maps a used-up allowance to quota, even though it is a 429", () => {
+    const err = new SmolQuotaError("You exceeded your current quota.", {
+      status: 429,
+      code: "insufficient_quota",
+    });
+    const n = client.normalizeError(err);
+    expect(n.kind).toBe("quota");
+    expect(n.status).toBe(429);
+  });
+
+  it("keeps the provider's code and param", () => {
+    const err = new SmolError("Unsupported tool.", {
+      status: 400,
+      code: "subscription_sharing_unsupported_capability",
+      param: "tools",
+    });
+    const n = client.normalizeError(err);
+    expect(n.code).toBe("subscription_sharing_unsupported_capability");
+    expect(n.param).toBe("tools");
   });
 
   it("maps typed retryable errors to a kind", () => {
@@ -168,6 +191,20 @@ describe("apiKeysFromSettings", () => {
     expect(apiKeysFromSettings(host.settings)).toEqual({});
   });
 
+  it("reads the ChatGPT subscription token into its own slot, apart from the API key", () => {
+    const host = memoryHost({
+      variables: { OPENAI_API_KEY: "o-1", OPENAI_SUBSCRIPTION_TOKEN: "token-1" },
+    });
+    expect(apiKeysFromSettings(host.settings)).toEqual({
+      openAi: "o-1",
+      openAiSubscription: "token-1",
+    });
+  });
+
+  it("keeps the token out of the key table, so it is never baked or saved as a key", () => {
+    expect(Object.values(PROVIDER_KEY_VARIABLES)).not.toContain("OPENAI_SUBSCRIPTION_TOKEN");
+  });
+
   // smoltalk's resolveApiKey (dist/util/provider.js) pairs each slot with
   // the variable it falls back to: `k?.google || env("GEMINI_API_KEY")`.
   // Read those pairs out of the installed copy, so a provider smoltalk adds
@@ -181,7 +218,7 @@ describe("apiKeysFromSettings", () => {
       pairs[match[1]] = match[2];
     }
     expect(Object.keys(pairs).length).toBeGreaterThan(0);
-    expect(PROVIDER_KEY_VARIABLES).toEqual(pairs);
+    expect({ ...PROVIDER_KEY_VARIABLES, ...PROVIDER_TOKEN_VARIABLES }).toEqual(pairs);
   });
 });
 

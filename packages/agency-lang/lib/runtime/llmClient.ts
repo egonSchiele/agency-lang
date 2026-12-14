@@ -137,8 +137,10 @@ export type NormalizedLLMError = {
   /** Provider classifications the client recognizes. All are provider-neutral;
    *  a custom client can populate any subset. Retryable: `rateLimit`,
    *  `overloaded`, `requestTimeout`. Terminal: `contentPolicy`,
-   *  `contextWindow`, `structuredOutput`, `auth`. Undefined for unclassified
-   *  errors — agency falls back to `status`, then `message`. */
+   *  `contextWindow`, `structuredOutput`, `auth`, `quota` (the account's
+   *  allowance or credit is used up: often a 429, but waiting won't help).
+   *  Undefined for unclassified errors — agency falls back to `status`,
+   *  then `message`. */
   kind?:
     | "contentPolicy"
     | "contextWindow"
@@ -146,7 +148,13 @@ export type NormalizedLLMError = {
     | "requestTimeout"
     | "rateLimit"
     | "overloaded"
-    | "auth";
+    | "auth"
+    | "quota";
+  /** The provider's machine-readable error code, such as OpenAI's
+   *  `insufficient_quota`, so an app can pick the right recovery. */
+  code?: string;
+  /** The request field the provider blamed, when it named one. */
+  param?: string;
   /** Human-readable message (always present). */
   message: string;
 };
@@ -226,13 +234,26 @@ export const PROVIDER_KEY_VARIABLES: Record<string, string> = {
   typesafe: "TYPESAFE_API_KEY",
 };
 
-/** The keys the host's settings hold, as smoltalk's `apiKey` map. A
- *  variable that is unset or empty leaves its slot out, so a key the
- *  caller passed is never shadowed by nothing. */
+/** Short-lived credentials, by the slot they fill in smoltalk's `apiKey`
+ *  map. `openAiSubscription` is a ChatGPT access token for the
+ *  `openai-subscription` provider; it lasts an hour, and the app that signed
+ *  the user in refreshes it. Each is read from the run's host on every call,
+ *  like a key. Unlike a key, it is never baked into a compiled module (a
+ *  baked token would win over the host's fresh one and expire) and never
+ *  saved in the keyring as an API key, so it is kept out of
+ *  `PROVIDER_KEY_VARIABLES`. */
+export const PROVIDER_TOKEN_VARIABLES: Record<string, string> = {
+  openAiSubscription: "OPENAI_SUBSCRIPTION_TOKEN",
+};
+
+/** The keys and tokens the host's settings hold, as smoltalk's `apiKey`
+ *  map. A variable that is unset or empty leaves its slot out, so a key
+ *  the caller passed is never shadowed by nothing. */
 export function apiKeysFromSettings(settings: HostSettings): NonNullable<SmolConfig["apiKey"]> {
+  const variables = { ...PROVIDER_KEY_VARIABLES, ...PROVIDER_TOKEN_VARIABLES };
   const keys: Record<string, string> = {};
-  for (const slot of Object.keys(PROVIDER_KEY_VARIABLES)) {
-    const value = settings.read(PROVIDER_KEY_VARIABLES[slot]);
+  for (const slot of Object.keys(variables)) {
+    const value = settings.read(variables[slot]);
     if (value) {
       keys[slot] = value;
     }
@@ -409,7 +430,15 @@ export class SmoltalkClient implements LLMClient {
     if (err.retryAfterMs !== undefined) {
       normalized.retryAfterMs = err.retryAfterMs;
     }
-    if (err instanceof smoltalk.SmolContentPolicyError) {
+    if (err.code !== undefined) {
+      normalized.code = err.code;
+    }
+    if (err.param !== undefined) {
+      normalized.param = err.param;
+    }
+    if (err instanceof smoltalk.SmolQuotaError) {
+      normalized.kind = "quota";
+    } else if (err instanceof smoltalk.SmolContentPolicyError) {
       normalized.kind = "contentPolicy";
     } else if (err instanceof smoltalk.SmolContextWindowExceededError) {
       normalized.kind = "contextWindow";

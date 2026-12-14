@@ -12,7 +12,7 @@ import {
   TIER_SUFFIX,
   MAX_TOOL_FAILURES,
 } from "./toolInvocation.js";
-import { AgencyCancelledError, makeAbortCause, readCause } from "./errors.js";
+import { AgencyCancelledError, LLMCallError, makeAbortCause, readCause } from "./errors.js";
 import { RuntimeContext } from "./state/context.js";
 import { meteredDispatch } from "./recordPaidUsage.js";
 import type { GraphState } from "./types.js";
@@ -362,7 +362,7 @@ describe("runWithRetry", () => {
     backoff: { initial: 1, factor: 2, max: 10 },
     validationRetries: 0,
   };
-  const noHooks = { onRetry: async () => {}, onTimeout: async () => {} };
+  const noHooks = { onRetry: async () => {}, onTimeout: async () => {}, onError: async () => {} };
   // Test normalizer: read status off a SmolError, else just the message.
   const normalize = (err: unknown) => {
     if (err instanceof SmolError && err.status !== undefined) {
@@ -390,6 +390,7 @@ describe("runWithRetry", () => {
         fired.push(d);
       },
       onTimeout: async () => {},
+      onError: async () => {},
     };
 
     const result = await _internal.runWithRetry(dispatch, policy, undefined, hooks, normalize);
@@ -398,6 +399,66 @@ describe("runWithRetry", () => {
     expect(fired.map((f) => f.reason)).toEqual(["connectionLost", "connectionLost"]);
     expect(fired[0]).toMatchObject({ attempt: 1, maxRetries: 2 });
     expect(fired[1].delayMs).toBeGreaterThanOrEqual(fired[0].delayMs);
+  });
+
+  it("throws a terminal error with the provider's kind and code, and fires onError with them", async () => {
+    const events: unknown[] = [];
+    const hooks = {
+      ...noHooks,
+      onError: (event: unknown) => {
+        events.push(event);
+      },
+    };
+    const quota = new SmolError("Usage limit reached.", { status: 429 });
+    const dispatch = async () => {
+      throw quota;
+    };
+    const normalizeQuota = () => ({
+      kind: "quota" as const,
+      status: 429,
+      code: "subscription_sharing_usage_limit_exceeded",
+      message: "Usage limit reached.",
+    });
+    const thrown = await _internal
+      .runWithRetry(dispatch, policy, undefined, hooks, normalizeQuota)
+      .catch((err: unknown) => err);
+    expect(thrown).toBeInstanceOf(LLMCallError);
+    expect((thrown as LLMCallError).message).toBe("Usage limit reached.");
+    expect((thrown as LLMCallError).cause).toBe(quota);
+    expect((thrown as LLMCallError).data).toMatchObject({
+      attempts: 1,
+      kind: "quota",
+      code: "subscription_sharing_usage_limit_exceeded",
+    });
+    expect(events).toEqual([
+      {
+        attempts: 1,
+        message: "Usage limit reached.",
+        status: 429,
+        kind: "quota",
+        code: "subscription_sharing_usage_limit_exceeded",
+        param: undefined,
+      },
+    ]);
+  });
+
+  it("fires onError once when the retries run out", async () => {
+    const events: Array<{ attempts: number; message: string }> = [];
+    const hooks = {
+      ...noHooks,
+      onError: (event: { attempts: number; message: string }) => {
+        events.push(event);
+      },
+    };
+    const dispatch = async () => {
+      throw new SmolError("503", { status: 503 });
+    };
+    await expect(
+      _internal.runWithRetry(dispatch, policy, undefined, hooks, normalize),
+    ).rejects.toThrow(/after 3 attempts/);
+    expect(events).toHaveLength(1);
+    expect(events[0].attempts).toBe(3);
+    expect(events[0].message).toMatch(/after 3 attempts/);
   });
 
   it("rethrows a terminal circular-schema 400 ENRICHED (wiring for enrichSchemaLimitationError)", async () => {
@@ -437,6 +498,7 @@ describe("runWithRetry", () => {
         ac.abort(new AgencyCancelledError(undefined, makeAbortCause({ kind: "userInterrupt" })));
       },
       onTimeout: async () => {},
+      onError: async () => {},
     };
 
     const promise = _internal.runWithRetry(dispatch, policy, ac.signal, hooks, normalize);
@@ -463,6 +525,7 @@ describe("runWithRetry", () => {
       onTimeout: () => {
         timeouts += 1;
       },
+      onError: async () => {},
     };
 
     const promise = _internal.runWithRetry(dispatch, timeoutPolicy, undefined, hooks, normalize);
@@ -496,6 +559,7 @@ describe("runWithRetry", () => {
       onTimeout: () => {
         order.push("timeout");
       },
+      onError: async () => {},
     };
     const timeoutPolicy = {
       retries: 1,

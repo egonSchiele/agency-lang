@@ -72,11 +72,20 @@ export type FlagSpec = {
   /** The word after a valued flag is its value whatever it starts with,
    as gh's flag parser reads it: `--body '- fixed the bug'`. Off unless a
    table turns it on: most programs read a leading dash as an option. */
-  dashValues?: boolean
+  dashValues?: boolean;
+  /** Other spellings of a flag in this table, each with the spelling the
+   table lists: `--ignore-case` is `i`, and `--color=auto` is
+   `--color=never`. A key is a flag as written, or a long flag's name,
+   whose value is then kept. */
+  aliases?: Record<string, string>;
+  /** Take a long flag's unquoted glob value (`--include=*.ts`) as that
+   text. Only for a command safeBash writes again, with the value quoted:
+   in a command that runs as written, bash may expand the word first. */
+  globValues?: boolean
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1031))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1048))
 
 ### FlagValue
 
@@ -92,7 +101,7 @@ export type FlagValue = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1065))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1091))
 
 ### SplitArgs
 
@@ -103,14 +112,11 @@ A command's arguments checked against a FlagSpec.
 export type SplitArgs = {
   plain: string[];
   values: FlagValue[];
-  positionals: Word[];
-  /** Whether a flag came after the first positional, which a table
-   without `optionsFirst` allows. */
-  lateFlag: boolean
+  positionals: Word[]
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1071))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1097))
 
 ### ReadVerb
 
@@ -131,7 +137,7 @@ export type ReadVerb = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1893))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2008))
 
 ### ListWalk
 
@@ -142,7 +148,7 @@ Whether a listing walks the tree always, or only when given -R.
 export type ListWalk = "always" | "withR"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2507))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2637))
 
 ### FileArgument
 
@@ -155,7 +161,7 @@ What a listing verb does with a path that names a file: list the
 export type FileArgument = "folder" | "refuse"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2511))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2641))
 
 ### ListVerb
 
@@ -175,21 +181,7 @@ export type ListVerb = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2515))
-
-### FlatCommand
-
-A flattened simple command and whether a pipe supplies its input.
-
-```ts
-/** A flattened simple command and whether a pipe supplies its input. */
-export type FlatCommand = {
-  command: SimpleCommand;
-  readsStdin: boolean
-}
-```
-
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L5838))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2645))
 
 ### SafeBashEffects
 
@@ -202,7 +194,7 @@ Every effect `safeBash` can raise. `startJob` raises the same ones,
 export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::github::issueComment, std::github::prReview, std::github::prApprove, std::github::issueCreate, std::github::runGet, std::github::runLog, std::github::runJobs, std::github::runList, std::github::checkRunAnnotations, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7313))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7472))
 
 ### JobHandle
 
@@ -224,7 +216,7 @@ export type JobHandle = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7790))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7955))
 
 ### ShellStart
 
@@ -239,7 +231,7 @@ export type ShellStart =
   | { ran: "foreground"; output: string }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7799))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7964))
 
 ### CommandJudge
 
@@ -259,7 +251,7 @@ export type CommandJudge = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7930))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8095))
 
 ## Constants
 
@@ -269,36 +261,34 @@ The grep flags safeBash can describe exactly. An allowlist: it has to
  hold for GNU grep (Linux), BSD grep (macOS), and a grep a user put on
  their PATH such as ugrep, because the bash path runs whichever grep the
  shell finds. Left out on purpose, so a grep using
- one asks std::bash:
- - `-R`: GNU grep follows every symlink below the path.
+ one has no rule:
  - `-f`, `--exclude-from`, `--include-from` read another file.
- - `-m` counts per file, and the payload's maxResults is a total.
  - `-P` is missing from BSD grep.
- - `-z`, `-d`, `-D` mean different things in different greps.
+ - `-z`, `-Z`, `-b`, `-d`, `-D` mean different things in different greps.
  - ugrep's `--filter` runs a program and `--save-config` writes a file.
- - The long spellings of short flags (`--recursive`, `--ignore-case`).
- `--include`, `--exclude`, and `--exclude-dir` only narrow what grep
- reads. A flag may come after a path because safeBash writes a search's
- flags first; a grep that reads a pipe runs as written, so `readGrep`
- refuses a late flag there.
+ `-R` runs as `-r`: GNU grep's `-R` follows every symlink below the path,
+ and the search that was approved follows none. `-m`, `--include`,
+ `--exclude`, and `--exclude-dir` only narrow what grep reads or prints.
+ safeBash writes every grep again with its flags first and its values
+ quoted, so a flag may come after a path and a value may be an unquoted
+ glob.
 
 ```ts
 /** The grep flags safeBash can describe exactly. An allowlist: it has to
  hold for GNU grep (Linux), BSD grep (macOS), and a grep a user put on
  their PATH such as ugrep, because the bash path runs whichever grep the
  shell finds. Left out on purpose, so a grep using
- one asks std::bash:
- - `-R`: GNU grep follows every symlink below the path.
+ one has no rule:
  - `-f`, `--exclude-from`, `--include-from` read another file.
- - `-m` counts per file, and the payload's maxResults is a total.
  - `-P` is missing from BSD grep.
- - `-z`, `-d`, `-D` mean different things in different greps.
+ - `-z`, `-Z`, `-b`, `-d`, `-D` mean different things in different greps.
  - ugrep's `--filter` runs a program and `--save-config` writes a file.
- - The long spellings of short flags (`--recursive`, `--ignore-case`).
- `--include`, `--exclude`, and `--exclude-dir` only narrow what grep
- reads. A flag may come after a path because safeBash writes a search's
- flags first; a grep that reads a pipe runs as written, so `readGrep`
- refuses a late flag there. */
+ `-R` runs as `-r`: GNU grep's `-R` follows every symlink below the path,
+ and the search that was approved follows none. `-m`, `--include`,
+ `--exclude`, and `--exclude-dir` only narrow what grep reads or prints.
+ safeBash writes every grep again with its flags first and its values
+ quoted, so a flag may come after a path and a value may be an unquoted
+ glob. */
 export static const GREP_FLAGS: FlagSpec = {
   plain: [
     "n",
@@ -306,7 +296,12 @@ export static const GREP_FLAGS: FlagSpec = {
     "i",
     "w",
     "l",
+    "L",
     "v",
+    "x",
+    "q",
+    "a",
+    "I",
     "E",
     "F",
     "c",
@@ -316,16 +311,19 @@ export static const GREP_FLAGS: FlagSpec = {
     "s",
     "--color=never",
   ],
-  valued: ["e", "A", "B", "C", "--include", "--exclude", "--exclude-dir"],
+  valued: ["e", "m", "A", "B", "C", "--include", "--exclude", "--exclude-dir"],
   optionsFirst: false,
+  digitFlag: "C",
   quotedValues: true,
-  repeatable: ["--include", "--exclude", "--exclude-dir"]
+  repeatable: ["e", "--include", "--exclude", "--exclude-dir"],
+  aliases: GREP_ALIASES,
+  globValues: true
 }
 ```
 
 **Type:** [FlagSpec](#flagspec)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1104))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1160))
 
 ### READ_VERBS
 
@@ -511,7 +509,7 @@ export static const READ_VERBS: Record<string, ReadVerb> = {
 
 **Type:** `Record<string, ReadVerb>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L1917))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2032))
 
 ### LIST_VERBS
 
@@ -601,7 +599,7 @@ export static const LIST_VERBS: Record<string, ListVerb> = {
 
 **Type:** `Record<string, ListVerb>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2536))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L2666))
 
 ## Functions
 
@@ -632,7 +630,7 @@ Classify the approvals needed by one simple command.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L397))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L413))
 
 ### outcomeOf
 
@@ -650,7 +648,7 @@ Name a plan's outcome: refuse, shellFree, agency, narrow, or broad.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L5808))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L5973))
 
 ### planFor
 
@@ -672,7 +670,7 @@ Plan approvals and execution for Bash source without running the command.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L6097))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L6256))
 
 ### removeRefusal
 
@@ -693,7 +691,7 @@ Why an rm or rmdir is refused, or an empty string when it is not: a target that 
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7036))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7195))
 
 ### isRefused
 
@@ -711,7 +709,7 @@ Check whether a command matches an explicitly refused destructive spelling.
 
 **Returns:** `boolean`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7117))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7276))
 
 ### bashParser
 
@@ -729,7 +727,7 @@ Parse a string of bash code into an AST.
 
 **Returns:** `Result<BashAST>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7215))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7374))
 
 ### resolveCwd
 
@@ -747,7 +745,7 @@ Use the requested directory, then the agent directory, then the process director
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7241))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7400))
 
 ### safeBash
 
@@ -797,7 +795,7 @@ Run Bash commands after approval of the actions they perform.
 
 **Needs:** `fileRead`, `subprocess`, `env`, `fileWrite`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7315))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7474))
 
 ### leaveReasonOf
 
@@ -820,7 +818,7 @@ The reason a line leaves the sandbox by itself, or "" when it stays in.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7400))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7559))
 
 ### startJob
 
@@ -858,7 +856,7 @@ Start a shell command in the background and return its job id at once, while the
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7757))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7922))
 
 ### startShellJob
 
@@ -900,4 +898,4 @@ Start a shell command as a detached job, after asking the approvals running it i
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7804))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L7969))

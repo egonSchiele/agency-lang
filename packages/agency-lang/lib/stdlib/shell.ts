@@ -327,7 +327,7 @@ const DEFAULT_LS_MAX_RESULTS = 1000;
  *  and followed no further. The program's own allow-list is checked
  *  against the path being walked, `target` under the root, so
  *  `allowedPaths: ["/tmp/file"]` still admits exactly that file. */
-async function approvedRoot(
+export async function approvedRoot(
   host: Host,
   rootDir: string,
   target: string,
@@ -464,11 +464,18 @@ type WalkOptions = {
   /** Skip what these file limits refuse, and don't enter a refused folder.
    * Null or missing: no limits. */
   limits?: RealLimits | null;
+  /** Called with the name of each entry `limits` refuse. */
+  onRefused?: (name: string) => void;
+  /** The names to skip in place of SKIP_DIRS. */
+  skipped?: string[];
 };
 
 /** The file limits a search keeps to, made real, or null when there are
  *  none, so a search with no limits does exactly what it did before. */
-async function searchLimits(limits: FileLimits, baseDir: string): Promise<RealLimits | null> {
+export async function searchLimits(
+  limits: FileLimits,
+  baseDir: string,
+): Promise<RealLimits | null> {
   return hasFileLimits(limits) ? realLimitsAt(limits, baseDir) : null;
 }
 
@@ -587,7 +594,7 @@ async function startIgnoreFiles(walkRoot: WalkRoot, dir: string): Promise<Gitign
 /** Walk `dir` under the approved root. A `dir` that is itself a symlink
  *  below the root is refused before the walk starts; a missing `dir`
  *  yields nothing. */
-async function walkDir(
+export async function walkDir(
   host: Host,
   approved: Root,
   dir: string,
@@ -595,6 +602,7 @@ async function walkDir(
   options: WalkOptions = {},
 ): Promise<void> {
   await host.files.resolvePath(approved, dir);
+  const skipped = options.skipped ?? _skipDirNames();
   const walkRoot: WalkRoot = { host, approved, base: await host.files.resolvePath(approved, ".") };
   // `scoped` holds the .gitignore files that apply to the entries of `rel`,
   // its own included, outermost first: a deeper file's rules refine a
@@ -610,14 +618,17 @@ async function walkDir(
       return true;
     }
     for (const entry of entries) {
-      if (SKIP_DIRS.has(entry.name)) continue;
+      if (skipped.includes(entry.name)) continue;
       const entryRel = joinRel(rel, entry.name);
       // Already a real path: the root is fixed and the walk never follows
       // a link.
       const full = path.join(walkRoot.base, entryRel);
       // Left out with no message, as a .gitignore match is, and a refused
       // folder is never entered.
-      if (limitsRefusal(full, kindOf(entry), options.limits ?? null) !== null) continue;
+      if (limitsRefusal(full, kindOf(entry), options.limits ?? null) !== null) {
+        options.onRefused?.(entry.name);
+        continue;
+      }
       if (options.respectGitignore && isIgnored(full, entry.type === "dir", scoped)) continue;
       if (!(await visit(entryRel, entry))) return false;
       if (entry.type !== "dir") {

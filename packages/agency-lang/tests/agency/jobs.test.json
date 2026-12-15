@@ -113,6 +113,13 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "jobGrepKeepsLimits",
+      "description": "A job's grep prints the file it may read and nothing of the one the file limits refuse.",
+      "input": "",
+      "expectedOutput": "[true,false]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "timeLimitCarriesTheLimit",
       "description": "The question for a job carries the job's limit in milliseconds as its timeout.",
       "input": "",

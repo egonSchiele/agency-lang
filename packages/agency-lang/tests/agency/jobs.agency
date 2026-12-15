@@ -336,6 +336,21 @@ node aJobWhoseFileChangedDoesNotStart() {
   return [isFailure(result), isFailure(result) && result.error.includes("it now asks to read"), jobs.length]
 }
 
+// A job's grep is written by the same check before its step, so it keeps to
+// the file limits too.
+node jobGrepKeepsLimits() {
+  let read: any = null
+  handle {
+    mkdir(JOBS_FIXTURE)
+    bash("printf 'token\\n' > notes.md; printf 'token\\n' > secret.json", cwd: JOBS_FIXTURE)
+    const id = heldId(startJob("grep -rn token . | sort", cwd: JOBS_FIXTURE, maxMinutes: 1, disallowedFiles: ["**/secret.json"]))
+    read = jobOutput(id, wait: 10)
+    stopJob(id)
+    remove(JOBS_FIXTURE)
+  } with approve
+  return [read.value.stdout.includes("notes.md"), read.value.stdout.includes("secret.json")]
+}
+
 node timeLimitCarriesTheLimit() {
   let result: any = null
   handle {

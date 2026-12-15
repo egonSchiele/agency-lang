@@ -151,7 +151,7 @@ grep's excludes match names, and the limits match paths. The walk sees both, so 
 - **An allowed entry has a refused entry's name.** With `config/secret.json` refused and `docs/secret.json` allowed, excluding the name would hide the allowed file.
 - **The searched folder has a refused name.** Excluding it would skip the whole search.
 - **More than 100 different names are refused**, as `allowedFiles: ["src/a.ts"]` could cause.
-- **The walk passes 300,000 entries.** It took 0.7 seconds on a `node_modules` of 37,000 entries and 7 seconds on a checkout of 587,000. It does not count toward the line's timeout, so it needs its own limit.
+- **The walk passes 100,000 entries.** As built it takes about 45 microseconds an entry: 1.6 seconds on a `node_modules` of 37,000 entries. It does not count toward the line's timeout, so it needs its own limit.
 
 Each stop tells the model to use a plain `grep -rn`, which Safe Bash runs itself and checks by full path.
 
@@ -181,6 +181,16 @@ The walk skips the same names the command excludes. That matters for `grep -rn f
 | 9. Cost of the walk | Measured on two `node_modules` folders, and capped. |
 | 10. Measure first | Done, with a pass mark. |
 | 11. Minor | The forms come first, so no commit has a failing test. `judgeGate` is unchanged. Hosts are told to drop an Ask rule that existed because of #1647. |
+
+### As built
+
+The design held, with these differences:
+
+- **The terminal handler reads the refusal text from the interrupt** and rejects with it where it would have asked. Safe Bash does not predict what that handler will do, and it works when the handler is in a parent process.
+- **One folder message, not two.** "The approval policy does not approve searching `X`" is true with no rule and with an Ask rule.
+- **`std::shell` does not import `std::policy`.** That import would have added about 80 ms to the start of every program that uses `std::shell`. `cliPolicyHandler` notes that it is installed in the record it already keeps for the process.
+- **A search's paths are read from the folder it runs in.** The replay showed a line refused for its grep when a `git log` flag was the reason, because the grep's path was looked up before the line's `cd`.
+- **`cut` was already allowed** as `cut -d ':' -f 1`. Only `cut -d: -f1` fails, in the shell parser.
 
 ## What will still be true afterwards
 
@@ -361,6 +371,8 @@ cat package.json | grep -m1 foo
 ```
 
 ### `REFUSED` (54)
+
+The test leaves out the three `node_modules/tarsec` lines, since what they reach depends on how the checkout was installed.
 
 ```
 grep -rn foo lib --include=*.{ts,tsx}

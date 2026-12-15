@@ -313,6 +313,55 @@ model never sees the argument. A local session (`--local`) has no judge:
 the local setup sets only the main, reasoning, embedding, and router
 slots.
 
+## A grep never waits for a person
+
+Under an approval policy, a search runs or is refused with a message that
+says what to write instead. This is a decision: models search constantly,
+and almost every search can be written as one plain grep.
+
+`refusalFor` gives each of a line's questions the text to fail with when
+nobody answers it, or `""` for a question that may wait:
+
+| Question | Never waits when |
+|---|---|
+| `std::grep` | always |
+| `std::exec` | the program searches: `rg`, `ag`, `ack`, `zgrep` |
+| `std::read`, `std::write` | every command in the line is part of a search |
+| `std::bash`, line parses | every command is part of a search, or one of its searches has no rule |
+| `std::bash`, line does not parse | its text runs a search program (`_textRunsSearch`) |
+
+So `export X=1; node a.js | grep foo` still asks, because its `export` is
+why it is broad. `stdlib/safeBash/search.agency` decides what a search is:
+the command word, or the program that `xargs`, `env`, `find -exec` or
+`git` runs. A word beside it does not count, so `cd ag` and `man grep` are
+not searches.
+
+**Who decides.** safeBash does not guess whether someone would answer.
+`raiseSearch` raises the question with `unanswered` set
+(`docs/dev/runtime/interrupts.md`), so every handler is asked as usual: a
+`handle` block that approves a folder, an approve-all policy, and the
+sandbox rule all still approve. Only when none settles it does the raise
+fail with the text. The failure is not marked `rejected`, because a
+rejection reaches the model with a line that says not to try again.
+
+**When it applies.** `_underPolicy()`: the run has a policy, the program
+has a `cliPolicyHandler`, or it is a child process, whose parent may hold
+one. With none, only the program knows who answers, and the question is
+asked as any other. An Ask rule counts as nobody answering, so a rule that
+sends a search to a person refuses it. A host that answers after the run
+pauses never sees these questions.
+
+Questions that never wait are raised first, so a person does not approve
+a commit and then see the line refused for its grep. The command judge is
+skipped for such a line.
+
+The `grep` tool in `std::shell` raises its question the same way. A broad
+question that is rejected carries the same advice
+(`unreadableSearchAdvice`). `everyForm` in
+`tests/agency/grepNeverAsks.agency` holds over a hundred lines and what
+each must do; a form moved from refused to running moves lists there. Each
+refusal is logged as a `debug` event, `safeBash search refused`.
+
 ## The debug event
 
 Every call posts one statelog `debug` event with the message
@@ -411,15 +460,14 @@ they are best effort, not a wall):
 - **A program an agent writes and runs** (`runCode`: the planner's
   generated program, the scripttest brain's `agencyScript`) runs in another
   process, and the agents it composes take no limits from here.
-- **A recursive search keeps to the limits only when Safe Bash runs it
-  itself.** The line's check sees only the folder a `grep -r` names. A
-  lone grep Safe Bash runs with the grep tool's walk ("A lone grep runs
-  the tool's search") leaves out what the lists refuse: `runPlanned`
-  carries the limits down to `grepResults`, which hands them to `_grep`,
-  with `.` standing for the line's folder. A grep Safe Bash writes for
-  real bash ("Any other grep runs real grep, written by safeBash") skips
-  only the walk's `SKIP_DIRS` names, so it reads a disallowed file under
-  the folder it names. So do other programs that read a folder's files.
+- **Programs other than grep that read a folder's files.** The line's
+  check sees only the folder a command names. Both kinds of grep look
+  inside it: one Safe Bash runs itself checks every path as it walks
+  (`runPlanned` carries the limits down to `grepResults`, with `.`
+  standing for the line's folder), and one it writes for bash skips the
+  names the limits refuse (see "Any other grep runs real grep, written by
+  safeBash"). A refused file made between that walk and the grep can
+  still be read.
 - **Links named like a disallowed entry.** Safe Bash resolves links while
   it plans a line, so its limit check sees only a file's real path. A link
   whose name matches a disallowed entry but whose target's name doesn't (a
@@ -730,12 +778,16 @@ grep, written by safeBash"):
 | `grep -c hello one.txt` | the tool has no `-c`: real grep, `std::grep` for the file |
 | `grep -rn hello src \| head -20` | not lone: real grep, `std::grep` for the folder |
 | `grep -rn hello src lib --include="*.ts"` | real grep, one `std::grep` per path |
-| `grep -rn hello node_modules \| head` | the folder's own name is one the tool skips: `std::bash` |
+| `grep -rn hello node_modules \| head` | a folder named on the line is searched, whatever its name: `std::grep` |
 | `git status \| grep hello` | fed by a pipe, no path: a filter, only the git question |
 | `git status \| grep -rn hello` | `-r` reads the working directory, pipe or not: `std::grep` for it |
-| `git status \| grep hello -v` | a filter runs as written, so a flag after the pattern: `std::bash` |
+| `git status \| grep hello -v` | a filter, written again with its flags first: nothing for the grep |
 | `grep hello` | no path and no pipe: reads a closed stdin, `std::bash` |
-| `grep -R hello .`, `grep --filter=x hello .` | not in the flag table: `std::bash` |
+| `egrep -rn hello src`, `fgrep …` | `grep -E` and `grep -F` |
+| `grep -P hello .`, `grep --filter=x hello .` | not in the flag table: `std::bash` |
+
+`std::bash` in this table is the question with no policy. Under one, the
+line is refused instead (see "A grep never waits for a person").
 
 ### The flag table
 
@@ -747,17 +799,27 @@ is looked up as written (`--color=never`) among the plain flags, then by
 name among the valued ones. Anything the table does not list is refused,
 because a payload that ignored it would describe a different command.
 
-Left out on purpose: `-R` (GNU grep follows every symlink below the
-path; BSD grep does not by default); `-f`,
-`--exclude-from`, `--include-from` (read another file); `-m` (counted per
-file); `-P` (BSD grep lacks it); `-z`, `-d`, `-D` (different meanings in
-different greps); ugrep's `--filter` and `--save-config`; the long
-spellings of short flags. Each letter in the table means the same thing in
+Left out on purpose: `-f`,
+`--exclude-from`, `--include-from` (read another file); `-P` (BSD grep
+lacks it); `-z`, `-Z`, `-b`, `-d`, `-D` (different meanings in
+different greps); ugrep's `--filter` and `--save-config`. Each letter in the table means the same thing in
 GNU grep's manual, ugrep 7.8.4's `--help`, and FreeBSD's grep manual.
 `--include`, `--exclude`, and `--exclude-dir` are in the table: each only
 narrows what grep reads, and each may be given more than once (the
-table's `repeatable`). The shell-free table does not have them, because
+table's `repeatable`). `-m` only narrows what it prints, and the payload
+still says `maxResults: 0`. The shell-free table does not have them, because
 the tool's search cannot carry them out.
+
+`GREP_ALIASES` gives other spellings of a flag in the table: the long
+names, `--color` in any form as `--color=never`, and `-R` as `-r`. GNU
+grep's `-R` follows every symlink below the path, and the approved search
+follows none. A digit flag (`-5`) is `-C 5`. A file filter's value may be
+an unquoted glob (`globValues`), because the command safeBash writes has
+the value quoted.
+
+Several `-e` patterns are joined by newlines in the payload's `pattern`.
+grep reads a newline as "or", so the payload and the command mean the same
+search. The command has one `-e` for each.
 
 The parser reads `--include="*.ts"` as one word of two parts, the text
 `--include=` and a quoted part. A table that sets `quotedValues` reads
@@ -767,19 +829,12 @@ it. A quoted value can hold a space, a comma, or a glob character, and the
 other tables' checks were written for bare values: `gh`'s list flags are
 read as CSV, and `find -name="x"` is refused on purpose.
 
-Four more refusals:
+Three more refusals:
 
 - **A quoted word that starts with `-`.** Bash strips the quotes, so
   `grep "-R" src` runs `grep -R src`. This applies to a flag's value too,
   so `grep -e "-x" f` is refused even though grep would search for `-x`.
-- **A repeated valued flag**, except the three file filters. For `grep -e
-  a -e b`, a payload with one pattern would misdescribe the search.
-- **A flag after the pattern of a grep that reads a pipe.** BSD grep, and
-  GNU grep with `POSIXLY_CORRECT` set, read `-v` in `cmd | grep x -v` as a
-  file. Such a grep runs as written, so `readGrep` refuses it.
-  `GREP_FLAGS` itself allows a late flag (`optionsFirst: false`) and
-  records it in `SplitArgs.lateFlag`, because a grep of paths runs the
-  command safeBash writes, flags first.
+- **A repeated valued flag**, except `-e` and the three file filters.
 - **No path, outside a pipe.** grep reads the shell's closed stdin.
   Fed by a pipe it is a filter (see "Stages that read a pipe"). The `-r`
   check comes first either way: with `-r` the path is `.`, and a pipe
@@ -856,10 +911,12 @@ change the output, not what is read:
 
 ### Any other grep runs real grep, written by safeBash
 
-`grepRule` is the `simpleCommandRule` branch for grep. A grep that reads
-a pipe runs as written and asks nothing beyond its redirects. A grep of
-paths asks one `std::grep` per path (`grepSearchRule`) and runs the
-command `grepCommand` writes:
+`grepRule` is the `simpleCommandRule` branch for grep, and runs the
+command `grepCommand` writes. A grep that reads a pipe names no path and
+asks nothing beyond its redirects. A flag may follow its pattern: BSD grep,
+and GNU grep with `POSIXLY_CORRECT` set, would read `-v` in `cmd | grep x
+-v` as a file, and the command safeBash writes has its flags first. A grep
+of paths asks one `std::grep` per path (`grepSearchRule`):
 
 ```
 # The model writes:
@@ -892,12 +949,32 @@ That is within the approval: the tool's `respectGitignore: false` reads
 those files too, and `std::grep` has no field for it, so an approval of a
 folder already covers its ignored files.
 
-A folder needs `-r`. A folder whose own name is one of the six has no
-rule, checked on the path as written and on its real path: with
-`--exclude-dir=dist`, `grep -r x dist` searches nothing (GNU grep skips
-"any command-line directory with a name suffix that matches"), while the
-tool searches a folder it is given. So `grep -rn x .` run inside a folder
-called `build` asks `std::bash` too.
+A folder needs `-r`. When a searched folder's own name is one of the six,
+as written or on its real path, that name is left out of the excludes:
+with `--exclude-dir=dist`, `grep -r x dist` searches nothing (GNU grep
+skips "any command-line directory with a name suffix that matches"), while
+the tool searches a folder it is given. A `dist` inside it is then
+searched too, which an approval of the folder covers. A `.git` folder has
+no rule.
+
+**File limits.** A real grep is told names to skip, and the limits are
+about paths. Just before the step runs, `refusedNames` walks the folders
+it will search (`_refusedNamesUnder` in `lib/stdlib/refusedNames.ts`) and
+adds two excludes for each name the limits refuse there. The walk skips
+the names the command skips, so it sees every file grep would. A name is
+escaped with `_escapeGlob`, because grep reads a glob, and `astToBash`
+quotes it. The step stops, and the model is told to use a plain `grep
+-rn`, when names will not do:
+
+- An allowed entry has a refused entry's name, or a path the command names
+  holds one. grep would leave that out too and say nothing.
+- Over 100 names are refused.
+- The folder holds more entries than `MAX_ENTRIES`. The walk is not
+  counted in the line's time limit.
+
+`git grep` gets the same names as exclude pathspecs. With a ref it reads a
+commit, which no walk of the disk can check, and it asks `std::git::show`,
+whose approval already covers any file of any commit.
 
 `readGrep` resolves each path with `_searchTargetIn`, the same split the
 tool uses: a file gives its real parent as `dir` and its name as `file`,
@@ -931,7 +1008,11 @@ what it knows about the line as it walks it, command by command, in a
 - `written`, the `std::write` payloads the line has asked for so far;
 - `made`, the folders the line has asked `std::mkdir` for, by real path;
 - `disk`, what the commands so far may have done to the disk (below);
-- `strict`, set for a lookup that needs a real path (below).
+- `strict`, set for a lookup that needs a real path (below);
+- `limits` and `limitsBase`, the file limits a grep is written to keep to.
+  They are none while the line is planned, and the line's own when
+  `checkedStep` plans a step again, since finding what they refuse walks
+  the folder.
 
 ### A glob in a path
 
@@ -1926,9 +2007,14 @@ an existing effect already shows, so it asks that effect:
 `rev-parse` with flags of both kinds, or any other flag (`--git-path`),
 has no rule. `ls-files --others` lists every ignored file without
 `--exclude-standard`, `node_modules` included, so the two are allowed
-only together. `git grep` takes `-n -i -l -w -E -F -c`. `--no-index`
+only together. `git grep` takes `-n -i -l -w -E -F -c -h`, context counts,
+and grep's long names. `-r` is dropped, since git grep always recurses. A
+pathspec with a glob (`'lib/*.ts'`) asks about the folder before the glob,
+because git's `*` matches a `/`. `--cached` reads the index, which can
+hold a file that is not on disk, `--no-index`
 reads outside the repository, and `-O` and `--open-files-in-pager` run a
-program, so none of them has a rule.
+program, so none of them has a rule. Nor does a pathspec that starts with
+`:`.
 
 A repository can track files under a folder the grep tool skips, such as
 `dist`. For a `git grep` with no ref, `gitGrepRule` writes two exclude

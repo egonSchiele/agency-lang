@@ -34,6 +34,48 @@
       "input": "",
       "expectedOutput": "\"notes=true secret=false\"",
       "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "realGrepKeepsLimits",
+      "description": "A grep Safe Bash hands to the real program shows no line of a disallowed file: in a pipe, with context, with a count, with a file filter, with two folders, and in a group",
+      "input": "",
+      "expectedOutput": "[\"found=true secret=false\",\"found=true secret=false\",\"found=true secret=false\",\"found=true secret=false\",\"found=true secret=false\",\"found=true secret=false\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "fileMadeByAnEarlierStep",
+      "description": "A disallowed file that an earlier step of the line makes is left out, because the names are found just before the grep runs",
+      "input": "",
+      "expectedOutput": "\"found=true late=false\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "gitGrepKeepsLimits",
+      "description": "git grep shows no line of a tracked file the limits refuse",
+      "input": "",
+      "expectedOutput": "\"found=true secret=false\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "realGrepOddNames",
+      "description": "A disallowed file whose name holds glob and shell characters, matched in another case, is left out, and nothing in its name runs",
+      "input": "",
+      "expectedOutput": "[\"found=true pem=false\",\"pwned=false\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "allowedNamesakeIsSearched",
+      "description": "A folder that shares only its last name with a limit is searched",
+      "input": "",
+      "expectedOutput": "\"found=true\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "sharedNameStops",
+      "description": "When an allowed folder, or the folder being searched, has the name of a refused one, the line stops and points at the plain grep that checks every path",
+      "input": "",
+      "expectedOutput": "[\"stopped=true plain=true shown=false\",\"stopped=true plain=true shown=false\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
     }
   ]
 }

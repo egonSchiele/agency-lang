@@ -1,4 +1,4 @@
-import { ls, grep, glob } from "std::shell"
+import { ls, grep, glob, bash } from "std::shell"
 import { write, FileLimits, NO_FILE_LIMITS } from "std::index"
 import { join } from "std::path"
 import { safeBash } from "std::safeBash"
@@ -111,4 +111,87 @@ node safeBashGrepKeepsLimits(): string {
   }
   const text = "${out.value}"
   return "notes=${text.includes("notes.md")} secret=${text.includes("secret.json")}"
+}
+
+// What a line prints under `limits`, with every question approved, or
+// "failed: ..." when it fails.
+def printed(line: string, dir: string, limits: FileLimits): string {
+  const out = safeBash(line, cwd: dir, disallowedDirs: limits.disallowedDirs, disallowedFiles: limits.disallowedFiles) with approve
+  return "${valueOf(out)}"
+}
+
+// Lines Safe Bash hands to the real grep. Each must find an allowed file
+// and show nothing of `secret.json`.
+static const REAL_GREPS: string[] = [
+  "grep -rn token . | sort",
+  "grep -rn -A1 token .",
+  "grep -rc token .",
+  "grep -rn --include='*.json' token .",
+  "grep -rn token . serving",
+  "(cd serving && grep -rn token ..) | sort",
+]
+
+node realGrepKeepsLimits(): string[] {
+  let seen: string[] = []
+  for (line in REAL_GREPS) {
+    const text = printed(line, freshFolder("real"), SECRET)
+    seen.push("found=${text.includes("key.json")} secret=${text.includes("secret.json")}")
+  }
+  return seen
+}
+
+// The refused file is made by an earlier step, after the questions were
+// answered, so the names must be found just before the grep runs. The
+// script spells the name in two parts, or grep would print its own line.
+node fileMadeByAnEarlierStep(): string {
+  const dir = freshFolder("late")
+  write(join(dir, "make.js"), "require('fs').writeFileSync('la' + 'te.json', 'token')\n") with approve
+  const late: FileLimits = { ...NO_FILE_LIMITS, disallowedFiles: ["**/late.json"] }
+  const text = printed("node make.js && grep -rn token . | sort", dir, late)
+  return "found=${text.includes("notes.md")} late=${text.includes("late.json")}"
+}
+
+node gitGrepKeepsLimits(): string {
+  const dir = freshFolder("git")
+  bash("git init -q . && git add -A", cwd: dir) with approve
+  const text = printed("git grep -n token", dir, SECRET)
+  return "found=${text.includes("key.json")} secret=${text.includes("secret.json")}"
+}
+
+// The limits ignore case, and may hold a glob. The names on disk hold
+// characters that mean something to grep's globs and to the shell.
+node realGrepOddNames(): string[] {
+  const dir = freshFolder("odd")
+  write(join(dir, "a[1].pem"), "token\n") with approve
+  write(join(dir, "it's $(touch PWNED).pem"), "token\n") with approve
+  const pem: FileLimits = { ...NO_FILE_LIMITS, disallowedFiles: ["**/*.PEM"] }
+  const text = printed("grep -rn token . | sort", dir, pem)
+  const listed = ls(dir) with approve
+  return [
+    "found=${text.includes("notes.md")} pem=${text.includes(".pem")}",
+    "pwned=${some(valueOf(listed), \entry -> entry.name == "PWNED")}",
+  ]
+}
+
+// A limit's last name is not enough to hide a folder: `serving` is refused
+// only inside `private`, and there is none here, so this one is searched.
+node allowedNamesakeIsSearched(): string {
+  const limits: FileLimits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/private/serving"] }
+  const text = printed("grep -rn token . | sort", freshFolder("namesake"), limits)
+  return "found=${text.includes("serving/key.json")}"
+}
+
+// With both here, grep could only skip both, and would say nothing of the
+// allowed one. The line stops and runs nothing.
+node sharedNameStops(): string[] {
+  const dir = freshFolder("shared")
+  write(join(dir, "private/serving/k.json"), "token\n") with approve
+  write(join(dir, "serving/old/serving/k.json"), "token\n") with approve
+  const private: FileLimits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/private/serving"] }
+  const old: FileLimits = { ...NO_FILE_LIMITS, disallowedDirs: ["**/old/serving"] }
+  let seen: string[] = []
+  for (text in [printed("grep -rn token . | sort", dir, private), printed("grep -rn token serving | sort", dir, old)]) {
+    seen.push("stopped=${text.includes("skip every `serving`")} plain=${text.includes("grep -rn <pattern> <folder>")} shown=${text.includes("k.json")}")
+  }
+  return seen
 }

@@ -7,7 +7,7 @@
 import { remove } from "std::fs"
 import { gitStatus } from "std::git"
 import { ghPrGet } from "std::github"
-import { WriteMode, FileLimits } from "std::index"
+import { WriteMode, FileLimits, NO_FILE_LIMITS } from "std::index"
 import { bash, grep, ls, glob, ExecResult } from "std::shell"
 import { cli, CLI_NOT_AVAILABLE } from "std::agency"
 
@@ -137,6 +137,8 @@ import { now } from "std::date"
 import { checkPolicy, currentPolicy, runPolicy } from "std::policy"
 import { _raiseOrRefuse, _underPolicy } from "agency-lang/stdlib-lib/raiseOrRefuse.js"
 import { _textRunsSearch } from "agency-lang/stdlib-lib/searchText.js"
+import { _refusedNamesUnder } from "agency-lang/stdlib-lib/refusedNames.js"
+import { _escapeGlob } from "agency-lang/stdlib-lib/policy.js"
 import { lastChoiceConfidence, userMessage } from "std::thread"
 import { modelOptions } from "std::llm"
 import { _grepPatternToRegex, _renderGrepOutput, _skippedDirsNote } from "agency-lang/stdlib-lib/grepDialect.js"
@@ -452,7 +454,7 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
   quietAssignments(command.assignments)?
   const redirect = redirectEffect(command.redirects, cwd)?
   if (name.text == "git") {
-    const git = gitEffects(command, cwd, origin)?
+    const git = gitEffects(command, line, origin)?
     return success({ effects: [...git.effects, ...redirect], command: withAssignments(git.command, command.assignments) })
   }
   const grep = asGrep(command)
@@ -1725,7 +1727,7 @@ def grepRule(command: SimpleCommand, line: LineState, readsStdin: boolean, redir
       })
       failure(why) => failure(why)
     }
-    { kind: "search", calls } => grepSearchRule(calls, command, redirects)
+    { kind: "search", calls } => grepSearchRule(calls, command, line, redirects)
   }
 }
 
@@ -1739,17 +1741,18 @@ def grepRule(command: SimpleCommand, line: LineState, readsStdin: boolean, redir
 // bash hands grep what the glob matches, and under `-r` the excludes still
 // skip a matched folder named `node_modules`, in GNU grep, BSD grep, and
 // ugrep alike.
-def grepSearchRule(calls: GrepCall[], command: SimpleCommand, redirects: Effect[]): Result<SimpleRule> {
+@capabilities(fileRead)
+def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, redirects: Effect[]): Result<SimpleRule> {
   """
   Describe a grep through bash of files and folders, and write the command that runs.
   """
   let skipped = skipNames()
   let effects: Effect[] = []
-  let searchesFolder = false
+  let folders: string[] = []
   for (call in calls) {
     if (call.expands) {
       if (call.split.plain.includes("r")) {
-        searchesFolder = true
+        folders.push(call.target.dir)
       }
     } else if (call.target.file == null) {
       if (!call.split.plain.includes("r")) {
@@ -1760,17 +1763,39 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, redirects: Effect[
         return failure("grep of a `.git` folder")
       }
       skipped = [name for name in skipped if !own.includes(name)]
-      searchesFolder = true
+      folders.push(call.target.dir)
     }
     // 0 means no cap, which is true of grep without -m.
     effects.push(grepEffect(grepPayload(call, call.pattern, "", 0)))
   }
-  const excludes: string[] = if (searchesFolder) then skipped else []
+  const refused = refusedNames([call.target for call in calls], folders, skipped, line)?
+  const excludes: string[] = if (folders.length > 0) then [...skipped, ...refused] else []
   const paths = [grepPathWord(call) for call in calls]
   return success({
     effects: [...effects, ...redirects],
     command: withAssignments(grepCommand(calls[0].split, calls[0].pattern, paths, excludes, command.redirects), command.assignments)
   })
+}
+
+// The names a search of `folders` must skip to keep to the line's file
+// limits, beside `skipped`, which it skips already. Fails when skipping a
+// name would leave out something the limits allow (`_refusedNamesUnder`).
+// Logged, because a person reading the run has no other way to learn why a
+// match is missing.
+@capabilities(fileRead)
+def refusedNames(targets: PathTarget[], folders: string[], skipped: string[], line: LineState): Result<string[]> {
+  const search = {
+    folders: folders,
+    named: [joinPath(target.dir, target.file ?? "") for target in targets],
+    skipped: skipped
+  }
+  const names = try _refusedNamesUnder(search, line.limits, line.limitsBase)
+  if (names is success(found)) {
+    if (found.length > 0) {
+      _debug("safeBash search skips", { folders: folders, names: found })
+    }
+  }
+  return names
 }
 
 /* The names the grep tool's walk skips, files and folders alike. */
@@ -1800,7 +1825,9 @@ def grepCommand(split: SplitArgs, pattern: string, paths: Word[], excludes: stri
   const kept = [entry for entry in split.values if entry.flag != "e"]
   let excluded: FlagValue[] = []
   for (name in excludes) {
-    excluded = [...excluded, { flag: "--exclude-dir", value: name }, { flag: "--exclude", value: name }]
+    // grep reads a glob here, and a file can be named `a[1].pem`.
+    const text = _escapeGlob(name)
+    excluded = [...excluded, { flag: "--exclude-dir", value: text }, { flag: "--exclude", value: text }]
   }
   return {
     tag: "simpleCommand",
@@ -2352,19 +2379,34 @@ def globTargetIn(text: string, cwd: string): Result<PathTarget | null> {
  runs itself is not asked: inside a pipeline, which bash runs whole, and
  when a step bash runs is planned again. `changed` is true once an
  earlier command asked anything but a read (`NO_CHANGE_EFFECTS`), so a
- file a later command reads may differ from the file on disk now. */
+ file a later command reads may differ from the file on disk now.
+ `limits` are the file limits a search must be written to keep to, and
+ `limitsBase` the folder a `.` in them stands for. They are none until a
+ step is planned again just before it runs (`checkedStep`), since finding
+ what they refuse walks the folder. */
 type LineState = {
   cwd: string;
   written: WritePayload[];
   made: string[];
   strict: boolean;
   byBash: boolean;
-  changed: boolean
+  changed: boolean;
+  limits: FileLimits;
+  limitsBase: string
 }
 
 /* The state of a line before its first command. */
 def freshLine(cwd: string): LineState {
-  return { cwd: cwd, written: [], made: [], strict: false, byBash: false, changed: false }
+  return {
+    cwd: cwd,
+    written: [],
+    made: [],
+    strict: false,
+    byBash: false,
+    changed: false,
+    limits: NO_FILE_LIMITS,
+    limitsBase: ""
+  }
 }
 
 /** The effects that change nothing: file reads, the environment, a line
@@ -3131,11 +3173,12 @@ type GitCount = {
 // refused a leading assignment, and worked out the redirect effects. Do
 // not add a second caller: it would skip those checks.
 @capabilities(fileRead)
-def gitEffects(command: SimpleCommand, cwd: string, found: GhRepo | null): Result<SimpleRule> {
+def gitEffects(command: SimpleCommand, line: LineState, found: GhRepo | null): Result<SimpleRule> {
   """
   Classify a git command: the effects it asks and the git command to run for it.
   Fail for a subcommand, flag, or word without an exact rule.
   """
+  const cwd = line.cwd
   const lead = gitLeadingFlags(command.args, cwd)?
   if (lead.rest.length == 0) {
     return failure("git with no subcommand")
@@ -3144,7 +3187,7 @@ def gitEffects(command: SimpleCommand, cwd: string, found: GhRepo | null): Resul
   if (first.tag != "literal") {
     return failure("the git subcommand is not a plain word")
   }
-  const rule = gitSubcommandRule(first.text, lead.rest.slice(1), lead.cwd, command.redirects, found)?
+  const rule = gitSubcommandRule(first.text, lead.rest.slice(1), { ...line, cwd: lead.cwd }, command.redirects, found)?
   if (lead.cwd == cwd) {
     return success(rule)
   }
@@ -3152,7 +3195,8 @@ def gitEffects(command: SimpleCommand, cwd: string, found: GhRepo | null): Resul
 }
 
 @capabilities(fileRead)
-def gitSubcommandRule(sub: string, words: Word[], cwd: string, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
+def gitSubcommandRule(sub: string, words: Word[], line: LineState, redirects: Redirect[], found: GhRepo | null): Result<SimpleRule> {
+  const cwd = line.cwd
   const verb = GIT_VERBS[sub]
   if (verb != null) {
     return gitRowRule(sub, verb, words, cwd, redirects)
@@ -3168,7 +3212,7 @@ def gitSubcommandRule(sub: string, words: Word[], cwd: string, redirects: Redire
     "push" => gitPushRule(words, cwd, redirects, found)
     "fetch" => gitFetchRule(words, cwd, redirects, found)
     "clone" => gitCloneRule(words, cwd, redirects, found)
-    "grep" => gitGrepRule(words, cwd, redirects)
+    "grep" => gitGrepRule(words, line, redirects)
     _ => failure("no rule for `git ${sub}`")
   }
 }
@@ -4050,10 +4094,11 @@ static const GIT_GREP_FLAGS: FlagSpec = {
 // the repository, and `-O` and `--open-files-in-pager` run a program, so
 // none of them is in the table.
 @capabilities(fileRead)
-def gitGrepRule(words: Word[], cwd: string, redirects: Redirect[]): Result<SimpleRule> {
+def gitGrepRule(words: Word[], line: LineState, redirects: Redirect[]): Result<SimpleRule> {
   """
   Classify `git grep` of the working folder's tracked files, or of one ref.
   """
+  const cwd = line.cwd
   const cut = endOfFlagsIndex(words)
   const split = splitFlags("git grep", gitWordsCommand(words.slice(0, cut)), GIT_GREP_FLAGS)?
   const front = gitWordsOf(split.positionals)?
@@ -4086,8 +4131,10 @@ def gitGrepRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
   // no path.
   const searched: GitWord[] = if (sorted.paths.length == 0) then [{ text: ".", word: CURRENT_DIR_WORD }] else sorted.paths
   let effects: Effect[] = []
+  let targets: PathTarget[] = []
   for (path in searched) {
     const target = gitGrepTarget(path, cwd)?
+    targets.push(target)
     effects.push(grepEffect({
       pattern: pattern,
       dir: target.dir,
@@ -4100,7 +4147,9 @@ def gitGrepRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
       invert: false
     }))
   }
-  const excluded: GitArgs = { ...args, paths: [...searched, ...gitGrepExcludes()] }
+  const folders = [target.dir for target in targets if target.file == null]
+  const refused = refusedNames(targets, folders, skipNames(), line)?
+  const excluded: GitArgs = { ...args, paths: [...searched, ...gitGrepExcludes([...skipNames(), ...refused])] }
   return success({ effects: effects, command: gitCommand(["grep"], excluded, "refsAndPaths", redirects) })
 }
 
@@ -4123,14 +4172,14 @@ def gitGrepTarget(path: GitWord, cwd: string): Result<PathTarget> {
   return resolveTarget(folder, literalWordOf(folder), cwd)
 }
 
-/* One exclude pathspec for each name the grep tool skips as a folder, and
- one as a file. `top` reads each from the top of the repository: read from
- the working folder, as a pathspec is otherwise, they would miss `../dist`
- in `git grep x ..`. */
-def gitGrepExcludes(): GitWord[] {
+/* One exclude pathspec for each name as a folder, and one as a file. `top`
+ reads each from the top of the repository: read from the working folder,
+ as a pathspec is otherwise, they would miss `../dist` in `git grep x ..`. */
+def gitGrepExcludes(names: string[]): GitWord[] {
   let out: GitWord[] = []
-  for (name in skipNames()) {
-    for (text in [":(top,exclude,glob)**/${name}/**", ":(top,exclude,glob)**/${name}"]) {
+  for (name in names) {
+    const literal = _escapeGlob(name)
+    for (text in [":(top,exclude,glob)**/${literal}/**", ":(top,exclude,glob)**/${literal}"]) {
       out.push({ text: text, word: { tag: "singleQuoted", text: text } })
     }
   }
@@ -7821,7 +7870,7 @@ type JobLaunch = {
 // step (`checkedStep`): a folder or a path that leads somewhere else since
 // approval starts nothing.
 @capabilities(fileRead)
-def jobLaunch(exec: Execution, dir: string, command: string): Result<JobLaunch> {
+def jobLaunch(exec: Execution, dir: string, command: string, limits: FileLimits): Result<JobLaunch> {
   if (exec is { kind: "bash", command as text }) {
     return success({ text: text, cwd: dir })
   }
@@ -7844,7 +7893,7 @@ def jobLaunch(exec: Execution, dir: string, command: string): Result<JobLaunch> 
     }
     folder = cdStep.dir
   }
-  const checked = checkedStep(shape.step, folder, exec.origin)
+  const checked = checkedStep(shape.step, folder, exec.origin, limits, dir)
   if (checked is failure(why)) {
     return failure("`${command}` was not run: ${why}")
   }
@@ -7965,7 +8014,7 @@ export def startShellJob(
     // every effect in the plan and returned success. Do not add a caller
     // that skips approvedPlan. The saved-output copies are written first,
     // for the reason runBash gives.
-    const launch = jobLaunch(plan.execution, dir, command)?
+    const launch = jobLaunch(plan.execution, dir, command, limits)?
     const copied = try _prepareSpillFiles(plan.savedPaths)
     if (copied is failure(why)) {
       return failure("`${command}` was not run: ${why}")
@@ -8174,13 +8223,17 @@ def unreadableSearchIn(command: string, dir: string): UnreadableSearch | null {
 
 // Whether one of a line's searches has no rule, whatever its other
 // commands are: `cp a b && grep -P x f` asks the broad question for its
-// grep, and `export X=1; grep x f` for its `export`. A path is read from
-// the line's own folder, which is enough: a `cd` before the search moves
-// where a path is, and not whether its words have a rule.
+// grep, and `export X=1; grep x f` for its `export`. Each `cd` is followed,
+// since a search's paths are read from the folder it runs in.
 @capabilities(fileRead)
 def hasUnreadableSearch(commands: FlatCommand[], dir: string): boolean {
+  let here = dir
   for (entry in commands) {
-    if (runsSearch(entry.command) && isFailure(simpleCommandRule(entry.command, freshLine(dir), null, entry.readsStdin))) {
+    const cd = asCd(entry.command)
+    if (cd != null) {
+      const entered = cdTarget(cd, freshLine(here))
+      here = if (entered is success(folder)) then folder else here
+    } else if (runsSearch(entry.command) && isFailure(simpleCommandRule(entry.command, freshLine(here), null, entry.readsStdin))) {
       return true
     }
   }
@@ -8359,24 +8412,19 @@ def raiseAll(effects: Effect[], fullCommand: string, cwd: string, timeoutMs: num
   """
   Request every planned approval before executing any command.
   """
-  for (effect, index in effects) {
-    const refusal = refusals[index] ?? ""
-    if (refusal != "") {
-      const inSandbox = sandboxed && !ranInProcess.includes(JSON.stringify(comparable(effect)))
-      const answered = raiseSearch(questionOf(effect, fullCommand, cwd, timeoutMs, background, inSandbox), refusal)
-      if (isFailure(answered)) {
-        return answered
-      }
+  const asked = [{ effect: effect, refusal: refusals[index] ?? "" } for effect, index in effects]
+  const neverWaits = [entry for entry in asked if entry.refusal != ""]
+  const mayWait = [entry for entry in asked if entry.refusal == ""]
+  for (entry in [...neverWaits, ...mayWait]) {
+    const inSandbox = sandboxed && !ranInProcess.includes(JSON.stringify(comparable(entry.effect)))
+    let answered: Result = success(null)
+    if (entry.refusal != "") {
+      answered = raiseSearch(questionOf(entry.effect, fullCommand, cwd, timeoutMs, background, inSandbox), entry.refusal)
+    } else {
+      answered = raiseOne(entry.effect, fullCommand, cwd, timeoutMs, background, inSandbox)
     }
-  }
-  for (effect, index in effects) {
-    const waits = (refusals[index] ?? "") == ""
-    if (waits) {
-      const inSandbox = sandboxed && !ranInProcess.includes(JSON.stringify(comparable(effect)))
-      const answered = raiseOne(effect, fullCommand, cwd, timeoutMs, background, inSandbox)
-      if (isFailure(answered)) {
-        return answered
-      }
+    if (isFailure(answered)) {
+      return answered
     }
   }
   return success(null)
@@ -9378,8 +9426,11 @@ def runInProcess(exec: StepExec, state: StepsState): StepsState {
 // stops.
 //
 // A job's one step gets the same check at launch (`jobLaunch`).
+//
+// `limits` are the line's file limits, and `limitsBase` its own folder. A
+// search is written to keep to them here, against the disk as it is now.
 @capabilities(fileRead)
-def checkedStep(step: RunStep, cwd: string, origin: GhRepo | null): Result<string> {
+def checkedStep(step: RunStep, cwd: string, origin: GhRepo | null, limits: FileLimits, limitsBase: string): Result<string> {
   """
   Plan a step again in the folder it is about to run in. Return the text to run, or a failure that says what changed since approval.
   """
@@ -9392,7 +9443,8 @@ def checkedStep(step: RunStep, cwd: string, origin: GhRepo | null): Result<strin
   // it and ask with the stdlib search's payload, which nobody approved.
   // It keeps whether an earlier step asked a change, which decides a
   // file-backed gh post (ghPostRule).
-  const fresh = classify(step.source, bashLine({ ...freshLine(cwd), changed: step.afterChange }), origin, false)
+  const line: LineState = { ...freshLine(cwd), changed: step.afterChange, limits: limits, limitsBase: limitsBase }
+  const fresh = classify(step.source, bashLine(line), origin, false)
   if (fresh is failure(why)) {
     return failure("it no longer has a rule: ${why}")
   }
@@ -9412,7 +9464,7 @@ def checkedStep(step: RunStep, cwd: string, origin: GhRepo | null): Result<strin
 // through runPlanned, after approvedPlan raised every effect of the plan.
 @capabilities(fileRead, subprocess)
 def runBashStep(step: RunStep, state: StepsState, origin: GhRepo | null): StepsState {
-  const planned = checkedStep(step, state.cwd, origin)
+  const planned = checkedStep(step, state.cwd, origin, state.limits, state.limitsBase)
   if (planned is failure(why)) {
     return stopBefore(stepText(step.source), state, "${why}")
   }

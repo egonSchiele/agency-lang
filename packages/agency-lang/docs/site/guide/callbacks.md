@@ -87,6 +87,7 @@ Called before an LLM call is made. Side-effect only — the callback's return va
 Called after an LLM call completes. Side-effect only — the callback's return value is ignored, and it cannot alter the messages stored in the thread.
 
 - `model`: the model that was used
+- `provider`: the provider the call asked for, or undefined when it named none
 - `result`: the full prompt result from the LLM
 - `usage`: token usage statistics (if available)
 - `cost`: estimated cost (if available)
@@ -115,6 +116,8 @@ The call's failure carries the same fields in its `data`, so to act on one call,
 
 - `attempts`: how many attempts were made, the first included
 - `message`: the message the call fails with
+- `model`: the model the call asked for
+- `provider`: the provider the call asked for, or undefined when it named none. An app that sends calls to several providers reads these two to tell whose failure this is.
 - `status`: the HTTP status, when there was one
 - `kind`: what the provider's error was, when the client recognized it: `"quota"` (the account's allowance or credit is used up), `"auth"`, `"rateLimit"`, `"overloaded"`, `"contentPolicy"`, `"contextWindow"`, `"structuredOutput"` or `"requestTimeout"`
 - `code`: the provider's error code, such as OpenAI's `insufficient_quota`

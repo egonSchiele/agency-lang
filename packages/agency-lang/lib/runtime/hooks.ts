@@ -19,9 +19,15 @@ import type { StateStack } from "./state/stateStack.js";
 import type { CheckpointJSON, TraceEvent } from "./trace/types.js";
 import type { RunNodeResult } from "./types.js";
 
-/** What `onLLMError` gets: the failed call's `data`, which its Failure
- *  also carries, and the message it fails with. */
-export type LLMErrorEvent = LLMCallErrorData & { message: string };
+/** What a call that gives up reports: its `data`, which its Failure also
+ *  carries, and the message it fails with. */
+export type LLMGiveUp = LLMCallErrorData & { message: string };
+
+/** What `onLLMError` gets: the failure, and the model and provider the
+ *  call asked for. A program that sends calls to several providers needs
+ *  them to tell whose failure this is. `provider` is undefined when the
+ *  call named none and the client picked one from the model's name. */
+export type LLMErrorEvent = LLMGiveUp & { model?: string; provider?: string };
 
 /** Where a streamed chunk came from. `callId` is new for each streaming
  *  model call, a retry included. `threadId` is the call's thread in the
@@ -62,6 +68,8 @@ export type CallbackMap = {
   };
   onLLMCallEnd: {
     model: string;
+    /** The provider the call asked for, or undefined when it named none. */
+    provider?: string;
     result: PromptResult;
     usage: TokenUsage | undefined;
     cost: CostEstimate | undefined;

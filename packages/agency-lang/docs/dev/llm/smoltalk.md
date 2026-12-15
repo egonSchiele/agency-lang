@@ -134,8 +134,9 @@ that `data` on the Failure, so Agency code can branch on it:
 failure changes. Only `LLMCallError` is copied: many library errors have a
 `.data` field that was never meant for the program.
 
-`runWithRetry` also fires the `onLLMError` callback with the same fields
-and the message, for an app that watches every call without changing its
+`runWithRetry` also fires the `onLLMError` callback with the same fields,
+the message, and the `model` and `provider` the call asked for, which the
+Failure's `data` does not carry, for an app that watches every call without changing its
 Agency code. Events are not tied to failures: when two calls run at once
 (a `fork`, parallel tool calls, a subagent), two events can't be matched
 to their two failures. To act on one call, read its Failure.

@@ -87,6 +87,7 @@ Called before an LLM call is made. Side-effect only — the callback's return va
 Called after an LLM call completes. Side-effect only — the callback's return value is ignored, and it cannot alter the messages stored in the thread.
 
 - `model`: the model that was used
+- `provider`: the provider the call asked for, or undefined when it named none
 - `result`: the full prompt result from the LLM
 - `usage`: token usage statistics (if available)
 - `cost`: estimated cost (if available)
@@ -111,10 +112,12 @@ Called whenever an LLM call exceeds its per-call deadline (`timeout`), whether o
 ### onLLMError
 Called when an LLM call gives up: the provider's error can't be retried, or the retries ran out. The call then fails with `message`. Not called when the call is cancelled.
 
-The call's failure carries the same fields in its `data`, so to act on one call, check its result: `if (isFailure(r) && r.data.kind == "quota")`. Use this callback to watch every call from your app without changing your Agency code, for example to log errors. When several calls run at once, the events can't be matched to their failures.
+The call's failure carries these fields in its `data`, except `model` and `provider`, so to act on one call, check its result: `if (isFailure(r) && r.data.kind == "quota")`. Use this callback to watch every call from your app without changing your Agency code, for example to log errors. When several calls run at once, the events can't be matched to their failures.
 
 - `attempts`: how many attempts were made, the first included
 - `message`: the message the call fails with
+- `model`: the model the call asked for
+- `provider`: the provider the call asked for, or undefined when it named none or an empty one. An app that sends calls to several providers reads these two to tell whose failure this is.
 - `status`: the HTTP status, when there was one
 - `kind`: what the provider's error was, when the client recognized it: `"quota"` (the account's allowance or credit is used up), `"auth"`, `"rateLimit"`, `"overloaded"`, `"contentPolicy"`, `"contextWindow"`, `"structuredOutput"` or `"requestTimeout"`
 - `code`: the provider's error code, such as OpenAI's `insufficient_quota`

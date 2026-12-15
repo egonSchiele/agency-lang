@@ -152,4 +152,28 @@ describe('dispatchWithRetry with type: "decision"', () => {
     await expect(failed).rejects.toThrow('Provider "anthropic" does not answer decisions.');
     expect(decide).toHaveBeenCalledTimes(1);
   });
+
+  it("tells onLLMError the model and provider the failed call asked for", async () => {
+    const decide = vi.fn((state, questions, cfg, signal) =>
+      smoltalk.decide(state, questions, { ...cfg, abortSignal: signal }),
+    );
+    const onLLMError = vi.fn();
+    const ctx = ctxWith({ decide });
+    ctx.callbacks = { onLLMError };
+    const failed = dispatch({
+      ctx,
+      promptConfig: config({ model: "new-decider", provider: "anthropic", type: "decision" }),
+      prompt: "Which department?",
+      stream: false,
+      retryPolicy: { ...DEFAULT_RETRY_POLICY, retries: 0 },
+      parentSignal: undefined,
+    });
+    await expect(failed).rejects.toThrow();
+    expect(onLLMError).toHaveBeenCalledTimes(1);
+    expect(onLLMError.mock.calls[0][0]).toMatchObject({
+      model: "new-decider",
+      provider: "anthropic",
+      attempts: 1,
+    });
+  });
 });

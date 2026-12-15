@@ -4,7 +4,7 @@ import { dispatchDecision, isDecisionCall, prepareDecision } from "./decision/di
 import type { DecisionPlan } from "./decision/questions.js";
 import type { DecisionLog } from "../statelog/wireTypes.js";
 import { AgencyCancelledError, LLMCallError, makeAbortCause, readCause } from "./errors.js";
-import { callHook, type LLMErrorEvent } from "./hooks.js";
+import { callHook, type LLMGiveUp } from "./hooks.js";
 import type { ProviderUsageKind as UsageKind } from "./invocationUsage.js";
 import type { NormalizedLLMError, PromptConfig } from "./llmClient.js";
 import { decideRetry, enrichSchemaLimitationError } from "./llmRetry.js";
@@ -145,7 +145,7 @@ type RetryHooks = {
   }) => void | Promise<void>;
   onTimeout: (d: { limitMs: number; attempt: number }) => void | Promise<void>;
   /** The call gave up, just before it throws. */
-  onError: (d: LLMErrorEvent) => void | Promise<void>;
+  onError: (d: LLMGiveUp) => void | Promise<void>;
 };
 
 /** The error a call that gave up after `attempts` attempts throws, with
@@ -315,7 +315,13 @@ export async function dispatchWithRetry(args: {
     }) => callHook(run, { name: "onLLMRetry", data }),
     onTimeout: (data: { limitMs: number; attempt: number }) =>
       callHook(run, { name: "onLLMTimeout", data }),
-    onError: (data: LLMErrorEvent) => callHook(run, { name: "onLLMError", data }),
+    onError: (data: LLMGiveUp) =>
+      callHook(run, {
+        name: "onLLMError",
+        // An empty provider means "pick one from the model's name", as no
+        // provider does.
+        data: { ...data, model: promptConfig.model, provider: promptConfig.provider || undefined },
+      }),
   };
 
   const targetStack = stateStack ?? ctx.stateStack;

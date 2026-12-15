@@ -33,7 +33,7 @@ const callbacks = {
       hasModel: model !== undefined,
     });
   },
-  onLLMCallEnd: ({ result, usage, timeTaken, messages, model, cost }) => {
+  onLLMCallEnd: ({ result, usage, timeTaken, messages, model, cost, provider }) => {
     hookLog.push({
       hook: "onLLMCallEnd",
       hasResult: result !== undefined,
@@ -42,6 +42,7 @@ const callbacks = {
       timeTakenIsNumber: typeof timeTaken === "number",
       hasUsage: usage !== undefined,
       hasCost: cost !== undefined,
+      provider: provider ?? null,
     });
   },
 };

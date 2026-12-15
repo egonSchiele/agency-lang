@@ -19,9 +19,16 @@ import type { StateStack } from "./state/stateStack.js";
 import type { CheckpointJSON, TraceEvent } from "./trace/types.js";
 import type { RunNodeResult } from "./types.js";
 
-/** What `onLLMError` gets: the failed call's `data`, which its Failure
- *  also carries, and the message it fails with. */
-export type LLMErrorEvent = LLMCallErrorData & { message: string };
+/** What a call that gives up reports: its `data`, which its Failure also
+ *  carries, and the message it fails with. */
+export type LLMGiveUp = LLMCallErrorData & { message: string };
+
+/** What `onLLMError` gets: the failure, and the model and provider the
+ *  call asked for. A program that sends calls to several providers needs
+ *  them to tell whose failure this is. `provider` is undefined when the
+ *  call named none, or an empty one, and the client picked one from the
+ *  model's name. The Failure's `data` has neither field. */
+export type LLMErrorEvent = LLMGiveUp & { model?: string; provider?: string };
 
 /** Where a streamed chunk came from. `callId` is new for each streaming
  *  model call, a retry included. `threadId` is the call's thread in the
@@ -62,6 +69,8 @@ export type CallbackMap = {
   };
   onLLMCallEnd: {
     model: string;
+    /** The provider the call asked for, or undefined when it named none. */
+    provider?: string;
     result: PromptResult;
     usage: TokenUsage | undefined;
     cost: CostEstimate | undefined;
@@ -92,7 +101,8 @@ export type CallbackMap = {
   onLLMTimeout: { limitMs: number; attempt: number };
   /** An LLM call gave up: the provider's error can't be retried, or the
    *  retries ran out. Not fired for a cancel. The call's Failure carries
-   *  the same fields in `data`; this is for an app that watches every call
+   *  the same fields in `data`, except `model` and `provider`, which the
+   *  code that made the call already knows; this is for an app that watches every call
    *  without changing its Agency code, such as for logs. Events are not
    *  tied to failures: when calls run at once, two events can't be matched
    *  to their two failures. To act on one call, read its Failure. */

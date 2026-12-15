@@ -77,7 +77,8 @@ export type JobReport = {
   runningFor: string;
   stdout: string;
   stderr: string;
-  note: string
+  note: string;
+  blockedSites?: string[]
 }
 
 export type JobSummary = {
@@ -87,7 +88,8 @@ export type JobSummary = {
   status: string;
   exitCode?: number;
   runningFor: string;
-  unread: boolean
+  unread: boolean;
+  blockedSites?: string[]
 }
 
 /* Long output is saved and previewed, like any command output. A running

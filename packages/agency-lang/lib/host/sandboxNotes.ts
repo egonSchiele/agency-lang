@@ -12,13 +12,23 @@ export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
   return (
     `This command ran in a sandbox. It can write only in ${sandbox.writable[0] ?? ""} and temp folders, ` +
     `and it cannot read the rest of the home folder. ${networkLimits(sandbox)}. ` +
+    certificateLimit(sandbox) +
     `If that is why it failed, ${rerun}. ` +
     "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`."
   );
 }
 
-/** What a sandbox's two network fields allow, as one sentence without its
- *  full stop. */
+/** What a sandbox with sites and without the Mac's certificate service
+ *  cannot do, as a sentence, or nothing for any other sandbox. A download
+ *  that waits for that service hangs without an error, so the note is the
+ *  only place a model learns why. */
+function certificateLimit(sandbox: ShellSandbox): string {
+  if (sandboxHosts(sandbox).length === 0 || sandbox.certificateService === true) return "";
+  return "It cannot use the Mac's certificate service, so a tool that checks certificates through macOS, such as pnpm 12, hangs on a download. ";
+}
+
+/** What a sandbox's sites and local ports allow, as one sentence without
+ *  its full stop. */
 function networkLimits(sandbox: ShellSandbox): string {
   const hosts = sandboxHosts(sandbox);
   const sites =

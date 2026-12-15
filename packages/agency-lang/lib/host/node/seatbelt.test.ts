@@ -18,14 +18,25 @@ describe("seatbelt profile, the network", () => {
   const networkRules = (profile: string): string[] =>
     profile.split("\n").filter((line) => /\(allow[^)]*network/.test(line));
 
-  it("allows one outbound address, the proxy's port, and the certificate service", () => {
+  it("allows one outbound address, the proxy's port", () => {
     const { profile } = seatbeltProfile({ ...sandbox, hosts: ["registry.npmjs.org"] }, 51234);
     expect(networkRules(profile)).toEqual([
       '(allow network-outbound (remote ip "localhost:51234"))',
     ]);
-    expect(profile).toContain('(allow mach-lookup (global-name "com.apple.trustd.agent"))');
     // The sites are the proxy's to check: none is in the profile.
     expect(profile).not.toContain("registry.npmjs.org");
+  });
+
+  // The service fetches what a certificate tells it to, from outside the
+  // sandbox, so sites alone must not open it.
+  it("allows the certificate service only when the sandbox asks for it", () => {
+    const withSites = { ...sandbox, hosts: ["registry.npmjs.org"] };
+    expect(seatbeltProfile(withSites, 51234).profile).not.toContain("com.apple.trustd.agent");
+    const asked = seatbeltProfile({ ...withSites, certificateService: true }, 51234);
+    expect(asked.profile).toContain('(allow mach-lookup (global-name "com.apple.trustd.agent"))');
+    // And never for a sandbox with no proxy running.
+    const noProxy = seatbeltProfile({ ...sandbox, certificateService: true });
+    expect(noProxy.profile).not.toContain("com.apple.trustd.agent");
   });
 
   it("allows nothing for a sandbox with sites whose proxy is not running", () => {

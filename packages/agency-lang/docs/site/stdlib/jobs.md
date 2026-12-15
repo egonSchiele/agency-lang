@@ -72,7 +72,8 @@ export type JobReport = {
   runningFor: string;
   stdout: string;
   stderr: string;
-  note: string
+  note: string;
+  blockedSites?: string[]
 }
 ```
 
@@ -88,11 +89,12 @@ export type JobSummary = {
   status: string;
   exitCode?: number;
   runningFor: string;
-  unread: boolean
+  unread: boolean;
+  blockedSites?: string[]
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L83))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L84))
 
 ### JobDescription
 
@@ -107,7 +109,7 @@ export type JobDescription = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L141))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L143))
 
 ### ShellJob
 
@@ -118,7 +120,7 @@ A shell command to run as a job.
 export type ShellJob = JobDescription & { command: string; cwd: string }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L148))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L150))
 
 ## Functions
 
@@ -141,7 +143,7 @@ Read what a background job has printed since you last read it, and its state. Ea
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L104))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L106))
 
 ### stopJob
 
@@ -161,7 +163,7 @@ Stop a background job and everything it started, and return its last output.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L122))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L124))
 
 ### listJobs
 
@@ -175,7 +177,7 @@ List the background jobs this session started: each one's id, command, state, an
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L133))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L135))
 
 ### shellJob
 
@@ -208,7 +210,7 @@ Describes a shell command to run as a job. Starts nothing: pass the
 
 **Returns:** [ShellJob](#shelljob)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L160))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L162))
 
 ### start
 
@@ -234,7 +236,7 @@ Start a background job and return its handle. It asks the approvals running the 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L185))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L187))
 
 ### status
 
@@ -254,7 +256,7 @@ The state of a job this program started: running, ended, stopped, or timed out, 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L207))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L209))
 
 ### output
 
@@ -274,7 +276,7 @@ What a job this program started has printed since the last read, and its state.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L218))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L220))
 
 ### stop
 
@@ -294,4 +296,4 @@ Stop a job this program started, and everything it started, and return its last 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L229))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L231))

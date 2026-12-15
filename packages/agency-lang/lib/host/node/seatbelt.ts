@@ -65,21 +65,25 @@ const GIT_CODE_RULE = `(deny file-write* ${GIT_CODE_PATTERNS.map((pattern) => `(
 const subpaths = (names: string[]): string =>
   names.map((name) => `(subpath (param "${name}"))`).join(" ");
 
-/** The system service that checks a site's certificate. A program that
- *  uses the Mac's own certificate store, as pnpm 12 does, cannot open an
- *  https connection without it. */
+/** The system service that checks a site's certificate
+ *  (`ShellSandbox.certificateService`). It runs outside the sandbox and
+ *  fetches what a certificate tells it to, so it is a way around the
+ *  sandbox's list of sites. */
 export const CERTIFICATE_SERVICE = "com.apple.trustd.agent";
 
 /** The rules a sandbox's network fields add. With sites: one outbound
  *  address, the proxy's port, so every connection goes through the list.
  *  With local ports: binding, accepting and reaching loopback, which is
  *  every port open on this computer, since Seatbelt cannot tell the ports
- *  a command opened from another program's. */
+ *  a command opened from another program's. With the certificate service:
+ *  its lookup, and only for a sandbox that has sites. */
 function networkRules(sandbox: ShellSandbox, proxyPort: number | null): string[] {
   const rules: string[] = [];
   if (proxyPort !== null) {
     rules.push(`(allow network-outbound (remote ip "localhost:${proxyPort}"))`);
-    rules.push(`(allow mach-lookup (global-name "${CERTIFICATE_SERVICE}"))`);
+    if (sandbox.certificateService === true) {
+      rules.push(`(allow mach-lookup (global-name "${CERTIFICATE_SERVICE}"))`);
+    }
   }
   if (sandbox.localPorts === true) {
     rules.push('(allow network-bind (local ip "localhost:*"))');

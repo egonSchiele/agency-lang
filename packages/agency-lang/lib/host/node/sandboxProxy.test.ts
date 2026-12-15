@@ -13,6 +13,9 @@ import {
   sandboxProxyFor,
   serverNameOf,
   startSandboxProxy,
+  TUNNEL_NEEDS_TLS,
+  unreachableText,
+  type ProxySeams,
   type SandboxProxy,
 } from "./sandboxProxy.js";
 
@@ -21,9 +24,9 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-const LOOPBACK = { resolve: async () => ["127.0.0.1"], refusesAddress: () => false };
+const LOOPBACK: ProxySeams = { resolve: async () => ["127.0.0.1"], refusesAddress: () => false };
 
-async function proxyFor(hosts: string[], seams = LOOPBACK): Promise<SandboxProxy> {
+async function proxyFor(hosts: string[], seams: ProxySeams = LOOPBACK): Promise<SandboxProxy> {
   const proxy = await startSandboxProxy(hosts, seams);
   closers.push(() => proxy.close());
   return proxy;
@@ -48,7 +51,9 @@ async function recordingServer(): Promise<{ port: number; received: () => Buffer
   const sockets: net.Socket[] = [];
   const server = net.createServer((socket) => {
     sockets.push(socket);
-    socket.on("data", (chunk) => (received = Buffer.concat([received, chunk])));
+    socket.on("data", (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk]);
+    });
     socket.on("error", () => undefined);
   });
   closers.push(() => sockets.forEach((socket) => socket.destroy()));
@@ -61,7 +66,9 @@ type Tunnel = { status: string; body: string; socket: net.Socket };
 function connect(proxyPort: number, authority: string): Promise<Tunnel> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(proxyPort, "127.0.0.1");
-    closers.push(() => socket.destroy());
+    closers.push(() => {
+      socket.destroy();
+    });
     let text = "";
     const onData = (chunk: Buffer): void => {
       text += chunk.toString("latin1");
@@ -192,7 +199,9 @@ describe("serverNameOf", () => {
   async function helloFor(servername: string): Promise<Buffer> {
     const far = await recordingServer();
     const socket = net.connect(far.port, "127.0.0.1");
-    closers.push(() => socket.destroy());
+    closers.push(() => {
+      socket.destroy();
+    });
     askFor({ status: "", body: "", socket }, servername);
     await until(() => serverNameOf(far.received()) !== "incomplete");
     return far.received();
@@ -252,28 +261,70 @@ describe("the proxy, for https", () => {
     askFor(tunnel, "www.elsewhere.test");
     await closed(tunnel.socket);
     expect(far.received().length).toBe(0);
-    expect(proxy.blockedSince(0)).toEqual(["registry.test"]);
+    // The site that is not on the list is the one reported, and not the
+    // listed site the tunnel was opened for.
+    expect(proxy.blockedSince(0)).toEqual(["www.elsewhere.test"]);
   });
 
-  it("closes a tunnel whose first message is not TLS", async () => {
+  it("closes a tunnel that asks for a different listed site, and records nothing", async () => {
+    const far = await recordingServer();
+    const proxy = await proxyFor([`registry.test:${far.port}`, `other.test:${far.port}`]);
+    const tunnel = await connect(proxy.port, `registry.test:${far.port}`);
+    askFor(tunnel, "other.test");
+    await closed(tunnel.socket);
+    expect(far.received().length).toBe(0);
+    expect(proxy.blockedSince(0)).toEqual([]);
+  });
+
+  // A client writes the dot and leaves it out of the first message.
+  it("lets through a listed site written with a final dot", async () => {
+    const far = await recordingServer();
+    const proxy = await proxyFor([`registry.test:${far.port}`]);
+    const tunnel = await connect(proxy.port, `registry.test.:${far.port}`);
+    askFor(tunnel, "registry.test");
+    await until(() => far.received().length > 0);
+    expect(serverNameOf(far.received())).toBe("registry.test");
+  });
+
+  // Node's `fetch` sends an `http://` request this way.
+  it("answers a tunnel whose first message is not TLS with the reason", async () => {
     const far = await recordingServer();
     const proxy = await proxyFor([`registry.test:${far.port}`]);
     const tunnel = await connect(proxy.port, `registry.test:${far.port}`);
-    tunnel.socket.write("GET / HTTP/1.1\r\nHost: www.elsewhere.test\r\n\r\n");
+    let answer = "";
+    tunnel.socket.on("data", (chunk: Buffer) => {
+      answer += chunk.toString();
+    });
+    tunnel.socket.write("GET / HTTP/1.1\r\nHost: registry.test\r\n\r\n");
     await closed(tunnel.socket);
+    expect(answer).toContain("403");
+    expect(answer).toContain(TUNNEL_NEEDS_TLS);
     expect(far.received().length).toBe(0);
+    expect(proxy.blockedSince(0)).toEqual([]);
+  });
+
+  // The proxy's sockets stay half open, so it has to notice the end.
+  it("closes a tunnel whose client leaves before a first message, and records nothing", async () => {
+    const far = await recordingServer();
+    const proxy = await proxyFor([`registry.test:${far.port}`]);
+    const tunnel = await connect(proxy.port, `registry.test:${far.port}`);
+    tunnel.socket.end();
+    await closed(tunnel.socket);
+    expect(proxy.blockedSince(0)).toEqual([]);
   });
 
   // Without this a listed name pointed at 127.0.0.1 would reach every
   // local service through the proxy.
-  it("refuses a listed site whose address is this computer", async () => {
+  it("refuses a listed site whose address is this computer, and says why", async () => {
     const proxy = await proxyFor(["registry.test"], {
       resolve: async () => ["93.184.216.34", "127.0.0.1"],
       refusesAddress: isPrivateAddress,
     });
     const tunnel = await connect(proxy.port, "registry.test:443");
     expect(tunnel.status).toContain("403");
-    expect(proxy.blockedSince(0)).toEqual(["registry.test"]);
+    expect(tunnel.body).toBe(unreachableText("registry.test", "privateAddress"));
+    // It is on the list, so it is not reported as a site to add.
+    expect(proxy.blockedSince(0)).toEqual([]);
   });
 
   it("refuses an address written in place of a name", async () => {
@@ -282,14 +333,18 @@ describe("the proxy, for https", () => {
     expect((await connect(proxy.port, "127.0.0.1:443")).status).toContain("403");
   });
 
-  it("refuses a site whose name does not resolve", async () => {
+  // Offline looks like this, for every site on the list.
+  it("says a listed site's name did not resolve, and does not call it blocked", async () => {
     const proxy = await proxyFor(["registry.test"], {
       resolve: async () => {
         throw new Error("ENOTFOUND");
       },
       refusesAddress: isPrivateAddress,
     });
-    expect((await connect(proxy.port, "registry.test:443")).status).toContain("403");
+    const tunnel = await connect(proxy.port, "registry.test:443");
+    expect(tunnel.status).toContain("502");
+    expect(tunnel.body).toBe(unreachableText("registry.test", "noAddress"));
+    expect(proxy.blockedSince(0)).toEqual([]);
   });
 });
 
@@ -329,6 +384,33 @@ describe("the proxy, for http", () => {
     const proxy = await proxyFor(["registry.test"]);
     expect((await get(proxy.port, "/etc/passwd")).status).toBe(403);
   });
+
+  // Without this a command waits for bytes that never come.
+  it("ends the command's download when the site cuts its answer short", async () => {
+    const server = http.createServer((_request, response) => {
+      response.writeHead(200, { "Content-Length": "1000" });
+      response.write("partial", () => response.socket?.destroy());
+    });
+    const port = await listening(server);
+    const proxy = await proxyFor([`registry.test:${port}`]);
+    const whole = await new Promise<boolean>((resolve, reject) => {
+      const request = http.request(
+        {
+          host: "127.0.0.1",
+          port: proxy.port,
+          path: `http://registry.test:${port}/pkg`,
+          agent: false,
+        },
+        (response) => {
+          response.resume();
+          response.on("close", () => resolve(response.complete));
+        },
+      );
+      request.on("error", reject);
+      request.end();
+    });
+    expect(whole).toBe(false);
+  });
 });
 
 describe("sandboxProxyFor", () => {
@@ -342,5 +424,15 @@ describe("sandboxProxyFor", () => {
     );
     expect(again.port).toBe(first.port);
     expect(other.port).not.toBe(first.port);
+  });
+
+  it("tries again after a start that failed", async () => {
+    const failing = async (): Promise<SandboxProxy> => {
+      throw new Error("no file descriptors");
+    };
+    await expect(sandboxProxyFor(["retry.test"], failing)).rejects.toThrow("no file descriptors");
+    const proxy = await sandboxProxyFor(["retry.test"]);
+    closers.push(() => proxy.close());
+    expect(proxy.port).toBeGreaterThan(0);
   });
 });

@@ -159,9 +159,29 @@ describe("runJob", () => {
       await settle();
       job.scripted.children[0].finish({ exitCode: 1, blockedSites: ["github.com"] });
       await done;
-      const note = (await job.read())?.note ?? "";
+      const record = await job.read();
+      const note = record?.note ?? "";
       expect(note).toContain("The sandbox blocked github.com");
       expect(note.indexOf("The sandbox blocked")).toBeLessThan(note.indexOf("This command ran"));
+      // The runner's host is another process, so its `onSandboxBlocked`
+      // reaches no one. The record is how the starter learns the site.
+      expect(record?.blockedSites).toEqual(["github.com"]);
+    });
+
+    it("keeps the sites a job that succeeded was refused, and has none otherwise", async () => {
+      const refused = await setUp({ sandbox });
+      const refusedDone = runJob(refused.host, DIR, POLL_MS);
+      await settle();
+      refused.scripted.children[0].finish({ exitCode: 0, blockedSites: ["github.com"] });
+      await refusedDone;
+      expect((await refused.read())?.blockedSites).toEqual(["github.com"]);
+
+      const fine = await setUp({ sandbox });
+      const fineDone = runJob(fine.host, DIR, POLL_MS);
+      await settle();
+      fine.scripted.children[0].finish({ exitCode: 1 });
+      await fineDone;
+      expect(await fine.read()).not.toHaveProperty("blockedSites");
     });
 
     it("adds nothing to a job that succeeded, or that was stopped", async () => {

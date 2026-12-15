@@ -302,6 +302,7 @@ function summaryOf(host: Host, held: HeldJob, record: JobRecord | null): JobSumm
     startedAt: record?.startedAt ?? held.handle.startedAt,
     endedAt: record?.endedAt ?? (record === null ? host.clock.wallTime() : null),
     unread: state !== "running" && !held.finalRead,
+    ...(record?.blockedSites === undefined ? {} : { blockedSites: record.blockedSites }),
   };
 }
 

@@ -61,6 +61,7 @@ const ShellSandboxSchema = z
     environment: z.record(z.string(), z.string()),
     hosts: z.array(z.string()).optional(),
     localPorts: z.boolean().optional(),
+    certificateService: z.boolean().optional(),
   })
   .strict();
 
@@ -80,6 +81,9 @@ export type JobSummary = {
   endedAt: number | null;
   /** The job has ended and no read has returned its final state yet. */
   unread: boolean;
+  /** The sites the sandbox refused the job because they are not on its
+   *  list (`JobRecord.blockedSites`). Absent when it was refused none. */
+  blockedSites?: string[];
 };
 
 const pid = z.number().int().min(MIN_PID);
@@ -119,6 +123,12 @@ export const JobRecordSchema = z
     /** The sandbox the command runs in. Null or absent: outside one. A
      *  record written before jobs could be sandboxed has none. */
     sandbox: ShellSandboxSchema.nullable().optional(),
+    /** The sites the sandbox's proxy refused the command because they are
+     *  not on its list, written when the job ends. A field of its own, so
+     *  the program that started the job can show them without reading
+     *  them out of `note`: the runner's host is another process, and its
+     *  `onSandboxBlocked` reaches no one. Absent: none. */
+    blockedSites: z.array(z.string()).optional(),
   })
   .strict();
 
@@ -261,7 +271,13 @@ function recordText(record: JobRecord): string {
   return JSON.stringify(record, null, 2) + "\n";
 }
 
-export type Ending = { state: JobState; exitCode: number | null; note: string };
+export type Ending = {
+  state: JobState;
+  exitCode: number | null;
+  note: string;
+  /** `JobRecord.blockedSites`. */
+  blockedSites?: string[];
+};
 
 /** The job's state in words: "running", "exit 0", "stopped", "timed out".
  *  The one place a state becomes text. */
@@ -315,7 +331,8 @@ export function sandboxedEnding(args: {
     blockedSites.length === 0 ? "" : blockedSitesNote(blockedSites),
     failed ? sandboxNote(sandbox, RERUN.job) : "",
   ].filter((note) => note !== "");
-  return { ...ending, note: notes.join(" ") };
+  const noted = { ...ending, note: notes.join(" ") };
+  return blockedSites.length === 0 ? noted : { ...noted, blockedSites };
 }
 
 function describeBytes(bytes: number): string {

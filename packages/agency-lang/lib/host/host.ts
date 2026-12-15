@@ -322,9 +322,18 @@ export type ShellSandbox = {
    *  ones that are open, its own and every other program's. Not when left
    *  out. */
   localPorts?: boolean;
+  /** Whether the command may ask the Mac's certificate service to check
+   *  a certificate. A tool that uses the Mac's own certificate store, as
+   *  pnpm 12 does, cannot open an https connection without it. Not when
+   *  left out, because it is a way around `hosts`: the service fetches a
+   *  missing issuer from an address written in the certificate, the
+   *  command can write the certificate, and the service is outside the
+   *  sandbox. So a command can send data in an address to any site, or a
+   *  GET to a local service. Turn it on only where that is acceptable. */
+  certificateService?: boolean;
 };
 
-/** The sites a sandbox's commands may reach. Both network fields are
+/** The sites a sandbox's commands may reach. The network fields are
  *  optional so that a sandbox written before they existed, by a program
  *  that names every field, still means what it meant: no network. */
 export function sandboxHosts(sandbox: ShellSandbox): string[] {

@@ -275,6 +275,15 @@ and `_launchJob` refuses again.
 On a host with a shell sandbox, a job's command runs in it, as a foreground
 line does (`docs/dev/stdlib/safe-bash.md`, "The sandbox").
 
+**Most programs have no sandbox, and their jobs run as they always did.**
+A host has one only when the program that builds it passes one
+(`nodeHost({ sandbox })`). `agency run`, `agency agent` and the default
+host pass none. Off a Mac, or inside another sandbox, the host has none
+even when given one. With no sandbox, `outsideSandbox` is ignored, no leave
+question is raised, and the record carries no sandbox. So the way to opt
+out is to build the host without a sandbox, and one job leaves it with
+`outsideSandbox`.
+
 - **The record carries the whole sandbox** (`JobRecord.sandbox`). The
   runner is a process of its own and knows nothing of the starter's host,
   so `runnerMain.ts` reads the record and builds its host with that
@@ -294,6 +303,15 @@ line does (`docs/dev/stdlib/safe-bash.md`, "The sandbox").
   site the proxy refused is named there too. The words come from
   `lib/host/sandboxNotes.ts`, which a foreground command's note also
   comes from.
+- **The sites a job was refused are a field of the record**
+  (`JobRecord.blockedSites`, and `blockedSites` on a job's summary and
+  report). A foreground command tells the front-end through the host's
+  `onSandboxBlocked`. A job cannot: the runner builds its own host, in
+  another process, and that callback belongs to the program that started
+  the job. So a front-end that shows blocked sites reads them from the
+  jobs it holds, without reading them out of the note's sentence. The
+  field is written when the job ends, and is absent when no site was
+  refused.
 - **`outsideSandbox`** on `startJob`, `startShellJob` and `start` is the way
   out. It raises the leave question a foreground line raises. Without it a
   job that needs what the sandbox blocks could not run at all.

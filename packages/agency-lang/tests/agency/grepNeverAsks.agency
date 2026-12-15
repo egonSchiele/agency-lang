@@ -83,6 +83,10 @@ static const RUNS: string[] = [
   "cat package.json | grep foo -A2",
   "cat package.json | grep -m1 foo",
   "grep -rn foo lib | cut -d ':' -f 1",
+  "grep foo < package.json",
+  "grep -rn foo $PWD/lib",
+  "grep -rn foo \"$PWD\" | sort",
+  "cd $PWD && grep -rn foo lib",
 ]
 
 /** Forms that are refused, with advice the model can act on. */
@@ -126,7 +130,6 @@ static const REFUSED: string[] = [
   "grep -rn foo lib | column -t",
   "grep -rln foo lib | while read f; do echo $f; done",
   "grep -rn foo lib > hits.txt",
-  "grep foo < package.json",
   "grep -n foo <<< \"foo\"",
   "(grep -rn foo lib; grep -rn bar lib) | sort",
   "diff <(grep foo a) <(grep foo b)",
@@ -145,6 +148,8 @@ static const REFUSED: string[] = [
 /** Lines a person is still asked about, for a command that is not a grep. */
 static const ASKS: string[] = [
   "export X=1; node a.js | grep foo",
+  // The `export` has no rule. The grep is one safeBash reads.
+  "export X=1; grep -rn foo $PWD/lib",
   // The grep is fine from the folder the `cd` enters, so the `export` is why.
   "cd tests && export X=1 && grep foo agency/jobs.agency",
   "git commit -m \"fix grep\" && grep foo package.json",

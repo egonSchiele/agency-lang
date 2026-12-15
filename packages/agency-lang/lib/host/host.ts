@@ -50,6 +50,11 @@ export type Located = { root: Root; target: string };
 
 export type Entry = { name: string; type: "file" | "dir" | "other"; size: number };
 
+/** A symlinked entry of a directory. `target` is the real path of what it
+ *  points at, and `type` what that is. Both say "nothing" for a link that
+ *  points nowhere: `target` is null and `type` is `"other"`. */
+export type Link = { name: string; target: string | null; type: Entry["type"] };
+
 /** What `stat` says about a path. `null` from `stat` means nothing is
  *  there. */
 export type FileStat = {
@@ -141,6 +146,9 @@ export type HostFiles = {
   readChunks(root: Root, target: string): AsyncIterable<Uint8Array>;
   /** One level of a directory. Symlinked entries are left out. */
   list(root: Root, target: string): Promise<Entry[]>;
+  /** The symlinked entries `list` leaves out, each with what it points
+   *  at. A shell glob still matches them. */
+  links(root: Root, target: string): Promise<Link[]>;
   stat(root: Root, target: string): Promise<FileStat | null>;
 
   writeText(root: Root, target: string, content: string, options?: WriteOptions): Promise<void>;

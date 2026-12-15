@@ -484,6 +484,26 @@ describe("list and stat", () => {
     }
   });
 
+  test("links gives the symlinked entries list omits, with where each leads", () => {
+    const dir = makeDir(".ct-links-");
+    try {
+      fs.writeFileSync(path.join(dir, "a.txt"), "abc");
+      fs.mkdirSync(path.join(dir, "sub"));
+      fs.symlinkSync(path.join(dir, "a.txt"), path.join(dir, "link.txt"));
+      fs.symlinkSync(path.join(dir, "sub"), path.join(dir, "linkdir"));
+      fs.symlinkSync(path.join(dir, "gone"), path.join(dir, "dangling"));
+      const real = fs.realpathSync(dir);
+      const found = contained.links(root(dir), ".").sort((x, y) => x.name.localeCompare(y.name));
+      expect(found).toEqual([
+        { name: "dangling", target: null, type: "other" },
+        { name: "link.txt", target: path.join(real, "a.txt"), type: "file" },
+        { name: "linkdir", target: path.join(real, "sub"), type: "dir" },
+      ]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test("stat: a file, the root, a missing entry, and a symlink below the root", () => {
     const dir = makeDir(".ct-stat-");
     try {

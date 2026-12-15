@@ -1,5 +1,7 @@
 import path from "#path";
+import { bashGlobMayName } from "../runtime/bashGlob.js";
 import { currentHost } from "../runtime/currentHost.js";
+import type { Link } from "../host/host.js";
 import {
   escapeGlob,
   substituteDot,
@@ -81,7 +83,8 @@ export async function realLimitsAt(limits: FileLimits, baseDir: string): Promise
  * access's literal folders (up to its first glob) and each list entry are
  * spelled as their real path first, the way `prepareFile` spells a tool's
  * path, so a link (`g` → `.git`) or a change of case can't step around a
- * disallowed entry. `baseDir` is the folder the line runs in.
+ * disallowed entry. A read whose glob matches a link to a refused file is
+ * refused too. `baseDir` is the folder the line runs in.
  */
 export async function realAccessesRefusal(
   accesses: FileAccess[],
@@ -95,7 +98,44 @@ export async function realAccessesRefusal(
   for (const access of accesses) {
     realAccesses.push({ mode: access.mode, path: await realLiteralFolders(access.path, realDir) });
   }
-  return accessesRefusal(realAccesses, realLimits, realBase);
+  const refusal = accessesRefusal(realAccesses, realLimits, realBase);
+  if (refusal !== null) return refusal;
+  const compiled = compileFileLimits(realLimits, realBase);
+  for (const access of realAccesses) {
+    const linked = access.mode === "read" ? await linkedRefusal(access.path, compiled) : null;
+    if (linked !== null) return linked;
+  }
+  return null;
+}
+
+/** Why a read of `globPath` is refused for a link its glob matches, or
+ *  null. Bash hands `cat *.txt` every match, a link among them, and the
+ *  program reads what the link points at. The check of the glob's text
+ *  sees only the link's name. Only a glob in the last segment is looked
+ *  at: one in a folder part makes the line broad. A search is not checked
+ *  here, because it skips such a link by name (`refusedNames.ts`). */
+async function linkedRefusal(globPath: string, compiled: CompiledLimits): Promise<string | null> {
+  const folder = path.dirname(globPath);
+  const glob = path.basename(globPath);
+  if (!BASH_GLOB.test(glob) || BASH_GLOB.test(folder)) return null;
+  const host = currentHost();
+  let links: Link[];
+  try {
+    links = await host.files.links(await host.files.fixedRoot(folder), ".");
+  } catch {
+    // No such folder: bash expands the glob to nothing.
+    return null;
+  }
+  for (const link of links) {
+    if (link.target === null || link.type !== "file" || !bashGlobMayName(glob, link.name)) {
+      continue;
+    }
+    const refusal = compiledRefusal({ realPath: link.target }, compiled);
+    if (refusal !== null) {
+      return `${refusal} \`${link.name}\`, which \`${glob}\` matches, is a link to it.`;
+    }
+  }
+  return null;
 }
 
 /** `accessPath` with the part before its first glob segment spelled as its
@@ -123,6 +163,9 @@ function withBase(file: string, baseDir: string): string {
   }
   return path.resolve(baseDir, file);
 }
+
+/** The characters bash expands in a path word. */
+const BASH_GLOB = /[*?[]/;
 
 /** The glob characters that end an entry's literal folders. */
 const GLOB_CHARACTERS = /[*?[\]{}!]/;

@@ -432,11 +432,13 @@ export def effectsFor(
 // the verb apply to every verb, git included, which is why `gitEffects`
 // has no other caller: a second path would have to repeat them.
 @capabilities(fileRead)
-def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | null, readsStdin: boolean): Result<SimpleRule> {
+def simpleCommandRule(written: SimpleCommand, line: LineState, origin: GhRepo | null, readsStdin: boolean): Result<SimpleRule> {
   """
   Classify one simple command: the approvals it needs and the command to run for it.
   """
   const cwd = line.cwd
+  // Here, in the one path, so every caller reads a `$PWD` path alike.
+  const command = inWorkingFolder(written, cwd)
   const name = command.command
   if (name == null) {
     return failure("an assignment with no command")
@@ -1488,13 +1490,17 @@ type GrepRead = { kind: "stdin"; split: SplitArgs; pattern: string } | { kind: "
 
 // A command that names no file and reads its stdin. Fed by a pipe, it reads
 // only the previous command's output, so it adds nothing beyond its
-// redirects. Anywhere else its stdin is safeBash's closed one, so the
-// command does nothing useful and stays unrecognized.
+// redirects. Fed by `< file`, it reads that file, and the redirect already
+// asks `std::read` for it, so `grep x < notes.md` asks what `cat notes.md`
+// asks and is checked against the file limits. Anywhere else its stdin is
+// safeBash's closed one, so the command does nothing useful and stays
+// unrecognized.
 def stdinStage(verb: string, readsStdin: boolean, redirects: Effect[]): Result<Effect[]> {
   """
-  Accept a command that reads no files only when a pipe supplies its input.
+  Accept a command that reads no files only when a pipe or an input redirect supplies its input.
   """
-  if (readsStdin) {
+  const readsFile = [effect for effect in redirects if effect.name == "std::read"].length > 0
+  if (readsStdin || readsFile) {
     return success(redirects)
   }
   return failure("${verb} with no path reads stdin")
@@ -1752,10 +1758,11 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, r
   let globs: SearchedGlob[] = []
   for (call in calls) {
     if (call.expands) {
+      // The glob counts with `-r` too: grep reads a link bash hands it,
+      // and no walk of the folder sees a link.
+      globs.push({ folder: call.target.dir, glob: lastSegment(call.target.argument) })
       if (call.split.plain.includes("r")) {
         folders.push(call.target.dir)
-      } else {
-        globs.push({ folder: call.target.dir, glob: lastSegment(call.target.argument) })
       }
     } else if (call.target.file == null) {
       if (!call.split.plain.includes("r")) {
@@ -1780,8 +1787,7 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, r
   })
 }
 
-/** A glob in a grep's path with no `-r`: bash hands grep the files it
- matches in `folder`. */
+/** A glob in a grep's path: bash hands grep what it matches in `folder`. */
 type SearchedGlob = {
   folder: string;
   glob: string
@@ -5797,7 +5803,7 @@ def tryShellFreeStep(command: SimpleCommand, cwd: string): Result<InProcess> {
   """
   Plan one supported echo, grep, or file read for in-process execution.
   """
-  const plain = withoutQuietStderr(command)
+  const plain = withoutQuietStderr(inWorkingFolder(command, cwd))
   const echo = trySeeIfShellFree(plain, cwd)
   if (echo is success(plan)) {
     return echo
@@ -6673,6 +6679,73 @@ def expandedWords(command: SimpleCommand): Word[] {
   return [...commandWords(command), ...[assignment.value for assignment in command.assignments if assignment.value != null]]
 }
 
+/** The variable that holds the folder a command runs in. */
+static const WORKING_FOLDER_VARIABLE = "PWD"
+
+/* The parts of a word, with a double-quoted run opened up: `"$PWD"/lib`
+ is the variable and then `/lib`. */
+def flatParts(word: Word): Word[] {
+  return match(word) {
+    { tag: "doubleQuoted", parts } => parts
+    { tag: "interpolatedVariable", parts } => flatten([flatParts(part) for part in parts])
+    _ => [word]
+  }
+}
+
+/* The text of a word that starts with `$PWD`, with `cwd` in its place, or
+ null for any other word and for one that holds another variable. */
+def textInWorkingFolder(word: Word, cwd: string): string | null {
+  const parts = flatParts(word)
+  const first = parts[0]
+  if (first == null || first.tag != "variable" || first.name != WORKING_FOLDER_VARIABLE) {
+    return null
+  }
+  let text = ""
+  for (part in parts) {
+    const piece = pieceInWorkingFolder(part, cwd)
+    if (piece == null) {
+      return null
+    }
+    text = text + piece
+  }
+  return text
+}
+
+def pieceInWorkingFolder(part: Word, cwd: string): string | null {
+  if (part.tag == "variable" && part.name == WORKING_FOLDER_VARIABLE) {
+    return cwd
+  }
+  return match(part) {
+    { tag: "literal", text } => text
+    { tag: "singleQuoted", text } => text
+    _ => null
+  }
+}
+
+def wordInWorkingFolder(word: Word, cwd: string): Word {
+  const text = textInWorkingFolder(word, cwd)
+  if (text == null) {
+    return word
+  }
+  return { tag: "singleQuoted", text: text }
+}
+
+// `grep -rn x $PWD` and `cat "$PWD/notes.md"`: safeBash knows the folder a
+// command runs in, so a word that starts with `$PWD` is the path it
+// stands for, and the command asks about that path and is checked against
+// the file limits like any other. Nothing else in a line safeBash plans
+// can change `PWD`: an assignment, `export`, `read` and `pushd` each make
+// the line broad, and `cd` moves `line.cwd` with it. Only the start of a
+// word counts, so `--out=$PWD` stays a word with a variable. The command
+// that runs holds the path, quoted.
+def inWorkingFolder(command: SimpleCommand, cwd: string): SimpleCommand {
+  return {
+    ...command,
+    args: [wordInWorkingFolder(word, cwd) for word in command.args],
+    redirects: [{ ...redirect, target: wordInWorkingFolder(redirect.target, cwd) } for redirect in command.redirects]
+  }
+}
+
 /** Names bash computes itself, which hold nothing from the environment:
  the last exit status, the arguments, which a `bash -c` line has none of,
  and two counters. */
@@ -6724,7 +6797,8 @@ def classify(command: Command, line: LineState, origin: GhRepo | null, readsStdi
 }
 
 @capabilities(fileRead)
-def classifySimple(command: SimpleCommand, line: LineState, origin: GhRepo | null, readsStdin: boolean): Result<Classified> {
+def classifySimple(written: SimpleCommand, line: LineState, origin: GhRepo | null, readsStdin: boolean): Result<Classified> {
+  const command = inWorkingFolder(written, line.cwd)
   const timed = unwrapTimeout(command)
   if (timed == null) {
     const own = inProcessStep(command, line, readsStdin)
@@ -7105,10 +7179,13 @@ def asCd(command: Command): SimpleCommand | null {
 // expands it, so none of those has a directory to name. The runner
 // resolves the target again just before the `cd` runs (`runCd`).
 @capabilities(fileRead)
-def cdTarget(command: SimpleCommand, line: LineState): Result<string> {
+def cdTarget(written: SimpleCommand, line: LineState): Result<string> {
   """
   Resolve the one literal directory a cd command names: one that exists, or one the line made.
   """
+  // `cd $PWD/sub` names a folder safeBash knows, as any other command's
+  // `$PWD` path does.
+  const command = inWorkingFolder(written, line.cwd)
   if (command.assignments.length > 0 || command.redirects.length > 0) {
     return failure("`cd` with an assignment or a redirect")
   }

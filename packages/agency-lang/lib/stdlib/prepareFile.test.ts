@@ -204,6 +204,21 @@ describe("_accessesRefusal", () => {
     expect(await _accessesRefusal(accesses, git, fixture)).toContain("disallowedDirs");
   });
 
+  it("refuses a read whose glob matches a link to a disallowed file", async () => {
+    const secret = { ...NO_FILE_LIMITS, disallowedFiles: ["**/secret.json"] };
+    writeFileSync(path.join(fixture, "secret.json"), "token\n");
+    writeFileSync(path.join(fixture, "notes.md"), "token\n");
+    symlinkSync(path.join(fixture, "secret.json"), path.join(fixture, "link.txt"));
+    symlinkSync(path.join(fixture, "notes.md"), path.join(fixture, "fine.md"));
+    const reading = (glob: string, mode = "read") =>
+      _accessesRefusal([{ mode, path: path.join(fixture, glob) }], secret, fixture);
+    expect(await reading("*.txt")).toContain("`link.txt`, which `*.txt` matches, is a link to it");
+    expect(await reading("*.md")).toBeNull();
+    expect(await reading("missing/*.txt")).toBeNull();
+    // A search skips the link by name and goes on.
+    expect(await reading("*.txt", "search")).toBeNull();
+  });
+
   it("passes an ordinary file", async () => {
     const accesses = [{ mode: "read", path: path.join(fixture, "README.md") }];
     expect(await _accessesRefusal(accesses, git, fixture)).toBeNull();

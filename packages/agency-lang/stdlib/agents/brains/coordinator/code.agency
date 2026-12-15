@@ -22,12 +22,14 @@ import { reviewAgencyFile } from "std::agents/brains/coordinator/review"
 import { codingAgent } from "std::agents/coding"
 import { agentPath, withoutNamed } from "std::agents/lib/shared"
 import { agencyCodeTools, agencyDocToolsBrief, limited } from "std::agents/lib/toolkits"
-import { getAgentCwd } from "std::index"
+import { mkdir } from "std::fs"
+import { _prepareFileFor, FileLimits, getAgentCwd } from "std::index"
 import { dirname } from "std::path"
 import { exec, exists } from "std::shell"
 import { agentPrompt } from "std::skills"
 import { emit } from "std::statelog"
 import { ensureSystemMessage } from "std::thread"
+import { _addLine } from "agency-lang/stdlib-lib/builtins.js"
 import { _AGENCY_SAFE_SUBCOMMANDS } from "agency-lang/stdlib-lib/policy.js"
 
 // The answer for a subcommand `agencyCli` does not run. It names no tool,
@@ -93,8 +95,9 @@ below `agencyCodeRules`. It is "" when the file did not ship, and
 tests/agency/agency-agent-code-prompt.agency fails in that case. */
 export static const agencyTutorial = agentPrompt("agency-tutorial.md") catch ""
 
-/** The Agency coder's rules, for an agent of your own that writes Agency
-with `agencyCoderTools`. "" when the file did not ship, and the same test
+/** The Agency coder's rules, for an agent of your own that writes Agency.
+They name the tools of `agencyCoderTools`, so offer that list with them: an
+agent with a list of its own can be told to use a tool it lacks. "" when the file did not ship, and the same test
 fails in that case. */
 export static const agencyCodeRules = agentPrompt("agency-code.md") catch ""
 
@@ -150,11 +153,27 @@ def callersTools(settings: AgentSettings, extras: any[]): any[] {
 static const WRITE_MAX_COST = $5.00
 static const WRITE_MAX_TIME = 10m
 
+// Everything that can refuse the file before the writer is paid for: the
+// file limits, a file already there, and the folder, which the writer's
+// checks need to exist.
+def readyForNewFile(file: string, target: string, limits: FileLimits): Result {
+  _prepareFileFor(target, "write", true, false, limits)?
+  if (exists(target)) {
+    return failure("${file} already exists, and this writes new files only. Edit it instead.")
+  }
+  const folder = dirname(target)
+  if (!exists(folder)) {
+    mkdir(folder)?
+  }
+  return success(true)
+}
+
 /** `agencyCodingAgent` for an agent that wants a file: offered as it is, it
 gives back the whole source, which the caller would have to type out again
 to save. New files only, checked before the writer runs and again by the
 write: the writer returns a whole program, so over an existing file it could
-drop what was there. */
+drop what was there. Asks for the folder when it is new, then for the write.
+A refused write gives the draft back with the refusal. */
 export def writeAgencyFile(settings: AgentSettings, file: string, task: string): Result<string> {
   """
   Have a separate writer, who knows the whole language, write a new Agency file and save it. It is saved only if it typechecks and compiles. The writer does not see this conversation, so the task must say everything it needs.
@@ -163,9 +182,8 @@ export def writeAgencyFile(settings: AgentSettings, file: string, task: string):
   @param task - What the file should do and export
   """
   const target = agentPath(file)
-  if (exists(target)) {
-    return failure("${file} already exists, and this writes new files only. Edit it instead.")
-  }
+  const limits = fileLimitsOf(settings)
+  readyForNewFile(file, target, limits)?
   const written = agencyCodingAgent(
     task,
     context: settings.context,
@@ -175,13 +193,18 @@ export def writeAgencyFile(settings: AgentSettings, file: string, task: string):
     provider: settings.provider,
     requireMain: false,
     dir: dirname(target),
-    fileLimits: fileLimitsOf(settings),
+    fileLimits: limits,
   )
   if (written is failure(gaveUp)) {
     return failure("The writer could not write ${file}, and nothing was saved. ${gaveUp}\n\nIts last draft:\n${written.data.source}")
   }
-  const save = limited(write.partial(mode: "create-only"), fileLimitsOf(settings))
-  save(target, written.value)?
+  const save = limited(write.partial(mode: "create-only"), limits)
+  const saved = save(target, written.value)
+  // `_addLine`, not `failure()`: a refusal keeps its `rejected` flag, which
+  // is how the model is told it was refused.
+  if (isFailure(saved)) {
+    return _addLine(saved, "${file} was not saved. The finished draft, which typechecks and compiles:\n${written.value}")
+  }
   return success("Wrote ${file}. It typechecks and compiles. It has not been run.")
 }
 

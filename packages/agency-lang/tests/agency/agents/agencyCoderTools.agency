@@ -84,6 +84,17 @@ node docsFindAPageByItsEnd(): boolean[] {
   return [whole.includes("handle"), pageText("handlers") == whole, pageText("/guide/handlers/") == whole]
 }
 
+// A module by the name an import gives it.
+node docsFindAModuleByItsName(): boolean[] {
+  const files = pageText("stdlib/fs")
+  return [
+    files.includes("std::fs"),
+    pageText("std::fs") == files,
+    pageText("std::agents/coding") == pageText("stdlib/agents/coding.md"),
+    pageText("tutorial.md") == pageText("tutorial"),
+  ]
+}
+
 node docsReadAsks(): boolean {
   const result = agencyDocs("guide/handlers.md") with reject
   return isFailure(result)
@@ -202,6 +213,44 @@ node writerSavesAGoodDraft(): any[] {
   const file = join(dir, "one.agency")
   const result = writeAgencyFile(settingsWith([]), file, "Export one(), which returns 1.") with approve
   return [textOf(result).startsWith("Wrote "), fileText(file).includes("export def one()")]
+}
+
+node writerMakesANewFolder(): any[] {
+  const file = join(seed("new-folder"), "made", "deep", "one.agency")
+  const result = writeAgencyFile(settingsWith([]), file, "Export one(), which returns 1.") with approve
+  return [textOf(result).startsWith("Wrote "), fileText(file).includes("export def one()"), calls.length]
+}
+
+// writeAgencyFile with every question approved but `effect`.
+def writeRefusing(effect: string, file: string): any {
+  handle {
+    return writeAgencyFile(settingsWith([]), file, "Export one(), which returns 1.")
+  } with (data) {
+    if (data.effect == effect) {
+      return reject("not on a Tuesday")
+    }
+    return approve()
+  }
+}
+
+// The draft is paid for by then, so it comes back, still as a refusal.
+node writerGivesBackADraftItCouldNotSave(): any[] {
+  const file = join(seed("refused"), "one.agency")
+  const result = writeRefusing("std::write", file)
+  const text = textOf(result)
+  return [result.rejected, text.includes("not on a Tuesday"), text.includes("export def one()"), exists(file)]
+}
+
+// A refused folder, or a path outside the file limits, costs nothing.
+node writerIsRefusedBeforeItIsPaidFor(): any[] {
+  const dir = seed("unpaid")
+  const noFolder = writeRefusing("std::mkdir", join(dir, "made", "one.agency"))
+  const elsewhere: AgentSettings = {
+    ...settingsWith([]),
+    fileLimits: { allowedDirs: [join(dir, "allowed")], allowedFiles: [], disallowedDirs: [], disallowedFiles: [] }
+  }
+  const outside = writeAgencyFile(elsewhere, join(dir, "one.agency"), "Export one().") with approve
+  return [noFolder.rejected, isFailure(outside), calls.length]
 }
 
 node writerRefusesAFileThatExists(): any[] {

@@ -36,22 +36,24 @@ tests/agency/agency-agent-code-prompt.agency fails in that case. */
 export static const agencyTutorial = agentPrompt("agency-tutorial.md") catch ""
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L94))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L96))
 
 ### agencyCodeRules
 
-The Agency coder's rules, for an agent of your own that writes Agency
-with `agencyCoderTools`. "" when the file did not ship, and the same test
+The Agency coder's rules, for an agent of your own that writes Agency.
+They name the tools of `agencyCoderTools`, so offer that list with them: an
+agent with a list of its own can be told to use a tool it lacks. "" when the file did not ship, and the same test
 fails in that case.
 
 ```ts
-/** The Agency coder's rules, for an agent of your own that writes Agency
-with `agencyCoderTools`. "" when the file did not ship, and the same test
+/** The Agency coder's rules, for an agent of your own that writes Agency.
+They name the tools of `agencyCoderTools`, so offer that list with them: an
+agent with a list of its own can be told to use a tool it lacks. "" when the file did not ship, and the same test
 fails in that case. */
 export static const agencyCodeRules = agentPrompt("agency-code.md") catch ""
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L99))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L102))
 
 ### agencyCodePrompt
 
@@ -64,7 +66,7 @@ ${agencyTutorial}
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L103))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L106))
 
 ### NOT_FOR_AGENCY_CODERS
 
@@ -79,7 +81,7 @@ need from a caller: `agencyDocs`, since it has the docs tools, and
 export static const NOT_FOR_AGENCY_CODERS = ["agencyDocs", "writeAgencyFile"]
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L133))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L136))
 
 ## Functions
 
@@ -115,7 +117,7 @@ it can work with.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L44))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L46))
 
 ### agencyCoderTools
 
@@ -137,7 +139,7 @@ bound where a tool takes it, so the model never sees it.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L117))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L120))
 
 ### writeAgencyFile
 
@@ -155,7 +157,8 @@ Have a separate writer, who knows the whole language, write a new Agency file an
 gives back the whole source, which the caller would have to type out again
 to save. New files only, checked before the writer runs and again by the
 write: the writer returns a whole program, so over an existing file it could
-drop what was there.
+drop what was there. Asks for the folder when it is new, then for the write.
+A refused write gives the draft back with the refusal.
 
 **Parameters:**
 
@@ -167,11 +170,11 @@ drop what was there.
 
 **Returns:** `Result<string>`
 
-**Throws:** `std::guard`, `std::write`
+**Throws:** `std::guard`, `std::write`, `std::mkdir`
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L158))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L177))
 
 ### codeAgent
 
@@ -202,7 +205,7 @@ Hand a coding task to the coder: reading, writing, and editing code,
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L210))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L233))
 
 ### agencyCodeAgent
 
@@ -235,4 +238,4 @@ Hand a task about Agency code to the Agency coder: writing, editing,
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L232))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L255))

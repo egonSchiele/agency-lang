@@ -29,6 +29,13 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "docsFindAModuleByItsName",
+      "description": "A std:: module is found by the name an import gives it.",
+      "input": "",
+      "expectedOutput": "[true,true,true,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "docsReadAsks",
       "description": "Reading a page raises an interrupt a caller can reject.",
       "input": "",
@@ -110,6 +117,31 @@
       "evaluationCriteria": [{ "type": "exact" }],
       "useTestLLMProvider": true,
       "llmMocks": [{ "return": { "code": "export def one(): number {\n  return 1\n}\n" } }]
+    },
+    {
+      "nodeName": "writerMakesANewFolder",
+      "description": "A file in a folder that is not there yet is written on the first draft.",
+      "input": "",
+      "expectedOutput": "[true,true,1]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": { "code": "export def one(): number {\n  return 1\n}\n" } }]
+    },
+    {
+      "nodeName": "writerGivesBackADraftItCouldNotSave",
+      "description": "A refused save gives the reason and the draft, and is still a refusal.",
+      "input": "",
+      "expectedOutput": "[true,true,true,false]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": { "code": "export def one(): number {\n  return 1\n}\n" } }]
+    },
+    {
+      "nodeName": "writerIsRefusedBeforeItIsPaidFor",
+      "description": "A refused folder and a path outside the file limits fail with no model call.",
+      "input": "",
+      "expectedOutput": "[true,true,0]",
+      "evaluationCriteria": [{ "type": "exact" }]
     },
     {
       "nodeName": "writerRefusesAFileThatExists",

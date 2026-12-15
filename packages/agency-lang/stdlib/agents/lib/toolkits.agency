@@ -502,6 +502,13 @@ def docsPagesNamed(path: string): DocsPage[] {
   return ending
 }
 
+// A name as the lookup has it: no slashes around it, no `.md`, and a module
+// by its page, so `std::fs`, as an import spells it, is `stdlib/fs`.
+def docsName(page: string): string {
+  const path = page.trim().replace(re/^std::/, "stdlib/")
+  return path.replace(re/^\/+|\/+$/g, "").replace(re/\.md$/, "")
+}
+
 /** The Agency docs behind one small definition: the lists of pages that
 `agencyDocTools` sends with every call come back as answers. For an agent
 that only sometimes works on Agency code. One that mostly does is better
@@ -513,7 +520,7 @@ export def agencyDocs(page: string = ""): Result<string> {
 
   @param page - `tutorial`, a section, or a page such as `guide/handlers.md`
   """
-  const wanted = page.trim().replace(re/^\/+|\/+$/g, "")
+  const wanted = docsName(page)
   if (wanted == "") {
     return success(docsGroupsText())
   }
@@ -525,8 +532,7 @@ export def agencyDocs(page: string = ""): Result<string> {
       return success(docsGroupText(group))
     }
   }
-  const path = if wanted.endsWith(".md") then wanted else "${wanted}.md"
-  const pages = docsPagesNamed(path)
+  const pages = docsPagesNamed("${wanted}.md")
   if (pages.length == 1) {
     return readDocsPage(pages[0].section, pages[0].location)
   }

@@ -1,3 +1,4 @@
+import { compile, run } from "std::agency"
 import { safeBash } from "std::safeBash"
 import { grep } from "std::shell"
 import { write } from "std::index"
@@ -19,6 +20,34 @@ def told(result: Result): string {
 
 def both(dir: string): string[] {
   return [told(safeBash("grep -rn token .", cwd: dir)), told(grep("token", dir))]
+}
+
+static const CHILD = """
+import { grep } from "std::shell"
+node main(): string {
+  const found = grep("underPolicy", "test.js")
+  if (found is failure(why)) {
+    return why
+  }
+  return "ran"
+}
+"""
+
+// A child process greps, and nothing but the start of it is answered.
+node childGreps(): string {
+  const compiled = compile(CHILD)
+  if (compiled is failure(why)) {
+    return "compile failed: ${why}"
+  }
+  handle {
+    const result = run(compiled: compiled.value, node: "main")
+    return if (isSuccess(result)) then told(failure("${result.value.data}")) else "run failed: ${result.error}"
+  } with (intr) {
+    return match(intr.effect) {
+      "std::run" => approve()
+      _ => pass()
+    }
+  }
 }
 
 // Nothing on the chain answers these.

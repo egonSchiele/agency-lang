@@ -197,6 +197,7 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
     depth: msg.depth ?? 0,
     ...(msg.maxDepth !== undefined ? { maxDepth: msg.maxDepth } : {}),
     trustedModules: msg.trustedModules ?? [],
+    underPolicy: msg.underPolicy ?? false,
   });
 
   try {

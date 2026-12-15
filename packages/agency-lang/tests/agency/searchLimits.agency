@@ -158,6 +158,40 @@ node gitGrepKeepsLimits(): string {
   return "found=${text.includes("key.json")} secret=${text.includes("secret.json")}"
 }
 
+// git reads `x*/../../other/*` as `../other/*`, a folder the line's
+// question would not name and the limits' walk would not look in. Only
+// std::grep is approved here, so a search asked about as `proj` would run.
+node gitPathspecCannotLeaveItsFolder(): string {
+  const dir = freshFolder("pathspec")
+  write(join(dir, "other/b.md"), "token OTHER\n") with approve
+  write(join(dir, "proj/a.md"), "token\n") with approve
+  bash("git init -q . && git add -A", cwd: dir) with approve
+  let found: Result = success("")
+  handle {
+    found = safeBash("git grep -n token -- 'x*/../../other/*'", cwd: join(dir, "proj"), disallowedDirs: ["**/other"])
+  } with (intr) {
+    return if (intr.effect == "std::grep") then approve() else reject()
+  }
+  const text = "${valueOf(found)}"
+  return "other=${text.includes("OTHER")}"
+}
+
+// Without -r, bash hands grep the files a glob matches. Only the folder's
+// own files matter: an allowed `secret.json` deeper down is not searched,
+// so it does not stop the line.
+node globGrepKeepsLimits(): string[] {
+  const dir = freshFolder("glob")
+  write(join(dir, "notes.json"), "token\n") with approve
+  write(join(dir, "deep/secret.json"), "token\n") with approve
+  const here: FileLimits = { ...NO_FILE_LIMITS, disallowedFiles: [join(dir, "secret.json")] }
+  let seen: string[] = []
+  for (line in ["grep -n token *.json", "grep -n token *.json | sort", "grep -n token ./s*.json notes.md"]) {
+    const text = printed(line, dir, here)
+    seen.push("found=${text.includes("notes.")} secret=${text.includes("secret.json")}")
+  }
+  return seen
+}
+
 // The limits ignore case, and may hold a glob. The names on disk hold
 // characters that mean something to grep's globs and to the shell.
 node realGrepOddNames(): string[] {

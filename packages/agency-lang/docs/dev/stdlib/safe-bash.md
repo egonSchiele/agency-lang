@@ -336,6 +336,16 @@ the command word, or the program that `xargs`, `env`, `find -exec` or
 `git` runs. A word beside it does not count, so `cd ag` and `man grep` are
 not searches.
 
+A command that changes a file is never part of a search (`changesFiles`):
+`sed -i`, `find -delete`, an `xargs` or `find -exec` that runs anything but
+a reader, and an `echo`, `cat` or `tee` that writes a file. So `sed -i
+'s/a/b/' f && grep b f` asks about its edit. `grep x lib > hits.txt` and
+`grep x lib | sort > hits.txt` only save what was found, and are refused.
+
+`_textRunsSearch` skips the body of a heredoc with a quoted delimiter
+(`<<'EOF'`). It is most often a commit message or a PR body, and one that
+mentions grep runs nothing. A script given to `bash` that way asks.
+
 **Who decides.** safeBash does not guess whether someone would answer.
 `raiseSearch` raises the question with `unanswered` set
 (`docs/dev/runtime/interrupts.md`), so every handler is asked as usual: a
@@ -344,12 +354,13 @@ sandbox rule all still approve. Only when none settles it does the raise
 fail with the text. The failure is not marked `rejected`, because a
 rejection reaches the model with a line that says not to try again.
 
-**When it applies.** `_underPolicy()`: the run has a policy, the program
-has a `cliPolicyHandler`, or it is a child process, whose parent may hold
-one. With none, only the program knows who answers, and the question is
-asked as any other. An Ask rule counts as nobody answering, so a rule that
-sends a search to a person refuses it. A host that answers after the run
-pauses never sees these questions.
+**When it applies.** `isUnderPolicy` (`lib/runtime/underPolicy.ts`): the
+run was given a policy, it built a `cliPolicyHandler`, or it is a child
+process whose parent is under one, which the parent tells it at the start.
+With none, only the program knows who answers, and the question is asked as
+any other. An Ask rule outranks every approval and sends the question to a
+person, so it refuses the search. A host that answers after the run pauses
+never sees these questions.
 
 Questions that never wait are raised first, so a person does not approve
 a commit and then see the line refused for its grep. The command judge is
@@ -963,8 +974,9 @@ it will search (`_refusedNamesUnder` in `lib/stdlib/refusedNames.ts`) and
 adds two excludes for each name the limits refuse there. The walk skips
 the names the command skips, so it sees every file grep would. A name is
 escaped with `_escapeGlob`, because grep reads a glob, and `astToBash`
-quotes it. The step stops, and the model is told to use a plain `grep
--rn`, when names will not do:
+quotes it. For a glob without `-r`, only the folder's own files that the
+glob matches count, since bash hands grep those. The step stops, and the
+model is told to use a plain `grep -rn`, when names will not do:
 
 - An allowed entry has a refused entry's name, or a path the command names
   holds one. grep would leave that out too and say nothing.
@@ -2014,7 +2026,8 @@ because git's `*` matches a `/`. `--cached` reads the index, which can
 hold a file that is not on disk, `--no-index`
 reads outside the repository, and `-O` and `--open-files-in-pager` run a
 program, so none of them has a rule. Nor does a pathspec that starts with
-`:`.
+`:`, or one with `..` after its glob: git reads `x*/../../other` as
+`../other`, outside the folder the question would name.
 
 A repository can track files under a folder the grep tool skips, such as
 `dist`. For a `git grep` with no ref, `gitGrepRule` writes two exclude

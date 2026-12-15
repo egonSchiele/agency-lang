@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NO_FILE_LIMITS, type FileLimits } from "./fileLimits.js";
-import { _refusedNamesUnder } from "./refusedNames.js";
+import { _refusedNamesUnder, type RealSearch } from "./refusedNames.js";
 import { _skipDirNames } from "./shell.js";
 import { safeDeleteDirectory } from "../utils.js";
 
@@ -16,12 +16,9 @@ describe("_refusedNamesUnder, the names a real grep must skip", () => {
     fs.writeFileSync(file, "token\n");
   }
 
-  const under = (
-    limits: Partial<FileLimits>,
-    more: { named?: string[]; skipped?: string[] } = {},
-  ) =>
+  const under = (limits: Partial<FileLimits>, more: Partial<RealSearch> = {}) =>
     _refusedNamesUnder(
-      { folders: [root], named: [root], skipped: _skipDirNames(), ...more },
+      { folders: [root], globs: [], named: [root], skipped: _skipDirNames(), ...more },
       { ...NO_FILE_LIMITS, ...limits },
       root,
     );
@@ -61,6 +58,20 @@ describe("_refusedNamesUnder, the names a real grep must skip", () => {
     expect(await under(limits)).toEqual([]);
     const skipped = _skipDirNames().filter((name) => name !== "dist");
     expect(await under(limits, { skipped })).toEqual(["built.key"]);
+  });
+
+  it("names only the files a glob matches, and none below its folder", async () => {
+    add("other.pem");
+    add("sub", "deep.json");
+    const limits = {
+      disallowedFiles: [path.join(root, "secret.json"), "**/*.pem", "**/deep.json"],
+    };
+    const glob = (text: string) => ({ folders: [], globs: [{ folder: root, glob: text }] });
+    expect(await under(limits, glob("*.json"))).toEqual(["secret.json"]);
+    // An allowed file of the same name further down is not searched.
+    add("docs", "secret.json");
+    expect(await under(limits, glob("*.json"))).toEqual(["secret.json"]);
+    expect(await under(limits, glob("*.md"))).toEqual([]);
   });
 
   it("fails when an allowed entry has a refused entry's name", async () => {

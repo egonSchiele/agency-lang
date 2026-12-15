@@ -149,6 +149,15 @@ static const ASKS: string[] = [
   "cd tests && export X=1 && grep foo agency/jobs.agency",
   "git commit -m \"fix grep\" && grep foo package.json",
   "awk '/foo/' package.json",
+  // These change files, so the line is more than a search.
+  "sed -i 's/foo/bar/' package.json && grep -n bar package.json",
+  "find . -name '*.pyc' -delete; grep -rn foo lib",
+  "find . -name '*.pyc' -exec rm {} +; grep -rn foo lib",
+  "grep -rl old lib | xargs sed -i 's/old/new/g'",
+  "grep -rl old lib | xargs rm",
+  "find . -fprint out.txt; grep -rn foo lib",
+  "echo hello > notes.txt && grep hello notes.txt",
+  "echo hello | tee notes.txt && grep hello notes.txt",
 ]
 
 // What happens to a line under `recommended`: it runs, a grep in it is
@@ -243,6 +252,27 @@ node askRuleRefuses(): any[] {
   const ask: Policy = { "std::grep": [{ action: "propagate" }] }
   const out = underPolicy(ask, \ -> safeBash("grep -rn token .", cwd: dir))
   return [out.error.includes("does not approve searching `"), out.rejected]
+}
+
+// A `handle` block inside the terminal handler approves searches. Where the
+// policy has no rule, that approval stands. An Ask rule still outranks it.
+def approvedInside(dir: string): any {
+  handle {
+    return safeBash("grep -rn token .", cwd: dir)
+  } with (intr) {
+    return match(intr.effect) {
+      "std::grep" => approve()
+      _ => pass()
+    }
+  }
+}
+
+node innerHandlerApproves(): any[] {
+  const dir = freshFolder()
+  const ask: Policy = { "std::grep": [{ action: "propagate" }] }
+  const silent = underPolicy(recommendedAutoApprovePolicy, \ -> approvedInside(dir))
+  const asked = underPolicy(ask, \ -> approvedInside(dir))
+  return [silent.value.includes("notes.md"), asked.error.includes("does not approve searching `")]
 }
 
 node approveAllRuns(): boolean {

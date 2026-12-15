@@ -269,7 +269,7 @@ export type InterruptInfo = {
   expectsValue?: boolean;
   /** What to reject with when no handler settles the interrupt, where it
    *  would otherwise surface and pause the run. A handler that would ask a
-   *  person itself rejects with this text instead. */
+   *  person itself passes instead, so another handler may still approve. */
   unanswered?: string;
   /** Where it came from, when a child of this run raised it. A handler
    *  reads it to tell another agent's interrupt from the program's own. */

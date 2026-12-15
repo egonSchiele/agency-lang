@@ -36,6 +36,13 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "innerHandlerApproves",
+      "description": "Under cliPolicyHandler, a handle block that approves a search is heard when the policy has no rule, and an Ask rule still refuses the search.",
+      "input": "",
+      "expectedOutput": "[true,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "approveAllRuns",
       "description": "A policy that approves the broad question still runs a line safeBash cannot read.",
       "input": "",

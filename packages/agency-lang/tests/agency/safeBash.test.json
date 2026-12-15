@@ -1041,9 +1041,9 @@
     },
     {
       "nodeName": "grepFormsWithNoRule",
-      "description": "Grep forms that still have no rule: -P, a count that is not a number, git grep of the index, and a git pathspec with magic.",
+      "description": "Grep forms that still have no rule: -P, a count that is not a number, git grep of the index, a git pathspec with magic, and one whose `..` after the glob leaves the folder before it.",
       "input": "",
-      "expectedOutput": "[[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `-P`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the value of `-m` is not a number\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"git grep does not take `--cached`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a git pathspec that starts with `:` has no rule\"}]]",
+      "expectedOutput": "[[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `-P`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the value of `-m` is not a number\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"git grep does not take `--cached`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a git pathspec that starts with `:` has no rule\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a git pathspec with `..` after a glob has no rule\"}]]",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {

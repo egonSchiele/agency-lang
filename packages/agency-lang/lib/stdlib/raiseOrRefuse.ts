@@ -7,8 +7,7 @@
 import { currentRun } from "@/runtime/asyncContext.js";
 import { interruptWithHandlers, isApproved, isRejected } from "@/runtime/interrupts.js";
 import { failure, runtimeFailure, success, type ResultValue } from "@/runtime/result.js";
-import { isIpcMode } from "@/runtime/subprocessRunInfo.js";
-import { cliPolicyHandlerInstalled } from "./policy.js";
+import { isUnderPolicy } from "@/runtime/underPolicy.js";
 
 export type UnansweredRaise = {
   effect: string;
@@ -35,10 +34,6 @@ export async function _raiseOrRefuse(raise: UnansweredRaise): Promise<ResultValu
   return runtimeFailure(reason ?? "interrupt rejected", { rejected: true });
 }
 
-/** Whether a policy answers this run's questions: the run's own, a
- *  `cliPolicyHandler`'s, or, for a child process, its parent's. Without
- *  one, only the program knows who answers, so its questions are asked. */
 export function _underPolicy(): boolean {
-  const { ctx } = currentRun();
-  return cliPolicyHandlerInstalled() || isIpcMode() || Object.keys(ctx.runPolicy ?? {}).length > 0;
+  return isUnderPolicy(currentRun());
 }

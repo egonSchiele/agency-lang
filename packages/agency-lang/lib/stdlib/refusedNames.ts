@@ -3,10 +3,12 @@
 // grep can only be told names to skip, so this looks at the folders it is
 // about to search and finds the names the limits refuse there.
 
+import path from "#path";
+import { bashGlobMayName } from "../runtime/bashGlob.js";
 import { currentHost } from "../runtime/currentHost.js";
 import type { FileLimits } from "./fileLimits.js";
 import type { RealLimits } from "./prepareFile.js";
-import { approvedRoot, searchLimits, walkDir } from "./shell.js";
+import { approvedRoot, limitsRefusal, searchLimits, walkDir } from "./shell.js";
 
 /** What a command line can reasonably hold. Each name is written twice. */
 const MAX_NAMES = 100;
@@ -21,6 +23,9 @@ const USE_PLAIN_GREP =
 export type RealSearch = {
   /** The real paths of the folders the command searches. */
   folders: string[];
+  /** The globs bash expands into files for the command, each with the real
+   *  path of the folder it is in. Only that folder's own files count. */
+  globs: { folder: string; glob: string }[];
   /** The real path of every file and folder the command names. */
   named: string[];
   /** The names the command already skips. */
@@ -68,6 +73,16 @@ async function namesUnder(
   const host = currentHost();
   const refused: Names = Object.create(null);
   const allowed: Names = Object.create(null);
+  for (const { folder, glob } of search.globs) {
+    const approved = await approvedRoot(host, folder, ".", []);
+    const files = (await host.files.list(approved, ".")).filter(
+      (entry) => entry.type !== "dir" && bashGlobMayName(glob, entry.name),
+    );
+    for (const { name } of files) {
+      const isRefused = limitsRefusal(path.join(folder, name), "file", limits) !== null;
+      (isRefused ? refused : allowed)[name] = true;
+    }
+  }
   let entries = 0;
   for (const folder of search.folders) {
     await walkDir(

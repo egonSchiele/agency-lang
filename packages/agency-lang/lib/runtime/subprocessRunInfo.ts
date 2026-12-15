@@ -38,6 +38,9 @@ export type SubprocessRunInfo = {
    * root, which reads its list from config. See
    * docs/dev/runtime/trusted-modules.md. */
   trustedModules?: TrustedModules[];
+  /** Whether the parent's run is under a policy (`isUnderPolicy`), whose
+   * handlers also answer this child's questions. */
+  underPolicy?: boolean;
 };
 
 /** Whether this process is a forked Agency subprocess (AGENCY_IPC=1 is set

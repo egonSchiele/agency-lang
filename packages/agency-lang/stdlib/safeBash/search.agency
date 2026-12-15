@@ -1,6 +1,6 @@
 import { basename as lastSegment, join } from "std::path"
 
-import { Effect, FlatCommand, SimpleCommand, Word } from "./actions.agency"
+import { Effect, FlatCommand, LiteralWord, SimpleCommand, Word } from "./actions.agency"
 
 /** @module
 @summary Recognize searches in a shell line, and say what to write instead.
@@ -18,11 +18,22 @@ static const WRAPPERS: string[] = ["xargs", "env", "timeout", "gtimeout", "comma
 /** The flags of `find` that run the command after them. */
 static const FIND_RUNS: string[] = ["-exec", "-execdir", "-ok", "-okdir"]
 
-/** Commands that name files for a search or filter its output. */
-static const SEARCH_COMPANIONS: string[] = [
-  "", "cd", "ls", "find", "xargs", "cat", "head", "tail", "sort", "uniq", "wc", "tr", "cut", "sed", "awk", "nl",
-  "column", "tac", "rev", "tee", "echo", "printf", "true", "false",
+/** The flags of `find` that delete what it finds or write to a file. */
+static const FIND_WRITES: string[] = ["-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]
+
+/** The redirects that send output to a file. */
+static const FILE_REDIRECTS: string[] = [">", ">>", "&>", "&>>", ">|"]
+
+/** Programs that read files or text and print it. `sed -i` is the one that
+ changes a file (`changesFiles`). */
+static const READERS: string[] = [
+  "cat", "head", "tail", "sort", "uniq", "wc", "tr", "cut", "sed", "awk", "nl", "column", "tac", "rev", "ls", "file",
+  "stat", "basename", "dirname", "echo", "printf",
 ]
+
+/** Commands that name files for a search or filter its output. "" is a
+ line of assignments. */
+static const SEARCH_COMPANIONS: string[] = ["", "cd", "find", "xargs", "tee", "true", "false", ...READERS]
 
 export def isSearchProgram(name: string): boolean {
   """
@@ -40,27 +51,78 @@ def bareText(word: Word): string {
   }
 }
 
-/* The program a wrapper's arguments name: the first word that is not a
- flag, a number or time, an assignment, or xargs's `{}`. */
-def wrappedProgram(args: Word[]): string {
-  for (word in args) {
-    const text = bareText(word)
-    const skipped = text == "" || text == "{}" || text.includes("=") || text =~ re/^[0-9.]+[smhd]?$/
-    if (!skipped) {
-      return text
-    }
+/* The name of the program a command runs, without its folder. */
+def programOf(command: SimpleCommand): string {
+  const name = command.command
+  if (name == null) {
+    return ""
   }
-  return ""
+  return lastSegment(bareText(name))
 }
 
-/* The program `find` runs for what it finds, or "". */
-def programFindRuns(args: Word[]): string {
+/* Where a wrapper's arguments name the program it runs: the first word that
+ is not a flag, a number or time, an assignment, or xargs's `{}`. For
+ `find`, the word after `-exec`. -1 when they name none. */
+def innerProgramAt(program: string, args: Word[]): number {
   for (word, index in args) {
-    if (word is { tag: "flag" } && FIND_RUNS.includes(word.flagName) && index + 1 < args.length) {
-      return bareText(args[index + 1])
+    if (program == "find") {
+      if (word is { tag: "flag" } && FIND_RUNS.includes(word.flagName)) {
+        return index + 1
+      }
+    } else {
+      const text = bareText(word)
+      const skipped = text == "" || text == "{}" || text.includes("=") || text =~ re/^[0-9.]+[smhd]?$/
+      if (!skipped) {
+        return index
+      }
     }
   }
-  return ""
+  return -1
+}
+
+/* The command that `xargs`, `env`, `find -exec` and the like run, or null
+ for a command that runs no other. */
+def innerCommand(command: SimpleCommand): SimpleCommand | null {
+  const program = programOf(command)
+  if (program != "find" && !WRAPPERS.includes(program)) {
+    return null
+  }
+  const at = innerProgramAt(program, command.args)
+  if (at < 0 || at >= command.args.length) {
+    return null
+  }
+  const inner: LiteralWord = { tag: "literal", text: bareText(command.args[at]) }
+  return { ...command, command: inner, args: command.args.slice(at + 1), redirects: [] }
+}
+
+/* Whether a command has a flag this test accepts. */
+def hasFlag(command: SimpleCommand, accepts: (string) -> boolean): boolean {
+  return [word for word in command.args if word.tag == "flag" && accepts(word.flagName)].length > 0
+}
+
+/* Whether a command sends its output to a file. */
+def writesToFile(command: SimpleCommand): boolean {
+  return [redirect for redirect in command.redirects if FILE_REDIRECTS.includes(redirect.op) && bareText(redirect.target) != "/dev/null"].length > 0
+}
+
+// Whether a command beside a search changes a file, so that the line is more
+// than a search. `readsSearch` is whether its input is the search's output:
+// `grep x lib | sort > hits.txt` only saves what was found, and `echo x >
+// a.txt; grep x a.txt` writes a file of its own.
+def changesFiles(command: SimpleCommand, readsSearch: boolean): boolean {
+  const program = programOf(command)
+  const inner = innerCommand(command)
+  if (inner != null && !runsSearch(inner) && (!READERS.includes(programOf(inner)) || changesFiles(inner, true))) {
+    return true
+  }
+  if (program == "find" && hasFlag(command, \flag -> FIND_WRITES.includes(flag))) {
+    return true
+  }
+  // `-i`, `-i.bak`, `-ni`, `--in-place`.
+  if (program == "sed" && hasFlag(command, \flag -> flag =~ re/^(-[A-Za-z]*i|--in-place)/)) {
+    return true
+  }
+  return !readsSearch && !runsSearch(command) && (program == "tee" || writesToFile(command))
 }
 
 /* The subcommand of a git command, past any `-C <dir>`. */
@@ -79,36 +141,35 @@ export def runsSearch(command: SimpleCommand): boolean {
   """
   Whether a command is a search, or runs one: `xargs grep`, `find -exec grep`, `git grep`.
   """
-  const name = command.command
-  if (name == null) {
-    return false
-  }
-  const program = lastSegment(bareText(name))
+  const program = programOf(command)
   if (program == "git") {
     return gitSubcommand(command.args) == "grep"
   }
-  if (program == "find") {
-    return isSearchProgram(programFindRuns(command.args))
-  }
-  if (WRAPPERS.includes(program)) {
-    return isSearchProgram(wrappedProgram(command.args))
+  const inner = innerCommand(command)
+  if (inner != null) {
+    return runsSearch(inner)
   }
   return isSearchProgram(program)
 }
 
 export def isOnlySearch(commands: FlatCommand[]): boolean {
   """
-  Whether a line holds a search and every other command feeds it or reads its output.
+  Whether a line holds a search, every other command feeds it or reads its output, and none changes a file.
   """
   let found = false
+  // Whether the command before this one printed a search's output.
+  let afterSearch = false
   for (entry in commands) {
-    const name = entry.command.command
-    const verb = if (name == null) then "" else bareText(name)
-    if (runsSearch(entry.command)) {
-      found = true
-    } else if (!entry.readsStdin && !SEARCH_COMPANIONS.includes(verb)) {
+    const readsSearch = entry.readsStdin && afterSearch
+    if (changesFiles(entry.command, readsSearch)) {
       return false
     }
+    const searches = runsSearch(entry.command)
+    if (!searches && !readsSearch && !SEARCH_COMPANIONS.includes(programOf(entry.command))) {
+      return false
+    }
+    found = found || searches
+    afterSearch = searches || readsSearch
   }
   return found
 }

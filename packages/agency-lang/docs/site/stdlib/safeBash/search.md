@@ -23,7 +23,7 @@ What a line whose search safeBash cannot read holds: nothing but the
 export type UnreadableSearch = "onlySearch" | "otherCommands" | "unparsed"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L125))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L186))
 
 ## Constants
 
@@ -42,7 +42,7 @@ export static const SEARCH_ADVICE: Record<UnreadableSearch, string> = {
 
 **Type:** `Record<UnreadableSearch, string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L128))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L189))
 
 ## Functions
 
@@ -62,7 +62,7 @@ Whether a program, named alone or by its path, searches file contents.
 
 **Returns:** `boolean`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L27))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L38))
 
 ### runsSearch
 
@@ -80,7 +80,7 @@ Whether a command is a search, or runs one: `xargs grep`, `find -exec grep`, `gi
 
 **Returns:** `boolean`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L78))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L140))
 
 ### isOnlySearch
 
@@ -88,7 +88,7 @@ Whether a command is a search, or runs one: `xargs grep`, `find -exec grep`, `gi
 isOnlySearch(commands: FlatCommand[]): boolean
 ```
 
-Whether a line holds a search and every other command feeds it or reads its output.
+Whether a line holds a search, every other command feeds it or reads its output, and none changes a file.
 
 **Parameters:**
 
@@ -98,7 +98,7 @@ Whether a line holds a search and every other command feeds it or reads its outp
 
 **Returns:** `boolean`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L99))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L155))
 
 ### unreadableLine
 
@@ -117,7 +117,7 @@ The refusal of a line whose search safeBash cannot read.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L134))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L195))
 
 ### unapprovedFolder
 
@@ -135,7 +135,7 @@ The refusal of a search in a folder the policy does not approve.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L141))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L202))
 
 ### unapprovedFile
 
@@ -153,4 +153,4 @@ The refusal of a search whose line also reads or writes a file the policy does n
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L148))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L209))

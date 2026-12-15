@@ -600,9 +600,11 @@ surface, `propagated` or `noResponse`, becomes a rejection with that text,
 in `renderVerdict`, and the run does not pause.
 
 The text travels on the interrupt (`InterruptInfo.unanswered`), in IPC too,
-so a handler can read it. `cliPolicyHandler` does: it asks the person from
-inside the chain, so it rejects with the text where it would have asked.
-Any handler that asks a person itself should do the same.
+so a handler can read it. `cliPolicyHandler` does, because it asks the
+person from inside the chain. Where no rule matches it passes, so another
+handler may still approve, and for an Ask rule it propagates, which
+outranks an approval. Either way the runtime rejects with the text when
+nobody approves. Any handler that asks a person itself should do the same.
 
 Agency code has no syntax for it. The stdlib raises this way through
 `_raiseOrRefuse` (`lib/stdlib/raiseOrRefuse.ts`), which returns a plain

@@ -484,7 +484,11 @@ function kindOf(entry: Entry): PathKind {
 }
 
 /** Why the limits keep a search away from `realPath`, or null. */
-function limitsRefusal(realPath: string, kind: PathKind, limits: RealLimits | null): string | null {
+export function limitsRefusal(
+  realPath: string,
+  kind: PathKind,
+  limits: RealLimits | null,
+): string | null {
   if (limits === null) return null;
   return compiledRefusal({ realPath }, limits.compiled, kind);
 }

@@ -1,5 +1,6 @@
-import { checkPolicy, validatePolicy } from "@/runtime/policy.js";
+import { checkPolicy, checkPolicyExplicit, validatePolicy } from "@/runtime/policy.js";
 import { currentRun } from "@/runtime/asyncContext.js";
+import { noteCliPolicyHandler } from "@/runtime/underPolicy.js";
 import { currentHost } from "@/runtime/currentHost.js";
 import { processSlot } from "@/runtime/processSlot.js";
 import { isAnsweringSubprocess } from "@/runtime/answeringSubprocess.js";
@@ -299,24 +300,23 @@ type ProcessPolicyState = {
   afterRestore: { file: string; policy: Policy; answersOnly: boolean } | null;
   /** Whether an interrupt no rule decides is left unanswered. */
   defersUndecided: boolean;
-  /** Whether the program has a `cliPolicyHandler`. */
-  installed: boolean;
 };
 
 const processPolicy = processSlot<ProcessPolicyState>("agency.cliPolicy", () => ({
   afterRestore: null,
   defersUndecided: false,
-  installed: false,
 }));
 
-/** Called when the handler is built, and each time it answers: a program
- *  restored in a new process has one it never built there. */
-export function _setCliPolicyHandlerInstalled(): void {
-  processPolicy.set({ ...processPolicy.get(), installed: true });
+/** Called when this run builds a `cliPolicyHandler`. */
+export function _noteCliPolicyHandler(): void {
+  noteCliPolicyHandler(currentRun());
 }
 
-export function cliPolicyHandlerInstalled(): boolean {
-  return processPolicy.get().installed;
+/** Whether a rule of `policy` sends the interrupt to a person, which
+ *  `_checkPolicy` answers the same way as no rule at all. */
+export function _asksByRule(policy: Policy, interrupt: PolicyInterrupt): boolean {
+  const { ctx } = currentRun();
+  return checkPolicyExplicit(policy, interrupt, ctx.policyDirs)?.type === "propagate";
 }
 
 export function _setPolicyAfterRestore(file: string, policy: Policy, answersOnly: boolean): void {

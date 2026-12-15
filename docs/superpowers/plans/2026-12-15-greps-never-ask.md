@@ -186,9 +186,11 @@ The walk skips the same names the command excludes. That matters for `grep -rn f
 
 The design held, with these differences:
 
-- **The terminal handler reads the refusal text from the interrupt** and rejects with it where it would have asked. Safe Bash does not predict what that handler will do, and it works when the handler is in a parent process.
+- **The terminal handler sees that the raise does not wait for a person.** Where no rule matches it has no opinion, so a `handle` block inside it can still approve. For an Ask rule it asks for a person, and the search is refused. Safe Bash does not predict what that handler will do, and it works when the handler is in a parent process.
+- **A child process is told whether its parent is under a policy.** With no policy anywhere, its greps ask as before.
+- **A line that changes a file is never only a search.** `sed -i`, `find -delete`, `xargs rm` and `echo x > f` beside a grep still ask.
 - **One folder message, not two.** "The approval policy does not approve searching `X`" is true with no rule and with an Ask rule.
-- **`std::shell` does not import `std::policy`.** That import would have added about 80 ms to the start of every program that uses `std::shell`. `cliPolicyHandler` notes that it is installed in the record it already keeps for the process.
+- **`std::shell` does not import `std::policy`.** That import would have added about 80 ms to the start of every program that uses `std::shell`. `cliPolicyHandler` notes that it was built among the run's own globals.
 - **A search's paths are read from the folder it runs in.** The replay showed a line refused for its grep when a `git log` flag was the reason, because the grep's path was looked up before the line's `cd`.
 - **`cut` was already allowed** as `cut -d ':' -f 1`. Only `cut -d: -f1` fails, in the shell parser.
 

@@ -18,6 +18,8 @@ describe("_textRunsSearch", () => {
     "LC_ALL=C grep foo a; for x in a; do :; done",
     "for d in a b; do git -C $d grep foo; done",
     "for d in a b; do /usr/bin/grep foo $d; done",
+    "cat <<'EOF' > notes.md\nhello\nEOF\ngrep hello notes.md",
+    "cat <<EOF\n$(grep foo a.txt)\nEOF",
   ])("finds the search in %j", (line) => {
     expect(_textRunsSearch(line)).toBe(true);
   });
@@ -29,6 +31,13 @@ describe("_textRunsSearch", () => {
     "for p in a; do man grep; which rg; done",
     "for d in a; do cd ag && ls; done",
     "for d in a; do ls ./grep; done",
+    // The body of a quoted heredoc is text: a commit message or a PR body.
+    `git commit -m "$(cat <<'EOF'\nFix search\n\nRun \`grep -rn foo lib\` to check.\nEOF\n)"`,
+    `git commit -m "$(cat <<'EOF'\nFix search (grep now works)\nEOF\n)"`,
+    `gh pr create --body "$(cat <<"BODY"\ngrep is faster\nBODY\n)"`,
+    "cat <<-\\END > notes.md\n\tgrep foo\n\tEND",
+    "cat <<'A' <<'B'\ngrep a\nA\ngrep b\nB",
+    "cat <<'EOF'\ngrep in a body that never ends",
   ])("finds none in %j", (line) => {
     expect(_textRunsSearch(line)).toBe(false);
   });

@@ -57,6 +57,20 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "gitPathspecCannotLeaveItsFolder",
+      "description": "A git pathspec with `..` after its glob reaches another folder, so approving std::grep does not run it and a disallowed folder is not printed",
+      "input": "",
+      "expectedOutput": "\"other=false\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "globGrepKeepsLimits",
+      "description": "A grep of a glob without -r shows no line of a disallowed file the glob matches, and an allowed file of that name deeper down does not stop it",
+      "input": "",
+      "expectedOutput": "[\"found=true secret=false\",\"found=true secret=false\",\"found=true secret=false\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "realGrepOddNames",
       "description": "A disallowed file whose name holds glob and shell characters, matched in another case, is left out, and nothing in its name runs",
       "input": "",

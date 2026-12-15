@@ -1749,10 +1749,13 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, r
   let skipped = skipNames()
   let effects: Effect[] = []
   let folders: string[] = []
+  let globs: SearchedGlob[] = []
   for (call in calls) {
     if (call.expands) {
       if (call.split.plain.includes("r")) {
         folders.push(call.target.dir)
+      } else {
+        globs.push({ folder: call.target.dir, glob: lastSegment(call.target.argument) })
       }
     } else if (call.target.file == null) {
       if (!call.split.plain.includes("r")) {
@@ -1768,8 +1771,8 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, r
     // 0 means no cap, which is true of grep without -m.
     effects.push(grepEffect(grepPayload(call, call.pattern, "", 0)))
   }
-  const refused = refusedNames([call.target for call in calls], folders, skipped, line)?
-  const excludes: string[] = if (folders.length > 0) then [...skipped, ...refused] else []
+  const refused = refusedNames([call.target for call in calls], folders, globs, skipped, line)?
+  const excludes: string[] = if (folders.length > 0) then [...skipped, ...refused] else refused
   const paths = [grepPathWord(call) for call in calls]
   return success({
     effects: [...effects, ...redirects],
@@ -1777,22 +1780,30 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, r
   })
 }
 
-// The names a search of `folders` must skip to keep to the line's file
-// limits, beside `skipped`, which it skips already. Fails when skipping a
-// name would leave out something the limits allow (`_refusedNamesUnder`).
-// Logged, because a person reading the run has no other way to learn why a
-// match is missing.
+/** A glob in a grep's path with no `-r`: bash hands grep the files it
+ matches in `folder`. */
+type SearchedGlob = {
+  folder: string;
+  glob: string
+}
+
+// The names a search of `folders` and `globs` must skip to keep to the
+// line's file limits, beside `skipped`, which it skips already. Fails when
+// skipping a name would leave out something the limits allow
+// (`_refusedNamesUnder`). Logged, because a person reading the run has no
+// other way to learn why a match is missing.
 @capabilities(fileRead)
-def refusedNames(targets: PathTarget[], folders: string[], skipped: string[], line: LineState): Result<string[]> {
+def refusedNames(targets: PathTarget[], folders: string[], globs: SearchedGlob[], skipped: string[], line: LineState): Result<string[]> {
   const search = {
     folders: folders,
+    globs: globs,
     named: [joinPath(target.dir, target.file ?? "") for target in targets],
     skipped: skipped
   }
   const names = try _refusedNamesUnder(search, line.limits, line.limitsBase)
   if (names is success(found)) {
     if (found.length > 0) {
-      _debug("safeBash search skips", { folders: folders, names: found })
+      _debug("safeBash search skips", { folders: [...folders, ...[entry.folder for entry in globs]], names: found })
     }
   }
   return names
@@ -4148,7 +4159,7 @@ def gitGrepRule(words: Word[], line: LineState, redirects: Redirect[]): Result<S
     }))
   }
   const folders = [target.dir for target in targets if target.file == null]
-  const refused = refusedNames(targets, folders, skipNames(), line)?
+  const refused = refusedNames(targets, folders, [], skipNames(), line)?
   const excluded: GitArgs = { ...args, paths: [...searched, ...gitGrepExcludes([...skipNames(), ...refused])] }
   return success({ effects: effects, command: gitCommand(["grep"], excluded, "refsAndPaths", redirects) })
 }
@@ -4165,6 +4176,10 @@ def gitGrepTarget(path: GitWord, cwd: string): Result<PathTarget> {
   const globAt = [index for segment, index in segments if [trigger for trigger in GLOB_TRIGGERS if segment.includes(trigger)].length > 0]
   if (globAt.length == 0) {
     return resolveTarget(path.text, path.word, cwd)
+  }
+  // git collapses `x*/../../other` to `../other` before it matches.
+  if (segments.slice(globAt[0]).includes("..")) {
+    return failure("a git pathspec with `..` after a glob has no rule")
   }
   const before = segments.slice(0, globAt[0]).join("/")
   const start = if (path.text.startsWith("/")) then "/" else "."

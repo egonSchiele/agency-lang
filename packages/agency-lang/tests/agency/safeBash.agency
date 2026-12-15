@@ -1840,6 +1840,8 @@ node grepFormsWithNoRule() {
     grepNames("grep -rn hello . -m x"),
     grepNames("git grep --cached hello"),
     grepNames("git grep hello -- ':!one.txt'"),
+    // git reads this as `../other/*`, outside the folder before the glob.
+    grepNames("git grep -n hello -- 'x*/../../other/*'"),
   ]
 }
 

@@ -67,6 +67,26 @@ export const REJECTION_SUFFIX =
 export const REJECTION_REMOVAL_SUFFIX =
   "This tool has been rejected too many times and can no longer be called.";
 
+/** What the model reads for a rejected call: the rejecter's reason, then
+ *  what happens to the next call. The reason ends its own line,
+ *  unpunctuated: it may end in a question mark or run several lines.
+ *
+ *  With `refuseRejectedRepeats` off (`refusesRepeats` false) nothing
+ *  follows the reason unless the tool was removed. An identical retry is
+ *  no longer refused, so "the call will not be executed" would be false,
+ *  and a program that turns the option off says in its own reason what to
+ *  do next. */
+export function rejectionReply(
+  reason: string,
+  next: { removed: boolean; refusesRepeats: boolean },
+): string {
+  const rejected = `Tool call rejected: ${reason}`;
+  if (next.removed) {
+    return `${rejected}\n${REJECTION_REMOVAL_SUFFIX}`;
+  }
+  return next.refusesRepeats ? `${rejected}\n${REJECTION_SUFFIX}` : rejected;
+}
+
 export type FailureTier = "destructive" | "neverStarted" | "idempotent" | "neutral";
 
 /**

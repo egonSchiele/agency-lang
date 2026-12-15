@@ -103,8 +103,7 @@ import {
   invokeOnThread,
   MAX_TOOL_FAILURES,
   MAX_TOOL_REJECTIONS,
-  REJECTION_REMOVAL_SUFFIX,
-  REJECTION_SUFFIX,
+  rejectionReply,
   removedByRejections,
   runAsToolInvocation,
   stringifyToolResult,
@@ -293,6 +292,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     spillToolResultsOver: callSpillOver,
     maxRepeatedToolCalls: ccMaxRepeatedToolCalls,
     maxToolRejections: ccMaxToolRejections,
+    refuseRejectedRepeats: ccRefuseRejectedRepeats,
     maxToolCallRounds: ccMaxToolCallRounds,
     warnAtRoundsLeft: ccWarnAtRoundsLeft,
     retries: ccRetries,
@@ -312,6 +312,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       spillToolResultsOver?: number;
       maxRepeatedToolCalls?: number;
       maxToolRejections?: number;
+      refuseRejectedRepeats?: boolean;
       maxToolCallRounds?: number;
       warnAtRoundsLeft?: WarnAtRoundsLeft;
       label?: string;
@@ -352,6 +353,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     maxToolCallRounds: stackMaxToolCallRounds,
     maxRepeatedToolCalls: stackMaxRepeatedToolCalls,
     maxToolRejections: stackMaxToolRejections,
+    refuseRejectedRepeats: stackRefuseRejectedRepeats,
     warnAtRoundsLeft: stackWarnAtRoundsLeft,
     ...stackSmolDefaults
   } = stackDefaults;
@@ -359,6 +361,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     ccMaxRepeatedToolCalls ?? stackMaxRepeatedToolCalls ?? DEFAULT_MAX_REPEATED_TOOL_CALLS;
   // Kept out of stackSmolDefaults too: not a smoltalk field.
   const maxToolRejections = ccMaxToolRejections ?? stackMaxToolRejections ?? MAX_TOOL_REJECTIONS;
+  const refuseRejectedRepeats = ccRefuseRejectedRepeats ?? stackRefuseRejectedRepeats ?? true;
   // maxToolCallRounds is kept out of stackSmolDefaults above: not a
   // smoltalk field. See roundCap for how the three sources combine.
   const roundLimit = roundCap(ccMaxToolCallRounds, stackMaxToolCallRounds, maxToolCallRounds);
@@ -825,7 +828,9 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     ): { toolResult: any; invokeOutcome: "rejected" } => {
       const { handler, toolCall, namedArgs, log, callKey, branchKey, marks, toolResult } = call;
       const capped = String(capForLlm(reason, handler, namedArgs));
-      if (!rejectedCalls.includes(callKey)) {
+      // With `refuseRejectedRepeats` off the call is not remembered, so
+      // an identical retry reaches the tool and its interrupt again.
+      if (refuseRejectedRepeats && !rejectedCalls.includes(callKey)) {
         rejectedCalls.push(callKey);
       }
       rejectionCounts[handler.name] = (rejectionCounts[handler.name] || 0) + 1;
@@ -834,9 +839,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         removedTools.push(handler.name);
       }
       pushToolReply({
-        // The reason ends its own line, unpunctuated: it is the rejecter's
-        // text, which may end in a question mark or run several lines.
-        content: `Tool call rejected: ${capped}\n${removed ? REJECTION_REMOVAL_SUFFIX : REJECTION_SUFFIX}`,
+        content: rejectionReply(capped, { removed, refusesRepeats: refuseRejectedRepeats }),
         toolCall,
         handler,
         log,

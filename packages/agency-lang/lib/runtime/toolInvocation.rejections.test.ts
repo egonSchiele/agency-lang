@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TOOL_REJECTIONS, removedByRejections } from "./toolInvocation.js";
+import {
+  MAX_TOOL_REJECTIONS,
+  REJECTION_REMOVAL_SUFFIX,
+  REJECTION_SUFFIX,
+  rejectionReply,
+  removedByRejections,
+} from "./toolInvocation.js";
 
 describe("removedByRejections", () => {
   it("removes a tool once its rejections in a row reach the limit", () => {
@@ -19,5 +25,29 @@ describe("removedByRejections", () => {
 
   it("keeps five as the default", () => {
     expect(MAX_TOOL_REJECTIONS).toBe(5);
+  });
+});
+
+describe("rejectionReply", () => {
+  it("tells the model not to retry while an identical retry is refused", () => {
+    expect(rejectionReply("no", { removed: false, refusesRepeats: true })).toBe(
+      `Tool call rejected: no\n${REJECTION_SUFFIX}`,
+    );
+  });
+
+  it("is the reason alone when a retry is let through", () => {
+    // "The call will not be executed" would be false with
+    // `refuseRejectedRepeats` off.
+    expect(rejectionReply("not yet", { removed: false, refusesRepeats: false })).toBe(
+      "Tool call rejected: not yet",
+    );
+  });
+
+  it("says the tool is gone once it is removed, whatever the option", () => {
+    for (const refusesRepeats of [true, false]) {
+      expect(rejectionReply("no", { removed: true, refusesRepeats })).toBe(
+        `Tool call rejected: no\n${REJECTION_REMOVAL_SUFFIX}`,
+      );
+    }
   });
 });

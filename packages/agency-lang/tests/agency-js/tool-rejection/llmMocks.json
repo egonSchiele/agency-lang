@@ -60,5 +60,9 @@
   { "toolCall": { "name": "guardedTool", "args": { "id": "b1" } } },
   { "toolCall": { "name": "guardedTool", "args": { "id": "b2" } } },
   { "toolCall": { "name": "guardedTool", "args": { "id": "b3" } } },
-  { "return": "s10 done" }
+  { "return": "s10 done" },
+
+  { "toolCall": { "name": "guardedTool", "args": { "id": "again" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "again" } } },
+  { "return": "s11 done" }
 ]

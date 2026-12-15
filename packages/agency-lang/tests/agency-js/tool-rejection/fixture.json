@@ -84,5 +84,13 @@
     "result": "s10 done",
     "toolStarts": 2,
     "removalSeen": true
+  },
+  "repeatAllowed": {
+    "result": "s11 done",
+    "toolStarts": 2,
+    "reasonSeen": true,
+    "noRetrySuffixSeen": false,
+    "identicalRetryRefused": false,
+    "retryRan": true
   }
 }

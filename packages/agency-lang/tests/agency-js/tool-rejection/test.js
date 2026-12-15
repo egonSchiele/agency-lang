@@ -9,6 +9,7 @@ import {
   removalRace,
   callLimitKeeps,
   branchLimitRemoves,
+  repeatAllowed,
   respondToInterrupts,
   approve,
   reject,
@@ -211,6 +212,22 @@ const results = {};
     result: result.data,
     toolStarts: state.toolStarts,
     removalSeen: seen(state, "rejected too many times"),
+  };
+}
+
+// `refuseRejectedRepeats: false`: the identical retry of a rejected call
+// reaches the tool, is approved and runs. The rejection carries the
+// reason and not the line that says a retry will not be executed.
+{
+  const { state, callbacks } = makeCapture();
+  const result = await repeatAllowed({ callbacks });
+  results.repeatAllowed = {
+    result: result.data,
+    toolStarts: state.toolStarts,
+    reasonSeen: seen(state, "Tool call rejected: not yet"),
+    noRetrySuffixSeen: seen(state, "Do not call this tool with the same arguments again"),
+    identicalRetryRefused: seen(state, "was already rejected and will not be executed"),
+    retryRan: seen(state, "ran again"),
   };
 }
 

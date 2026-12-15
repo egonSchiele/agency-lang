@@ -52,6 +52,11 @@ export type LlmDefaults = RetryConfig & {
   /** Remove a tool for the rest of an llm() call after this many
    *  rejections in a row; 0 never removes one. Default 5. */
   maxToolRejections?: number;
+  /** Refuse a call identical to one already rejected in the same llm()
+   *  call, before it reaches the tool. Default true. A program that keeps
+   *  its own record of rejected calls, and may approve one later, sets
+   *  it false. */
+  refuseRejectedRepeats?: boolean;
   /** When to warn the model that its tool rounds are running out, and
    *  what to say. See lib/runtime/roundWarning.ts. */
   warnAtRoundsLeft?: WarnAtRoundsLeft;

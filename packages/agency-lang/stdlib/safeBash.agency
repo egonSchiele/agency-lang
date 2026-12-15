@@ -441,8 +441,9 @@ def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | 
     const git = gitEffects(command, cwd, origin)?
     return success({ effects: [...git.effects, ...redirect], command: withAssignments(git.command, command.assignments) })
   }
-  if (name.text == "grep") {
-    return grepRule(command, line, readsStdin, redirect)
+  const grep = asGrep(command)
+  if (grep != null) {
+    return grepRule(grep, line, readsStdin, redirect)
   }
   // A gh read or post raises std::github. Every other gh line falls
   // through to verbEffects and asks std::exec. The glob and --jq checks
@@ -1057,7 +1058,16 @@ export type FlagSpec = {
   /** The word after a valued flag is its value whatever it starts with,
    as gh's flag parser reads it: `--body '- fixed the bug'`. Off unless a
    table turns it on: most programs read a leading dash as an option. */
-  dashValues?: boolean
+  dashValues?: boolean;
+  /** Other spellings of a flag in this table, each with the spelling the
+   table lists: `--ignore-case` is `i`, and `--color=auto` is
+   `--color=never`. A key is a flag as written, or a long flag's name,
+   whose value is then kept. */
+  aliases?: Record<string, string>;
+  /** Take a long flag's unquoted glob value (`--include=*.ts`) as that
+   text. Only for a command safeBash writes again, with the value quoted:
+   in a command that runs as written, bash may expand the word first. */
+  globValues?: boolean
 }
 
 /** One valued flag and its value. `flag` is the letter for a short flag
@@ -1071,10 +1081,7 @@ export type FlagValue = {
 export type SplitArgs = {
   plain: string[];
   values: FlagValue[];
-  positionals: Word[];
-  /** Whether a flag came after the first positional, which a table
-   without `optionsFirst` allows. */
-  lateFlag: boolean
+  positionals: Word[]
 }
 
 /** What one flag word contributed, and how many words it used: 2 when
@@ -1085,28 +1092,64 @@ type FlagRead = {
   consumed: number
 }
 
+/** The long and bundled spellings of grep's flags, as the short flag each
+ means. `git grep` spells these the same way. Every `--color` is
+ `--color=never`, because the output goes to a model. */
+static const GREP_ALIASES: Record<string, string> = {
+  "-R": "r",
+  "--recursive": "r",
+  "--dereference-recursive": "r",
+  "--line-number": "n",
+  "--ignore-case": "i",
+  "--word-regexp": "w",
+  "--line-regexp": "x",
+  "--files-with-matches": "l",
+  "--files-without-match": "L",
+  "--invert-match": "v",
+  "--quiet": "q",
+  "--silent": "q",
+  "--text": "a",
+  "--extended-regexp": "E",
+  "--fixed-strings": "F",
+  "--count": "c",
+  "--no-filename": "h",
+  "--with-filename": "H",
+  "--only-matching": "o",
+  "--no-messages": "s",
+  "--color": "--color=never",
+  "--color=auto": "--color=never",
+  "--color=always": "--color=never",
+  "--regexp": "e",
+  "--max-count": "m",
+  "--after-context": "A",
+  "--before-context": "B",
+  "--context": "C"
+}
+
 /** The grep flags safeBash can describe exactly. An allowlist: it has to
  hold for GNU grep (Linux), BSD grep (macOS), and a grep a user put on
  their PATH such as ugrep, because the bash path runs whichever grep the
  shell finds. Left out on purpose, so a grep using
- one asks std::bash:
- - `-R`: GNU grep follows every symlink below the path.
+ one has no rule:
  - `-f`, `--exclude-from`, `--include-from` read another file.
- - `-m` counts per file, and the payload's maxResults is a total.
  - `-P` is missing from BSD grep.
- - `-z`, `-d`, `-D` mean different things in different greps.
+ - `-z`, `-Z`, `-b`, `-d`, `-D` mean different things in different greps.
  - ugrep's `--filter` runs a program and `--save-config` writes a file.
- - The long spellings of short flags (`--recursive`, `--ignore-case`).
- `--include`, `--exclude`, and `--exclude-dir` only narrow what grep
- reads. A flag may come after a path because safeBash writes a search's
- flags first; a grep that reads a pipe runs as written, so `readGrep`
- refuses a late flag there. */
+ `-R` runs as `-r`: GNU grep's `-R` follows every symlink below the path,
+ and the search that was approved follows none. `-m`, `--include`,
+ `--exclude`, and `--exclude-dir` only narrow what grep reads or prints.
+ safeBash writes every grep again with its flags first and its values
+ quoted, so a flag may come after a path and a value may be an unquoted
+ glob. */
 export static const GREP_FLAGS: FlagSpec = {
-  plain: ["n", "r", "i", "w", "l", "v", "E", "F", "c", "h", "H", "o", "s", "--color=never"],
-  valued: ["e", "A", "B", "C", "--include", "--exclude", "--exclude-dir"],
+  plain: ["n", "r", "i", "w", "l", "L", "v", "x", "q", "a", "I", "E", "F", "c", "h", "H", "o", "s", "--color=never"],
+  valued: ["e", "m", "A", "B", "C", "--include", "--exclude", "--exclude-dir"],
   optionsFirst: false,
+  digitFlag: "C",
   quotedValues: true,
-  repeatable: ["--include", "--exclude", "--exclude-dir"]
+  repeatable: ["e", "--include", "--exclude", "--exclude-dir"],
+  aliases: GREP_ALIASES,
+  globValues: true
 }
 
 def splitFlags(verb: string, command: SimpleCommand, spec: FlagSpec): Result<SplitArgs> {
@@ -1117,7 +1160,6 @@ def splitFlags(verb: string, command: SimpleCommand, spec: FlagSpec): Result<Spl
   let plain: string[] = []
   let values: FlagValue[] = []
   let positionals: Word[] = []
-  let lateFlag = false
   const repeatable = spec.repeatable ?? []
   let index = 0
   while (index < args.length) {
@@ -1125,11 +1167,8 @@ def splitFlags(verb: string, command: SimpleCommand, spec: FlagSpec): Result<Spl
     if (word is { tag: "flag" }) {
       // Checked before the table, so a late flag is reported the same way
       // whether or not the table knows it.
-      if (positionals.length > 0) {
-        if (spec.optionsFirst) {
-          return failure(lateOptionRefusal(verb))
-        }
-        lateFlag = true
+      if (positionals.length > 0 && spec.optionsFirst) {
+        return failure(lateOptionRefusal(verb))
       }
       const next: Word | null = if (index + 1 < args.length) then args[index + 1] else null
       const read = readFlagWord(verb, word, next, spec)
@@ -1157,8 +1196,7 @@ def splitFlags(verb: string, command: SimpleCommand, spec: FlagSpec): Result<Spl
   return success({
     plain: plain,
     values: values,
-    positionals: positionals,
-    lateFlag: lateFlag
+    positionals: positionals
   })
 }
 
@@ -1237,8 +1275,10 @@ def readFlagWord(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
   const letters = word.flagName.slice(1)
   let found: string[] = []
   let position = 0
+  const aliases = spec.aliases ?? {}
   while (position < letters.length) {
-    const letter = letters.charAt(position)
+    const typed = letters.charAt(position)
+    const letter = aliases["-${typed}"] ?? typed
     if (spec.plain.includes(letter)) {
       found.push(letter)
       position = position + 1
@@ -1297,15 +1337,18 @@ def readWholeWord(verb: string, word: FlagWord, next: Word | null, spec: FlagSpe
 }
 
 def readLongFlag(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec): Result<FlagRead> {
+  const aliases = spec.aliases ?? {}
   const written = renderFlag(word)
-  if (spec.plain.includes(written)) {
+  const whole = aliases[written] ?? written
+  if (spec.plain.includes(whole)) {
     return success({
-      plain: [written],
+      plain: [whole],
       values: [],
       consumed: 1
     })
   }
-  if (!spec.valued.includes(word.flagName)) {
+  const name = aliases[word.flagName] ?? word.flagName
+  if (!spec.valued.includes(name)) {
     // The flag as written, value and all, so a refused `--color=always`
     // is not read as a refusal of `--color=never`.
     return failure("${verb} does not take `${written}`")
@@ -1317,16 +1360,16 @@ def readLongFlag(verb: string, word: FlagWord, next: Word | null, spec: FlagSpec
     }
     return success({
       plain: [],
-      values: [{ flag: word.flagName, value: value.value }],
+      values: [{ flag: name, value: value.value }],
       consumed: 2
     })
   }
-  if (word.valueIsGlob == true) {
+  if (word.valueIsGlob == true && spec.globValues != true) {
     return failure("the value of `${word.flagName}` is a glob bash may expand")
   }
   return success({
     plain: [],
-    values: [{ flag: word.flagName, value: word.flagValue }],
+    values: [{ flag: name, value: word.flagValue }],
     consumed: 1
   })
 }
@@ -1410,12 +1453,22 @@ type GrepWords = {
   paths: Word[]
 }
 
-/** grep's context flags, whose values are line counts. */
-static const CONTEXT_FLAGS: string[] = ["A", "B", "C"]
+/** The grep flags whose values are counts: matches, and lines of context. */
+static const COUNT_FLAGS: string[] = ["m", "A", "B", "C"]
+
+/* Refuse a count that is not a number. */
+def checkGrepCounts(values: FlagValue[]): Result {
+  for (entry in values) {
+    if (COUNT_FLAGS.includes(entry.flag) && !isDigits(entry.value)) {
+      return failure("the value of `-${entry.flag}` is not a number")
+    }
+  }
+  return success(null)
+}
 
 /** What a grep command reads: the paths it names (or `.` with -r), one
  call each, or its stdin when it names no path. */
-type GrepRead = { kind: "stdin" } | { kind: "search"; calls: GrepCall[] }
+type GrepRead = { kind: "stdin"; split: SplitArgs; pattern: string } | { kind: "search"; calls: GrepCall[] }
 
 // A command that names no file and reads its stdin. Fed by a pipe, it reads
 // only the previous command's output, so it adds nothing beyond its
@@ -1465,11 +1518,7 @@ def readGrep(command: SimpleCommand, line: LineState, spec: FlagSpec): Result<Gr
   if (isFailure(words)) {
     return words
   }
-  for (entry in args.values) {
-    if (CONTEXT_FLAGS.includes(entry.flag) && !isDigits(entry.value)) {
-      return failure("the value of `-${entry.flag}` is not a number")
-    }
-  }
+  checkGrepCounts(args.values)?
   const paths = words.value.paths
   if (paths.length == 0) {
     return searchHere(args, words.value.pattern, cwd)
@@ -1544,16 +1593,11 @@ def grepCallFor(args: SplitArgs, pattern: string, pathWord: Word, line: LineStat
 
 /* With no path, `-r` searches the working directory and grep prints bare
  names. That check comes first: a pipe does not stop `-r` from reading
- files (ugrep reads both). Without `-r`, grep reads its stdin, and runs as
- written, so a flag after the pattern is refused: some greps read it as
- a file name. */
+ files (ugrep reads both). Without `-r`, grep reads its stdin. */
 @capabilities(fileRead)
 def searchHere(args: SplitArgs, pattern: string, cwd: string): Result<GrepRead> {
   if (!args.plain.includes("r")) {
-    if (args.lateFlag) {
-      return failure(lateOptionRefusal("grep"))
-    }
-    return success({ kind: "stdin" })
+    return success({ kind: "stdin", split: args, pattern: pattern })
   }
   const here = try _searchTargetIn(".", cwd, "literal")
   if (isFailure(here)) {
@@ -1580,12 +1624,12 @@ def searchHere(args: SplitArgs, pattern: string, cwd: string): Result<GrepRead> 
 
 def grepWords(args: SplitArgs): Result<GrepWords> {
   """
-  Separate the grep pattern from paths, honoring the -e flag.
+  Separate the grep pattern from paths, honoring the -e flag. Several -e patterns are joined by newlines, which grep reads as alternatives.
   """
   const fromFlag = [entry.value for entry in args.values if entry.flag == "e"]
   if (fromFlag.length > 0) {
     return success({
-      pattern: fromFlag[0],
+      pattern: fromFlag.join("\n"),
       paths: args.positionals
     })
   }
@@ -1626,13 +1670,33 @@ def grepPayload(call: GrepCall, pattern: string, flags: string, maxResults: numb
     maxResults: maxResults,
     ignoreCase: letters.includes("i"),
     wholeWord: letters.includes("w"),
-    filesOnly: letters.includes("l"),
+    filesOnly: letters.includes("l") || letters.includes("L"),
     invert: letters.includes("v")
   }
 }
 
-// A grep through bash. One that reads a pipe runs as written. One that
-// searches paths runs the command `grepCommand` writes.
+/** The other names grep goes by, each with the flag that makes it grep. */
+static const GREP_NAMES: Record<string, string> = {
+  egrep: "-E",
+  fgrep: "-F"
+}
+
+/* The command as a `grep`, or null when its command word is not one. */
+def asGrep(command: SimpleCommand): SimpleCommand | null {
+  const name = verbName(command)
+  if (name == "grep") {
+    return command
+  }
+  const flag = GREP_NAMES[name]
+  if (flag == null) {
+    return null
+  }
+  const implied: FlagWord = { tag: "flag", flagName: flag }
+  return { ...command, command: GREP_WORD, args: [implied, ...command.args] }
+}
+
+// A grep through bash. Either kind runs the command `grepCommand` writes;
+// one that reads a pipe names no path and asks nothing for itself.
 @capabilities(fileRead)
 def grepRule(command: SimpleCommand, line: LineState, readsStdin: boolean, redirects: Effect[]): Result<SimpleRule> {
   """
@@ -1640,8 +1704,11 @@ def grepRule(command: SimpleCommand, line: LineState, readsStdin: boolean, redir
   """
   const found = readGrep(command, line, GREP_FLAGS)?
   return match(found) {
-    { kind: "stdin" } => match(stdinStage("grep", readsStdin, redirects)) {
-      success(effects) => success({ effects: effects, command: command })
+    { kind: "stdin", split, pattern } => match(stdinStage("grep", readsStdin, redirects)) {
+      success(effects) => success({
+        effects: effects,
+        command: withAssignments(grepCommand(split, pattern, [], [], command.redirects), command.assignments)
+      })
       failure(why) => failure(why)
     }
     { kind: "search", calls } => grepSearchRule(calls, command, redirects)
@@ -1649,17 +1716,20 @@ def grepRule(command: SimpleCommand, line: LineState, readsStdin: boolean, redir
 }
 
 // One std::grep per path, with the payload the grep tool raises for it.
-// A folder is searched with `-r` only, and never one whose own name the
-// tool's walk skips: with `--exclude-dir=dist`, `grep -r x dist` searches
-// nothing, while the tool searches a folder it is given. A glob asks about
-// the folder it is in, and neither check applies: bash hands grep what the
-// glob matches, and under `-r` the excludes still skip a matched folder
-// named `node_modules`, in GNU grep, BSD grep, and ugrep alike.
+// A folder is searched with `-r` only. When its own name is one the tool's
+// walk skips, that name is left out of the excludes: with
+// `--exclude-dir=dist`, `grep -r x dist` would search nothing, while the
+// tool searches a folder it is given. A `dist` inside it is then searched
+// too, which the approval of the folder covers. A `.git` folder has no
+// rule. A glob asks about the folder it is in, and neither check applies:
+// bash hands grep what the glob matches, and under `-r` the excludes still
+// skip a matched folder named `node_modules`, in GNU grep, BSD grep, and
+// ugrep alike.
 def grepSearchRule(calls: GrepCall[], command: SimpleCommand, redirects: Effect[]): Result<SimpleRule> {
   """
   Describe a grep through bash of files and folders, and write the command that runs.
   """
-  const skipped = skipNames()
+  let skipped = skipNames()
   let effects: Effect[] = []
   let searchesFolder = false
   for (call in calls) {
@@ -1671,11 +1741,11 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, redirects: Effect[
       if (!call.split.plain.includes("r")) {
         return failure("grep without -r does not search a folder")
       }
-      const written = lastSegment(call.target.argument)
-      const real = lastSegment(call.target.dir)
-      if (skipped.includes(written) || skipped.includes(real)) {
-        return failure("grep of a folder named `${real}`, which the grep tool's search skips")
+      const own = [lastSegment(call.target.argument), lastSegment(call.target.dir)]
+      if (own.includes(".git")) {
+        return failure("grep of a `.git` folder")
       }
+      skipped = [name for name in skipped if !own.includes(name)]
       searchesFolder = true
     }
     // 0 means no cap, which is true of grep without -m.
@@ -1723,13 +1793,17 @@ def grepCommand(split: SplitArgs, pattern: string, paths: Word[], excludes: stri
     assignments: [],
     command: GREP_WORD,
     args: [
-      ...flagWords(split.plain, [...kept, ...excluded]),
-      ...valuedFlagWords({ flag: "e", value: pattern }),
+      ...flagWords(split.plain, [...kept, ...excluded, ...patternFlags(pattern)]),
       END_OF_FLAGS_WORD,
       ...paths,
     ],
     redirects: redirects
   }
+}
+
+/* One `-e` for each line of the pattern: grep reads both the same way. */
+def patternFlags(pattern: string): FlagValue[] {
+  return [{ flag: "e", value: line } for line in pattern.split("\n")]
 }
 
 static const GREP_WORD: LiteralWord = { tag: "literal", text: "grep" }
@@ -3943,7 +4017,15 @@ def cloneFactsFor(cwd: string, found: GhRepo | null): Result<GhRepo | null> {
   return success(found)
 }
 
-static const GIT_GREP_FLAGS: FlagSpec = { plain: ["n", "i", "l", "w", "E", "F", "c"], valued: [], optionsFirst: false }
+/** `-r` is accepted and left out, since git grep always searches the
+ folders below. `--cached` is not here: it reads the index, which can hold
+ a file that is not on disk. */
+static const GIT_GREP_FLAGS: FlagSpec = {
+  plain: ["n", "i", "l", "w", "E", "F", "c", "h", "r"],
+  valued: ["A", "B", "C"],
+  optionsFirst: false,
+  aliases: GREP_ALIASES
+}
 
 // `git grep` with no ref searches the tracked files under each path, and
 // asks std::grep for each, as grep does. A repository may track files
@@ -3965,6 +4047,7 @@ def gitGrepRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
   if (front.length == 0) {
     return failure("`git grep` with no pattern")
   }
+  checkGrepCounts(split.values)?
   const pattern = front[0].text
   const sorted = sortGitWords("grep", "refsAndPaths", cut < words.length, front.slice(1), back, cwd)?
   if (!countFits(sorted.refs.length, AT_MOST_ONE)) {
@@ -3972,8 +4055,8 @@ def gitGrepRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
   }
   const args: GitArgs = {
     sub: "grep",
-    plain: split.plain,
-    values: [{ flag: "e", value: pattern }],
+    plain: [letter for letter in split.plain if letter != "r"],
+    values: [...split.values, { flag: "e", value: pattern }],
     refs: sorted.refs,
     paths: sorted.paths,
     names: [],
@@ -3990,7 +4073,7 @@ def gitGrepRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
   const searched: GitWord[] = if (sorted.paths.length == 0) then [{ text: ".", word: CURRENT_DIR_WORD }] else sorted.paths
   let effects: Effect[] = []
   for (path in searched) {
-    const target = resolveTarget(path.text, path.word, cwd)?
+    const target = gitGrepTarget(path, cwd)?
     effects.push(grepEffect({
       pattern: pattern,
       dir: target.dir,
@@ -4005,6 +4088,25 @@ def gitGrepRule(words: Word[], cwd: string, redirects: Redirect[]): Result<Simpl
   }
   const excluded: GitArgs = { ...args, paths: [...searched, ...gitGrepExcludes()] }
   return success({ effects: effects, command: gitCommand(["grep"], excluded, "refsAndPaths", redirects) })
+}
+
+/* What one pathspec searches. git matches a glob itself, and its `*`
+ matches a `/`, so a pathspec with one can name files at any depth below
+ the folder before its first glob: `lib/*.ts` searches `lib`. */
+@capabilities(fileRead)
+def gitGrepTarget(path: GitWord, cwd: string): Result<PathTarget> {
+  if (path.text.startsWith(":")) {
+    return failure("a git pathspec that starts with `:` has no rule")
+  }
+  const segments = path.text.split("/")
+  const globAt = [index for segment, index in segments if [trigger for trigger in GLOB_TRIGGERS if segment.includes(trigger)].length > 0]
+  if (globAt.length == 0) {
+    return resolveTarget(path.text, path.word, cwd)
+  }
+  const before = segments.slice(0, globAt[0]).join("/")
+  const start = if (path.text.startsWith("/")) then "/" else "."
+  const folder = if (before == "") then start else before
+  return resolveTarget(folder, literalWordOf(folder), cwd)
 }
 
 /* One exclude pathspec for each name the grep tool skips as a folder, and
@@ -4755,7 +4857,7 @@ def ghLongFlags(split: SplitArgs): Result<SplitArgs> {
       plain.push(long)
     }
   }
-  return success({ plain: plain, values: values, positionals: split.positionals, lateFlag: split.lateFlag })
+  return success({ plain: plain, values: values, positionals: split.positionals })
 }
 
 /* The checks on flag values that the payload relies on. */

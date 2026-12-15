@@ -1,3 +1,35 @@
+## Dec 15 2026 — v0.57.1
+
+### Breaking
+
+- **A custom host's `files` needs a new method, `links`.** It returns the symlinks in a directory and where each one points. This only affects you if you pass your own `host` when you run a node from TypeScript.
+
+### safeBash and grep
+
+- File limits now cover a glob that matches a link to a refused file. `cat *.txt` is refused if one of the matches is such a link, and `grep token *.txt` skips the link.
+- `grep x < notes.md` and `cat < notes.md` raise `std::read` for the file instead of the broad `std::bash`, and are checked against the file limits.
+- A path that starts with `$PWD`, such as `grep -rn token $PWD` or `cat "$PWD/notes.md"`, is treated like the path it stands for. It raises the usual `std::grep` or `std::read` and is checked against the file limits.
+
+### LLM calls
+
+- `onLLMError` now gets the `model` and `provider` the failed call asked for, and `onLLMCallEnd` gets `provider`. `provider` is undefined when the call didn't name one.
+
+### Agency tools for any agent
+
+- `agencyCoderTools(settings)` in `std::agents/brains/coordinator/code` returns the tools that check, run, test and review Agency code, so you can give them to your own agent.
+- `agencyDocs` in `std::agents/lib/toolkits` lets an agent look up the Agency docs through one small tool, instead of carrying every page list with each call.
+- `reviewAgencyFile` in `std::agents/brains/coordinator/review` reviews an Agency file on disk, including its local imports.
+- `writeAgencyFile` in `std::agents/brains/coordinator/code` has a separate writer create a new Agency file, and saves it only if it typechecks and compiles. If the save is refused, you get the draft back.
+- `std::skills` exports `readDocsPage` and `briefListing`.
+
+### Agents
+
+- `reviewAgent` now gives a real review of Agency code. It used to report only parse and type errors. Each review now makes model calls, up to $2 and 5 minutes.
+- `agencyCli` runs the `agency` executable only for read-only subcommands, such as `doc` and `effects`. For others, such as `lint`, it tells the model to use its shell tool.
+- A rejected `agencyCli` command now returns the reason to the model instead of crashing.
+- The Agency coder no longer fails when you pass it a tool with the same name as one it already has.
+- The Agency coder checks its work with the project's own version of Agency, when the project has one installed.
+
 ## Dec 15 2026 — v0.57.0
 
 ### Breaking

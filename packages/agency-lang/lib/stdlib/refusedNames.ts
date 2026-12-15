@@ -23,8 +23,8 @@ const USE_PLAIN_GREP =
 export type RealSearch = {
   /** The real paths of the folders the command searches. */
   folders: string[];
-  /** The globs bash expands into files for the command, each with the real
-   *  path of the folder it is in. Only that folder's own files count. */
+  /** The globs bash expands for the command, each with the real path of
+   *  the folder it is in. Only that folder's own files and links count. */
   globs: { folder: string; glob: string }[];
   /** The real path of every file and folder the command names. */
   named: string[];
@@ -81,6 +81,13 @@ async function namesUnder(
     for (const { name } of files) {
       const isRefused = limitsRefusal(path.join(folder, name), "file", limits) !== null;
       (isRefused ? refused : allowed)[name] = true;
+    }
+    // Bash hands grep a link the glob matches, and grep reads what a link
+    // named on its command line points at, a folder too under `-r`. The
+    // limits are about real paths, which a link's name says nothing of, so
+    // every such link is skipped, as the tool's walk skips every link.
+    for (const name of await host.files.links(approved, ".")) {
+      if (bashGlobMayName(glob, name)) refused[name] = true;
     }
   }
   let entries = 0;

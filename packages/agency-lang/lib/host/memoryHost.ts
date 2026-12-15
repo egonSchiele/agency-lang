@@ -464,6 +464,8 @@ function memoryFiles(state: MemoryHostState, cwd: string): HostFiles {
       })();
     },
     list: async (root, target) => store.listDir(resolve(root, target)),
+    // A memory host has no links.
+    links: async () => [],
     stat: async (root, target) => {
       const full = resolve(root, target);
       const kind = store.kindOf(full);

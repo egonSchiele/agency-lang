@@ -141,6 +141,9 @@ export type HostFiles = {
   readChunks(root: Root, target: string): AsyncIterable<Uint8Array>;
   /** One level of a directory. Symlinked entries are left out. */
   list(root: Root, target: string): Promise<Entry[]>;
+  /** The names of the symlinked entries `list` leaves out. A shell glob
+   *  still matches them. */
+  links(root: Root, target: string): Promise<string[]>;
   stat(root: Root, target: string): Promise<FileStat | null>;
 
   writeText(root: Root, target: string, content: string, options?: WriteOptions): Promise<void>;

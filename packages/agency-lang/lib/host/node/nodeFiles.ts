@@ -774,6 +774,21 @@ export function list(root: Root, target: string): Entry[] {
   return entries;
 }
 
+/** The names of the symlinked entries of one directory, which `list`
+ *  leaves out. A shell glob still matches them, so a command bash expands
+ *  must be told to skip them. Nothing is followed or read. */
+export function links(root: Root, target: string): string[] {
+  const resolved = resolveUnder(root, target);
+  return fs.readdirSync(resolved).filter((name) => {
+    try {
+      return fs.lstatSync(path.join(resolved, name)).isSymbolicLink();
+    } catch {
+      // The entry vanished between readdir and lstat.
+      return false;
+    }
+  });
+}
+
 function entryType(info: Stats): Entry["type"] {
   if (info.isDirectory()) {
     return "dir";
@@ -945,4 +960,5 @@ export const HELPERS = [
   "_realDir",
   "_realTarget",
   "privateDirProblem",
+  "links",
 ] as const;

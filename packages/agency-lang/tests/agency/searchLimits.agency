@@ -192,6 +192,53 @@ node globGrepKeepsLimits(): string[] {
   return seen
 }
 
+// A folder whose `secret.json` holds the word HIDDEN, so a test can tell
+// when it was read under another name. `link.txt` and `sub/inner.txt`
+// are links to it, and `sub/innerdir` is a link to the folder `vault`,
+// which holds a second `secret.json`.
+def folderWithLinks(label: string): string {
+  const dir = freshFolder(label)
+  write(join(dir, "secret.json"), "token HIDDEN\n") with approve
+  write(join(dir, "vault/secret.json"), "token HIDDEN\n") with approve
+  write(join(dir, "sub/a.md"), "token\n") with approve
+  bash("ln -s ../secret.json sub/inner.txt && ln -s secret.json link.txt && ln -s ../vault sub/innerdir", cwd: dir) with approve
+  return dir
+}
+
+// Bash hands grep a link a glob matches, and grep reads what it points
+// at: a file, or under -r a folder. The walk that finds the refused names
+// never sees a link, so every link the glob matches is skipped.
+node globGrepSkipsLinks(): string[] {
+  let seen: string[] = []
+  for (line in ["grep -n token *.txt *.md", "grep -n token sub/* | sort", "grep -rn token sub/* | sort"]) {
+    const text = printed(line, folderWithLinks("links"), SECRET)
+    seen.push("found=${text.includes(".md")} hidden=${text.includes("HIDDEN")}")
+  }
+  return seen
+}
+
+// `grep x < file` reads the file, so it asks std::read for it and the
+// limits refuse it before anything is asked, as they refuse `cat file`.
+node inputRedirectKeepsLimits(): string[] {
+  let seen: string[] = []
+  for (line in ["grep -n token < secret.json", "sort < secret.json", "grep -n token < notes.md"]) {
+    const dir = folderWithLinks("stdin")
+    seen.push(outcomeOf(\ -> safeBash(line, cwd: dir, disallowedFiles: SECRET.disallowedFiles)))
+  }
+  return seen
+}
+
+// A word that starts with `$PWD` is the folder the command runs in, so
+// the line asks about that path and keeps to the limits.
+node workingFolderVariableKeepsLimits(): string[] {
+  let seen: string[] = []
+  for (line in ["grep -rn token $PWD | sort", "grep -rn token \"$PWD/sub\" . | sort", "cat $PWD/secret.json", "grep -n token < $PWD/secret.json"]) {
+    const text = printed(line, folderWithLinks("pwd"), SECRET)
+    seen.push("found=${text.includes(".md")} hidden=${text.includes("HIDDEN")} refused=${text.includes("This tool may not touch")}")
+  }
+  return seen
+}
+
 // The limits ignore case, and may hold a glob. The names on disk hold
 // characters that mean something to grep's globs and to the shell.
 node realGrepOddNames(): string[] {

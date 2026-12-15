@@ -484,6 +484,20 @@ describe("list and stat", () => {
     }
   });
 
+  test("links names the symlinked entries list omits, a dangling one too", () => {
+    const dir = makeDir(".ct-links-");
+    try {
+      fs.writeFileSync(path.join(dir, "a.txt"), "abc");
+      fs.mkdirSync(path.join(dir, "sub"));
+      fs.symlinkSync(path.join(dir, "a.txt"), path.join(dir, "link.txt"));
+      fs.symlinkSync(path.join(dir, "sub"), path.join(dir, "linkdir"));
+      fs.symlinkSync(path.join(dir, "gone"), path.join(dir, "dangling"));
+      expect(contained.links(root(dir), ".").sort()).toEqual(["dangling", "link.txt", "linkdir"]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test("stat: a file, the root, a missing entry, and a symlink below the root", () => {
     const dir = makeDir(".ct-stat-");
     try {

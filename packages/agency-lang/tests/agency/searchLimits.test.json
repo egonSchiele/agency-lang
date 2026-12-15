@@ -71,6 +71,27 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "globGrepSkipsLinks",
+      "description": "A grep of a glob skips every link the glob matches, so a link to a disallowed file, or under -r to a folder holding one, is not read",
+      "input": "",
+      "expectedOutput": "[\"found=true hidden=false\",\"found=true hidden=false\",\"found=true hidden=false\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "inputRedirectKeepsLimits",
+      "description": "A command that reads `< file` is refused by the limits before any question when the file is disallowed, and asks about an allowed file",
+      "input": "",
+      "expectedOutput": "[\"prep\",\"prep\",\"handler\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "workingFolderVariableKeepsLimits",
+      "description": "A path that starts with $PWD is checked against the limits: a search of it leaves out a disallowed file, and a read or an input redirect of one is refused",
+      "input": "",
+      "expectedOutput": "[\"found=true hidden=false refused=false\",\"found=true hidden=false refused=false\",\"found=false hidden=false refused=true\",\"found=false hidden=false refused=true\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "realGrepOddNames",
       "description": "A disallowed file whose name holds glob and shell characters, matched in another case, is left out, and nothing in its name runs",
       "input": "",

@@ -83,6 +83,9 @@ static const RUNS: string[] = [
   "cat package.json | grep foo -A2",
   "cat package.json | grep -m1 foo",
   "grep -rn foo lib | cut -d ':' -f 1",
+  "grep foo < package.json",
+  "grep -rn foo $PWD/lib",
+  "grep -rn foo \"$PWD\" | sort",
 ]
 
 /** Forms that are refused, with advice the model can act on. */
@@ -126,7 +129,6 @@ static const REFUSED: string[] = [
   "grep -rn foo lib | column -t",
   "grep -rln foo lib | while read f; do echo $f; done",
   "grep -rn foo lib > hits.txt",
-  "grep foo < package.json",
   "grep -n foo <<< \"foo\"",
   "(grep -rn foo lib; grep -rn bar lib) | sort",
   "diff <(grep foo a) <(grep foo b)",

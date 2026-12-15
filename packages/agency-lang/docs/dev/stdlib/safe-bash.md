@@ -459,7 +459,8 @@ they are best effort, not a wall):
 - **A broad line is not checked.** It names no file. It asks `std::bash`
   as a whole, or in the shell sandbox the sandbox rule approves it, and the
   sandbox keeps git's own files read-only. A glob in a folder part, such as
-  `cat .gi*/config`, makes a line broad.
+  `cat .gi*/config`, makes a line broad, and so does a path from a
+  variable other than `$PWD`, or from `$(...)`.
 - **git's own path arguments are not accesses.** `git add .git/x` or
   `git checkout -- file` are not checked.
 - **Programs with no file rule ask `std::exec`**, and their arguments are
@@ -743,8 +744,9 @@ Two pieces carry this, each with one job:
 rule can read stdin, and `pipedProgram` is its counterpart for a program
 `std::exec` describes (see "Programs with no rule"). They are the only
 two places that read the flag. A stdin reader fed by a pipe contributes only
-its redirects; anywhere else it is unrecognized, with the message `grep
-with no path reads stdin`. Its callers are grep, the read verbs (see "The
+its redirects, and so does one fed by an input redirect, whose
+`std::read` is among them. Anywhere else it is unrecognized, with the
+message `grep with no path reads stdin`. Its callers are grep, the read verbs (see "The
 read family"), `tr`, and `tee`. A new verb that can read its stdin writes
 its "reads stdin" answer and calls the same helper.
 
@@ -975,7 +977,17 @@ adds two excludes for each name the limits refuse there. The walk skips
 the names the command skips, so it sees every file grep would. A name is
 escaped with `_escapeGlob`, because grep reads a glob, and `astToBash`
 quotes it. For a glob without `-r`, only the folder's own files that the
-glob matches count, since bash hands grep those. The step stops, and the
+glob matches count, since bash hands grep those.
+
+A glob can also match a link, and grep reads what a link named on its
+command line points at: a file, or under `-r` a whole folder. The walk
+never sees a link, and a link's name says nothing about where it points.
+So every link the glob may match is skipped by name, with or without
+`-r` (`host.files.links`). `grep -n token *.txt` does not read a
+`link.txt` that points at a disallowed file. This holds only under file
+limits, because the names are found only then.
+
+The step stops, and the
 model is told to use a plain `grep -rn`, when names will not do:
 
 - An allowed entry has a refused entry's name, or a path the command names
@@ -1315,8 +1327,9 @@ under the launch directory, so `wc -l one.txt` there needs no prompt.
 `<` follows the same rules. `redirectEffect` raises `std::read` for an
 input redirect, the mirror of `>` raising `std::write`, and one input and
 one output redirect may both appear. A stdin reader whose only input is a
-redirect (`cat < one.txt`) names no path and is not in a pipe, so it
-stays unrecognized.
+redirect (`cat < one.txt`, `grep x < one.txt`) reads that file, and the
+redirect's `std::read` is its whole question. Before, such a line was
+broad, so it named no file and the file limits never saw it.
 
 `tr` is the one filter whose positionals are not paths. They are
 character sets, so `tr` has its own arm in `effectsFor`. `trEffects`
@@ -1721,6 +1734,29 @@ inside double quotes (`"t: $X"`), and joined to text (`pre$X`,
   asks once.
 - **The payload has no field for the command**, because the effect is
   the `env` tool's. The message carries the command.
+
+**`$PWD` is not asked about.** safeBash knows the folder a command runs
+in, so `inWorkingFolder` replaces a word that starts with `$PWD` by the
+path it stands for before the command is classified:
+
+```
+grep -rn token $PWD          # std::grep for the folder, as `grep -rn token .`
+cat "$PWD/notes.md"          # std::read for notes.md
+```
+
+The command then asks its usual question and is checked against the file
+limits. Before, such a line was broad and named no file. The command
+that runs holds the path in single quotes. Two facts make this safe:
+
+- Nothing in a line safeBash plans can change `PWD` but `cd`, which moves
+  `line.cwd` with it. An assignment, `export`, `read`, `unset` and
+  `pushd` each make the whole line broad.
+- Only the start of a word counts. `--out=$PWD` and `pre$PWD` stay words
+  with a variable, so a flag is never rewritten into a path.
+
+Any other variable in a path still makes the line broad: `D=.; grep -rn
+x $D`, `grep x $(pwd)`, `cat $HOME/notes`. A broad line names no file,
+so the file limits do not check it (see "File limits").
 
 `printf` still refuses a variable argument, and a variable in any other
 command's words has no rule, so those lines ask `std::bash`. The test

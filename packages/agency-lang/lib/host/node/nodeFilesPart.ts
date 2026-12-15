@@ -70,6 +70,7 @@ export function nodeFilesPart(options: NodeFilesOptions = {}, cwd?: string): Hos
     readBytes: async (root, target) => new Uint8Array(files.readBytes(root, target, seams)),
     readChunks: (root, target) => readChunks(root, target, seams),
     list: async (root, target) => files.list(root, target),
+    links: async (root, target) => files.links(root, target),
     stat: async (root, target) => {
       const info = files.stat(root, target);
       return info === null ? null : fileStat(info);

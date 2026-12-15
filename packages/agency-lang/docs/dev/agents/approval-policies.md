@@ -193,6 +193,24 @@ Testing any of it needs the LLM tool loop, not a `parallel` block: a
 `parallel` block's arms consult the handler one after another, and each
 arm gets its own copy of the module globals that hold the saved rules.
 
+## A search is refused where another question would be asked
+
+Under a policy, a grep that no rule or handler approves is refused, with a
+message for the model. Nobody is asked. That holds for the `grep` tool and
+for a grep in a shell line, and it changes what two kinds of rule mean for
+`std::grep`:
+
+- **An Ask rule** (`"action": "propagate"`) refuses the search. To keep a
+  folder private, write a reject rule with a `rejectMessage`. To let it be
+  searched, write an approve rule.
+- **No rule** refuses it too, so the terminal prompt never offers to
+  approve a folder for `std::grep`. Add the folder to the policy file, or
+  answer "Always approve all reads in" when a read or a listing there asks,
+  which approves searches of it too (see "Effect sets that get broader
+  answers").
+
+See "A grep never waits for a person" in `docs/dev/stdlib/safe-bash.md`.
+
 ## A rule never approves a raise that expects a value
 
 `askUserChoices` offers such a raise only the once-only answers, because

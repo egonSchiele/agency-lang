@@ -591,6 +591,28 @@ runtime.
   never cross budgets (decision 16): only clones sharing the parent's
   guardId are read.
 
+## A raise that does not wait for a person
+
+`interruptWithHandlers` takes `unanswered`, the text to reject with when no
+handler settles the interrupt. Every handler is asked first, in the usual
+order, and an approval or a rejection stands. Only an outcome that would
+surface, `propagated` or `noResponse`, becomes a rejection with that text,
+in `renderVerdict`, and the run does not pause.
+
+The text travels on the interrupt (`InterruptInfo.unanswered`), in IPC too,
+so a handler can read it. `cliPolicyHandler` does, because it asks the
+person from inside the chain. Where no rule matches it passes, so another
+handler may still approve, and for an Ask rule it propagates, which
+outranks an approval. Either way the runtime rejects with the text when
+nobody approves. Any handler that asks a person itself should do the same.
+
+Agency code has no syntax for it. The stdlib raises this way through
+`_raiseOrRefuse` (`lib/stdlib/raiseOrRefuse.ts`), which returns a plain
+failure when nobody answered and one marked `rejected` when a handler said
+no. The raise never pauses, so it stores no interrupt id and needs no
+resume path. Searches use it: see "A grep never waits for a person" in
+`docs/dev/stdlib/safe-bash.md`.
+
 ## No pause inside handlers (issue #616)
 
 A handler function never pauses. An interrupt-pause checkpoint must never

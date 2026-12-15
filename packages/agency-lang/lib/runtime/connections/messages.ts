@@ -284,6 +284,9 @@ export const interruptInfoSchema = z.object({
   data: anyValue,
   origin: z.string(),
   expectsValue: z.boolean().optional(),
+  /** Set when the raise does not wait for a person: what it fails with
+   *  when nobody answers. A receiver that knows no such field asks. */
+  unanswered: z.string().optional(),
   /** The fields an "always" rule pins for the effect, from its
    *  declaration on the sending side. A receiver may ignore it. */
   alwaysScope: z.array(scopedFieldSchema).optional(),

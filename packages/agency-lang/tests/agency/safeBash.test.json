@@ -779,9 +779,9 @@
     },
     {
       "nodeName": "splitGrepFlags",
-      "description": "The grep flag table. Combined letters are checked one by one; a valued letter takes the rest of the word or the next word; unknown flags, -R, a repeated -e, a quoted word starting with a dash, a missing value, ugrep's --filter and --save-config, and a file filter whose value is a glob bash may expand are all refused. A flag after the first positional splits, because safeBash writes a search's flags first. The file filters may repeat, and take a quoted value.",
+      "description": "The grep flag table. Combined letters are checked one by one; a valued letter takes the rest of the word or the next word; an unknown flag, a quoted word starting with a dash, a missing value, and ugrep's --filter and --save-config are all refused. -R is read as -r and --color=always as --color=never. A flag after the first positional splits, and a file filter takes an unquoted glob, because safeBash writes the command again with its flags first and its values quoted. -e and the file filters may repeat.",
       "input": "",
-      "expectedOutput": "[[[\"r\",\"n\",\"i\"],[],2],[[],[\"A=3\"],2],[[],[\"A=3\"],2],[[],[\"e=hello\"],1],[[\"--color=never\"],[],2],[[\"n\"],[\"A=3\"],2],\"grep does not take `-z`\",\"grep does not take `-R`\",\"grep takes `-e` only once\",\"a quoted `-R` is still an option to grep\",\"grep's `-A` needs a value\",\"grep does not take `--filter=x`\",\"grep does not take `--save-config`\",\"the value of `--include` is a glob bash may expand\",\"a quoted `-x` is still an option to grep\",[[\"n\",\"s\"],[],2],\"grep does not take `--color=always`\",[[\"r\",\"n\"],[\"--include=*.ts\",\"--include=*.md\"],2],\"grep takes `-e` only once\"]",
+      "expectedOutput": "[[[\"r\",\"n\",\"i\"],[],2],[[],[\"A=3\"],2],[[],[\"A=3\"],2],[[],[\"e=hello\"],1],[[\"--color=never\"],[],2],[[\"n\"],[\"A=3\"],2],\"grep does not take `-z`\",[[\"r\"],[],2],[[],[\"e=a\",\"e=b\"],1],\"a quoted `-R` is still an option to grep\",\"grep's `-A` needs a value\",\"grep does not take `--filter=x`\",\"grep does not take `--save-config`\",[[\"r\",\"n\"],[\"--include=*.ts\"],2],\"a quoted `-x` is still an option to grep\",[[\"n\",\"s\"],[],2],[[\"--color=never\"],[],2],[[\"r\",\"n\"],[\"--include=*.ts\",\"--include=*.md\"],2],[[],[\"e=a\",\"e=b\"],1]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -812,9 +812,9 @@
     },
     {
       "nodeName": "grepUnrecognized",
-      "description": "Every grep safeBash cannot describe exactly asks std::bash, with the reason: no path outside a pipe, an unknown or dangerous flag, a quoted dash, a repeated -e, a word that is not literal, a folder without -r, a file filter whose value is a glob. rg is not grep and has no row, so it asks std::exec like any other program.",
+      "description": "Every grep safeBash cannot describe exactly asks std::bash, with the reason: no path outside a pipe, an unknown or dangerous flag, a quoted dash, a word that is not literal, a folder without -r. Beside them, -R and a file filter whose value is an unquoted glob ask std::grep. rg is not grep and has no row, so it asks std::exec like any other program.",
       "input": "",
-      "expectedOutput": "[[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep with no path reads stdin\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `-z`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `-R`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a quoted `-R` is still an option to grep\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep takes `-e` only once\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `--filter=x`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the grep pattern is not literal\"}],[[\"std::grep\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep without -r does not search a folder\"}],[[\"std::exec\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a quoted `-x` is still an option to grep\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the value of `--include` is a glob bash may expand\"}]]",
+      "expectedOutput": "[[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep with no path reads stdin\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `-z`\"}],[[\"std::grep\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a quoted `-R` is still an option to grep\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep without -r does not search a folder\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `--filter=x`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the grep pattern is not literal\"}],[[\"std::grep\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep without -r does not search a folder\"}],[[\"std::exec\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a quoted `-x` is still an option to grep\"}],[[\"std::grep\"],null]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -951,9 +951,9 @@
     },
     {
       "nodeName": "rejectedGrepNamesTheTool",
-      "description": "When a broad command made only of verbs a tool can do is rejected, the model is pointed at that tool. rejectedBroadSaysWhy (an xargs line) gets no such sentence.",
+      "description": "When a broad command made only of verbs a tool can do is rejected, the model is pointed at that tool, and for a grep it reads how to write one first. rejectedBroadSaysWhy (an xargs line) gets no such sentence.",
       "input": "",
-      "expectedOutput": "\"interrupt rejected\\nsafeBash could not ask a narrower question because it has no rule for one of the commands: grep does not take `-z`. Call the grep tool instead, if you have one: a policy can approve its question in advance.\"",
+      "expectedOutput": "\"interrupt rejected\\nsafeBash could not ask a narrower question because it has no rule for one of the commands: grep does not take `-z`. Write the search as one plain command: grep -rnE 'pattern' folder --include='*.ts'. Write real paths and patterns in place of variables and $(...). Use 'a|b' for several patterns, and name every folder to search. You may pipe it to grep, head, tail, sort, uniq, wc, tr or cut -d ':' -f 1. Call the grep tool instead, if you have one: a policy can approve its question in advance.\"",
       "interruptHandlers": [
         {
           "action": "reject",
@@ -1012,9 +1012,9 @@
     },
     {
       "nodeName": "grepThroughBashAsksStdGrep",
-      "description": "A grep through bash asks std::grep for each path, through a pipe, with two paths, with a file filter, and with a flag after the path. A folder the grep tool skips by name stays broad, whether named as written, with a trailing slash, or as `.` inside such a folder; the same folder's contents do not. A folder without -r is broad. A lone grep -r runs shell-free. A grep that reads a pipe runs as written, so a flag after its pattern is refused. With `-e x` as the pattern, `hello` in `grep -rn hello src -e x` is a path: it does not exist, and it is asked about as a file beside the folder `src`. The pipelines here end in `wc -l`, which keeps them with bash. The last row is a search of a skipped folder into `head`: safeBash runs that pipeline itself, and the tool searches the folder it is given.",
+      "description": "A grep through bash asks std::grep for each path, through a pipe, with two paths, with a file filter, and with a flag after the path. A folder the grep tool skips by name is searched when the line names it, as written, with a trailing slash, or as `.` inside it, and only a `.git` folder is broad. A folder without -r is broad. A lone grep -r runs shell-free. A grep that reads a pipe may have a flag after its pattern. With `-e x` as the pattern, `hello` in `grep -rn hello src -e x` is a path: it does not exist, and it is asked about as a file beside the folder `src`. The pipelines here end in `wc -l`, which keeps them with bash. The row before the last is a search of a skipped folder into `head`: safeBash runs that pipeline itself, and the tool searches the folder it is given.",
       "input": "",
-      "expectedOutput": "[[\"grep -rn hello . | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -rn \\\"a\\\\|b\\\" src\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello src lib\",\"narrow\",[\"std::grep\",\"std::grep\"]],[\"grep -rn hello src --include=\\\"*.ts\\\"\",\"narrow\",[\"std::grep\"]],[\"grep -n hello one.txt -A 5\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello node_modules | wc -l\",\"broad\",[\"std::bash\"]],[\"grep -rn hello node_modules/p | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -n hello src\",\"broad\",[\"std::bash\"]],[\"grep -rn hello src\",\"shellFree\",[\"std::grep\"]],[\"grep -rn hello src/dist | wc -l\",\"broad\",[\"std::bash\"]],[\"grep -rn hello src/dist/ | wc -l\",\"broad\",[\"std::bash\"]],[\"grep -rn hello . | wc -l\",\"broad\",[\"std::bash\"]],[\"grep -rn hello | wc -l\",\"narrow\",[\"std::grep\"]],[\"pnpm test | grep FAIL -v\",\"broad\",[\"std::bash\"]],[\"git status | grep -v deleted -c\",\"broad\",[\"std::bash\"]],[\"grep -rn hello src -e x | wc -l\",\"narrow\",[\"std::grep\",\"std::grep\"]],[\"grep -rn hello node_modules | head\",\"shellFree\",[\"std::grep\"]]]",
+      "expectedOutput": "[[\"grep -rn hello . | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -rn \\\"a\\\\|b\\\" src\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello src lib\",\"narrow\",[\"std::grep\",\"std::grep\"]],[\"grep -rn hello src --include=\\\"*.ts\\\"\",\"narrow\",[\"std::grep\"]],[\"grep -n hello one.txt -A 5\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello node_modules | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello node_modules/p | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -n hello src\",\"broad\",[\"std::bash\"]],[\"grep -rn hello src\",\"shellFree\",[\"std::grep\"]],[\"grep -rn hello src/dist | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello src/dist/ | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello . | wc -l\",\"narrow\",[\"std::grep\"]],[\"grep -rn hello | wc -l\",\"narrow\",[\"std::grep\"]],[\"pnpm test | grep FAIL -v\",\"narrow\",[\"std::exec\"]],[\"git status | grep -v deleted -c\",\"narrow\",[\"std::git::status\"]],[\"grep -rn hello src -e x | wc -l\",\"narrow\",[\"std::grep\",\"std::grep\"]],[\"grep -rn hello node_modules | head\",\"shellFree\",[\"std::grep\"]],[\"grep -rn hello .git | wc -l\",\"broad\",[\"std::bash\"]]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -1033,10 +1033,38 @@
       ]
     },
     {
-      "nodeName": "grepThroughBashReadsWhatTheToolReads",
-      "description": "Real grep, run through bash on a tree that holds the word in every folder and file the grep tool skips, in a `.git` file, in a file named build, and behind links to a folder beside the tree, prints only the one file the grep tool's own search finds, with a path and with none. A grep of a skipped folder by name stays broad. This runs BSD grep on macOS and GNU grep in CI.",
+      "nodeName": "commonGrepForms",
+      "description": "Forms of grep models write, as the text safeBash runs for each: an unquoted glob in a file filter is quoted, -R runs as -r, a digit flag is -C, a long name is its short flag, any --color is --color=never, several -e patterns are each written, egrep and fgrep are grep -E and -F, a grep that reads a pipe has its flags first, and a search of a folder on the skip list leaves that one name out of the excludes.",
       "input": "",
-      "expectedOutput": "[\"./src/a.ts:1:needle\\n\",\"./src/a.ts:1:needle\\n\",\"broad\",[\"src/a.ts\"]]",
+      "expectedOutput": "[\"grep -r -n '--include=*.ts' -e 'hello' -- src\",\"grep -r -n '--exclude=*.test.ts' -e 'hello' -- src\",\"grep -r -n -A '1' -e 'hello' -- src\",\"grep -r -n -m '5' -e 'hello' -- src\",\"grep -r -q -L -x -a -I -e 'hello' -- src\",\"grep -r -n -C '5' -e 'hello' -- src\",\"grep -r -n -i -C '3' -e 'hello' -- src\",\"grep -r -n -A '1' -e 'hello' -- src\",\"grep -r -n --color=never -e 'hello' -- src\",\"grep -r -n --color=never -e 'hello' -- src\",\"grep -r -n -e 'hello' -e 'b c' -- src\",\"grep -E -r -n -A '1' -e 'hello' -- src\",\"grep -F -r -n -A '1' -e 'hello' -- src\",\"cat one.txt | grep -A '2' -e 'hello' --\",\"grep -r -n -A '1' --exclude-dir=node_modules --exclude=node_modules --exclude-dir=.git --exclude=.git --exclude-dir=build --exclude=build --exclude-dir=.next --exclude=.next --exclude-dir=.cache --exclude=.cache -e 'hello' -- src/dist\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "grepFormsWithNoRule",
+      "description": "Grep forms that still have no rule: -P, a count that is not a number, git grep of the index, a git pathspec with magic, and one whose `..` after the glob leaves the folder before it.",
+      "input": "",
+      "expectedOutput": "[[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `-P`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"the value of `-m` is not a number\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"git grep does not take `--cached`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a git pathspec that starts with `:` has no rule\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"a git pathspec with `..` after a glob has no rule\"}]]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "severalPatternsShowInTheQuestion",
+      "description": "A grep with two -e patterns asks one question that shows both, one per line.",
+      "input": "",
+      "expectedOutput": "\"hello\\nworld\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "gitGrepForms",
+      "description": "git grep drops -r, takes -h and context, and for a pathspec with a glob asks about the folder before the glob.",
+      "input": "",
+      "expectedOutput": "[[[\"\"],\"grep -n -e 'hello' -- .\"],[[\"\"],\"grep -h -A '3' -e 'hello' -- .\"],[[\"\"],\"grep -n -e 'hello' -- '*.txt'\"],[[\"/grep-fixtures\"],\"grep -n -e 'hello' -- 'grep-fixtures/*.txt'\"]]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "grepThroughBashReadsWhatTheToolReads",
+      "description": "Real grep, run through bash on a tree that holds the word in every folder and file the grep tool skips, in a `.git` file, in a file named build, and behind links to a folder beside the tree, prints only the one file the grep tool's own search finds, with a path and with none. A grep of a skipped folder by name is narrow. This runs BSD grep on macOS and GNU grep in CI.",
+      "input": "",
+      "expectedOutput": "[\"./src/a.ts:1:needle\\n\",\"./src/a.ts:1:needle\\n\",\"narrow\",[\"src/a.ts\"]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -1045,9 +1073,9 @@
     },
     {
       "nodeName": "grepFilterStages",
-      "description": "A grep with no path in a later stage of a pipe searches the previous stage's output and reads no file, so it contributes nothing beyond its redirects. -r and a named path win over the pipe and ask std::grep, so beside git status, which asks too, the line asks std::bash (at most one stage of a pipeline may ask anything other than std::exec), as does a write beside it; a grep outside the pipe still reads stdin, the flag table still applies, a flag after the pattern is refused because a grep that reads a pipe runs as written, and a line of recognized commands with no effect asks the quiet question, std::bash::readonly.",
+      "description": "A grep with no path in a later stage of a pipe searches the previous stage's output and reads no file, so it contributes nothing beyond its redirects. -r and a named path win over the pipe and ask std::grep, so beside git status, which asks too, the line asks std::bash (at most one stage of a pipeline may ask anything other than std::exec), as does a write beside it; a grep outside the pipe still reads stdin, -R is -r, a flag may follow the pattern because safeBash writes the command again, and a line of recognized commands with no effect asks the quiet question, std::bash::readonly.",
       "input": "",
-      "expectedOutput": "[[[\"std::git::status\"],null],[[\"std::git::status\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"two stages of a pipeline each ask a question, and they run at the same time\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"two stages of a pipeline each ask a question, and they run at the same time\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"two stages of a pipeline each ask a question, and they run at the same time\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep with no path reads stdin\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep does not take `-R`\"}],[[],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"an option after the first argument is a file name to some versions of grep\"}],[[\"std::git::status\"],null]]",
+      "expectedOutput": "[[[\"std::git::status\"],null],[[\"std::git::status\"],null],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"two stages of a pipeline each ask a question, and they run at the same time\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"two stages of a pipeline each ask a question, and they run at the same time\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"two stages of a pipeline each ask a question, and they run at the same time\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"grep with no path reads stdin\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"two stages of a pipeline each ask a question, and they run at the same time\"}],[[],null],[[\"std::git::status\"],null],[[\"std::git::status\"],null]]",
       "evaluationCriteria": [
         {
           "type": "exact"

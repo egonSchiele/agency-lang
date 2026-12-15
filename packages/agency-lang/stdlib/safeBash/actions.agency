@@ -153,6 +153,13 @@ export type BashNode =
 
 export type BashAST = Command[]
 
+/** A simple command taken out of its line's chains, parentheses and
+ pipelines, and whether a pipe supplies its input. */
+export type FlatCommand = {
+  command: SimpleCommand;
+  readsStdin: boolean
+}
+
 /** A required approval, with a payload checked for its effect. */
 export type Effect =
   | { name: "std::bash" }
@@ -1167,7 +1174,8 @@ def fileAccess(mode: "read" | "search" | "list" | "find" | "write" | "remove", p
   return { mode: mode, path: path }
 }
 
-def grepPath(payload: GrepPayload): string {
+export def grepPath(payload: GrepPayload): string {
+  """The folder or file a grep searches."""
   if (payload.file == null) {
     return payload.dir
   }

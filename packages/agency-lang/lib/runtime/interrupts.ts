@@ -267,6 +267,10 @@ export type InterruptInfo = {
   data: any;
   origin: string;
   expectsValue?: boolean;
+  /** What to reject with when no handler settles the interrupt, where it
+   *  would otherwise surface and pause the run. A handler that would ask a
+   *  person itself passes instead, so another handler may still approve. */
+  unanswered?: string;
   /** Where it came from, when a child of this run raised it. A handler
    *  reads it to tell another agent's interrupt from the program's own. */
   from?: InterruptSource;
@@ -659,6 +663,17 @@ function renderVerdict(
     });
     return { type: "approve", value: merged.value };
   }
+  // The raise said what to do when nobody settles it. Every handler has
+  // been asked by now: an approval or a rejection returned above.
+  if (interruptObj.unanswered !== undefined) {
+    run.log.interruptResolved({
+      interruptId,
+      outcome: "rejected",
+      resolvedBy,
+      interrupt: summary,
+    });
+    return { type: "reject", value: interruptObj.unanswered };
+  }
   // An interrupt raised inside a handler function cannot surface: asking
   // the user means pausing, and a handler function has no step counters
   // to pause into. Refuse as a rejection rather than killing the run —
@@ -755,9 +770,11 @@ export async function interruptWithHandlers<T = any>(
   // registered inside the tripped guard cannot adjudicate it); skipped
   // handlers emit no statelog decision, exactly as if they were not
   // registered. `stack` is the stack the handlers are recorded on while
-  // they run, and defaults to the run's own.
+  // they run, and defaults to the run's own. `unanswered` is
+  // `InterruptInfo.unanswered`.
   opts?: {
     expectsValue?: boolean;
+    unanswered?: string;
     eligible?: (entry: HandlerEntry) => boolean;
     stack?: StateStack;
   },
@@ -766,6 +783,7 @@ export async function interruptWithHandlers<T = any>(
   const stack = opts?.stack ?? run.stack;
   const interruptObj: InterruptInfo = { effect, message, data, origin };
   if (opts?.expectsValue) interruptObj.expectsValue = true;
+  if (opts?.unanswered !== undefined) interruptObj.unanswered = opts.unanswered;
   const interruptId = nanoid();
   // The origin dispatch of the distributed chain: gatherChainOutcome walks
   // the local segment and — in IPC mode — consults the parent and merges

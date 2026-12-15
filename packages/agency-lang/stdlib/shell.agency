@@ -1,5 +1,7 @@
 import { applyAgentCwd, getAgentCwd } from "std::index"
-import { isAbsolute } from "std::path"
+import { isAbsolute, join as joinPath } from "std::path"
+import { unapprovedFolder } from "std::safeBash/search"
+import { _raiseOrRefuse, _underPolicy } from "agency-lang/stdlib-lib/raiseOrRefuse.js"
 
 import {
   _ls,
@@ -347,17 +349,24 @@ export idempotent def grep(
   if (isFailure(target)) {
     return target
   }
-  return interrupt std::grep("Are you sure you want to search files with grep?", {
-    pattern: pattern,
-    dir: target.value.dir,
-    file: target.value.file,
-    flags: flags,
-    maxResults: maxResults,
-    ignoreCase: ignoreCase,
-    wholeWord: wholeWord,
-    filesOnly: filesOnly,
-    invert: invert
-  })
+  const question = "Are you sure you want to search files with grep?"
+  const searched = { dir: target.value.dir, file: target.value.file, maxResults: maxResults }
+  // Under a policy a search never waits for a person. See "A grep never
+  // waits for a person" in docs/dev/stdlib/safe-bash.md.
+  if (_underPolicy()) {
+    const answered: Result = _raiseOrRefuse({
+      effect: "std::grep",
+      message: question,
+      data: { ...query, ...searched },
+      origin: "std::shell",
+      unanswered: unapprovedFolder(joinPath(target.value.dir, target.value.file ?? ""))
+    })
+    if (isFailure(answered)) {
+      return answered
+    }
+  } else {
+    raise std::grep(question, { ...query, ...searched })
+  }
 
   return try _grep(
     target.value.dir,

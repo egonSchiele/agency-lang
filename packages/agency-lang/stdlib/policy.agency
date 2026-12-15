@@ -46,6 +46,8 @@ import {
   _takePolicyAfterRestore,
   _setDefersUndecided,
   _defersUndecided,
+  _noteCliPolicyHandler,
+  _asksByRule,
  } from "agency-lang/stdlib-lib/policy.js"
 import { _expandHome } from "agency-lang/stdlib-lib/fs.js"
 import { describeProblem } from "agency-lang/stdlib-lib/workflow/index.js"
@@ -1476,6 +1478,17 @@ def answerByPolicy(intr: any, policy: Policy, mayDefer: boolean = false): any {
     return applyRule(intr, decision)
   }
 
+  // The raise does not wait for a person: it fails with its own text when
+  // nobody approves. With no rule, another handler may still approve it,
+  // so this one has no opinion. An Ask rule outranks an approval, as it
+  // does in a run's own policy.
+  if (intr.unanswered != null) {
+    if (_asksByRule(policy, intr)) {
+      return propagate()
+    }
+    return pass()
+  }
+
   // Nobody is at a terminal to ask. Reject with a reason: it becomes the
   // failing call's error, so an LLM whose tool raised this effect reads
   // why and can take another approach instead of the process dying on a
@@ -1771,6 +1784,7 @@ export def cliPolicyHandler(
   @param interactive - Prompt for unresolved interrupts when true, or reject them when false.
   @param answersOnly - Save only the rules "always" answers add to the file, never the rest of policy, for a policy layered from more than the file
   """
+  _noteCliPolicyHandler()
   globalCliPolicyOpts = {
     file: file,
     fields: fields

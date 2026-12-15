@@ -1,0 +1,81 @@
+{
+  "tests": [
+    {
+      "nodeName": "everyForm",
+      "description": "Over a hundred lines with a grep, sorted by what happens under `recommended`. RUNS run without asking, REFUSED are refused with advice, and ASKS ask a person for a command that is not a grep. Any line that answers otherwise is printed here.",
+      "input": "",
+      "expectedOutput": "[]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "whatIsASearch",
+      "description": "A search is the command word, or the program a wrapper, find -exec or git runs. A grep named as an argument, such as `cd ag` or `man grep`, is not one.",
+      "input": "",
+      "expectedOutput": "[[\"git grep x\",\"git -C lib grep x\",\"xargs -n 1 grep x\",\"find . -exec grep x {} +\",\"env A=1 rg x\",\"timeout 5s grep x f\"],[\"cd ag\",\"mkdir ack\",\"git checkout rg\",\"man grep\",\"which rg\",\"brew install ack\",\"git commit -m grep\"]]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "refusedLineGivesAdvice",
+      "description": "A grep safeBash cannot read fails with the reason and a grep to write instead. It is a plain failure, not a rejection, so the model is not told to stop trying.",
+      "input": "",
+      "expectedOutput": "[true,true,false]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "refusedFolderIsNamed",
+      "description": "A grep of a folder the policy does not approve fails and names the folder.",
+      "input": "",
+      "expectedOutput": "[true,true,false]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "askRuleRefuses",
+      "description": "A rule that sends a grep to a person refuses it, with the same message.",
+      "input": "",
+      "expectedOutput": "[true,false]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "innerHandlerApproves",
+      "description": "Under cliPolicyHandler, a handle block that approves a search is heard when the policy has no rule, and an Ask rule still refuses the search.",
+      "input": "",
+      "expectedOutput": "[true,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "approveAllRuns",
+      "description": "A policy that approves the broad question still runs a line safeBash cannot read.",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "rejectedLineGetsTheAdvice",
+      "description": "A rule that rejects the broad question keeps its own words, and the advice follows them.",
+      "input": "",
+      "expectedOutput": "[true,true,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "grepToolRefuses",
+      "description": "The grep tool refuses a folder the policy does not approve in the same words.",
+      "input": "",
+      "expectedOutput": "[true,false]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "jobRefuses",
+      "description": "startJob refuses a search it would ask about, and starts nothing.",
+      "input": "",
+      "expectedOutput": "[true,0]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "noPolicyStillRaises",
+      "description": "With no policy, safeBash and the grep tool raise their questions for the program's own handler.",
+      "input": "",
+      "expectedOutput": "[[\"std::bash\"],[\"std::grep\"]]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

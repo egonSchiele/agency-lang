@@ -1,0 +1,13 @@
+{
+  "underPolicy": {
+    "unanswered": ["refused", "refused"],
+    "ownHandlerApproves": ["ran", "ran"],
+    "ownHandlerRejects": ["failed: not in here", "failed: not in here"],
+    "childGreps": "refused"
+  },
+  "underAskRule": ["refused", "refused"],
+  "withoutPolicy": {
+    "unanswered": "paused on std::grep",
+    "childGreps": "paused on std::grep"
+  }
+}

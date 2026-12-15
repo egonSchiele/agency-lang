@@ -692,7 +692,16 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "grepExecution",
     "readPayloadOf",
     "readExecution",
+    "grepPath",
     "accessesOf"
+  ],
+  "std::safeBash/search": [
+    "isSearchProgram",
+    "runsSearch",
+    "isOnlySearch",
+    "unreadableLine",
+    "unapprovedFolder",
+    "unapprovedFile"
   ],
   "std::shell": [
     "exec",

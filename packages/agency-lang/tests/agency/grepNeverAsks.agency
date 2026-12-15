@@ -1,0 +1,324 @@
+import { safeBash, startJob, planFor, bashParser } from "std::safeBash"
+import test { refusalFor, flattenCommands } from "std::safeBash"
+import { runsSearch } from "std::safeBash/search"
+import { listJobs } from "std::jobs"
+import { grep } from "std::shell"
+import { write } from "std::index"
+import { join } from "std::path"
+import { checkPolicy, cliPolicyHandler, recommendedAutoApprovePolicy, Policy } from "std::policy"
+
+// Under an approval policy, a grep runs or is refused with advice. It never
+// waits for a person. `cliPolicyHandler` is interactive here, so a grep
+// that did ask would stop at a prompt nobody answers.
+
+// Never written: the handler is given its rules, and nothing here answers
+// "always".
+static const POLICY_FILE = __dirname + "/grepNeverAsks-policy.json"
+
+/** Forms that run under `recommended` without asking. */
+static const RUNS: string[] = [
+  "grep -rn foo lib",
+  "grep -rn foo lib | sort",
+  "grep -rn foo lib --include=\"*.ts\"",
+  "grep -rn foo lib --include='*.{ts,tsx}'",
+  "grep -rn foo lib --exclude-dir=node_modules",
+  "grep -rnE 'foo|bar' lib",
+  "grep -rhoE 'foo' lib",
+  "git grep -n foo",
+  "git grep -nE 'a|b'",
+  "git grep -c foo",
+  "git grep foo HEAD -- lib",
+  "grep -rn foo node_modules",
+  "grep -rn foo dist",
+  "grep -rn foo dist/lib -A2",
+  "grep -n foo lib/stdlib/*.ts",
+  "grep -n foo nothere.ts",
+  "grep -rn foo nothere",
+  "grep -rn foo lib nothere",
+  "git ls-files | grep foo",
+  "grep -rn foo lib || true",
+  "grep -rn foo lib 2>/dev/null | sort",
+  "grep -rn foo lib 2>&1 | sort",
+  "grep -rn foo lib | sort -u",
+  "grep -rn foo lib | sort | uniq -c",
+  "grep -rn foo lib | wc -l",
+  "grep -rn foo lib | sed -n '1,20p'",
+  "grep -rn foo lib | grep -v test | sort",
+  "grep -rn foo lib | tr a b",
+  "cat package.json | grep -A2 foo",
+  "LC_ALL=C grep -rn foo lib",
+  "timeout 10 grep -rn foo lib",
+  "nl -ba package.json | grep foo",
+  "grep -rn foo lib; sed -n '1,5p' package.json",
+  "grep -rn foo lib --include=*.ts",
+  "grep -rn foo lib --exclude=*.test.ts",
+  "grep -Rn foo lib",
+  "grep -rn foo lib -m 5",
+  "grep -rnm1 foo lib",
+  "grep -rL foo lib",
+  "grep -rq foo lib",
+  "grep -rx foo lib",
+  "grep -ra foo lib",
+  "grep -rI foo lib",
+  "grep -rnI foo lib",
+  "grep --recursive foo lib",
+  "grep -rn --ignore-case foo lib",
+  "grep -rn --color=auto foo lib",
+  "grep -rn --color foo lib",
+  "grep -rn -5 foo lib",
+  "grep -rn --context=3 foo lib",
+  "grep -rn -e foo -e bar lib",
+  "grep -rn --regexp=foo lib",
+  "egrep -rn foo lib",
+  "fgrep -rn foo lib",
+  "git grep -rn foo",
+  "git grep -n foo -- '*.ts'",
+  "git grep -n foo -- \"lib/*.ts\"",
+  "git grep -h foo",
+  "git grep -A3 foo",
+  "grep -rn foo dist -A2",
+  "grep -rn foo dist | sort",
+  "cd dist && grep -rn foo . -A2",
+  "grep -q foo package.json && echo yes || echo no",
+  "cat package.json | grep foo -A2",
+  "cat package.json | grep -m1 foo",
+  "grep -rn foo lib | cut -d ':' -f 1",
+]
+
+/** Forms that are refused, with advice the model can act on. */
+static const REFUSED: string[] = [
+  "grep -rn foo lib --include=*.{ts,tsx}",
+  "grep -rn foo lib --exclude-dir={node_modules,dist}",
+  "grep -rnP 'foo\\d' lib",
+  "grep -rZl foo lib",
+  "grep -rb foo lib",
+  "grep -rn -f pats.txt lib",
+  "git grep --cached foo",
+  "zgrep foo x.gz",
+  "rg foo lib",
+  "rg -n foo lib",
+  "ag foo lib",
+  "grep -n foo lib/*/shell.ts",
+  "grep -n foo lib/**/*.ts",
+  "grep -n foo lib/stdlib/{shell,fs}.ts",
+  "grep -n foo .*.json",
+  "grep foo lib",
+  "P=foo; grep -rn \"$P\" lib",
+  "D=lib; grep -rn foo $D",
+  "grep -rn \"$HOME\" lib",
+  "grep -rn foo $HOME",
+  "grep -rn foo ~/.agency-agent",
+  "grep -rn \"foo\" $(ls -d lib)",
+  "grep -n foo $(git ls-files '*.ts')",
+  "for f in a b; do grep -n $f package.json; done",
+  "find lib -name '*.ts' | xargs grep -n foo",
+  "find lib -name '*.ts' -exec grep -n foo {} +",
+  "find lib -name '*.ts' -exec grep -l foo {} \\;",
+  "git ls-files | xargs grep -n foo",
+  "if grep -q foo package.json; then echo y; fi",
+  "grep -rn foo lib &> out.txt",
+  "grep -rn foo lib | awk -F: '{print $1}'",
+  "grep -rn foo lib | cut -d: -f1",
+  "grep -rn foo lib | sed 's/a/b/'",
+  "grep -rl foo lib | xargs sed -n '1p'",
+  "grep -rn foo lib | tee out.txt",
+  "grep -rn foo lib | python3 -c 'print(1)'",
+  "grep -rn foo lib | column -t",
+  "grep -rln foo lib | while read f; do echo $f; done",
+  "grep -rn foo lib > hits.txt",
+  "grep foo < package.json",
+  "grep -n foo <<< \"foo\"",
+  "(grep -rn foo lib; grep -rn bar lib) | sort",
+  "diff <(grep foo a) <(grep foo b)",
+  "time grep -rn foo lib",
+  "command grep -rn foo lib",
+  "\\grep -rn foo lib",
+  "/usr/bin/grep -rn foo lib",
+  "sudo grep -rn foo lib",
+  "grep -rn foo /usr/include",
+  "grep -rn foo ../examples | sort",
+  "grep -n foo /tmp/x.log",
+  // The other commands can wait: the grep has no rule of its own.
+  "cp a b && grep -rnP foo lib",
+]
+
+/** Lines a person is still asked about, for a command that is not a grep. */
+static const ASKS: string[] = [
+  "export X=1; node a.js | grep foo",
+  // The grep is fine from the folder the `cd` enters, so the `export` is why.
+  "cd tests && export X=1 && grep foo agency/jobs.agency",
+  "git commit -m \"fix grep\" && grep foo package.json",
+  "awk '/foo/' package.json",
+  // These change files, so the line is more than a search.
+  "sed -i 's/foo/bar/' package.json && grep -n bar package.json",
+  "find . -name '*.pyc' -delete; grep -rn foo lib",
+  "find . -name '*.pyc' -exec rm {} +; grep -rn foo lib",
+  "grep -rl old lib | xargs sed -i 's/old/new/g'",
+  "grep -rl old lib | xargs rm",
+  "find . -fprint out.txt; grep -rn foo lib",
+  "echo hello > notes.txt && grep hello notes.txt",
+  "echo hello | tee notes.txt && grep hello notes.txt",
+]
+
+// What happens to a line under `recommended`: it runs, a grep in it is
+// refused, or a person is asked.
+def answerTo(line: string): string {
+  const plan = planFor(line, ".")
+  let answer = "runs"
+  for (effect in plan.effects) {
+    const asked: any = effect
+    const question = { effect: effect.name, message: "", data: asked.payload ?? {}, origin: "std::safeBash" }
+    if (checkPolicy(recommendedAutoApprovePolicy, question).type == "approve") {
+      continue
+    }
+    if (refusalFor(effect, plan, line, ".") != "") {
+      return "refused"
+    }
+    answer = "asks"
+  }
+  return answer
+}
+
+// Every line whose answer is not its list's, as `line => answer`.
+def unlike(lines: string[], expected: string): string[] {
+  const answers = ["${line} => ${answerTo(line)}" for line in lines]
+  return [answer for answer in answers if !answer.endsWith(" => ${expected}")]
+}
+
+node everyForm(): string[] {
+  return [...unlike(RUNS, "runs"), ...unlike(REFUSED, "refused"), ...unlike(ASKS, "asks")]
+}
+
+// A search command is the one a command runs, never a word beside it.
+node whatIsASearch(): string[][] {
+  const lines = [
+    "git grep x", "git -C lib grep x", "xargs -n 1 grep x", "find . -exec grep x {} +", "env A=1 rg x", "timeout 5s grep x f",
+    "cd ag", "mkdir ack", "git checkout rg", "man grep", "which rg", "brew install ack", "git commit -m grep",
+  ]
+  let searches: string[] = []
+  let others: string[] = []
+  for (line in lines) {
+    const parsed = bashParser(line)
+    if (parsed is success(commands)) {
+      if (runsSearch(flattenCommands(commands)[0].command)) {
+        searches.push(line)
+      } else {
+        others.push(line)
+      }
+    }
+  }
+  return [searches, others]
+}
+
+def freshFolder(): string {
+  const dir = "/tmp/agency-grep-never-asks-${Math.floor(Math.random() * 1000000000)}"
+  write(join(dir, "notes.md"), "token\n") with approve
+  return dir
+}
+
+type Outcome = { value: string; error: string; rejected: boolean }
+
+// What a search gives under a policy at a terminal.
+def underPolicy(policy: Policy, run: () -> any): Outcome {
+  const handler = cliPolicyHandler(POLICY_FILE, {}, policy)
+  let out: Outcome = { value: "", error: "", rejected: false }
+  handle {
+    const result = run()
+    if (result is failure(why)) {
+      out = { value: "", error: why, rejected: result.rejected }
+    } else {
+      out = { value: JSON.stringify(result.value), error: "", rejected: false }
+    }
+  } with handler
+  return out
+}
+
+node refusedLineGivesAdvice(): any[] {
+  const dir = freshFolder()
+  const out = underPolicy(recommendedAutoApprovePolicy, \ -> safeBash("find . -name '*.md' | xargs grep token", cwd: dir))
+  return [out.error.includes("no rule for `xargs`"), out.error.includes("grep -rnE"), out.rejected]
+}
+
+node refusedFolderIsNamed(): any[] {
+  const dir = freshFolder()
+  // `recommended` approves no folder in /tmp.
+  const out = underPolicy(recommendedAutoApprovePolicy, \ -> safeBash("grep -rn token .", cwd: dir))
+  return [out.error.includes("does not approve searching `"), out.error.includes("agency-grep-never-asks"), out.rejected]
+}
+
+// An Ask rule reads the same: the policy does not approve the search.
+node askRuleRefuses(): any[] {
+  const dir = freshFolder()
+  const ask: Policy = { "std::grep": [{ action: "propagate" }] }
+  const out = underPolicy(ask, \ -> safeBash("grep -rn token .", cwd: dir))
+  return [out.error.includes("does not approve searching `"), out.rejected]
+}
+
+// A `handle` block inside the terminal handler approves searches. Where the
+// policy has no rule, that approval stands. An Ask rule still outranks it.
+def approvedInside(dir: string): any {
+  handle {
+    return safeBash("grep -rn token .", cwd: dir)
+  } with (intr) {
+    return match(intr.effect) {
+      "std::grep" => approve()
+      _ => pass()
+    }
+  }
+}
+
+node innerHandlerApproves(): any[] {
+  const dir = freshFolder()
+  const ask: Policy = { "std::grep": [{ action: "propagate" }] }
+  const silent = underPolicy(recommendedAutoApprovePolicy, \ -> approvedInside(dir))
+  const asked = underPolicy(ask, \ -> approvedInside(dir))
+  return [silent.value.includes("notes.md"), asked.error.includes("does not approve searching `")]
+}
+
+node approveAllRuns(): boolean {
+  const dir = freshFolder()
+  const all: Policy = { "*": [{ action: "approve" }] }
+  const out = underPolicy(all, \ -> safeBash("D=.; grep -rn token $D", cwd: dir))
+  return out.value.includes("notes.md")
+}
+
+// A policy that rejects the broad question gives the same advice, after
+// its own words.
+node rejectedLineGetsTheAdvice(): any[] {
+  const dir = freshFolder()
+  const no: Policy = { "std::bash": [{ action: "reject", rejectMessage: "No shell scripts." }] }
+  const out = underPolicy(no, \ -> safeBash("D=.; grep -rn token $D", cwd: dir))
+  return [out.error.startsWith("No shell scripts."), out.error.includes("grep -rnE"), out.rejected]
+}
+
+node grepToolRefuses(): any[] {
+  const dir = freshFolder()
+  const out = underPolicy(recommendedAutoApprovePolicy, \ -> grep("token", dir))
+  return [out.error.includes("does not approve searching `"), out.rejected]
+}
+
+node jobRefuses(): any[] {
+  const dir = freshFolder()
+  const out = underPolicy(recommendedAutoApprovePolicy, \ -> startJob("rg token .", cwd: dir))
+  return [out.error.includes("grep -rnE"), listJobs().length]
+}
+
+// With no policy, a program answers its own questions as it always has.
+def raisedWithNoPolicy(run: any): string[] {
+  let raised: string[] = []
+  handle {
+    run()
+  } with (intr) {
+    raised.push(intr.effect)
+    return reject()
+  }
+  return raised
+}
+
+node noPolicyStillRaises(): string[][] {
+  const dir = freshFolder()
+  return [
+    raisedWithNoPolicy(\ -> safeBash("find . | xargs grep token", cwd: dir)),
+    raisedWithNoPolicy(\ -> grep("token", dir)),
+  ]
+}

@@ -16,7 +16,7 @@
   { "command": "grep -rn foo node_modules | head", "outcome": "shellFree", "effects": ["std::grep"] },
   { "command": "grep -rnw planFor lib --include=\"*.ts\" --include=\"*.agency\"", "outcome": "narrow", "effects": ["std::grep"] },
   { "command": "git status | grep modified", "outcome": "narrow", "effects": ["std::git::status"] },
-  { "command": "git status | grep -v deleted -c", "outcome": "broad", "effects": ["std::bash"] },
+  { "command": "git status | grep -v deleted -c", "outcome": "narrow", "effects": ["std::git::status"] },
   { "command": "find lib -name \"*.ts\" | head", "outcome": "narrow", "effects": ["std::glob"] },
   { "command": "find . -maxdepth 2 -name \"*.agency\"", "outcome": "narrow", "effects": ["std::glob"] },
   { "command": "find lib -type f | wc -l", "outcome": "narrow", "effects": ["std::glob"] },

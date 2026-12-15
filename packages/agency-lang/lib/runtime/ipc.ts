@@ -17,6 +17,7 @@ import { rmSync, writeFileSync, mkdirSync, lstatSync, symlinkSync, unlinkSync } 
 import { nanoid } from "nanoid";
 import type { AgencyConfig } from "../config/config.js";
 import { effectiveTrustedModules, type TrustedModules } from "../compiler/trustedModules.js";
+import { isUnderPolicy } from "./underPolicy.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
 import type { RuntimeContext } from "./state/context.js";
@@ -396,6 +397,8 @@ type SubprocessIdentity = {
    *  widens it. Rebuilt from the parent on every segment, run and resume
    *  alike, never read from a checkpoint. See docs/dev/runtime/trusted-modules.md. */
   trustedModules?: TrustedModules[];
+  /** Whether the parent's run is under a policy (`isUnderPolicy`). */
+  underPolicy?: boolean;
 };
 
 export type RunInstruction = SubprocessIdentity & {
@@ -890,10 +893,9 @@ function interruptInfoFrom(
   session: ChildSession,
   sent: IpcInterruptMessage["interrupt"],
 ): InterruptInfo {
-  const { effect, message, data, origin, expectsValue } = sent;
+  const { effect, message, data, origin, expectsValue, unanswered } = sent;
   const from = sourceOfChildInterrupt(session.source, sent.from);
-  const info: InterruptInfo = { effect, message, data, origin, expectsValue };
-  return from === undefined ? info : { ...info, from };
+  return { effect, message, data, origin, expectsValue, unanswered, ...(from && { from }) };
 }
 
 /** Run this run's handler chain for an interrupt its child sent, and send
@@ -1522,6 +1524,7 @@ async function invokeSubprocess(args: {
         ...(args.childDepth !== undefined ? { depth: args.childDepth } : {}),
         ...(args.cappedMaxDepth !== undefined ? { maxDepth: args.cappedMaxDepth } : {}),
         trustedModules: args.trustedModules,
+        underPolicy: isUnderPolicy(args.branchRun),
       },
     });
     const outcome = await runSubprocessSession({

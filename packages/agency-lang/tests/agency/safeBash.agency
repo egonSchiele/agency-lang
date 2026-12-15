@@ -1773,6 +1773,7 @@ node grepThroughBashAsksStdGrep() {
     treeRow("git status | grep -v deleted -c", GREP_TREE_ROOT),
     treeRow("grep -rn hello src -e x | wc -l", GREP_TREE_ROOT),
     treeRow("grep -rn hello node_modules | head", GREP_TREE_ROOT),
+    treeRow("grep -rn hello .git | wc -l", GREP_TREE_ROOT),
   ]
   remove(GREP_TREE) with approve
   return rows
@@ -1793,6 +1794,73 @@ node grepRunsWhatItAsked() {
     executionCommandIn("grep -rn hello | wc -l", GREP_TREE_ROOT),
   ]
   remove(GREP_TREE) with approve
+  return rows
+}
+
+/** The excludes safeBash writes for the six skipped names. */
+static const SKIP_EXCLUDES = "--exclude-dir=node_modules --exclude=node_modules --exclude-dir=.git --exclude=.git --exclude-dir=dist --exclude=dist --exclude-dir=build --exclude=build --exclude-dir=.next --exclude=.next --exclude-dir=.cache --exclude=.cache"
+
+// The text of one grep with those six excludes cut, so a row shows what
+// the form itself turned into. A row for a folder on the skip list keeps
+// the excludes that are left.
+def grepText(source: string): string {
+  const text: string = executionCommandIn(source, GREP_TREE_ROOT)
+  return text.replace(SKIP_EXCLUDES + " ", "")
+}
+
+// Forms of grep that models write and safeBash writes again in the
+// spelling it can describe. A form missing from here asks std::bash.
+node commonGrepForms() {
+  makeGrepTree()
+  const rows = [
+    grepText("grep -rn hello src --include=*.ts"),
+    grepText("grep -rn hello src --exclude=*.test.ts"),
+    grepText("grep -Rn hello src -A1"),
+    grepText("grep -rn hello src -m 5"),
+    grepText("grep -rqLxaI hello src"),
+    grepText("grep -rn -5 hello src"),
+    grepText("grep --recursive --line-number --ignore-case --context=3 hello src"),
+    grepText("grep -rn --regexp=hello src -A1"),
+    grepText("grep -rn --color=auto hello src"),
+    grepText("grep -rn --color hello src"),
+    grepText("grep -rn -e hello -e 'b c' src"),
+    grepText("egrep -rn hello src -A1"),
+    grepText("fgrep -rn hello src -A1"),
+    grepText("cat one.txt | grep hello -A2"),
+    grepText("grep -rn hello src/dist -A1"),
+  ]
+  remove(GREP_TREE) with approve
+  return rows
+}
+
+// The forms that still have no rule, with the reason the model reads.
+node grepFormsWithNoRule() {
+  return [
+    grepNames("grep -rnP hello ."),
+    grepNames("grep -rn hello . -m x"),
+    grepNames("git grep --cached hello"),
+    grepNames("git grep hello -- ':!one.txt'"),
+    // git reads this as `../other/*`, outside the folder before the glob.
+    grepNames("git grep -n hello -- 'x*/../../other/*'"),
+  ]
+}
+
+// Two patterns are one question, and it shows both.
+node severalPatternsShowInTheQuestion() {
+  return grepPayloadOf("grep -rn -e hello -e world .").pattern
+}
+
+// `git grep` over a pathspec with a glob asks about the folder before the
+// glob. git matches the glob itself, at any depth below that folder.
+node gitGrepForms() {
+  let rows: any[] = []
+  const parent = FIXTURES.replace("/grep-fixtures", "")
+  for (source in ["git grep -rn hello", "git grep -h -A3 hello", "git grep -n hello -- '*.txt'", "git grep -n hello -- 'grep-fixtures/*.txt'"]) {
+    const plan = planFor(source, parent)
+    const dirs = [effect.payload.dir.replace(parent, "") for effect in plan.effects if effect.name == "std::grep"]
+    const text: string = executionCommandIn(source, parent)
+    rows.push([dirs, text.slice(text.indexOf(" grep ") + 1).split(" ':(top")[0]])
+  }
   return rows
 }
 

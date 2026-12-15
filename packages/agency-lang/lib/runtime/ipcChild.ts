@@ -31,6 +31,9 @@ export type IpcInterruptMessage = {
     data: any;
     origin: string;
     expectsValue?: boolean;
+    /** Set when the raise does not wait for a person
+     * (`InterruptInfo.unanswered`). */
+    unanswered?: string;
     /** The fields an "always approve when" rule pins for this effect, from
      * its declaration. The child always sends it; the parent may never have
      * imported that module. The receiver treats a missing scope as empty. */

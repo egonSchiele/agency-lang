@@ -178,7 +178,7 @@ static const NOT_RUN = "was not run, and nobody was asked about it"
 
 // Each form this names is in `everyForm` in tests/agency/grepNeverAsks.agency,
 // which checks that it runs.
-static const PLAIN_SEARCH = "Write the search as one plain command: grep -rnE 'pattern' folder --include='*.ts'. Write real paths and patterns in place of variables and $(...). Use 'a|b' for several patterns, and name every folder to search. You may pipe it to grep, head, tail, sort, uniq, wc, tr or cut -d ':' -f 1."
+static const GREP_FORM = "grep -rnE 'pattern' folder --include='*.ts'. Write real paths and patterns in place of variables and $(...). Use 'a|b' for several patterns, and name every folder to search. You may pipe it to grep, head, tail, sort, uniq, wc, tr or cut -d ':' -f 1."
 
 /** What a line whose search safeBash cannot read holds: nothing but the
  search, other commands too, or a script the bash parser cannot read,
@@ -187,9 +187,9 @@ export type UnreadableSearch = "onlySearch" | "otherCommands" | "unparsed"
 
 /** How to write such a line so that safeBash can read it. */
 export static const SEARCH_ADVICE: Record<UnreadableSearch, string> = {
-  onlySearch: PLAIN_SEARCH,
-  otherCommands: "Run the other commands in a line of their own. " + PLAIN_SEARCH,
-  unparsed: "Write simpler commands that do the same thing, or write the script to a file and run the file. " + PLAIN_SEARCH
+  onlySearch: "Write the search as one plain command: " + GREP_FORM,
+  otherCommands: "Run the other commands in a line of their own. Write the search as one plain command: " + GREP_FORM,
+  unparsed: "Write the steps as separate simple commands, with no loop, condition or $(...), or write the script to a file and run the file. A grep in it can be: " + GREP_FORM
 }
 
 export def unreadableLine(reason: string, advice: string): string {

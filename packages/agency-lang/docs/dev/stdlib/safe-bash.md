@@ -346,13 +346,25 @@ a reader, and an `echo`, `cat` or `tee` that writes a file. So `sed -i
 (`<<'EOF'`). It is most often a commit message or a PR body, and one that
 mentions grep runs nothing. A script given to `bash` that way asks.
 
+Two consequences to expect:
+
+- **A loop or a condition with a grep is refused, whatever else it does.**
+  The parser reads no `for`, `while` or `if`, so safeBash cannot tell what
+  the rest of it is: `if grep -q foo a.txt; then npm test; fi` is refused
+  and runs no test. Its advice is to write the steps separately.
+- **A read that asks on its own is refused in front of a grep.** `cat
+  /etc/hosts` asks `std::read`, and `cat /etc/hosts | grep local` is a
+  search, so it does not wait.
+
 **Who decides.** safeBash does not guess whether someone would answer.
 `raiseSearch` raises the question with `unanswered` set
 (`docs/dev/runtime/interrupts.md`), so every handler is asked as usual: a
 `handle` block that approves a folder, an approve-all policy, and the
 sandbox rule all still approve. Only when none settles it does the raise
-fail with the text. The failure is not marked `rejected`, because a
-rejection reaches the model with a line that says not to try again.
+fail with the text. When the text says what to write, the failure is a
+plain one, and the model reads that it may call again. The refusal of a
+folder or a file is marked `rejected`, because the same call can only be
+refused again, and the model reads not to send it.
 
 **When it applies.** `isUnderPolicy` (`lib/runtime/underPolicy.ts`): the
 run was given a policy, it built a `cliPolicyHandler`, or it is a child
@@ -459,7 +471,11 @@ they are best effort, not a wall):
 - **A broad line is not checked.** It names no file. It asks `std::bash`
   as a whole, or in the shell sandbox the sandbox rule approves it, and the
   sandbox keeps git's own files read-only. A glob in a folder part, such as
-  `cat .gi*/config`, makes a line broad.
+  `cat .gi*/config`, makes a line broad. So does a variable, so the limits
+  do not hold for a grep safeBash cannot read: `grep -rn token $PWD`, once
+  an approve-all policy, a `handle` block or the sandbox rule approves it,
+  runs as written and can print a refused file. With no such approval it is
+  refused under a policy.
 - **git's own path arguments are not accesses.** `git add .git/x` or
   `git checkout -- file` are not checked.
 - **Programs with no file rule ask `std::exec`**, and their arguments are
@@ -794,6 +810,7 @@ grep, written by safeBash"):
 | `git status \| grep -rn hello` | `-r` reads the working directory, pipe or not: `std::grep` for it |
 | `git status \| grep hello -v` | a filter, written again with its flags first: nothing for the grep |
 | `grep hello` | no path and no pipe: reads a closed stdin, `std::bash` |
+| `grep hello < one.txt` | reads the file: `std::read` for it |
 | `egrep -rn hello src`, `fgrep …` | `grep -E` and `grep -F` |
 | `grep -P hello .`, `grep --filter=x hello .` | not in the flag table: `std::bash` |
 
@@ -847,7 +864,9 @@ Three more refusals:
   so `grep -e "-x" f` is refused even though grep would search for `-x`.
 - **A repeated valued flag**, except `-e` and the three file filters.
 - **No path, outside a pipe.** grep reads the shell's closed stdin.
-  Fed by a pipe it is a filter (see "Stages that read a pipe"). The `-r`
+  Fed by a pipe it is a filter (see "Stages that read a pipe"). Fed by
+  `<`, it reads that file, and the redirect asks `std::read` for it, so the
+  file limits see it. The `-r`
   check comes first either way: with `-r` the path is `.`, and a pipe
   does not stop grep reading files, so `git status | grep -rn hello` asks
   `std::grep` for the working directory.
@@ -984,7 +1003,13 @@ model is told to use a plain `grep -rn`, when names will not do:
 - The folder holds more entries than `MAX_ENTRIES`. The walk is not
   counted in the line's time limit.
 
-`git grep` gets the same names as exclude pathspecs. With a ref it reads a
+**Links.** grep follows a link named on its command line, so a glob that
+matches one would read outside the folder the question names. The names of
+the links a glob may match are skipped too, with file limits or without
+(`linkNames` on the host's files). The grep tool leaves links out the same
+way.
+
+`git grep` gets the refused names as exclude pathspecs. With a ref it reads a
 commit, which no walk of the disk can check, and it asks `std::git::show`,
 whose approval already covers any file of any commit.
 

@@ -12,7 +12,7 @@ Under an approval that names directory D, no byte is read from or written to any
 
 **The caller's own spelling resolves once.** `/tmp` on macOS is a symlink to `/private/tmp`. Some users spell every path through a linked home directory. `root(dir)` realpaths the approved directory once, following those links, and the interrupt payload carries the real spelling. A policy that matches on `dir` sees the same string the operation uses.
 
-**Anything below the root is refused.** A symlink at any component strictly below the root is refused, whatever it points at. The approver named a directory. They did not name where a link inside it leads. `ls`, `glob`, and `grep` leave linked entries out. `exists` and `stat` report them as missing. Every other operation fails.
+**Anything below the root is refused.** A symlink at any component strictly below the root is refused, whatever it points at. The approver named a directory. They did not name where a link inside it leads. `ls`, `glob`, and `grep` leave linked entries out. `linkNames` gives the names `list` left out and nothing of where they lead, for safeBash to tell a real grep to skip. `exists` and `stat` report them as missing. Every other operation fails.
 
 ## How strong the guarantee is
 

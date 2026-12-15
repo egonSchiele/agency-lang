@@ -57,6 +57,20 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "globSkipsLinks",
+      "description": "A grep of a glob does not read through a link the glob matches, to a file or a folder, with and without -r and file limits, and still searches the other files",
+      "input": "",
+      "expectedOutput": "[\"found=true outside=false\",\"found=true outside=false\",\"found=true outside=false\",\"found=true outside=false\",\"found=true outside=false\",\"found=true outside=false\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "inputRedirectKeepsLimits",
+      "description": "A grep whose file comes from `<` is refused when the limits refuse the file, and reads an allowed one",
+      "input": "",
+      "expectedOutput": "[\"refused=true\",\"allowed=true\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "gitPathspecCannotLeaveItsFolder",
       "description": "A git pathspec with `..` after its glob reaches another folder, so approving std::grep does not run it and a disallowed folder is not printed",
       "input": "",

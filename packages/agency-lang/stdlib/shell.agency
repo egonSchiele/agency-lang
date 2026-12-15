@@ -359,7 +359,8 @@ export idempotent def grep(
       message: question,
       data: { ...query, ...searched },
       origin: "std::shell",
-      unanswered: unapprovedFolder(joinPath(target.value.dir, target.value.file ?? ""))
+      unanswered: unapprovedFolder(joinPath(target.value.dir, target.value.file ?? "")),
+      saysWhatToWrite: false
     })
     if (isFailure(answered)) {
       return answered

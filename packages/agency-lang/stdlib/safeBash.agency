@@ -1719,8 +1719,11 @@ def grepRule(command: SimpleCommand, line: LineState, readsStdin: boolean, redir
   Classify a grep that runs through bash: the approvals it needs and the command to run.
   """
   const found = readGrep(command, line, GREP_FLAGS)?
+  // `grep x < a.txt` has an input too, and its redirect asks std::read for
+  // the file, so the file limits see it.
+  const hasInput = readsStdin || [effect for effect in redirects if effect.name == "std::read"].length > 0
   return match(found) {
-    { kind: "stdin", split, pattern } => match(stdinStage("grep", readsStdin, redirects)) {
+    { kind: "stdin", split, pattern } => match(stdinStage("grep", hasInput, redirects)) {
       success(effects) => success({
         effects: effects,
         command: withAssignments(grepCommand(split, pattern, [], [], command.redirects), command.assignments)
@@ -1752,10 +1755,9 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, r
   let globs: SearchedGlob[] = []
   for (call in calls) {
     if (call.expands) {
+      globs.push({ folder: call.target.dir, glob: lastSegment(call.target.argument) })
       if (call.split.plain.includes("r")) {
         folders.push(call.target.dir)
-      } else {
-        globs.push({ folder: call.target.dir, glob: lastSegment(call.target.argument) })
       }
     } else if (call.target.file == null) {
       if (!call.split.plain.includes("r")) {
@@ -1780,18 +1782,17 @@ def grepSearchRule(calls: GrepCall[], command: SimpleCommand, line: LineState, r
   })
 }
 
-/** A glob in a grep's path with no `-r`: bash hands grep the files it
- matches in `folder`. */
+/** A glob in a grep's path: bash hands grep what it matches in `folder`. */
 type SearchedGlob = {
   folder: string;
   glob: string
 }
 
-// The names a search of `folders` and `globs` must skip to keep to the
-// line's file limits, beside `skipped`, which it skips already. Fails when
-// skipping a name would leave out something the limits allow
-// (`_refusedNamesUnder`). Logged, because a person reading the run has no
-// other way to learn why a match is missing.
+// The names a search of `folders` and `globs` must skip, beside `skipped`,
+// which it skips already: what the line's file limits refuse, and the links
+// a glob matches. Fails when skipping a name would leave out something the
+// search may read (`_refusedNamesUnder`). Logged, because a person reading
+// the run has no other way to learn why a match is missing.
 @capabilities(fileRead)
 def refusedNames(targets: PathTarget[], folders: string[], globs: SearchedGlob[], skipped: string[], line: LineState): Result<string[]> {
   const search = {
@@ -8446,10 +8447,13 @@ def raiseAll(effects: Effect[], fullCommand: string, cwd: string, timeoutMs: num
 }
 
 /* Raise a question that never waits for a person, and fail with `refusal`
- when no handler answers it. */
+ when no handler answers it. The refusal of a line safeBash cannot read, or
+ of another search program, says how to write it. The refusal of a folder
+ or a file does not: the same call can only be refused again. */
 def raiseSearch(question: Question, refusal: string): Result {
-  const answered: Result = _raiseOrRefuse({ ...question, unanswered: refusal })
-  if (isFailure(answered) && !answered.rejected) {
+  const saysWhatToWrite = question.effect == "std::bash" || question.effect == "std::exec"
+  const answered: Result = _raiseOrRefuse({ ...question, unanswered: refusal, saysWhatToWrite: saysWhatToWrite })
+  if (isFailure(answered) && answered.error == refusal) {
     _debug("safeBash search refused", { effect: question.effect, data: question.data })
   }
   return answered

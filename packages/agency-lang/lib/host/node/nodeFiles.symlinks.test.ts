@@ -12,6 +12,7 @@ import {
   openForWrite,
   openForAppend,
   list,
+  linkNames,
   stat,
   mkdir,
   privateDir,
@@ -109,6 +110,7 @@ const ADAPTERS: Record<Primitive, Run> = {
     file.close();
   },
   list: (r, t) => list(r, t),
+  linkNames: (r, t) => linkNames(r, t),
   stat: (r, t) => stat(r, t),
   mkdir: (r, t) => mkdir(r, t),
   privateDir: (r, t) => privateDir(r, t),
@@ -140,7 +142,7 @@ const LINK_TARGETS = [
  *  behaved normally. */
 function positiveTarget(name: Primitive): string {
   if (name === "mkdir" || name === "privateDir") return "sub/new";
-  if (name === "list") return "sub";
+  if (name === "list" || name === "linkNames") return "sub";
   return "inside.txt";
 }
 
@@ -155,7 +157,7 @@ function checkPositive(name: Primitive, fixture: Fixture, result: unknown): void
   if (name === "openForAppend") {
     expect(fs.readFileSync(inside, "utf8")).toBe("insidepayload");
   }
-  if (name === "list") expect(result).toEqual([]);
+  if (name === "list" || name === "linkNames") expect(result).toEqual([]);
   if (name === "stat") expect((result as fs.Stats).isFile()).toBe(true);
   if (name === "mkdir" || name === "privateDir") {
     expect(fs.statSync(path.join(fixture.real, "sub", "new")).isDirectory()).toBe(true);
@@ -208,6 +210,13 @@ describe("list hides links among real entries", () => {
         .map((entry) => entry.name)
         .sort();
       expect(names).toEqual(["inside.txt", "sub"]);
+      // The links it left out, by name and nothing else.
+      const links = fs
+        .readdirSync(fixture.real, { withFileTypes: true })
+        .filter((entry) => entry.isSymbolicLink())
+        .map((entry) => entry.name);
+      expect(links.length).toBeGreaterThan(0);
+      expect(linkNames(root(fixture.real), ".").sort()).toEqual(links.sort());
     } finally {
       tearDown(fixture);
     }

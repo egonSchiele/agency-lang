@@ -607,9 +607,10 @@ outranks an approval. Either way the runtime rejects with the text when
 nobody approves. Any handler that asks a person itself should do the same.
 
 Agency code has no syntax for it. The stdlib raises this way through
-`_raiseOrRefuse` (`lib/stdlib/raiseOrRefuse.ts`), which returns a plain
-failure when nobody answered and one marked `rejected` when a handler said
-no. The raise never pauses, so it stores no interrupt id and needs no
+`_raiseOrRefuse` (`lib/stdlib/raiseOrRefuse.ts`), which returns a failure
+marked `rejected`, as a raise a handler refuses does. It is a plain failure
+when nobody answered and the text says how to write the call instead, so
+the model is told it may call again. The raise never pauses, so it stores no interrupt id and needs no
 resume path. Searches use it: see "A grep never waits for a person" in
 `docs/dev/stdlib/safe-bash.md`.
 

@@ -158,6 +158,33 @@ node gitGrepKeepsLimits(): string {
   return "found=${text.includes("key.json")} secret=${text.includes("secret.json")}"
 }
 
+// A glob can hand grep a link, and grep follows a link it is named. The
+// question names the glob's folder, so a link out of it is skipped, limits
+// or not, as the grep tool skips one. The other files are still searched.
+node globSkipsLinks(): string[] {
+  const dir = freshFolder("links")
+  write(join(dir, "outside/secret.txt"), "token OUTSIDE\n") with approve
+  write(join(dir, "proj/ok.txt"), "token\n") with approve
+  bash("ln -s ../outside/secret.txt link.txt && ln -s ../outside linkdir", cwd: join(dir, "proj")) with approve
+  let seen: string[] = []
+  for (limits in [NO_FILE_LIMITS, { ...NO_FILE_LIMITS, disallowedDirs: ["**/outside"] }]) {
+    for (line in ["grep -n token *.txt | sort", "grep -H token ./*", "grep -rn token * | sort"]) {
+      const text = printed(line, join(dir, "proj"), limits)
+      seen.push("found=${text.includes("ok.txt")} outside=${text.includes("OUTSIDE")}")
+    }
+  }
+  return seen
+}
+
+// A file given on stdin is read too, so `<` keeps to the limits as a path
+// on the line does.
+node inputRedirectKeepsLimits(): string[] {
+  const dir = freshFolder("redirect")
+  const refused = printed("grep -n token < secret.json", dir, SECRET)
+  const allowed = printed("grep -n token < notes.md", dir, SECRET)
+  return ["refused=${refused.includes("This tool may not touch")}", "allowed=${allowed.includes("1:token")}"]
+}
+
 // git reads `x*/../../other/*` as `../other/*`, a folder the line's
 // question would not name and the limits' walk would not look in. Only
 // std::grep is approved here, so a search asked about as `proj` would run.

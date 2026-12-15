@@ -74,6 +74,22 @@ describe("_refusedNamesUnder, the names a real grep must skip", () => {
     expect(await under(limits, glob("*.md"))).toEqual([]);
   });
 
+  it("names the links a glob matches, with limits or without", async () => {
+    fs.symlinkSync(path.join(root, "notes.md"), path.join(root, "link.md"));
+    fs.symlinkSync(os.tmpdir(), path.join(root, "linkdir"));
+    const glob = (text: string, folders: string[] = []) => ({
+      folders,
+      globs: [{ folder: root, glob: text }],
+    });
+    expect(await under({}, glob("*.md"))).toEqual(["link.md"]);
+    expect((await under({}, glob("*", [root]))).sort()).toEqual(["link.md", "linkdir"]);
+    expect(await under({ disallowedDirs: ["**/x"] }, glob("*.md"))).toEqual(["link.md"]);
+    expect(await under({}, glob("*.json"))).toEqual([]);
+    // Under -r, skipping `link.md` would hide this one too.
+    add("docs", "link.md");
+    await expect(under({}, glob("*", [root]))).rejects.toThrow(/skip every `link.md`/);
+  });
+
   it("fails when an allowed entry has a refused entry's name", async () => {
     add("docs", "secret.json");
     const limits = { disallowedFiles: [path.join(root, "secret.json")] };

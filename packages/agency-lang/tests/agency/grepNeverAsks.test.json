@@ -23,16 +23,16 @@
     },
     {
       "nodeName": "refusedFolderIsNamed",
-      "description": "A grep of a folder the policy does not approve fails and names the folder.",
+      "description": "A grep of a folder the policy does not approve is rejected and names the folder. A rejection tells the model not to send the same call again.",
       "input": "",
-      "expectedOutput": "[true,true,false]",
+      "expectedOutput": "[true,true,true]",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
       "nodeName": "askRuleRefuses",
       "description": "A rule that sends a grep to a person refuses it, with the same message.",
       "input": "",
-      "expectedOutput": "[true,false]",
+      "expectedOutput": "[true,true]",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
@@ -60,7 +60,7 @@
       "nodeName": "grepToolRefuses",
       "description": "The grep tool refuses a folder the policy does not approve in the same words.",
       "input": "",
-      "expectedOutput": "[true,false]",
+      "expectedOutput": "[true,true]",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {

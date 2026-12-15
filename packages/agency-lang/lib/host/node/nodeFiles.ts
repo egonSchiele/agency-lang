@@ -774,6 +774,15 @@ export function list(root: Root, target: string): Entry[] {
   return entries;
 }
 
+/** The names of the symlinked entries `list` leaves out. */
+export function linkNames(root: Root, target: string): string[] {
+  const resolved = resolveUnder(root, target);
+  return fs
+    .readdirSync(resolved, { withFileTypes: true })
+    .filter((entry) => entry.isSymbolicLink())
+    .map((entry) => entry.name);
+}
+
 function entryType(info: Stats): Entry["type"] {
   if (info.isDirectory()) {
     return "dir";
@@ -925,6 +934,7 @@ export const PRIMITIVES = [
   "openForWrite",
   "openForAppend",
   "list",
+  "linkNames",
   "stat",
   "mkdir",
   "privateDir",

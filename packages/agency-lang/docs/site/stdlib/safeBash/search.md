@@ -34,9 +34,9 @@ How to write such a line so that safeBash can read it.
 ```ts
 /** How to write such a line so that safeBash can read it. */
 export static const SEARCH_ADVICE: Record<UnreadableSearch, string> = {
-  onlySearch: PLAIN_SEARCH,
-  otherCommands: "Run the other commands in a line of their own. ${PLAIN_SEARCH}",
-  unparsed: "Write simpler commands that do the same thing, or write the script to a file and run the file. ${PLAIN_SEARCH}"
+  onlySearch: "Write the search as one plain command: ${GREP_FORM}",
+  otherCommands: "Run the other commands in a line of their own. Write the search as one plain command: ${GREP_FORM}",
+  unparsed: "Write the steps as separate simple commands, with no loop, condition or $(...), or write the script to a file and run the file. A grep in it can be: ${GREP_FORM}"
 }
 ```
 

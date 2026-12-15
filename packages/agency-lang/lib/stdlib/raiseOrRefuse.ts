@@ -17,20 +17,23 @@ export type UnansweredRaise = {
   origin: string;
   /** The text to fail with when no handler settles it. */
   unanswered: string;
+  /** Whether that text says how to write the call so that it would run. */
+  saysWhatToWrite: boolean;
 };
 
 /** Raise the question. An approval is a success, and a handler's rejection
- *  is a failure marked `rejected`, as a `raise` gives. Nobody answering is
- *  a plain failure: a rejection reaches a model with a line that says not
- *  to try again, and this text says what to try. */
+ *  is a failure marked `rejected`, as a `raise` gives. So is nobody
+ *  answering, unless the text says what to write: a model reads a rejection
+ *  with a line that says not to send the same call again, and a plain
+ *  failure with one that says it may call again. */
 export async function _raiseOrRefuse(raise: UnansweredRaise): Promise<ResultValue> {
-  const { effect, message, data, origin, unanswered } = raise;
+  const { effect, message, data, origin, unanswered, saysWhatToWrite } = raise;
   const verdict = await interruptWithHandlers(currentRun(), effect, message, data, origin, {
     unanswered,
   });
   if (isApproved(verdict)) return success(null);
   const reason = isRejected(verdict) ? verdict.value : undefined;
-  if (reason === unanswered) return failure(unanswered);
+  if (reason === unanswered && saysWhatToWrite) return failure(unanswered);
   return runtimeFailure(reason ?? "interrupt rejected", { rejected: true });
 }
 

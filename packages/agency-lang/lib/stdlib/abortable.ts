@@ -138,7 +138,34 @@ export async function abortableShell(
   );
 }
 
+/** What a command is told when the sandbox's proxy refused a site. Leaving
+ *  the sandbox is not the fix for a site that is simply not on the list:
+ *  only the person can add one. */
+export function blockedSitesNote(sites: string[]): string {
+  const one = sites.length === 1;
+  return (
+    `The sandbox blocked ${sites.join(", ")}: ${one ? "it is" : "they are"} not on the list of sites sandboxed commands may reach. ` +
+    "Do not rerun this outside the sandbox for that. Tell the person which site was blocked, so they can add it to the list."
+  );
+}
+
+/** The result a stdlib caller gets, with the sites the sandbox blocked
+ *  named at the end of standard error. They go here, in the one place
+ *  every sandboxed command's result passes, so a tool, Safe Bash and a
+ *  failed job's reader all show them without each adding its own. */
 function spawnResultOf(
+  command: string,
+  options: AbortableSpawnOptions,
+  result: RunResult,
+): SpawnResult {
+  const made = plainSpawnResult(command, options, result);
+  const blocked = result.blockedSites ?? [];
+  if (blocked.length === 0) return made;
+  const before = made.stderr === "" || made.stderr.endsWith("\n") ? "" : "\n";
+  return { ...made, stderr: `${made.stderr}${before}${blockedSitesNote(blocked)}\n` };
+}
+
+function plainSpawnResult(
   command: string,
   options: AbortableSpawnOptions,
   result: RunResult,

@@ -374,6 +374,28 @@ describe("shellSandboxFor", () => {
     );
   });
 
+  it("has no network and no local ports unless the place asks for them", () => {
+    const { place } = fixture();
+    expect(sandboxOf(place)).toMatchObject({ hosts: [], localPorts: false });
+    const open = sandboxOf({ ...place, hosts: ["registry.npmjs.org"], localPorts: true });
+    expect(open).toMatchObject({ hosts: ["registry.npmjs.org"], localPorts: true });
+  });
+
+  // Without the network a tool reads its global cache, where its packages
+  // are. With it, the tool needs a cache it can write.
+  it("gives npm and pnpm a cache of their own only with sites", () => {
+    const { place } = fixture();
+    const cache = path.join(real(place.cacheDir), "agency-sandbox");
+    const withSites = sandboxOf({ ...place, hosts: ["registry.npmjs.org"] });
+    expect(withSites.environment).toMatchObject({
+      npm_config_cache: path.join(cache, "npm"),
+      pnpm_config_store_dir: path.join(cache, "pnpm-store"),
+    });
+    expect(withSites.writable).toContain(cache);
+    expect(sandboxOf(place).environment).not.toHaveProperty("npm_config_cache");
+    expect(sandboxOf(place).environment).not.toHaveProperty("pnpm_config_store_dir");
+  });
+
   it("no cache folder leaves it out of writable", () => {
     const { place } = fixture();
     expect(sandboxOf({ ...place, cacheDir: null }).writable).toHaveLength(3);

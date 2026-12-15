@@ -3574,7 +3574,13 @@ before the exit line (`exitNote`), which the agents' traces read last; the
 has no way out itself. Both come from `sandboxNote` in `lib/stdlib/shell.ts`.
 Every failure gets it: a block often cannot be told from the output (a
 blocked download fails with "error sending request for url", like any
-network error), so the model decides. The note also tells the model to
+network error), so the model decides. The note says what this sandbox
+allows, from its own fields: the sites it reaches, or that it has no
+network, and whether local ports are on. A command the sandbox's proxy
+refused a site also gets a line naming the site and telling the model not
+to leave the sandbox for it (`blockedSitesNote`, added to stderr for every
+sandboxed command; `docs/dev/runtime/host.md`, "The network and local
+ports"). The note also tells the model to
 pass `--disable-sandbox` to a program that makes its own sandbox, such as
 `swift build`: `sandbox-exec` cannot nest, and SwiftPM reads no variable
 that turns its own off.

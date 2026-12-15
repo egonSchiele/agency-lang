@@ -9,6 +9,7 @@ import {
   ProgramFailed,
   abortableSleep,
   abortableSpawn,
+  blockedSitesNote,
   runProgram,
 } from "./abortable.js";
 import { nodeHost } from "../host/node/nodeHost.js";
@@ -116,6 +117,43 @@ describe("abortableSpawn", () => {
     });
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("[standard error truncated at 1000 bytes]");
+  });
+});
+
+describe("a command the sandbox's proxy refused a site", () => {
+  const scripted = (result: RunResult) =>
+    memoryHost({
+      subprocess: {
+        run: async () => result,
+        start: async () => {
+          throw new Error("not started here");
+        },
+        locate: async () => null,
+      },
+    });
+  const failed: RunResult = { ...finished(""), exitCode: 7, stderr: "curl: (56) failed" };
+
+  it("is told which site, and not to leave the sandbox for it", async () => {
+    const result = await abortableSpawn(
+      scripted({ ...failed, blockedSites: ["github.com"] }),
+      "curl",
+      [],
+      {},
+    );
+    expect(result.stderr).toBe(`curl: (56) failed\n${blockedSitesNote(["github.com"])}\n`);
+    expect(result.stderr).toContain("The sandbox blocked github.com: it is not on the list");
+    expect(result.stderr).toContain("Do not rerun this outside the sandbox for that.");
+  });
+
+  it("names every site", () => {
+    expect(blockedSitesNote(["a.test", "b.test"])).toContain(
+      "The sandbox blocked a.test, b.test: they are not on the list",
+    );
+  });
+
+  it("is told nothing more when no site was refused", async () => {
+    const result = await abortableSpawn(scripted(failed), "curl", [], {});
+    expect(result.stderr).toBe("curl: (56) failed");
   });
 });
 

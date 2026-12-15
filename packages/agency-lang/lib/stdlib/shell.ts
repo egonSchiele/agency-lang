@@ -4,6 +4,7 @@ import { anyChar, capture, char, many, map, noneOf, or, Parser, sepBy, seqC, str
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
 import {
+  sandboxHosts,
   shellSandboxOf,
   type Entry,
   type Host,
@@ -174,13 +175,26 @@ async function execImpl(
 /** What a failed sandboxed command is told. Every failure gets it: a
  *  block often cannot be told from the output (a network failure reads
  *  like any other), so the model decides. `rerun` says how to leave. */
-function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
+export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
   return (
     `This command ran in a sandbox. It can write only in ${sandbox.writable[0] ?? ""} and temp folders, ` +
-    "it cannot read the rest of the home folder, and it has no network or local ports. " +
+    `and it cannot read the rest of the home folder. ${networkLimits(sandbox)}. ` +
     `If that is why it failed, ${rerun}. ` +
     "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`."
   );
+}
+
+/** What a sandbox's two network fields allow, as one sentence without its
+ *  full stop. */
+function networkLimits(sandbox: ShellSandbox): string {
+  const hosts = sandboxHosts(sandbox);
+  const sites =
+    hosts.length === 0 ? "It has no network" : `It reaches only these sites: ${hosts.join(", ")}`;
+  const ports =
+    sandbox.localPorts === true
+      ? "it can use local ports"
+      : "it cannot open or reach local ports (the person can turn that on)";
+  return `${sites}, and ${ports}`;
 }
 
 /** Deprecated context-injected wrapper kept during the ALS migration;

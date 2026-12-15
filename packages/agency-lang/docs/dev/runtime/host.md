@@ -286,6 +286,31 @@ A shell command can run inside a macOS Seatbelt sandbox. `ShellSandbox` in `host
 - **clang's module cache.** `CLANG_MODULE_CACHE_PATH` moves the module cache of `swiftc` and `clang` from `~/.cache/clang` to `agency-sandbox/ModuleCache` in the user cache folder. It must never be clang's own `clang/ModuleCache` there. Builds outside the sandbox load modules from that folder. And they name it `/var/folders/...`, the sandbox names it `/private/var/folders/...`, and clang refuses a module built under the other spelling.
 - **SwiftPM.** It runs its own `sandbox-exec`, which cannot nest, and no variable turns that off. The note a failed command gets tells the model to pass `--disable-sandbox`.
 
+### The network and local ports
+
+The base profile allows no network. Two fields of `ShellSandbox` open it, and a sandbox that sets neither behaves as before.
+
+**`hosts`: the sites a command may reach.** Seatbelt can't filter by site name, so the profile allows one outbound address, a forward proxy on loopback, and the proxy checks the list (`lib/host/node/sandboxProxy.ts`). An entry is a name, `*.name` for its subdomains, or `name:port` for a port other than 80 and 443.
+
+- **One proxy for each distinct list** (`sandboxProxyFor`). A proxy can't tell which command is calling, so each list has its own port and a sandbox's profile allows only that one. A changed list is a new list with a new port; a command already running keeps the one it started with.
+- **The proxy reads the site a tunnel then asks for.** Many sites share servers, and the command names the site it wants inside the encrypted tunnel, so a tunnel to a listed site could ask its servers for any site they also serve. Measured on 2026-12-15: a tunnel to `registry.npmjs.org` fetched `www.cloudflare.com`, and one to `pypi.org` fetched `www.python.org`. A TLS connection's first message names its site in plain text (the SNI field). `serverNameOf` reads it, and the tunnel is closed when it is missing or differs from the name the tunnel was opened for. Nothing is decrypted.
+- **A plain `http://` request is sent on with its address's own site as `Host`**, whatever the command wrote there, for the same reason.
+- **A name that resolves to this computer or a private network is refused**, whatever the list says (`isPrivateAddress`). Otherwise a listed name pointed at `127.0.0.1` would reach every local service through the proxy. Every address a name has is checked, and the proxy connects to the address it checked, never to the name again.
+- **A refusal is recorded.** `RunResult.blockedSites` names the sites refused while a command ran, and `NodeHostOptions.onSandboxBlocked` is called with each, for a front-end to show. The stdlib adds a line to the command's stderr (`blockedSitesNote` in `abortable.ts`): the site is not on the list, and leaving the sandbox is not the fix. Two sandboxed commands running at once with the same list can each be given the other's site.
+- **Not closed:** a command can name one site in the SNI field and another inside the encrypted request. Most services refuse that. Not tested.
+- **A person whose network needs a proxy of its own** gets no network in the sandbox: their `HTTPS_PROXY` is replaced, and this proxy does not go through theirs.
+
+**What a command needs to use it** (`proxyVariables` in `nodeSubprocess.ts`, and `downloadVariables` in `shellSandbox.ts`), each measured:
+
+- `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their lowercase forms. curl, git, pip and Python's `urllib` read them.
+- `NODE_USE_ENV_PROXY=1`. Node's own `fetch` ignores the proxy variables without it.
+- `NO_PROXY=localhost,127.0.0.1,::1`. With local ports on as well, a command's request to its own server would otherwise go to the proxy, which refuses loopback.
+- The certificate service `com.apple.trustd.agent`, in the profile. pnpm 12 checks certificates through macOS and fails with "error sending request" without it.
+- **A cache each downloading tool can write**, from one table (`DOWNLOAD_CACHES`): `npm_config_cache` and `pnpm_config_store_dir`, each a folder under `agency-sandbox`. Another tool is another row. They are set only for a sandbox with sites, so one without finds the global pnpm store as before. The global caches stay read-only: programs outside the sandbox run what is in them. The cost is a second store on disk and a slower first install.
+- **Not supported:** cargo (`CARGO_HOME` moves its cache, and also its `config.toml`, so a project that depends on that file could build differently), uv (it writes a file named `.git` in its cache, which the sandbox lets no command make), and Go, which was not measured.
+
+**`localPorts`: binding and reaching loopback.** Three rules: `network-bind`, `network-inbound` and `network-outbound`, each for `localhost:*`. Seatbelt can't limit a command to the ports it opened itself, so this opens **every** service listening on the computer: a database with no password, another dev server, a model server. A front-end should leave it off unless the person turns it on.
+
 **Running it by hand.** `node dist/scripts/sandboxRun.js <folder> -- <command...>` (after `make`) runs a command in the sandbox for a folder. `lib/host/node/seatbelt.mac.test.ts` runs the real `sandbox-exec` against commands that must work and escapes that must fail. It skips off a Mac, so CI never runs it. Run it by hand after changing the profile or the base:
 
 ```sh

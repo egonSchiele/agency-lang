@@ -213,16 +213,20 @@ Describes a shell command to run as a job. Starts nothing: pass the
 ### start
 
 ```ts
-start(description: ShellJob): Result<JobHandle> raises <SafeBashEffects>
+start(
+  description: ShellJob,
+  outsideSandbox: string = "",
+): Result<JobHandle> raises <SafeBashEffects>
 ```
 
-Start a background job and return its handle. It asks the approvals running the command in the foreground would ask. The job keeps running after this program ends, until it exits, reaches its time limit, or is stopped. A command that cannot be a job, such as a file read, is refused and runs nothing.
+Start a background job and return its handle. It asks the approvals running the command in the foreground would ask. The job keeps running after this program ends, until it exits, reaches its time limit, or is stopped. A command that cannot be a job, such as a file read, is refused and runs nothing. On a host with a shell sandbox the job runs in it.
 
 **Parameters:**
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | description | [ShellJob](#shelljob) |  | What to run, from shellJob. |
+| outsideSandbox | `string` | "" | Why the job must run outside the sandbox; leave empty to run inside it. |
 
 **Returns:** `Result<JobHandle>`
 
@@ -250,7 +254,7 @@ The state of a job this program started: running, ended, stopped, or timed out, 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L205))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L207))
 
 ### output
 
@@ -270,7 +274,7 @@ What a job this program started has printed since the last read, and its state.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L216))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L218))
 
 ### stop
 
@@ -290,4 +294,4 @@ Stop a job this program started, and everything it started, and return its last 
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L227))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/jobs.agency#L229))

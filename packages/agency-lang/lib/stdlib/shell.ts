@@ -3,14 +3,8 @@ import path from "#path";
 import { anyChar, capture, char, many, map, noneOf, or, Parser, sepBy, seqC, str } from "tarsec";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
-import {
-  sandboxHosts,
-  shellSandboxOf,
-  type Entry,
-  type Host,
-  type Root,
-  type ShellSandbox,
-} from "../host/host.js";
+import { shellSandboxOf, type Entry, type Host, type Root } from "../host/host.js";
+import { RERUN, sandboxNote } from "../host/sandboxNotes.js";
 import { rootPath } from "../host/roots.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
 import type { StateStack } from "../runtime/state/stateStack.js";
@@ -167,34 +161,9 @@ async function execImpl(
     sandboxed: sandbox !== null,
   });
   if (sandbox === null || result.exitCode === 0) return result;
-  const note = sandboxNote(sandbox, "run it with safeBash, with outsideSandbox set to the reason");
+  const note = sandboxNote(sandbox, RERUN.tool);
   const before = result.stderr === "" || result.stderr.endsWith("\n") ? "" : "\n";
   return { ...result, stderr: `${result.stderr}${before}${note}\n` };
-}
-
-/** What a failed sandboxed command is told. Every failure gets it: a
- *  block often cannot be told from the output (a network failure reads
- *  like any other), so the model decides. `rerun` says how to leave. */
-export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
-  return (
-    `This command ran in a sandbox. It can write only in ${sandbox.writable[0] ?? ""} and temp folders, ` +
-    `and it cannot read the rest of the home folder. ${networkLimits(sandbox)}. ` +
-    `If that is why it failed, ${rerun}. ` +
-    "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`."
-  );
-}
-
-/** What a sandbox's two network fields allow, as one sentence without its
- *  full stop. */
-function networkLimits(sandbox: ShellSandbox): string {
-  const hosts = sandboxHosts(sandbox);
-  const sites =
-    hosts.length === 0 ? "It has no network" : `It reaches only these sites: ${hosts.join(", ")}`;
-  const ports =
-    sandbox.localPorts === true
-      ? "it can use local ports"
-      : "it cannot open or reach local ports (the person can turn that on)";
-  return `${sites}, and ${ports}`;
 }
 
 /** Deprecated context-injected wrapper kept during the ALS migration;
@@ -262,7 +231,7 @@ export function _hasShellSandbox(): boolean {
 export function _shellSandboxNote(): string {
   const sandbox = shellSandboxOf(currentHost());
   if (sandbox === null) return "";
-  return sandboxNote(sandbox, "run it again with outsideSandbox set to the reason");
+  return sandboxNote(sandbox, RERUN.safeBash);
 }
 
 /**

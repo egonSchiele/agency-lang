@@ -7607,8 +7607,8 @@ export def safeBash(
 
 // With a shell sandbox on the host, a line's shell runs in it unless the
 // call gave a reason to leave it. Leaving raises `std::bash::outsideSandbox`
-// first, and approves it itself (`approvedPlan`). A job never runs in it
-// yet: its runner is another process, with a host of its own.
+// first, and approves it itself (`approvedPlan`). A job runs in it too:
+// its runner builds a host with the sandbox its record carries.
 def runApproved(command: string, cwd: string, timeout: number, commandJudge: CommandJudge | null, outsideSandbox: string, limits: FileLimits): Result<string> {
   """
   Plan a command, raise its approvals, and run it.
@@ -7784,11 +7784,16 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   // The model's reason to leave, or else the line's own when every command
   // in it can't work in the sandbox (`leaveReasonOf`). runApproved reads
   // the same function, so the question and the run agree.
+  // A job is read the same way, from the plan it raises: `startShellJob`
+  // reads that plan too. So a job of several commands, whose plan is one
+  // broad question, leaves by itself only when it is all gh, where the
+  // same line in the foreground could leave for a push as well. It then
+  // fails in the sandbox, and its note says how to start it outside.
   let leaving = leaveReason
-  if (leaving == "" && sandboxed && !asJob) {
+  if (leaving == "" && sandboxed) {
     leaving = leaveReasonOf(toRaise)
   }
-  const inSandbox = sandboxed && leaving == "" && !asJob && startsShell(toRaise.execution)
+  const inSandbox = sandboxed && leaving == "" && startsShell(toRaise.execution)
 
   // The file limits, before the leave question, the judge and every raise,
   // so a refused line asks nothing. They read `plan.effects`, not
@@ -8016,6 +8021,7 @@ export def startJob(
   cwd: string = "",
   maxMinutes: number = 60,
   commandJudge: CommandJudge | null = null,
+  outsideSandbox: string = "",
   allowedDirs: string[] = [],
   allowedFiles: string[] = [],
   disallowedDirs: string[] = [],
@@ -8028,12 +8034,13 @@ export def startJob(
   @param cwd - Working directory, defaulting to the agent directory or the process directory.
   @param maxMinutes - Minutes the job may run before it is stopped, at most 720.
   @param commandJudge - A decision model that may refuse a command too complex to review, or null for none.
+  @param outsideSandbox - Why this must run outside the sandbox; leave empty to run inside it.
   @param allowedDirs - Folders every file the line touches must be in.
   @param allowedFiles - Files the line may touch.
   @param disallowedDirs - Folders the line may not touch.
   @param disallowedFiles - Files the line may not touch.
   """
-  const started = startShellJob(command, command, cwd, maxMinutes, commandJudge: commandJudge, allowedDirs: allowedDirs, allowedFiles: allowedFiles, disallowedDirs: disallowedDirs, disallowedFiles: disallowedFiles)?
+  const started = startShellJob(command, command, cwd, maxMinutes, commandJudge: commandJudge, outsideSandbox: outsideSandbox, allowedDirs: allowedDirs, allowedFiles: allowedFiles, disallowedDirs: disallowedDirs, disallowedFiles: disallowedFiles)?
   return match(started) {
     { ran: "job", handle } => success(startedMessage(handle.id))
     { ran: "foreground", output } => success("${FOREGROUND_LINE}\n${output}")
@@ -8065,6 +8072,7 @@ export def startShellJob(
   maxMinutes: number = 60,
   foreground: boolean = true,
   commandJudge: CommandJudge | null = null,
+  outsideSandbox: string = "",
   allowedDirs: string[] = [],
   allowedFiles: string[] = [],
   disallowedDirs: string[] = [],
@@ -8079,6 +8087,7 @@ export def startShellJob(
   @param maxMinutes - Minutes the job may run before it is stopped, at most 720.
   @param foreground - Whether a command that cannot be a job runs in the foreground.
   @param commandJudge - A decision model that may refuse a command too complex to review, or null for none.
+  @param outsideSandbox - Why this must run outside the sandbox; leave empty to run inside it.
   @param allowedDirs - Folders every file the line touches must be in.
   @param allowedFiles - Files the line may touch.
   @param disallowedDirs - Folders the line may not touch.
@@ -8093,12 +8102,19 @@ export def startShellJob(
   const minutes = jobMinutes(maxMinutes)
   const dir = resolveCwd(cwd)
   const limits: FileLimits = { allowedDirs: allowedDirs, allowedFiles: allowedFiles, disallowedDirs: disallowedDirs, disallowedFiles: disallowedFiles }
-  const approved = approvedPlan(command, dir, FOREGROUND_TIMEOUT_SECONDS * 1000, minutes * 60000, commandJudge, limits)
+  // The sandbox is decided as `runApproved` decides it for a foreground
+  // line, by the same function: `approvedPlan` raises the leave question,
+  // and the plan it returns says whether the line left by itself.
+  const hasSandbox = _hasShellSandbox()
+  const wanted = hasSandbox && outsideSandbox == ""
+  const leaving = if (hasSandbox) then outsideSandbox else ""
+  const approved = approvedPlan(command, dir, FOREGROUND_TIMEOUT_SECONDS * 1000, minutes * 60000, commandJudge, limits, sandboxed: wanted, leaveReason: leaving)
   // The rejection is passed on as it came, with its `rejected` flag.
   if (isFailure(approved)) {
     return approved
   }
   const plan = approved.value
+  const inSandbox = wanted && leaveReasonOf(plan) == "" && startsShell(plan.execution)
   if (startsShell(plan.execution)) {
     // `_launchJob` runs a command with no interrupt of its own, as `_bash`
     // does in runBash, and it is safe for the reason runBash's comment
@@ -8111,7 +8127,7 @@ export def startShellJob(
     if (copied is failure(why)) {
       return failure("`${command}` was not run: ${why}")
     }
-    const started = try _launchJob(launch.text, label, launch.cwd, minutes * 60000)
+    const started = try _launchJob(launch.text, label, launch.cwd, minutes * 60000, inSandbox)
     if (started is failure(why)) {
       return failure("`${command}` was not run: ${why}")
     }
@@ -8120,6 +8136,7 @@ export def startShellJob(
   if (!foreground) {
     return failure(FOREGROUND_REFUSAL)
   }
+  // Not a shell, so nothing here runs in a sandbox: Safe Bash does it itself.
   const ran = runPlanned(plan, dir, command, FOREGROUND_TIMEOUT_SECONDS, limits)
   if (isFailure(ran)) {
     return ran

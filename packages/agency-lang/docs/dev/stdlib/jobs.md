@@ -270,6 +270,37 @@ in a `run()` child is sandboxed, and a job would outlive the child with
 nobody holding it. `startShellJob` refuses before any approval is asked,
 and `_launchJob` refuses again.
 
+## The sandbox
+
+On a host with a shell sandbox, a job's command runs in it, as a foreground
+line does (`docs/dev/stdlib/safe-bash.md`, "The sandbox").
+
+- **The record carries the whole sandbox** (`JobRecord.sandbox`). The
+  runner is a process of its own and knows nothing of the starter's host,
+  so `runnerMain.ts` reads the record and builds its host with that
+  sandbox. A record written before this has none and runs outside, as it
+  always did.
+- **A job meant for the sandbox never runs outside it.** `_launchJob`
+  refuses when the host has no sandbox to put in the record, and the
+  runner's host refuses a sandboxed run it cannot sandbox. The job then
+  ends with that error as its note.
+- **The proxy for the sandbox's sites runs in the runner**, so the job
+  keeps its network after the program that started it ends.
+- **A failed job says it ran in the sandbox.** A job returns "started" at
+  once and fails later, in its log, where the note a failed foreground
+  command gets never appears. So the runner writes it into the record's
+  `note` (`sandboxedEnding`), which `jobOutput` returns: what the sandbox
+  allows, and that the job can be started again with `outsideSandbox`. A
+  site the proxy refused is named there too. The words come from
+  `lib/host/sandboxNotes.ts`, which a foreground command's note also
+  comes from.
+- **`outsideSandbox`** on `startJob`, `startShellJob` and `start` is the way
+  out. It raises the leave question a foreground line raises. Without it a
+  job that needs what the sandbox blocks could not run at all.
+- **A sandbox in a record is trusted as written.** Anything that can write
+  a job's folder can already replace its command, so the record's sandbox
+  is no weaker a guard than the record's command.
+
 ## What stops a job and what does not
 
 A job stops when it is stopped (`stopped`), when it reaches its time limit

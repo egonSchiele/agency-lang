@@ -247,7 +247,34 @@
     "job": [
       {
         "effect": "std::exec",
-        "sandboxed": false
+        "sandboxed": true,
+        "origin": "std::safeBash"
+      }
+    ],
+    "jobLeaving": [
+      {
+        "effect": "std::bash::outsideSandbox",
+        "message": "Let this command run outside the sandbox? Its own approvals still follow.",
+        "reason": "the dev server opens a port",
+        "origin": "std::safeBash"
+      },
+      {
+        "effect": "std::exec",
+        "sandboxed": false,
+        "origin": "std::safeBash"
+      }
+    ],
+    "jobGh": [
+      {
+        "effect": "std::bash::outsideSandbox",
+        "message": "Let this command run outside the sandbox? Its own approvals still follow.",
+        "reason": "gh needs the network and its login, which the sandbox blocks.",
+        "origin": "std::safeBash"
+      },
+      {
+        "effect": "std::bash",
+        "sandboxed": false,
+        "origin": "std::safeBash"
       }
     ]
   },
@@ -540,7 +567,22 @@
     "job": [
       {
         "effect": "std::exec",
-        "sandboxed": false
+        "sandboxed": false,
+        "origin": "std::safeBash"
+      }
+    ],
+    "jobLeaving": [
+      {
+        "effect": "std::exec",
+        "sandboxed": false,
+        "origin": "std::safeBash"
+      }
+    ],
+    "jobGh": [
+      {
+        "effect": "std::bash",
+        "sandboxed": false,
+        "origin": "std::safeBash"
       }
     ]
   },

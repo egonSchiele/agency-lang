@@ -36,13 +36,18 @@ def ask(line: string, cwd: string, reason: string, rejectLeave: boolean): any {
   return { questions: questions, output: output }
 }
 
-// A job's questions are recorded and rejected, so no job starts.
-def askJob(line: string, cwd: string): any {
+// A job's questions are recorded. The leave question is passed, as Safe
+// Bash approves it itself, and every other one is rejected, so no job
+// starts. `reason` is the job's `outsideSandbox`.
+def askJob(line: string, cwd: string, reason: string): any {
   let questions: any[] = []
   handle {
-    startJob(line, cwd)
+    startJob(line, cwd, outsideSandbox: reason)
   } with (interrupt) {
     questions.push(asked(interrupt))
+    if (interrupt.effect == "std::bash::outsideSandbox") {
+      return pass()
+    }
     return reject("no job in this test")
   }
   return questions
@@ -68,7 +73,12 @@ node main(args: { cwd: string }): any {
     push: ask("git push origin fix/x", cwd, "", false),
     statusStays: ask("git status", cwd, "", false),
     ghThenTests: ask("gh pr view 5 --repo o/r && pnpm test:run", cwd, "", false),
-    job: askJob("pnpm test:run", cwd)
+    // A job runs in the sandbox as a foreground line does: its question
+    // says so, a reason takes it out behind the leave question, and a gh
+    // job leaves by itself.
+    job: askJob("pnpm test:run", cwd, ""),
+    jobLeaving: askJob("pnpm dev", cwd, "the dev server opens a port"),
+    jobGh: askJob("gh pr checks 5 --repo o/r --watch", cwd, "")
   }
 }
 

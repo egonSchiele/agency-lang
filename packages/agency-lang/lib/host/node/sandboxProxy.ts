@@ -1,18 +1,20 @@
 // The forward proxy a sandboxed shell command reaches the network through.
 // The sandbox's profile allows a command one outbound address, this proxy's
 // port, and the proxy lets through only the sites on the sandbox's list.
-// See docs/dev/stdlib/safe-bash.md, "The sandbox's network".
+// See docs/dev/runtime/host.md, "The network and local ports".
 
 import { lookup } from "dns/promises";
 import http from "http";
 import net from "net";
+import { pipeline } from "stream";
 
 /** A proxy for one list of sites. */
 export type SandboxProxy = {
   /** The loopback port it listens on. */
   port: number;
-  /** The sites it has refused since `sinceMs` (a `Date.now()` value),
-   *  each once, in the order first refused. */
+  /** The sites it has refused since `sinceMs` (a `Date.now()` value)
+   *  because they are not on the list, each once, in the order first
+   *  refused. A listed site it could not reach is never here. */
   blockedSince(sinceMs: number): string[];
   close(): Promise<void>;
 };
@@ -30,6 +32,8 @@ const HTTP_PORT = 80;
 const MAX_HELLO_BYTES = 16 * 1024;
 /** How long a tunnel may stay silent before its first message. */
 const HELLO_TIMEOUT_MS = 10_000;
+/** The first byte of a TLS first message: a handshake record. */
+const TLS_HANDSHAKE = 0x16;
 
 /** One entry of a sandbox's list: a site, `*.site` for its subdomains, and
  *  an optional `:port` for a site on a port other than 80 and 443. */
@@ -48,11 +52,17 @@ function parseEntry(text: string): Entry {
   };
 }
 
+/** A site's name as the list and a TLS first message write it: lower
+ *  case, without the final dot an address may end in. */
+function siteName(name: string): string {
+  return name.toLowerCase().replace(/\.$/, "");
+}
+
 /** Whether a sandbox whose list is `hosts` may reach `name` on `port`. An
  *  entry with no port covers 80 and 443; `*.site` covers the site's
  *  subdomains and not the site itself. */
 export function hostAllowed(hosts: string[], name: string, port: number): boolean {
-  const wanted = name.toLowerCase().replace(/\.$/, "");
+  const wanted = siteName(name);
   return hosts.map(parseEntry).some((entry) => {
     const named = entry.subdomains ? wanted.endsWith(`.${entry.name}`) : wanted === entry.name;
     const onPort =
@@ -103,9 +113,8 @@ export function isPrivateAddress(address: string): boolean {
  *  message or names no site. Nothing is decrypted. */
 export function serverNameOf(hello: Buffer): string | "incomplete" | null {
   const RECORD_HEADER = 5;
+  if (hello.length > 0 && hello[0] !== TLS_HANDSHAKE) return null;
   if (hello.length < RECORD_HEADER) return "incomplete";
-  const HANDSHAKE = 0x16;
-  if (hello[0] !== HANDSHAKE) return null;
   const recordLength = hello.readUInt16BE(3);
   if (hello.length < RECORD_HEADER + recordLength) {
     return hello.length >= MAX_HELLO_BYTES ? null : "incomplete";
@@ -173,11 +182,29 @@ function hostNameIn(extension: Buffer): string | null {
     .toLowerCase();
 }
 
-/** What the proxy tells a command it refused. Every client prints at
- *  least the status line, and curl, git and npm print the body. */
+/** What the proxy tells a command that asked for a site not on the list.
+ *  Every client prints at least the status line, and curl, git and npm
+ *  print the body. */
 export function refusalText(site: string, hosts: string[]): string {
   return `The sandbox may not reach ${site}. Sites it may reach: ${hosts.join(", ") || "none"}.`;
 }
+
+/** Why the proxy did not reach a site that is on the list. Neither is the
+ *  list's doing, so neither is recorded as a blocked site: the person
+ *  adding the site again would change nothing. */
+type Unreachable = "noAddress" | "privateAddress";
+
+/** What a command is told for each. */
+export function unreachableText(site: string, why: Unreachable): string {
+  return why === "noAddress"
+    ? `The sandbox's proxy found no address for ${site}. The site is on the sandbox's list. The name did not resolve, which is what being offline looks like.`
+    : `${site} is on the sandbox's list, but its address is on this computer or a private network, which the sandbox's proxy never reaches.`;
+}
+
+/** What a command is told when it sends something other than https
+ *  through a tunnel, as Node's `fetch` does for an `http://` address. */
+export const TUNNEL_NEEDS_TLS =
+  "The sandbox's proxy carries only https through a tunnel. Use the site's https address, or a tool that sends plain http to the proxy itself, such as curl.";
 
 type Blocked = { site: string; at: number };
 
@@ -186,20 +213,25 @@ async function systemAddresses(name: string): Promise<string[]> {
   return found.map((each) => each.address);
 }
 
-/** The address to connect to for `name`, or null when it has none or any
- *  of its addresses is private. Every address is checked, and the proxy
- *  then connects to the one it checked, never to the name again: a name
- *  that answers with a public address and then a private one gets no
- *  second answer. */
-async function safeAddress(name: string, seams: ProxySeams): Promise<string | null> {
+/** The address to connect to for `name`, or why there is none: it has no
+ *  address, or one of its addresses is private. Every address is checked,
+ *  and the proxy then connects to the one it checked, never to the name
+ *  again: a name that answers with a public address and then a private
+ *  one gets no second answer. */
+async function safeAddress(
+  name: string,
+  seams: ProxySeams,
+): Promise<{ address: string } | { unreachable: Unreachable }> {
   const resolve = seams.resolve ?? systemAddresses;
   const refuses = seams.refusesAddress ?? isPrivateAddress;
+  let addresses: string[];
   try {
-    const addresses = net.isIP(name) === 0 ? await resolve(name) : [name];
-    return addresses.length > 0 && !addresses.some(refuses) ? addresses[0] : null;
+    addresses = net.isIP(name) === 0 ? await resolve(name) : [name];
   } catch {
-    return null;
+    return { unreachable: "noAddress" };
   }
+  if (addresses.length === 0) return { unreachable: "noAddress" };
+  return addresses.some(refuses) ? { unreachable: "privateAddress" } : { address: addresses[0] };
 }
 
 function splitAuthority(authority: string, defaultPort: number): { name: string; port: number } {
@@ -228,19 +260,24 @@ export async function startSandboxProxy(
       open.splice(open.indexOf(socket), 1);
     });
   };
-  const block = (site: string): string => {
-    blocked.push({ site, at: Date.now() });
-    return refusalText(site, hosts);
+  /** Whether `name:port` is on the list. One that is not is recorded as
+   *  blocked, here and nowhere else: this is the only refusal the person
+   *  can lift by adding a site. */
+  const listed = (name: string, port: number): boolean => {
+    const allowed = hostAllowed(hosts, name, port);
+    if (!allowed) blocked.push({ site: siteName(name), at: Date.now() });
+    return allowed;
   };
 
-  /** The address for a request to `name:port`, or the refusal's words. */
-  const admit = async (
-    name: string,
-    port: number,
-  ): Promise<{ address: string } | { refusal: string }> => {
-    if (!hostAllowed(hosts, name, port)) return { refusal: block(name) };
-    const address = await safeAddress(name, seams);
-    return address === null ? { refusal: block(name) } : { address };
+  /** The address for a request to `name:port`, or the refusal to send. */
+  const admit: Admit = async (name, port) => {
+    if (!listed(name, port)) return { refusal: refusalText(name, hosts), status: 403 };
+    const found = await safeAddress(name, seams);
+    if ("address" in found) return found;
+    return {
+      refusal: unreachableText(name, found.unreachable),
+      status: found.unreachable === "noAddress" ? 502 : 403,
+    };
   };
 
   const server = http.createServer((request, response) => {
@@ -248,7 +285,7 @@ export async function startSandboxProxy(
   });
   server.on("connect", (request, client: net.Socket, head: Buffer) => {
     track(client);
-    void tunnel({ authority: request.url ?? "", client, head, admit, block, track });
+    void tunnel({ authority: request.url ?? "", client, head, admit, listed, track });
   });
   // The proxy must not keep a program alive that has nothing else to do.
   server.unref();
@@ -273,11 +310,16 @@ export async function startSandboxProxy(
   };
 }
 
-type Admit = (name: string, port: number) => Promise<{ address: string } | { refusal: string }>;
+type Refusal = { refusal: string; status: 403 | 502 };
 
-function refuseTunnel(client: net.Socket, refusal: string): void {
+type Admit = (name: string, port: number) => Promise<{ address: string } | Refusal>;
+
+const STATUS_WORDS = { 403: "Forbidden", 502: "Bad Gateway" };
+
+/** Ends `client` with a refusal as an HTTP answer. */
+function refuseTunnel(client: net.Socket, { refusal, status }: Refusal): void {
   client.end(
-    `HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(refusal)}\r\nConnection: close\r\n\r\n${refusal}`,
+    `HTTP/1.1 ${status} ${STATUS_WORDS[status]}\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(refusal)}\r\nConnection: close\r\n\r\n${refusal}`,
   );
 }
 
@@ -286,27 +328,41 @@ function refuseTunnel(client: net.Socket, refusal: string): void {
  *  goes on to the site. Many sites share servers, and the command names
  *  the site it wants inside the tunnel, so a tunnel to a listed site
  *  could ask those servers for any site they also serve. The first
- *  message must name the same site the tunnel was opened for. */
+ *  message must name the same site the tunnel was opened for.
+ *
+ *  A tunnel that asks for another site is closed, and that other site is
+ *  recorded as blocked when it is not on the list. A client that leaves,
+ *  or sends nothing, records nothing: no site was refused. */
 async function tunnel(args: {
   authority: string;
   client: net.Socket;
   head: Buffer;
   admit: Admit;
-  block: (site: string) => string;
+  listed: (name: string, port: number) => boolean;
   track: (socket: net.Socket) => void;
 }): Promise<void> {
-  const { client, admit, block, track } = args;
+  const { client, admit, listed, track } = args;
   client.on("error", () => client.destroy());
   const { name, port } = splitAuthority(args.authority, TLS_PORT);
   const admitted = await admit(name, port);
   if ("refusal" in admitted) {
-    refuseTunnel(client, admitted.refusal);
+    refuseTunnel(client, admitted);
     return;
   }
   client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
   const hello = await firstMessage(client, args.head);
-  if (hello === null || serverNameOf(hello) !== name.toLowerCase()) {
-    block(name);
+  if (hello === null) {
+    client.destroy();
+    return;
+  }
+  if (hello[0] !== TLS_HANDSHAKE) {
+    // The tunnel is open, so this is read as the site's own answer.
+    refuseTunnel(client, { refusal: TUNNEL_NEEDS_TLS, status: 403 });
+    return;
+  }
+  const asked = serverNameOf(hello);
+  if (asked !== siteName(name)) {
+    if (typeof asked === "string" && asked !== "incomplete") listed(asked, port);
     client.destroy();
     return;
   }
@@ -320,30 +376,34 @@ async function tunnel(args: {
   upstream.pipe(client);
 }
 
-/** The tunnel's first message, whole, or null when it never arrives or
- *  is not a TLS first message. */
+/** The tunnel's first message: a whole TLS first message, or whatever
+ *  else the client sent first. Null when the client left or stayed silent
+ *  before sending one. */
 function firstMessage(client: net.Socket, head: Buffer): Promise<Buffer | null> {
   return new Promise((resolve) => {
     let received = head;
     const finish = (answer: Buffer | null): void => {
       clearTimeout(timer);
       client.off("data", onData);
-      client.off("close", onClose);
+      client.off("close", onGone);
+      client.off("end", onGone);
       client.pause();
       resolve(answer);
     };
     const check = (): void => {
-      const name = serverNameOf(received);
-      if (name !== "incomplete") finish(name === null ? null : received);
+      if (received.length > 0 && serverNameOf(received) !== "incomplete") finish(received);
     };
     const onData = (chunk: Buffer): void => {
       received = Buffer.concat([received, chunk]);
       check();
     };
-    const onClose = (): void => finish(null);
-    const timer = setTimeout(() => finish(null), HELLO_TIMEOUT_MS);
+    // `end` as well as `close`: the server's sockets stay half open, so a
+    // client that goes away ends its side and `close` never comes.
+    const onGone = (): void => finish(null);
+    const timer = setTimeout(onGone, HELLO_TIMEOUT_MS);
     client.on("data", onData);
-    client.on("close", onClose);
+    client.on("close", onGone);
+    client.on("end", onGone);
     check();
   });
 }
@@ -358,8 +418,8 @@ async function forwardHttp(args: {
   track: (socket: net.Socket) => void;
 }): Promise<void> {
   const { request, response, admit } = args;
-  const refuse = (text: string): void => {
-    response.writeHead(403, { "Content-Type": "text/plain", Connection: "close" });
+  const refuse = (text: string, status: 403 | 502 = 403): void => {
+    response.writeHead(status, { "Content-Type": "text/plain", Connection: "close" });
     response.end(text);
   };
   let target: URL;
@@ -376,7 +436,7 @@ async function forwardHttp(args: {
   const port = target.port === "" ? HTTP_PORT : Number(target.port);
   const admitted = await admit(target.hostname, port);
   if ("refusal" in admitted) {
-    refuse(admitted.refusal);
+    refuse(admitted.refusal, admitted.status);
     return;
   }
   const upstream = http.request(
@@ -389,15 +449,22 @@ async function forwardHttp(args: {
     },
     (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.headers);
-      answer.pipe(response);
+      // `pipeline` and not `pipe`: it destroys both sides when either
+      // fails, so an answer the site cuts short ends the command's
+      // connection, and a command that leaves stops the download.
+      pipeline(answer, response, () => undefined);
     },
   );
   upstream.on("socket", (socket) => args.track(socket));
   upstream.on("error", () => {
-    if (!response.headersSent) response.writeHead(502);
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    response.writeHead(502);
     response.end();
   });
-  request.pipe(upstream);
+  pipeline(request, upstream, () => undefined);
 }
 
 const proxies: Record<string, Promise<SandboxProxy>> = {};
@@ -406,9 +473,20 @@ const proxies: Record<string, Promise<SandboxProxy>> = {};
  *  distinct list: a proxy cannot tell which command is calling, so each
  *  list has a port of its own, and a sandbox's profile allows only its
  *  list's. A list that changes is a new list with a new port, and a
- *  command already running keeps the one it started with. */
-export function sandboxProxyFor(hosts: string[]): Promise<SandboxProxy> {
+ *  command already running keeps the one it started with. `start` is
+ *  for a test, which passes one that fails. */
+export function sandboxProxyFor(
+  hosts: string[],
+  start: (hosts: string[]) => Promise<SandboxProxy> = startSandboxProxy,
+): Promise<SandboxProxy> {
   const key = JSON.stringify([...new Set(hosts.map((host) => host.trim().toLowerCase()))].sort());
-  proxies[key] ??= startSandboxProxy(hosts);
+  if (!(key in proxies)) {
+    const starting = start(hosts);
+    proxies[key] = starting;
+    // A start that failed is not kept, so the next command tries again.
+    starting.catch(() => {
+      if (proxies[key] === starting) delete proxies[key];
+    });
+  }
   return proxies[key];
 }

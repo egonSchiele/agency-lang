@@ -32,6 +32,14 @@ describe("the note a failed sandboxed command gets", () => {
     expect(note).not.toContain("has no network");
   });
 
+  // A download that waits for the service hangs with no error to read.
+  it("says the certificate service is off only for a sandbox with sites that lacks it", () => {
+    const withSites = { ...sandbox, hosts: ["registry.npmjs.org"] };
+    expect(sandboxNote(withSites, "x")).toContain("such as pnpm 12, hangs on a download. If that");
+    expect(sandboxNote({ ...withSites, certificateService: true }, "x")).not.toContain("pnpm 12");
+    expect(sandboxNote(sandbox, "x")).not.toContain("pnpm 12");
+  });
+
   it("says local ports are on when they are", () => {
     const note = sandboxNote({ ...sandbox, localPorts: true }, "x");
     expect(note).toContain("It has no network, and it can use local ports.");

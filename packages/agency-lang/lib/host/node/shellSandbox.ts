@@ -32,6 +32,10 @@ export type SandboxNetwork = {
   hosts?: string[];
   /** Whether a command may use local ports. Not when left out. */
   localPorts?: boolean;
+  /** Whether a command may use the Mac's certificate service
+   *  (`ShellSandbox.certificateService`, which says what it costs). Not
+   *  when left out. */
+  certificateService?: boolean;
 };
 
 /** How long `git` and `getconf` get before they are given up on. */
@@ -88,6 +92,7 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   return {
     hosts,
     localPorts: place.localPorts ?? false,
+    certificateService: place.certificateService ?? false,
     writable,
     protected: repo.protected,
     pinned: repo.pinned,
@@ -123,6 +128,8 @@ const DOWNLOAD_CACHES: { variable: string; folder: string }[] = [
   { variable: "npm_config_cache", folder: "npm" },
   // `npm_config_store_dir` does not move pnpm's store; this one does.
   { variable: "pnpm_config_store_dir", folder: "pnpm-store" },
+  // Without it pip warns that its cache is not writable and keeps none.
+  { variable: "PIP_CACHE_DIR", folder: "pip" },
 ];
 
 /** The variables that give each downloading tool a cache it can write.

@@ -24,6 +24,10 @@ export type SandboxPlace = {
   searchPath: string;
   /** The git program; `git` when left out. A test names one that does not exist. */
   gitProgram?: string;
+} & SandboxNetwork;
+
+/** What a sandbox's commands may reach beyond its folders. */
+export type SandboxNetwork = {
   /** The sites a command may reach (`ShellSandbox.hosts`). None when left out. */
   hosts?: string[];
   /** Whether a command may use local ports. Not when left out. */
@@ -157,11 +161,17 @@ function toolVariables(toolCache: string): Record<string, string> {
 
 /** `shellSandboxFor` with the place read from the Node host's own parts:
  *  `homeDir()` and `tempDir()` of its system part, `PATH` from its
- *  settings part, and the agent home the built-in policies already name. */
-export function shellSandboxHere(folder: string): ShellSandbox | null {
+ *  settings part, and the agent home the built-in policies already name.
+ *  `network` is the sites its commands may reach and whether they may use
+ *  local ports; neither when left out. */
+export function shellSandboxHere(
+  folder: string,
+  network: SandboxNetwork = {},
+): ShellSandbox | null {
   const host = nodeHost();
   const tempDir = host.system.tempDir();
   return shellSandboxFor({
+    ...network,
     folder,
     home: host.system.homeDir(),
     agentHome: agentHomeDir(host),

@@ -12,7 +12,7 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ShellSandbox } from "../host.js";
-import { shellSandboxFor, type SandboxPlace } from "./shellSandbox.js";
+import { shellSandboxFor, shellSandboxHere, type SandboxPlace } from "./shellSandbox.js";
 
 // A global core.hooksPath or identity on the developer's machine must not
 // reach these tests. The implementation removes GIT_CONFIG* from the
@@ -394,6 +394,21 @@ describe("shellSandboxFor", () => {
     expect(withSites.writable).toContain(cache);
     expect(sandboxOf(place).environment).not.toHaveProperty("npm_config_cache");
     expect(sandboxOf(place).environment).not.toHaveProperty("pnpm_config_store_dir");
+  });
+
+  it("`shellSandboxHere` passes the network on, and has none when given none", () => {
+    const { place } = fixture();
+    const folder = real(place.folder);
+    // Null where this computer's own home holds the folder, which says
+    // nothing of the network: only a sandbox that was built is checked.
+    const plain = shellSandboxHere(folder);
+    const open = shellSandboxHere(folder, { hosts: ["registry.npmjs.org"], localPorts: true });
+    expect(plain === null).toBe(open === null);
+    if (plain !== null && open !== null) {
+      expect(plain).toMatchObject({ hosts: [], localPorts: false });
+      expect(open).toMatchObject({ hosts: ["registry.npmjs.org"], localPorts: true });
+      expect(open.environment).toHaveProperty("npm_config_cache");
+    }
   });
 
   it("no cache folder leaves it out of writable", () => {

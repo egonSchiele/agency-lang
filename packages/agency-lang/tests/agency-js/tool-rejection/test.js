@@ -7,6 +7,8 @@ import {
   parallelRejectAndPause,
   emptyIdRounds,
   removalRace,
+  callLimitKeeps,
+  branchLimitRemoves,
   respondToInterrupts,
   approve,
   reject,
@@ -184,6 +186,30 @@ const results = {};
     pausedWithInterrupt,
     result: resumed.data,
     approvedCallRan: seen(state, "ran keep"),
+    removalSeen: seen(state, "rejected too many times"),
+  };
+}
+
+// `maxToolRejections: 8` on the call: six rejections in a row, past the
+// default of five, and the tool is never removed.
+{
+  const { state, callbacks } = makeCapture();
+  const result = await callLimitKeeps({ callbacks });
+  results.callLimitKeeps = {
+    result: result.data,
+    toolStarts: state.toolStarts,
+    removalSeen: seen(state, "rejected too many times"),
+  };
+}
+
+// `setLlmOptions({ maxToolRejections: 2 })`: the second rejection removes
+// the tool, and the third scripted call never starts.
+{
+  const { state, callbacks } = makeCapture();
+  const result = await branchLimitRemoves({ callbacks });
+  results.branchLimitRemoves = {
+    result: result.data,
+    toolStarts: state.toolStarts,
     removalSeen: seen(state, "rejected too many times"),
   };
 }

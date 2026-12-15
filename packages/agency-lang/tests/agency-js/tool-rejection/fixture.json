@@ -74,5 +74,15 @@
     "result": "s8 done",
     "approvedCallRan": true,
     "removalSeen": true
+  },
+  "callLimitKeeps": {
+    "result": "s9 done",
+    "toolStarts": 6,
+    "removalSeen": false
+  },
+  "branchLimitRemoves": {
+    "result": "s10 done",
+    "toolStarts": 2,
+    "removalSeen": true
   }
 }

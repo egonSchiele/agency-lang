@@ -47,5 +47,18 @@
       { "name": "guardedTool", "args": { "id": "keep" } }
     ]
   },
-  { "return": "s8 done" }
+  { "return": "s8 done" },
+
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c1" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c2" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c3" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c4" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c5" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c6" } } },
+  { "return": "s9 done" },
+
+  { "toolCall": { "name": "guardedTool", "args": { "id": "b1" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "b2" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "b3" } } },
+  { "return": "s10 done" }
 ]

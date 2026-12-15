@@ -1,3 +1,5 @@
+import { setLlmOptions } from "std::llm"
+
 // A tool that raises an interrupt before doing its work. The interrupt
 // message carries the id so a handler can approve some calls and reject
 // others.
@@ -121,6 +123,32 @@ node approvalResets() {
       return approve()
     }
     return reject("denied ${intr.message}")
+  }
+  return out
+}
+
+// `maxToolRejections` on the call raises the limit: six rejections in a
+// row, one more than the default removes a tool at, and the tool is
+// still offered.
+node callLimitKeeps() {
+  let out = ""
+  handle {
+    out = llm("Use guardedTool.", { tools: [guardedTool], maxToolRejections: 8 })
+  } with (intr) {
+    return reject("denied")
+  }
+  return out
+}
+
+// `setLlmOptions` sets it for the branch: at two, the second rejection
+// removes the tool and the third scripted call never starts.
+node branchLimitRemoves() {
+  setLlmOptions({ maxToolRejections: 2 })
+  let out = ""
+  handle {
+    out = llm("Use guardedTool.", { tools: [guardedTool] })
+  } with (intr) {
+    return reject("denied")
   }
   return out
 }

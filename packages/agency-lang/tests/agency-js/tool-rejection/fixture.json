@@ -25,9 +25,9 @@
     "result": "s2 done",
     "reasonSeen": true
   },
-  "fiveRejectionsRemove": {
+  "repeatedRejectionsRemove": {
     "result": "s3 done",
-    "toolStarts": 5,
+    "toolStarts": 20,
     "removalSeen": true
   },
   "destructiveReject": {

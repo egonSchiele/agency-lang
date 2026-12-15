@@ -25,12 +25,14 @@ node interactiveReject() {
   return llm("Use guardedTool.", { tools: [guardedTool] })
 }
 
-// Five consecutive rejections (different args each time, so the
+// Twenty consecutive rejections (different args each time, so the
 // identical-call gate never fires) remove the tool.
-node fiveRejectionsRemove() {
+node repeatedRejectionsRemove() {
   let out = ""
   handle {
-    out = llm("Use guardedTool.", { tools: [guardedTool] })
+    // More rounds than the default of 10, or the call ends before the
+    // twentieth rejection.
+    out = llm("Use guardedTool.", { tools: [guardedTool], maxToolCallRounds: 30 })
   } with (intr) {
     return reject("denied")
   }
@@ -91,16 +93,16 @@ node destructiveReject() {
   return out
 }
 
-// The removal race: guardedTool has four consecutive rejections when a
-// parallel round makes two more calls. The handler rejects one (the
-// fifth strike, which removes the tool) and passes the other to the
+// The removal race: guardedTool has nineteen consecutive rejections when
+// a parallel round makes two more calls. The handler rejects one (the
+// twentieth strike, which removes the tool) and passes the other to the
 // user, pausing the run. The paused call started before the removal,
 // and removal takes effect only from the next round — so the user's
 // approval must still be honored on resume.
 node removalRace() {
   let out = ""
   handle {
-    out = llm("Use guardedTool.", { tools: [guardedTool] })
+    out = llm("Use guardedTool.", { tools: [guardedTool], maxToolCallRounds: 30 })
   } with (intr) {
     if (intr.message == "run keep") {
       return pass()

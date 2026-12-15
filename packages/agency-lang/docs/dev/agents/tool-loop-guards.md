@@ -245,10 +245,13 @@ A rejection is not a tool error (`recordRejection` in `prompt.ts`):
   hook: no invoke, no re-raised interrupt. Checked before the repeat
   guard so the model hears "rejected", not "repeated".
 - CONSECUTIVE rejections are counted per tool; at `MAX_TOOL_REJECTIONS`
-  (5) the tool joins `removedTools`. A successful call resets the count:
+  (20) the tool joins `removedTools`. A successful call resets the count:
   a narrow policy reject rule brushed against during otherwise-approved
   work never removes the tool, while a model rephrasing a refused call
-  with nothing approved in between loses it quickly.
+  with nothing approved in between loses it in the end. It was 5 until
+  a front-end with no one to ask began answering with rejections that
+  say what to do instead (Perry's Keep working): a run of those cost
+  the agent `bash`.
 
 Both records live on the runPrompt frame, so they survive checkpoint and
 resume within one `llm()` call and reset when the next one starts.
@@ -463,7 +466,7 @@ says why. Fixing a parser belongs in the server
   call (`rejectHandoff`).
 - Rejections: `tests/agency-js/tool-rejection` scripts a handler reject
   (reason + identical-retry gate), an interactive reject with a reason,
-  five consecutive rejections removing the tool, an approval resetting
+  twenty consecutive rejections removing the tool, an approval resetting
   the count, and the parallel replay scenarios: a rejection beside a
   pausing sibling, empty-id providers across rounds, and a fifth
   rejection landing beside a paused call whose approval must still be

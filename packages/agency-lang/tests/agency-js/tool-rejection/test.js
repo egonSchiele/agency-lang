@@ -1,7 +1,7 @@
 import {
   handlerRejects,
   interactiveReject,
-  fiveRejectionsRemove,
+  repeatedRejectionsRemove,
   destructiveReject,
   approvalResets,
   parallelRejectAndPause,
@@ -81,12 +81,13 @@ const results = {};
   };
 }
 
-// Five consecutive rejections remove the tool: the fifth rejection's
-// message says so, and the sixth scripted call never starts.
+// Twenty consecutive rejections remove the tool: the twentieth
+// rejection's message says so, and the twenty-first scripted call never
+// starts.
 {
   const { state, callbacks } = makeCapture();
-  const result = await fiveRejectionsRemove({ callbacks });
-  results.fiveRejectionsRemove = {
+  const result = await repeatedRejectionsRemove({ callbacks });
+  results.repeatedRejectionsRemove = {
     result: result.data,
     toolStarts: state.toolStarts,
     removalSeen: seen(state, "rejected too many times"),

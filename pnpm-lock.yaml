@@ -196,8 +196,8 @@ importers:
         specifier: ^2.4.2
         version: 2.4.2
       smoltalk:
-        specifier: 0.23.0
-        version: 0.23.0(@aws-sdk/credential-provider-node@3.972.97)(@modelcontextprotocol/sdk@1.29.0(supports-color@7.2.0)(zod@4.4.3))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.22.2)
+        specifier: 0.23.1
+        version: 0.23.1(@aws-sdk/credential-provider-node@3.972.97)(@modelcontextprotocol/sdk@1.29.0(supports-color@7.2.0)(zod@4.4.3))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.22.2)
       tarsec:
         specifier: 0.6.1
         version: 0.6.1
@@ -3594,8 +3594,8 @@ packages:
     resolution: {integrity: sha512-g9Q1haeby36OSStwb4ntCGGGaKsaVSjQ68fBxoQcutl5fS1vuY18H3wSt3jFyFtrkx+Kz0V1G85A4MyAdDMi2Q==}
     engines: {node: '>=8'}
 
-  smoltalk@0.23.0:
-    resolution: {integrity: sha512-d3t7bxcfEJ0lIOREg7aMm4djiLSUl5/vkmjTEQcxumz+VofwGruEz0WGdutQ0UMeI/ELkGD/Y3no29qzY+z2IA==}
+  smoltalk@0.23.1:
+    resolution: {integrity: sha512-WKyD/nc8120ZY7wTHk1d6tzh2vM4RowwXtm8PDQ/Nry17zj+9kTtMsNi0Pv0AdTXAYOhCAZ6BhwSgz5ufMyOUw==}
     engines: {node: '>=22'}
     peerDependencies:
       smoltalk-llama-cpp: '>=0.3.0 <1.0.0'
@@ -7477,7 +7477,7 @@ snapshots:
 
   slash@3.0.0: {}
 
-  smoltalk@0.23.0(@aws-sdk/credential-provider-node@3.972.97)(@modelcontextprotocol/sdk@1.29.0(supports-color@7.2.0)(zod@4.4.3))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.22.2):
+  smoltalk@0.23.1(@aws-sdk/credential-provider-node@3.972.97)(@modelcontextprotocol/sdk@1.29.0(supports-color@7.2.0)(zod@4.4.3))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@7.2.0))(supports-color@7.2.0)(ws@8.22.2):
     dependencies:
       '@anthropic-ai/sdk': 1.19.0(zod@4.4.3)
       '@google/genai': 3.9.0(@modelcontextprotocol/sdk@1.29.0(supports-color@7.2.0)(zod@4.4.3))(supports-color@7.2.0)

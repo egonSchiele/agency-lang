@@ -1,3 +1,24 @@
+## Dec 15 2026 — v0.57.0
+
+### Breaking
+
+- All greps are now either auto-approved or rejected, so the user does not have to manually answer any greps raised through Safe Bash.
+
+### safeBash and grep
+
+- More forms of grep raise `std::grep` instead of the broad `std::bash` interrupt: an unquoted `--include=*.ts`, long flag names, several `-e` patterns, `egrep` and `fgrep`, `-R`, `-m`, `-q`, `-L`, `-x`, `-a`, `-I` and `-5`.
+- `git grep` accepts context flags, `-h`, long flag names, and a pathspec with a glob, such as `'lib/*.ts'`.
+- A grep that safeBash runs through bash now leaves out files that the file limits refuse, and so does `git grep`. If it can't leave them out by name, the line fails and tells the model to use a plain `grep -rn`.
+- A shell line with a grep inside a `for`, `while` or `if` is refused under a policy, because safeBash can't parse those. The model is told to write the steps separately.
+
+### LLM calls
+
+- `maxToolRejections` sets how many rejections in a row remove a tool for the rest of an `llm()` call. Pass it to `llm()` or `setLlmOptions()`. The default is still 5, and `0` never removes a tool.
+
+## Dec 14 2026 — v0.56.5
+
+Smoltalk upgrade to fix chatgpt subscription.
+
 ## Dec 14 2026 — v0.56.4
 
 ### Breaking

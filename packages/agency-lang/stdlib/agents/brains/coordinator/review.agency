@@ -1,20 +1,29 @@
 /** @module
-  @summary The code reviewer of the Agency agent's coordinator brain. The
+  @summary The code reviewers of the Agency agent's coordinator brain. The
   reviews live in `std::agents/review` and `std::agents/agency/review`.
   What is left here is the agent-shaped part: pulling code snippets out of
-  a chat message, and choosing the reviewer.
+  a chat message, reading a file to review, and choosing the reviewer.
 */
 import { agencyReviewAgent } from "std::agents/agency/review"
-import { AgentSettings } from "std::agents/brains/settings"
+import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
+import { agentPath } from "std::agents/lib/shared"
 import { modelOptions } from "std::llm"
 import { Feedback, mergeFeedback, renderFeedback } from "std::agents/lib/feedback"
+import { limited } from "std::agents/lib/toolkits"
 import { reviewAgent as generalReviewAgent } from "std::agents/review"
 import { setMemoryId } from "std::memory"
+import { dirname } from "std::path"
 import { emit } from "std::statelog"
 
 type AgencyCode = {
   code: string
 }
+
+static const REVIEW_TASK = "Review this code."
+
+// The limits of one review of Agency code.
+static const AGENCY_REVIEW_MAX_COST = $2.00
+static const AGENCY_REVIEW_MAX_TIME = 5m
 
 export def reviewAgent(settings: AgentSettings, userMsg: string, agencyTask: boolean = false): string {
   """
@@ -30,7 +39,7 @@ export def reviewAgent(settings: AgentSettings, userMsg: string, agencyTask: boo
   if (!agencyTask) {
     const general = generalReviewAgent(
       work: userMsg,
-      task: "Review this code.",
+      task: REVIEW_TASK,
       context: settings.context,
       model: settings.model,
       provider: settings.provider,
@@ -38,6 +47,27 @@ export def reviewAgent(settings: AgentSettings, userMsg: string, agencyTask: boo
     return renderFeedback(general)
   }
   return renderFeedback(review(settings, userMsg))
+}
+
+// Every review of Agency code here goes through this. Without a task the
+// reviewer reports only parse and type errors, so it always gets one.
+def reviewAgencySource(
+  settings: AgentSettings,
+  source: string,
+  task: string = "",
+  dir: string = "",
+): Result<Feedback[]> {
+  const reviewTask = if task == "" then REVIEW_TASK else task
+  return agencyReviewAgent(
+    source,
+    task: reviewTask,
+    context: settings.context,
+    maxCost: AGENCY_REVIEW_MAX_COST,
+    maxTime: AGENCY_REVIEW_MAX_TIME,
+    model: settings.model,
+    provider: settings.provider,
+    dir: dir,
+  )
 }
 
 export def review(settings: AgentSettings, userMsg: string): Result<Feedback[]> {
@@ -58,13 +88,27 @@ export def review(settings: AgentSettings, userMsg: string): Result<Feedback[]> 
     let feedback: Result<Feedback[]> = success([])
 
     for (codeSnippet in snippets) {
-      feedback = mergeFeedback(feedback, agencyReviewAgent(
-        codeSnippet.code,
-        context: settings.context,
-        model: settings.model,
-        provider: settings.provider,
-      ))
+      feedback = mergeFeedback(feedback, reviewAgencySource(settings, codeSnippet.code))
     }
   }
   return feedback
+}
+
+/** For an agent whose code is on disk: `reviewAgent` needs it pasted in a
+message. The reviewer works on a thread of its own, and the file's local
+imports are looked up in its folder. */
+export def reviewAgencyFile(settings: AgentSettings, file: string, task: string = ""): Result<string> {
+  """
+  Have a separate reviewer check an Agency file: parse and type errors, then its own judgment. It does not see this conversation.
+
+  @param file - Path to the .agency file
+  @param task - What the code should do, so the reviewer can check it does
+  """
+  const readFile = limited(read.partial(useAgentCwd: true), fileLimitsOf(settings))
+  const source = readFile(file)?
+  const findings = reviewAgencySource(settings, source, task: task, dir: dirname(agentPath(file)))?
+  if (findings.length == 0) {
+    return success("No problems found.")
+  }
+  return success(renderFeedback(success(findings)))
 }

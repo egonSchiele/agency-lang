@@ -1,13 +1,13 @@
 ---
 name: "review"
-description: "The code reviewer of the Agency agent's coordinator brain. The"
+description: "The code reviewers of the Agency agent's coordinator brain. The"
 ---
 
 # review
 
 reviews live in `std::agents/review` and `std::agents/agency/review`.
   What is left here is the agent-shaped part: pulling code snippets out of
-  a chat message, and choosing the reviewer.
+  a chat message, reading a file to review, and choosing the reviewer.
 
 ## Functions
 
@@ -38,7 +38,7 @@ Review code and report what is wrong with it: errors, risks, and things
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/review.agency#L19))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/review.agency#L28))
 
 ### review
 
@@ -61,4 +61,36 @@ Review the Agency code snippets in a message, on a thread of their own.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/review.agency#L43))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/review.agency#L73))
+
+### reviewAgencyFile
+
+```ts
+reviewAgencyFile(
+  settings: AgentSettings,
+  file: string,
+  task: string = "",
+): Result<string>
+```
+
+Have a separate reviewer check an Agency file: parse and type errors, then its own judgment. It does not see this conversation.
+
+For an agent whose code is on disk: `reviewAgent` needs it pasted in a
+message. The reviewer works on a thread of its own, and the file's local
+imports are looked up in its folder.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| settings | [AgentSettings](../settings.md#agentsettings) |  |  |
+| file | `string` |  | Path to the .agency file |
+| task | `string` | "" | What the code should do, so the reviewer can check it does |
+
+**Returns:** `Result<string>`
+
+**Throws:** `std::read`, `std::guard`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/review.agency#L100))

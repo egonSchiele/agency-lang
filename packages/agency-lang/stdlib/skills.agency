@@ -178,6 +178,15 @@ def briefEntry(entry: SkillEntry): string {
   return "${entry.location} - ${name}"
 }
 
+/** The listing a brief skills tool carries, for a tool that gives it as an
+answer instead. */
+export def briefListing(entries: SkillEntry[]): string {
+  """
+  List each file as one `path - description` line.
+  """
+  return [briefEntry(entry) for entry in entries].join("\n")
+}
+
 def standardEntry(skillPath: string, parsedFrontmatter: any): SkillEntry {
   """
   Build a SKILL.md entry, defaulting its name to the skill directory.
@@ -226,8 +235,7 @@ export def skillsToolFromEntries(
   // relative `file` to `dir` itself.
   let description = ""
   if (brief) {
-    const briefLines = [briefEntry(entry) for entry in entries]
-    description = "Read a file in '${dir}' by passing its path as `file` to the tool. Files:\n" + briefLines.join("\n")
+    description = "Read a file in '${dir}' by passing its path as `file` to the tool. Files:\n" + briefListing(entries)
   } else {
     const lines = map(entries) as entry {
       return renderEntry(entry)
@@ -818,7 +826,8 @@ export def designSkill(
   return failure("gave up after ${maxRounds} reviews. Last feedback:\n${feedback}")
 }
 
-type DocsSection = "guide" | "cli" | "diagnostics" | "stdlib" | "agent"
+/** A section of the packaged Agency documentation. */
+export type DocsSection = "guide" | "cli" | "diagnostics" | "stdlib" | "agent"
 
 /**
 Scan once, then pass the entries to `docsToolFromEntries` to build both full
@@ -856,6 +865,17 @@ export def docsSkill(section: DocsSection, brief: boolean = false) {
   @param brief - List each page as one `path - description` line.
   """
   return docsToolFromEntries(section, docsEntries(section), brief: brief)
+}
+
+/** Raises the same `std::read` a docs tool's read does. */
+@capabilities(fileRead)
+export def readDocsPage(section: DocsSection, page: string): Result<string> {
+  """
+  Read one page of the packaged Agency documentation.
+
+  @param page - The page's `location`, from docsEntries.
+  """
+  return readInFolder(_docsDir(section), page)
 }
 
 /** Use this directory to scope a handler or policy that approves packaged docs reads. */

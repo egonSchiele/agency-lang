@@ -8,11 +8,12 @@ import {
   REST_OF_LIST,
 } from "./policy.js";
 
-// Read-only `agency` subcommands the code agent runs via its exec-based
-// `agencyCli` tool. Matched on the program and its first argument, with
-// any arguments after it (no shell chaining); other subcommands (run,
-// compile, ...) still prompt.
-const AGENCY_SAFE_SUBCOMMANDS = [
+/** Read-only `agency` subcommands the code agent runs via its exec-based
+ *  `agencyCli` tool. Matched on the program and its first argument, with
+ *  any arguments after it (no shell chaining). `agencyCli` starts the
+ *  program for these alone: any other (lint, compile, ...) has no rule
+ *  here, so it goes through the shell tool, which can plan it. */
+export const AGENCY_SAFE_SUBCOMMANDS = [
   "parse",
   "ast",
   "typecheck",

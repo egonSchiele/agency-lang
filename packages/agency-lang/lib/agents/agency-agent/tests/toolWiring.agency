@@ -54,7 +54,7 @@ def turnTools(): any[] {
 
 // The Agency coder's own tools: the coding agent's, then what the wrapper adds.
 def agencyCodeAgentTools(): any[] {
-  return [...codeTools(), ...agencyCodeExtras()]
+  return [...codeTools(), ...agencyCodeExtras(cliSettings())]
 }
 
 def pingWith(tools: any[]): string {

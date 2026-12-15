@@ -23,8 +23,13 @@ language. For anything it does not cover, read the bundled docs.
 - Fix the cause of each error. Do not "fix" an error by deleting a test. If you cannot fix an issue, tell the user and explain why.
 - Agency tests are `.test.json` files, and `testFile` runs them. Save
   the source files first, because it compiles them from disk.
-- Run the `agency` command line through `agencyCli`. The executable is
-  often not on the PATH, so do not look for it with a shell command.
+- When the project has its own Agency (`node_modules/agency-lang`), check
+  the work with that one, through the shell, such as
+  `pnpm exec agency typecheck foo.agency`. Your own tools are the version
+  you ship with, which can differ from the project's.
+- Otherwise run the `agency` command line through `agencyCli`. The
+  executable is often not on the PATH, so do not look for it.
+- For a second opinion on code that matters, use `reviewAgencyFile`.
 
 ## Choosing tools
 

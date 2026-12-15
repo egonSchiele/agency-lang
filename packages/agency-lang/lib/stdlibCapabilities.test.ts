@@ -42,6 +42,7 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
     "extname",
     "relative",
     "isAbsolute",
+    "agentPath",
     "cosineSimilarity",
     "detectLanguage",
     "highlight",

@@ -23,19 +23,37 @@ the stdlib coding agent (`std::agents/coding`), and both are handoffs:
 
 ### agencyTutorial
 
+The tour of the language that the stdlib Agency writer also gets. An
+agent of your own that writes Agency puts it in an `<agency_tutorial>` block
+below `agencyCodeRules`. It is "" when the file did not ship, and
+tests/agency/agency-agent-code-prompt.agency fails in that case.
+
 ```ts
+/** The tour of the language that the stdlib Agency writer also gets. An
+agent of your own that writes Agency puts it in an `<agency_tutorial>` block
+below `agencyCodeRules`. It is "" when the file did not ship, and
+tests/agency/agency-agent-code-prompt.agency fails in that case. */
 export static const agencyTutorial = agentPrompt("agency-tutorial.md") catch ""
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L67))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L96))
 
 ### agencyCodeRules
 
+The Agency coder's rules, for an agent of your own that writes Agency.
+They name the tools of `agencyCoderTools`, so offer that list with them: an
+agent with a list of its own can be told to use a tool it lacks. "" when the file did not ship, and the same test
+fails in that case.
+
 ```ts
+/** The Agency coder's rules, for an agent of your own that writes Agency.
+They name the tools of `agencyCoderTools`, so offer that list with them: an
+agent with a list of its own can be told to use a tool it lacks. "" when the file did not ship, and the same test
+fails in that case. */
 export static const agencyCodeRules = agentPrompt("agency-code.md") catch ""
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L71))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L102))
 
 ### agencyCodePrompt
 
@@ -48,7 +66,22 @@ ${agencyTutorial}
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L75))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L106))
+
+### NOT_FOR_AGENCY_CODERS
+
+Tools an agent that writes Agency with the conversation in view does not
+need from a caller: `agencyDocs`, since it has the docs tools, and
+`writeAgencyFile`, whose writer sees no conversation.
+
+```ts
+/** Tools an agent that writes Agency with the conversation in view does not
+need from a caller: `agencyDocs`, since it has the docs tools, and
+`writeAgencyFile`, whose writer sees no conversation. */
+export static const NOT_FOR_AGENCY_CODERS = ["agencyDocs", "writeAgencyFile"]
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L136))
 
 ## Functions
 
@@ -60,11 +93,17 @@ agencyCli(args: string[]): any
 
 Run the `agency` CLI with the given arguments. Returns an object with
   `stdout`, `stderr`, and `exitCode` (same shape as `bash`). `test`,
-  `typecheck`, `ast`, `fmt`, and `run <file>` run in-process through the
-  matching std::agency function (testFile, typecheckFile, parseAST,
-  format, runFile), which you can also call directly. Other subcommands
-  run the executable, which may not be installed. Arguments are passed
-  directly (no shell interpretation).
+  `typecheck`, `ast`, `fmt`, and `run <file>` need no installed `agency`,
+  and nor do the functions behind them (testFile, typecheckFile, parseAST,
+  format, runFile). Read-only subcommands such as `doc` and `effects` run
+  the executable. Run any other, such as `lint`, with the shell.
+  Arguments are passed directly (no shell interpretation).
+
+Starts the `agency` program only for the read-only subcommands, the ones
+the built-in policies approve. A question about any other names a program
+and its arguments but no command line, so a caller that plans or judges
+command lines can only refuse it or ask a person. The shell tool asks one
+it can work with.
 
 **Parameters:**
 
@@ -78,7 +117,64 @@ Run the `agency` CLI with the given arguments. Returns an object with
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L29))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L46))
+
+### agencyCoderTools
+
+```ts
+agencyCoderTools(settings: AgentSettings): any[]
+```
+
+Return the tools that check, run, test and review Agency code.
+
+The Agency tools with a small definition each, for any agent that works on
+Agency code: the Agency coder adds the docs tools to them. `settings` is
+bound where a tool takes it, so the model never sees it.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| settings | [AgentSettings](../settings.md#agentsettings) |  | The call's settings |
+
+**Returns:** `any[]`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L120))
+
+### writeAgencyFile
+
+```ts
+writeAgencyFile(
+  settings: AgentSettings,
+  file: string,
+  task: string,
+): Result<string>
+```
+
+Have a separate writer, who knows the whole language, write a new Agency file and save it. It is saved only if it typechecks and compiles. The writer does not see this conversation, so the task must say everything it needs.
+
+`agencyCodingAgent` for an agent that wants a file: offered as it is, it
+gives back the whole source, which the caller would have to type out again
+to save. New files only, checked before the writer runs and again by the
+write: the writer returns a whole program, so over an existing file it could
+drop what was there. Asks for the folder when it is new, then for the write.
+A refused write gives the draft back with the refusal.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| settings | [AgentSettings](../settings.md#agentsettings) |  |  |
+| file | `string` |  | Path of the new .agency file |
+| task | `string` |  | What the file should do and export |
+
+**Returns:** `Result<string>`
+
+**Throws:** `std::guard`, `std::write`, `std::mkdir`
+
+**Needs:** `fileRead`, `fileWrite`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L177))
 
 ### codeAgent
 
@@ -109,7 +205,7 @@ Hand a coding task to the coder: reading, writing, and editing code,
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L118))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L233))
 
 ### agencyCodeAgent
 
@@ -142,4 +238,4 @@ Hand a task about Agency code to the Agency coder: writing, editing,
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L140))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/code.agency#L255))

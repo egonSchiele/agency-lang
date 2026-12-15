@@ -774,19 +774,37 @@ export function list(root: Root, target: string): Entry[] {
   return entries;
 }
 
-/** The names of the symlinked entries of one directory, which `list`
- *  leaves out. A shell glob still matches them, so a command bash expands
- *  must be told to skip them. Nothing is followed or read. */
-export function links(root: Root, target: string): string[] {
+export type Link = { name: string; target: string | null; type: Entry["type"] };
+
+/** The symlinked entries of one directory, which `list` leaves out, each
+ *  with the real path of what it points at and what that is. A shell glob
+ *  still matches a link, so a command bash expands needs to know where
+ *  each one leads. Nothing a link points at is read. */
+export function links(root: Root, target: string): Link[] {
   const resolved = resolveUnder(root, target);
-  return fs.readdirSync(resolved).filter((name) => {
+  const found: Link[] = [];
+  for (const name of fs.readdirSync(resolved)) {
+    const full = path.join(resolved, name);
     try {
-      return fs.lstatSync(path.join(resolved, name)).isSymbolicLink();
+      if (!fs.lstatSync(full).isSymbolicLink()) continue;
     } catch {
       // The entry vanished between readdir and lstat.
-      return false;
+      continue;
     }
-  });
+    found.push({ name, ...pointsAt(full) });
+  }
+  return found;
+}
+
+/** Where a link leads, or nothing for one that points nowhere or in a
+ *  circle. */
+function pointsAt(link: string): Pick<Link, "target" | "type"> {
+  try {
+    const real = fs.realpathSync(link);
+    return { target: real, type: entryType(fs.statSync(real)) };
+  } catch {
+    return { target: null, type: "other" };
+  }
 }
 
 function entryType(info: Stats): Entry["type"] {

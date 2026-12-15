@@ -36,7 +36,8 @@ export type RealSearch = {
  *  of `search`, `.` in an entry standing for `baseDir`. Fails when skipping
  *  by name would not do: an allowed entry, or part of a path the command
  *  names, has a refused name, so grep would leave that out too and print
- *  nothing about it. What .gitignore ignores counts, because grep reads
+ *  nothing about it. A link a glob matches counts as refused when it leads
+ *  to a folder or to a file the limits refuse. What .gitignore ignores counts, because grep reads
  *  it. */
 export async function _refusedNamesUnder(
   search: RealSearch,
@@ -45,7 +46,7 @@ export async function _refusedNamesUnder(
 ): Promise<string[]> {
   const kept = await searchLimits(limits, baseDir);
   if (kept === null) return [];
-  const { refused, allowed } = await namesUnder(search, kept);
+  const { refused, allowed, links } = await namesUnder(search, kept);
   const names = Object.keys(refused);
   if (names.length > MAX_NAMES) {
     throw new Error(
@@ -55,9 +56,10 @@ export async function _refusedNamesUnder(
   const inNamedPaths = search.named.flatMap((named) => named.split("/"));
   const shared = names.find((name) => allowed[name] || inNamedPaths.includes(name));
   if (shared !== undefined) {
-    throw new Error(
-      `to keep to the file limits, grep would have to skip every \`${shared}\`, and one of them is allowed. ${USE_PLAIN_GREP}`,
-    );
+    const what = links[shared]
+      ? `\`${shared}\` here is a link to a folder or to a file the file limits refuse, so grep would have to skip every \`${shared}\``
+      : `to keep to the file limits, grep would have to skip every \`${shared}\``;
+    throw new Error(`${what}, and one of them is allowed. ${USE_PLAIN_GREP}`);
   }
   return names;
 }
@@ -69,10 +71,12 @@ type Names = Record<string, true>;
 async function namesUnder(
   search: RealSearch,
   limits: RealLimits,
-): Promise<{ refused: Names; allowed: Names }> {
+): Promise<{ refused: Names; allowed: Names; links: Names }> {
   const host = currentHost();
   const refused: Names = Object.create(null);
   const allowed: Names = Object.create(null);
+  /** The refused names that are links, for the message. */
+  const links: Names = Object.create(null);
   for (const { folder, glob } of search.globs) {
     const approved = await approvedRoot(host, folder, ".", []);
     const files = (await host.files.list(approved, ".")).filter(
@@ -83,11 +87,15 @@ async function namesUnder(
       (isRefused ? refused : allowed)[name] = true;
     }
     // Bash hands grep a link the glob matches, and grep reads what a link
-    // named on its command line points at, a folder too under `-r`. The
-    // limits are about real paths, which a link's name says nothing of, so
-    // every such link is skipped, as the tool's walk skips every link.
-    for (const name of await host.files.links(approved, ".")) {
-      if (bashGlobMayName(glob, name)) refused[name] = true;
+    // named on its command line points at. A link to a file the limits
+    // allow is read like that file. One to a refused file is skipped. So
+    // is one to a folder: under `-r` grep would walk it, and no walk here
+    // looked inside. A link that points nowhere has nothing to read.
+    for (const link of await host.files.links(approved, ".")) {
+      if (link.target === null || !bashGlobMayName(glob, link.name)) continue;
+      const isRefused = link.type !== "file" || limitsRefusal(link.target, "file", limits) !== null;
+      (isRefused ? refused : allowed)[link.name] = true;
+      if (isRefused) links[link.name] = true;
     }
   }
   let entries = 0;
@@ -115,5 +123,5 @@ async function namesUnder(
       );
     }
   }
-  return { refused, allowed };
+  return { refused, allowed, links };
 }

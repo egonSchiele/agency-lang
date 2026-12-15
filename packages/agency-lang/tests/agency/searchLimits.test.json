@@ -78,6 +78,20 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "linkToAllowedFileIsRead",
+      "description": "A glob that matches a link to an allowed file reads it, though a real file deeper down has the link's name, and still leaves out a disallowed file",
+      "input": "",
+      "expectedOutput": "\"walked=true secret=false link=true\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "globReadRefusesLink",
+      "description": "A read whose glob matches a link to a disallowed file is refused before any question, alone or in a pipe, and one whose glob matches no such link asks",
+      "input": "",
+      "expectedOutput": "[\"prep\",\"prep\",\"prep\",\"handler\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "inputRedirectKeepsLimits",
       "description": "A command that reads `< file` is refused by the limits before any question when the file is disallowed, and asks about an allowed file",
       "input": "",
@@ -86,9 +100,9 @@
     },
     {
       "nodeName": "workingFolderVariableKeepsLimits",
-      "description": "A path that starts with $PWD is checked against the limits: a search of it leaves out a disallowed file, and a read or an input redirect of one is refused",
+      "description": "A path that starts with $PWD is checked against the limits, after a cd to it too: a search of it leaves out a disallowed file, and a read or an input redirect of one is refused",
       "input": "",
-      "expectedOutput": "[\"found=true hidden=false refused=false\",\"found=true hidden=false refused=false\",\"found=false hidden=false refused=true\",\"found=false hidden=false refused=true\"]",
+      "expectedOutput": "[\"found=true hidden=false refused=false\",\"found=true hidden=false refused=false\",\"found=true hidden=false refused=false\",\"found=false hidden=false refused=true\",\"found=false hidden=false refused=true\",\"found=false hidden=false refused=true\"]",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {

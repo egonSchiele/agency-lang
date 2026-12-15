@@ -484,7 +484,7 @@ describe("list and stat", () => {
     }
   });
 
-  test("links names the symlinked entries list omits, a dangling one too", () => {
+  test("links gives the symlinked entries list omits, with where each leads", () => {
     const dir = makeDir(".ct-links-");
     try {
       fs.writeFileSync(path.join(dir, "a.txt"), "abc");
@@ -492,7 +492,13 @@ describe("list and stat", () => {
       fs.symlinkSync(path.join(dir, "a.txt"), path.join(dir, "link.txt"));
       fs.symlinkSync(path.join(dir, "sub"), path.join(dir, "linkdir"));
       fs.symlinkSync(path.join(dir, "gone"), path.join(dir, "dangling"));
-      expect(contained.links(root(dir), ".").sort()).toEqual(["dangling", "link.txt", "linkdir"]);
+      const real = fs.realpathSync(dir);
+      const found = contained.links(root(dir), ".").sort((x, y) => x.name.localeCompare(y.name));
+      expect(found).toEqual([
+        { name: "dangling", target: null, type: "other" },
+        { name: "link.txt", target: path.join(real, "a.txt"), type: "file" },
+        { name: "linkdir", target: path.join(real, "sub"), type: "dir" },
+      ]);
     } finally {
       cleanup(dir);
     }

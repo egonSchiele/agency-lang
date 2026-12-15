@@ -448,7 +448,9 @@ failure, not a rejection, and nothing is asked or run.
   or another case (`.GIT`) does not step around `**/.git`.
 - **A path with a glob** (`cat config/*.json` asks a read of `*.json`) is
   refused when bash could expand it to a disallowed entry, compared
-  ignoring case (`bashGlobMayName`). Under `allowedDirs` it passes only
+  ignoring case (`bashGlobMayName`). A read is also refused when its glob
+  matches a link to a disallowed file: `cat *.txt` with a `link.txt` that
+  points at one (`linkedRefusal`). A search skips such a link instead. Under `allowedDirs` it passes only
   when its literal folders are inside an allowed folder; under
   `allowedFiles` it is refused, since its files are known only once bash
   runs.
@@ -460,7 +462,8 @@ they are best effort, not a wall):
   as a whole, or in the shell sandbox the sandbox rule approves it, and the
   sandbox keeps git's own files read-only. A glob in a folder part, such as
   `cat .gi*/config`, makes a line broad, and so does a path from a
-  variable other than `$PWD`, or from `$(...)`.
+  variable other than `$PWD`, a glob after `$PWD`, or a path from
+  `$(...)`.
 - **git's own path arguments are not accesses.** `git add .git/x` or
   `git checkout -- file` are not checked.
 - **Programs with no file rule ask `std::exec`**, and their arguments are
@@ -982,16 +985,27 @@ glob matches count, since bash hands grep those.
 A glob can also match a link, and grep reads what a link named on its
 command line points at: a file, or under `-r` a whole folder. The walk
 never sees a link, and a link's name says nothing about where it points.
-So every link the glob may match is skipped by name, with or without
-`-r` (`host.files.links`). `grep -n token *.txt` does not read a
-`link.txt` that points at a disallowed file. This holds only under file
-limits, because the names are found only then.
+So `host.files.links` says where each link the glob may match leads:
+
+- To a file the limits allow: grep reads it, like the file itself.
+- To a file the limits refuse: skipped by name. `grep -n token *.txt`
+  does not read a `link.txt` that points at a disallowed file.
+- To a folder: skipped by name, with or without `-r`. Under `-r` grep
+  would walk it, and no walk here looked inside.
+- Nowhere: nothing to read.
+
+Skipping every link would be simpler, but a repo whose `CLAUDE.md` is a
+link to `AGENTS.md` and that has a real `CLAUDE.md` deeper down would
+then fail every `grep -rn x *`, for a link the limits have nothing to
+say about. This holds only under file limits, because the names are
+found only then.
 
 The step stops, and the
 model is told to use a plain `grep -rn`, when names will not do:
 
 - An allowed entry has a refused entry's name, or a path the command names
-  holds one. grep would leave that out too and say nothing.
+  holds one. grep would leave that out too and say nothing. When the
+  refused name is a link's, the message says so.
 - Over 100 names are refused.
 - The folder holds more entries than `MAX_ENTRIES`. The walk is not
   counted in the line's time limit.
@@ -1751,11 +1765,16 @@ that runs holds the path in single quotes. Two facts make this safe:
 - Nothing in a line safeBash plans can change `PWD` but `cd`, which moves
   `line.cwd` with it. An assignment, `export`, `read`, `unset` and
   `pushd` each make the whole line broad.
+- Every reader of a command sees the same words. The rewrite is in
+  `simpleCommandRule`, the one path every command is classified by, in
+  `tryShellFreeStep`, and in `cdTarget`, so `cd $PWD/sub && grep -rn x .`
+  is planned like `cd sub && grep -rn x .`.
 - Only the start of a word counts. `--out=$PWD` and `pre$PWD` stay words
   with a variable, so a flag is never rewritten into a path.
 
-Any other variable in a path still makes the line broad: `D=.; grep -rn
-x $D`, `grep x $(pwd)`, `cat $HOME/notes`. A broad line names no file,
+A glob after it does not parse, so `grep -n x $PWD/*.txt` is still a
+broad line. Any other variable in a path makes the line broad too: `D=.;
+grep -rn x $D`, `grep x $(pwd)`, `cat $HOME/notes`. A broad line names no file,
 so the file limits do not check it (see "File limits").
 
 `printf` still refuses a variable argument, and a variable in any other

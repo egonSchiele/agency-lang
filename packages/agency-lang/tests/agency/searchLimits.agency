@@ -217,6 +217,32 @@ node globGrepSkipsLinks(): string[] {
   return seen
 }
 
+// A link to a file the limits allow is read like the file. Here it shares
+// its name with a real file deeper down, as a repo's `CLAUDE.md` linked to
+// `AGENTS.md` does, so skipping it by name would stop the search.
+node linkToAllowedFileIsRead(): string {
+  const dir = freshFolder("allowedlink")
+  write(join(dir, "AGENTS.md"), "token AGENTS\n") with approve
+  write(join(dir, "pkg/CLAUDE.md"), "token PKG\n") with approve
+  bash("ln -s AGENTS.md CLAUDE.md", cwd: dir) with approve
+  // Under -r, GNU grep reads a link named on its command line and BSD grep
+  // does not, so only the plain glob says whether the link was read.
+  const walked = printed("grep -rn token * | sort", dir, SECRET)
+  const plain = printed("grep -n token *.md | sort", dir, SECRET)
+  return "walked=${walked.includes("token PKG")} secret=${walked.includes("secret.json")} link=${plain.includes("CLAUDE.md:1:token AGENTS")}"
+}
+
+// A read has no names to skip, so a glob that matches a link to a
+// disallowed file refuses the line before any question.
+node globReadRefusesLink(): string[] {
+  let seen: string[] = []
+  for (line in ["cat *.txt", "sort *.txt", "cat *.txt | sort", "cat sub/*.md"]) {
+    const dir = folderWithLinks("readlink")
+    seen.push(outcomeOf(\ -> safeBash(line, cwd: dir, disallowedFiles: SECRET.disallowedFiles)))
+  }
+  return seen
+}
+
 // `grep x < file` reads the file, so it asks std::read for it and the
 // limits refuse it before anything is asked, as they refuse `cat file`.
 node inputRedirectKeepsLimits(): string[] {
@@ -232,7 +258,7 @@ node inputRedirectKeepsLimits(): string[] {
 // the line asks about that path and keeps to the limits.
 node workingFolderVariableKeepsLimits(): string[] {
   let seen: string[] = []
-  for (line in ["grep -rn token $PWD | sort", "grep -rn token \"$PWD/sub\" . | sort", "cat $PWD/secret.json", "grep -n token < $PWD/secret.json"]) {
+  for (line in ["grep -rn token $PWD | sort", "grep -rn token \"$PWD/sub\" . | sort", "cd $PWD && grep -rn token . | sort", "cat $PWD/secret.json", "grep -n token < $PWD/secret.json", "cd $PWD/sub && cat ../secret.json"]) {
     const text = printed(line, folderWithLinks("pwd"), SECRET)
     seen.push("found=${text.includes(".md")} hidden=${text.includes("HIDDEN")} refused=${text.includes("This tool may not touch")}")
   }

@@ -47,14 +47,41 @@ describe("_refusedNamesUnder, the names a real grep must skip", () => {
     expect(await under({ disallowedFiles: ["**/SECRET.json"] })).toEqual(["secret.json"]);
   });
 
-  it("names every link a glob matches, whatever it points at, and no other link", async () => {
+  it("names a link a glob matches when it leads to a refused file or to a folder", async () => {
     fs.symlinkSync(path.join(root, "secret.json"), path.join(root, "link.txt"));
     fs.symlinkSync(path.join(root, "serving"), path.join(root, "linked.txt"));
-    fs.symlinkSync(path.join(root, "notes.md"), path.join(root, "other.md"));
+    fs.symlinkSync(path.join(root, "notes.md"), path.join(root, "fine.txt"));
+    fs.symlinkSync(path.join(root, "gone"), path.join(root, "dangling.txt"));
+    fs.symlinkSync(path.join(root, "secret.json"), path.join(root, "other.md"));
     const limits = { disallowedFiles: ["**/secret.json"] };
     const globs = [{ folder: root, glob: "*.txt" }];
     const names = await under(limits, { folders: [], globs });
     expect(names.sort()).toEqual(["link.txt", "linked.txt"]);
+  });
+
+  it("lets a link to an allowed file share its name with a real file", async () => {
+    fs.symlinkSync(path.join(root, "notes.md"), path.join(root, "CLAUDE.md"));
+    add("pkg", "CLAUDE.md");
+    const limits = { disallowedFiles: ["**/secret.json"] };
+    const globs = [{ folder: root, glob: "*" }];
+    expect(await under(limits, { globs })).toEqual(["secret.json"]);
+  });
+
+  it("is not stopped by many links to allowed files", async () => {
+    for (let index = 0; index < 120; index += 1) {
+      fs.symlinkSync(path.join(root, "notes.md"), path.join(root, `link${index}.txt`));
+    }
+    const limits = { disallowedFiles: ["**/secret.json"] };
+    const globs = [{ folder: root, glob: "*" }];
+    expect(await under(limits, { folders: [], globs })).toEqual(["secret.json"]);
+  });
+
+  it("says it is a link when a refused link shares its name with an allowed file", async () => {
+    fs.symlinkSync(path.join(root, "secret.json"), path.join(root, "CLAUDE.md"));
+    add("pkg", "CLAUDE.md");
+    const limits = { disallowedFiles: ["**/secret.json"] };
+    const globs = [{ folder: root, glob: "*.md" }];
+    await expect(under(limits, { globs })).rejects.toThrow(/`CLAUDE.md` here is a link/);
   });
 
   it("names nothing with no limits, or when nothing here is refused", async () => {

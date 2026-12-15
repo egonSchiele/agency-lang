@@ -432,11 +432,13 @@ export def effectsFor(
 // the verb apply to every verb, git included, which is why `gitEffects`
 // has no other caller: a second path would have to repeat them.
 @capabilities(fileRead)
-def simpleCommandRule(command: SimpleCommand, line: LineState, origin: GhRepo | null, readsStdin: boolean): Result<SimpleRule> {
+def simpleCommandRule(written: SimpleCommand, line: LineState, origin: GhRepo | null, readsStdin: boolean): Result<SimpleRule> {
   """
   Classify one simple command: the approvals it needs and the command to run for it.
   """
   const cwd = line.cwd
+  // Here, in the one path, so every caller reads a `$PWD` path alike.
+  const command = inWorkingFolder(written, cwd)
   const name = command.command
   if (name == null) {
     return failure("an assignment with no command")
@@ -5801,7 +5803,7 @@ def tryShellFreeStep(command: SimpleCommand, cwd: string): Result<InProcess> {
   """
   Plan one supported echo, grep, or file read for in-process execution.
   """
-  const plain = withoutQuietStderr(command)
+  const plain = withoutQuietStderr(inWorkingFolder(command, cwd))
   const echo = trySeeIfShellFree(plain, cwd)
   if (echo is success(plan)) {
     return echo
@@ -7177,10 +7179,13 @@ def asCd(command: Command): SimpleCommand | null {
 // expands it, so none of those has a directory to name. The runner
 // resolves the target again just before the `cd` runs (`runCd`).
 @capabilities(fileRead)
-def cdTarget(command: SimpleCommand, line: LineState): Result<string> {
+def cdTarget(written: SimpleCommand, line: LineState): Result<string> {
   """
   Resolve the one literal directory a cd command names: one that exists, or one the line made.
   """
+  // `cd $PWD/sub` names a folder safeBash knows, as any other command's
+  // `$PWD` path does.
+  const command = inWorkingFolder(written, line.cwd)
   if (command.assignments.length > 0 || command.redirects.length > 0) {
     return failure("`cd` with an assignment or a redirect")
   }

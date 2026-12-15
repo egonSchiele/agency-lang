@@ -126,7 +126,8 @@ describe("handleChildInterrupt", () => {
         },
       ],
     });
-    await handleChildInterrupt(session, bashInterrupt({ expectsValue: true }));
+    const sent = { expectsValue: true, unanswered: "nobody to ask" };
+    await handleChildInterrupt(session, bashInterrupt(sent));
     expect(seen).toEqual([
       {
         effect: "std::bash",
@@ -134,6 +135,7 @@ describe("handleChildInterrupt", () => {
         data: { command: "ls" },
         origin: "o",
         expectsValue: true,
+        unanswered: "nobody to ask",
       },
     ]);
   });

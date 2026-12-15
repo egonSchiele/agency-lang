@@ -102,7 +102,19 @@ import {
   RunStep,
   CdStep,
   GroupStep,
+  FlatCommand,
+  grepPath,
  } from "./safeBash/actions.agency"
+import {
+  SEARCH_ADVICE,
+  UnreadableSearch,
+  isOnlySearch,
+  isSearchProgram,
+  runsSearch,
+  unapprovedFile,
+  unapprovedFolder,
+  unreadableLine,
+ } from "./safeBash/search.agency"
 import { _prepareSpillFiles, _grepSaved, _grepPipedText, _readSpill, _spillPathParts, _savedPathsInText, _inSpillFolder } from "agency-lang/stdlib-lib/spill.js"
 import { keepOutput } from "std::spill"
 import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
@@ -123,6 +135,8 @@ import { _launchJob, _jobStartRefusal } from "agency-lang/stdlib-lib/jobs.js"
 import { basename as lastSegment, dirname as parentOf, join as joinPath } from "std::path"
 import { now } from "std::date"
 import { checkPolicy, currentPolicy, runPolicy } from "std::policy"
+import { _raiseOrRefuse, _underPolicy } from "agency-lang/stdlib-lib/raiseOrRefuse.js"
+import { _textRunsSearch } from "agency-lang/stdlib-lib/searchText.js"
 import { lastChoiceConfidence, userMessage } from "std::thread"
 import { modelOptions } from "std::llm"
 import { _grepPatternToRegex, _renderGrepOutput, _skippedDirsNote } from "agency-lang/stdlib-lib/grepDialect.js"
@@ -5936,12 +5950,6 @@ def bashOutcome(plan: Plan): string {
   return "broad"
 }
 
-/** A flattened simple command and whether a pipe supplies its input. */
-export type FlatCommand = {
-  command: SimpleCommand;
-  readsStdin: boolean
-}
-
 // Inspect commands inside chains, parentheses, and pipelines so none can
 // hide a refused verb from the classifier.
 def flattenCommands(commands: Command[]): FlatCommand[] {
@@ -7675,9 +7683,12 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   // A broad line is exactly one with a broadReason: outcomeOf calls it
   // "broad" by the same test. A judge refusal returns before anything is
   // raised, like the refuse wall. The judge never approves: every other
-  // outcome goes on to raiseAll below.
+  // outcome goes on to raiseAll below. A line whose question never waits
+  // for a person leaves the judge nothing to spare anyone.
   const broadReason = toRaise.broadReason
-  if (commandJudge != null && broadReason != null) {
+  const refusals = if (_underPolicy()) then [refusalFor(effect, toRaise, command, dir) for effect in toRaise.effects] else []
+  const neverWaits = [refusal for refusal in refusals if refusal != ""].length > 0
+  if (commandJudge != null && broadReason != null && !neverWaits) {
     const gate = judgeGate(command, broadReason, dir, limitMs, asJob, commandJudge, sandboxed: inSandbox)
     _debug("safeBash judge", { command: command, outcome: gate.outcome, verdict: gate.verdict })
     if (gate.outcome == "rejected") {
@@ -7685,19 +7696,22 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
     }
   }
 
-  const raised = raiseAll(toRaise.effects, command, dir, limitMs, asJob, sandboxed: inSandbox, ranInProcess: inProcessEffects(toRaise.execution))
+  const raised = raiseAll(toRaise.effects, command, dir, limitMs, asJob, sandboxed: inSandbox, ranInProcess: inProcessEffects(toRaise.execution), refusals: refusals)
   // The rejection is passed on as it came, not rebuilt with `failure()`,
   // which would drop its `rejected` flag. Without the flag the tool loop
   // shows the user's reason as a tool error and says to call again.
   if (isFailure(raised)) {
-    if (toRaise.broadReason == null) {
+    // A refusal nobody was asked about already says all of this.
+    if (toRaise.broadReason == null || !raised.rejected) {
       return raised
     }
     // A rejected broad question tells the model why no narrower one was
     // available, so its next attempt can take the narrower path. On its
     // own line: the rejection text comes from the handler or a policy
     // rejectMessage and may or may not end in a period.
-    return _addLine(raised, "${broadExplanation(toRaise.broadReason)}${toolHint(toRaise.verbs)}")
+    const advice = unreadableSearchAdvice(toRaise, command, dir)
+    const hint = if (advice == "") then toolHint(toRaise.verbs) else " ${advice}"
+    return _addLine(raised, "${broadExplanation(toRaise.broadReason)}${hint}")
   }
   return success(toRaise)
 }
@@ -8034,20 +8048,12 @@ export type CommandJudge = {
   provider: string
 }
 
-/** The data of the `std::bash` question for a whole line. */
-type BashQuestionData = {
-  command: string;
-  cwd: string;
-  timeout: number;
-  stdin: string;
-  sandboxed: boolean
-}
-
-/** One `std::bash` question as a policy reads it. */
-type BashQuestion = {
+/** One question as a policy reads it. `data` holds the fields its effect
+ declares, and more. */
+type Question = {
   effect: string;
   message: string;
-  data: BashQuestionData;
+  data: any;
   origin: string
 }
 
@@ -8061,7 +8067,7 @@ static const SAFEBASH_ORIGIN = "std::safeBash"
 // about the same question, so the two must be built in one place: a rule
 // can match the message, the origin, or any data field, a job's timeout
 // included.
-def bashQuestion(command: string, cwd: string, timeoutMs: number, background: boolean, sandboxed: boolean): BashQuestion {
+def bashQuestion(command: string, cwd: string, timeoutMs: number, background: boolean, sandboxed: boolean): Question {
   // A job's question says so, so a person can tell it from a foreground run.
   const where = if (background) then " in the background" else ""
   return {
@@ -8076,6 +8082,109 @@ def bashQuestion(command: string, cwd: string, timeoutMs: number, background: bo
     },
     origin: SAFEBASH_ORIGIN
   }
+}
+
+// The question an effect asks, for the effects a search can ask. raiseOne
+// raises these same words and fields, and so does a raise that may be
+// refused (`raiseSearch`), so a rule answers both alike. Any other effect
+// is raised where its arm of raiseOne spells it out.
+def questionOf(effect: Effect, command: string, cwd: string, timeoutMs: number, background: boolean, sandboxed: boolean): Question {
+  if (effect is { name: "std::bash" }) {
+    return bashQuestion(command, cwd, timeoutMs, background, sandboxed)
+  }
+  let message = ""
+  let data: Record<string, any> = { command: command, sandboxed: sandboxed }
+  if (effect is { name: "std::grep" }) {
+    message = "Are you sure you want to search files with grep?"
+    data = { ...effect.payload, ...data }
+  }
+  if (effect is { name: "std::read" }) {
+    message = "Are you sure you want to read this file?"
+    data = { ...effect.payload, ...data }
+  }
+  if (effect is { name: "std::write" }) {
+    message = "Are you sure you want to write to this file?"
+    data = { ...effect.payload, ...data }
+  }
+  if (effect is { name: "std::exec" }) {
+    // The full line goes in `line`: std::exec already uses `command` for
+    // the program, and `@always` pins that field.
+    const where = if (background) then " in the background" else ""
+    message = "Are you sure you want to run this command${where}?"
+    data = { ...effect.payload, timeout: timeoutMs, line: command, sandboxed: sandboxed }
+  }
+  return { effect: effect.name, message: message, data: data, origin: SAFEBASH_ORIGIN }
+}
+
+// What to fail with when nobody answers one of a line's questions, or ""
+// for a question that may wait for a person: one that a command other than
+// a search asks. A search never waits. See "A grep never waits for a
+// person" in docs/dev/stdlib/safe-bash.md.
+@capabilities(fileRead)
+def refusalFor(effect: Effect, plan: Plan, command: string, dir: string): string {
+  if (effect is { name: "std::grep" }) {
+    return unapprovedFolder(grepPath(effect.payload))
+  }
+  const parsed = bashParser(command)
+  const flat = if (parsed is success(commands)) then flattenCommands(commands) else []
+  if (effect is { name: "std::exec" }) {
+    if (!isSearchProgram(effect.payload.command)) {
+      return ""
+    }
+    const kind = if (isOnlySearch(flat)) then "onlySearch" else "otherCommands"
+    return unreadableLine("safeBash reads no search program but grep, and this is `${effect.payload.command}`.", SEARCH_ADVICE[kind])
+  }
+  if (effect.name == "std::bash") {
+    const advice = unreadableSearchAdvice(plan, command, dir)
+    if (advice == "" || plan.broadReason == null) {
+      return ""
+    }
+    return unreadableLine(broadExplanation(plan.broadReason), advice)
+  }
+  return if (isOnlySearch(flat)) then unapprovedFile(effect) else ""
+}
+
+// How to write a broad line again, when it is broad because of a search,
+// and "" for any other plan. A refusal says it, and so does a rejected
+// question, so the model reads the same advice whoever said no.
+@capabilities(fileRead)
+def unreadableSearchAdvice(plan: Plan, command: string, dir: string): string {
+  if (plan.broadReason == null) {
+    return ""
+  }
+  const kind = unreadableSearchIn(command, dir)
+  if (kind == null) {
+    return ""
+  }
+  return "${SEARCH_ADVICE[kind]}${toolHint(plan.verbs)}"
+}
+
+@capabilities(fileRead)
+def unreadableSearchIn(command: string, dir: string): UnreadableSearch | null {
+  const parsed = bashParser(command)
+  if (parsed is success(commands)) {
+    const flat = flattenCommands(commands)
+    if (isOnlySearch(flat)) {
+      return "onlySearch"
+    }
+    return if (hasUnreadableSearch(flat, dir)) then "otherCommands" else null
+  }
+  return if (_textRunsSearch(command)) then "unparsed" else null
+}
+
+// Whether one of a line's searches has no rule, whatever its other
+// commands are: `cp a b && grep -P x f` asks the broad question for its
+// grep, and `export X=1; grep x f` for its `export`. A path is read from
+// the line's own folder, which is enough: a `cd` before the search moves
+// where a path is, and not whether its words have a rule.
+@capabilities(fileRead)
+def hasUnreadableSearch(commands: FlatCommand[], dir: string): boolean {
+  for (entry in commands) {
+    if (runsSearch(entry.command) && isFailure(simpleCommandRule(entry.command, freshLine(dir), null, entry.readsStdin))) {
+      return true
+    }
+  }
+  return false
 }
 
 /** The judge's answer: the line is fine, or one of the two reasons to refuse it. */
@@ -8241,18 +8350,46 @@ def cliOutcome(result: ExecResult, source: string): Result<string> {
 // for both kinds of step is merged into one question, which says false.
 // A sandboxed command still gets the variables it names, so a variable
 // keeps its own question.
-def raiseAll(effects: Effect[], fullCommand: string, cwd: string, timeoutMs: number, background: boolean, sandboxed: boolean = false, ranInProcess: string[] = []): Result {
+//
+// `refusals` holds, for each effect, what to fail with when nobody answers
+// it, or "" for one that may wait for a person. Those that never wait are
+// raised first, so a person does not approve a commit and then see the
+// line refused for its grep.
+def raiseAll(effects: Effect[], fullCommand: string, cwd: string, timeoutMs: number, background: boolean, sandboxed: boolean = false, ranInProcess: string[] = [], refusals: string[] = []): Result {
   """
   Request every planned approval before executing any command.
   """
-  for (effect in effects) {
-    const inSandbox = sandboxed && !ranInProcess.includes(JSON.stringify(comparable(effect)))
-    const answered = raiseOne(effect, fullCommand, cwd, timeoutMs, background, inSandbox)
-    if (isFailure(answered)) {
-      return answered
+  for (effect, index in effects) {
+    const refusal = refusals[index] ?? ""
+    if (refusal != "") {
+      const inSandbox = sandboxed && !ranInProcess.includes(JSON.stringify(comparable(effect)))
+      const answered = raiseSearch(questionOf(effect, fullCommand, cwd, timeoutMs, background, inSandbox), refusal)
+      if (isFailure(answered)) {
+        return answered
+      }
+    }
+  }
+  for (effect, index in effects) {
+    const waits = (refusals[index] ?? "") == ""
+    if (waits) {
+      const inSandbox = sandboxed && !ranInProcess.includes(JSON.stringify(comparable(effect)))
+      const answered = raiseOne(effect, fullCommand, cwd, timeoutMs, background, inSandbox)
+      if (isFailure(answered)) {
+        return answered
+      }
     }
   }
   return success(null)
+}
+
+/* Raise a question that never waits for a person, and fail with `refusal`
+ when no handler answers it. */
+def raiseSearch(question: Question, refusal: string): Result {
+  const answered: Result = _raiseOrRefuse({ ...question, unanswered: refusal })
+  if (isFailure(answered) && !answered.rejected) {
+    _debug("safeBash search refused", { effect: question.effect, data: question.data })
+  }
+  return answered
 }
 
 // Keep this dispatch exhaustive and typed so new effects need checked raise
@@ -8277,9 +8414,9 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
   """
   // A job's questions say so, so a person can tell it from a foreground run.
   const where = if (background) then " in the background" else ""
+  const question = questionOf(effect, fullCommand, cwd, timeoutMs, background, inSandbox)
   return match(effect.name) {
     "std::bash" => {
-      const question = bashQuestion(fullCommand, cwd, timeoutMs, background, inSandbox)
       raise std::bash(question.message, question.data)
       return success(null)
     }
@@ -8294,39 +8431,15 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       return success(null)
     }
     "std::write" => {
-      raise std::write("Are you sure you want to write to this file?", {
-        dir: effect.payload.dir,
-        filename: effect.payload.filename,
-        content: effect.payload.content,
-        mode: effect.payload.mode,
-        command: fullCommand,
-        sandboxed: inSandbox
-      })
+      raise std::write(question.message, question.data)
       return success(null)
     }
     "std::grep" => {
-      raise std::grep("Are you sure you want to search files with grep?", {
-        pattern: effect.payload.pattern,
-        dir: effect.payload.dir,
-        file: effect.payload.file,
-        flags: effect.payload.flags,
-        maxResults: effect.payload.maxResults,
-        ignoreCase: effect.payload.ignoreCase,
-        wholeWord: effect.payload.wholeWord,
-        filesOnly: effect.payload.filesOnly,
-        invert: effect.payload.invert,
-        command: fullCommand,
-        sandboxed: inSandbox
-      })
+      raise std::grep(question.message, question.data)
       return success(null)
     }
     "std::read" => {
-      raise std::read("Are you sure you want to read this file?", {
-        dir: effect.payload.dir,
-        filename: effect.payload.filename,
-        command: fullCommand,
-        sandboxed: inSandbox
-      })
+      raise std::read(question.message, question.data)
       return success(null)
     }
     "std::ls" => {
@@ -8350,17 +8463,7 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       return success(null)
     }
     "std::exec" => {
-      // The full line goes in `line`: std::exec already uses `command` for
-      // the program, and `@always` pins that field.
-      raise std::exec("Are you sure you want to run this command${where}?", {
-        command: effect.payload.command,
-        args: effect.payload.args,
-        cwd: effect.payload.cwd,
-        timeout: timeoutMs,
-        stdin: effect.payload.stdin,
-        line: fullCommand,
-        sandboxed: inSandbox
-      })
+      raise std::exec(question.message, question.data)
       return success(null)
     }
     "std::remove" => {

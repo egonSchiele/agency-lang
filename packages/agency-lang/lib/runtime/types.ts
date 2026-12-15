@@ -55,6 +55,9 @@ export type HandlerFn = (interrupt: {
   // True for assignment-position raises (`const x = raise …`) — an
   // approval value is expected. See Interrupt.expectsValue.
   expectsValue?: boolean;
+  // Set when the raise does not wait for a person. See
+  // InterruptInfo.unanswered.
+  unanswered?: string;
   // Where the interrupt came from, when another agent raised it and not
   // the program's own code. A handler reads it to tell the two apart: one
   // that approves by effect or by a field of the data approves what the

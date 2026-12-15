@@ -1,0 +1,54 @@
+import { safeBash } from "std::safeBash"
+import { grep } from "std::shell"
+import { write } from "std::index"
+import { join } from "std::path"
+
+// A folder the test's policy has no rule for.
+def freshFolder(): string {
+  const dir = "/tmp/agency-grep-unanswered-${Math.floor(Math.random() * 1000000000)}"
+  write(join(dir, "notes.md"), "token\n") with approve
+  return dir
+}
+
+def told(result: Result): string {
+  if (result is failure(why)) {
+    return if (why.includes("does not approve searching")) then "refused" else "failed: ${why}"
+  }
+  return "ran"
+}
+
+def both(dir: string): string[] {
+  return [told(safeBash("grep -rn token .", cwd: dir)), told(grep("token", dir))]
+}
+
+// Nothing on the chain answers these.
+node unanswered(): string[] {
+  const dir = freshFolder()
+  return both(dir)
+}
+
+// The program's own handler approves them, where the policy is silent.
+node ownHandlerApproves(): string[] {
+  const dir = freshFolder()
+  handle {
+    return both(dir)
+  } with (intr) {
+    return match(intr.effect) {
+      "std::grep" => approve()
+      _ => pass()
+    }
+  }
+}
+
+// The program's own handler rejects them, in its own words.
+node ownHandlerRejects(): string[] {
+  const dir = freshFolder()
+  handle {
+    return both(dir)
+  } with (intr) {
+    return match(intr.effect) {
+      "std::grep" => reject("not in here")
+      _ => pass()
+    }
+  }
+}

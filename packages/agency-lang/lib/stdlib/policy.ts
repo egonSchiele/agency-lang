@@ -299,12 +299,25 @@ type ProcessPolicyState = {
   afterRestore: { file: string; policy: Policy; answersOnly: boolean } | null;
   /** Whether an interrupt no rule decides is left unanswered. */
   defersUndecided: boolean;
+  /** Whether the program has a `cliPolicyHandler`. */
+  installed: boolean;
 };
 
 const processPolicy = processSlot<ProcessPolicyState>("agency.cliPolicy", () => ({
   afterRestore: null,
   defersUndecided: false,
+  installed: false,
 }));
+
+/** Called when the handler is built, and each time it answers: a program
+ *  restored in a new process has one it never built there. */
+export function _setCliPolicyHandlerInstalled(): void {
+  processPolicy.set({ ...processPolicy.get(), installed: true });
+}
+
+export function cliPolicyHandlerInstalled(): boolean {
+  return processPolicy.get().installed;
+}
 
 export function _setPolicyAfterRestore(file: string, policy: Policy, answersOnly: boolean): void {
   processPolicy.set({ ...processPolicy.get(), afterRestore: { file, policy, answersOnly } });

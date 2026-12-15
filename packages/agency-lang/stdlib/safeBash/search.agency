@@ -1,0 +1,157 @@
+import { basename as lastSegment, join } from "std::path"
+
+import { Effect, FlatCommand, SimpleCommand, Word } from "./actions.agency"
+
+/** @module
+@summary Recognize searches in a shell line, and say what to write instead.
+
+`safeBash` refuses a search that would otherwise wait for a person. This
+module decides which commands are searches, and holds what the model reads.
+*/
+
+/** The programs that search file contents. */
+static const SEARCH_PROGRAMS: string[] = ["grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"]
+
+/** The programs that run the command named in their arguments. */
+static const WRAPPERS: string[] = ["xargs", "env", "timeout", "gtimeout", "command", "sudo", "nice", "nohup"]
+
+/** The flags of `find` that run the command after them. */
+static const FIND_RUNS: string[] = ["-exec", "-execdir", "-ok", "-okdir"]
+
+/** Commands that name files for a search or filter its output. */
+static const SEARCH_COMPANIONS: string[] = [
+  "", "cd", "ls", "find", "xargs", "cat", "head", "tail", "sort", "uniq", "wc", "tr", "cut", "sed", "awk", "nl",
+  "column", "tac", "rev", "tee", "echo", "printf", "true", "false",
+]
+
+export def isSearchProgram(name: string): boolean {
+  """
+  Whether a program, named alone or by its path, searches file contents.
+  """
+  return SEARCH_PROGRAMS.includes(lastSegment(name))
+}
+
+/* The text of an unquoted word, or "" for a flag or any other word. */
+def bareText(word: Word): string {
+  return match(word) {
+    { tag: "literal", text } => text
+    { tag: "path", text } => text
+    _ => ""
+  }
+}
+
+/* The program a wrapper's arguments name: the first word that is not a
+ flag, a number or time, an assignment, or xargs's `{}`. */
+def wrappedProgram(args: Word[]): string {
+  for (word in args) {
+    const text = bareText(word)
+    const skipped = text == "" || text == "{}" || text.includes("=") || text =~ re/^[0-9.]+[smhd]?$/
+    if (!skipped) {
+      return text
+    }
+  }
+  return ""
+}
+
+/* The program `find` runs for what it finds, or "". */
+def programFindRuns(args: Word[]): string {
+  for (word, index in args) {
+    if (word is { tag: "flag" } && FIND_RUNS.includes(word.flagName) && index + 1 < args.length) {
+      return bareText(args[index + 1])
+    }
+  }
+  return ""
+}
+
+/* The subcommand of a git command, past any `-C <dir>`. */
+def gitSubcommand(args: Word[]): string {
+  for (word, index in args) {
+    const before = if (index > 0) then args[index - 1] else null
+    const namesFolder = before is { tag: "flag" } && before.flagName == "-C"
+    if (bareText(word) != "" && !namesFolder) {
+      return bareText(word)
+    }
+  }
+  return ""
+}
+
+export def runsSearch(command: SimpleCommand): boolean {
+  """
+  Whether a command is a search, or runs one: `xargs grep`, `find -exec grep`, `git grep`.
+  """
+  const name = command.command
+  if (name == null) {
+    return false
+  }
+  const program = lastSegment(bareText(name))
+  if (program == "git") {
+    return gitSubcommand(command.args) == "grep"
+  }
+  if (program == "find") {
+    return isSearchProgram(programFindRuns(command.args))
+  }
+  if (WRAPPERS.includes(program)) {
+    return isSearchProgram(wrappedProgram(command.args))
+  }
+  return isSearchProgram(program)
+}
+
+export def isOnlySearch(commands: FlatCommand[]): boolean {
+  """
+  Whether a line holds a search and every other command feeds it or reads its output.
+  """
+  let found = false
+  for (entry in commands) {
+    const name = entry.command.command
+    const verb = if (name == null) then "" else bareText(name)
+    if (runsSearch(entry.command)) {
+      found = true
+    } else if (!entry.readsStdin && !SEARCH_COMPANIONS.includes(verb)) {
+      return false
+    }
+  }
+  return found
+}
+
+static const NOT_RUN = "was not run, and nobody was asked about it"
+
+// Each form this names is in `everyForm` in tests/agency/grepNeverAsks.agency,
+// which checks that it runs.
+static const PLAIN_SEARCH = "Write the search as one plain command: grep -rnE 'pattern' folder --include='*.ts'. Write real paths and patterns in place of variables and $(...). Use 'a|b' for several patterns, and name every folder to search. You may pipe it to grep, head, tail, sort, uniq, wc, tr or cut -d ':' -f 1."
+
+/** What a line whose search safeBash cannot read holds: nothing but the
+ search, other commands too, or a script the bash parser cannot read,
+ which may be more than a search. */
+export type UnreadableSearch = "onlySearch" | "otherCommands" | "unparsed"
+
+/** How to write such a line so that safeBash can read it. */
+export static const SEARCH_ADVICE: Record<UnreadableSearch, string> = {
+  onlySearch: PLAIN_SEARCH,
+  otherCommands: "Run the other commands in a line of their own. " + PLAIN_SEARCH,
+  unparsed: "Write simpler commands that do the same thing, or write the script to a file and run the file. " + PLAIN_SEARCH
+}
+
+export def unreadableLine(reason: string, advice: string): string {
+  """
+  The refusal of a line whose search safeBash cannot read.
+  """
+  return "This line ${NOT_RUN}. ${reason} ${advice}"
+}
+
+export def unapprovedFolder(folder: string): string {
+  """
+  The refusal of a search in a folder the policy does not approve.
+  """
+  return "This search ${NOT_RUN}: the approval policy does not approve searching `${folder}`. Search a folder it approves, or tell the user, who can change the policy."
+}
+
+export def unapprovedFile(effect: Effect): string {
+  """
+  The refusal of a search whose line also reads or writes a file the policy does not approve, or "" for any other effect.
+  """
+  return match(effect.name) {
+    "std::write" => "This search ${NOT_RUN}: the approval policy does not approve writing `${join(effect.payload.dir, effect.payload.filename)}`. Drop the redirect and read the output."
+    "std::read" => "This search ${NOT_RUN}: the approval policy does not approve reading `${join(effect.payload.dir, effect.payload.filename)}`. Search a file it approves, or tell the user, who can change the policy."
+    _ => ""
+  }
+}

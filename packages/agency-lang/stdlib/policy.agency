@@ -46,6 +46,7 @@ import {
   _takePolicyAfterRestore,
   _setDefersUndecided,
   _defersUndecided,
+  _setCliPolicyHandlerInstalled,
  } from "agency-lang/stdlib-lib/policy.js"
 import { _expandHome } from "agency-lang/stdlib-lib/fs.js"
 import { describeProblem } from "agency-lang/stdlib-lib/workflow/index.js"
@@ -1426,6 +1427,7 @@ def _handler(intr: any): any {
     return pass()
   }
 
+  _setCliPolicyHandlerInstalled()
   takePolicyAfterRestore()
   maybeLoadPolicy()
   maybeFlush()
@@ -1474,6 +1476,11 @@ def answerByPolicy(intr: any, policy: Policy, mayDefer: boolean = false): any {
   const ruleApproves = decision.type == "approve"
   if (ruleApproves && intr.expectsValue != true) {
     return applyRule(intr, decision)
+  }
+
+  // The raise does not wait for a person, and says what to fail with.
+  if (intr.unanswered != null) {
+    return reject(intr.unanswered)
   }
 
   // Nobody is at a terminal to ask. Reject with a reason: it becomes the
@@ -1771,6 +1778,7 @@ export def cliPolicyHandler(
   @param interactive - Prompt for unresolved interrupts when true, or reject them when false.
   @param answersOnly - Save only the rules "always" answers add to the file, never the rest of policy, for a policy layered from more than the file
   """
+  _setCliPolicyHandlerInstalled()
   globalCliPolicyOpts = {
     file: file,
     fields: fields

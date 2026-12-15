@@ -241,6 +241,57 @@ describe("interruptWithHandlers expectsValue", () => {
   });
 });
 
+describe("interruptWithHandlers unanswered", () => {
+  const REFUSAL = "nobody answered, try another way";
+
+  /** The verdict on a raise with `unanswered` set, under these handlers,
+   *  outermost first. */
+  async function verdictUnder(handlers: any[]) {
+    const ctx = new RuntimeContext({
+      statelogConfig: { host: "", apiKey: "", projectId: "", debugMode: false },
+      smoltalkDefaults: {},
+      dirname: process.cwd(),
+    });
+    handlers.forEach((fn: any) => ctx.pushHandler(fn, [], null));
+    ctx.runId = "test-run";
+    const thrown = vi.spyOn(ctx.statelogClient, "interruptThrown");
+    const verdict = await inFrameOf(ctx, new StateStack(), (run) =>
+      interruptWithHandlers(run, "std::grep", "m", {}, "o", { unanswered: REFUSAL }),
+    );
+    return { verdict, thrown };
+  }
+
+  const propagate = async () => ({ type: "propagate" });
+  const unsettled = [
+    { name: "no handler", handlers: [] },
+    { name: "a handler that passes", handlers: [async () => pass()] },
+    { name: "a handler that asks for a person", handlers: [propagate] },
+    {
+      name: "an approval beside a handler that asks for a person",
+      handlers: [propagate, async () => approve()],
+    },
+  ];
+  for (const { name, handlers } of unsettled) {
+    it(`rejects with the text under ${name}, and surfaces nothing`, async () => {
+      const { verdict, thrown } = await verdictUnder(handlers);
+      expect(verdict).toEqual({ type: "reject", value: REFUSAL });
+      expect(thrown).not.toHaveBeenCalled();
+    });
+  }
+
+  it("is approved when a handler approves and the rest pass", async () => {
+    const { verdict } = await verdictUnder([async () => pass(), async () => approve("yes")]);
+    expect(verdict).toEqual({ type: "approve", value: "yes" });
+  });
+
+  it("keeps a handler's own rejection, and asks every handler", async () => {
+    const outer = vi.fn(async () => reject("not here"));
+    const { verdict } = await verdictUnder([outer, async () => approve()]);
+    expect(verdict).toEqual({ type: "reject", value: "not here" });
+    expect(outer).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("mergeChainOutcomes", () => {
   const approvedA = { kind: "approved", value: "a" } as const;
   const approvedB = { kind: "approved", value: "b" } as const;

@@ -890,9 +890,9 @@ function interruptInfoFrom(
   session: ChildSession,
   sent: IpcInterruptMessage["interrupt"],
 ): InterruptInfo {
-  const { effect, message, data, origin, expectsValue } = sent;
+  const { effect, message, data, origin, expectsValue, unanswered } = sent;
   const from = sourceOfChildInterrupt(session.source, sent.from);
-  const info: InterruptInfo = { effect, message, data, origin, expectsValue };
+  const info: InterruptInfo = { effect, message, data, origin, expectsValue, unanswered };
   return from === undefined ? info : { ...info, from };
 }
 

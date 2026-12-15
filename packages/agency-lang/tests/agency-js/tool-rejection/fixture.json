@@ -85,8 +85,16 @@
     "toolStarts": 2,
     "removalSeen": true
   },
-  "repeatAllowed": {
+  "retryAllowed": {
     "result": "s11 done",
+    "toolStarts": 2,
+    "reasonSeen": true,
+    "noRetrySuffixSeen": false,
+    "identicalRetryRefused": false,
+    "retryRan": true
+  },
+  "branchRetryAllowed": {
+    "result": "s12 done",
     "toolStarts": 2,
     "reasonSeen": true,
     "noRetrySuffixSeen": false,

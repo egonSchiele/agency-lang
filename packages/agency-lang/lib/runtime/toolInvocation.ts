@@ -71,20 +71,19 @@ export const REJECTION_REMOVAL_SUFFIX =
  *  what happens to the next call. The reason ends its own line,
  *  unpunctuated: it may end in a question mark or run several lines.
  *
- *  With `refuseRejectedRepeats` off (`refusesRepeats` false) nothing
- *  follows the reason unless the tool was removed. An identical retry is
- *  no longer refused, so "the call will not be executed" would be false,
- *  and a program that turns the option off says in its own reason what to
- *  do next. */
+ *  With `retryRejectedCalls` on (`mayRetry`) nothing follows the reason
+ *  unless the tool was removed. An identical retry is not refused, so
+ *  "the call will not be executed" would be false, and a program that
+ *  turns the option on says in its own reason what to do next. */
 export function rejectionReply(
   reason: string,
-  next: { removed: boolean; refusesRepeats: boolean },
+  next: { removed: boolean; mayRetry: boolean },
 ): string {
   const rejected = `Tool call rejected: ${reason}`;
   if (next.removed) {
     return `${rejected}\n${REJECTION_REMOVAL_SUFFIX}`;
   }
-  return next.refusesRepeats ? `${rejected}\n${REJECTION_SUFFIX}` : rejected;
+  return next.mayRetry ? rejected : `${rejected}\n${REJECTION_SUFFIX}`;
 }
 
 export type FailureTier = "destructive" | "neverStarted" | "idempotent" | "neutral";

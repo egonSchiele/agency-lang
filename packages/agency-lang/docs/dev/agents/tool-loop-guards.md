@@ -244,13 +244,13 @@ A rejection is not a tool error (`recordRejection` in `prompt.ts`):
 - An identical retry (same `repeatKey`) is refused before the start
   hook: no invoke, no re-raised interrupt. Checked before the repeat
   guard so the model hears "rejected", not "repeated".
-- `refuseRejectedRepeats: false` turns that refusal off, per call
-  (`llm(..., { refuseRejectedRepeats: false })`) or per branch
-  (`setLlmOptions`). It is for a program that keeps its own record of
-  rejected calls and may approve one later in the same `llm()` call: a
+- `retryRejectedCalls: true` lets the model make a rejected call again,
+  per call (`llm(..., { retryRejectedCalls: true })`) or per branch
+  (`setLlmOptions`). It is off by default. It is for a program that may
+  approve a call it rejected earlier in the same `llm()` call: a
   front-end where a person overrules a rejection after the fact, and the
-  agent is told to try again. With the refusal on, that retry would never
-  reach the program. With it off:
+  agent is told to try again. Without it, that retry would never reach
+  the program. With it on:
   - a rejected call is not remembered, so an identical retry raises its
     interrupt again and the program decides;
   - the rejection's text is the reason alone (`rejectionReply`). The line

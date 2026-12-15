@@ -9,7 +9,8 @@ import {
   removalRace,
   callLimitKeeps,
   branchLimitRemoves,
-  repeatAllowed,
+  retryAllowed,
+  branchRetryAllowed,
   respondToInterrupts,
   approve,
   reject,
@@ -215,13 +216,17 @@ const results = {};
   };
 }
 
-// `refuseRejectedRepeats: false`: the identical retry of a rejected call
+// `retryRejectedCalls: true`: the identical retry of a rejected call
 // reaches the tool, is approved and runs. The rejection carries the
-// reason and not the line that says a retry will not be executed.
-{
+// reason and not the line that says a retry will not be executed. Set
+// on the call, then for the branch with `setLlmOptions`.
+for (const [name, run] of [
+  ["retryAllowed", retryAllowed],
+  ["branchRetryAllowed", branchRetryAllowed],
+]) {
   const { state, callbacks } = makeCapture();
-  const result = await repeatAllowed({ callbacks });
-  results.repeatAllowed = {
+  const result = await run({ callbacks });
+  results[name] = {
     result: result.data,
     toolStarts: state.toolStarts,
     reasonSeen: seen(state, "Tool call rejected: not yet"),

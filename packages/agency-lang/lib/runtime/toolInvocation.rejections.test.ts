@@ -30,22 +30,22 @@ describe("removedByRejections", () => {
 
 describe("rejectionReply", () => {
   it("tells the model not to retry while an identical retry is refused", () => {
-    expect(rejectionReply("no", { removed: false, refusesRepeats: true })).toBe(
+    expect(rejectionReply("no", { removed: false, mayRetry: false })).toBe(
       `Tool call rejected: no\n${REJECTION_SUFFIX}`,
     );
   });
 
   it("is the reason alone when a retry is let through", () => {
     // "The call will not be executed" would be false with
-    // `refuseRejectedRepeats` off.
-    expect(rejectionReply("not yet", { removed: false, refusesRepeats: false })).toBe(
+    // `retryRejectedCalls` on.
+    expect(rejectionReply("not yet", { removed: false, mayRetry: true })).toBe(
       "Tool call rejected: not yet",
     );
   });
 
   it("says the tool is gone once it is removed, whatever the option", () => {
-    for (const refusesRepeats of [true, false]) {
-      expect(rejectionReply("no", { removed: true, refusesRepeats })).toBe(
+    for (const mayRetry of [true, false]) {
+      expect(rejectionReply("no", { removed: true, mayRetry })).toBe(
         `Tool call rejected: no\n${REJECTION_REMOVAL_SUFFIX}`,
       );
     }

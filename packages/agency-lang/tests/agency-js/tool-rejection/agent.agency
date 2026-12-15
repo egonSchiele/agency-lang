@@ -153,14 +153,31 @@ node branchLimitRemoves() {
   return out
 }
 
-// `refuseRejectedRepeats: false`: the handler rejects the first call and
+// `retryRejectedCalls: true`: the handler rejects the first call and
 // approves the identical retry, which must reach the tool and run. The
 // rejection must not tell the model the call "will not be executed".
-node repeatAllowed() {
+node retryAllowed() {
   let asked = 0
   let out = ""
   handle {
-    out = llm("Use guardedTool.", { tools: [guardedTool], refuseRejectedRepeats: false })
+    out = llm("Use guardedTool.", { tools: [guardedTool], retryRejectedCalls: true })
+  } with (intr) {
+    asked = asked + 1
+    if (asked == 1) {
+      return reject("not yet")
+    }
+    return approve()
+  }
+  return out
+}
+
+// `setLlmOptions` sets it for the branch, with the same result.
+node branchRetryAllowed() {
+  setLlmOptions({ retryRejectedCalls: true })
+  let asked = 0
+  let out = ""
+  handle {
+    out = llm("Use guardedTool.", { tools: [guardedTool] })
   } with (intr) {
     asked = asked + 1
     if (asked == 1) {

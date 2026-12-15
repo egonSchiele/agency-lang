@@ -49,7 +49,15 @@ import { jobOutput, stopJob } from "std::jobs"
 import { ls, glob, grep, exec } from "std::shell"
 import { _hasShellSandbox } from "agency-lang/stdlib-lib/shell.js"
 import { readSpill, grepSpill } from "std::spill"
-import { docsEntries, docsToolFromEntries } from "std::skills"
+import {
+  agentPrompt,
+  briefListing,
+  docsEntries,
+  DocsSection,
+  docsToolFromEntries,
+  readDocsPage,
+  SkillEntry,
+ } from "std::skills"
 import {
   search as wikipediaSearch,
   summary as wikipediaSummary,
@@ -441,6 +449,97 @@ export def agencyDocToolsBrief(): any[] {
     briefStdlibSkill,
     briefAgentSkill,
   ]
+}
+
+type DocsGroup = {
+  name: DocsSection;
+  about: string;
+  entries: SkillEntry[]
+}
+
+// What `agencyDocs` lists first, in the order a reader needs them.
+static const docsGroups: DocsGroup[] = [
+  { name: "guide", about: "the language: syntax, types, functions, interrupts, agents", entries: guideEntries },
+  { name: "stdlib", about: "the standard library, a page for each std:: module", entries: stdlibEntries },
+  { name: "cli", about: "the agency command line", entries: cliEntries },
+  { name: "diagnostics", about: "what the type checker's codes (AG####) mean", entries: diagnosticsEntries },
+  { name: "agent", about: "the `agency agent` program", entries: agentEntries },
+]
+
+static const TUTORIAL_PAGE = "tutorial"
+static const tutorial = agentPrompt("agency-tutorial.md")
+
+def docsGroupsText(): string {
+  const lines = ["${group.name} - ${group.about}" for group in docsGroups]
+  return "Start with `${TUTORIAL_PAGE}`, a tour of the language. The sections, each listed by its name:\n${lines.join("\n")}"
+}
+
+def docsGroupText(group: DocsGroup): string {
+  return "Pages of `${group.name}`. Read one by its section and path, such as `${group.name}/${group.entries[0].location}`:\n${briefListing(group.entries)}"
+}
+
+type DocsPage = {
+  section: DocsSection;
+  location: string
+}
+
+// The pages a name can mean: the one with that path, or else every page it
+// is the end of, so `handlers.md` finds `guide/handlers.md`.
+def docsPagesNamed(path: string): DocsPage[] {
+  let ending: DocsPage[] = []
+  for (group in docsGroups) {
+    for (entry in group.entries) {
+      const full = "${group.name}/${entry.location}"
+      const page: DocsPage = { section: group.name, location: entry.location }
+      if (full == path) {
+        return [page]
+      }
+      if (full.endsWith("/${path}")) {
+        ending = [...ending, page]
+      }
+    }
+  }
+  return ending
+}
+
+/** The Agency docs behind one small definition: the lists of pages that
+`agencyDocTools` sends with every call come back as answers. For an agent
+that only sometimes works on Agency code. One that mostly does is better
+with the lists in view (docs/dev/agents/agency-writer-prompt.md). */
+@capabilities(fileRead)
+export def agencyDocs(page: string = ""): Result<string> {
+  """
+  Read the docs of the Agency language. Agency looks like TypeScript and is not: read `tutorial` before you write or change Agency code, and typecheck what you change. With no page, lists the sections. A section, such as `guide`, lists its pages.
+
+  @param page - `tutorial`, a section, or a page such as `guide/handlers.md`
+  """
+  const wanted = page.trim().replace(re/^\/+|\/+$/g, "")
+  if (wanted == "") {
+    return success(docsGroupsText())
+  }
+  if (wanted == TUTORIAL_PAGE) {
+    return tutorial
+  }
+  for (group in docsGroups) {
+    if (group.name == wanted) {
+      return success(docsGroupText(group))
+    }
+  }
+  const path = if wanted.endsWith(".md") then wanted else "${wanted}.md"
+  const pages = docsPagesNamed(path)
+  if (pages.length == 1) {
+    return readDocsPage(pages[0].section, pages[0].location)
+  }
+  if (pages.length > 1) {
+    const names = ["${found.section}/${found.location}" for found in pages]
+    return failure("`${page}` is the name of ${pages.length} pages: ${names.join(", ")}. Give one of those.")
+  }
+  for (group in docsGroups) {
+    if (wanted.startsWith("${group.name}/")) {
+      return failure("There is no page `${page}`. ${docsGroupText(group)}")
+    }
+  }
+  return failure("There is no page `${page}`. ${docsGroupsText()}")
 }
 
 /** `testFile` runs a saved `.test.json` harness in a subprocess.

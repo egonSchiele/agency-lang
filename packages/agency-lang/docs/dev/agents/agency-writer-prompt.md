@@ -75,6 +75,37 @@ directory: 18,673 characters for the guide, against 10,771.
   one set. The writer drops any `extraTools` entry whose name it already
   has, because a provider rejects two tools with one name.
 
+## Agency tools for other agents
+
+An agent that only sometimes works on Agency code can't carry the tutorial
+and the listings with every call: they are about 20,000 tokens.
+
+- `agencyCoderTools(settings)` in `std::agents/brains/coordinator/code` is
+  the list of tools with small definitions: the typechecker, the parser,
+  the test runner, `agencyCli` and `reviewAgencyFile`. `agencyCodeAgent`
+  adds the docs tools to it. A tool added there reaches every agent that
+  uses the list.
+- `agencyDocs` in `std::agents/lib/toolkits` has the docs behind one
+  definition of under 600 characters: it answers with the sections, a
+  section's listing or a page, and the tutorial is a page. Its description
+  says to read the tutorial first. Nobody has measured a listing read on
+  demand, so the writer and the Agency coder keep theirs in view.
+- `writeAgencyFile` runs the writer and saves the file, for an agent that
+  wants the writer as a tool. It writes new files only.
+- `agencyCodeAgent` leaves out of its caller's tools any whose name it has,
+  and `NOT_FOR_AGENCY_CODERS`, since it has the docs and writes the code
+  itself.
+
+Two more things about these tools:
+
+- `agencyCli` starts the `agency` program only for
+  `AGENCY_SAFE_SUBCOMMANDS`, which the built-in policies approve. For any
+  other (`lint`, `compile`) it says to use the shell. Its `std::exec`
+  question names a program and no command line, so a host that judges
+  command lines could only refuse it or ask a person.
+- `agencyReviewAgent` makes no model call without a `task`: it reports parse
+  and type errors. The coordinator's reviewers always pass one.
+
 ## Formatting
 
 The harness formats a draft once its checks pass (`formatted` in

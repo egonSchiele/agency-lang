@@ -101,6 +101,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   ],
   "std::agents/brains/coordinator/code": [
     "agencyCli",
+    "agencyCoderTools",
+    "writeAgencyFile",
     "codeAgent",
     "agencyCodeAgent"
   ],
@@ -119,7 +121,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   ],
   "std::agents/brains/coordinator/review": [
     "reviewAgent",
-    "review"
+    "review",
+    "reviewAgencyFile"
   ],
   "std::agents/brains/coordinator/rewrite": [
     "rewriteAgent"
@@ -222,6 +225,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
   "std::agents/lib/shared": [
     "docsOnlyHandler",
     "withContext",
+    "agentPath",
+    "withoutNamed",
     "llmOptions"
   ],
   "std::agents/lib/toolkits": [
@@ -240,6 +245,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "webTools",
     "agencyDocTools",
     "agencyDocToolsBrief",
+    "agencyDocs",
     "agencyCodeTools",
     "memoryTools",
     "draftTools"
@@ -714,6 +720,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "which"
   ],
   "std::skills": [
+    "briefListing",
     "skillsToolFromEntries",
     "skillsDir",
     "scanSkillsSubdirs",
@@ -723,6 +730,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "docsEntries",
     "docsToolFromEntries",
     "docsSkill",
+    "readDocsPage",
     "bundledDocsDir",
     "agentSkill",
     "agentPrompt",

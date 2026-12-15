@@ -1,0 +1,224 @@
+// The tools for working on Agency code that any agent can be given: the
+// small docs tool, the file reviewer, the writer that saves, `agencyCli`'s
+// limits, and what the Agency coder takes of a caller's tools.
+import {
+  agencyCli,
+  agencyCodeAgent,
+  agencyCoderTools,
+  writeAgencyFile,
+ } from "std::agents/brains/coordinator/code"
+import { reviewAgencyFile, reviewAgent } from "std::agents/brains/coordinator/review"
+import { AgentSettings } from "std::agents/brains/settings"
+import { agencyDocs } from "std::agents/lib/toolkits"
+import { mkdir, remove } from "std::fs"
+import { join } from "std::path"
+import { exists } from "std::shell"
+
+def settingsWith(coderTools: any[]): AgentSettings {
+  return {
+    context: "",
+    model: "",
+    provider: "",
+    routerModel: "",
+    routerProvider: "",
+    judgeModel: "",
+    judgeProvider: "",
+    imageModel: "",
+    imageProvider: "",
+    coderTools: coderTools
+  }
+}
+
+// Every model request, in order.
+let calls: any[] = []
+
+callback("onLLMCallStart") as data {
+  calls = [...calls, data]
+}
+
+// What a failure says, or the value.
+def textOf(result: any): string {
+  if (result is failure(why)) {
+    return "${why}"
+  }
+  return "${result.value}"
+}
+
+def pageText(page: string): string {
+  const result = agencyDocs(page) with approve
+  return textOf(result)
+}
+
+def fileText(file: string): string {
+  const result = read(file) with approve
+  return textOf(result)
+}
+
+// --- agencyDocs ---
+
+node docsStartWithTheSections(): boolean[] {
+  const text = textOf(agencyDocs())
+  return [text.includes("Start with `tutorial`"), text.includes("guide - "), text.includes("diagnostics - ")]
+}
+
+node docsTutorialNeedsNoApproval(): boolean {
+  const result = agencyDocs("tutorial") with reject
+  return textOf(result).length > 20000
+}
+
+// The first page each section lists is read by the name the list gives it.
+node docsListedPagesCanBeRead(): string[] {
+  let unread: string[] = []
+  for (section in ["guide", "stdlib", "cli", "diagnostics", "agent"]) {
+    const listed = textOf(agencyDocs(section)).split("\n")[1].split(" - ")[0]
+    const page = agencyDocs("${section}/${listed}") with approve
+    if (isFailure(page)) {
+      unread = [...unread, "${section}/${listed}: ${page.error}"]
+    }
+  }
+  return unread
+}
+
+node docsFindAPageByItsEnd(): boolean[] {
+  const whole = pageText("guide/handlers.md")
+  return [whole.includes("handle"), pageText("handlers") == whole, pageText("/guide/handlers/") == whole]
+}
+
+node docsReadAsks(): boolean {
+  const result = agencyDocs("guide/handlers.md") with reject
+  return isFailure(result)
+}
+
+node docsUnknownPageListsWhatThereIs(): boolean[] {
+  const inSection = agencyDocs("guide/nope.md")
+  const nowhere = agencyDocs("nope")
+  return [
+    isFailure(inSection) && textOf(inSection).includes("handlers.md - "),
+    isFailure(nowhere) && textOf(nowhere).includes("guide - "),
+  ]
+}
+
+// --- agencyCli ---
+
+// A subcommand with no approval rule raises nothing: a reject would come
+// back as a failure with no word of the shell.
+node cliLeavesOthersToTheShell(): string {
+  const result = agencyCli(["lint", "x.agency"]) with reject
+  if (result.exitCode == 1 && result.stderr.includes("`agency lint x.agency`") && result.stderr.includes("shell")) {
+    return "ok"
+  }
+  return JSON.stringify(result)
+}
+
+let asked: string[] = []
+
+node cliStillAsksForReadOnly(): any[] {
+  let refused: any = null
+  handle {
+    refused = agencyCli(["doc", "x.agency"])
+  } with (data) {
+    asked = [...asked, data.effect]
+    return reject("not on a Tuesday")
+  }
+  return [asked, textOf(refused).includes("not on a Tuesday")]
+}
+
+// --- The Agency coder's tools ---
+
+// The names the first request offers more than once, and those of `named`
+// it offers.
+node coderTakesACallersToolsOnce(): any[] {
+  const settings = settingsWith([])
+  const pack = [...agencyCoderTools(settings), agencyDocs, writeAgencyFile.partial(settings: settings)]
+  const result = agencyCodeAgent(settingsWith(pack), "say hi") with approve
+  const names = [tool.name for tool in calls[0].tools]
+  const repeated = [name for name in names if [other for other in names if other == name].length > 1]
+  const named = ["typecheck", "reviewAgencyFile", "agencyGuide", "agencyDocs", "writeAgencyFile"]
+  return [textOf(result), repeated, [name for name in named if names.includes(name)]]
+}
+
+// --- reviewAgencyFile and reviewAgent ---
+
+const SOLUTION = """
+export def add(a: number, b: number): number {
+  return a + b
+}
+"""
+
+const USES_SOLUTION = """
+import { add } from "./solution.agency"
+
+export def three(): number {
+  return add(1, 2)
+}
+"""
+
+const BAD_TYPES = """
+export def f(): number {
+  return "x"
+}
+"""
+
+// A fresh folder with the three files above.
+def seed(name: string): string {
+  const dir = join(__dirname, ".agency-coder-tools-${name}")
+  if (exists(dir)) {
+    remove(dir) with approve
+  }
+  mkdir(dir) with approve
+  write(join(dir, "solution.agency"), SOLUTION) with approve
+  write(join(dir, "uses.agency"), USES_SOLUTION) with approve
+  write(join(dir, "bad.agency"), BAD_TYPES) with approve
+  return dir
+}
+
+node reviewFindsATypeError(): boolean {
+  const dir = seed("bad")
+  const result = reviewAgencyFile(settingsWith([]), join(dir, "bad.agency")) with approve
+  return textOf(result).includes("Error: ")
+}
+
+node reviewResolvesLocalImports(): string {
+  const dir = seed("imports")
+  const result = reviewAgencyFile(settingsWith([]), join(dir, "uses.agency"), "Return three.") with approve
+  return textOf(result)
+}
+
+node reviewOfAMissingFileFails(): any[] {
+  const result = reviewAgencyFile(settingsWith([]), join(__dirname, "never-there.agency")) with approve
+  return [isFailure(result), calls.length]
+}
+
+// The reviewer judges pasted Agency code too. It used to be given no task,
+// and reported only parse and type errors.
+node pastedAgencyCodeIsJudged(): string {
+  return reviewAgent(settingsWith([]), "export node main() { return 1 }", agencyTask: true)
+}
+
+// --- writeAgencyFile ---
+
+node writerSavesAGoodDraft(): any[] {
+  const dir = seed("write")
+  const file = join(dir, "one.agency")
+  const result = writeAgencyFile(settingsWith([]), file, "Export one(), which returns 1.") with approve
+  return [textOf(result).startsWith("Wrote "), fileText(file).includes("export def one()")]
+}
+
+node writerRefusesAFileThatExists(): any[] {
+  const dir = seed("exists")
+  const file = join(dir, "solution.agency")
+  const result = writeAgencyFile(settingsWith([]), file, "Export one().") with approve
+  return [
+    isFailure(result),
+    textOf(result).includes("Edit it instead"),
+    calls.length,
+    fileText(file).includes("export def add("),
+  ]
+}
+
+node writerSavesNothingWhenItGivesUp(): any[] {
+  const dir = seed("gives-up")
+  const file = join(dir, "broken.agency")
+  const result = writeAgencyFile(settingsWith([]), file, "Export one().") with approve
+  return [isFailure(result), textOf(result).includes("def broken("), exists(file)]
+}

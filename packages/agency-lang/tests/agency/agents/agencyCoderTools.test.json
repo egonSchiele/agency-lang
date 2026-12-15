@@ -1,0 +1,135 @@
+{
+  "tests": [
+    {
+      "nodeName": "docsStartWithTheSections",
+      "description": "With no page, the docs tool names the tutorial and lists the sections.",
+      "input": "",
+      "expectedOutput": "[true,true,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "docsTutorialNeedsNoApproval",
+      "description": "The whole tutorial is a page, and reading it asks nothing.",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "docsListedPagesCanBeRead",
+      "description": "In each section, a page can be read by the name its list gives it.",
+      "input": "",
+      "expectedOutput": "[]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "docsFindAPageByItsEnd",
+      "description": "A page is found without its section, its extension, or with stray slashes.",
+      "input": "",
+      "expectedOutput": "[true,true,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "docsReadAsks",
+      "description": "Reading a page raises an interrupt a caller can reject.",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "docsUnknownPageListsWhatThereIs",
+      "description": "An unknown page fails with its section's pages, or with the sections.",
+      "input": "",
+      "expectedOutput": "[true,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "cliLeavesOthersToTheShell",
+      "description": "agencyCli raises nothing for a subcommand no rule approves, and says to use the shell.",
+      "input": "",
+      "expectedOutput": "\"ok\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "cliStillAsksForReadOnly",
+      "description": "A read-only subcommand still runs the program, through std::exec, and a refusal gives its reason.",
+      "input": "",
+      "expectedOutput": "[[\"std::exec\"],true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "coderTakesACallersToolsOnce",
+      "description": "Given the same Agency tools by its caller, the Agency coder offers each once, and neither the small docs tool nor the writer.",
+      "input": "",
+      "expectedOutput": "[\"hi\",[],[\"typecheck\",\"reviewAgencyFile\",\"agencyGuide\"]]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": "hi" }]
+    },
+    {
+      "nodeName": "reviewFindsATypeError",
+      "description": "A type error in the file is an error finding, whatever the judge says.",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": [] }]
+    },
+    {
+      "nodeName": "reviewResolvesLocalImports",
+      "description": "A file that imports its neighbour has no finding of its own.",
+      "input": "",
+      "expectedOutput": "\"No problems found.\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": [] }]
+    },
+    {
+      "nodeName": "reviewOfAMissingFileFails",
+      "description": "A file that is not there is a failure, with no model call.",
+      "input": "",
+      "expectedOutput": "[true,0]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "pastedAgencyCodeIsJudged",
+      "description": "reviewAgent has the model judge Agency code, not only typecheck it.",
+      "input": "",
+      "expectedOutput": "\"Error: It should return two.\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        { "return": [{ "code": "export node main() { return 1 }" }] },
+        { "return": [{ "error": true, "feedback": "It should return two." }] }
+      ]
+    },
+    {
+      "nodeName": "writerSavesAGoodDraft",
+      "description": "A draft that passes its checks is saved to the file.",
+      "input": "",
+      "expectedOutput": "[true,true]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [{ "return": { "code": "export def one(): number {\n  return 1\n}\n" } }]
+    },
+    {
+      "nodeName": "writerRefusesAFileThatExists",
+      "description": "An existing file is refused before any model call and left as it was.",
+      "input": "",
+      "expectedOutput": "[true,true,0,true]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "writerSavesNothingWhenItGivesUp",
+      "description": "Drafts that never pass save nothing, and the failure has the last one.",
+      "input": "",
+      "expectedOutput": "[true,true,false]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        { "return": { "code": "def broken( {" } },
+        { "return": { "code": "def broken( {" } },
+        { "return": { "code": "def broken( {" } }
+      ]
+    }
+  ]
+}

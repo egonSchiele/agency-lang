@@ -242,6 +242,7 @@ export {
   recommendedAutoApprovePolicy as _recommendedAutoApprovePolicy,
   withWritesPolicy as _withWritesPolicy,
   approveAllPolicy as _approveAllPolicy,
+  AGENCY_SAFE_SUBCOMMANDS as _AGENCY_SAFE_SUBCOMMANDS,
 } from "@/runtime/builtinPolicies.js";
 
 /** A policy save, worked out before its `std::write` interrupt: the real

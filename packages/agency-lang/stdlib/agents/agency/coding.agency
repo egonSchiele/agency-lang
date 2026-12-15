@@ -4,6 +4,7 @@ import { renderFeedback, feedbackHasErrors } from "std::agents/lib/feedback"
 import {
   llmOptions,
   withContext,
+  withoutNamed,
   docsOnlyHandler,
  } from "std::agents/lib/shared"
 import {
@@ -268,13 +269,6 @@ def formatted(source: string, dir: string, strict: boolean): string {
   return pretty
 }
 
-// extraTools may repeat a tool the writer already has, and a provider
-// rejects two tools with one name.
-def withoutNamesOf(extra: any[], taken: any[]): any[] {
-  const names = [tool.name for tool in taken]
-  return [tool for tool in extra if !names.includes(tool.name)]
-}
-
 // A main entry point is a generation requirement separate from typechecking.
 def hasMainNode(source: string): boolean {
   return source =~ re/node\s+main\s*\(/
@@ -395,12 +389,13 @@ def generateLoop(
       prompt = opening
     }
     const writerTools = buildTools(strict: strict, projectTools: projectTools, fileLimits: fileLimits)
+    const taken = [tool.name for tool in writerTools]
     const generated: GeneratedCode = llm(
       prompt,
       llmOptions(
         model: model,
         provider: provider,
-        tools: writerTools.concat(withoutNamesOf(extraTools, writerTools)),
+        tools: writerTools.concat(withoutNamed(extraTools, taken)),
       ),
     )
     const outcome = outcomeFor(

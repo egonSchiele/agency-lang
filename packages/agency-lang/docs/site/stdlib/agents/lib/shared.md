@@ -17,7 +17,7 @@ read packaged documentation while rejecting other interrupts.
 export type ReasoningEffort = "low" | "medium" | "high"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L43))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L66))
 
 ## Constants
 
@@ -34,7 +34,7 @@ for reading it back. A lower `maxToolResultChars` also triggers saving. */
 export static const AGENT_SPILL_OVER = 100000
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L18))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L20))
 
 ## Functions
 
@@ -58,7 +58,7 @@ Approves reads of the docs that ship in this package and rejects every
 |---|---|---|
 | intr |  |  |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L25))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L27))
 
 ### withContext
 
@@ -77,7 +77,50 @@ Append optional context to a task prompt, returning the task unchanged when cont
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L36))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L38))
+
+### agentPath
+
+```ts
+agentPath(file: string): string
+```
+
+Resolve a path against the agent's working directory, leaving an absolute one as it is.
+
+Where the file tools find a path a model gives, for a step that needs the
+file's folder too.
+
+**Parameters:**
+
+| Name | Type | Default |
+|---|---|---|
+| file | `string` |  |
+
+**Returns:** `string`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L47))
+
+### withoutNamed
+
+```ts
+withoutNamed(tools: any[], names: string[]): any[]
+```
+
+Return the tools whose name is not one of `names`.
+
+For a list of tools from a caller. A call with two tools of one name is
+refused, so an agent leaves out any whose name it has already.
+
+**Parameters:**
+
+| Name | Type | Default |
+|---|---|---|
+| tools | `any[]` |  |
+| names | `string[]` |  |
+
+**Returns:** `any[]`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L59))
 
 ### llmOptions
 
@@ -113,4 +156,4 @@ Build LLM options for an agent call, using the ambient model unless overridden.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L45))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L68))

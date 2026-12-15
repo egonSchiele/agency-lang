@@ -1,3 +1,5 @@
+import { getAgentCwd } from "std::index"
+import { isAbsolute, join } from "std::path"
 import { bundledDocsDir } from "std::skills"
 
 /** @module
@@ -38,6 +40,27 @@ export def withContext(task: string, context: string): string {
   Append optional context to a task prompt, returning the task unchanged when context is empty.
   """
   return if context == "" then task else "${task}\n\n<context>\n${context}\n</context>"
+}
+
+/** Where the file tools find a path a model gives, for a step that needs the
+file's folder too. */
+export def agentPath(file: string): string {
+  """
+  Resolve a path against the agent's working directory, leaving an absolute one as it is.
+  """
+  if (isAbsolute(file)) {
+    return file
+  }
+  return join(getAgentCwd(), file)
+}
+
+/** For a list of tools from a caller. A call with two tools of one name is
+refused, so an agent leaves out any whose name it has already. */
+export def withoutNamed(tools: any[], names: string[]): any[] {
+  """
+  Return the tools whose name is not one of `names`.
+  """
+  return [tool for tool in tools if !names.includes(tool.name)]
 }
 
 export type ReasoningEffort = "low" | "medium" | "high"

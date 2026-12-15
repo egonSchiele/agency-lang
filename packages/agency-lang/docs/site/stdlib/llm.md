@@ -221,6 +221,7 @@ export type LlmDefaults = {
   maxToolResultChars?: number;
   maxToolCallRounds?: number;
   maxRepeatedToolCalls?: number;
+  maxToolRejections?: number;
   warnAtRoundsLeft?: WarnAtRoundsLeft;
   openRouter?: OpenRouterOptions;
   baseUrl?: LlmBaseUrls;

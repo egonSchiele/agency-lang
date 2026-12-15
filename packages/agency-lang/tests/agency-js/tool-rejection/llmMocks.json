@@ -12,21 +12,6 @@
   { "toolCall": { "name": "guardedTool", "args": { "id": "r4" } } },
   { "toolCall": { "name": "guardedTool", "args": { "id": "r5" } } },
   { "toolCall": { "name": "guardedTool", "args": { "id": "r6" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r7" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r8" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r9" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r10" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r11" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r12" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r13" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r14" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r15" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r16" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r17" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r18" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r19" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r20" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "r21" } } },
   { "return": "s3 done" },
 
   { "toolCall": { "name": "destructiveGated", "args": { "id": "d1" } } },
@@ -56,26 +41,24 @@
   { "toolCall": { "name": "guardedTool", "args": { "id": "m2" } } },
   { "toolCall": { "name": "guardedTool", "args": { "id": "m3" } } },
   { "toolCall": { "name": "guardedTool", "args": { "id": "m4" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m5" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m6" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m7" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m8" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m9" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m10" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m11" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m12" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m13" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m14" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m15" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m16" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m17" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m18" } } },
-  { "toolCall": { "name": "guardedTool", "args": { "id": "m19" } } },
   {
     "toolCalls": [
-      { "name": "guardedTool", "args": { "id": "m20" } },
+      { "name": "guardedTool", "args": { "id": "m5" } },
       { "name": "guardedTool", "args": { "id": "keep" } }
     ]
   },
-  { "return": "s8 done" }
+  { "return": "s8 done" },
+
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c1" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c2" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c3" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c4" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c5" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "c6" } } },
+  { "return": "s9 done" },
+
+  { "toolCall": { "name": "guardedTool", "args": { "id": "b1" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "b2" } } },
+  { "toolCall": { "name": "guardedTool", "args": { "id": "b3" } } },
+  { "return": "s10 done" }
 ]

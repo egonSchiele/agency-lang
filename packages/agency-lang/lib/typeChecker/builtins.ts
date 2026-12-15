@@ -199,6 +199,10 @@ const llmOptionProperties: { key: string; value: VariableType }[] = [
   // many times in a row (default 3; `0` disables). `setLlmOptions` sets the
   // same per-branch.
   { key: "maxRepeatedToolCalls", value: optional(number) },
+  // Remove a tool for the rest of the call after this many rejections in
+  // a row (default 5; `0` never removes one). `setLlmOptions` sets the
+  // same per-branch.
+  { key: "maxToolRejections", value: optional(number) },
   // The most tool rounds this call may run. With a branch default from
   // `setLlmOptions` as well, the smaller wins (`roundCap`).
   { key: "maxToolCallRounds", value: optional(number) },

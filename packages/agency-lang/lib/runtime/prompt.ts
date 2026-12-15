@@ -105,6 +105,7 @@ import {
   MAX_TOOL_REJECTIONS,
   REJECTION_REMOVAL_SUFFIX,
   REJECTION_SUFFIX,
+  removedByRejections,
   runAsToolInvocation,
   stringifyToolResult,
   TIER_SUFFIX,
@@ -250,7 +251,8 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
    *  is refused before it can re-raise the interrupt. */
   const rejectedCalls: string[] = self.rejectedCalls;
   /** Consecutive rejections per tool (reset by an approved call). At
-   *  MAX_TOOL_REJECTIONS the tool joins removedTools. */
+   *  `maxToolRejections` (default MAX_TOOL_REJECTIONS) the tool joins
+   *  removedTools. */
   const rejectionCounts: Record<string, number> = self.rejectionCounts;
   const repeatStreak: RepeatStreak = self.repeatStreak;
   // The calling function's locals, for decision 8. Read from `args` (not the
@@ -290,6 +292,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     maxToolResultChars: callMaxToolResultChars,
     spillToolResultsOver: callSpillOver,
     maxRepeatedToolCalls: ccMaxRepeatedToolCalls,
+    maxToolRejections: ccMaxToolRejections,
     maxToolCallRounds: ccMaxToolCallRounds,
     warnAtRoundsLeft: ccWarnAtRoundsLeft,
     retries: ccRetries,
@@ -308,6 +311,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       maxToolResultChars?: number;
       spillToolResultsOver?: number;
       maxRepeatedToolCalls?: number;
+      maxToolRejections?: number;
       maxToolCallRounds?: number;
       warnAtRoundsLeft?: WarnAtRoundsLeft;
       label?: string;
@@ -347,11 +351,14 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     maxToolResultChars: stackMaxToolResultChars,
     maxToolCallRounds: stackMaxToolCallRounds,
     maxRepeatedToolCalls: stackMaxRepeatedToolCalls,
+    maxToolRejections: stackMaxToolRejections,
     warnAtRoundsLeft: stackWarnAtRoundsLeft,
     ...stackSmolDefaults
   } = stackDefaults;
   const maxRepeatedToolCalls =
     ccMaxRepeatedToolCalls ?? stackMaxRepeatedToolCalls ?? DEFAULT_MAX_REPEATED_TOOL_CALLS;
+  // Kept out of stackSmolDefaults too: not a smoltalk field.
+  const maxToolRejections = ccMaxToolRejections ?? stackMaxToolRejections ?? MAX_TOOL_REJECTIONS;
   // maxToolCallRounds is kept out of stackSmolDefaults above: not a
   // smoltalk field. See roundCap for how the three sources combine.
   const roundLimit = roundCap(ccMaxToolCallRounds, stackMaxToolCallRounds, maxToolCallRounds);
@@ -822,7 +829,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         rejectedCalls.push(callKey);
       }
       rejectionCounts[handler.name] = (rejectionCounts[handler.name] || 0) + 1;
-      const removed = rejectionCounts[handler.name] >= MAX_TOOL_REJECTIONS;
+      const removed = removedByRejections(rejectionCounts[handler.name], maxToolRejections);
       if (removed) {
         removedTools.push(handler.name);
       }

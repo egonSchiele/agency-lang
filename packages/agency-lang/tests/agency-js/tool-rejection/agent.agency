@@ -1,3 +1,5 @@
+import { setLlmOptions } from "std::llm"
+
 // A tool that raises an interrupt before doing its work. The interrupt
 // message carries the id so a handler can approve some calls and reject
 // others.
@@ -25,14 +27,12 @@ node interactiveReject() {
   return llm("Use guardedTool.", { tools: [guardedTool] })
 }
 
-// Twenty consecutive rejections (different args each time, so the
+// Five consecutive rejections (different args each time, so the
 // identical-call gate never fires) remove the tool.
-node repeatedRejectionsRemove() {
+node fiveRejectionsRemove() {
   let out = ""
   handle {
-    // More rounds than the default of 10, or the call ends before the
-    // twentieth rejection.
-    out = llm("Use guardedTool.", { tools: [guardedTool], maxToolCallRounds: 30 })
+    out = llm("Use guardedTool.", { tools: [guardedTool] })
   } with (intr) {
     return reject("denied")
   }
@@ -93,16 +93,16 @@ node destructiveReject() {
   return out
 }
 
-// The removal race: guardedTool has nineteen consecutive rejections when
-// a parallel round makes two more calls. The handler rejects one (the
-// twentieth strike, which removes the tool) and passes the other to the
+// The removal race: guardedTool has four consecutive rejections when a
+// parallel round makes two more calls. The handler rejects one (the
+// fifth strike, which removes the tool) and passes the other to the
 // user, pausing the run. The paused call started before the removal,
 // and removal takes effect only from the next round — so the user's
 // approval must still be honored on resume.
 node removalRace() {
   let out = ""
   handle {
-    out = llm("Use guardedTool.", { tools: [guardedTool], maxToolCallRounds: 30 })
+    out = llm("Use guardedTool.", { tools: [guardedTool] })
   } with (intr) {
     if (intr.message == "run keep") {
       return pass()
@@ -123,6 +123,32 @@ node approvalResets() {
       return approve()
     }
     return reject("denied ${intr.message}")
+  }
+  return out
+}
+
+// `maxToolRejections` on the call raises the limit: six rejections in a
+// row, one more than the default removes a tool at, and the tool is
+// still offered.
+node callLimitKeeps() {
+  let out = ""
+  handle {
+    out = llm("Use guardedTool.", { tools: [guardedTool], maxToolRejections: 8 })
+  } with (intr) {
+    return reject("denied")
+  }
+  return out
+}
+
+// `setLlmOptions` sets it for the branch: at two, the second rejection
+// removes the tool and the third scripted call never starts.
+node branchLimitRemoves() {
+  setLlmOptions({ maxToolRejections: 2 })
+  let out = ""
+  handle {
+    out = llm("Use guardedTool.", { tools: [guardedTool] })
+  } with (intr) {
+    return reject("denied")
   }
   return out
 }

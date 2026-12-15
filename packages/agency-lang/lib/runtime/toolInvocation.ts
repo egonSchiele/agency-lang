@@ -46,15 +46,21 @@ export const MAX_TOOL_FAILURES = 10;
  *  successful call resets the count, so a narrow reject rule brushed
  *  against during otherwise-approved work never removes the tool, while
  *  a model rephrasing a refused call with nothing approved in between
- *  loses it in the end.
+ *  loses it quickly.
  *
- *  Twenty, not five as it was: a front-end with no one to ask answers
- *  what it can't approve with a rejection that says what to do instead
- *  (Perry's Keep working). Each is a different call the agent may well
- *  have needed, and at five a run of them cost it `bash` for the rest of
- *  the call. The identical-retry gate still stops the same call sent
- *  twice, at once. */
-export const MAX_TOOL_REJECTIONS = 20;
+ *  This is the default. `llm(..., { maxToolRejections })` sets it for a
+ *  call and `setLlmOptions({ maxToolRejections })` for a branch; `0` never
+ *  removes a tool for rejections. A front-end with no one to ask, which
+ *  answers what it can't approve with a rejection that says what to do
+ *  instead, raises it: there each rejection is a different call the agent
+ *  may well have needed. */
+export const MAX_TOOL_REJECTIONS = 5;
+
+/** Whether `count` consecutive rejections remove a tool under `limit`
+ *  (`maxToolRejections`). `0` never does. */
+export function removedByRejections(count: number, limit: number): boolean {
+  return limit > 0 && count >= limit;
+}
 
 export const REJECTION_SUFFIX =
   "Do not call this tool with the same arguments again; the call will not be executed.";

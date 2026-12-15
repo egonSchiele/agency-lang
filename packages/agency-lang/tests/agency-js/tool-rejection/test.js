@@ -1,12 +1,14 @@
 import {
   handlerRejects,
   interactiveReject,
-  repeatedRejectionsRemove,
+  fiveRejectionsRemove,
   destructiveReject,
   approvalResets,
   parallelRejectAndPause,
   emptyIdRounds,
   removalRace,
+  callLimitKeeps,
+  branchLimitRemoves,
   respondToInterrupts,
   approve,
   reject,
@@ -81,13 +83,12 @@ const results = {};
   };
 }
 
-// Twenty consecutive rejections remove the tool: the twentieth
-// rejection's message says so, and the twenty-first scripted call never
-// starts.
+// Five consecutive rejections remove the tool: the fifth rejection's
+// message says so, and the sixth scripted call never starts.
 {
   const { state, callbacks } = makeCapture();
-  const result = await repeatedRejectionsRemove({ callbacks });
-  results.repeatedRejectionsRemove = {
+  const result = await fiveRejectionsRemove({ callbacks });
+  results.fiveRejectionsRemove = {
     result: result.data,
     toolStarts: state.toolStarts,
     removalSeen: seen(state, "rejected too many times"),
@@ -185,6 +186,30 @@ const results = {};
     pausedWithInterrupt,
     result: resumed.data,
     approvedCallRan: seen(state, "ran keep"),
+    removalSeen: seen(state, "rejected too many times"),
+  };
+}
+
+// `maxToolRejections: 8` on the call: six rejections in a row, past the
+// default of five, and the tool is never removed.
+{
+  const { state, callbacks } = makeCapture();
+  const result = await callLimitKeeps({ callbacks });
+  results.callLimitKeeps = {
+    result: result.data,
+    toolStarts: state.toolStarts,
+    removalSeen: seen(state, "rejected too many times"),
+  };
+}
+
+// `setLlmOptions({ maxToolRejections: 2 })`: the second rejection removes
+// the tool, and the third scripted call never starts.
+{
+  const { state, callbacks } = makeCapture();
+  const result = await branchLimitRemoves({ callbacks });
+  results.branchLimitRemoves = {
+    result: result.data,
+    toolStarts: state.toolStarts,
     removalSeen: seen(state, "rejected too many times"),
   };
 }

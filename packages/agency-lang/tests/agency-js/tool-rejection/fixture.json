@@ -25,9 +25,9 @@
     "result": "s2 done",
     "reasonSeen": true
   },
-  "repeatedRejectionsRemove": {
+  "fiveRejectionsRemove": {
     "result": "s3 done",
-    "toolStarts": 20,
+    "toolStarts": 5,
     "removalSeen": true
   },
   "destructiveReject": {
@@ -73,6 +73,16 @@
     "pausedWithInterrupt": true,
     "result": "s8 done",
     "approvedCallRan": true,
+    "removalSeen": true
+  },
+  "callLimitKeeps": {
+    "result": "s9 done",
+    "toolStarts": 6,
+    "removalSeen": false
+  },
+  "branchLimitRemoves": {
+    "result": "s10 done",
+    "toolStarts": 2,
     "removalSeen": true
   }
 }

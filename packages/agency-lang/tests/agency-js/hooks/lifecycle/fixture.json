@@ -35,7 +35,8 @@
       "hasModel": true,
       "timeTakenIsNumber": true,
       "hasUsage": true,
-      "hasCost": true
+      "hasCost": true,
+      "provider": "openai"
     },
     {
       "hook": "onAgentEnd",

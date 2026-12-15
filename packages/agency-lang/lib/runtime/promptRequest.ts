@@ -299,7 +299,7 @@ export async function _runPrompt({
     name: "onLLMCallEnd",
     data: {
       model: modelName,
-      provider: clientConfig.provider,
+      provider: clientConfig.provider || undefined,
       result: completion,
       usage: completion.usage,
       cost: completion.cost,

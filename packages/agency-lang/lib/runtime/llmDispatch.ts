@@ -318,7 +318,9 @@ export async function dispatchWithRetry(args: {
     onError: (data: LLMGiveUp) =>
       callHook(run, {
         name: "onLLMError",
-        data: { ...data, model: promptConfig.model, provider: promptConfig.provider },
+        // An empty provider means "pick one from the model's name", as no
+        // provider does.
+        data: { ...data, model: promptConfig.model, provider: promptConfig.provider || undefined },
       }),
   };
 

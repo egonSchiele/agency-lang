@@ -18,11 +18,13 @@
  * registered, so every event (except the NON_FORWARDABLE_CALLBACKS denylist) is
  * serialized and sent on every occurrence, even when no parent callback exists.
  * Payloads can be large (full messages arrays, run results). Accepted v1
- * tradeoff — see the plan's "Scope & design tradeoffs".
+ * tradeoff — see the plan's "Scope & design tradeoffs". `onLog` is the one
+ * exception: log lines hold everything the other events do, so they are sent
+ * only to a parent that asked for them (`wantsLog`).
  */
 
 import type { ParentChannel } from "../host/host.js";
-import { parentOf } from "./runParent.js";
+import { parentOf, wantsLog } from "./runParent.js";
 import { ipcChildDebug } from "./subprocessRunInfo.js";
 import type { StatelogClient } from "../statelogClient.js";
 import type { CallbackName } from "../types/function.js";
@@ -53,11 +55,15 @@ export const CALLBACK_PAYLOAD_LIMIT = 1024 * 1024 * 1024; // 1gb
  * parent/child version skew. onCheckpoint is JSON-safe but must stay local: a
  * child run inherits the parent's run id, so a forwarded child checkpoint would
  * look to the parent's host like the parent's own latest state, and resuming
- * the parent from it would restore the child program's stack. */
+ * the parent from it would restore the child program's stack. onUsage stays
+ * local because the parent counts a child's spend itself, from its
+ * `invocationUsage` messages, and calls its own onUsage then: forwarding it
+ * would tell of each charge twice. */
 export const NON_FORWARDABLE_CALLBACKS: readonly CallbackName[] = [
   "onStream",
   "onOAuthRequired",
   "onCheckpoint",
+  "onUsage",
 ];
 
 /** Forward one lifecycle event to the parent. No-op when there is none.
@@ -74,6 +80,10 @@ export function sendCallbackToParent(
 ): void {
   if (channel === null) return;
   if (NON_FORWARDABLE_CALLBACKS.includes(name)) return; // functions/Promises can't survive JSON
+  if (name === "onLog" && !wantsLog(channel)) return;
+  // A log line that can't be sent must not log that: the new line would
+  // fail too, and log again, without end.
+  const failureLog = name === "onLog" ? undefined : log;
   // JSON.stringify drops function-valued fields (e.g. onAgentStart.cancel) and
   // throws on circular refs / BigInt. Serialize ONCE up front so an
   // un-serializable payload degrades to a dropped event instead of a throw
@@ -84,12 +94,12 @@ export function sendCallbackToParent(
   } catch (err) {
     ipcChildDebug(
       `callback_unserializable ${name} ${err instanceof Error ? err.message : String(err)}`,
-      log,
+      failureLog,
     );
     return;
   }
   if (utf8ByteLength(serialized) > maxBytes) {
-    ipcChildDebug(`callback_dropped_oversize ${name}`, log);
+    ipcChildDebug(`callback_dropped_oversize ${name}`, failureLog);
     return;
   }
   try {
@@ -104,7 +114,7 @@ export function sendCallbackToParent(
     // Channel gone — parent died; the watchdog will reap this process.
     ipcChildDebug(
       `callback_send_failed ${name} ${err instanceof Error ? err.message : String(err)}`,
-      log,
+      failureLog,
     );
   }
 }

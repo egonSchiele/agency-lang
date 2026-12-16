@@ -201,7 +201,7 @@ export const STREAM_LINE_MAX_BYTES = 8 * 1024 * 1024;
 
 /** A caller may name, in this header, the callbacks it has registered, as
  *  names with commas between them. Only those are then written to the
- *  stream. Without the header, every callback is. */
+ *  stream. Without the header, every callback but `onLog` is. */
 export const CALLBACKS_HEADER = "x-agency-callbacks";
 
 /** A caller that holds `parent` may send its trace id in this header. The
@@ -245,6 +245,17 @@ export function isServedRunOf(runId: string, callerTrace: string): boolean {
   return (
     runId.startsWith(`${callerTrace}-`) &&
     runId.length === callerTrace.length + 1 + SERVED_RUN_OWN_CHARS
+  );
+}
+
+/** Whether `runId` was started by a call from the run whose trace id is
+ *  `traceId`, or by a call from a run that one started, and so on. */
+export function isServedUnder(runId: string, traceId: string): boolean {
+  const caller = runId.slice(0, -(SERVED_RUN_OWN_CHARS + 1));
+  return (
+    runId.startsWith(`${traceId}-`) &&
+    isServedRunOf(runId, caller) &&
+    (caller === traceId || isServedUnder(caller, traceId))
   );
 }
 

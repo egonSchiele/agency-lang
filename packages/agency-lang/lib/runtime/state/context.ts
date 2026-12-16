@@ -26,6 +26,7 @@ import { DEFAULT_MAX_CALL_DEPTH } from "../callDepth.js";
 import { InvocationUsageMeter } from "../invocationUsage.js";
 import { getSubprocessRunInfo } from "../subprocessRunInfo.js";
 import type { AgencyCallbacks } from "../hooks.js";
+import { logReceivers } from "../logReceivers.js";
 import type { InterruptResponse } from "../interrupts.js";
 import { LLMClient, SmoltalkClient } from "../llmClient.js";
 import { DeterministicClient } from "../deterministicClient.js";
@@ -700,6 +701,7 @@ export class RuntimeContext<T> {
       ...execCtx.statelogConfig,
       traceId: runId,
       writer: writerForRun(this.logWriters, runId),
+      receivers: () => logReceivers(execCtx),
     });
     // Out-of-frame posts (e.g. agentEnd) redact against the CURRENT top-level
     // store — a getter because restore reassigns execCtx.globals.

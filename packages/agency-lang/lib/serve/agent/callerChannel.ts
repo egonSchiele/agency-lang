@@ -23,6 +23,11 @@ import { lastLine, type AgentReply } from "./replies.js";
  *  loses events, and the server's memory stays bounded. */
 export const UNSENT_MAX_BYTES = 16 * 1024 * 1024;
 
+/** The same limit for an `onLog` line: half of it. Log lines hold whole
+ *  prompts and share the reply with the events the caller shows, so on a
+ *  slow connection the log is what is lost first. */
+export const UNSENT_LOG_MAX_BYTES = UNSENT_MAX_BYTES / 2;
+
 /** The outcome a run is given for an interrupt its caller did not answer
  *  because it left. */
 export const CALLER_DID_NOT_ANSWER = "The caller did not answer.";
@@ -42,7 +47,7 @@ export type RunOfCaller = {
   /** Aborted when the caller's request closes. It is what ends a wait for
    *  a decision from a caller that has gone: a wait has no time limit. */
   signal: AbortSignal;
-  /** The only callbacks to write, or undefined for every one. */
+  /** The only callbacks to write, or undefined for every one but `onLog`. */
   callbacks?: string[];
 };
 
@@ -165,7 +170,8 @@ export function createCallerChannels(logger: Logger): CallerChannels {
         logger.error(`a ${message.name} event of a served run was too large to send, and dropped`);
         return;
       }
-      if ((run.unsentBytes?.() ?? 0) > UNSENT_MAX_BYTES) {
+      const limit = message.name === "onLog" ? UNSENT_LOG_MAX_BYTES : UNSENT_MAX_BYTES;
+      if ((run.unsentBytes?.() ?? 0) > limit) {
         if (!droppedForBacklog) {
           logger.error(`a caller reads its reply too slowly, so events of its run are dropped`);
         }
@@ -206,6 +212,9 @@ export function createCallerChannels(logger: Logger): CallerChannels {
 
     return {
       parent: {
+        // Only by name: a caller that names no callbacks gets every other
+        // one, and its run's whole log would be a surprise.
+        wantsLog: run.callbacks?.includes("onLog") ?? false,
         send,
         onMessage: (listener) => {
           listeners = [...listeners, listener];

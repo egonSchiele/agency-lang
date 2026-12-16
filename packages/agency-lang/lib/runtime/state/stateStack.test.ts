@@ -456,6 +456,12 @@ describe("_callback", () => {
   it("throws on unknown callback name", () => {
     const ctx = ctxWithFrames(2);
     expect(() => callCallback(ctx, "notAHook", () => {})).toThrow(/Unknown callback/);
+    expect(() => callCallback(ctx, "onUsage", () => {})).toThrow(
+      "onUsage can only be passed from TypeScript, in the callbacks option.",
+    );
+    expect(() => callCallback(ctx, "onLog", () => {})).toThrow(
+      "onLog can only be passed from TypeScript, in the callbacks option.",
+    );
   });
 
   it("throws when fn is a string (non-callable)", () => {

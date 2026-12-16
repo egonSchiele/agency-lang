@@ -15,6 +15,7 @@ import type { Run } from "../asyncContext.js";
 import { hasCallbackConsumer } from "../hooks.js";
 import type { Interrupt } from "../interrupts.js";
 import type { ChildSession } from "../ipc.js";
+import { logReceivers } from "../logReceivers.js";
 import type { ChildSessions } from "../platform.js";
 import { runBatch } from "../runBatch.js";
 import { parentOf } from "../runParent.js";
@@ -71,17 +72,19 @@ function clearPause(frame: State): void {
 /**
  * The callbacks to ask the other agent for: the ones this run would fire.
  * An event nobody listens for is never sent, and a conversation's events
- * can be megabytes. Undefined asks for every one: a run that has a parent
- * of its own passes each event on to it, whatever it listens for itself.
+ * can be megabytes. Undefined asks for every one but `onLog`: a run that
+ * has a parent of its own passes each event on to it, whatever it listens
+ * for itself. `onLog` is sent only to a caller that names it, so when this
+ * run has anyone to give a log line to, every name is listed.
  */
 export function callbacksToAskFor(ctx: RuntimeContext<any>): string[] | undefined {
+  const names = childSessions()?.forwardableCallbackNames() ?? [];
   if (parentOf(ctx) !== null) {
-    return undefined;
+    return logReceivers(ctx).length > 0 ? names : undefined;
   }
   // The same walk a forwarded event's fire makes (`handleChildCallback`):
   // global hooks, callbacks on the run's whole stack, top-level ones, and
   // the one TypeScript passed.
-  const names = childSessions()?.forwardableCallbackNames() ?? [];
   return names.filter((name) => hasCallbackConsumer(ctx, name));
 }
 

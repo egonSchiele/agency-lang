@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ToolCall } from "smoltalk";
 import { compile, resetCompilationCache } from "@/compiler/defaultSession.js";
+import type { AgencyConfig } from "@/config/config.js";
 import { memoryHost } from "../../host/memoryHost.js";
 import { createLogger } from "../../logger.js";
 import type { Policy } from "../../runtime/policy.js";
@@ -34,14 +35,18 @@ export const OPEN_DOOR: Policy = { "std::incomingConnection": [{ action: "approv
 export type Fixture = { dir: string; compiledPath: (name: string) => string };
 
 /** Writes and compiles each source into a folder of its own. */
-export function compileFixtures(folder: string, sources: Record<string, string>): Fixture {
+export function compileFixtures(
+  folder: string,
+  sources: Record<string, string>,
+  config: AgencyConfig = {},
+): Fixture {
   const dir = path.join(TMP_ROOT, folder);
   fs.mkdirSync(dir, { recursive: true });
   resetCompilationCache();
   for (const [name, source] of Object.entries(sources)) {
     const file = path.join(dir, `${name}.agency`);
     fs.writeFileSync(file, source);
-    compile({}, file);
+    compile(config, file);
   }
   return { dir, compiledPath: (name) => path.join(dir, `${name}.js`) };
 }

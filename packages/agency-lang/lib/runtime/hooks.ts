@@ -7,13 +7,14 @@ import type {
   ToolCallJSON,
   UserContentInput,
 } from "smoltalk";
-import type { CallbackName } from "../types/function.js";
+import type { CallbackName, TypescriptOnlyCallback } from "../types/function.js";
 import type { LLMRetryReason } from "./llmRetry.js";
 import { AgencyFunction } from "./agencyFunction.js";
 import { assertUsable, callPlain, RunInUseError, withChildRun, type Run } from "./asyncContext.js";
 import { CALLBACK_PAYLOAD_LIMIT, sendCallbackToParent } from "./callbackForwarding.js";
 import { parentOf } from "./runParent.js";
 import { AgencyAbort, RunControlSignal, type LLMCallErrorData } from "./errors.js";
+import type { UsageEntry } from "./invocationUsage.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { CheckpointJSON, TraceEvent } from "./trace/types.js";
@@ -49,6 +50,15 @@ export type StreamEvent =
   | { type: "tool_call"; toolCall: ToolCallJSON }
   | { type: "done"; result: PromptResult }
   | { type: "error"; error: any };
+
+/** One paid piece of work. `entry` is the type a run's `usage.entries` has.
+ *  `priced` is false when the provider gave no price: a price of 0 is a
+ *  price. */
+export type UsageEvent = { entry: UsageEntry; priced: boolean };
+
+/** One event of a run's log, as the line a log file would hold, with no
+ *  line break at its end. `traceId` is the run's that logged it. */
+export type LogLineEvent = { traceId: string; line: string };
 
 export type CallbackMap = {
   onAgentStart: {
@@ -107,6 +117,17 @@ export type CallbackMap = {
    *  tied to failures: when calls run at once, two events can't be matched
    *  to their two failures. To act on one call, read its Failure. */
   onLLMError: LLMErrorEvent;
+  /** Something was paid for: a model call, an embedding, an image, speech,
+   *  or a charge code added. Called as it is counted, before a guard it
+   *  trips ends the run, and also for what a child process or a connected
+   *  agent spent. So the events add up to what the run spent. Never
+   *  forwarded: each run up the chain counts the spend itself. From
+   *  TypeScript only. */
+  onUsage: UsageEvent;
+  /** A line was written to the run's log. Called only when logging is on,
+   *  and also for the lines of a child process and of a connected agent
+   *  that granted the `parent` scope. From TypeScript only. */
+  onLog: LogLineEvent;
   onStream: StreamSource & StreamEvent;
   onTrace: TraceEvent;
   /** One statement checkpoint on the top-level stack, fired from `debugStep`
@@ -154,6 +175,29 @@ export type CallbackReturn<K extends keyof CallbackMap> = void;
 export type AgencyCallbacks = {
   [K in keyof CallbackMap]?: (data: CallbackMap[K]) => void | Promise<void>;
 };
+
+/** Tells a listener TypeScript passed of something, at once and with no run.
+ *  It waits for nothing, and nothing the listener does can fail the work
+ *  that told it: what it throws or rejects with is a warning on the
+ *  console, which names `name`. */
+export function tellListener<T>(
+  name: string,
+  listener: ((data: T) => unknown) | undefined,
+  data: T,
+): void {
+  if (listener === undefined) {
+    return;
+  }
+  const warn = (error: unknown) =>
+    console.warn(
+      `[agency] ${name} failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  try {
+    void Promise.resolve(listener(data)).catch(warn);
+  } catch (error) {
+    warn(error);
+  }
+}
 
 /** One callbacks object that calls `first`'s hook and then `second`'s for
  *  every event either has a hook for. An attached debugger uses it to add
@@ -216,7 +260,7 @@ export function isInsideCallback(run: Run): boolean {
 // register callbacks that fire alongside user-provided callbacks.
 const _globalHooks: Partial<Record<keyof CallbackMap, Array<(data: any) => any>>> = {};
 
-export function registerGlobalHook<K extends keyof CallbackMap>(
+export function registerGlobalHook<K extends Exclude<keyof CallbackMap, TypescriptOnlyCallback>>(
   name: K,
   fn: (data: CallbackMap[K]) => void | Promise<void>,
 ): void {

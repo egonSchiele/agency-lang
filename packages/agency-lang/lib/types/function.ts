@@ -277,9 +277,22 @@ export const VALID_CALLBACK_NAMES = [
   "onLLMRetry",
   "onLLMTimeout",
   "onLLMError",
+  "onUsage",
+  "onLog",
 ] as const;
 
 export type CallbackName = (typeof VALID_CALLBACK_NAMES)[number];
+
+/** The callbacks only TypeScript can pass, in the `callbacks` option.
+ *  `callback()` refuses these in Agency code: the places they are called
+ *  from have no run to call an Agency body under, and an Agency body that
+ *  hears of each log line would log lines of its own. */
+export const TYPESCRIPT_ONLY_CALLBACKS = [
+  "onUsage",
+  "onLog",
+] as const satisfies readonly CallbackName[];
+
+export type TypescriptOnlyCallback = (typeof TYPESCRIPT_ONLY_CALLBACKS)[number];
 
 /** The keywords that set a marker on a `def`, in the order the formatter
  *  prints them. The parser accepts them in any order. */

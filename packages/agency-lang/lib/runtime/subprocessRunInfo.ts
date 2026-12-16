@@ -41,6 +41,33 @@ export type SubprocessRunInfo = {
   /** Whether the parent's run is under a policy (`isUnderPolicy`), whose
    * handlers also answer this child's questions. */
   underPolicy?: boolean;
+  /** Whether anyone above this child gets its log lines. The child writes
+   * its log file itself, so it sends the lines only when this is true. */
+  sendLog?: boolean;
+};
+
+/** Identity the child adopts, carried on both startup instructions: the
+ * parent's runId (one trace across processes and pause/resume cycles), a
+ * stable per-logical-child session id, the parent's subprocessRun span id
+ * for span nesting, the child's nesting depth, the tightest ancestor
+ * depth cap, and the trusted modules the child may compile against. The
+ * bootstrap makes the child's `SubprocessRunInfo` from it. */
+export type SubprocessIdentity = {
+  runId?: string;
+  subprocessSessionId?: string;
+  spanContext?: string;
+  depth?: number;
+  maxDepth?: number;
+  /** This process's own list when the child's program loads a trusted
+   *  module, and empty otherwise (`trustedModulesForChild`); a child never
+   *  widens it. Rebuilt from the parent on every segment, run and resume
+   *  alike, never read from a checkpoint. See docs/dev/runtime/trusted-modules.md. */
+  trustedModules?: TrustedModules[];
+  /** Whether the parent's run is under a policy (`isUnderPolicy`). */
+  underPolicy?: boolean;
+  /** Whether the parent's run has anyone to give a log line to
+   *  (`logReceivers`). */
+  sendLog?: boolean;
 };
 
 /** Whether this process is a forked Agency subprocess (AGENCY_IPC=1 is set

@@ -9,9 +9,9 @@
 // delta lost attribution, and (4) relays the delta upward — then, after it, one
 // incompleteness marker on the first meter transition — when the run has a
 // parent (`parentOf`: the one its invocation named, or the parent process of
-// a subprocess). Because all four happen together, "authoritative cost"
-// never depends on execution topology: the same charge counts identically
-// in-process and in a child.
+// a subprocess), and (5) tells the caller's `onUsage`. Because they happen
+// together, "authoritative cost" never depends on execution topology: the
+// same charge counts identically in-process and in a child.
 
 import type { PromptResult } from "smoltalk";
 import type { RuntimeContext } from "./state/context.js";
@@ -27,6 +27,7 @@ import {
   sendInvocationUsageToParent,
   sendInvocationUsageIncompleteToParent,
 } from "./costTelemetry.js";
+import { tellListener, type UsageEvent } from "./hooks.js";
 import { parentOf } from "./runParent.js";
 
 type AccountingTarget = {
@@ -55,6 +56,22 @@ function recordUsageDelta(target: AccountingTarget, delta: NormalizedDelta): voi
   if (overflowTransition || attributionTransition) {
     sendInvocationUsageIncompleteToParent(target.ctx.statelogClient, parent);
   }
+  const event = usageEventOf(delta);
+  if (event !== null) {
+    tellListener("onUsage", target.ctx.callbacks.onUsage, event);
+  }
+}
+
+/** What `onUsage` is told of `delta`, or null for an attempt that never
+ *  resolved, which has no entry and no cost. A child's charge that lost its
+ *  entry on the way is told as one code added, so no money goes untold. */
+function usageEventOf(delta: NormalizedDelta): UsageEvent | null {
+  const { cost, tokens } = delta;
+  const priced = delta.unpricedCallCount === 0;
+  if (delta.entry !== undefined) {
+    return { entry: delta.entry, priced };
+  }
+  return cost.totalCost > 0 ? { entry: { kind: "manual", model: "", cost, tokens }, priced } : null;
 }
 
 /** Record one domain observation (a provider outcome or a manual charge) against

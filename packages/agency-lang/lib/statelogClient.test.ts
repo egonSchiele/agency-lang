@@ -121,6 +121,55 @@ describe("StatelogClient", () => {
     });
   });
 
+  describe("receivers", () => {
+    it("get each event's line, with no host and no log file", async () => {
+      const lines: string[] = [];
+      const client = fileClient("", {
+        logFile: undefined,
+        receivers: () => [({ line }) => lines.push(line)],
+      });
+      await client.debug("hello", {});
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).not.toContain("\n");
+      expect(JSON.parse(lines[0])).toMatchObject({
+        trace_id: "test-trace",
+        data: { message: "hello" },
+      });
+    });
+
+    it("get the line the log file holds", async () => {
+      const file = newLogFile("receivers");
+      const lines: string[] = [];
+      const client = fileClient(file, { receivers: () => [({ line }) => lines.push(line)] });
+      await client.debug("hello", {});
+      expect(fs.readFileSync(file, "utf-8")).toBe(`${lines[0]}\n`);
+    });
+
+    // Reading `data` is what building the line does.
+    it("cost nothing when there are none and nothing else to write to", async () => {
+      let read = false;
+      const data = {
+        get value() {
+          read = true;
+          return 1;
+        },
+      };
+      await fileClient("", { logFile: undefined, receivers: () => [] }).debug("hello", data);
+      expect(read).toBe(false);
+    });
+
+    it("get nothing when observability is off", async () => {
+      const lines: string[] = [];
+      const client = fileClient("", {
+        logFile: undefined,
+        observability: false,
+        receivers: () => [({ line }) => lines.push(line)],
+      });
+      await client.debug("hello", {});
+      expect(lines).toEqual([]);
+    });
+  });
+
   describe("promptCompletion audio-token hygiene", () => {
     it("strips audio-token fields from the echoed completion.usage in the serialized payload", async () => {
       const file = newLogFile("prompt-audio");

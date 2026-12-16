@@ -64,7 +64,8 @@ export type CallerParentsConfig = {
 };
 
 /** The callback names in an `x-agency-callbacks` header, or undefined for
- *  a request with no such header, which is sent every callback. */
+ *  a request with no such header, which is sent every callback but
+ *  `onLog`. */
 function namedCallbacks(header: string | undefined): string[] | undefined {
   if (header === undefined) {
     return undefined;

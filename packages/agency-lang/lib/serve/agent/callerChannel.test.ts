@@ -8,6 +8,7 @@ import {
 import { sendInterruptOn } from "../../runtime/ipcChild.js";
 import {
   CALLER_DID_NOT_ANSWER,
+  UNSENT_LOG_MAX_BYTES,
   UNSENT_MAX_BYTES,
   createCallerChannels,
   streamEnd,
@@ -220,6 +221,23 @@ describe("the channel between a served run and its caller", () => {
       unsent = 0;
       channel.parent.send({ type: "callback", name: "onToolCallEnd", data: {} });
       expect(lines.map((line) => line.name)).toEqual(["onToolCallEnd"]);
+    });
+
+    // Log lines share the reply with the events the caller shows.
+    it("drops a log line before any other callback", () => {
+      const { channel, lines } = setUp({
+        unsentBytes: () => UNSENT_LOG_MAX_BYTES + 1,
+        callbacks: ["onLog", "onToolCallStart"],
+      });
+      channel.parent.send({ type: "callback", name: "onLog", data: { traceId: "t", line: "{}" } });
+      channel.parent.send({ type: "callback", name: "onToolCallStart", data: {} });
+      expect(lines.map((line) => line.name)).toEqual(["onToolCallStart"]);
+    });
+
+    it("wants the run's log only when the caller named onLog", () => {
+      expect(setUp({ callbacks: ["onLog"] }).channel.parent.wantsLog).toBe(true);
+      expect(setUp({ callbacks: ["onToolCallStart"] }).channel.parent.wantsLog).toBe(false);
+      expect(setUp().channel.parent.wantsLog).toBe(false);
     });
 
     it("still writes an interrupt while the caller has too much unread", () => {

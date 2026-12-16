@@ -123,6 +123,46 @@ The call's failure carries these fields in its `data`, except `model` and `provi
 - `code`: the provider's error code, such as OpenAI's `insufficient_quota`
 - `param`: the request field the provider blamed, when it named one
 
+### onUsage
+Called each time something is paid for: a model call, an embedding, an image, speech, or a charge your code adds. It is also called for what a [child process](/stdlib/agency#run) or a [connected agent](/guide/connecting-agents#running-an-agent-you-own-somewhere-else) spends.
+
+You can pass this one only from TypeScript, in the `callbacks` option:
+
+```ts
+let total = 0;
+const callbacks = {
+  onUsage: ({ entry, priced }) => {
+    total += entry.cost.totalCost;
+    if (!priced) {
+      console.log(`${entry.model} gave no price`);
+    }
+  },
+};
+```
+
+Use it to keep a total that is right however the run ends. `onLLMCallEnd` covers model calls only, and it isn't called for a connected agent's call that takes the run over its budget. `onUsage` is called for that charge too, before the run stops. Neither is called for a model call that was cancelled before it answered.
+
+- `entry`: what was paid for, as in the run's `usage.entries`. `kind` is `"completion"`, `"decision"`, `"embedding"`, `"image"`, `"transcription"`, `"speech"` or `"manual"`. It also has the `model`, the `cost` and the `tokens`.
+- `priced`: false when the provider gave no price, so `entry.cost` is 0. A price of 0 counts as a price.
+
+### onLog
+Called with each line of the run's [log](/cli/logs), as it is written. It is also called for the lines of a child process, and for those of a connected agent that gave you the `parent` scope.
+
+You can pass this one only from TypeScript. Nothing is sent unless logging is on (`"observability": true` in `agency.json`). For a connected agent's lines, logging must be on where that agent runs. No log file is needed.
+
+```ts
+import { appendFileSync } from "node:fs";
+
+const callbacks = {
+  onLog: ({ line }) => appendFileSync("all-runs.jsonl", line + "\n"),
+};
+```
+
+- `traceId`: the trace id of the run that wrote the line. A connected agent's run has an id of its own, which starts with yours.
+- `line`: the event as JSON, as a log file would hold it, with no line break at the end
+
+A line can be lost when a connected agent's connection drops or is very slow.
+
 ### onOAuthRequired
 Called when an MCP server needs OAuth authorization before it can be used.
 

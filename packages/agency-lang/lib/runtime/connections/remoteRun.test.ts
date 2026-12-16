@@ -194,6 +194,43 @@ describe("runRemote", () => {
     expect(ctx.stateStack.localCost).toBe(0.5);
   });
 
+  it("tells the caller's onUsage of each charge once, the one that trips a guard too", async () => {
+    const { run, ctx } = callerOn({
+      "POST /call/greet": {
+        status: 200,
+        chunks: asLines([usage(0.05), usage(0.2)]),
+        staysOpen: true,
+      },
+    });
+    const told: number[] = [];
+    ctx.callbacks.onUsage = ({ entry }) => {
+      told.push(entry.cost.totalCost);
+    };
+    ctx.stateStack.guards.push(new CostGuard(0.1));
+    const error = await runRemote(run, held, greet).catch((thrown) => thrown);
+    expect(isGuardExceededError(error)).toBe(true);
+    expect(told).toEqual([0.05, 0.2]);
+  });
+
+  it("gives the caller's onLog the lines of the other agent's run, in order", async () => {
+    const line = (text: string) => ({
+      type: "callback",
+      name: "onLog",
+      data: { traceId: "run-of-the-caller-abcdefghij", line: text },
+    });
+    const { run, ctx, seen } = callerOn({
+      "POST /call/greet": stream([line("one"), line("two"), line("three"), result("ok")]),
+    });
+    const told: string[] = [];
+    ctx.callbacks.onLog = (event) => {
+      told.push(event.line);
+    };
+    await runRemote(run, held, greet);
+    await settle();
+    expect(told).toEqual(["one", "two", "three"]);
+    expect(seen[0].headers["x-agency-callbacks"]).toBe("onLog");
+  });
+
   it("drops the request when the spend trips a guard of the caller", async () => {
     const { run, ctx, seen } = callerOn({
       "POST /call/greet": { status: 200, chunks: asLines([usage(0.2)]), staysOpen: true },
@@ -351,5 +388,15 @@ describe("callbacksToAskFor", () => {
     const { ctx } = callerOn({});
     ctx.parent = { send: () => {}, onMessage: () => () => {} };
     expect(callbacksToAskFor(ctx)).toBeUndefined();
+  });
+
+  // A request that names no callbacks is sent no log lines.
+  it("names every callback, onLog too, when the run's parent wants its log", () => {
+    const { ctx } = callerOn({});
+    ctx.parent = { send: () => {}, onMessage: () => () => {}, wantsLog: true };
+    const names = callbacksToAskFor(ctx) ?? [];
+    expect(names).toContain("onLog");
+    expect(names).toContain("onToolCallStart");
+    expect(names).not.toContain("onUsage");
   });
 });

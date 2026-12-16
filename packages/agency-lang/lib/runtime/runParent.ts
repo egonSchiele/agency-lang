@@ -8,7 +8,7 @@
 
 import { defaultHost } from "#default-host";
 import type { ParentChannel } from "../host/host.js";
-import { isIpcMode } from "./subprocessRunInfo.js";
+import { getSubprocessRunInfo, isIpcMode } from "./subprocessRunInfo.js";
 
 /** The channel to whatever this run reports to: the parent its
  *  invocation named, else the parent process, else null. */
@@ -17,4 +17,10 @@ export function parentOf(ctx: { parent?: ParentChannel }): ParentChannel | null 
     return ctx.parent;
   }
   return isIpcMode() ? defaultHost().system.parentChannel() : null;
+}
+
+/** Whether a run's parent asked for its log lines. A parent process cannot
+ *  say so on its channel, so it says so in its run instruction. */
+export function wantsLog(parent: ParentChannel): boolean {
+  return parent.wantsLog ?? getSubprocessRunInfo().sendLog === true;
 }

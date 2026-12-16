@@ -28,8 +28,10 @@ import {
   interruptLineSchema,
   interruptedLineSchema,
   isKnownScope,
+  isServedUnder,
   scopesReplySchema,
   scopesRequestSchema,
+  servedRunId,
   streamLineSchema,
   wireToolSchema,
   type CallReply,
@@ -284,6 +286,28 @@ describe("the lines of a stream", () => {
     expect(TRACE_ID_SHAPE.test("../x")).toBe(false);
     expect(TRACE_ID_SHAPE.test("a".repeat(65))).toBe(false);
     expect(STREAM_LINE_MAX_BYTES).toBe(8 * 1024 * 1024);
+  });
+});
+
+describe("isServedUnder", () => {
+  const caller = "caller-trace";
+  const served = servedRunId(caller, "abcde-ghij") ?? "";
+  const servedBelow = servedRunId(served, "0123456789") ?? "";
+
+  it("is true for a run the caller started, and for a run that one started", () => {
+    expect(isServedUnder(served, caller)).toBe(true);
+    expect(isServedUnder(servedBelow, served)).toBe(true);
+    expect(isServedUnder(servedBelow, caller)).toBe(true);
+  });
+
+  it("is false for the run itself, a run above it, and any other", () => {
+    expect(isServedUnder(caller, caller)).toBe(false);
+    expect(isServedUnder(served, servedBelow)).toBe(false);
+    expect(isServedUnder(served, "other-trace")).toBe(false);
+    // Only starts the same.
+    expect(isServedUnder(`${caller}-short`, caller)).toBe(false);
+    expect(isServedUnder(`${caller}s-abcdefghij`, caller)).toBe(false);
+    expect(isServedUnder("", "")).toBe(false);
   });
 });
 

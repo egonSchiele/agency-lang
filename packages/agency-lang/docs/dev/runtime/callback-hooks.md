@@ -54,6 +54,24 @@ fire-and-forget, strips functions, and is a no-op outside IPC. The child still
 fires its own callbacks. Because a relayed event re-forwards upward, nesting
 works automatically.
 
+## `onUsage` and `onLog` are for TypeScript only
+
+`callback("onUsage")` and `callback("onLog")` are refused in Agency code
+(`TYPESCRIPT_ONLY_CALLBACKS`), and `registerGlobalHook` does not take them.
+The places they are called from have no run to call an Agency body under,
+and a body that hears of each log line would log lines of its own.
+
+So they do not go through `callHook`. `tellListener` (`hooks.ts`) calls the
+TS-passed function at once, waits for nothing, and turns what it throws
+into a warning. `onJobStarted` is told the same way.
+
+- **`onUsage`** is called at the end of `recordUsageDelta`, the one place
+  every charge is counted, before any guard is checked. It is never
+  forwarded: each run up the chain counts a child's charge itself, from the
+  `invocationUsage` message, and calls its own `onUsage` then.
+- **`onLog`** is called by the run's log client. See "Log lines to a
+  callback" in `docs/dev/hosting/statelog.md`.
+
 ## TS-passed callbacks last for one call
 
 The callbacks a TypeScript caller gives a node live on that call's execution

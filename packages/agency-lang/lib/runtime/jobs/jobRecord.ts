@@ -7,7 +7,8 @@
 import path from "#path";
 import { z } from "zod";
 
-import type { Host, Root, RunResult } from "../../host/host.js";
+import type { Host, Root, RunResult, ShellSandbox } from "../../host/host.js";
+import { RERUN, blockedSitesNote, sandboxNote } from "../../host/sandboxNotes.js";
 import { agencyHomeDir } from "../agencyHome.js";
 
 export const RECORD_FILE = "record.json";
@@ -41,7 +42,28 @@ export type JobStart = {
   /** The working directory. */
   cwd: string;
   maxMs: number;
+  /** The shell sandbox the command runs in, or null to run outside one.
+   *  Outside when left out. */
+  sandbox?: ShellSandbox | null;
 };
+
+/** `ShellSandbox`, as a job's record holds it. The runner is a process of
+ *  its own and builds its host from this, so the record carries the whole
+ *  sandbox and not a pointer to the starter's. */
+const ShellSandboxSchema = z
+  .object({
+    writable: z.array(z.string()),
+    protected: z.array(z.string()),
+    pinned: z.array(z.string()),
+    unreadable: z.array(z.string()),
+    readable: z.array(z.string()),
+    hidden: z.array(z.string()),
+    environment: z.record(z.string(), z.string()),
+    hosts: z.array(z.string()).optional(),
+    localPorts: z.boolean().optional(),
+    certificateService: z.boolean().optional(),
+  })
+  .strict();
 
 /** Characters of each stream a reader has already been given. */
 export type ReadPositions = { stdout: number; stderr: number };
@@ -59,6 +81,9 @@ export type JobSummary = {
   endedAt: number | null;
   /** The job has ended and no read has returned its final state yet. */
   unread: boolean;
+  /** The sites the sandbox refused the job because they are not on its
+   *  list (`JobRecord.blockedSites`). Absent when it was refused none. */
+  blockedSites?: string[];
 };
 
 const pid = z.number().int().min(MIN_PID);
@@ -95,6 +120,15 @@ export const JobRecordSchema = z
      *  beside its id. A run acts on a job only when the two match, so an id
      *  added to an edited checkpoint reaches no one else's job. */
     token: z.string(),
+    /** The sandbox the command runs in. Null or absent: outside one. A
+     *  record written before jobs could be sandboxed has none. */
+    sandbox: ShellSandboxSchema.nullable().optional(),
+    /** The sites the sandbox's proxy refused the command because they are
+     *  not on its list, written when the job ends. A field of its own, so
+     *  the program that started the job can show them without reading
+     *  them out of `note`: the runner's host is another process, and its
+     *  `onSandboxBlocked` reaches no one. Absent: none. */
+    blockedSites: z.array(z.string()).optional(),
   })
   .strict();
 
@@ -237,7 +271,13 @@ function recordText(record: JobRecord): string {
   return JSON.stringify(record, null, 2) + "\n";
 }
 
-export type Ending = { state: JobState; exitCode: number | null; note: string };
+export type Ending = {
+  state: JobState;
+  exitCode: number | null;
+  note: string;
+  /** `JobRecord.blockedSites`. */
+  blockedSites?: string[];
+};
 
 /** The job's state in words: "running", "exit 0", "stopped", "timed out".
  *  The one place a state becomes text. */
@@ -270,6 +310,29 @@ export function endingOf(result: RunResult, capBytes: number): Ending {
     return { state: "stopped", exitCode: result.exitCode, note: "" };
   }
   return { state: "ended", exitCode: result.exitCode, note: "" };
+}
+
+/** `ending`, with what a sandboxed job's reader needs to know added to
+ *  its note. A job returns "started" at once and fails later, in its log,
+ *  where a foreground command's sandbox note never appears. So a job that
+ *  exited with an error says it ran in the sandbox and how to start it
+ *  outside, and any job the proxy refused a site names the site. A job
+ *  outside a sandbox gets its ending as it is. */
+export function sandboxedEnding(args: {
+  ending: Ending;
+  sandbox: ShellSandbox | null;
+  blockedSites: string[];
+}): Ending {
+  const { ending, sandbox, blockedSites } = args;
+  if (sandbox === null) return ending;
+  const failed = ending.state === "ended" && ending.exitCode !== 0;
+  const notes = [
+    ending.note,
+    blockedSites.length === 0 ? "" : blockedSitesNote(blockedSites),
+    failed ? sandboxNote(sandbox, RERUN.job) : "",
+  ].filter((note) => note !== "");
+  const noted = { ...ending, note: notes.join(" ") };
+  return blockedSites.length === 0 ? noted : { ...noted, blockedSites };
 }
 
 function describeBytes(bytes: number): string {

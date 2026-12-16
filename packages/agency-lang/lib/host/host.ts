@@ -314,7 +314,31 @@ export type ShellSandbox = {
   /** Variables the command runs with, over its own. They point tools away
    *  from what the sandbox blocks, such as a cache under the home folder. */
   environment: Record<string, string>;
+  /** The sites the command may reach, through the host's proxy: a name,
+   *  `*.name` for its subdomains, or `name:port` for a port other than 80
+   *  and 443. Empty or left out: no network. Read it with `sandboxHosts`. */
+  hosts?: string[];
+  /** Whether the command may open ports on this computer and reach the
+   *  ones that are open, its own and every other program's. Not when left
+   *  out. */
+  localPorts?: boolean;
+  /** Whether the command may ask the Mac's certificate service to check
+   *  a certificate. A tool that uses the Mac's own certificate store, as
+   *  pnpm 12 does, cannot open an https connection without it. Not when
+   *  left out, because it is a way around `hosts`: the service fetches a
+   *  missing issuer from an address written in the certificate, the
+   *  command can write the certificate, and the service is outside the
+   *  sandbox. So a command can send data in an address to any site, or a
+   *  GET to a local service. Turn it on only where that is acceptable. */
+  certificateService?: boolean;
 };
+
+/** The sites a sandbox's commands may reach. The network fields are
+ *  optional so that a sandbox written before they existed, by a program
+ *  that names every field, still means what it meant: no network. */
+export function sandboxHosts(sandbox: ShellSandbox): string[] {
+  return sandbox.hosts ?? [];
+}
 
 export type RunOptions = {
   /** The working directory; the host's own when left out. */
@@ -357,6 +381,11 @@ export type RunResult = {
   timedOut: boolean;
   /** The child was killed because `signal` fired. */
   aborted: boolean;
+  /** The sites the sandbox's proxy refused while the child ran: ones not
+   *  on its list. Absent for a run outside a sandbox, or one that was
+   *  refused none. Another sandboxed command running at the same moment
+   *  with the same list can add a site here. */
+  blockedSites?: string[];
 };
 
 /** A child that was started and is still running. */

@@ -1,4 +1,5 @@
 import type { Command, Host, RunOptions, RunResult } from "../host/host.js";
+import { blockedSitesNote } from "../host/sandboxNotes.js";
 import { AgencyCancelledError, isAbortError, readCause } from "../runtime/errors.js";
 
 /**
@@ -138,7 +139,23 @@ export async function abortableShell(
   );
 }
 
+/** The result a stdlib caller gets, with the sites the sandbox blocked
+ *  named at the end of standard error. They go here, in the one place
+ *  every sandboxed command's result passes, so a tool, Safe Bash and a
+ *  failed job's reader all show them without each adding its own. */
 function spawnResultOf(
+  command: string,
+  options: AbortableSpawnOptions,
+  result: RunResult,
+): SpawnResult {
+  const made = plainSpawnResult(command, options, result);
+  const blocked = result.blockedSites ?? [];
+  if (blocked.length === 0) return made;
+  const before = made.stderr === "" || made.stderr.endsWith("\n") ? "" : "\n";
+  return { ...made, stderr: `${made.stderr}${before}${blockedSitesNote(blocked)}\n` };
+}
+
+function plainSpawnResult(
   command: string,
   options: AbortableSpawnOptions,
   result: RunResult,

@@ -265,6 +265,7 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
   "tool lists that ask the host whether it has a shell sandbox, which runs nothing": [
     "agents/lib/toolkits.agency: shellTools",
     "agents/lib/toolkits.agency: codingFileAndShellTools",
+    "agents/lib/toolkits.agency: jobTools",
     "agents/coding.agency: buildTools",
     "agents/verifier.agency: buildTools",
     "agents/agency/verifier.agency: buildTools",

@@ -307,7 +307,18 @@ export def jobTools(commandJudge: CommandJudge | null = null, limits: FileLimits
   @param commandJudge - A decision model that may refuse a command too complex to review, or null for none
   @param limits - File limits to bind on startJob, or null for none
   """
-  return [limited(startJob.partial(commandJudge: commandJudge), limits), jobOutput, stopJob]
+  return [modelStartJob(commandJudge, limits), jobOutput, stopJob]
+}
+
+// startJob as a model gets it. `outsideSandbox` is bound to "" when the
+// host has no shell sandbox, as `modelSafeBash` binds it, so the model sees
+// it only when there is a sandbox to leave.
+def modelStartJob(commandJudge: CommandJudge | null, limits: FileLimits | null): any {
+  const bound = limited(startJob.partial(commandJudge: commandJudge), limits)
+  if (_hasShellSandbox()) {
+    return bound
+  }
+  return bound.partial(outsideSandbox: "")
 }
 
 /** Add these when an agent enables `spillToolResultsOver` and has neither

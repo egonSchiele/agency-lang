@@ -216,7 +216,7 @@ export type JobHandle = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8047))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8054))
 
 ### ShellStart
 
@@ -231,7 +231,7 @@ export type ShellStart =
   | { ran: "foreground"; output: string }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8056))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8063))
 
 ### CommandJudge
 
@@ -251,7 +251,7 @@ export type CommandJudge = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8187))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8204))
 
 ## Constants
 
@@ -828,6 +828,7 @@ startJob(
   cwd: string = "",
   maxMinutes: number = 60,
   commandJudge: CommandJudge | null = null,
+  outsideSandbox: string = "",
   allowedDirs: string[] = [],
   allowedFiles: string[] = [],
   disallowedDirs: string[] = [],
@@ -845,6 +846,7 @@ Start a shell command in the background and return its job id at once, while the
 | cwd | `string` | "" | Working directory, defaulting to the agent directory or the process directory. |
 | maxMinutes | `number` | 60 | Minutes the job may run before it is stopped, at most 720. |
 | commandJudge | `CommandJudge \| null` | null | A decision model that may refuse a command too complex to review, or null for none. |
+| outsideSandbox | `string` | "" | Why this must run outside the sandbox; leave empty to run inside it. |
 | allowedDirs | `string[]` | [] | Folders every file the line touches must be in. |
 | allowedFiles | `string[]` | [] | Files the line may touch. |
 | disallowedDirs | `string[]` | [] | Folders the line may not touch. |
@@ -856,7 +858,7 @@ Start a shell command in the background and return its job id at once, while the
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8014))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8019))
 
 ### startShellJob
 
@@ -868,6 +870,7 @@ startShellJob(
   maxMinutes: number = 60,
   foreground: boolean = true,
   commandJudge: CommandJudge | null = null,
+  outsideSandbox: string = "",
   allowedDirs: string[] = [],
   allowedFiles: string[] = [],
   disallowedDirs: string[] = [],
@@ -887,6 +890,7 @@ Start a shell command as a detached job, after asking the approvals running it i
 | maxMinutes | `number` | 60 | Minutes the job may run before it is stopped, at most 720. |
 | foreground | `boolean` | true | Whether a command that cannot be a job runs in the foreground. |
 | commandJudge | `CommandJudge \| null` | null | A decision model that may refuse a command too complex to review, or null for none. |
+| outsideSandbox | `string` | "" | Why this must run outside the sandbox; leave empty to run inside it. |
 | allowedDirs | `string[]` | [] | Folders every file the line touches must be in. |
 | allowedFiles | `string[]` | [] | Files the line may touch. |
 | disallowedDirs | `string[]` | [] | Folders the line may not touch. |
@@ -898,4 +902,4 @@ Start a shell command as a detached job, after asking the approvals running it i
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8061))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash.agency#L8068))

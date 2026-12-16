@@ -10,7 +10,7 @@ import type { ShellSandbox } from "../host.js";
 import { browserHost } from "../browserHost.js";
 import { memoryHost } from "../memoryHost.js";
 import { nodeHost } from "./nodeHost.js";
-import { sandboxedEnvironment } from "./nodeSubprocess.js";
+import { proxyVariables, sandboxedEnvironment } from "./nodeSubprocess.js";
 import { SANDBOX_EXEC } from "./seatbelt.js";
 
 const mac = process.platform === "darwin" && existsSync(SANDBOX_EXEC);
@@ -25,6 +25,8 @@ const sandbox: ShellSandbox = {
   readable: [],
   hidden: [],
   environment: { SANDBOX_TOOL_SETTING: "inside" },
+  hosts: [],
+  localPorts: false,
 };
 
 afterAll(() => {
@@ -83,6 +85,56 @@ describe("a host's shell sandbox", () => {
       script: `echo hi > ${outside}/c.txt`,
     });
     expect(free.exitCode).toBe(0);
+  });
+
+  // The site is refused before its name is looked up, so nothing here
+  // reaches the network.
+  it.skipIf(!mac)(
+    "a sandbox with sites names the ones it refused, in the result and to the host",
+    { timeout: 20_000 },
+    async () => {
+      const told: string[] = [];
+      const host = nodeHost({
+        cwd: dir,
+        sandbox: { ...sandbox, hosts: ["listed.test"] },
+        onSandboxBlocked: (site) => told.push(site),
+      });
+      const refused = await host.subprocess.run(
+        { kind: "shell", script: "curl -sS -m 5 http://elsewhere.test/; echo $HTTPS_PROXY" },
+        { sandboxed: true },
+      );
+      expect(refused.stdout).toContain("The sandbox may not reach elsewhere.test.");
+      expect(refused.stdout).toMatch(/http:\/\/127\.0\.0\.1:\d+/);
+      expect(refused.blockedSites).toEqual(["elsewhere.test"]);
+      expect(told).toEqual(["elsewhere.test"]);
+      // A command that was refused nothing says nothing.
+      const quiet = await host.subprocess.run(
+        { kind: "shell", script: "echo hi" },
+        { sandboxed: true },
+      );
+      expect(quiet.blockedSites).toBeUndefined();
+      expect(told).toEqual(["elsewhere.test"]);
+    },
+  );
+
+  it.skipIf(!mac)("a sandbox with no sites gets no proxy", async () => {
+    const host = nodeHost({ cwd: dir, sandbox });
+    const ran = await host.subprocess.run(
+      { kind: "shell", script: 'echo "proxy=[$HTTPS_PROXY]"' },
+      { sandboxed: true, env: { PATH: process.env.PATH ?? "" } },
+    );
+    expect(ran.stdout).toBe("proxy=[]\n");
+  });
+
+  it("sends a sandboxed command's requests to the proxy, and its own servers past it", () => {
+    expect(proxyVariables(null)).toEqual({});
+    const variables = proxyVariables(4321);
+    for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "https_proxy"]) {
+      expect(variables[name]).toBe("http://127.0.0.1:4321");
+    }
+    expect(variables.NO_PROXY).toBe("localhost,127.0.0.1,::1");
+    expect(variables.no_proxy).toBe(variables.NO_PROXY);
+    expect(variables.NODE_USE_ENV_PROXY).toBe("1");
   });
 
   it.skipIf(!mac)("a sandboxed program runs in the sandbox too", async () => {

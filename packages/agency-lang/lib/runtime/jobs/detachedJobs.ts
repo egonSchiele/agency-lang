@@ -101,6 +101,7 @@ export async function launchJob(host: Host, start: JobStart): Promise<JobRecord>
     commandPid: null,
     commandStartedAt: null,
     token: hexOf(host.random.bytes(TOKEN_BYTES)),
+    sandbox: start.sandbox ?? null,
   });
   let runner: { pid: number };
   try {

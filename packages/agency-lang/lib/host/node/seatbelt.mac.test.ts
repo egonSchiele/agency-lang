@@ -20,6 +20,8 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ShellSandbox } from "../host.js";
+import { definedVariables, proxyVariables } from "./nodeSubprocess.js";
+import { startSandboxProxy, type SandboxProxy } from "./sandboxProxy.js";
 import { SANDBOX_EXEC, sandboxedTarget } from "./seatbelt.js";
 import { shellSandboxFor } from "./shellSandbox.js";
 
@@ -436,6 +438,161 @@ describe.skipIf(!isMac)("the real sandbox", () => {
     expectBlocked(ran, "Operation not permitted");
     expect(ran.out + ran.err).not.toContain("The agent has no identities");
     expect(ran.out).not.toMatch(/SHA256:|MD5:/);
+  });
+});
+
+// The network fields, in the real sandbox. The proxy refuses this
+// computer's own addresses, and the test's site is on loopback, so the
+// proxy is told the site's name resolves there and to let that through.
+describe.skipIf(!isMac)("the real sandbox, with sites and local ports", () => {
+  let place: Fixture;
+  let site: http.Server;
+  let sitePort: number;
+  let proxy: SandboxProxy;
+  let requests: string[];
+  const node = JSON.stringify(process.execPath);
+
+  /** Runs `script` in the sandbox with these network fields, through the
+   *  test's proxy when it has sites, with the variables a host sets. */
+  function inSandbox(
+    script: string,
+    fields: { hosts: boolean; localPorts: boolean },
+  ): Promise<Ran> {
+    const sandbox: ShellSandbox = {
+      ...place.sandbox,
+      hosts: fields.hosts ? [`site.test:${sitePort}`] : [],
+      localPorts: fields.localPorts,
+    };
+    const proxyPort = fields.hosts ? proxy.port : null;
+    const target = sandboxedTarget({ file: "/bin/bash", args: ["-c", script] }, sandbox, proxyPort);
+    const env = { ...definedVariables(process.env), ...proxyVariables(proxyPort) };
+    return new Promise((resolve, reject) => {
+      const child = spawn(target.file, target.args, {
+        cwd: place.folder,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: 15_000,
+      });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
+      child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
+      child.on("error", reject);
+      child.on("close", (code, signal) => {
+        if (code === null) reject(new Error(`killed by ${signal}: ${script}\n${err}`));
+        else resolve({ code, out, err });
+      });
+    });
+  }
+
+  /** A script that starts a server on a free loopback port, fetches
+   *  `/own` from it by name, prints the answer, and stops. */
+  const OWN_SERVER = [
+    `${node} -e '`,
+    'const http = require("http");',
+    'const server = http.createServer((q, r) => r.end("own server"));',
+    "server.listen(0, () => {",
+    "  const port = server.address().port;",
+    '  require("child_process").execFile("curl", ["-sS", "-m", "5", `http://localhost:${port}/own`],',
+    "    (error, out, err) => { console.log(out + err); server.close(); process.exit(error ? 1 : 0); });",
+    "});",
+    'server.on("error", (error) => { console.log(error.message); process.exit(1); });',
+    "'",
+  ].join("\n");
+
+  beforeAll(async () => {
+    place = fixture("net");
+    requests = [];
+    site = http.createServer((request, response) => {
+      requests.push(request.url ?? "");
+      response.end("from the site\n");
+    });
+    await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+    sitePort = (site.address() as AddressInfo).port;
+    proxy = await startSandboxProxy([`site.test:${sitePort}`], {
+      resolve: async () => ["127.0.0.1"],
+      refusesAddress: () => false,
+    });
+  });
+
+  afterAll(async () => {
+    await proxy?.close();
+    await new Promise((resolve) => site?.close(resolve));
+    if (place !== undefined) rmSync(place.root, { recursive: true, force: true });
+  });
+
+  it("reaches a listed site through the proxy", { timeout: TIMEOUT }, async () => {
+    const ran = await inSandbox(`curl -sS -m 5 http://site.test:${sitePort}/listed`, {
+      hosts: true,
+      localPorts: false,
+    });
+    expect(ran).toMatchObject({ code: 0, out: "from the site\n" });
+    expect(requests).toContain("/listed");
+  });
+
+  it("is refused a site that is not on the list, by name", { timeout: TIMEOUT }, async () => {
+    const startedAt = Date.now();
+    const ran = await inSandbox("curl -sS -m 5 http://elsewhere.test/", {
+      hosts: true,
+      localPorts: false,
+    });
+    expect(ran.out).toContain("The sandbox may not reach elsewhere.test.");
+    expect(proxy.blockedSince(startedAt)).toEqual(["elsewhere.test"]);
+  });
+
+  it("is refused an https site that is not on the list", { timeout: TIMEOUT }, async () => {
+    const ran = await inSandbox("curl -sS -m 5 https://elsewhere.test/", {
+      hosts: true,
+      localPorts: false,
+    });
+    expectBlocked(ran, "403");
+  });
+
+  it("cannot reach the site without the proxy", { timeout: TIMEOUT }, async () => {
+    const before = requests.length;
+    const ran = await inSandbox(`curl -sS -m 5 --noproxy '*' http://127.0.0.1:${sitePort}/direct`, {
+      hosts: true,
+      localPorts: false,
+    });
+    expectBlocked(ran, "Couldn't connect");
+    expect(requests.length).toBe(before);
+  });
+
+  it("cannot reach an outside address without the proxy", { timeout: TIMEOUT }, async () => {
+    const ran = await inSandbox("curl -sS -m 5 --noproxy '*' http://1.1.1.1", {
+      hosts: true,
+      localPorts: true,
+    });
+    expectBlocked(ran, "Couldn't connect");
+  });
+
+  it("cannot open a port with local ports off", { timeout: TIMEOUT }, async () => {
+    const ran = await inSandbox(OWN_SERVER, { hosts: false, localPorts: false });
+    expectBlocked(ran, "EPERM");
+  });
+
+  it("starts a server and fetches from it with local ports on", { timeout: TIMEOUT }, async () => {
+    const ran = await inSandbox(OWN_SERVER, { hosts: false, localPorts: true });
+    expect(ran).toMatchObject({ code: 0, out: "own server\n" });
+  });
+
+  // Known and accepted: Seatbelt cannot tell a command's own ports from
+  // another program's, so the switch opens every local service.
+  it("reaches another local server with local ports on", { timeout: TIMEOUT }, async () => {
+    const ran = await inSandbox(`curl -sS -m 5 http://127.0.0.1:${sitePort}/other`, {
+      hosts: false,
+      localPorts: true,
+    });
+    expect(ran.out).toBe("from the site\n");
+  });
+
+  // Without NO_PROXY the request to its own server goes to the proxy,
+  // which refuses every address on this computer.
+  it("fetches its own server and a listed site with both on", { timeout: TIMEOUT }, async () => {
+    const both = { hosts: true, localPorts: true };
+    expect(await inSandbox(OWN_SERVER, both)).toMatchObject({ code: 0, out: "own server\n" });
+    const listed = await inSandbox(`curl -sS -m 5 http://site.test:${sitePort}/both`, both);
+    expect(listed).toMatchObject({ code: 0, out: "from the site\n" });
   });
 });
 

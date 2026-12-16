@@ -59,6 +59,9 @@ export type NodeHostOptions = {
    *  this is left out or null, or when this process cannot apply one
    *  (not macOS, or already in a sandbox). */
   sandbox?: ShellSandbox | null;
+  /** Called with each site the sandbox's proxy refused, once a sandboxed
+   *  command that tried it has ended. For a front-end to show. */
+  onSandboxBlocked?: (site: string) => void;
   /** Test-only: stands in for `canApplyProfile`. */
   sandboxProbe?: () => boolean;
 };
@@ -310,7 +313,8 @@ function systemIn(cwd: string): HostSystem {
 function subprocessFor(options: NodeHostOptions): HostSubprocess {
   const probe = options.sandboxProbe ?? canApplyProfile;
   const sandbox = options.sandbox != null && probe() ? options.sandbox : null;
-  const base = sandbox === null ? nodeSubprocess : subprocessWithSandbox(sandbox);
+  const base =
+    sandbox === null ? nodeSubprocess : subprocessWithSandbox(sandbox, options.onSandboxBlocked);
   return options.cwd === undefined ? base : subprocessIn(base, options.cwd);
 }
 

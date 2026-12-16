@@ -24,6 +24,18 @@ export type SandboxPlace = {
   searchPath: string;
   /** The git program; `git` when left out. A test names one that does not exist. */
   gitProgram?: string;
+} & SandboxNetwork;
+
+/** What a sandbox's commands may reach beyond its folders. */
+export type SandboxNetwork = {
+  /** The sites a command may reach (`ShellSandbox.hosts`). None when left out. */
+  hosts?: string[];
+  /** Whether a command may use local ports. Not when left out. */
+  localPorts?: boolean;
+  /** Whether a command may use the Mac's certificate service
+   *  (`ShellSandbox.certificateService`, which says what it costs). Not
+   *  when left out. */
+  certificateService?: boolean;
 };
 
 /** How long `git` and `getconf` get before they are given up on. */
@@ -76,7 +88,11 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   ];
   // An agent home in a temp folder would let a command rewrite its policy.
   if (writable.some((target) => isInside(agentHome, target))) return null;
+  const hosts = place.hosts ?? [];
   return {
+    hosts,
+    localPorts: place.localPorts ?? false,
+    certificateService: place.certificateService ?? false,
     writable,
     protected: repo.protected,
     pinned: repo.pinned,
@@ -89,8 +105,40 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
       ...pathEntriesUnder({ home, agentHome, searchPath: place.searchPath }),
       ...existing(TOOL_PATHS.map((tool) => path.join(home, tool))),
     ]),
-    environment: toolVariables(toolCache),
+    environment: {
+      ...toolVariables(toolCache),
+      ...(hosts.length === 0 ? {} : downloadVariables(toolCache)),
+    },
   };
+}
+
+/** A tool that downloads keeps a cache, under the home folder, which the
+ *  sandbox lets it read and not write. Each row moves one tool's cache to
+ *  a folder of its own in the sandbox's cache folder: the variable the
+ *  tool reads, and the folder's name. Supporting another tool is a row.
+ *
+ *  The global caches stay read-only on purpose. Programs outside the
+ *  sandbox run what is in them, so a writable one would let a sandboxed
+ *  command plant code that runs outside.
+ *
+ *  cargo is not here. `CARGO_HOME` moves its cache, but that folder also
+ *  holds cargo's `config.toml` (mirrors, private registries, build
+ *  flags), so a project that depends on it could build differently. */
+const DOWNLOAD_CACHES: { variable: string; folder: string }[] = [
+  { variable: "npm_config_cache", folder: "npm" },
+  // `npm_config_store_dir` does not move pnpm's store; this one does.
+  { variable: "pnpm_config_store_dir", folder: "pnpm-store" },
+  // Without it pip warns that its cache is not writable and keeps none.
+  { variable: "PIP_CACHE_DIR", folder: "pip" },
+];
+
+/** The variables that give each downloading tool a cache it can write.
+ *  Only for a sandbox with sites: without the network a tool reads its
+ *  global cache, which is where its packages are. */
+function downloadVariables(toolCache: string): Record<string, string> {
+  return Object.fromEntries(
+    DOWNLOAD_CACHES.map((cache) => [cache.variable, path.join(toolCache, cache.folder)]),
+  );
 }
 
 /** The sandbox's own folder in the user cache folder, the only part of it
@@ -120,11 +168,17 @@ function toolVariables(toolCache: string): Record<string, string> {
 
 /** `shellSandboxFor` with the place read from the Node host's own parts:
  *  `homeDir()` and `tempDir()` of its system part, `PATH` from its
- *  settings part, and the agent home the built-in policies already name. */
-export function shellSandboxHere(folder: string): ShellSandbox | null {
+ *  settings part, and the agent home the built-in policies already name.
+ *  `network` is the sites its commands may reach and whether they may use
+ *  local ports; neither when left out. */
+export function shellSandboxHere(
+  folder: string,
+  network: SandboxNetwork = {},
+): ShellSandbox | null {
   const host = nodeHost();
   const tempDir = host.system.tempDir();
   return shellSandboxFor({
+    ...network,
     folder,
     home: host.system.homeDir(),
     agentHome: agentHomeDir(host),

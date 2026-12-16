@@ -2,10 +2,13 @@
 
 Written 2026-12-16. Not built.
 
-Two additions that do not depend on each other:
+Three additions:
 
 1. `Caller` says which connection a request came on.
-2. `std::store` keeps JSON under a key, in a folder.
+2. `withLock` can hold a lock for the whole process, not only for one run.
+3. `std::store` keeps JSON under a key, in a folder. It uses the lock.
+
+The first does not depend on the other two.
 
 Together they let a served program keep something for one conversation.
 The store is just as useful with no connection at all: a web server can
@@ -142,7 +145,10 @@ already has.
 
 - **`lib/runtime/connections/messages.ts`:** `callerSchema` is strict,
   and it is what a connection's file stores. It stays as it is. A second
-  type, the caller as a node is given it, adds `connection`.
+  type, the caller as a node is given it, is that type with `connection`
+  added. It is built from the first, so the fields are written once. Two
+  types are needed because a caller exists before its connection does:
+  the policy decides whether to let a caller in before any id is made.
 - **`lib/serve/agent/agentHandler.ts`:** `offeredTools` runs the `tools`
   node with `{ caller }`. It is given the connection and passes the
   caller with the id.
@@ -158,24 +164,75 @@ already has.
 Nothing on the wire changes, so `PROTOCOL_VERSION` stays.
 
 **A program written before this keeps working.** Its nodes are given one
-more field, which they do not read.
+more field, which they do not read. A test on 0.57.4 confirmed the case
+that could have failed: a node whose own `Caller` type lacks the field
+accepts a caller that has it.
 
-## Part 2: `std::store`
+## Part 2: a lock for the whole process
+
+`withLock` from `std::concurrency` makes branches of one run take turns.
+Two requests to a served program are two runs, so it does nothing for
+them.
+
+It gains a `scope`:
+
+```ts
+withLock("my-resource", scope: "process") as {
+  ...
+}
+```
+
+| Scope | Who takes turns |
+| --- | --- |
+| `"run"`, the default | Branches of one run, as today |
+| `"process"` | Every run in the process |
+
+- **One lock concept, two scopes.** The waiting, the timeout and the
+  "still waiting" warning are the same code.
+- **The lock's code needs little change.** `lib/runtime/lock.ts` uses the
+  run's context only as the holder of four tables: the locks, their
+  owners, their waiters and their releasers. Its functions take that
+  holder as an argument. The context is one holder, and a table kept for
+  the process is another.
+- **A process lock is released when its block pauses for an interrupt,**
+  as a run's lock is. A lock is never held while a run waits for an
+  answer.
+- **It does not reach across processes.** Two programs each have their
+  own table. See "One update at a time" below.
+- **A name is shared by everything in the process,** so the doc repeats
+  the advice the function already gives: use a name with a prefix of
+  your own.
+
+## Part 3: `std::store`
 
 A store is a folder. Each key is one JSON file in it.
 
 ```ts
-import { readData, writeData, updateData, removeData } from "std::store"
+import { readData, updateData, removeData } from "std::store"
 ```
 
 | Function | What it does |
 | --- | --- |
 | `readData(store, key)` | The object kept under the key, or `{}` when there is none |
-| `writeData(store, key, data)` | Replaces what is kept under the key |
 | `updateData(store, key) as data { ... }` | Reads, runs the block, and writes what the block returns |
 | `removeData(store, key)` | Removes the key |
 
 Each returns a `Result`. `updateData` returns the object it wrote.
+
+**There is no `writeData`.** With one, the natural code is read, change,
+write, and two requests that do that at once lose one of the changes.
+`updateData` is the only way to write. A block that ignores its argument
+replaces what is there:
+
+```ts
+updateData(STORE, key) as data {
+  return { model: "sonnet" }
+}
+```
+
+**It is not `std::memory`.** Memory keeps facts an agent recalls by their
+meaning. A store keeps data a program reads by its key. The module's doc
+says so in its first lines.
 
 ### One file for each key
 
@@ -190,8 +247,8 @@ Each returns a `Result`. `updateData` returns the object it wrote.
   `conn-4f1c2a9b03de` is `conn-4f1c2a9b03de.json`, an email address works
   as a key, and no key can name a file outside the folder. An empty key,
   and one whose encoded name is over 200 characters, is refused.
-- **What is kept is an object.** `writeData` and the block of
-  `updateData` must give one. A string, a list or `null` is refused, so
+- **What is kept is an object.** The block of `updateData` must return
+  one. A string, a list or `null` is refused, so
   `readData` can always answer `{}` for a missing key.
 - **A file that is not a JSON object is a failure,** not `{}`. Treating
   it as empty would let the next write erase it.
@@ -223,8 +280,8 @@ effect std::storeWrite {
 }
 ```
 
-- `readData` raises `std::storeRead`. `writeData`, `updateData` and
-  `removeData` raise `std::storeWrite`.
+- `readData` raises `std::storeRead`. `updateData` and `removeData`
+  raise `std::storeWrite`.
 - **`store` is the folder's real path,** resolved before the interrupt,
   so a rule or an "always approve" names the folder that is used.
 - **The data is not in the payload.** It can be private, and an approval
@@ -232,12 +289,18 @@ effect std::storeWrite {
 - **They are in no effect set.** A rule that approves reading files in a
   folder should not open a store kept there.
 
-They are their own effects, and not `std::read` and `std::write`, for a
-reason that shows in a served program. An interrupt nobody settles goes
-to the caller when the caller holds the `parent` scope. With the file
-effects, each write would reach the caller's user as "write this file?",
-for a file on another machine. With these, one rule in the serving
-policy approves the store and nothing else.
+They are their own effects, and not `std::read` and `std::write`, for
+two reasons:
+
+- **`std::write` shows the content to whoever approves it.** What a
+  store keeps can be private. In a served program an interrupt nobody
+  settles goes to the caller when the caller holds the `parent` scope,
+  so one user's data could be shown to another program's user.
+- **A rule for files would open a store without meaning to.** A rule that
+  approves writes in a folder would approve a store kept in it.
+
+A file rule can match on a folder, so approving one store would have been
+possible either way. That is not the reason.
 
 ### One update at a time
 
@@ -245,25 +308,18 @@ Two requests can arrive together: two tool calls on one connection, or
 two requests from one web user. Read, change, write is then unsafe: both
 read the same object, and the second write erases the first.
 
-`updateData` holds a lock for its store and key from before the read
-until after the write. `writeData` and `removeData` take the same lock.
-`readData` takes none: a file is replaced in one step, so a read gets the
-old object or the new one.
-
-**The lock is for the whole process,** not for one run. `withLock` from
-`std::concurrency` is a lock inside one run, and two requests are two
-runs, so it does not help here. The store keeps its own table of waiting
-callers by file path, in TypeScript, where state is shared across runs.
-The stdlib guide says a helper must not keep per-run state in a module.
-This table is not per-run state: it exists to be shared by every run, and
-the code says so.
+`updateData` holds a process lock from before the read until after the
+write. It is the lock of Part 2, named for the key's file, so two keys
+never wait for each other. `removeData` takes the same lock. `readData`
+takes none: a file is replaced in one step, so a read gets the old object
+or the new one.
 
 **It does not reach across processes.** Two programs that update the
 same key at the same moment each write a whole, valid file, and the later
 one wins. A lock file would fix that, and brings the problem of a lock
 left behind by a program that crashed. A served agent and a web server
-are each one process, so this plan leaves it out and the module's doc
-says so.
+are each one process, so this plan leaves it out. The module's doc says
+so in plain words: one program writes a store.
 
 ### An interrupt inside the block
 
@@ -287,9 +343,8 @@ const out = withData() as data {
 
 So `updateData` does this:
 
-1. When the block's result is a set of interrupts, it writes nothing,
-   releases the lock, and passes them on. The lock is never held while a
-   run waits for an answer.
+1. When the block's result is a set of interrupts, it writes nothing and
+   passes them on. The lock is released, as Part 2 says.
 2. On the resume it takes the lock and reads again. The block continues
    with the object as it is then.
 
@@ -300,9 +355,11 @@ before `updateData`, not inside its block.
 
 ### Where the code goes
 
-- `stdlib/store.agency`: the four functions, the two effects, the doc.
-- `lib/stdlib/store.ts`: the key's file name, the read and write through
-  `host.files`, and the lock table.
+- `lib/runtime/lock.ts`, `stdlib/concurrency.agency`,
+  `lib/stdlib/concurrency.ts`: the lock's scope.
+- `stdlib/store.agency`: the three functions, the two effects, the doc.
+- `lib/stdlib/store.ts`: the key's file name, and the read and write
+  through `host.files`.
 - `docs/site/.vitepress/config.mts`: the module's page in the `/stdlib/`
   sidebar. `make doc` writes the page.
 
@@ -317,10 +374,17 @@ The connection's id:
 - A caller that sends `connection` to a tool that has it bound is
   refused.
 
+The lock:
+
+- Two runs in one process that take a process lock of one name run their
+  blocks one after the other. With the default scope they do not wait
+  for each other, as today.
+- A block that pauses for an interrupt releases a process lock.
+
 The store:
 
-- A missing key reads as `{}`. A write is read back. A removed key reads
-  as `{}`.
+- A missing key reads as `{}`. An update is read back. A removed key
+  reads as `{}`.
 - Keys with `/`, `..`, a space and `@` each get a file inside the folder
   and read back under the same key. An empty key and one that is too
   long are refused.
@@ -345,12 +409,17 @@ default.
 - `docs/dev/hosting/agent-connections.md`, "Each message is a fresh
   run": say that a tool's run does not start from the conversation, and
   point to the id and the store.
-- `docs/dev/stdlib/store.md`: the file layout, the lock and why it is
-  the process's, the interrupt rule. One line for it in `CLAUDE.md`.
+- `docs/site/guide/global-vs-static.md`: one row in the comparison
+  table, for data kept between runs, pointing to `std::store`.
+- `std::store` gets no dev doc of its own. Its module comment holds the
+  file layout, the one-program limit and the interrupt rule, and the
+  generated stdlib page shows it.
+- `std::concurrency`'s module comment: the scope, with the example.
 
-## Two pull requests
+## Three pull requests
 
 1. The connection's id.
-2. `std::store`.
+2. The lock's scope.
+3. `std::store`, after the second.
 
-Either can merge first.
+The first can merge at any time.

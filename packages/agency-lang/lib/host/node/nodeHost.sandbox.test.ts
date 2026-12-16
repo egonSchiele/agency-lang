@@ -104,7 +104,9 @@ describe("a host's shell sandbox", () => {
         { sandboxed: true },
       );
       expect(refused.stdout).toContain("The sandbox may not reach elsewhere.test.");
-      expect(refused.stdout).toMatch(/http:\/\/127\.0\.0\.1:\d+/);
+      // The address carries this command's own name, which is how the
+      // proxy knows the refusal was this command's.
+      expect(refused.stdout).toMatch(/http:\/\/[0-9a-f]{16}:x@127\.0\.0\.1:\d+/);
       expect(refused.blockedSites).toEqual(["elsewhere.test"]);
       expect(told).toEqual(["elsewhere.test"]);
       // A command that was refused nothing says nothing.

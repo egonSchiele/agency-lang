@@ -63,6 +63,29 @@ describe("readRecord", () => {
     expect(await readRecord(host, DIR)).toEqual(record());
   });
 
+  // The schema is strict: a sandbox field it does not name would make
+  // the record unreadable, and the job's runner would have nothing to run.
+  it("reads back a sandbox with every network field", async () => {
+    const host = hostWith({ [`${DIR}/.keep`]: "" });
+    const sandboxed = record({
+      sandbox: {
+        writable: ["/work"],
+        protected: [],
+        pinned: [],
+        unreadable: [],
+        readable: [],
+        hidden: [],
+        environment: { npm_config_before: "2026-12-08T12:00:00.000Z" },
+        hosts: ["registry.npmjs.org"],
+        localPorts: false,
+        certificateService: false,
+        packageAgeDays: 7,
+      },
+    });
+    await writeRecord(host, DIR, sandboxed);
+    expect(await readRecord(host, DIR)).toEqual(sandboxed);
+  });
+
   it("is null for a missing folder or file", async () => {
     expect(await readRecord(hostWith(), DIR)).toBeNull();
     expect(await readRecord(hostWith({ [`${DIR}/.keep`]: "" }), DIR)).toBeNull();

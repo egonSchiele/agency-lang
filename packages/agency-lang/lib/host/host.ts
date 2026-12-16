@@ -331,6 +331,11 @@ export type ShellSandbox = {
    *  sandbox. So a command can send data in an address to any site, or a
    *  GET to a local service. Turn it on only where that is acceptable. */
   certificateService?: boolean;
+  /** How many days old a package version must be before a package tool
+   *  in the sandbox installs it new. The tools enforce it themselves,
+   *  from variables in `environment`; this field is what the note a
+   *  failed command gets reads. None when left out or 0. */
+  packageAgeDays?: number;
 };
 
 /** The sites a sandbox's commands may reach. The network fields are
@@ -383,8 +388,9 @@ export type RunResult = {
   aborted: boolean;
   /** The sites the sandbox's proxy refused while the child ran: ones not
    *  on its list. Absent for a run outside a sandbox, or one that was
-   *  refused none. Another sandboxed command running at the same moment
-   *  with the same list can add a site here. */
+   *  refused none. They are this command's own. A request from a tool
+   *  that drops the command's name from the proxy's address counts for
+   *  every sandboxed command with the same list running at that moment. */
   blockedSites?: string[];
 };
 

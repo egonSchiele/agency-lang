@@ -62,6 +62,7 @@ const ShellSandboxSchema = z
     hosts: z.array(z.string()).optional(),
     localPorts: z.boolean().optional(),
     certificateService: z.boolean().optional(),
+    packageAgeDays: z.number().optional(),
   })
   .strict();
 

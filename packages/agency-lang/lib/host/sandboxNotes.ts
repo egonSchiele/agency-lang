@@ -14,17 +14,42 @@ export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
     `and it cannot read the rest of the home folder. ${networkLimits(sandbox)}. ` +
     certificateLimit(sandbox) +
     `If that is why it failed, ${rerun}. ` +
+    packageAgeLimit(sandbox) +
     "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`."
   );
 }
 
 /** What a sandbox with sites and without the Mac's certificate service
- *  cannot do, as a sentence, or nothing for any other sandbox. A download
- *  that waits for that service hangs without an error, so the note is the
- *  only place a model learns why. */
+ *  cannot do, as a sentence, or nothing for any other sandbox. The error
+ *  such a tool prints blames the site's certificate, so the note is the
+ *  only place a model learns it is the sandbox. pnpm is the exception:
+ *  it is sent to npm's registry over plain http, which the sandbox's
+ *  proxy turns into https (`pnpmRegistryVariables`). */
 function certificateLimit(sandbox: ShellSandbox): string {
   if (sandboxHosts(sandbox).length === 0 || sandbox.certificateService === true) return "";
-  return "It cannot use the Mac's certificate service, so a tool that checks certificates through macOS, such as pnpm 12, hangs on a download. ";
+  // Only where pnpm really is sent that way: in a sandbox that cannot
+  // reach the registry, the sentence would tell a model to ignore the
+  // error when the thing to do is ask the person to list the site.
+  const pnpm =
+    sandbox.environment.pnpm_config_userconfig === undefined
+      ? ""
+      : "pnpm reaches the npm registry another way and prints that error as a warning only. ";
+  return `It cannot use the Mac's certificate service, so a tool that checks certificates through macOS fails on https with a certificate error. ${pnpm}`;
+}
+
+/** What a sandbox with a minimum package age says about it, or nothing
+ *  for one without. It comes after the way out, and says the way out is
+ *  not for this: a tool's own refusal names two ways past the rule, and a
+ *  model that takes one installs the version the rule is there to stop. */
+function packageAgeLimit(sandbox: ShellSandbox): string {
+  const days = sandbox.packageAgeDays ?? 0;
+  if (days === 0) return "";
+  return (
+    `A new package version must be ${days} ${days === 1 ? "day" : "days"} old to be installed here. ` +
+    "If a version was refused as too new, do not install it another way: not outside the sandbox, " +
+    "not by adding it to `minimumReleaseAgeExclude`, and not by rewriting the lockfile. " +
+    "Use an older version, or tell the person. "
+  );
 }
 
 /** What a sandbox's sites and local ports allow, as one sentence without
@@ -40,14 +65,21 @@ function networkLimits(sandbox: ShellSandbox): string {
   return `${sites}, and ${ports}`;
 }
 
-/** What a command is told when the sandbox's proxy refused a site. Leaving
- *  the sandbox is not the fix for a site that is simply not on the list:
- *  only the person can add one. */
+/** What a command is told when the sandbox's proxy refused a site: which
+ *  one, and that the person can add it.
+ *
+ *  It does not say whether to leave the sandbox. It once said not to,
+ *  while the note a failed command also gets says how to leave, so a
+ *  model read two opposite instructions. And a sandbox with no site at
+ *  all was told to leave where one with a single unrelated site was told
+ *  not to. Leaving is the same judged step in both: the sandbox is what
+ *  runs without a question, and the list widens that, never narrows what
+ *  a command may ask to do outside. */
 export function blockedSitesNote(sites: string[]): string {
   const one = sites.length === 1;
   return (
     `The sandbox blocked ${sites.join(", ")}: ${one ? "it is" : "they are"} not on the list of sites sandboxed commands may reach. ` +
-    "Do not rerun this outside the sandbox for that. Tell the person which site was blocked, so they can add it to the list."
+    "The person can add a site to the list, so tell them which was blocked."
   );
 }
 

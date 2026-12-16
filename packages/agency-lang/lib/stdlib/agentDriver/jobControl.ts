@@ -129,6 +129,11 @@ export type MachineJob = {
   /** Milliseconds since the Unix epoch, as is `endedAt`. */
   startedAt: number;
   endedAt: number | null;
+  /** The sites the sandbox refused the job because they are not on its
+   *  list (`JobRecord.blockedSites`). Absent when it was refused none.
+   *  For a front-end to show: the job's runner is another process, so
+   *  the host's `onSandboxBlocked` never hears of them. */
+  blockedSites?: string[];
 };
 
 function machineJobOf(record: JobRecord): MachineJob {
@@ -144,6 +149,7 @@ function machineJobOf(record: JobRecord): MachineJob {
     note: record.note,
     startedAt: record.startedAt,
     endedAt: record.endedAt,
+    ...(record.blockedSites === undefined ? {} : { blockedSites: record.blockedSites }),
   };
 }
 

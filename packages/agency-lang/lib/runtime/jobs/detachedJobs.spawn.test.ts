@@ -142,9 +142,10 @@ describe.skipIf(!canApplyProfile())("a detached job with a sandbox", () => {
     unreadable: [],
     readable: [],
     hidden: [],
-    environment: {},
+    environment: { npm_config_before: "2026-12-08T12:00:00.000Z" },
     hosts: ["listed.test"],
     localPorts: false,
+    packageAgeDays: 7,
   };
 
   afterAll(() => {
@@ -196,6 +197,21 @@ describe.skipIf(!canApplyProfile())("a detached job with a sandbox", () => {
       const { record, output } = await ended("curl -sS -m 5 http://elsewhere.test/; exit 1");
       expect(output.stdout).toContain("The sandbox may not reach elsewhere.test.");
       expect(record?.note).toContain("The sandbox blocked elsewhere.test");
+      // The starter's `onSandboxBlocked` never hears of it: the record does.
+      expect(record?.blockedSites).toEqual(["elsewhere.test"]);
+    },
+    TEST_MS,
+  );
+
+  // A job's package tools must get the age rule as a foreground command's
+  // do, and the record must read back with the field in it.
+  it(
+    "gives its command the sandbox's variables, and says the package age when it fails",
+    async () => {
+      const { record, output } = await ended("echo before=$npm_config_before; exit 1");
+      expect(output.stdout).toContain("before=2026-12-08T12:00:00.000Z");
+      expect(record?.sandbox?.packageAgeDays).toBe(7);
+      expect(record?.note).toContain("A new package version must be 7 days old");
     },
     TEST_MS,
   );

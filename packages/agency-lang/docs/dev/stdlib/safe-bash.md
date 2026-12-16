@@ -3586,10 +3586,11 @@ blocked download fails with "error sending request for url", like any
 network error), so the model decides. The note says what this sandbox
 allows, from its own fields: the sites it reaches, or that it has no
 network, and whether local ports are on. A command the sandbox's proxy
-refused a site also gets a line naming the site and telling the model not
-to leave the sandbox for it (`blockedSitesNote`, added to stderr for every
+refused a site also gets a line naming the site and saying the person can
+add it to the list (`blockedSitesNote`, added to stderr for every
 sandboxed command; `docs/dev/runtime/host.md`, "The network and local
-ports"). The note also tells the model to
+ports"). That line says nothing about leaving the sandbox, so it never
+disagrees with this note. The note also tells the model to
 pass `--disable-sandbox` to a program that makes its own sandbox, such as
 `swift build`: `sandbox-exec` cannot nest, and SwiftPM reads no variable
 that turns its own off.

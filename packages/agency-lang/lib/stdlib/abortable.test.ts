@@ -133,7 +133,9 @@ describe("a command the sandbox's proxy refused a site", () => {
     });
   const failed: RunResult = { ...finished(""), exitCode: 7, stderr: "curl: (56) failed" };
 
-  it("is told which site, and not to leave the sandbox for it", async () => {
+  // It says nothing about leaving the sandbox: the note a failed command
+  // also gets says how, and the two must not disagree.
+  it("is told which site, and that the person can add it", async () => {
     const result = await abortableSpawn(
       scripted({ ...failed, blockedSites: ["github.com"] }),
       "curl",
@@ -142,7 +144,8 @@ describe("a command the sandbox's proxy refused a site", () => {
     );
     expect(result.stderr).toBe(`curl: (56) failed\n${blockedSitesNote(["github.com"])}\n`);
     expect(result.stderr).toContain("The sandbox blocked github.com: it is not on the list");
-    expect(result.stderr).toContain("Do not rerun this outside the sandbox for that.");
+    expect(result.stderr).toContain("The person can add a site to the list");
+    expect(result.stderr).not.toContain("outside the sandbox");
   });
 
   it("names every site", () => {

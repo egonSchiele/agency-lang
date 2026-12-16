@@ -32,12 +32,47 @@ describe("the note a failed sandboxed command gets", () => {
     expect(note).not.toContain("has no network");
   });
 
-  // A download that waits for the service hangs with no error to read.
+  // The tool's own error blames the site's certificate.
   it("says the certificate service is off only for a sandbox with sites that lacks it", () => {
     const withSites = { ...sandbox, hosts: ["registry.npmjs.org"] };
-    expect(sandboxNote(withSites, "x")).toContain("such as pnpm 12, hangs on a download. If that");
-    expect(sandboxNote({ ...withSites, certificateService: true }, "x")).not.toContain("pnpm 12");
-    expect(sandboxNote(sandbox, "x")).not.toContain("pnpm 12");
+    const words = "fails on https with a certificate error.";
+    expect(sandboxNote(withSites, "x")).toContain(words);
+    expect(sandboxNote({ ...withSites, certificateService: true }, "x")).not.toContain(words);
+    expect(sandboxNote(sandbox, "x")).not.toContain(words);
+  });
+
+  // In a sandbox that cannot reach the registry, the sentence would tell
+  // a model to ignore the error when the person needs to list the site.
+  it("says pnpm reaches the registry another way only where it is sent that way", () => {
+    const pnpm = "pnpm reaches the npm registry another way";
+    const sent = {
+      ...sandbox,
+      hosts: ["registry.npmjs.org"],
+      environment: { pnpm_config_userconfig: "/cache/agency-sandbox/pnpm-userconfig" },
+    };
+    expect(sandboxNote(sent, "x")).toContain(pnpm);
+    expect(sandboxNote({ ...sandbox, hosts: ["example.com"] }, "x")).not.toContain(pnpm);
+    // The registry is listed, and its file could not be written.
+    expect(sandboxNote({ ...sandbox, hosts: ["registry.npmjs.org"] }, "x")).not.toContain(pnpm);
+  });
+
+  // pnpm's own refusal names two ways past the rule, so the note has to
+  // say they are not to be taken, and that leaving is not the fix.
+  it("says how old a new package version must be, and not to get it another way", () => {
+    const aged = { ...sandbox, hosts: ["registry.npmjs.org"], packageAgeDays: 7 };
+    const note = sandboxNote(aged, "run it again outside");
+    expect(note).toContain("A new package version must be 7 days old to be installed here.");
+    expect(note).toContain("not outside the sandbox");
+    expect(note).toContain("`minimumReleaseAgeExclude`");
+    expect(note).toContain("not by rewriting the lockfile");
+    expect(note.indexOf("run it again outside")).toBeLessThan(note.indexOf("A new package"));
+    expect(sandboxNote({ ...aged, packageAgeDays: 1 }, "x")).toContain("must be 1 day old");
+  });
+
+  it("says nothing of a package age when there is none", () => {
+    for (const none of [sandbox, { ...sandbox, packageAgeDays: 0 }]) {
+      expect(sandboxNote(none, "x")).not.toContain("package version");
+    }
   });
 
   it("says local ports are on when they are", () => {

@@ -8,6 +8,7 @@
 // the search path; with no bash it rejects with a message that names bash.
 
 import { spawn, type ChildProcess } from "child_process";
+import { randomBytes } from "crypto";
 import fs from "fs";
 import path from "path";
 import { GIT_CODE_ENV, GIT_RETARGET_ENV, namedBy } from "../gitEnvironment.js";
@@ -21,7 +22,7 @@ import type {
   ShellSandbox,
 } from "../host.js";
 import { sandboxHosts } from "../host.js";
-import { sandboxProxyFor } from "./sandboxProxy.js";
+import { proxyAddress, sandboxProxyFor } from "./sandboxProxy.js";
 import { sandboxedTarget } from "./seatbelt.js";
 import { processState } from "../../runDirectory/lock.js";
 import {
@@ -217,19 +218,25 @@ function spawnTargetFor(args: {
   command: Command;
   options: { env?: Record<string, string>; sandboxed?: boolean };
   sandbox: ShellSandbox | null;
-  proxyPort: number | null;
+  proxy: ProxyUse | null;
 }): SpawnTarget {
-  const { command, options, sandbox, proxyPort } = args;
+  const { command, options, sandbox, proxy } = args;
   const target = spawnTarget(command, options.env);
   if (options.sandboxed !== true) return target;
   if (sandbox === null) {
     throw new Error("This host has no shell sandbox, so the command was not run.");
   }
-  const inside = sandboxedTarget({ file: target.file, args: target.args }, sandbox, proxyPort);
+  const port = proxy?.port ?? null;
+  const inside = sandboxedTarget({ file: target.file, args: target.args }, sandbox, port);
   const env = target.env ?? definedVariables(process.env);
-  const variables = { ...sandbox.environment, ...proxyVariables(proxyPort) };
+  const variables = { ...sandbox.environment, ...proxyVariables(port, proxy?.caller) };
   return { ...inside, env: sandboxedEnvironment(env, variables) };
 }
+
+/** The sandbox's proxy as one command uses it: its port, and the name the
+ *  command's requests carry, so the proxy can say which sites it refused
+ *  this command and not another chat's. */
+type ProxyUse = { port: number; caller: string };
 
 /** The addresses a command reaches without the proxy: its own servers. A
  *  request to one would otherwise go to the proxy, which refuses every
@@ -239,10 +246,14 @@ const NO_PROXY = "localhost,127.0.0.1,::1";
 /** The variables that send a sandboxed command's requests to the proxy on
  *  `proxyPort`, or none with no proxy. Both spellings of each, since tools
  *  read one or the other. A proxy the person set for their own network is
- *  replaced: the sandbox allows no other outbound address. */
-export function proxyVariables(proxyPort: number | null): Record<string, string> {
+ *  replaced: the sandbox allows no other outbound address. `caller` is
+ *  the command's name in the address (`proxyAddress`); none when left out. */
+export function proxyVariables(proxyPort: number | null, caller?: string): Record<string, string> {
   if (proxyPort === null) return {};
-  const proxy = `http://127.0.0.1:${proxyPort}`;
+  const proxy =
+    caller === undefined
+      ? `http://127.0.0.1:${proxyPort}`
+      : proxyAddress({ port: proxyPort, caller });
   return {
     HTTP_PROXY: proxy,
     HTTPS_PROXY: proxy,
@@ -261,7 +272,7 @@ function spawnCommand(
   command: Command,
   options: RunOptions,
   sandbox: ShellSandbox | null,
-  proxyPort: number | null,
+  proxy: ProxyUse | null,
 ): ChildProcess {
   const collect = options.collect ?? { stdout: true, stderr: true };
   const stdio = [
@@ -269,7 +280,7 @@ function spawnCommand(
     collect.stdout ? "pipe" : "ignore",
     collect.stderr ? "pipe" : "ignore",
   ] as ("pipe" | "ignore")[];
-  const target = spawnTargetFor({ command, options, sandbox, proxyPort });
+  const target = spawnTargetFor({ command, options, sandbox, proxy });
   return spawn(target.file, target.args, {
     cwd: options.cwd,
     env: target.env,
@@ -409,14 +420,14 @@ function startChild(
   command: Command,
   options: RunOptions,
   sandbox: ShellSandbox | null,
-  proxyPort: number | null = null,
+  proxy: ProxyUse | null = null,
 ): {
   child: ChildProcess;
   ended: Promise<RunResult>;
   kill: RunningProcess["kill"];
   output: RunningProcess["output"];
 } {
-  const child = spawnCommand(command, options, sandbox, proxyPort);
+  const child = spawnCommand(command, options, sandbox, proxy);
   trackChild(child);
   let truncated: "stdout" | "stderr" | null = null;
   let timedOut = false;
@@ -560,10 +571,18 @@ export function subprocessWithSandbox(
     const hosts = options.sandboxed === true && sandbox !== null ? sandboxHosts(sandbox) : [];
     const proxy = hosts.length > 0 ? await sandboxProxyFor(hosts) : null;
     const startedAt = Date.now();
-    const started = startChild(command, options, sandbox, proxy?.port ?? null);
+    // A name for this command alone, so it hears only of the sites it
+    // was refused: every chat with the same list shares the proxy.
+    const caller = randomBytes(8).toString("hex");
+    const started = startChild(
+      command,
+      options,
+      sandbox,
+      proxy === null ? null : { port: proxy.port, caller },
+    );
     if (proxy === null) return started;
     const ended = started.ended.then((result) => {
-      const blockedSites = proxy.blockedSince(startedAt);
+      const blockedSites = proxy.blockedFor({ caller, sinceMs: startedAt });
       blockedSites.forEach(onBlocked);
       return blockedSites.length === 0 ? result : { ...result, blockedSites };
     });

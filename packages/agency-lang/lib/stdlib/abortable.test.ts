@@ -9,9 +9,9 @@ import {
   ProgramFailed,
   abortableSleep,
   abortableSpawn,
-  blockedSitesNote,
   runProgram,
 } from "./abortable.js";
+import { blockedSitesNote } from "../host/sandboxNotes.js";
 import { nodeHost } from "../host/node/nodeHost.js";
 import { memoryHost } from "../host/memoryHost.js";
 import type { RunOptions, RunResult } from "../host/host.js";

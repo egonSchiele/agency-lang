@@ -77,7 +77,8 @@ export type JobReport = {
   runningFor: string;
   stdout: string;
   stderr: string;
-  note: string
+  note: string;
+  blockedSites?: string[]
 }
 
 export type JobSummary = {
@@ -87,7 +88,8 @@ export type JobSummary = {
   status: string;
   exitCode?: number;
   runningFor: string;
-  unread: boolean
+  unread: boolean;
+  blockedSites?: string[]
 }
 
 /* Long output is saved and previewed, like any command output. A running
@@ -182,11 +184,12 @@ export def shellJob(
 }
 
 @capabilities(fileRead, fileWrite, subprocess)
-export def start(description: ShellJob): Result<JobHandle> raises <SafeBashEffects> {
+export def start(description: ShellJob, outsideSandbox: string = ""): Result<JobHandle> raises <SafeBashEffects> {
   """
-  Start a background job and return its handle. It asks the approvals running the command in the foreground would ask. The job keeps running after this program ends, until it exits, reaches its time limit, or is stopped. A command that cannot be a job, such as a file read, is refused and runs nothing.
+  Start a background job and return its handle. It asks the approvals running the command in the foreground would ask. The job keeps running after this program ends, until it exits, reaches its time limit, or is stopped. A command that cannot be a job, such as a file read, is refused and runs nothing. On a host with a shell sandbox the job runs in it.
 
   @param description - What to run, from shellJob.
+  @param outsideSandbox - Why the job must run outside the sandbox; leave empty to run inside it.
   """
   const started = startShellJob(
     description.command,
@@ -194,6 +197,7 @@ export def start(description: ShellJob): Result<JobHandle> raises <SafeBashEffec
     description.cwd,
     description.maxMinutes,
     foreground: false,
+    outsideSandbox: outsideSandbox,
   )?
   if (started is { ran: "job", handle }) {
     return success(handle)

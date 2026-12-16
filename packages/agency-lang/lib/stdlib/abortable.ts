@@ -1,4 +1,5 @@
 import type { Command, Host, RunOptions, RunResult } from "../host/host.js";
+import { blockedSitesNote } from "../host/sandboxNotes.js";
 import { AgencyCancelledError, isAbortError, readCause } from "../runtime/errors.js";
 
 /**
@@ -135,17 +136,6 @@ export async function abortableShell(
       },
       "bash",
     ),
-  );
-}
-
-/** What a command is told when the sandbox's proxy refused a site. Leaving
- *  the sandbox is not the fix for a site that is simply not on the list:
- *  only the person can add one. */
-export function blockedSitesNote(sites: string[]): string {
-  const one = sites.length === 1;
-  return (
-    `The sandbox blocked ${sites.join(", ")}: ${one ? "it is" : "they are"} not on the list of sites sandboxed commands may reach. ` +
-    "Do not rerun this outside the sandbox for that. Tell the person which site was blocked, so they can add it to the list."
   );
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ShellSandbox } from "../../host/host.js";
 import { memoryHost } from "../../host/memoryHost.js";
 import { FakeClock } from "../clock.js";
 import {
@@ -107,6 +108,106 @@ describe("runJob", () => {
     expect(after).toMatchObject({ state: "ended", exitCode: 3, note: "" });
     expect(after?.endedAt).toBe(job.clock.wallTime());
     expect(job.text(STDOUT_FILE)).toBe("last words\n");
+  });
+
+  describe("a job with a sandbox in its record", () => {
+    const sandbox: ShellSandbox = {
+      writable: ["/work"],
+      protected: [],
+      pinned: [],
+      unreadable: [],
+      readable: [],
+      hidden: [],
+      environment: {},
+      hosts: ["registry.npmjs.org"],
+      localPorts: false,
+    };
+
+    it("starts its command in the sandbox, and a job with none starts it outside", async () => {
+      const inside = await setUp({ sandbox });
+      const insideDone = runJob(inside.host, DIR, POLL_MS);
+      await settle();
+      expect(inside.scripted.children[0].options.sandboxed).toBe(true);
+      inside.scripted.children[0].finish();
+      await insideDone;
+
+      const outside = await setUp();
+      const outsideDone = runJob(outside.host, DIR, POLL_MS);
+      await settle();
+      expect(outside.scripted.children[0].options.sandboxed).toBe(false);
+      outside.scripted.children[0].finish();
+      await outsideDone;
+    });
+
+    // A job returns "started" at once and fails later, in its log, where a
+    // foreground command's sandbox note never appears.
+    it("says in its note that it ran in the sandbox, and how to start it outside, when it fails", async () => {
+      const job = await setUp({ sandbox });
+      const done = runJob(job.host, DIR, POLL_MS);
+      await settle();
+      job.scripted.children[0].finish({ exitCode: 1 });
+      await done;
+      const note = (await job.read())?.note ?? "";
+      expect(note).toContain("This command ran in a sandbox.");
+      expect(note).toContain("It reaches only these sites: registry.npmjs.org");
+      expect(note).toContain("start the job again with outsideSandbox set to the reason");
+    });
+
+    it("names a site the proxy refused, and says not to leave the sandbox for it", async () => {
+      const job = await setUp({ sandbox });
+      const done = runJob(job.host, DIR, POLL_MS);
+      await settle();
+      job.scripted.children[0].finish({ exitCode: 1, blockedSites: ["github.com"] });
+      await done;
+      const record = await job.read();
+      const note = record?.note ?? "";
+      expect(note).toContain("The sandbox blocked github.com");
+      expect(note.indexOf("The sandbox blocked")).toBeLessThan(note.indexOf("This command ran"));
+      // The runner's host is another process, so its `onSandboxBlocked`
+      // reaches no one. The record is how the starter learns the site.
+      expect(record?.blockedSites).toEqual(["github.com"]);
+    });
+
+    it("keeps the sites a job that succeeded was refused, and has none otherwise", async () => {
+      const refused = await setUp({ sandbox });
+      const refusedDone = runJob(refused.host, DIR, POLL_MS);
+      await settle();
+      refused.scripted.children[0].finish({ exitCode: 0, blockedSites: ["github.com"] });
+      await refusedDone;
+      expect((await refused.read())?.blockedSites).toEqual(["github.com"]);
+
+      const fine = await setUp({ sandbox });
+      const fineDone = runJob(fine.host, DIR, POLL_MS);
+      await settle();
+      fine.scripted.children[0].finish({ exitCode: 1 });
+      await fineDone;
+      expect(await fine.read()).not.toHaveProperty("blockedSites");
+    });
+
+    it("adds nothing to a job that succeeded, or that was stopped", async () => {
+      const fine = await setUp({ sandbox });
+      const fineDone = runJob(fine.host, DIR, POLL_MS);
+      await settle();
+      fine.scripted.children[0].finish({ exitCode: 0 });
+      await fineDone;
+      expect((await fine.read())?.note).toBe("");
+
+      const stopped = await setUp({ sandbox });
+      const stoppedDone = runJob(stopped.host, DIR, POLL_MS);
+      await settle();
+      stopped.scripted.children[0].finish({ exitCode: null, aborted: true });
+      await stoppedDone;
+      expect(await stopped.read()).toMatchObject({ state: "stopped", note: "" });
+    });
+
+    it("a job outside a sandbox gets no note when it fails", async () => {
+      const job = await setUp();
+      const done = runJob(job.host, DIR, POLL_MS);
+      await settle();
+      job.scripted.children[0].finish({ exitCode: 1 });
+      await done;
+      expect((await job.read())?.note).toBe("");
+    });
   });
 
   it("writes the runner's and the command's pid and start time before the first poll", async () => {

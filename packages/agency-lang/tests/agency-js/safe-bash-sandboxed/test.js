@@ -72,15 +72,18 @@ async function oneRun(cwd, sandbox) {
   const runs = [];
   const out = (await main({ cwd }, { host: recordingHost(cwd, sandbox, runs) })).data;
   const calls = {};
+  const JOBS = ["job", "jobLeaving", "jobGh"];
   for (const [name, call] of Object.entries(out)) {
-    if (name === "job") continue;
+    if (JOBS.includes(name)) {
+      calls[name] = shown(call);
+      continue;
+    }
     calls[name] = {
       questions: shown(call.questions),
       failed: call.output.startsWith("failed"),
       hint: call.output.includes(HINT),
     };
   }
-  calls.job = out.job.map((q) => ({ effect: q.effect, sandboxed: q.sandboxed ?? "absent" }));
   return { calls, runs };
 }
 

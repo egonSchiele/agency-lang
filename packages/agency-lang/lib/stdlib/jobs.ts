@@ -3,7 +3,7 @@
 // Agency home (lib/runtime/jobs/detachedJobs.ts), and the run holds a list
 // of the jobs it started on its context (`heldJobs`), saved in every
 // checkpoint. See docs/dev/stdlib/jobs.md.
-import type { Host } from "../host/host.js";
+import { shellSandboxOf, type Host } from "../host/host.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
 import { readCause } from "../runtime/errors.js";
 import { clockSleep } from "../runtime/jobs/clockSleep.js";
@@ -81,10 +81,18 @@ export async function _launchJob(
   label: string,
   cwd: string,
   maxMs: number,
+  sandboxed: boolean = false,
 ): Promise<JobHandle> {
   const run = currentRun();
   const ctx = run.ctx;
   const host = ctx.host;
+  // The host's own sandbox goes in the job's record, for the runner to
+  // build its host from. A job asked to run in a sandbox this host does
+  // not have is refused, never run outside.
+  const sandbox = sandboxed ? shellSandboxOf(host) : null;
+  if (sandboxed && sandbox === null) {
+    throw new Error("This host has no shell sandbox, so the job was not started.");
+  }
   if ((ctx.subprocessDepth ?? 0) > 0) {
     throw new Error(RUN_SUBPROCESS_REFUSAL);
   }
@@ -105,6 +113,7 @@ export async function _launchJob(
       // host's working folder, so the record always has an absolute one.
       cwd: dir === "" ? host.system.cwd() : dir,
       maxMs,
+      sandbox,
     });
   } finally {
     ctx.startingJobs -= 1;
@@ -293,6 +302,7 @@ function summaryOf(host: Host, held: HeldJob, record: JobRecord | null): JobSumm
     startedAt: record?.startedAt ?? held.handle.startedAt,
     endedAt: record?.endedAt ?? (record === null ? host.clock.wallTime() : null),
     unread: state !== "running" && !held.finalRead,
+    ...(record?.blockedSites === undefined ? {} : { blockedSites: record.blockedSites }),
   };
 }
 

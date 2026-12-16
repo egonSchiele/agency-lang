@@ -5,7 +5,14 @@
 // command's output into the job's folder, stops the command when a `stop`
 // file appears, and writes the ending into the record. See
 // docs/dev/stdlib/jobs.md.
-import type { AppendableFile, Host, Root, RunResult, RunningProcess } from "../../host/host.js";
+import type {
+  AppendableFile,
+  Host,
+  Root,
+  RunResult,
+  RunningProcess,
+  ShellSandbox,
+} from "../../host/host.js";
 import { clockSleep } from "./clockSleep.js";
 import {
   JOB_OUTPUT_CAP_BYTES,
@@ -16,6 +23,7 @@ import {
   claimJob,
   endingOf,
   readRecord,
+  sandboxedEnding,
   type Ending,
   type JobRecord,
 } from "./jobRecord.js";
@@ -56,6 +64,7 @@ export async function runJob(
     await writeEnding(host, dir, failedEnding(error));
     return;
   }
+  const sandbox = job.sandbox ?? null;
   try {
     const controller = new AbortController();
     let running: RunningProcess;
@@ -67,6 +76,9 @@ export async function runJob(
           timeoutMs: job.maxMs,
           signal: controller.signal,
           maxOutputBytes: JOB_OUTPUT_CAP_BYTES,
+          // The host refuses a sandboxed run it cannot sandbox, so a job
+          // meant for the sandbox never runs outside it.
+          sandboxed: sandbox !== null,
         },
       );
     } catch (error) {
@@ -82,7 +94,7 @@ export async function runJob(
         current.state === "running" ? { ...current, commandPid, commandStartedAt } : null,
       );
     }
-    const ending = await watch(host, root, running, outputs, controller, pollMs);
+    const ending = await watch({ host, root, running, outputs, controller, pollMs, sandbox });
     await writeEnding(host, dir, ending);
   } finally {
     await outputs.close();
@@ -107,17 +119,26 @@ async function claim(host: Host, dir: string): Promise<JobRecord | null> {
 
 /** Copies output and looks for a stop file every `pollMs` until the
  *  command ends, then copies the last output and says how it ended. */
-async function watch(
-  host: Host,
-  root: Root,
-  running: RunningProcess,
-  outputs: Outputs,
-  controller: AbortController,
-  pollMs: number,
-): Promise<Ending> {
-  const outcome: Promise<Ending> = running
-    .wait()
-    .then((result: RunResult) => endingOf(result, JOB_OUTPUT_CAP_BYTES), failedEnding);
+async function watch(args: {
+  host: Host;
+  root: Root;
+  running: RunningProcess;
+  outputs: Outputs;
+  controller: AbortController;
+  pollMs: number;
+  /** The sandbox the command runs in, or null. */
+  sandbox: ShellSandbox | null;
+}): Promise<Ending> {
+  const { host, root, running, outputs, controller, pollMs, sandbox } = args;
+  const outcome: Promise<Ending> = running.wait().then(
+    (result: RunResult) =>
+      sandboxedEnding({
+        ending: endingOf(result, JOB_OUTPUT_CAP_BYTES),
+        sandbox,
+        blockedSites: result.blockedSites ?? [],
+      }),
+    failedEnding,
+  );
   for (;;) {
     const pause = clockSleep(host.clock, pollMs);
     const ended = await Promise.race([outcome, pause.done.then(() => null)]);

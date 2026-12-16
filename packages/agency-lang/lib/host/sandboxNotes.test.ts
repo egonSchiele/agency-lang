@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ShellSandbox } from "../host/host.js";
-import { sandboxNote } from "./shell.js";
+import type { ShellSandbox } from "./host.js";
+import { sandboxNote } from "./sandboxNotes.js";
 
 const sandbox: ShellSandbox = {
   writable: ["/work/proj"],

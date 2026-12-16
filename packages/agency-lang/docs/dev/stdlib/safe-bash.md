@@ -3552,8 +3552,17 @@ program fed by a pipe, such as `jq`, has none either, so a line with one
 is broad and stays in. A broad line names no effects to check, so it
 leaves only when every command in it is `gh`: a broad gh line with a
 `cd` stays in where a narrow one leaves, which only costs a failed first
-try. A broad git line (`git push --force`) stays in. A job never leaves
-by itself: its runner has a host of its own.
+try. A broad git line (`git push --force`) stays in.
+
+**A job runs in the sandbox too**, decided by the same function
+(`approvedPlan`), and `startJob` and `startShellJob` take `outsideSandbox`
+as `safeBash` does. Its runner is a process of its own, so the job's
+record carries the sandbox and the runner builds its host from it
+(`docs/dev/stdlib/jobs.md`, "The sandbox"). A job leaves by itself as a
+foreground line does, read from the plan it raises: a job of several
+commands raises one broad question, so it leaves by itself only when it is
+all gh. A job with no way out could not run at all when it needs what the
+sandbox blocks, such as a dev server with local ports off.
 
 **What leaving still allows.** A sandboxed command cannot plant a program
 for git to run later: in every repo, what git reads to decide that is

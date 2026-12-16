@@ -318,7 +318,7 @@ The base profile allows no network. Three fields of `ShellSandbox` open it, and 
 
 It is a field of its own, and not part of `hosts`, because it is a way around the list. When a certificate's issuer is missing, the service downloads the issuer from an address written in the certificate. A command can write a certificate, so it picks the address, and the request is made by the service, outside the sandbox and without the proxy. A command can so send data in an address to any site, or a GET to a local service with local ports off. A front-end that turns it on gives up the list's promise for the sake of pnpm 12, and should do it knowingly. The profile adds the rule only for a sandbox that has sites and whose proxy is running.
 
-With sites on and the service off, the note a failed command gets says that a tool such as pnpm 12 hangs on a download (`certificateLimit` in `lib/stdlib/shell.ts`). A hang prints no error, so the note is the only place a model learns why.
+With sites on and the service off, the note a failed command gets says that a tool such as pnpm 12 hangs on a download (`certificateLimit` in `lib/host/sandboxNotes.ts`). A hang prints no error, so the note is the only place a model learns why.
 
 **`localPorts`: binding and reaching loopback.** Three rules: `network-bind`, `network-inbound` and `network-outbound`, each for `localhost:*`. Seatbelt can't limit a command to the ports it opened itself, so this opens **every** service listening on the computer: a database with no password, another dev server, a model server. A front-end should leave it off unless the person turns it on.
 

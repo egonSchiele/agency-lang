@@ -28,6 +28,12 @@ export type {
 };
 export type { ToolStatus as LogToolStatus } from "../logsViewer/story.js";
 
+// For a program that gets log lines through `onLog`: reading one, and
+// telling which run it belongs under.
+export { parseStatelogLine } from "../statelog/parse.js";
+export type { ParsedStatelogLine } from "../statelog/parse.js";
+export { isServedRunOf, isServedUnder } from "../runtime/connections/messages.js";
+
 // Sending a log's turns to an OpenTelemetry backend. See
 // docs/dev/hosting/otel-export.md.
 export { otlpSegments } from "../otel/segments.js";

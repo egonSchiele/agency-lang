@@ -17,6 +17,7 @@ import { rmSync, writeFileSync, mkdirSync, lstatSync, symlinkSync, unlinkSync } 
 import { nanoid } from "nanoid";
 import type { AgencyConfig } from "../config/config.js";
 import { effectiveTrustedModules, type TrustedModules } from "../compiler/trustedModules.js";
+import { logReceivers } from "./logReceivers.js";
 import { isUnderPolicy } from "./underPolicy.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
@@ -39,6 +40,7 @@ import {
   getSubprocessRunInfo,
   setSubprocessRunInfo,
   isIpcMode,
+  type SubprocessIdentity,
   type SubprocessRunInfo,
 } from "./subprocessRunInfo.js";
 import { truncate } from "./truncate.js";
@@ -380,26 +382,6 @@ export function loadSubprocessPayload(frame: State): SubprocessResumePayload | u
 function clearSubprocessPayload(frame: State): void {
   delete frame.locals[SUBPROCESS_PAYLOAD_KEY];
 }
-
-/** Identity the child adopts, carried on both startup instructions: the
- * parent's runId (one trace across processes and pause/resume cycles), a
- * stable per-logical-child session id, the parent's subprocessRun span id
- * for span nesting, the child's nesting depth, the tightest ancestor
- * depth cap, and the trusted modules the child may compile against. */
-type SubprocessIdentity = {
-  runId?: string;
-  subprocessSessionId?: string;
-  spanContext?: string;
-  depth?: number;
-  maxDepth?: number;
-  /** This process's own list when the child's program loads a trusted
-   *  module, and empty otherwise (`trustedModulesForChild`); a child never
-   *  widens it. Rebuilt from the parent on every segment, run and resume
-   *  alike, never read from a checkpoint. See docs/dev/runtime/trusted-modules.md. */
-  trustedModules?: TrustedModules[];
-  /** Whether the parent's run is under a policy (`isUnderPolicy`). */
-  underPolicy?: boolean;
-};
 
 export type RunInstruction = SubprocessIdentity & {
   type: "run";
@@ -1525,6 +1507,7 @@ async function invokeSubprocess(args: {
         ...(args.cappedMaxDepth !== undefined ? { maxDepth: args.cappedMaxDepth } : {}),
         trustedModules: args.trustedModules,
         underPolicy: isUnderPolicy(args.branchRun),
+        sendLog: logReceivers(args.ctx).length > 0,
       },
     });
     const outcome = await runSubprocessSession({

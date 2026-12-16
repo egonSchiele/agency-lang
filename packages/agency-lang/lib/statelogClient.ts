@@ -13,11 +13,13 @@ import {
   type LogWriterState,
 } from "./statelog/threadMessages/writers.js";
 import type { ProviderUsageKind } from "./runtime/invocationUsage.js";
+import type { LogReceiver } from "./runtime/logReceivers.js";
 import { statelogScrubRules, stringifyStatelogEvent } from "./runtime/redactForStatelog.js";
 import type { GlobalStore } from "./runtime/state/globalStore.js";
 import { sendStatelogPost } from "./statelogSender.js";
 import { nodeStateForLog, withoutFinalValue } from "./runtime/statelogNodeState.js";
 import { DEFAULT_MAX_VALUE_CHARS } from "./runtime/trimStatelogEvent.js";
+import type { SpanContext, SpanType } from "./statelog/spans.js";
 import { savedSpanIdFor, saveSpan, spanSlot } from "./statelog/spanSlot.js";
 import { presentCorrections, toolCallFields } from "./statelog/toolCallFields.js";
 
@@ -29,52 +31,7 @@ export const STATELOG_FORMAT_VERSION = 1;
  *  transcript-with-PII never ends up in a remote sink. */
 export const PROMPT_PREVIEW_MAX = 200;
 
-// === Span model ===
-
-export type SpanType =
-  | "agentRun"
-  | "nodeExecution"
-  | "llmCall"
-  | "toolExecution"
-  // Wraps Runner.thread's onThreadEnd hook invocation, so hook-initiated
-  // work (the eager thread summarizer's llmCall span) nests under an
-  // explanation of why it ran. See the threadEndHooksStart/End events.
-  | "threadEndHooks"
-  | "forkAll"
-  | "race"
-  | "handlerChain"
-  // One abort's unwind, from the first catch rung that touches a saveDraft
-  // partial to the guard that converts the abort into a value. The
-  // per-level abortSalvage events nest inside it. Opened lazily — a trip
-  // through undrafted code opens no span. See lib/runtime/abortedResult.ts.
-  | "abortUnwind"
-  // Embedding-vector requests. Distinct from `llmCall` so cost
-  // roll-ups in the viewer don't conflate chat-completion cost with
-  // embedding cost, and so embeddings are filterable on their own.
-  | "embedding"
-  // One round of batched decision calls inside a fork or parallel block:
-  // every group's request, sent together. Opened before the round's
-  // requests go out and closed when the last group answers.
-  | "decisionBatch"
-  // Memory-subsystem umbrella spans. Each one wraps a single
-  // user-facing memory operation; the inner `llmCall`/`embedding`
-  // spans nest underneath via AsyncLocalStorage so a viewer can
-  // collapse the whole operation into one row.
-  | "memoryRemember"
-  | "memoryRecall"
-  | "memoryForget"
-  | "memoryCompaction"
-  // One subprocess execution segment (std::agency run()). On the parent
-  // side it wraps the whole session; in the child it is the synthetic
-  // root frame adopted from the parent so child spans nest under it.
-  | "subprocessRun";
-
-export type SpanContext = {
-  spanId: string;
-  parentSpanId: string | null;
-  spanType: SpanType;
-  startTime: number;
-};
+export type { SpanContext, SpanType } from "./statelog/spans.js";
 
 // === Config ===
 
@@ -114,6 +71,9 @@ export type StatelogConfig = {
    *  execution context passes the one its run used before a resume in the
    *  same process; anything else gets a new writer. */
   writer?: LogWriterState;
+  /** Who else gets each line, asked at each line. The execution context
+   *  passes its run's. They need no host and no log file. */
+  receivers?: () => LogReceiver[];
 };
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 1500;
@@ -166,6 +126,7 @@ export class StatelogClient {
   private code?: CodeIdentity;
   private requestTimeoutMs: number;
   private maxValueChars: number;
+  private readonly receivers: () => LogReceiver[];
   // The tag store the client itself redacts with, for posts made outside
   // any run (agentEnd and the resume-path finalization events post after the
   // run has ended). Wired by the execution context to read the CURRENT
@@ -196,6 +157,7 @@ export class StatelogClient {
     this.traceId = traceId || nanoid();
     this.requestTimeoutMs = config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.maxValueChars = config.maxValueChars ?? DEFAULT_MAX_VALUE_CHARS;
+    this.receivers = config.receivers ?? (() => []);
 
     this.metadata = config.metadata;
     this.code = config.code;
@@ -1687,9 +1649,12 @@ export class StatelogClient {
   // === Post (wire format) ===
 
   /** Whether `post()` would write an event anywhere: the client is enabled,
-   *  and it has a host (remote or stdout) or a log file. */
+   *  and it has a host (remote or stdout), a log file or a receiver. */
   private willPost(): boolean {
-    return this.enabled && (Boolean(this.host) || this.logFileSink !== null);
+    return (
+      this.enabled &&
+      (Boolean(this.host) || this.logFileSink !== null || this.receivers().length > 0)
+    );
   }
 
   async post(
@@ -1743,6 +1708,10 @@ export class StatelogClient {
       } catch (err) {
         if (this.debugMode) console.error("StatelogClient: failed to append to logFile:", err);
       }
+    }
+
+    for (const receive of this.receivers()) {
+      receive({ traceId: this.traceId, line: postBody });
     }
 
     if (!this.host) return;

@@ -272,9 +272,12 @@ child-side sender live in the dependency-light leaf `callbackForwarding.ts`
 - **Unconditional + heavy.** The child cannot know which callbacks the parent
   registered, so every event (except the denylist below) is serialized and sent
   on every occurrence, even with no parent callback — an accepted v1 tradeoff.
+  `onLog` is the exception: the run instruction's `sendLog` says whether anyone
+  above wants the child's log lines.
 - **Not forwarded:** `onStream` (dispatched outside `invokeCallbacks`; forwarding
-  it is tracked in #418) and `onOAuthRequired` (carries a `Promise`/functions
-  needing a live bidirectional channel) are denylisted in `sendCallbackToParent`;
+  it is tracked in #418), `onOAuthRequired` (carries a `Promise`/functions
+  needing a live bidirectional channel), `onCheckpoint`, and `onUsage` (the parent
+  counts a child's spend itself) are denylisted in `sendCallbackToParent`;
   `onTrace` is never dispatched today so it simply never forwards.
 - **Child-side diagnostics** (`callback_send_failed`, `callback_dropped_oversize`,
   `callback_unserializable`) go to a statelog `debug` event (best-effort, via
@@ -290,7 +293,7 @@ Everything above describes two processes. The code is in two halves, and neither
 2. else the parent process's channel, when this process is a `run()` child;
 3. else null, and the run sends nothing.
 
-The three senders take their channel from `parentOf`: `gatherChainOutcome` for an interrupt, `sendCallbackToParent` for a callback, and the two senders in `costTelemetry.ts` for spend. A parent is a `ParentChannel`, which has `send` and `onMessage`. The run sends it the messages in "Message protocol", and waits for a `decision` message after each `interrupt`.
+The three senders take their channel from `parentOf`: `gatherChainOutcome` for an interrupt, `sendCallbackToParent` for a callback, and the two senders in `costTelemetry.ts` for spend. A parent is a `ParentChannel`, which has `send` and `onMessage`, and `wantsLog` when it wants the run's log lines as `onLog` callbacks. The run sends it the messages in "Message protocol", and waits for a `decision` message after each `interrupt`.
 
 A resume does not remember the parent. The caller passes it again, as it passes `host` again. `InvocationOptions.signal` goes with it: it is the run's abort signal, and it cancels the run the way the `abortSignal` of a node call does. Every entry that takes `InvocationOptions` reads it: a node run, a call of an exported function, a resume, and a replay (`rewindFrom`). A cancelled run stops at its next model call, wait, or other operation that takes the context's signal. Plain statements in a row are not interrupted.
 

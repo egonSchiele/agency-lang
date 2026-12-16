@@ -104,6 +104,34 @@ Every event is serialized by `post()` into this envelope:
 - **Remote** — `POST {host}/api/logs` with `Authorization: Bearer <apiKey>`,
   bounded by `AbortSignal.timeout(requestTimeoutMs)`. Requires an apiKey.
 
+- **Receivers** — functions the execution context names
+  (`StatelogConfig.receivers`). See below.
+
+### Log lines to a callback
+
+`logReceivers(ctx)` (`lib/runtime/logReceivers.ts`) names who else gets each
+line: the `onLog` the caller passed, and the run's parent when someone above
+it wants the log.
+
+- **Asked at each line,** not when the client is made. A run is given its
+  callbacks after its client exists.
+- **Asked after the run has ended too.** The loser of a race can still log
+  then. So `cleanup()` keeps the context's callbacks, unlike the rest of it.
+- **They count as somewhere to write.** With logging on and no file and no
+  host, a run with a receiver still builds its lines. With no receiver
+  either, no line is built.
+- **A parent gets lines only when it asked** (`wantsLog` in `runParent.ts`),
+  unlike every other callback. Log lines hold everything the other events
+  do. A caller on a connection asks by naming `onLog` in
+  `x-agency-callbacks`. A parent process asks in the run instruction
+  (`sendLog`).
+- **A line that can't be sent is not logged.** `sendCallbackToParent` logs
+  every other failed send. For `onLog` that would make a new line, which
+  fails too, without end. The check is in that function, by name, because a
+  run in the middle passes a child's lines up through it as well.
+- **A child process writes the log file itself.** Its parent gets the lines
+  for `onLog`, and does not write them again.
+
 Sending a log to an OpenTelemetry backend is not a sink: it reads a log that
 was written, after the fact. See `docs/dev/hosting/otel-export.md`.
 

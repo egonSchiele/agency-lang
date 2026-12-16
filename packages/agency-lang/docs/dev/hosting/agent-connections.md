@@ -472,7 +472,11 @@ A request may carry two headers:
 
 - **`x-agency-callbacks`:** the callback names the caller has, with
   commas between them. Only those are written. Without the header every
-  callback is, and with an empty one none is.
+  callback but `onLog` is, and with an empty one none is. `onLog` is each
+  line of the run's log, so it is written only to a caller that names it.
+  A caller that has a parent of its own names every callback when someone
+  above it wants the log, and otherwise sends no header
+  (`callbacksToAskFor`).
 - **`x-agency-trace`:** the caller's trace id, which is its run id. The
   served run's id starts with it: `<caller's trace id>-<10 characters of
   the run's own>` (`servedRunId` in `messages.ts`). That id is the run's
@@ -481,7 +485,8 @@ A request may carry two headers:
   - **Read both sides as one trace by the start of the id.** The served
     run's events have a `trace_id` that starts with the caller's and is
     11 characters longer (`isServedRunOf`). They are not under the
-    caller's trace id itself.
+    caller's trace id itself. `isServedUnder` also takes a run that such
+    a run started. Both are exported from `agency-lang/logs`.
   - **The run does not take the caller's id as it is.** One caller run
     sends the same id on every call, and a model that calls two of this
     agent's tools in one round makes two runs at once in this process.
@@ -645,7 +650,9 @@ A callback crosses whole, and a model call's can be megabytes.
 - **A `callback` line is dropped while more than 16 MiB of the reply is
   written and not yet sent** (`UNSENT_MAX_BYTES`). A caller that reads
   slowly loses events, and the server's memory stays bounded. The
-  listener reports the number as `AgentRequest.unsentBytes`.
+  listener reports the number as `AgentRequest.unsentBytes`. An `onLog`
+  line is dropped past 8 MiB (`UNSENT_LOG_MAX_BYTES`), so the log is lost
+  before the events a caller shows.
 - **`from` is cut to `{ name, via }`** on an `interrupt` line and an
   `interrupted` line. A served run that is itself a caller has an
   interrupt's whole source, and its groups, addresses and connection ids

@@ -9,7 +9,7 @@ import {
   withRun,
   type Run,
 } from "./asyncContext.js";
-import { callHook } from "./hooks.js";
+import { callHook, setTypescriptOnlyCallbacks } from "./hooks.js";
 import type { AgencyCallbacks } from "./hooks.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { AgencyFunction } from "./agencyFunction.js";
@@ -442,6 +442,7 @@ async function runNodeCore({
   }
 
   const execCtx = await ctx.createExecutionContext(resolved);
+  setTypescriptOnlyCallbacks(execCtx, callbacks);
   // === Invocation started (context exists). A SINGLE lifecycle boundary covers
   // all remaining setup AND execution, so an already-aborted signal or a
   // bootstrap/setup failure still yields an outcome-with-usage and still runs

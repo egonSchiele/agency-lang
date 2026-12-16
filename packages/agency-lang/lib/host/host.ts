@@ -269,6 +269,10 @@ export type ParentChannel = {
   /** Hand every message from the parent to `listener` until the returned
    *  function is called. */
   onMessage(listener: (message: unknown) => void): () => void;
+  /** Whether the parent asked for the run's log lines, which hold whole
+   *  prompts. Absent is no, except for a parent process, which says so in
+   *  its run instruction. Read it through `wantsLog` (runParent.ts). */
+  wantsLog?: boolean;
 };
 
 /** How the runtime reads what it needs for itself and reports what it must.

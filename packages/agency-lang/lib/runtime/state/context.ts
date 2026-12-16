@@ -26,6 +26,7 @@ import { DEFAULT_MAX_CALL_DEPTH } from "../callDepth.js";
 import { InvocationUsageMeter } from "../invocationUsage.js";
 import { getSubprocessRunInfo } from "../subprocessRunInfo.js";
 import type { AgencyCallbacks } from "../hooks.js";
+import { logReceivers } from "../logReceivers.js";
 import type { InterruptResponse } from "../interrupts.js";
 import { LLMClient, SmoltalkClient } from "../llmClient.js";
 import { DeterministicClient } from "../deterministicClient.js";
@@ -700,6 +701,7 @@ export class RuntimeContext<T> {
       ...execCtx.statelogConfig,
       traceId: runId,
       writer: writerForRun(this.logWriters, runId),
+      receivers: () => logReceivers(execCtx),
     });
     // Out-of-frame posts (e.g. agentEnd) redact against the CURRENT top-level
     // store — a getter because restore reassigns execCtx.globals.
@@ -959,7 +961,10 @@ export class RuntimeContext<T> {
     this.abortController = new AbortController();
   }
 
-  /** Sever references held by an execution context so GC can reclaim them. */
+  /** Sever references held by an execution context so GC can reclaim them.
+   *  `callbacks` is kept: work the run left behind, such as the loser of a
+   *  race, can still log or be paid for, and `onLog` and `onUsage` are told
+   *  of that. */
   cleanup(): void {
     // A background job is a process of its own and outlives the run, so
     // nothing here stops one (docs/dev/stdlib/jobs.md).
@@ -978,7 +983,6 @@ export class RuntimeContext<T> {
     this.globals = null as any;
     this.checkpoints = null as any;
     this.statelogClient = null as any;
-    this.callbacks = null as any;
     this.handlers = null as any;
     this.traceWriter = null;
     this.memoryManagerCache = {};

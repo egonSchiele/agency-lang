@@ -6,6 +6,7 @@
 import { shellSandboxOf, type Host } from "../host/host.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
 import { readCause } from "../runtime/errors.js";
+import { tellListener } from "../runtime/hooks.js";
 import { clockSleep } from "../runtime/jobs/clockSleep.js";
 import {
   heldJobStatus,
@@ -131,22 +132,10 @@ export async function _launchJob(
     token: record.token,
   };
   ctx.heldJobs.push(held);
-  tellJobStarted(ctx.onJobStarted, held);
+  // The job is running by now, so a listener that throws must not fail the
+  // start.
+  tellListener("onJobStarted", ctx.onJobStarted, copyHeldJob(held));
   return handle;
-}
-
-/** Tells the caller that ran this leg of a job it started
- *  (`InvocationOptions.onJobStarted`). The job is running by now, so a
- *  listener that throws must not fail the start. */
-function tellJobStarted(listener: ((job: HeldJob) => void) | undefined, held: HeldJob): void {
-  if (listener === undefined) {
-    return;
-  }
-  try {
-    listener(copyHeldJob(held));
-  } catch (error) {
-    console.warn(`[jobs] onJobStarted failed for ${held.handle.id}: ${(error as Error).message}`);
-  }
 }
 
 /** One summary for each job the run holds, in the order they started. */

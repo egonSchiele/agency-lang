@@ -12,7 +12,7 @@ import {
   type Run,
 } from "./asyncContext.js";
 import { exitProcess } from "./exitProcess.js";
-import type { AgencyCallbacks } from "./hooks.js";
+import { setTypescriptOnlyCallbacks, type AgencyCallbacks } from "./hooks.js";
 import {
   resolveInvocation,
   type InvocationOptions,
@@ -1120,6 +1120,7 @@ async function runResumeInvocation(
   // run-read-ok: a root run, read before the first await for onAgentEnd.
   const lineage = lineageOf(currentRunOrNone());
   const execCtx = await ctx.createExecutionContext(resolved);
+  setTypescriptOnlyCallbacks(execCtx, metadata.callbacks);
   const agentStartTime = performance.now();
   let agentRunSpanId: ReturnType<typeof execCtx.rootLogWithSpans.startSpan> | undefined;
   let outcome: RawOutcome<RunNodeCoreResult<any>>;

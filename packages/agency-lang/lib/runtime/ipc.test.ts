@@ -336,7 +336,7 @@ const makeBareSession = (overrides: Record<string, any> = {}): any => ({
     kill: () => true,
   },
   limits: { wallClock: 1000, memory: 1, ipcPayload: 1, stdout: 1 },
-  ctx: { lockReleasers: {}, invocationUsage: new InvocationUsageMeter() },
+  ctx: { lockReleasers: {}, callbacks: {}, invocationUsage: new InvocationUsageMeter() },
   stateStack: {},
   resolvePromise: () => {},
   rejectPromise: () => {},
@@ -500,7 +500,7 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
 
   const makeUsageSession = () => {
     const stack = new StateStack();
-    const ctx = { lockReleasers: {}, invocationUsage: new InvocationUsageMeter() };
+    const ctx = { lockReleasers: {}, callbacks: {}, invocationUsage: new InvocationUsageMeter() };
     const rejections: any[] = [];
     const kills: string[] = [];
     const session = makeSession({
@@ -534,6 +534,21 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
     expect(usage.cost.totalCost).toBeCloseTo(0.5);
     expect(usage.tokens.inputTokens).toBe(100);
     expect(usage.entries.map((e) => `${e.kind}:${e.model}`)).toEqual(["completion:opus-4.8"]);
+  });
+
+  it("tells the parent's onUsage of a child's charge once", () => {
+    const { session, ctx } = makeUsageSession();
+    const told: unknown[] = [];
+    ctx.callbacks = { onUsage: (event: unknown) => told.push(event) };
+    const entry = { kind: "image", model: "painter", cost: fullCost, tokens: fullTokens };
+    handleInvocationUsageMessage(session, {
+      type: "invocationUsage",
+      cost: fullCost,
+      tokens: fullTokens,
+      unpricedCallCount: 0,
+      entry,
+    });
+    expect(told).toEqual([{ entry: expect.objectContaining({ ...entry }), priced: true }]);
   });
 
   it("keeps two concurrent sessions' entries independent", () => {

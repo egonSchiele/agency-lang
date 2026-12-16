@@ -61,6 +61,7 @@ function imageFrame(
     ctx: {
       llmClient: client,
       statelogClient: log,
+      callbacks: {},
       invocationUsage: new InvocationUsageMeter(),
       // A host with no keys unless the test gives one, so the config
       // carries only what the call set.

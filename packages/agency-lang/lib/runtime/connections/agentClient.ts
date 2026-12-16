@@ -728,7 +728,8 @@ export async function sendDecision(
 /** What a call over a connection that holds `parent` adds to its request. */
 export type ParentHeaders = {
   /** The callbacks this run has registered, so only those events are
-   *  sent. Undefined asks for every one, and an empty list for none. */
+   *  sent. Undefined asks for every one but `onLog`, and an empty list
+   *  for none. */
   callbacks?: string[];
   /** This run's trace id. The other agent's run takes an id that starts
    *  with it (`servedRunId`), so its logs are found from this one. */

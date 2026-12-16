@@ -372,6 +372,7 @@ It does see the text of a failure a tool returns. That includes the message of a
 - Each interrupt those calls raise that the agent's own handlers and policy did not reject: the effect, the message and the data.
 - What the agent does during those calls: its model calls, its tool calls, and their results. For a chat turn, that includes the conversation.
 - What those calls spend.
+- The agent's log of those calls, if the agent runs with logging on and the caller asks for it with [`onLog`](/guide/callbacks#onlog). The log holds whole prompts, the agent's system prompt included.
 
 It is still never sent a checkpoint. A paused call stays on the agent's machine. It is also sent nothing about other callers' calls.
 

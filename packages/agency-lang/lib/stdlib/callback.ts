@@ -1,4 +1,8 @@
-import { VALID_CALLBACK_NAMES, type CallbackName } from "../types/function.js";
+import {
+  TYPESCRIPT_ONLY_CALLBACKS,
+  VALID_CALLBACK_NAMES,
+  type CallbackName,
+} from "../types/function.js";
 import type { Run } from "../runtime/asyncContext.js";
 import { AgencyFunction } from "../runtime/agencyFunction.js";
 
@@ -28,6 +32,9 @@ import { AgencyFunction } from "../runtime/agencyFunction.js";
 export function _callbackImpl(run: Run, name: string, fn: unknown): void {
   if (!VALID_CALLBACK_NAMES.includes(name as CallbackName)) {
     throw new Error(`Unknown callback '${name}'. Valid: ${VALID_CALLBACK_NAMES.join(", ")}`);
+  }
+  if ((TYPESCRIPT_ONLY_CALLBACKS as readonly string[]).includes(name)) {
+    throw new Error(`${name} can only be passed from TypeScript, in the callbacks option.`);
   }
   if (typeof fn !== "function" && !AgencyFunction.isAgencyFunction(fn)) {
     throw new Error(

@@ -4,7 +4,10 @@
 // outcome for each interrupt, and a run nobody settled is stored for the
 // caller to answer later. The caller here is scripted: the tests post its
 // decisions and answers by hand.
+import * as fs from "node:fs";
 import http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Logger } from "../../logger.js";
 import {
@@ -997,6 +1000,120 @@ describe("a served run with its caller as parent", () => {
       const saved = await conversation(store, perry);
       expect(saved).toContain("never mind");
       expect(saved).not.toContain("fix the test");
+    });
+  });
+
+  describe("the run's log", () => {
+    const TRACE = "trace-from-perry_1";
+    const logFile = path.join(os.tmpdir(), `agent-parent-log-${process.pid}.jsonl`);
+    let logging: Fixture;
+    let script: ModelStep[] = [];
+
+    beforeAll(async () => {
+      const config = { observability: true, log: { logFile } };
+      logging = compileFixtures("agent-parent-log", { offering: OFFERING }, config);
+      await scriptModel(logging.compiledPath("offering"), () => script.shift() ?? "nothing left");
+    });
+
+    afterAll(() => {
+      removeFixtures(logging);
+      fs.rmSync(logFile, { force: true });
+    });
+
+    const inFile = () => fs.readFileSync(logFile, "utf-8").trimEnd().split("\n");
+    const sent = (lines: any[]) =>
+      linesOf(lines, "callback")
+        .filter((line) => line.name === "onLog")
+        .map((line) => line.data);
+    const typeOf = (line: string) => JSON.parse(line).data.type;
+
+    it("goes to a caller that named onLog, whole and in order, across a pause", async () => {
+      fs.rmSync(logFile, { force: true });
+      script = [[{ name: "needsApproval", args: { what: "x" } }], "Done."];
+      const agent = await serve({}, logging.compiledPath("offering"));
+      const perry = await parentOn(agent);
+      fs.rmSync(logFile, { force: true });
+
+      const asked = agent.open(
+        "/chat",
+        perry,
+        { message: "do x" },
+        {
+          callbacks: "onLog",
+          trace: TRACE,
+          onLine: (line) => {
+            if (line.type === "interrupt") {
+              const decision = {
+                interruptId: line.interruptId,
+                outcome: { kind: "noResponse" },
+              };
+              void agent.send("POST", "/decisions", perry, decision);
+            }
+          },
+        },
+      );
+      await asked.reply;
+      const paused = resultOf(asked.lines);
+      expect(paused.type).toBe("interrupted");
+      const answers = [{ interruptId: paused.interrupts[0].interruptId, response: approve() }];
+      const resumed = agent.open("/answers", perry, { answers }, { callbacks: "onLog" });
+      await resumed.reply;
+      expect(resultOf(resumed.lines).reply).toEqual({ success: true, value: "Done." });
+
+      const events = [...sent(asked.lines), ...sent(resumed.lines)];
+      const ofTheRun = inFile().filter((line) =>
+        isServedRunOf(JSON.parse(line).trace_id as string, TRACE),
+      );
+      expect(events.map((event) => event.line)).toEqual(ofTheRun);
+      expect(events.every((event) => isServedRunOf(event.traceId, TRACE))).toBe(true);
+      const types = events.map((event) => typeOf(event.line));
+      expect(types[0]).toBe("agentStart");
+      expect(types.at(-1)).toBe("agentEnd");
+      expect(types).toContain("promptCompletion");
+      expect(types).toContain("toolCall");
+    });
+
+    it("is not sent to a caller that did not name onLog", async () => {
+      const agent = await serve({}, logging.compiledPath("offering"));
+      const perry = await parentOn(agent);
+      for (const callbacks of [undefined, "onFunctionStart"]) {
+        const called = agent.open(
+          "/call/greet",
+          perry,
+          { args: { name: "Ada" } },
+          callbacks === undefined ? {} : { callbacks },
+        );
+        await called.reply;
+        expect(linesOf(called.lines, "callback").length).toBeGreaterThan(0);
+        expect(sent(called.lines)).toEqual([]);
+      }
+    });
+
+    it("is not sent to a caller with no scope, though it named onLog", async () => {
+      const agent = await serve({}, logging.compiledPath("offering"));
+      const { connection } = await agent.connect("stranger");
+      const called = agent.open(
+        "/call/greet",
+        connection,
+        { args: { name: "Ada" } },
+        { callbacks: "onLog" },
+      );
+      await called.reply;
+      expect(called.lines).toEqual([]);
+    });
+
+    it("has no lines when the agent runs with logging off", async () => {
+      const agent = await serve();
+      const perry = await parentOn(agent);
+      const called = agent.open(
+        "/call/greet",
+        perry,
+        { args: { name: "Ada" } },
+        { callbacks: "onLog" },
+      );
+      await called.reply;
+      expect(resultOf(called.lines).reply).toEqual({ success: true, value: "Hello, Ada" });
+      expect(sent(called.lines)).toEqual([]);
     });
   });
 

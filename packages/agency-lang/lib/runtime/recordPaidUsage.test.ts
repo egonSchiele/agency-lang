@@ -13,6 +13,7 @@ import { StateStack } from "./state/stateStack.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { CostGuard } from "./guard.js";
 import { runInTestContext } from "./asyncContext.js";
+import type { UsageEvent } from "./hooks.js";
 import type { GraphState } from "./types.js";
 import type { CostBreakdown, NormalizedDelta, TokenBreakdown } from "./invocationUsage.js";
 
@@ -305,6 +306,97 @@ describe("addCost (ambient target)", () => {
     });
     expect(ctx.stateStack.localCost).toBe(0);
     expect(ctx.invocationUsage.snapshot().cost.totalCost).toBe(0);
+  });
+});
+
+describe("onUsage", () => {
+  /** A context whose `onUsage` keeps what it is told, and its branch. */
+  function listening() {
+    const ctx = makeCtx();
+    const told: UsageEvent[] = [];
+    ctx.callbacks.onUsage = (event) => {
+      told.push(event);
+    };
+    return { ctx, told };
+  }
+  const image = {
+    type: "provider",
+    kind: "image",
+    reportedModel: "painter",
+    cost: { totalCost: 0.04, currency: "USD" } as any,
+  } as const;
+
+  it("is told of each provider charge once, with its kind, model and cost", () => {
+    const { ctx, told } = listening();
+    recordCompletionUsage(
+      ctx,
+      ctx.stateStack,
+      {
+        model: "opus",
+        cost: { totalCost: 0.25, currency: "USD" } as any,
+        usage: { inputTokens: 5, outputTokens: 1, totalTokens: 6 } as any,
+      },
+      null,
+    );
+    recordUsage(ctx, ctx.stateStack, image);
+    expect(
+      told.map(({ entry, priced }) => [entry.kind, entry.model, entry.cost.totalCost, priced]),
+    ).toEqual([
+      ["completion", "opus", 0.25, true],
+      ["image", "painter", 0.04, true],
+    ]);
+    expect(told[0].entry.tokens.totalTokens).toBe(6);
+  });
+
+  it("is told of a charge code added", async () => {
+    const { ctx, told } = listening();
+    await runInTestContext(ctx, ctx.stateStack, new ThreadStore(), async () => addCost(0.02));
+    expect(told.map(({ entry, priced }) => [entry.kind, entry.cost.totalCost, priced])).toEqual([
+      ["manual", 0.02, true],
+    ]);
+  });
+
+  it("says when the provider gave no price, and a price of 0 is a price", () => {
+    const { ctx, told } = listening();
+    recordUsage(ctx, ctx.stateStack, { ...image, cost: undefined });
+    recordUsage(ctx, ctx.stateStack, { ...image, cost: { totalCost: 0, currency: "USD" } as any });
+    expect(told.map((event) => event.priced)).toEqual([false, true]);
+  });
+
+  it("is not told of an attempt that never resolved", () => {
+    const { ctx, told } = listening();
+    recordUnresolvedAttempt(ctx, ctx.stateStack, "completion");
+    expect(told).toEqual([]);
+  });
+
+  // The money must not go untold because its entry was lost on the way.
+  it("is told of a child's charge that lost its entry, as one code added", () => {
+    const { ctx, told } = listening();
+    const cost = { ...zeroCost(), totalCost: 0.3 };
+    recordNormalizedUsageDelta(ctx, ctx.stateStack, delta({ cost, attributionLost: true }));
+    expect(told).toEqual([
+      { entry: { kind: "manual", model: "", cost, tokens: zeroTokens() }, priced: true },
+    ]);
+  });
+
+  it.each([
+    [
+      "throws",
+      () => {
+        throw new Error("broken listener");
+      },
+    ],
+    ["rejects", () => Promise.reject(new Error("broken listener"))],
+  ])("that %s is a warning, and the run's usage is right", async (_what, listener) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const ctx = makeCtx();
+    ctx.callbacks.onUsage = listener;
+    recordUsage(ctx, ctx.stateStack, image);
+    await Promise.resolve();
+    expect(ctx.invocationUsage.snapshot().cost.totalCost).toBeCloseTo(0.04);
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith("[agency] onUsage failed: broken listener"),
+    );
   });
 });
 

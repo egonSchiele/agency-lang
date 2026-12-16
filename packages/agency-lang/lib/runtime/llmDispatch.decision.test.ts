@@ -176,4 +176,40 @@ describe('dispatchWithRetry with type: "decision"', () => {
       attempts: 1,
     });
   });
+
+  it("tells onLLMTimeout and onLLMRetry the model and provider the call asked for", async () => {
+    // The first attempt hangs until its deadline, and the second answers.
+    const decide = vi
+      .fn(async () => sent)
+      .mockImplementationOnce(
+        (_state?: unknown, _questions?: unknown, _cfg?: unknown, signal?: AbortSignal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason));
+          }),
+      );
+    const onLLMTimeout = vi.fn();
+    const onLLMRetry = vi.fn();
+    const ctx = ctxWith({ decide });
+    ctx.callbacks = { onLLMTimeout, onLLMRetry };
+    await dispatch({
+      ctx,
+      promptConfig: config({ model: "gpt-4o-mini", provider: "openai", type: "decision" }),
+      prompt: "Which department?",
+      stream: false,
+      retryPolicy: {
+        ...DEFAULT_RETRY_POLICY,
+        retries: 1,
+        timeout: 20,
+        backoff: { initial: 1, factor: 1, max: 1 },
+      },
+      parentSignal: undefined,
+    });
+    const asked = { model: "gpt-4o-mini", provider: "openai" };
+    expect(onLLMTimeout.mock.calls.map(([data]) => data)).toEqual([
+      { ...asked, limitMs: 20, attempt: 0 },
+    ]);
+    expect(onLLMRetry.mock.calls.map(([data]) => data)).toEqual([
+      expect.objectContaining({ ...asked, reason: "timeout", attempt: 1 }),
+    ]);
+  });
 });

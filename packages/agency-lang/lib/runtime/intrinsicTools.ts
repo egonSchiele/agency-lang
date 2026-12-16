@@ -140,13 +140,19 @@ export async function runIntrinsicCall(opts: {
     });
     await invokeCallbacks(opts.run, {
       name: "onToolCallStart",
-      data: { toolName: toolCall.name, args: callArgs },
+      data: { toolName: toolCall.name, toolCallId: toolCall.id || undefined, args: callArgs },
       stateStack,
     });
     const ack = intrinsic.handle({ toolCall, stateStack, draftSchema });
     await invokeCallbacks(opts.run, {
       name: "onToolCallEnd",
-      data: { toolName: toolCall.name, args: callArgs, result: ack, timeTaken: 0 },
+      data: {
+        toolName: toolCall.name,
+        toolCallId: toolCall.id || undefined,
+        args: callArgs,
+        result: ack,
+        timeTaken: 0,
+      },
       stateStack,
     });
     statelogClient.toolCall({

@@ -35,6 +35,7 @@ import { callHook, invokeCallbacks } from "./hooks.js";
 import { hasInterrupts, isRejected } from "./interrupts.js";
 import { withHostKeys } from "./llmClient.js";
 import type { CallConfig } from "./llmConfig.js";
+import { callTarget } from "./modelIdentity.js";
 import { setupFunction } from "./node.js";
 // See docs/dev/agents/promptRunner.md for the control-flow abstraction used here.
 import {
@@ -725,7 +726,14 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     const replacesFirstRequest = self.toolCallRound === 0;
     await resendRequest(
       which,
-      () => removeRetriedReply(run, messages, finalReplyFrame, attempt, reason),
+      () =>
+        removeRetriedReply(run, {
+          thread: messages,
+          frame: finalReplyFrame,
+          attempt,
+          reason,
+          target: callTarget(clientConfig),
+        }),
       () => advanceRetryAttempt(finalReplyFrame, attempt),
       async () => {
         if (replacesFirstRequest) {
@@ -1475,7 +1483,11 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
             // discovery, not interrupt routing.
             await invokeCallbacks(branchRun, {
               name: "onToolCallStart",
-              data: { toolName: handler.name, args: namedArgs },
+              data: {
+                toolName: handler.name,
+                toolCallId: toolCall.id || undefined,
+                args: namedArgs,
+              },
               stateStack: branchStack,
             });
           });
@@ -1585,6 +1597,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
                 name: "onToolCallEnd",
                 data: {
                   toolName: handler.name,
+                  toolCallId: toolCall.id || undefined,
                   args: namedArgs,
                   result: toolResult,
                   timeTaken,
@@ -1901,6 +1914,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           await callHook(run, {
             name: "onLLMRetry",
             data: {
+              ...callTarget(clientConfig),
               attempt: validationAttempt + 1,
               maxRetries: retryPolicy.validationRetries,
               delayMs: 0,

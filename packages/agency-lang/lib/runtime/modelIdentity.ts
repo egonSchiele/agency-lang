@@ -1,3 +1,16 @@
+import type { SmolConfig } from "smoltalk";
+
+/** What a model call asked for, as every callback about one tells it.
+ *  `model` is undefined when the call named none, and `provider` when it
+ *  named none and the client picked one from the model's name. */
+export type LLMCallTarget = { model?: string; provider?: string };
+
+/** The target of a call sent with `config`. An empty provider means "pick
+ *  one from the model's name", as no provider does. */
+export function callTarget(config: Partial<Pick<SmolConfig, "model" | "provider">>): LLMCallTarget {
+  return { model: config.model, provider: config.provider || undefined };
+}
+
 // The billing aggregation key for a completion.
 //
 // Extracted from the prompt completion site so the precedence is one testable

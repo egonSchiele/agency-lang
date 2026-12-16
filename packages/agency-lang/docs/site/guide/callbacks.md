@@ -103,12 +103,16 @@ Called just before the backend waits to retry an LLM call after a transient fail
 - `delayMs`: how long the backend will wait before this retry
 - `reason`: why we're retrying — `"timeout"`, `"connectionLost"`, `"streamInterrupted"`, `"rateLimit"`, `"serverError"`, or `"overloaded"`
 - `detail`: the raw provider message
+- `model`: the model the call asked for
+- `provider`: the provider the call asked for, or undefined when it named none
 
 ### onLLMTimeout
 Called whenever an LLM call exceeds its per-call deadline (`timeout`), whether or not a retry follows.
 
 - `limitMs`: the deadline that was exceeded
 - `attempt`: the 0-based attempt that timed out
+- `model`: the model the call asked for
+- `provider`: the provider the call asked for, or undefined when it named none
 
 ### onLLMError
 Called when an LLM call gives up: the provider's error can't be retried, or the retries ran out. The call then fails with `message`. Not called when the call is cancelled.
@@ -213,12 +217,15 @@ import { emit } from "std::statelog"
 Called when the LLM invokes a tool call.
 
 - `toolName`: the name of the tool being called
+- `toolCallId`: the model's id for this call. Use it to match the call's end to its start when several run at once. It is undefined when the model gives none, which Gemini can do. Some models use an id again in a later round, so match it only to calls that are still running.
 - `args`: the arguments passed to the tool
 
 ### onToolCallEnd
 Called when a tool call finishes.
 
 - `toolName`: the name of the tool
+- `toolCallId`: the id `onToolCallStart` got for this call
+- `args`: the arguments passed to the tool
 - `result`: the result returned by the tool
 - `timeTaken`: how long the tool call took in milliseconds
 

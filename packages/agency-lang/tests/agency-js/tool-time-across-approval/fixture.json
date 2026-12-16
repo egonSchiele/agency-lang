@@ -1,6 +1,10 @@
 {
   "finalData": "done",
   "ends": 1,
+  "ids": {
+    "start": ["c1"],
+    "end": ["c1"]
+  },
   "countsWorkBeforeThePause": true,
   "leavesOutTheWait": true
 }

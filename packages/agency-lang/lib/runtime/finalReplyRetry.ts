@@ -9,6 +9,7 @@ import {
   type FinalReplyDecision,
   type FinalReplyRetryReason,
 } from "./llmRetry.js";
+import type { LLMCallTarget } from "./modelIdentity.js";
 import type { MessageThread } from "./state/messageThread.js";
 import type { StatelogErrorType } from "../statelog/wireTypes.js";
 
@@ -75,17 +76,23 @@ export const RETRY_ERROR_TYPE: Record<FinalReplyRetryReason, StatelogErrorType> 
 };
 
 /** The `feedback` step of retry `attempt`: tell the hooks, remove the reply,
- *  and record the prepared retry and its reason on the frame. */
+ *  and record the prepared retry and its reason on the frame. `target` is
+ *  what the retried call asked for. */
 export async function removeRetriedReply(
   run: Run,
-  thread: MessageThread,
-  frame: FinalReplyFrame,
-  attempt: number,
-  reason: FinalReplyRetryReason,
+  retry: {
+    thread: MessageThread;
+    frame: FinalReplyFrame;
+    attempt: number;
+    reason: FinalReplyRetryReason;
+    target: LLMCallTarget;
+  },
 ): Promise<void> {
+  const { thread, frame, attempt, reason, target } = retry;
   await callHook(run, {
     name: "onLLMRetry",
     data: {
+      ...target,
       attempt: attempt + 1,
       maxRetries: FINAL_REPLY_RETRIES,
       delayMs: 0,

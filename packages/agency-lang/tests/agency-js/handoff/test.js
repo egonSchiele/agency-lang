@@ -365,7 +365,22 @@ const results = {};
 // first, then the handoff runs.
 {
   const { state, callbacks } = makeCapture();
-  const result = await handoffWithDraft({ callbacks });
+  const draftIds = [];
+  const noteDraft = ({ toolName, toolCallId }) => {
+    if (toolName === "saveDraft") {
+      draftIds.push(toolCallId);
+    }
+  };
+  const result = await handoffWithDraft({
+    callbacks: {
+      ...callbacks,
+      onToolCallStart: (data) => {
+        callbacks.onToolCallStart(data);
+        noteDraft(data);
+      },
+      onToolCallEnd: noteDraft,
+    },
+  });
   const final = last(state);
   results.handoffWithDraft = {
     result: result.data,
@@ -374,6 +389,8 @@ const results = {};
     roles: roles(final),
     resumeCarriesResult: count(final, "[subagent finished. draft inner]"),
     toolStarts: state.toolStarts,
+    draftStartAndEndShareAnId:
+      draftIds.length === 2 && Boolean(draftIds[0]) && draftIds[0] === draftIds[1],
   };
 }
 

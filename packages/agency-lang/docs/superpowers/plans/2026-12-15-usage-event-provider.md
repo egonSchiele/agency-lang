@@ -61,4 +61,16 @@ Both are added optional fields, so code that uses these callbacks today keeps wo
 
 **Then:** format, lint, run those tests, push, and open the PR. CI runs the rest.
 
-**After the release, in Perry:** move to the new version, and read `provider` from both events in place of looking it up (`callOn` and `callCharged` in `src/engine/legCalls.ts`).
+## Added in review
+
+The owner asked for these in the same PR.
+
+- **`onLLMRetry` and `onLLMTimeout` name the call's model and provider.** One place calls `onLLMTimeout` and three call `onLLMRetry`: a failed request, a structured reply that didn't validate, and a final reply that was cut off. They, `onLLMCallStart` and `onLLMError` all use `callTarget` in `lib/runtime/modelIdentity.ts`.
+- **`onToolCallStart` and `onToolCallEnd` give `toolCallId`,** the model's id for the call, which the log already has. Arguments were the only way to match an end to its start, and two calls at once can have the same ones. An empty id is told as undefined. Gemini can send none, and giving those calls an id of Agency's own would mean saving it in checkpoints.
+- **Not added:** one id shared by all of a model call's events. It would have to go through retries, charges and child processes, and `onStream` has a `callId` that means something else.
+
+## After the release, in Perry
+
+- Move to the new version, and read `provider` from the start and the charge in place of looking it up (`callOn` and `callCharged` in `src/engine/legCalls.ts`).
+- Read it in `callRetried` too, so a plan call that times out doesn't mark a chat's cost.
+- Match a tool's end to its start by `toolCallId`, with the arguments as the fallback (`matchingCallId` in `src/agent/events.ts`).

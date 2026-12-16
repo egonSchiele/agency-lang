@@ -5,7 +5,7 @@ import type { Run } from "./asyncContext.js";
 import { AgencyCancelledError, isAbortError, readCause } from "./errors.js";
 import { recordCompletionUsage } from "./recordPaidUsage.js";
 import { projectProviderTokenUsage, type ProviderUsageKind } from "./invocationUsage.js";
-import { resolveCompletionModel } from "./modelIdentity.js";
+import { callTarget, resolveCompletionModel } from "./modelIdentity.js";
 import type { RetryPolicy } from "./llmRetry.js";
 import { dispatchWithRetry, usageKindFor } from "./llmDispatch.js";
 import {
@@ -211,8 +211,7 @@ export async function _runPrompt({
     data: {
       prompt: redactPromptForLog(prompt),
       tools,
-      model: clientConfig.model,
-      provider: clientConfig.provider || undefined,
+      ...callTarget(clientConfig),
       messages: redactMessagesForLog(messages),
     },
   });
@@ -300,7 +299,7 @@ export async function _runPrompt({
     name: "onLLMCallEnd",
     data: {
       model: modelName,
-      provider: clientConfig.provider || undefined,
+      provider: callTarget(clientConfig).provider,
       result: completion,
       usage: completion.usage,
       cost: completion.cost,

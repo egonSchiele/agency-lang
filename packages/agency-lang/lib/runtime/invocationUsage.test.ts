@@ -397,6 +397,23 @@ describe("normalizeIpcUsageDelta — recover, never drop", () => {
     expect(d?.entry?.model).toBe("opus");
     expect(d?.attributionLost).toBe(false);
   });
+  // A child on an older version sends none, and its usage is still whole.
+  it.each([
+    ["anthropic", "anthropic"],
+    [undefined, undefined],
+    ["", undefined],
+    [7, undefined],
+  ])("a provider of %j is read as %j, and degrades nothing", (provider, read) => {
+    const d = normalizeIpcUsageDelta({
+      cost: fullCost,
+      tokens: fullTokens,
+      unpricedCallCount: 0,
+      entry: { kind: "completion", model: "opus", cost: fullCost, tokens: fullTokens },
+      provider,
+    });
+    expect(d?.provider).toBe(read);
+    expect(d?.attributionLost).toBe(false);
+  });
   it("invalid cost + valid tokens → keep tokens, +1 unknown, not a known-free zero", () => {
     const d = normalizeIpcUsageDelta({
       cost: { totalCost: -1, currency: "USD" },

@@ -327,6 +327,7 @@ export class MemoryManager {
         kind: "completion",
         reportedModel: result.value.model,
         configuredModel: model,
+        provider: config.provider,
         cost: result.value.cost,
         tokens: result.value.usage,
       });

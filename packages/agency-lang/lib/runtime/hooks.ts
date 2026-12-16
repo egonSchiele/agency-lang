@@ -57,8 +57,11 @@ export type StreamEvent =
 
 /** One paid piece of work. `entry` is the type a run's `usage.entries` has.
  *  `priced` is false when the provider gave no price: a price of 0 is a
- *  price. */
-export type UsageEvent = { entry: UsageEntry; priced: boolean };
+ *  price. `provider` is the one a text or decision call asked for. It is
+ *  undefined when the call named none, and for every other kind of charge.
+ *  `entry` doesn't hold it: entries are totals, one for each kind and
+ *  model, and checkpoints save them. */
+export type UsageEvent = { entry: UsageEntry; priced: boolean; provider?: string };
 
 /** One event of a run's log, as the line a log file would hold, with no
  *  line break at its end. `traceId` is the run's that logged it. */
@@ -79,6 +82,8 @@ export type CallbackMap = {
     prompt: string | UserContentInput;
     tools: { name: string; description?: string; schema: any }[];
     model: ModelName | undefined;
+    /** The provider the call asked for, or undefined when it named none. */
+    provider?: string;
     messages: MessageJSON[];
   };
   onLLMCallEnd: {

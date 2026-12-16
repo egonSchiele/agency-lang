@@ -99,7 +99,7 @@ On the parent side, `_run` — a `runBatch` adopter with a single child (`subpro
 { type: "interrupted", interrupts: SerializedInterrupt[], checkpoint, subprocessSessionId }
 { type: "error", error: string }
 { type: "lockAcquire" | "lockRelease", ... }
-{ type: "invocationUsage", cost?, tokens?, entry?, unpricedCallCount?, attributionLost? }
+{ type: "invocationUsage", cost?, tokens?, entry?, provider?, unpricedCallCount?, attributionLost? }
                                  // fire-and-forget, one per paid call
 { type: "invocationUsageIncomplete" } // usage from here down is a lower bound
 { type: "callback", name, data } // fire-and-forget, one per lifecycle event (see Callback forwarding)

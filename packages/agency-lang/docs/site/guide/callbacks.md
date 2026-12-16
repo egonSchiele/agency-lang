@@ -81,6 +81,7 @@ Called before an LLM call is made. Side-effect only — the callback's return va
 - `prompt`: the prompt — either a string, or an array of text/attachment parts (redacted for logging)
 - `tools`: the tools available to the LLM, each with `name`, `description`, and `schema`
 - `model`: the model being used
+- `provider`: the provider the call asked for, or undefined when it named none
 - `messages`: the messages that will be sent
 
 ### onLLMCallEnd
@@ -144,6 +145,7 @@ Use it to keep a total that is right however the run ends. `onLLMCallEnd` covers
 
 - `entry`: what was paid for, as in the run's `usage.entries`. `kind` is `"completion"`, `"decision"`, `"embedding"`, `"image"`, `"transcription"`, `"speech"` or `"manual"`. It also has the `model`, the `cost` and the `tokens`.
 - `priced`: false when the provider gave no price, so `entry.cost` is 0. A price of 0 counts as a price.
+- `provider`: the provider a `"completion"` or `"decision"` call asked for. It is undefined when the call named none, and for every other `kind`. For a connected agent's call, it is whatever that agent sent.
 
 ### onLog
 Called with each line of the run's [log](/cli/logs), as it is written. It is also called for the lines of a child process, and for those of a connected agent that gave you the `parent` scope.

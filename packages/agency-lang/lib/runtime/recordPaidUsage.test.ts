@@ -131,7 +131,7 @@ describe("recordCompletionUsage — usage kind", () => {
         cost: { inputCost: 0.000002, outputCost: 0, totalCost: 0.000002, currency: "USD" },
         usage: { inputTokens: 42, outputTokens: 0 },
       },
-      "jev-1.13",
+      { model: "jev-1.13" },
       "decision",
     );
     const usage = ctx.invocationUsage.snapshot();
@@ -162,7 +162,7 @@ describe("recordCompletionUsage — audio-token projection consistency", () => {
           outputAudioTokens: 4,
         } as any,
       },
-      "gpt-audio-1.5",
+      { model: "gpt-audio-1.5" },
     );
     const usage = ctx.invocationUsage.snapshot();
     expect(usage.tokens.totalTokens).toBe(44); // meter
@@ -336,7 +336,7 @@ describe("onUsage", () => {
         cost: { totalCost: 0.25, currency: "USD" } as any,
         usage: { inputTokens: 5, outputTokens: 1, totalTokens: 6 } as any,
       },
-      null,
+      {},
     );
     recordUsage(ctx, ctx.stateStack, image);
     expect(
@@ -346,6 +346,15 @@ describe("onUsage", () => {
       ["image", "painter", 0.04, true],
     ]);
     expect(told[0].entry.tokens.totalTokens).toBe(6);
+  });
+
+  it("names the provider a call asked for, and none when it named none", () => {
+    const { ctx, told } = listening();
+    const completion = { model: "opus", cost: undefined, usage: undefined };
+    for (const provider of ["anthropic", "", undefined]) {
+      recordCompletionUsage(ctx, ctx.stateStack, completion, { provider });
+    }
+    expect(told.map((event) => event.provider)).toEqual(["anthropic", undefined, undefined]);
   });
 
   it("is told of a charge code added", async () => {

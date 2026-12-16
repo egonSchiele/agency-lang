@@ -212,6 +212,7 @@ export async function _runPrompt({
       prompt: redactPromptForLog(prompt),
       tools,
       model: clientConfig.model,
+      provider: clientConfig.provider || undefined,
       messages: redactMessagesForLog(messages),
     },
   });
@@ -292,7 +293,7 @@ export async function _runPrompt({
     model: modelName,
   });
 
-  recordCompletionUsage(ctx, targetStack, completion, clientConfig.model, usageKind);
+  recordCompletionUsage(ctx, targetStack, completion, clientConfig, usageKind);
   await runPostTurnMemory(run, targetStack, messages);
 
   await callHook(run, {

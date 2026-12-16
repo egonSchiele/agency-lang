@@ -88,13 +88,30 @@ import { _listEntry, _listedAgent, _servingAgents } from "agency-lang/stdlib-lib
   is the tool to give a model, with `talkRules` as its instructions.
 */
 
-/** The agent on the other end of a connection, as the offering side sees it. */
+/** The agent on the other end of a connection, as the offering side sees it.
+
+  `connection` is the id of the connection the request came on, such as
+  `conn-4f1c2a9b03de`. It is the same on every request of one connection
+  and differs between two connections from one caller. Each request is a
+  run of its own, so a program that keeps something for one conversation
+  keeps it outside the run, under this id.
+
+  Give the id to a tool with `.partial`, never as a parameter the caller
+  fills in. A caller cannot set a bound argument, and one that could
+  name an id could change another conversation's data:
+
+  ```agency
+  public node tools(caller: Caller) {
+    return [setModel.partial(connection: caller.connection)]
+  }
+  ``` */
 export type Caller = {
   name: string;
   verified: boolean;
   sameUser: boolean;
   address: string;
-  callback: string | null
+  callback: string | null;
+  connection: string
 }
 
 // None of these four effects is in an effect set: a rule that approves a

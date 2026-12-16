@@ -136,6 +136,13 @@ every global
 (`docs/site/guide/state-isolation.md`). Two callers never share state, and
 two calls from one caller do not either.
 
+**A tool's run does not start from the conversation.** Only Chat is given
+the connection's saved messages. So a tool that sets a global, or adds a
+message to its thread, changes nothing a later Chat sees. What a program
+keeps for one conversation it keeps outside the run, under the
+connection's id, which its nodes are given as `caller.connection` (see
+"Connections").
+
 Describe and Call run `tools` again and look the tool up in what it
 returned. A caller can only describe or run what the node offers it at
 that moment. A function the program has, and `tools` did not return for
@@ -170,6 +177,14 @@ Connect builds a `Caller`:
 - `address` is where the request came from. An app behind a reverse proxy
   must pass the caller's own address in `AgentRequest.address`.
 - `callback` is an address the caller gave, or `null`.
+
+**A node is given one field more: `connection`,** the connection's id.
+`servedCaller` in `connectionStore.ts` adds it, and is the only place that
+builds the caller a node gets (`ServedCaller` in `messages.ts`), so the
+`tools` node and the `chat` node are never given different ones. The
+stored caller has no `connection`, and neither does the record a policy
+rule is checked against: a caller exists before its connection does, and
+`callerSchema` is strict.
 
 The connection is then checked against the serving policy.
 

@@ -33,13 +33,14 @@ public node tools(caller: Caller) {
 
 `tools` runs again for every request, so the list can differ by caller. A caller can only see, describe, and run what the node returns for it at that moment.
 
-A `Caller` has five fields:
+A `Caller` has six fields:
 
 - `name`: the name the caller gave.
 - `verified`: true when the caller proved that name with a key. An unverified name is only what the caller said.
 - `sameUser`: true when the caller sent the key from your program's entry in the list of agents on this machine. See [Agents on the same machine](#agents-on-the-same-machine).
 - `address`: where the request came from.
 - `callback`: an address the caller can be reached at, or `null`.
+- `connection`: the id of the connection the request came on, such as `conn-4f1c2a9b03de`. See [Telling one conversation from another](#telling-one-conversation-from-another).
 
 Only two nodes can be public: `tools`, and `chat`, which is covered below.
 
@@ -209,6 +210,29 @@ public node chat(caller: Caller, message: string) {
 ```
 
 The offering side keeps the conversation for each connection. The caller sends only the new message, so it cannot change what was said before. One message is answered at a time on a connection.
+
+### Telling one conversation from another
+
+One caller can hold several connections, each with its own conversation. Its name and address are the same on all of them. `caller.connection` is the one field that differs: it is the same on every request of one connection, and it lasts as long as the connection does.
+
+Each request is a run of its own, with its own copy of every [global variable](/guide/state-isolation). A tool that sets a global changes nothing for the next message. So a program that keeps something for one conversation keeps it outside the run, in a file or a database, under `caller.connection`.
+
+Give the id to a tool with [`.partial`](/guide/partial-application), in the `tools` node:
+
+```ts
+def setModel(connection: string, name: string): string {
+  // save `name` under `connection`
+  return "Using ${name}."
+}
+
+public node tools(caller: Caller) {
+  return [setModel.partial(connection: caller.connection)]
+}
+```
+
+The caller is not shown a bound argument and cannot send one. Never make the id a parameter the caller fills in: a caller that could name an id could change another conversation's data.
+
+A [policy](/guide/policies) rule cannot match on `connection`. The id is made after the connection is approved.
 
 ## Who answers an interrupt
 

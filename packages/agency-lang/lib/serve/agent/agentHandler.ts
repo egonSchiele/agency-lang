@@ -13,10 +13,11 @@ import { checkPolicyExplicit, type Policy, type PolicyDirs } from "../../runtime
 import { isFailure, isSuccess } from "../../runtime/result.js";
 import { _describeLearnedFunctions } from "../../stdlib/learnFunctions.js";
 import type { Logger } from "../../logger.js";
-import type {
-  ConnectionCredentials,
-  ConnectionStore,
-  StoredConnection,
+import {
+  servedCaller,
+  type ConnectionCredentials,
+  type ConnectionStore,
+  type StoredConnection,
 } from "./connectionStore.js";
 import {
   CHAT_TOOL_NAME,
@@ -30,6 +31,7 @@ import {
   type ErrorReply,
   type CheckReply,
   type ListReply,
+  type ServedCaller,
   type WireTool,
 } from "../../runtime/connections/messages.js";
 import { toWireTool } from "../../runtime/connections/wireTool.js";
@@ -331,7 +333,7 @@ function callReplyFor(
 /** The functions the `tools` node offers this caller, or null when the
  *  list cannot be used. The reason goes to the log, never to the caller. */
 async function offeredTools(
-  caller: Caller,
+  caller: ServedCaller,
   program: AgentProgram,
   invocation: InvocationOptions,
   logger: Logger,
@@ -552,7 +554,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
 
   // The `tools` node never has a parent: it runs for List and Describe as
   // well as Call, and it decides what a caller is offered.
-  const offeredTo = (caller: Caller) => offeredTools(caller, program, invocation, logger);
+  const offeredTo = (caller: ServedCaller) => offeredTools(caller, program, invocation, logger);
 
   function describe(tool: AgencyFunction): AgentReply {
     let described: WireTool;
@@ -644,7 +646,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     // `tools` runs again for every message, and a tool is looked up in what
     // it returned for this caller just now. A caller can only list,
     // describe, or run what it is offered at this moment.
-    const tools = await offeredTo(connection.caller);
+    const tools = await offeredTo(servedCaller(connection));
     if (tools === null) {
       return reply(500, UNREADABLE_TOOLS);
     }

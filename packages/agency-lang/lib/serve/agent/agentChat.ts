@@ -19,7 +19,7 @@ import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import type { AgentProgram } from "./agentHandler.js";
 import type { CallerParent, CallerParents } from "./callerPauses.js";
 import type { CallerWait, PausedCalls } from "./pausedCalls.js";
-import type { ConnectionStore, StoredConnection } from "./connectionStore.js";
+import { servedCaller, type ConnectionStore, type StoredConnection } from "./connectionStore.js";
 import {
   NOT_APPROVED,
   STILL_ANSWERING,
@@ -136,7 +136,7 @@ export function createChat(config: ChatConfig): Chat {
     wait.onRunStarted?.();
     const first = await program.runNode(
       CHAT_TOOL_NAME,
-      { caller: connection.caller, message },
+      { caller: servedCaller(connection), message },
       // From this server's own store, never from the request.
       { ...invocation, messages: connection.messages },
     );
@@ -167,7 +167,7 @@ export function createChat(config: ChatConfig): Chat {
     try {
       const first = await program.runNode(
         CHAT_TOOL_NAME,
-        { caller: connection.caller, message },
+        { caller: servedCaller(connection), message },
         { ...parent.invocation, messages: connection.messages },
       );
       return await pausedCalls.settle(

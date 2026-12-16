@@ -9,20 +9,18 @@ import type { RuntimeContext } from "./state/context.js";
 export type LogReceiver = (event: LogLineEvent) => void;
 
 /** Everyone who gets this run's log lines now, or none. Asked again for
- *  each line: a resume gives a run its callbacks after its log client is
- *  made. */
+ *  each line: a run is given its callbacks after its log client is made. */
 export function logReceivers(ctx: RuntimeContext<any>): LogReceiver[] {
   const listener = ctx.callbacks.onLog;
   const parent = parentOf(ctx);
-  return [
-    ...(listener === undefined
-      ? []
-      : [(event: LogLineEvent) => tellListener("onLog", listener, event)]),
-    ...(parent === null || !wantsLog(parent)
-      ? []
-      : [
-          (event: LogLineEvent) =>
-            sendCallbackToParent("onLog", event, undefined, CALLBACK_PAYLOAD_LIMIT, parent),
-        ]),
-  ];
+  const receivers: LogReceiver[] = [];
+  if (listener !== undefined) {
+    receivers.push((event) => tellListener("onLog", listener, event));
+  }
+  if (parent !== null && wantsLog(parent)) {
+    receivers.push((event) =>
+      sendCallbackToParent("onLog", event, undefined, CALLBACK_PAYLOAD_LIMIT, parent),
+    );
+  }
+  return receivers;
 }

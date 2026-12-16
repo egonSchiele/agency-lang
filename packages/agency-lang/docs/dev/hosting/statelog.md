@@ -113,8 +113,10 @@ Every event is serialized by `post()` into this envelope:
 line: the `onLog` the caller passed, and the run's parent when someone above
 it wants the log.
 
-- **Asked at each line,** not when the client is made. A resume gives a run
-  its callbacks after its client exists.
+- **Asked at each line,** not when the client is made. A run is given its
+  callbacks after its client exists.
+- **Asked after the run has ended too.** The loser of a race can still log
+  then. So `cleanup()` keeps the context's callbacks, unlike the rest of it.
 - **They count as somewhere to write.** With logging on and no file and no
   host, a run with a receiver still builds its lines. With no receiver
   either, no line is built.

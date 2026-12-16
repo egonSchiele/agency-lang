@@ -4,7 +4,7 @@ import type { Checkpoint } from "./state/checkpointStore.js";
 import { throwIfNodeResultAborted } from "./abortBoundary.js";
 import { runInBootstrapFrame } from "./asyncContext.js";
 import { RestoreSignal } from "./errors.js";
-import type { AgencyCallbacks } from "./hooks.js";
+import { setTypescriptOnlyCallbacks, type AgencyCallbacks } from "./hooks.js";
 import {
   applyResumeEdits,
   applyRestoreSignal,
@@ -94,6 +94,7 @@ async function replayFrom(
   const runId = (ctx as any).runId ?? nanoid();
   const resolved = resolveInvocation({ kind: "resume", options: args.invocation, runId });
   const execCtx = await ctx.createExecutionContext(resolved);
+  setTypescriptOnlyCallbacks(execCtx, metadata.callbacks);
   try {
     // The restore can throw too, when the program's code changed since
     // the checkpoint for one. The debugger decides what a failed rewind

@@ -124,7 +124,7 @@ The call's failure carries these fields in its `data`, except `model` and `provi
 - `param`: the request field the provider blamed, when it named one
 
 ### onUsage
-Called each time something is paid for: a model call, an embedding, an image, speech, or a charge your code adds. It is also called for what a [child process](/stdlib/agency#run) or a [connected agent](/guide/connecting-agents#running-an-agent-you-own-somewhere-else) spends.
+Called each time something is paid for: a model call, an embedding, an image, speech, or a charge your code adds. It is also called for what a [child process](/stdlib/agency#run) spends, and for what a [connected agent](/guide/connecting-agents#running-an-agent-you-own-somewhere-else) spends if it gave you the `parent` scope. Without that scope, an agent never says what it spends.
 
 You can pass this one only from TypeScript, in the `callbacks` option:
 
@@ -162,6 +162,22 @@ const callbacks = {
 - `line`: the event as JSON, as a log file would hold it, with no line break at the end
 
 A line can be lost when a connected agent's connection drops or is very slow.
+
+A connected agent's `traceId` and `line` are whatever that agent sent. Check them before you save them beside your own runs' lines: read each one with `parseStatelogLine`, and check its trace id with `isServedUnder`. Both come from `agency-lang/logs`:
+
+```ts
+import { isServedUnder, parseStatelogLine } from "agency-lang/logs";
+
+/** Whether `line` is one event of a run that the run `mine` started. */
+function isFromMyAgent(line: string, mine: string): boolean {
+  const parsed = parseStatelogLine(line, 1);
+  return (
+    !line.includes("\n") &&
+    parsed.kind === "event" &&
+    isServedUnder(parsed.entry.event.trace_id, mine)
+  );
+}
+```
 
 ### onOAuthRequired
 Called when an MCP server needs OAuth authorization before it can be used.

@@ -1,0 +1,33 @@
+{
+  "fresh": {
+    "sameAsFile": true,
+    "first": "agentStart",
+    "charged": 0.04
+  },
+  "freshTotal": 0.04,
+  "answered": {
+    "sameAsFile": true,
+    "first": "agentStart",
+    "charged": 0,
+    "data": "done"
+  },
+  "wasPaused": true,
+  "continued": {
+    "sameAsFile": true,
+    "first": "agentStart",
+    "charged": 0,
+    "data": "done"
+  },
+  "replayed": {
+    "sameAsFile": true,
+    "first": "checkpointRestored",
+    "charged": 0,
+    "data": "done"
+  },
+  "late": {
+    "sameAsFile": true,
+    "first": "agentStart",
+    "charged": 0.04,
+    "data": "won"
+  }
+}

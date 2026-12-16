@@ -961,7 +961,10 @@ export class RuntimeContext<T> {
     this.abortController = new AbortController();
   }
 
-  /** Sever references held by an execution context so GC can reclaim them. */
+  /** Sever references held by an execution context so GC can reclaim them.
+   *  `callbacks` is kept: work the run left behind, such as the loser of a
+   *  race, can still log or be paid for, and `onLog` and `onUsage` are told
+   *  of that. */
   cleanup(): void {
     // A background job is a process of its own and outlives the run, so
     // nothing here stops one (docs/dev/stdlib/jobs.md).
@@ -980,7 +983,6 @@ export class RuntimeContext<T> {
     this.globals = null as any;
     this.checkpoints = null as any;
     this.statelogClient = null as any;
-    this.callbacks = null as any;
     this.handlers = null as any;
     this.traceWriter = null;
     this.memoryManagerCache = {};

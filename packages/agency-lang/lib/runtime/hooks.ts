@@ -7,7 +7,11 @@ import type {
   ToolCallJSON,
   UserContentInput,
 } from "smoltalk";
-import type { CallbackName, TypescriptOnlyCallback } from "../types/function.js";
+import {
+  TYPESCRIPT_ONLY_CALLBACKS,
+  type CallbackName,
+  type TypescriptOnlyCallback,
+} from "../types/function.js";
 import type { LLMRetryReason } from "./llmRetry.js";
 import { AgencyFunction } from "./agencyFunction.js";
 import { assertUsable, callPlain, RunInUseError, withChildRun, type Run } from "./asyncContext.js";
@@ -119,8 +123,10 @@ export type CallbackMap = {
   onLLMError: LLMErrorEvent;
   /** Something was paid for: a model call, an embedding, an image, speech,
    *  or a charge code added. Called as it is counted, before a guard it
-   *  trips ends the run, and also for what a child process or a connected
-   *  agent spent. So the events add up to what the run spent. Never
+   *  trips ends the run, and also for what a child process spent, or a
+   *  connected agent that granted the `parent` scope. The events add up to
+   *  what was paid. That is more than the run's `usage` when the run went
+   *  back to a checkpoint, since `usage` goes back with it. Never
    *  forwarded: each run up the chain counts the spend itself. From
    *  TypeScript only. */
   onUsage: UsageEvent;
@@ -196,6 +202,23 @@ export function tellListener<T>(
     void Promise.resolve(listener(data)).catch(warn);
   } catch (error) {
     warn(error);
+  }
+}
+
+/** Gives a new run the caller's `onUsage` and `onLog`. Called as soon as the
+ *  run's context exists, before anything is logged or paid for: a resume
+ *  logs its first lines before it restores, and a global variable can make
+ *  a paid call. The caller's other callbacks are set once the globals are
+ *  ready, so they never fire for the code that sets them up. */
+export function setTypescriptOnlyCallbacks(
+  ctx: RuntimeContext<any>,
+  callbacks: AgencyCallbacks | undefined,
+): void {
+  for (const name of TYPESCRIPT_ONLY_CALLBACKS) {
+    const listener = callbacks?.[name];
+    if (listener !== undefined) {
+      Object.assign(ctx.callbacks, { [name]: listener });
+    }
   }
 }
 

@@ -65,6 +65,12 @@ So they do not go through `callHook`. `tellListener` (`hooks.ts`) calls the
 TS-passed function at once, waits for nothing, and turns what it throws
 into a warning. `onJobStarted` is told the same way.
 
+**They are set as soon as the run's context exists**
+(`setTypescriptOnlyCallbacks`), on a fresh run, a resume and a rewind. A
+resume logs its first lines before it restores, and a global variable can
+make a paid call. The other TS-passed callbacks are set once the globals are
+ready, so they do not fire for the code that sets globals up.
+
 - **`onUsage`** is called at the end of `recordUsageDelta`, the one place
   every charge is counted, before any guard is checked. It is never
   forwarded: each run up the chain counts a child's charge itself, from the

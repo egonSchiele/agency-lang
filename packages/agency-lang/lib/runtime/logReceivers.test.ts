@@ -3,7 +3,9 @@ import type { ParentChannel } from "../host/host.js";
 import { StatelogClient, type StatelogConfig } from "../statelogClient.js";
 import { runInTestContext } from "./asyncContext.js";
 import { invokeCallbacks, type LogLineEvent } from "./hooks.js";
+import { resolveInvocation } from "./invocationOptions.js";
 import { logReceivers } from "./logReceivers.js";
+import { recordUsage } from "./recordPaidUsage.js";
 import { setSubprocessRunInfo } from "./subprocessRunInfo.js";
 import { RuntimeContext } from "./state/context.js";
 import { ThreadStore } from "./state/threadStore.js";
@@ -82,6 +84,41 @@ describe("logReceivers", () => {
     });
     await client.debug("hello", {});
     expect(warn).toHaveBeenCalledWith("[agency] onLog failed: broken listener");
+  });
+});
+
+// Work a run left behind, such as the loser of a race, can log or be paid
+// for after the run has ended.
+describe("a run that has ended", () => {
+  it("still tells its callbacks of a late line and a late charge", async () => {
+    const root = new RuntimeContext<any>({
+      statelogConfig: CONFIG,
+      smoltalkDefaults: {},
+      dirname: "/project",
+    });
+    const ctx = await root.createExecutionContext(
+      resolveInvocation({ kind: "fresh", options: undefined }),
+    );
+    const told: string[] = [];
+    ctx.callbacks.onLog = ({ line }) => {
+      told.push(JSON.parse(line).data.type);
+    };
+    ctx.callbacks.onUsage = ({ entry }) => {
+      told.push(`paid ${entry.cost.totalCost}`);
+    };
+    const log = ctx.statelogClient.logFor(ctx.globals);
+    const stack = ctx.stateStack;
+    ctx.cleanup();
+    await log.debug("late", {});
+    recordUsage(ctx, stack, { type: "manual", amount: 0.02 });
+    expect(told).toEqual(["debug", "paid 0.02"]);
+  });
+
+  it("logs a late line when nobody listens", async () => {
+    const { ctx, client } = runWith({});
+    const log = client.logFor(ctx.globals);
+    ctx.cleanup();
+    await expect(log.debug("late", {})).resolves.toBeUndefined();
   });
 });
 

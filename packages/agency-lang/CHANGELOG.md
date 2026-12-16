@@ -1,3 +1,22 @@
+## Dec 15 2026 — v0.57.2
+
+### Breaking
+
+- **Background jobs now run inside the shell sandbox when the host has one.** They used to run outside it. This only affects you if you pass `sandbox` to `nodeHost`.
+- **`startJob` and `startShellJob` have a new `outsideSandbox` parameter before `allowedDirs`.** Update any call that passes the file limits by position instead of by name.
+
+### Shell sandbox
+
+- `shellSandboxFor` and `shellSandboxHere` take `hosts`, a list of sites that sandboxed commands may reach, such as `registry.npmjs.org` or `*.example.com`. With no list, commands still have no network.
+- `localPorts: true` lets a sandboxed command open and reach ports on your computer. That includes every other service listening on it, such as a database.
+- `certificateService: true` lets a sandboxed command use the Mac's certificate service, which pnpm 12 needs to download packages. A command can use the service to get around the `hosts` list, so it is off by default.
+- When a command tries a site that isn't on the list, the model is told which site was blocked. Your program can get the site from `onSandboxBlocked` on `nodeHost`, or from `blockedSites` on a job.
+- `startJob` and `startShellJob` in `std::safeBash`, and `start` in `std::jobs`, take `outsideSandbox`, the reason to run a job outside the sandbox. It raises `std::bash::outsideSandbox`, as it does for `safeBash`.
+
+### LLM calls
+
+- `retryRejectedCalls: true` lets the model make a rejected tool call again in the same `llm()` call, and the retry raises its interrupt again. Pass it to `llm()` or `setLlmOptions()`. It is off by default, so an identical retry is refused.
+
 ## Dec 15 2026 — v0.57.1
 
 ### Breaking

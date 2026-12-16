@@ -1,14 +1,13 @@
 # A connection's id, and a small data store
 
-Written 2026-12-16. Not built.
+Written 2026-12-16. Revised the same day after the review in
+`2026-12-16-connection-id-and-store-review.md`. "What the review changed"
+at the end lists each change.
 
-Three additions:
+Two additions that do not depend on each other:
 
 1. `Caller` says which connection a request came on.
-2. `withLock` can hold a lock for the whole process, not only for one run.
-3. `std::store` keeps JSON under a key, in a folder. It uses the lock.
-
-The first does not depend on the other two.
+2. `std::store` keeps JSON under a key, in a folder.
 
 Together they let a served program keep something for one conversation.
 The store is just as useful with no connection at all: a web server can
@@ -68,12 +67,12 @@ import { readData, updateData } from "std::store"
 
 static const STORE = "~/.my-agent/connections"
 
-def setModel(connection: string, name: string): string {
+def setModel(connection: string, name: string): Result {
   updateData(STORE, connection) as data {
     data.model = name
     return data
-  }
-  return "Using ${name}."
+  }?
+  return success("Using ${name}.")
 }
 
 public node tools(caller: Caller) {
@@ -81,11 +80,20 @@ public node tools(caller: Caller) {
 }
 
 public node chat(caller: Caller, message: string) {
-  const data = readData(STORE, caller.connection) catch {}
-  const model = data.model ?? "default"
+  const data = readData(STORE, caller.connection)
+  if (data is failure) {
+    return data
+  }
+  const model = data.value.model ?? "default"
   ...
 }
 ```
+
+- **`setModel` hands on a failed update** with `?`. Without it the tool
+  would answer "Using sonnet." when nothing was saved.
+- **`chat` does not treat a failed read as "no model chosen".** A damaged
+  file and a missing policy rule are failures. A key that was never
+  written is not: it reads as `{}`.
 
 The serving policy approves the store once:
 
@@ -95,9 +103,6 @@ The serving policy approves the store once:
   "std::storeWrite": [{ "match": { "store": "/Users/me/.my-agent/connections" }, "action": "approve" }]
 }
 ```
-
-This snippet has not been compiled. The build checks its syntax first, as
-the package's `CLAUDE.md` asks.
 
 ## Part 1: the connection's id
 
@@ -152,8 +157,9 @@ already has.
 - **`lib/serve/agent/agentHandler.ts`:** `offeredTools` runs the `tools`
   node with `{ caller }`. It is given the connection and passes the
   caller with the id.
-- **`lib/serve/agent/agentChat.ts`:** the two `runNode` calls for chat
-  pass `connection.caller`. They pass the caller with the id.
+- **`lib/serve/agent/agentChat.ts`:** `turn` and `turnWithParent` pass
+  `connection.caller` to the `chat` node. They pass the caller with the
+  id.
 - **One function builds that value,** so the three places cannot differ.
 - **`stdlib/connect.agency`:** the `Caller` type and its doc comment.
 - **Not changed:** the policy checks (`admits`, `stillWelcome`,
@@ -168,42 +174,7 @@ more field, which they do not read. A test on 0.57.4 confirmed the case
 that could have failed: a node whose own `Caller` type lacks the field
 accepts a caller that has it.
 
-## Part 2: a lock for the whole process
-
-`withLock` from `std::concurrency` makes branches of one run take turns.
-Two requests to a served program are two runs, so it does nothing for
-them.
-
-It gains a `scope`:
-
-```ts
-withLock("my-resource", scope: "process") as {
-  ...
-}
-```
-
-| Scope | Who takes turns |
-| --- | --- |
-| `"run"`, the default | Branches of one run, as today |
-| `"process"` | Every run in the process |
-
-- **One lock concept, two scopes.** The waiting, the timeout and the
-  "still waiting" warning are the same code.
-- **The lock's code needs little change.** `lib/runtime/lock.ts` uses the
-  run's context only as the holder of four tables: the locks, their
-  owners, their waiters and their releasers. Its functions take that
-  holder as an argument. The context is one holder, and a table kept for
-  the process is another.
-- **A process lock is released when its block pauses for an interrupt,**
-  as a run's lock is. A lock is never held while a run waits for an
-  answer.
-- **It does not reach across processes.** Two programs each have their
-  own table. See "One update at a time" below.
-- **A name is shared by everything in the process,** so the doc repeats
-  the advice the function already gives: use a name with a prefix of
-  your own.
-
-## Part 3: `std::store`
+## Part 2: `std::store`
 
 A store is a folder. Each key is one JSON file in it.
 
@@ -242,25 +213,59 @@ says so in its first lines.
 - **A write replaces the file in one step.** The host's `writeText`
   writes a file beside the target and renames it over the target, so a
   reader never sees half a file, and a failed write leaves the old one.
-- **The file's name is the key, encoded.** Letters, digits, `-` and `_`
-  stay as they are, and every other character is percent-encoded. So
-  `conn-4f1c2a9b03de` is `conn-4f1c2a9b03de.json`, an email address works
-  as a key, and no key can name a file outside the folder. An empty key,
-  and one whose encoded name is over 200 characters, is refused.
 - **What is kept is an object.** The block of `updateData` must return
-  one. A string, a list or `null` is refused, so
-  `readData` can always answer `{}` for a missing key.
+  one. A string, a list or `null` is refused, so `readData` can always
+  answer `{}` for a missing key.
 - **A file that is not a JSON object is a failure,** not `{}`. Treating
   it as empty would let the next write erase it.
 
 All file access goes through `host.files`, with the store as the root, as
 `docs/dev/stdlib/contained-files.md` requires.
 
+### A key's file name
+
+Lowercase letters, digits, `-` and `_` stay as they are. Every other
+character is percent-encoded, with lowercase hex digits.
+
+| Key | File |
+| --- | --- |
+| `conn-4f1c2a9b03de` | `conn-4f1c2a9b03de.json` |
+| `ada@example.com` | `ada%40example%2ecom.json` |
+| `Ada@example.com` | `%41da%40example%2ecom.json` |
+| `../x` | `%2e%2e%2fx.json` |
+
+- **No key can name a file outside the folder.**
+- **Capital letters are encoded too.** A Mac's disk ignores case by
+  default, so `Ada.json` and `ada.json` are one file there. With capitals
+  kept, `Ada@example.com` and `ada@example.com` would be one record on a
+  Mac and two on Linux, and one user could read the other's data. The
+  two names would also take two locks. A file name therefore has no
+  capital letter in it at all, the hex digits included.
+- **An empty key, and one whose file name is over 200 characters, is
+  refused.**
+
+### Who can read the files
+
+A store's data can be private, which is why it stays out of approvals.
+The files follow the same rule: a file is written with mode 0600, and a
+folder the store creates has mode 0700. The agent's own connections
+folder is kept the same way.
+
+A folder that was already there keeps its mode. The store does not change
+a folder it did not make.
+
 ### The store's path
 
 `store` is a folder's path. `~` is the home folder, and a relative path
-is read from the current folder, as `read` and `write` do. The folder is
-made on the first write.
+is read from the current folder, as `read` and `write` do.
+
+- **The path is resolved before the interrupt** with `host.files.root`,
+  and the real path goes in the payload.
+- **After the approval the code uses `host.files.fixedRoot`** on that
+  path, which follows no link. A folder swapped for a link while the
+  prompt waited is refused, not followed.
+- **The folder is made in the same step as the write,** with the
+  `makeFolders` option, for the reason `contained-files.md` gives.
 
 ### Effects
 
@@ -282,25 +287,27 @@ effect std::storeWrite {
 
 - `readData` raises `std::storeRead`. `updateData` and `removeData`
   raise `std::storeWrite`.
-- **`store` is the folder's real path,** resolved before the interrupt,
-  so a rule or an "always approve" names the folder that is used.
-- **The data is not in the payload.** It can be private, and an approval
-  is shown to a person.
+- **`store` is the folder's real path,** so a rule or an "always
+  approve" names the folder that is used.
+- **The data is not in the payload.**
 - **They are in no effect set.** A rule that approves reading files in a
   folder should not open a store kept there.
 
 They are their own effects, and not `std::read` and `std::write`, for
 two reasons:
 
-- **`std::write` shows the content to whoever approves it.** What a
-  store keeps can be private. In a served program an interrupt nobody
-  settles goes to the caller when the caller holds the `parent` scope,
-  so one user's data could be shown to another program's user.
+- **`std::write` shows the content to whoever approves it.** In a served
+  program an interrupt nobody settles goes to the caller when the caller
+  holds the `parent` scope, so one user's data could be shown to another
+  program's user.
 - **A rule for files would open a store without meaning to.** A rule that
   approves writes in a folder would approve a store kept in it.
 
 A file rule can match on a folder, so approving one store would have been
 possible either way. That is not the reason.
+
+`readData` is tagged `@capabilities(fileRead)`. `updateData` and
+`removeData` are tagged `@capabilities(fileRead, fileWrite)`.
 
 ### One update at a time
 
@@ -308,58 +315,159 @@ Two requests can arrive together: two tool calls on one connection, or
 two requests from one web user. Read, change, write is then unsafe: both
 read the same object, and the second write erases the first.
 
-`updateData` holds a process lock from before the read until after the
-write. It is the lock of Part 2, named for the key's file, so two keys
-never wait for each other. `removeData` takes the same lock. `readData`
-takes none: a file is replaced in one step, so a read gets the old object
-or the new one.
+`updateData` holds a lock on the key's file from before the read until
+after the write. `removeData` takes the same lock. `readData` takes none:
+a file is replaced in one step, so a read gets the old object or the new
+one.
+
+**The lock is the host's, `host.files.withLock`.** It is a lock on one
+file path, it covers every run that shares the host, and
+`lib/stdlib/agentSessions.ts` already uses it for a read followed by a
+write. `withLock` from `std::concurrency` is a lock inside one run, and
+two requests are two runs, so it does not help here. The review tested
+the host's lock: 20 runs of one program each added one to a counter, and
+the counter ended at 20.
+
+Two limits of the host's lock, and what this plan does about each:
+
+- **Two programs in one process did not share it.** Each compiled program
+  makes its own host, and each Node host had its own table of locks. The
+  review split the 20 runs across two compiled programs, and the counter
+  ended at 10. An app that serves two agents could hit this. **Fixed
+  here:** the table in `lib/host/node/nodeFilesPart.ts` moves into a
+  `processSlot`. All Node hosts in a process share one disk, so they
+  share one table.
+- **An update of a key inside the block of an update of the same key
+  never finished.** **Fixed here:** `updateData` and `removeData` keep
+  the files a run is updating, and a second one for the same file
+  returns a failure that says so. The list is on the run, so two runs
+  still wait for each other as they should.
 
 **It does not reach across processes.** Two programs that update the
 same key at the same moment each write a whole, valid file, and the later
 one wins. A lock file would fix that, and brings the problem of a lock
 left behind by a program that crashed. A served agent and a web server
 are each one process, so this plan leaves it out. The module's doc says
-so in plain words: one program writes a store.
+so in plain words: one program writes a store. A child started with
+`run()` is a separate process, so it counts as another program.
+
+### The read, the block and the write are one TypeScript call
+
+`_updateData` in `lib/stdlib/store.ts` takes the lock, reads, calls the
+block, checks what came back, and asks for the write. All of it is in one
+TypeScript function.
+
+**It must stay that way.** After an interrupt is answered, a TypeScript
+helper runs again from its start, and an Agency function skips the
+statements it already finished. The review tested both. The block paused
+on a question, another request wrote `{ n: 10, other: "kept?" }`, and
+then the question was answered:
+
+| Where the steps are | What the file held at the end |
+| --- | --- |
+| One TypeScript function | `{ n: 11, other: "kept?" }` |
+| Agency statements under a lock | `{ before: true, n: 1 }` |
+
+The Agency version did not read again, so it erased the other request's
+change. The code carries a comment that says this, so nobody later moves
+the steps into Agency.
+
+### What the block returns
+
+`_updateData` checks the block's result before anything is written:
+
+| The block returns | What happens |
+| --- | --- |
+| An object | It is written, and `updateData` returns it |
+| `success(object)` | The object inside is written |
+| A failure | Nothing is written. `updateData` returns that failure, unchanged |
+| A string, a list, `null`, a number | Nothing is written. `updateData` returns a failure that says an object is needed |
+| A set of interrupts | Nothing is written. They are passed on. See below |
+
+A failure is an object, so a check for "is it an object" alone would
+save it. The review's prototype did: the key's file held
+`{"__type":"resultType","success":false,…}` and the old data was gone.
 
 ### An interrupt inside the block
 
 A test with Agency 0.57.4 shows what a helper sees when the block it
 called pauses on an interrupt.
 
-```ts
-const out = withData() as data {
-  raise interrupt("ok?")
-  return "block saw ${data}"
-}
-```
-
 - **The call to the block returns the interrupts as its value.** It does
-  not throw. A helper that wrote whatever the block returned would write
-  the interrupts to the store.
+  not throw.
 - **After the answer, the helper runs again from its start,** and the
   block carries on after the `raise` with the value the helper gives it
-  the second time. The test gave `data-1` first and `data-2` on the
-  resume, and the block returned `block saw data-2`.
+  the second time.
 
-So `updateData` does this:
-
-1. When the block's result is a set of interrupts, it writes nothing and
-   passes them on. The lock is released, as Part 2 says.
-2. On the resume it takes the lock and reads again. The block continues
-   with the object as it is then.
+So when the block's result is a set of interrupts, `_updateData` writes
+nothing and passes them on. The host's lock is released when the call
+returns, so it is never held while a run waits for an answer. On the
+resume the helper takes the lock and reads again, and the block continues
+with the object as it is then.
 
 One thing follows that an author has to know. **A change the block made
 before it asked is lost,** because the block continues with a fresh
 object and does not run its earlier lines again. The doc says: ask
 before `updateData`, not inside its block.
 
+**A rejected question** ends the block with a failure, and nothing is
+written. Today that case hits a separate bug: a handler that rejects a
+`raise` inside a block gives `__resultCheckpointId is not defined` in
+place of the rejection. It is fixed in its own pull request, and the
+store's test for a rejected question lands after it.
+
+### Where the destructive region goes
+
+A function that writes puts the write in a `destructive { }` region. A
+failure from inside a region removes the tool from the model's
+conversation, because the tool may have half done its work. A failure
+before the region leaves the tool usable.
+
+Only the write itself may be in the region. A block that refuses a bad
+model name must not cost the model its `setModel` tool.
+
+The write is inside the one TypeScript call, and a region is Agency
+syntax, so the wrapper hands `_updateData` a second block that holds the
+region:
+
+```ts
+export def updateData(store: string, key: string, block: (data: any) -> any): Result raises <std::storeWrite> {
+  ...
+  return try _updateData(place.store, place.file, block) as text {
+    destructive {
+      _writeStoreFile(place.store, place.file, text)
+    }
+  }
+}
+```
+
+`_updateData` calls it only after the block's result passed every check.
+The region's flag is set on the function that contains it, so it is set
+exactly when the write starts.
+
+`removeData` puts its remove in a region in the ordinary way.
+
+The build checks this snippet's syntax first, as the package's
+`CLAUDE.md` asks.
+
+### Data outlives its conversation
+
+Nothing removes a connection, and a program is not told when a
+conversation ends. So a program that keeps data under a connection's id
+leaves one file behind for every conversation, and no code can know when
+to call `removeData`. A caller that has to connect again gets a new id,
+and what was kept under the old one no longer applies.
+
+Both are accepted for this version. The guide section states them.
+
 ### Where the code goes
 
-- `lib/runtime/lock.ts`, `stdlib/concurrency.agency`,
-  `lib/stdlib/concurrency.ts`: the lock's scope.
 - `stdlib/store.agency`: the three functions, the two effects, the doc.
-- `lib/stdlib/store.ts`: the key's file name, and the read and write
-  through `host.files`.
+- `lib/stdlib/store.ts`: the key's file name, the read, the update and
+  the remove through `host.files`.
+- `lib/host/node/nodeFilesPart.ts`: the lock table in a `processSlot`.
+- `lib/typeChecker/alwaysTag.stdlib.test.ts`: a row for each new effect.
+- `lib/stdlib/stdlibModules.data.ts`: `make` updates it. It is committed.
 - `docs/site/.vitepress/config.mts`: the module's page in the `/stdlib/`
   sidebar. `make doc` writes the page.
 
@@ -374,12 +482,9 @@ The connection's id:
 - A caller that sends `connection` to a tool that has it bound is
   refused.
 
-The lock:
+The host's lock:
 
-- Two runs in one process that take a process lock of one name run their
-  blocks one after the other. With the default scope they do not wait
-  for each other, as today.
-- A block that pauses for an interrupt releases a process lock.
+- Two hosts in one process take turns on one path.
 
 The store:
 
@@ -388,38 +493,82 @@ The store:
 - Keys with `/`, `..`, a space and `@` each get a file inside the folder
   and read back under the same key. An empty key and one that is too
   long are refused.
-- A value that is not an object is refused. A file that is not a JSON
-  object is a failure.
-- Twenty `updateData` calls on one key from twenty runs in one process,
-  each adding one to a counter, leave the counter at twenty.
-- A block that raises an interrupt writes nothing while it waits, and
-  writes once after the answer, with the object as it was then.
+- Two keys that differ only in case have two file names.
+- A block that returns a string, a list or `null` writes nothing.
+- A block that returns a failure leaves the old object in place, and
+  `updateData` returns that failure. A block that returns `success(…)`
+  writes the object inside.
+- A file that is not a JSON object is a failure.
+- Twenty `updateData` calls on one key from twenty runs, each adding one
+  to a counter, leave the counter at twenty. The same with the runs
+  split across two compiled programs.
+- An `updateData` of a key inside the block of another on the same key
+  returns a failure and does not hang.
+- A block that raises an interrupt writes nothing while it waits. While
+  it waits, the test changes the key. After the answer, both changes are
+  in the file.
+- A block whose question is rejected writes nothing. This one lands
+  after the separate bug is fixed.
+- A failure from the block leaves the function's failure with
+  `destructiveRan` false. A failed write leaves it true.
+- A new file has mode 0600, and a folder the store made has mode 0700.
 - Each function raises its effect with the folder's real path, and
   nothing is read or written when it is rejected.
 
 Both together, as an Agency test: the program in "What a program writes"
 is served. A tool call on one connection changes what a later chat on
 that connection reads, and a chat on a second connection reads the
-default.
+default. It goes in whichever pull request merges second.
 
 ## Docs
 
 - `docs/site/guide/connecting-agents.md`: `Caller` has six fields. Add a
-  section, "Keeping something for one connection", with the example.
-- `docs/dev/hosting/agent-connections.md`, "Each message is a fresh
-  run": say that a tool's run does not start from the conversation, and
-  point to the id and the store.
+  section, "Keeping something for one connection", with the example. It
+  says that the data outlives its conversation, and that a new
+  connection starts with none.
+- `docs/dev/hosting/agent-connections.md`: in "Each message is a fresh
+  run", say that a tool's run does not start from the conversation, and
+  point to the id and the store. In "Connections", which lists the
+  fields of `Caller`, add that a node also gets `connection` and that a
+  policy rule does not see it.
+- `docs/dev/runtime/host.md`: the lock covers every host in the process.
 - `docs/site/guide/global-vs-static.md`: one row in the comparison
   table, for data kept between runs, pointing to `std::store`.
 - `std::store` gets no dev doc of its own. Its module comment holds the
-  file layout, the one-program limit and the interrupt rule, and the
-  generated stdlib page shows it.
-- `std::concurrency`'s module comment: the scope, with the example.
+  file layout, the one-program limit, the nested-update failure and the
+  interrupt rule, and the generated stdlib page shows it.
 
-## Three pull requests
+## Pull requests
 
 1. The connection's id.
-2. The lock's scope.
-3. `std::store`, after the second.
+2. `std::store`, with the host's shared lock table.
+3. The fix for a rejected `raise` inside a block. It is a separate bug
+   and touches neither of the others.
 
-The first can merge at any time.
+None depends on another, except the one store test named above.
+
+## What the review changed
+
+1. **The process scope for `withLock` is gone.** The host already has
+   the lock the store needs. That part was also larger than it said: a
+   subprocess asks its parent for a lock with a message that has no
+   scope.
+2. **The host's lock table is shared by the process,** and a nested
+   update of one key fails where it used to hang.
+3. **The read, the block and the write are one TypeScript call,** and
+   the plan says why.
+4. **A block's failure is never saved as data,** and `success(…)` is
+   unwrapped.
+5. **Capital letters in a key are encoded.**
+6. **The example hands on a failed update,** and does not read a failure
+   as "nothing chosen".
+7. **Files are 0600 and a made folder is 0700.**
+8. **The guide says that data outlives its conversation.**
+9. **The destructive region holds only the write.**
+10. **The path is fixed after approval,** and the folder is made with
+    the write.
+11. **The small additions:** the capabilities tags, the effects table,
+    the generated module list, `run()` as another program, and the
+    `Caller` fields in `agent-connections.md`.
+12. **The separate bug** gets its own pull request and its own test in
+    the store.

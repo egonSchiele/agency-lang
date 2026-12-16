@@ -5,6 +5,7 @@
 
 import { lookup } from "dns/promises";
 import http from "http";
+import https from "https";
 import net from "net";
 import { pipeline } from "stream";
 
@@ -24,6 +25,11 @@ export type SandboxProxy = {
 export type ProxySeams = {
   resolve?: (name: string) => Promise<string[]>;
   refusesAddress?: (address: string) => boolean;
+  /** Where the proxy makes its own https requests, and the certificate
+   *  it trusts there: a test's server on loopback. Left out, port 443 and
+   *  the certificates Node trusts. */
+  tlsPort?: number;
+  ca?: string;
 };
 
 const TLS_PORT = 443;
@@ -281,7 +287,7 @@ export async function startSandboxProxy(
   };
 
   const server = http.createServer((request, response) => {
-    void forwardHttp({ request, response, admit, track });
+    void forwardHttp({ request, response, admit, track, seams });
   });
   server.on("connect", (request, client: net.Socket, head: Buffer) => {
     track(client);
@@ -410,12 +416,21 @@ function firstMessage(client: net.Socket, head: Buffer): Promise<Buffer | null> 
 
 /** A plain `http://` request, which names its site in its address. It is
  *  sent on with that site as its `Host`, whatever the command wrote
- *  there, so it cannot ask the site's server for another site. */
+ *  there, so it cannot ask the site's server for another site.
+ *
+ *  A request to port 80 is made over https, to port 443: the proxy opens
+ *  the connection and checks the site's certificate itself. That is how
+ *  a tool that cannot check a certificate inside the sandbox, as pnpm 12
+ *  cannot without the Mac's certificate service, still reaches a listed
+ *  site: it asks over plain http, and nothing leaves this computer
+ *  unencrypted. A site listed with a port of its own is asked over plain
+ *  http on that port, as written. */
 async function forwardHttp(args: {
   request: http.IncomingMessage;
   response: http.ServerResponse;
   admit: Admit;
   track: (socket: net.Socket) => void;
+  seams: ProxySeams;
 }): Promise<void> {
   const { request, response, admit } = args;
   const refuse = (text: string, status: 403 | 502 = 403): void => {
@@ -439,22 +454,36 @@ async function forwardHttp(args: {
     refuse(admitted.refusal, admitted.status);
     return;
   }
-  const upstream = http.request(
-    {
-      host: admitted.address,
-      port,
-      method: request.method,
-      path: `${target.pathname}${target.search}`,
-      headers: { ...request.headers, host: target.host },
-    },
-    (answer) => {
-      response.writeHead(answer.statusCode ?? 502, answer.headers);
-      // `pipeline` and not `pipe`: it destroys both sides when either
-      // fails, so an answer the site cuts short ends the command's
-      // connection, and a command that leaves stops the download.
-      pipeline(answer, response, () => undefined);
-    },
-  );
+  const answerWith = (answer: http.IncomingMessage): void => {
+    response.writeHead(answer.statusCode ?? 502, answer.headers);
+    // `pipeline` and not `pipe`: it destroys both sides when either
+    // fails, so an answer the site cuts short ends the command's
+    // connection, and a command that leaves stops the download.
+    pipeline(answer, response, () => undefined);
+  };
+  const sent = {
+    host: admitted.address,
+    method: request.method,
+    path: `${target.pathname}${target.search}`,
+  };
+  const upstream =
+    port === HTTP_PORT
+      ? https.request(
+          {
+            ...sent,
+            port: args.seams.tlsPort ?? TLS_PORT,
+            // The address was checked, so it is what the proxy connects
+            // to. The site's name is still what the certificate must be for.
+            servername: target.hostname,
+            ca: args.seams.ca,
+            headers: { ...request.headers, host: target.hostname },
+          },
+          answerWith,
+        )
+      : http.request(
+          { ...sent, port, headers: { ...request.headers, host: target.host } },
+          answerWith,
+        );
   upstream.on("socket", (socket) => args.track(socket));
   upstream.on("error", () => {
     if (response.headersSent) {

@@ -288,7 +288,10 @@ out is to build the host without a sandbox, and one job leaves it with
   runner is a process of its own and knows nothing of the starter's host,
   so `runnerMain.ts` reads the record and builds its host with that
   sandbox. A record written before this has none and runs outside, as it
-  always did.
+  always did. The record's schema is strict, so a field added to
+  `ShellSandbox` must be added to `ShellSandboxSchema` in `jobRecord.ts`
+  as well, or a sandboxed job's record will not read back. A test reads
+  one back with every field.
 - **A job meant for the sandbox never runs outside it.** `_launchJob`
   refuses when the host has no sandbox to put in the record, and the
   runner's host refuses a sandboxed run it cannot sandbox. The job then
@@ -305,7 +308,9 @@ out is to build the host without a sandbox, and one job leaves it with
   comes from.
 - **The sites a job was refused are a field of the record**
   (`JobRecord.blockedSites`, and `blockedSites` on a job's summary and
-  report). A foreground command tells the front-end through the host's
+  report, and on `MachineJob`, which is what a front-end that lists every
+  job on the machine reads). A foreground command tells the front-end
+  through the host's
   `onSandboxBlocked`. A job cannot: the runner builds its own host, in
   another process, and that callback belongs to the program that started
   the job. So a front-end that shows blocked sites reads them from the

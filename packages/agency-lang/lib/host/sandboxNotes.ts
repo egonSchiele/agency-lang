@@ -14,17 +14,35 @@ export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
     `and it cannot read the rest of the home folder. ${networkLimits(sandbox)}. ` +
     certificateLimit(sandbox) +
     `If that is why it failed, ${rerun}. ` +
+    packageAgeLimit(sandbox) +
     "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`."
   );
 }
 
 /** What a sandbox with sites and without the Mac's certificate service
- *  cannot do, as a sentence, or nothing for any other sandbox. A download
- *  that waits for that service hangs without an error, so the note is the
- *  only place a model learns why. */
+ *  cannot do, as a sentence, or nothing for any other sandbox. The error
+ *  such a tool prints blames the site's certificate, so the note is the
+ *  only place a model learns it is the sandbox. pnpm is the exception:
+ *  it is sent to npm's registry over plain http, which the sandbox's
+ *  proxy turns into https (`pnpmRegistryVariables`). */
 function certificateLimit(sandbox: ShellSandbox): string {
   if (sandboxHosts(sandbox).length === 0 || sandbox.certificateService === true) return "";
-  return "It cannot use the Mac's certificate service, so a tool that checks certificates through macOS, such as pnpm 12, hangs on a download. ";
+  return "It cannot use the Mac's certificate service, so a tool that checks certificates through macOS fails on https with a certificate error. pnpm reaches the npm registry another way and prints that error as a warning only. ";
+}
+
+/** What a sandbox with a minimum package age says about it, or nothing
+ *  for one without. It comes after the way out, and says the way out is
+ *  not for this: a tool's own refusal names two ways past the rule, and a
+ *  model that takes one installs the version the rule is there to stop. */
+function packageAgeLimit(sandbox: ShellSandbox): string {
+  const days = sandbox.packageAgeDays ?? 0;
+  if (days === 0) return "";
+  return (
+    `A new package version must be ${days} ${days === 1 ? "day" : "days"} old to be installed here. ` +
+    "If a version was refused as too new, do not install it another way: not outside the sandbox, " +
+    "not by adding it to `minimumReleaseAgeExclude`, and not by rewriting the lockfile. " +
+    "Use an older version, or tell the person. "
+  );
 }
 
 /** What a sandbox's sites and local ports allow, as one sentence without

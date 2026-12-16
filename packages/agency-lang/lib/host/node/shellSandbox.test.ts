@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -409,6 +410,106 @@ describe("shellSandboxFor", () => {
     for (const variable of ["npm_config_cache", "pnpm_config_store_dir", "PIP_CACHE_DIR"]) {
       expect(sandboxOf(place).environment).not.toHaveProperty(variable);
     }
+  });
+
+  describe("a minimum age for new package versions", () => {
+    const now = new Date("2026-12-15T12:00:00.000Z");
+    const AGE_VARIABLES = [
+      "pnpm_config_minimum_release_age",
+      "pnpm_config_trust_lockfile",
+      "npm_config_before",
+      "PIP_UPLOADED_PRIOR_TO",
+    ];
+
+    it("tells each package tool the age, in its own form", () => {
+      const { place } = fixture();
+      const aged = sandboxOf({ ...place, hosts: ["registry.npmjs.org"], packageAgeDays: 7, now });
+      expect(aged.packageAgeDays).toBe(7);
+      expect(aged.environment).toMatchObject({
+        pnpm_config_minimum_release_age: "10080",
+        // pnpm checks the lockfile against the age unless told to trust it.
+        pnpm_config_trust_lockfile: "true",
+        npm_config_before: "2026-12-08T12:00:00.000Z",
+        PIP_UPLOADED_PRIOR_TO: "P7D",
+      });
+    });
+
+    it("has no rule without an age, with an age of 0, or without sites", () => {
+      const { place } = fixture();
+      const none = [
+        sandboxOf({ ...place, hosts: ["registry.npmjs.org"], now }),
+        sandboxOf({ ...place, hosts: ["registry.npmjs.org"], packageAgeDays: 0, now }),
+        sandboxOf({ ...place, packageAgeDays: 7, now }),
+      ];
+      for (const sandbox of none) {
+        expect(sandbox.packageAgeDays).toBe(0);
+        for (const variable of AGE_VARIABLES) {
+          expect(sandbox.environment).not.toHaveProperty(variable);
+        }
+      }
+    });
+
+    it("takes whole days, and nothing below 0", () => {
+      const { place } = fixture();
+      const withAge = (packageAgeDays: number) =>
+        sandboxOf({ ...place, hosts: ["registry.npmjs.org"], packageAgeDays, now });
+      expect(withAge(3.9).environment.PIP_UPLOADED_PRIOR_TO).toBe("P3D");
+      expect(withAge(-2).packageAgeDays).toBe(0);
+    });
+  });
+
+  // pnpm 12 cannot check a certificate in the sandbox, so it asks the
+  // registry over plain http and the sandbox's proxy makes the https
+  // request.
+  describe("pnpm's registry", () => {
+    const registryFile = (place: SandboxPlace & { cacheDir: string }): string =>
+      path.join(real(place.cacheDir), "agency-sandbox", "pnpm-userconfig");
+
+    it("is named in a user config file, below the project's own, when the list allows it", () => {
+      const { place } = fixture();
+      for (const hosts of [["registry.npmjs.org"], ["*.npmjs.org"]]) {
+        const sandbox = sandboxOf({ ...place, hosts });
+        expect(sandbox.environment).toMatchObject({
+          pnpm_config_userconfig: registryFile(place),
+          pnpm_config_fetch_retry_mintimeout: "100",
+          pnpm_config_fetch_retry_maxtimeout: "1000",
+        });
+        expect(readFileSync(registryFile(place), "utf8")).toBe(
+          "registry=http://registry.npmjs.org/\n",
+        );
+        // A variable would beat a project's own registry.
+        expect(sandbox.environment).not.toHaveProperty("pnpm_config_registry");
+      }
+    });
+
+    it("is left alone when the list does not allow npm's registry", () => {
+      const { place } = fixture();
+      for (const hosts of [[], ["example.com"], ["registry.npmjs.org:8443"]]) {
+        expect(sandboxOf({ ...place, hosts }).environment).not.toHaveProperty(
+          "pnpm_config_userconfig",
+        );
+      }
+      expect(existsSync(registryFile(place))).toBe(false);
+    });
+
+    it("keeps the file read-only in every sandbox, with the registry listed or not", () => {
+      const { place } = fixture();
+      for (const hosts of [[], ["registry.npmjs.org"]]) {
+        expect(sandboxOf({ ...place, hosts }).protected).toContain(registryFile(place));
+      }
+    });
+
+    // A command that left a link there would have the write land on its target.
+    it("does not write through a link left in the file's place", () => {
+      const { place, root } = fixture();
+      const target = path.join(root, "outside.txt");
+      writeFileSync(target, "untouched");
+      mkdirSync(path.dirname(registryFile(place)), { recursive: true });
+      symlinkSync(target, registryFile(place));
+      const sandbox = sandboxOf({ ...place, hosts: ["registry.npmjs.org"] });
+      expect(readFileSync(target, "utf8")).toBe("untouched");
+      expect(sandbox.environment).not.toHaveProperty("pnpm_config_userconfig");
+    });
   });
 
   it("`shellSandboxHere` passes the network on, and has none when given none", () => {

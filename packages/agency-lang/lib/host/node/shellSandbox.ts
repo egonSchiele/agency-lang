@@ -3,12 +3,13 @@
 // Node-only: it reads the disk and runs `git`.
 
 import { execFileSync } from "child_process";
-import { existsSync, lstatSync, readdirSync, realpathSync } from "fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "fs";
 import path from "path";
 import { GIT_CODE_ENV, GIT_RETARGET_ENV, namedBy } from "../gitEnvironment.js";
 import { agentHomeDir } from "../../runtime/agentHome.js";
 import type { ShellSandbox } from "../host.js";
 import { nodeHost } from "./nodeHost.js";
+import { hostAllowed } from "./sandboxProxy.js";
 
 export type SandboxPlace = {
   /** The chat's folder. */
@@ -24,6 +25,8 @@ export type SandboxPlace = {
   searchPath: string;
   /** The git program; `git` when left out. A test names one that does not exist. */
   gitProgram?: string;
+  /** The moment the sandbox is built; now when left out. A test names one. */
+  now?: Date;
 } & SandboxNetwork;
 
 /** What a sandbox's commands may reach beyond its folders. */
@@ -36,6 +39,10 @@ export type SandboxNetwork = {
    *  (`ShellSandbox.certificateService`, which says what it costs). Not
    *  when left out. */
   certificateService?: boolean;
+  /** How many whole days old a package version must be before a package
+   *  tool installs it new (`ShellSandbox.packageAgeDays`). Only for a
+   *  sandbox with sites. No rule when left out or 0. */
+  packageAgeDays?: number;
 };
 
 /** How long `git` and `getconf` get before they are given up on. */
@@ -89,12 +96,18 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   // An agent home in a temp folder would let a command rewrite its policy.
   if (writable.some((target) => isInside(agentHome, target))) return null;
   const hosts = place.hosts ?? [];
+  const packageAgeDays = hosts.length === 0 ? 0 : wholeDays(place.packageAgeDays);
+  const registryFile = pnpmRegistryFile(toolCache);
   return {
     hosts,
     localPorts: place.localPorts ?? false,
     certificateService: place.certificateService ?? false,
+    packageAgeDays,
     writable,
-    protected: repo.protected,
+    // The registry file is read-only in every sandbox, written or not: a
+    // command that could replace it with a link would have the next
+    // sandbox's write land wherever the link points.
+    protected: [...repo.protected, registryFile],
     pinned: repo.pinned,
     unreadable: isInside(agentHome, home) ? [home] : [home, agentHome],
     hidden: TOOL_SECRETS.map((secret) => path.join(home, secret)),
@@ -108,8 +121,109 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
     environment: {
       ...toolVariables(toolCache),
       ...(hosts.length === 0 ? {} : downloadVariables(toolCache)),
+      ...ageVariables({ days: packageAgeDays, now: place.now ?? new Date() }),
+      ...pnpmRegistryVariables({ file: registryFile, hosts }),
     },
   };
+}
+
+function wholeDays(days: number | undefined): number {
+  return days === undefined || !Number.isFinite(days) ? 0 : Math.max(0, Math.floor(days));
+}
+
+type PackageAge = { days: number; now: Date };
+
+const MINUTES_A_DAY = 24 * 60;
+const MS_A_DAY = MINUTES_A_DAY * 60 * 1000;
+
+/** What makes each package tool refuse a version younger than the
+ *  sandbox's `packageAgeDays`, one row a variable. Supporting another
+ *  tool is a row. A tool too old to know its variable ignores it and
+ *  installs anything: pip before 26, for one.
+ *
+ *  `pnpm_config_trust_lockfile` is here because pnpm 12 checks the
+ *  lockfile against the age too, where npm does not. Without it a project
+ *  whose lockfile names a version from the last few days cannot install
+ *  at all, and the person accepted those versions when they committed the
+ *  lockfile.
+ *
+ *  Not here, on purpose. `npm_config_ignore_scripts` stops every pre and
+ *  post script, `pretest` and `prebuild` included.
+ *  `pnpm_config_minimum_release_age_strict=false` lets a young version in
+ *  and edits the project's `pnpm-workspace.yaml`. */
+const AGE_SETTINGS: { variable: string; value: (age: PackageAge) => string }[] = [
+  { variable: "pnpm_config_minimum_release_age", value: ({ days }) => `${days * MINUTES_A_DAY}` },
+  { variable: "pnpm_config_trust_lockfile", value: () => "true" },
+  // npm takes a date, not an age. A sandbox is built for a run's leg, so
+  // the date is never far behind.
+  {
+    variable: "npm_config_before",
+    value: ({ days, now }) => new Date(now.getTime() - days * MS_A_DAY).toISOString(),
+  },
+  { variable: "PIP_UPLOADED_PRIOR_TO", value: ({ days }) => `P${days}D` },
+];
+
+function ageVariables(age: PackageAge): Record<string, string> {
+  if (age.days === 0) return {};
+  return Object.fromEntries(AGE_SETTINGS.map((row) => [row.variable, row.value(age)]));
+}
+
+const NPM_REGISTRY = "registry.npmjs.org";
+
+/** The file that names pnpm's registry in the sandbox, in the sandbox's
+ *  own cache folder. */
+function pnpmRegistryFile(toolCache: string): string {
+  return path.join(toolCache, "pnpm-userconfig");
+}
+
+/** What lets pnpm install in a sandbox without the Mac's certificate
+ *  service, or nothing when the list does not allow npm's registry.
+ *
+ *  pnpm 12 checks certificates through macOS and cannot open an https
+ *  connection in the sandbox. So it is sent to the registry over plain
+ *  http, which goes to the sandbox's proxy, and the proxy makes the https
+ *  request (`sandboxProxy.ts`).
+ *
+ *  The registry goes in a user config file and not in
+ *  `pnpm_config_registry`, because a variable beats the project's own
+ *  `.npmrc` and `pnpm-workspace.yaml`. A project with a private registry
+ *  would then be given a stranger's package from npmjs.org under a
+ *  private package's name. A user config file ranks below the project's.
+ *  The person's own `~/.npmrc` is no loss: the sandbox cannot read it.
+ *
+ *  On a fresh download pnpm also tries the package's `https://` address,
+ *  which fails at once, and it waits 10 seconds and then 60 between
+ *  tries. The two retry waits bring that from 70 seconds to under 2. */
+function pnpmRegistryVariables(args: { file: string; hosts: string[] }): Record<string, string> {
+  if (!hostAllowed(args.hosts, NPM_REGISTRY, 80) || !wroteRegistryFile(args.file)) return {};
+  return {
+    pnpm_config_userconfig: args.file,
+    pnpm_config_fetch_retry_mintimeout: "100",
+    pnpm_config_fetch_retry_maxtimeout: "1000",
+  };
+}
+
+/** Writes the registry file. False when it could not be written, or when
+ *  something that is not a plain file is in its place: a link there would
+ *  send the write wherever it points. */
+function wroteRegistryFile(file: string): boolean {
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    if (existsOrLink(file) && !lstatSync(file).isFile()) return false;
+    writeFileSync(file, `registry=http://${NPM_REGISTRY}/\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function existsOrLink(target: string): boolean {
+  try {
+    lstatSync(target);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A tool that downloads keeps a cache, under the home folder, which the

@@ -2,8 +2,13 @@
 // loopback, so each test stands a name in for it (`resolve`) and lets that
 // one address through (`refusesAddress`), which is what the seams are for.
 
+import { execFileSync } from "child_process";
+import { mkdtempSync, readFileSync, rmSync } from "fs";
 import http from "http";
+import https from "https";
 import net, { type AddressInfo } from "net";
+import os from "os";
+import path from "path";
 import tls from "tls";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -18,6 +23,30 @@ import {
   type ProxySeams,
   type SandboxProxy,
 } from "./sandboxProxy.js";
+
+/** A key and a certificate for `name` that only a test trusts, made with
+ *  `openssl`, or null where there is no `openssl` to make one. */
+function selfSigned(name: string): { key: string; cert: string } | null {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "sandbox-proxy-cert-"));
+  const keyFile = path.join(folder, "key.pem");
+  const certFile = path.join(folder, "cert.pem");
+  try {
+    execFileSync(
+      "openssl",
+      [
+        ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
+        ...["-keyout", keyFile, "-out", certFile],
+        ...["-subj", `/CN=${name}`, "-addext", `subjectAltName=DNS:${name}`],
+      ],
+      { stdio: "ignore" },
+    );
+    return { key: readFileSync(keyFile, "utf8"), cert: readFileSync(certFile, "utf8") };
+  } catch {
+    return null;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
 
 const closers: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -363,6 +392,62 @@ describe("the proxy, for http", () => {
     const proxy = await proxyFor([`registry.test:${far.port}`]);
     const answer = await get(proxy.port, `http://registry.test:${far.port}/pkg`);
     expect(answer).toEqual({ status: 200, body: "from the site" });
+  });
+
+  // A tool that cannot check a certificate inside the sandbox, as pnpm 12
+  // cannot, asks over plain http, and the proxy makes the https request.
+  describe("to port 80", () => {
+    const certificate = selfSigned("secure.test");
+
+    async function secureSite(): Promise<{ port: number; asked: () => string[] }> {
+      const asked: string[] = [];
+      const server = https.createServer(
+        { key: certificate?.key, cert: certificate?.cert },
+        (request, response) => {
+          asked.push(`${request.headers.host} ${request.url}`);
+          response.end("from the secure site");
+        },
+      );
+      return { port: await listening(server), asked: () => asked };
+    }
+
+    it.skipIf(certificate === null)("is made over https, with the site's own name", async () => {
+      const far = await secureSite();
+      const proxy = await proxyFor(["secure.test"], {
+        ...LOOPBACK,
+        tlsPort: far.port,
+        ca: certificate?.cert,
+      });
+      const answer = await get(proxy.port, "http://secure.test/pkg?x=1", {
+        Host: "www.elsewhere.test",
+      });
+      expect(answer).toEqual({ status: 200, body: "from the secure site" });
+      expect(far.asked()).toEqual(["secure.test /pkg?x=1"]);
+    });
+
+    it.skipIf(certificate === null)(
+      "fails when the site's certificate is not one it trusts",
+      async () => {
+        const far = await secureSite();
+        const proxy = await proxyFor(["secure.test"], { ...LOOPBACK, tlsPort: far.port });
+        expect((await get(proxy.port, "http://secure.test/pkg")).status).toBe(502);
+        expect(far.asked()).toEqual([]);
+      },
+    );
+
+    it.skipIf(certificate === null)(
+      "fails for a certificate made out to another site",
+      async () => {
+        const far = await secureSite();
+        const proxy = await proxyFor(["other.test"], {
+          ...LOOPBACK,
+          tlsPort: far.port,
+          ca: certificate?.cert,
+        });
+        expect((await get(proxy.port, "http://other.test/pkg")).status).toBe(502);
+        expect(far.asked()).toEqual([]);
+      },
+    );
   });
 
   it("refuses a site that is not on the list, by name", async () => {

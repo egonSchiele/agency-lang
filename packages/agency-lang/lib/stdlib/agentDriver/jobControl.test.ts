@@ -201,6 +201,17 @@ describe("machineJob", () => {
     expect(await machineJob(host, "../../x")).toBeNull();
     expect(await machineJob(host, "job-0000ff")).toBeNull();
   });
+
+  // The job's runner is another process, so a front-end learns the
+  // sites the sandbox refused a job from here and nowhere else.
+  it("carries the sites the sandbox refused the job, and nothing when it refused none", async () => {
+    const { host } = setUp();
+    const ended = { state: "ended", exitCode: 1, endedAt: 3000 } as const;
+    await place(host, record("job-000001", { ...ended, blockedSites: ["github.com"] }));
+    await place(host, record("job-000002", ended));
+    expect((await machineJob(host, "job-000001"))?.blockedSites).toEqual(["github.com"]);
+    expect(await machineJob(host, "job-000002")).not.toHaveProperty("blockedSites");
+  });
 });
 
 describe("machineJobOutput", () => {

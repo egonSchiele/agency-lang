@@ -1,3 +1,9 @@
+## Dec 16 2026 — v0.57.5
+
+- Add more information in some callbacks, such as the provider along with the model
+- add `std::store`
+- Some changes to make it easier for agents to process data related to another agent they're connected to.
+
 ## Dec 15 2026 — v0.57.4
 
 Add onUsage and onLog callbacks

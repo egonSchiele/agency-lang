@@ -141,7 +141,8 @@ the connection's saved messages. So a tool that sets a global, or adds a
 message to its thread, changes nothing a later Chat sees. What a program
 keeps for one conversation it keeps outside the run, under the
 connection's id, which its nodes are given as `caller.connection` (see
-"Connections").
+"Connections"). `std::store` is the place for it, and
+`agentStore.integration.test.ts` runs the guide's example.
 
 Describe and Call run `tools` again and look the tool up in what it
 returned. A caller can only describe or run what the node offers it at

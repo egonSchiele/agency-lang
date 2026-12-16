@@ -66,15 +66,15 @@ export type ResumableScopeOpts = {
    *  under a distinct module label in the debugger. */
   moduleId?: string;
   /** Default: false. When true, pins a `result-entry` checkpoint at
-   *  scope entry so the calling Agency function's `result.retry()`
-   *  rewinds to this scope's start, exactly as it would for a
-   *  generated function body. Disabled by default because pinned
-   *  checkpoints accumulate without bound (evictIfNeeded only evicts
-   *  unpinned) and the per-entry JSON deep-clone of stateStack +
-   *  globals is a real per-keystroke cost. Pair this with the
-   *  resultCheckpointSetup template which has the same behavior for
-   *  compiled Agency function bodies. Not related to the debugger —
-   *  for that, see `agency.callsite()` and the per-step ALS frame. */
+   *  scope entry, so a failure from inside the scope carries it and the
+   *  calling Agency function's `result.retry()` rewinds to this scope's
+   *  start. Off by default because pinned checkpoints accumulate without
+   *  bound (evictIfNeeded only evicts unpinned) and the per-entry JSON
+   *  deep-clone of stateStack + globals is a real per-keystroke cost. A
+   *  compiled Agency function body never pins one, for the same reason,
+   *  so this is the only way a failure gets such a checkpoint. Not
+   *  related to the debugger: for that, see `agency.callsite()` and the
+   *  per-step ALS frame. */
   pinResultCheckpoint?: boolean;
 };
 

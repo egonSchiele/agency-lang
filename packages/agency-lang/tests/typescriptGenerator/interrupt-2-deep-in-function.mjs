@@ -207,21 +207,6 @@ let __functionCompleted = false;
     age = __stack.args["age"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "interrupt-2-deep-in-function.agency", scopeName: "greet", stack: __run.stack, threads: __setupData.threads });
-  // `__resultCheckpointId` is referenced by interruptAssignment /
-// interruptReturn templates when an interrupt rejects and `runner.halt`
-// builds a Failure carrying the entry checkpoint for `result.retry(...)`.
-// We keep the variable declared (sentinel -1) but skip the createPinned
-// call: pinning at every function entry causes pinned checkpoints to
-// accumulate without bound (evictIfNeeded only evicts unpinned), and the
-// JSON deep-clone of stateStack + globals on each call is a measurable
-// cost in any loop that calls a function per keystroke or per line. The
-// cost of always pinning outweighs the retry-on-failure feature, so it is
-// disabled.
-// `ctx.checkpoints.get(-1)` returns undefined, so the failure path
-// gracefully omits the embedded checkpoint and retry simply becomes a
-// no-op rather than failing.
-let __resultCheckpointId = -1;
-
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -262,7 +247,7 @@ if (__response) {
   if (isRejected(__handlerResult)) {
     
     
-    runner.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run.ctx.checkpoints.get(__resultCheckpointId) }));
+    runner.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run.ctx.getResultCheckpoint() }));
     
     return;
   }
@@ -401,21 +386,6 @@ let __functionCompleted = false;
     age = __stack.args["age"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "interrupt-2-deep-in-function.agency", scopeName: "foo2", stack: __run.stack, threads: __setupData.threads });
-  // `__resultCheckpointId` is referenced by interruptAssignment /
-// interruptReturn templates when an interrupt rejects and `runner.halt`
-// builds a Failure carrying the entry checkpoint for `result.retry(...)`.
-// We keep the variable declared (sentinel -1) but skip the createPinned
-// call: pinning at every function entry causes pinned checkpoints to
-// accumulate without bound (evictIfNeeded only evicts unpinned), and the
-// JSON deep-clone of stateStack + globals on each call is a measurable
-// cost in any loop that calls a function per keystroke or per line. The
-// cost of always pinning outweighs the retry-on-failure feature, so it is
-// disabled.
-// `ctx.checkpoints.get(-1)` returns undefined, so the failure path
-// gracefully omits the embedded checkpoint and retry simply becomes a
-// no-op rather than failing.
-let __resultCheckpointId = -1;
-
   try {
     await __withChildRun(__run, {
       ctx: __ctx,

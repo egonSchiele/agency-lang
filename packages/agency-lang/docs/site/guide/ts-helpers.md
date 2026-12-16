@@ -506,11 +506,11 @@ type ResumableScope = {
 type ResumableScopeOpts = {
   name: string;                      // shown in traces / debugger
   moduleId?: string;                 // default: "<ts-helper>"
-  pinResultCheckpoint?: boolean;     // default: true
+  pinResultCheckpoint?: boolean;     // default: false
 };
 ```
 
-`pinResultCheckpoint: true` pins a `result-entry` checkpoint at scope entry so the calling Agency function's `result.retry()` rewinds back to scope start, exactly as it would for a generated function body. Set false for helpers whose results should not participate in retry.
+`pinResultCheckpoint: true` pins a `result-entry` checkpoint at scope entry. A failure from inside the scope then carries it, so the calling Agency function's `result.retry()` rewinds back to the scope's start. It is off by default, because a pinned checkpoint is never evicted and each one copies the whole state. A compiled Agency function never pins one either, so turn this on only for a helper whose failures should be retried from its start.
 
 ### ⚠️ Determinism contract
 

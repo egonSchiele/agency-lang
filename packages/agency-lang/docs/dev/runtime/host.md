@@ -343,9 +343,10 @@ The base profile allows no network. Three fields of `ShellSandbox` open it, a fo
 
 What the rule is and is not:
 
-- **A lockfile is not checked.** The person accepted its versions when they committed it.
+- **A lockfile is not checked.** Usually the person accepted its versions when they committed it. The tools trust the file on disk whoever wrote it, so a lockfile from someone else's branch, or one a command just edited, is trusted the same way.
 - **It is a setting each tool reads, not a wall.** A command can set the variable itself or pass npm `--before`. pnpm's own refusal suggests adding the version to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, which installs it (measured), and rewriting the lockfile. The note a failed command gets tells the model to do neither, and not to leave the sandbox for it (`packageAgeLimit` in `lib/host/sandboxNotes.ts`). The rule stops a bad package. It does not stop a model that has been talked into getting past it.
 - **A tool too old to know its variable installs anything.**
+- **Only the tools in the table follow it.** Measured on 2026-12-15 in the real sandbox with npm's registry listed and an age of 7 days: `curl` of a package file published a day earlier answered 200, so a direct download skips the rule. yarn 1.22 could not run at all: it fails reading `~/.yarnrc`, and its registry, `registry.yarnpkg.com`, was not listed. **bun and yarn 2 and later were not measured.** bun's default registry is `registry.npmjs.org`, so with that site listed take it that `bun add` installs a version of any age. A setting of bun's for this would be one more row.
 - **The variable beats the project's own setting** (measured, for both tools). A project that asks for 14 days gets the sandbox's number.
 - **`pnpm add` can fail for a package that is old enough,** in a project that upgraded something within the age: pnpm picks some locked packages again and refuses a young one. npm does not.
 - **Left out of the table on purpose.** `npm_config_ignore_scripts` stops every pre and post script, `pretest` and `prebuild` included (measured). `pnpm_config_minimum_release_age_strict=false` lets that failing `pnpm add` through, and it also let a 1-day-old version in and edited `pnpm-workspace.yaml`.

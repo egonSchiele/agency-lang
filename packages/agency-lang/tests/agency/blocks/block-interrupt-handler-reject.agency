@@ -1,0 +1,36 @@
+// A block written in a node raises an interrupt, and a handler in the
+// same node rejects it. The block must end with the rejection.
+
+def withData(block: (data: string) -> any): any {
+  return block("x")
+}
+
+node returnReject() {
+  handle {
+    const out = withData() as data {
+      raise interrupt("ok?")
+      return "block saw ${data}"
+    }
+    if (isFailure(out)) {
+      return out.error
+    }
+    return out
+  } with (intr) {
+    return reject()
+  }
+}
+
+node assignReject() {
+  handle {
+    const out = withData() as data {
+      const answer = raise interrupt("what is your name?")
+      return "block saw ${data} and ${answer}"
+    }
+    if (isFailure(out)) {
+      return out.error
+    }
+    return out
+  } with (intr) {
+    return reject("not allowed")
+  }
+}

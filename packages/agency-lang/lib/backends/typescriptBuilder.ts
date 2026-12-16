@@ -53,7 +53,6 @@ import * as renderInterruptReturn from "../templates/backends/typescriptGenerato
 import * as renderBlockSetup from "../templates/backends/typescriptGenerator/blockSetup.js";
 import * as renderForkBlockSetup from "../templates/backends/typescriptGenerator/forkBlockSetup.js";
 import * as renderBuiltinToolRegistration from "../templates/backends/typescriptGenerator/builtinToolRegistration.js";
-import * as renderResultCheckpointSetup from "../templates/backends/typescriptGenerator/resultCheckpointSetup.js";
 import * as renderFunctionCatchFailure from "../templates/backends/typescriptGenerator/functionCatchFailure.js";
 
 import { AgencyConfig, DEFAULT_MODEL, DEFAULT_PROVIDER, defaultRoute } from "@/config/config.js";
@@ -2500,10 +2499,6 @@ export class TypeScriptBuilder {
     ];
   }
 
-  private buildResultCheckpointSetup(): TsNode {
-    return ts.raw(renderResultCheckpointSetup.default({}));
-  }
-
   /**
    * The argument overrides a resume can carry (`agency resume --arg` or
    * `restore(cp, { args })`). `__takeArgOverrides` writes the ones that
@@ -2626,8 +2621,12 @@ export class TypeScriptBuilder {
       ),
     );
 
-    // Pinned checkpoint at entry (enables result.retry and error-to-failure wrapping)
-    setupStmts.push(this.buildResultCheckpointSetup());
+    // A function does not pin a checkpoint when it starts. Pinned
+    // checkpoints are never evicted, and each one copies the whole state
+    // stack and the globals, so pinning on every call cost too much. A
+    // rejected interrupt reads `ctx.getResultCheckpoint()`, which is
+    // undefined unless a TypeScript scope pinned one, and the failure then
+    // carries no checkpoint.
 
     // Try/catch wrapping the body, with finally to always pop the state stack.
     // Step 0 runs once and is skipped by a resume whose counter is past it.

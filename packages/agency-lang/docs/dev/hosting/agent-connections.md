@@ -449,7 +449,7 @@ white space.
 | --- | --- | --- |
 | `interrupt` | `{ type, interruptId, interrupt: { effect, message, data, origin, expectsValue?, alwaysScope?, from? } }` | No |
 | `callback` | `{ type, name, data }` | No |
-| `invocationUsage` | `{ type, cost?, tokens?, unpricedCallCount?, entry?, attributionLost? }` | No |
+| `invocationUsage` | `{ type, cost?, tokens?, unpricedCallCount?, entry?, provider?, attributionLost? }` | No |
 | `invocationUsageIncomplete` | `{ type }` | No |
 | `interrupted` | `{ type, interrupts: [{ type, interruptId, runId, effect, message, data, origin, expectsValue?, from? }] }` | Yes |
 | `result` | `{ type, reply }`, where `reply` is Call's reply | Yes |

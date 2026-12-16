@@ -817,6 +817,24 @@ describe("MemoryManager", () => {
       expect(env.stack.localCost).toBeCloseTo(before + 0.05, 10);
     });
 
+    it("names the provider of a _text call to onUsage", async () => {
+      const env = makeFrame();
+      const told: (string | undefined)[] = [];
+      env.ctx.callbacks.onUsage = ({ provider }) => {
+        told.push(provider);
+      };
+      const manager = new MemoryManager({
+        store: new FileMemoryStore(files, tmpDir),
+        config: { dir: tmpDir, embeddings: { model: "text-embedding-3-small" } },
+        llmClient: mockLlmClientWithCost(0.05, 0),
+        smoltalkDefaults: { provider: "openai" },
+      });
+      await agency.withTestContext(env, async (run) => {
+        await manager.remember(run, "nothing notable");
+      });
+      expect(told).toEqual(["openai"]);
+    });
+
     it("charges _embed spend in addition to _text spend", async () => {
       const env = makeFrame();
       const client = mockLlmClientWithCost(0.05, 0.01);

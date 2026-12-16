@@ -217,8 +217,10 @@ import { emit } from "std::statelog"
 Called when the LLM invokes a tool call.
 
 - `toolName`: the name of the tool being called
-- `toolCallId`: the model's id for this call. Use it to match the call's end to its start when several run at once. It is undefined when the model gives none, which Gemini can do. Some models use an id again in a later round, so match it only to calls that are still running.
+- `toolCallId`: the model's id for this call, or undefined when the model gives none, which Gemini can do
 - `args`: the arguments passed to the tool
+
+To match a call's end to its start, compare `toolName`, `toolCallId` and `args` together. The id alone isn't enough, because it is unique only within one model reply. When a tool runs a subagent, the subagent's own calls can have the same id while that tool is still running.
 
 ### onToolCallEnd
 Called when a tool call finishes.

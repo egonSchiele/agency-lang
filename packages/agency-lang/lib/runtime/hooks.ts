@@ -102,8 +102,10 @@ export type CallbackMap = {
     toolName: string;
     /** The model's id for this call, the same at its start and its end,
      *  also when the run paused in between. Undefined when the model gave
-     *  none, which Gemini can do. Some models use an id again in a later
-     *  round. */
+     *  none, which Gemini can do. Unique only within one model reply: a
+     *  subagent's call can have the id of the call that is running the
+     *  subagent. So match an end to its start by `toolName`, `toolCallId`
+     *  and `args` together. */
     toolCallId?: string;
     args: Record<string, unknown>;
   };

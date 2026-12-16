@@ -73,4 +73,4 @@ The owner asked for these in the same PR.
 
 - Move to the new version, and read `provider` from the start and the charge in place of looking it up (`callOn` and `callCharged` in `src/engine/legCalls.ts`).
 - Read it in `callRetried` too, so a plan call that times out doesn't mark a chat's cost.
-- Match a tool's end to its start by `toolCallId`, with the arguments as the fallback (`matchingCallId` in `src/agent/events.ts`).
+- Match a tool's end to its start by its name, `toolCallId` and arguments together (`matchingCallId` in `src/agent/events.ts`). The id alone isn't enough: it is unique only within one model reply, and a subagent's calls run while the call that started the subagent is still open.

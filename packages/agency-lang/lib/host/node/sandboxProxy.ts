@@ -17,8 +17,34 @@ export type SandboxProxy = {
    *  because they are not on the list, each once, in the order first
    *  refused. A listed site it could not reach is never here. */
   blockedSince(sinceMs: number): string[];
+  /** The same, for one command: the sites refused to requests that
+   *  carried `caller`, the name `proxyAddress` put in the proxy's address
+   *  for that command. Every sandbox with the same list shares a proxy,
+   *  so without the name a command would be told of a site another chat's
+   *  command was refused. A request that carried no name, from a tool
+   *  that drops it, counts for every command running at the time. */
+  blockedFor(args: { caller: string; sinceMs: number }): string[];
   close(): Promise<void>;
 };
+
+/** The proxy's address as a command is given it, with the command's name
+ *  for this run in it. Tools send the name back with each request, as the
+ *  user of a proxy that asks who is calling. It tells commands apart and
+ *  guards nothing. The password is filler: Node's `fetch` and pip send
+ *  the name only when the address has one (measured). */
+export function proxyAddress(args: { port: number; caller: string }): string {
+  return `http://${args.caller}:x@127.0.0.1:${args.port}`;
+}
+
+/** The name a request carries from `proxyAddress`, or null when it
+ *  carries none. */
+function callerOf(request: http.IncomingMessage): string | null {
+  const header = request.headers["proxy-authorization"];
+  const encoded = typeof header === "string" ? /^Basic (.+)$/i.exec(header) : null;
+  if (encoded === null) return null;
+  const name = Buffer.from(encoded[1], "base64").toString("utf8").split(":")[0];
+  return name === "" ? null : name;
+}
 
 /** What a test replaces: how a name becomes addresses, and which addresses
  *  are refused. Left out, the system resolver and `isPrivateAddress`. */
@@ -207,12 +233,47 @@ export function unreachableText(site: string, why: Unreachable): string {
     : `${site} is on the sandbox's list, but its address is on this computer or a private network, which the sandbox's proxy never reaches.`;
 }
 
+/** What a command is told when the proxy's own https request to a listed
+ *  site failed. The command asked for `http://`, so nothing else it sees
+ *  mentions https: a site that serves only http, or a certificate the
+ *  proxy does not trust, would otherwise be an empty failure. */
+export function httpsFailedText(site: string, error: Error): string {
+  // Node adds advice after a semicolon ("try running Node.js with
+  // --use-system-ca"), which is for whoever runs Node, not the command.
+  const why = error.message.split(";")[0];
+  return (
+    `The sandbox's proxy asks ${site} over https, and that failed: ${why}. ` +
+    `The site is on the sandbox's list. One that serves only http can be listed as ${site}:80.`
+  );
+}
+
 /** What a command is told when it sends something other than https
  *  through a tunnel, as Node's `fetch` does for an `http://` address. */
 export const TUNNEL_NEEDS_TLS =
   "The sandbox's proxy carries only https through a tunnel. Use the site's https address, or a tool that sends plain http to the proxy itself, such as curl.";
 
-type Blocked = { site: string; at: number };
+type Blocked = { site: string; at: number; caller: string | null };
+
+/** Each site once, in the order first refused. */
+function sitesOf(blocked: Blocked[]): string[] {
+  return [...new Set(blocked.map((each) => each.site))];
+}
+
+/** What a blocked site is recorded as when its name is not one a site
+ *  can have. */
+export const UNREADABLE_SITE = "a site with an unreadable name";
+
+const SITE_NAME = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+
+/** The name a blocked site is recorded under. A command chooses the name
+ *  it asks for, and the one inside a TLS first message can hold any
+ *  bytes: a line break, a terminal's color codes, a sentence. The name is
+ *  shown to a person and read by a model as the sandbox's own words, so
+ *  only one with the shape of a site's name, or an address, is kept. */
+function recordedName(name: string): string {
+  const site = siteName(name);
+  return SITE_NAME.test(site) || net.isIP(site) !== 0 ? site : UNREADABLE_SITE;
+}
 
 async function systemAddresses(name: string): Promise<string[]> {
   const found = await lookup(name, { all: true });
@@ -260,7 +321,10 @@ export async function startSandboxProxy(
 ): Promise<SandboxProxy> {
   const blocked: Blocked[] = [];
   const open: net.Socket[] = [];
+  // A connection that is kept open carries many requests, and each one
+  // names its socket again: it is tracked once.
   const track = (socket: net.Socket): void => {
+    if (open.includes(socket)) return;
     open.push(socket);
     socket.on("close", () => {
       open.splice(open.indexOf(socket), 1);
@@ -269,15 +333,15 @@ export async function startSandboxProxy(
   /** Whether `name:port` is on the list. One that is not is recorded as
    *  blocked, here and nowhere else: this is the only refusal the person
    *  can lift by adding a site. */
-  const listed = (name: string, port: number): boolean => {
+  const listed: Listed = (name, port, caller) => {
     const allowed = hostAllowed(hosts, name, port);
-    if (!allowed) blocked.push({ site: siteName(name), at: Date.now() });
+    if (!allowed) blocked.push({ site: recordedName(name), at: Date.now(), caller });
     return allowed;
   };
 
   /** The address for a request to `name:port`, or the refusal to send. */
-  const admit: Admit = async (name, port) => {
-    if (!listed(name, port)) return { refusal: refusalText(name, hosts), status: 403 };
+  const admit: Admit = async (name, port, caller) => {
+    if (!listed(name, port, caller)) return { refusal: refusalText(name, hosts), status: 403 };
     const found = await safeAddress(name, seams);
     if ("address" in found) return found;
     return {
@@ -287,11 +351,18 @@ export async function startSandboxProxy(
   };
 
   const server = http.createServer((request, response) => {
-    void forwardHttp({ request, response, admit, track, seams });
+    // Nothing a request does may end the program the proxy runs in.
+    forwardHttp({ request, response, admit, track, seams, hosts }).catch(() => {
+      if (!response.headersSent) response.writeHead(502);
+      response.end();
+    });
   });
   server.on("connect", (request, client: net.Socket, head: Buffer) => {
     track(client);
-    void tunnel({ authority: request.url ?? "", client, head, admit, listed, track });
+    const caller = callerOf(request);
+    tunnel({ authority: request.url ?? "", client, head, admit, listed, track, caller }).catch(() =>
+      client.destroy(),
+    );
   });
   // The proxy must not keep a program alive that has nothing else to do.
   server.unref();
@@ -305,9 +376,13 @@ export async function startSandboxProxy(
   }
   return {
     port: address.port,
-    blockedSince: (sinceMs) => [
-      ...new Set(blocked.filter((each) => each.at >= sinceMs).map((each) => each.site)),
-    ],
+    blockedSince: (sinceMs) => sitesOf(blocked.filter((each) => each.at >= sinceMs)),
+    blockedFor: ({ caller, sinceMs }) =>
+      sitesOf(
+        blocked.filter(
+          (each) => each.at >= sinceMs && (each.caller === null || each.caller === caller),
+        ),
+      ),
     close: () =>
       new Promise<void>((resolve) => {
         for (const socket of [...open]) socket.destroy();
@@ -318,7 +393,14 @@ export async function startSandboxProxy(
 
 type Refusal = { refusal: string; status: 403 | 502 };
 
-type Admit = (name: string, port: number) => Promise<{ address: string } | Refusal>;
+/** `caller` is the command the request came from (`callerOf`). */
+type Admit = (
+  name: string,
+  port: number,
+  caller: string | null,
+) => Promise<{ address: string } | Refusal>;
+
+type Listed = (name: string, port: number, caller: string | null) => boolean;
 
 const STATUS_WORDS = { 403: "Forbidden", 502: "Bad Gateway" };
 
@@ -344,13 +426,14 @@ async function tunnel(args: {
   client: net.Socket;
   head: Buffer;
   admit: Admit;
-  listed: (name: string, port: number) => boolean;
+  listed: Listed;
   track: (socket: net.Socket) => void;
+  caller: string | null;
 }): Promise<void> {
-  const { client, admit, listed, track } = args;
+  const { client, admit, listed, track, caller } = args;
   client.on("error", () => client.destroy());
   const { name, port } = splitAuthority(args.authority, TLS_PORT);
-  const admitted = await admit(name, port);
+  const admitted = await admit(name, port, caller);
   if ("refusal" in admitted) {
     refuseTunnel(client, admitted);
     return;
@@ -368,7 +451,7 @@ async function tunnel(args: {
   }
   const asked = serverNameOf(hello);
   if (asked !== siteName(name)) {
-    if (typeof asked === "string" && asked !== "incomplete") listed(asked, port);
+    if (typeof asked === "string" && asked !== "incomplete") listed(asked, port, caller);
     client.destroy();
     return;
   }
@@ -431,6 +514,7 @@ async function forwardHttp(args: {
   admit: Admit;
   track: (socket: net.Socket) => void;
   seams: ProxySeams;
+  hosts: string[];
 }): Promise<void> {
   const { request, response, admit } = args;
   const refuse = (text: string, status: 403 | 502 = 403): void => {
@@ -449,11 +533,14 @@ async function forwardHttp(args: {
     return;
   }
   const port = target.port === "" ? HTTP_PORT : Number(target.port);
-  const admitted = await admit(target.hostname, port);
+  const admitted = await admit(target.hostname, port, callerOf(request));
   if ("refusal" in admitted) {
     refuse(admitted.refusal, admitted.status);
     return;
   }
+  // Over https only when the list allows the site on 443 as well. An
+  // entry `name:80` allows port 80 alone, and is asked there as written.
+  const overHttps = port === HTTP_PORT && hostAllowed(args.hosts, target.hostname, TLS_PORT);
   const answerWith = (answer: http.IncomingMessage): void => {
     response.writeHead(answer.statusCode ?? 502, answer.headers);
     // `pipeline` and not `pipe`: it destroys both sides when either
@@ -466,34 +553,42 @@ async function forwardHttp(args: {
     method: request.method,
     path: `${target.pathname}${target.search}`,
   };
-  const upstream =
-    port === HTTP_PORT
-      ? https.request(
-          {
-            ...sent,
-            port: args.seams.tlsPort ?? TLS_PORT,
-            // The address was checked, so it is what the proxy connects
-            // to. The site's name is still what the certificate must be for.
-            servername: target.hostname,
-            ca: args.seams.ca,
-            headers: { ...request.headers, host: target.hostname },
-          },
-          answerWith,
-        )
-      : http.request(
-          { ...sent, port, headers: { ...request.headers, host: target.host } },
-          answerWith,
-        );
+  const upstream = overHttps
+    ? https.request(
+        {
+          ...sent,
+          port: args.seams.tlsPort ?? TLS_PORT,
+          // The address was checked, so it is what the proxy connects to.
+          // The site's name is still what the certificate must be for.
+          // An address has no name: Node refuses one as a server name,
+          // and checks the certificate against the address when there is
+          // none.
+          ...(net.isIP(target.hostname) === 0 ? { servername: target.hostname } : {}),
+          ca: args.seams.ca,
+          headers: { ...withoutCaller(request.headers), host: target.hostname },
+        },
+        answerWith,
+      )
+    : http.request(
+        { ...sent, port, headers: { ...withoutCaller(request.headers), host: target.host } },
+        answerWith,
+      );
   upstream.on("socket", (socket) => args.track(socket));
-  upstream.on("error", () => {
+  upstream.on("error", (error) => {
     if (response.headersSent) {
       response.destroy();
       return;
     }
-    response.writeHead(502);
-    response.end();
+    refuse(overHttps ? httpsFailedText(target.hostname, error) : "", 502);
   });
   pipeline(request, upstream, () => undefined);
+}
+
+/** A request's headers without the command's name for the proxy, which
+ *  is for the proxy and never sent on to a site. */
+function withoutCaller(headers: http.IncomingHttpHeaders): http.IncomingHttpHeaders {
+  const { "proxy-authorization": _caller, ...rest } = headers;
+  return rest;
 }
 
 const proxies: Record<string, Promise<SandboxProxy>> = {};

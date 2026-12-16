@@ -3,7 +3,15 @@
 // Node-only: it reads the disk and runs `git`.
 
 import { execFileSync } from "child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from "fs";
 import path from "path";
 import { GIT_CODE_ENV, GIT_RETARGET_ENV, namedBy } from "../gitEnvironment.js";
 import { agentHomeDir } from "../../runtime/agentHome.js";
@@ -98,6 +106,9 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
   const hosts = place.hosts ?? [];
   const packageAgeDays = hosts.length === 0 ? 0 : wholeDays(place.packageAgeDays);
   const registryFile = pnpmRegistryFile(toolCache);
+  // A pinned folder cannot be made from inside the sandbox, so it is
+  // made here, whether or not this sandbox writes the registry file.
+  madeFolder(toolCache);
   return {
     hosts,
     localPorts: place.localPorts ?? false,
@@ -108,7 +119,10 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
     // command that could replace it with a link would have the next
     // sandbox's write land wherever the link points.
     protected: [...repo.protected, registryFile],
-    pinned: repo.pinned,
+    // And the folder that holds it cannot be renamed or replaced, or a
+    // command would move it aside and put its own file in its place.
+    // Every chat shares this folder. What is inside stays writable.
+    pinned: [...repo.pinned, toolCache],
     unreadable: isInside(agentHome, home) ? [home] : [home, agentHome],
     hidden: TOOL_SECRETS.map((secret) => path.join(home, secret)),
     readable: unique([
@@ -205,24 +219,30 @@ function pnpmRegistryVariables(args: { file: string; hosts: string[] }): Record<
 
 /** Writes the registry file. False when it could not be written, or when
  *  something that is not a plain file is in its place: a link there would
- *  send the write wherever it points. */
+ *  send the write wherever it points. A file that already holds the line
+ *  is left alone: a write empties a file before it fills it, and this
+ *  runs each time any chat builds a sandbox, so a pnpm starting in
+ *  another chat could read an empty file and go to the https registry. */
 function wroteRegistryFile(file: string): boolean {
+  const line = `registry=http://${NPM_REGISTRY}/\n`;
   try {
-    mkdirSync(path.dirname(file), { recursive: true });
-    if (existsOrLink(file) && !lstatSync(file).isFile()) return false;
-    writeFileSync(file, `registry=http://${NPM_REGISTRY}/\n`);
+    const found = lstatSync(file, { throwIfNoEntry: false });
+    if (found !== undefined && !found.isFile()) return false;
+    if (found !== undefined && readFileSync(file, "utf8") === line) return true;
+    writeFileSync(file, line);
     return true;
   } catch {
     return false;
   }
 }
 
-function existsOrLink(target: string): boolean {
+/** Makes `folder` when it is missing. A failure is left for whatever
+ *  needs the folder to report. */
+function madeFolder(folder: string): void {
   try {
-    lstatSync(target);
-    return true;
+    mkdirSync(folder, { recursive: true });
   } catch {
-    return false;
+    // The registry file's write, or the tool that wants a cache, says so.
   }
 }
 

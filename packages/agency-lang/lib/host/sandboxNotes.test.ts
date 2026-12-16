@@ -41,6 +41,21 @@ describe("the note a failed sandboxed command gets", () => {
     expect(sandboxNote(sandbox, "x")).not.toContain(words);
   });
 
+  // In a sandbox that cannot reach the registry, the sentence would tell
+  // a model to ignore the error when the person needs to list the site.
+  it("says pnpm reaches the registry another way only where it is sent that way", () => {
+    const pnpm = "pnpm reaches the npm registry another way";
+    const sent = {
+      ...sandbox,
+      hosts: ["registry.npmjs.org"],
+      environment: { pnpm_config_userconfig: "/cache/agency-sandbox/pnpm-userconfig" },
+    };
+    expect(sandboxNote(sent, "x")).toContain(pnpm);
+    expect(sandboxNote({ ...sandbox, hosts: ["example.com"] }, "x")).not.toContain(pnpm);
+    // The registry is listed, and its file could not be written.
+    expect(sandboxNote({ ...sandbox, hosts: ["registry.npmjs.org"] }, "x")).not.toContain(pnpm);
+  });
+
   // pnpm's own refusal names two ways past the rule, so the note has to
   // say they are not to be taken, and that leaving is not the fix.
   it("says how old a new package version must be, and not to get it another way", () => {

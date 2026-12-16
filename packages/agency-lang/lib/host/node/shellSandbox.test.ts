@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "fs";
@@ -497,6 +498,35 @@ describe("shellSandboxFor", () => {
       for (const hosts of [[], ["registry.npmjs.org"]]) {
         expect(sandboxOf({ ...place, hosts }).protected).toContain(registryFile(place));
       }
+    });
+
+    // Read-only is not enough: a command could move the folder aside and
+    // put its own in its place. A pinned folder can't be renamed, and
+    // can't be made from inside the sandbox, so it is made here.
+    it("pins the folder that holds it, and makes it, in every sandbox", () => {
+      const { place } = fixture();
+      const cache = path.dirname(registryFile(place));
+      expect(existsSync(cache)).toBe(false);
+      for (const hosts of [[], ["registry.npmjs.org"]]) {
+        expect(sandboxOf({ ...place, hosts }).pinned).toContain(cache);
+        expect(existsSync(cache)).toBe(true);
+      }
+    });
+
+    // A write empties a file before it fills it, and another chat's pnpm
+    // may be reading it.
+    it("leaves a file that already holds the line alone", () => {
+      const { place } = fixture();
+      sandboxOf({ ...place, hosts: ["registry.npmjs.org"] });
+      const first = statSync(registryFile(place), { bigint: true }).mtimeNs;
+      sandboxOf({ ...place, hosts: ["registry.npmjs.org"] });
+      expect(statSync(registryFile(place), { bigint: true }).mtimeNs).toBe(first);
+      // A file that holds something else is put right.
+      writeFileSync(registryFile(place), "registry=http://elsewhere.test/\n");
+      sandboxOf({ ...place, hosts: ["registry.npmjs.org"] });
+      expect(readFileSync(registryFile(place), "utf8")).toBe(
+        "registry=http://registry.npmjs.org/\n",
+      );
     });
 
     // A command that left a link there would have the write land on its target.

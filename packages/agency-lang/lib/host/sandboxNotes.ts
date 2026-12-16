@@ -27,7 +27,14 @@ export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
  *  proxy turns into https (`pnpmRegistryVariables`). */
 function certificateLimit(sandbox: ShellSandbox): string {
   if (sandboxHosts(sandbox).length === 0 || sandbox.certificateService === true) return "";
-  return "It cannot use the Mac's certificate service, so a tool that checks certificates through macOS fails on https with a certificate error. pnpm reaches the npm registry another way and prints that error as a warning only. ";
+  // Only where pnpm really is sent that way: in a sandbox that cannot
+  // reach the registry, the sentence would tell a model to ignore the
+  // error when the thing to do is ask the person to list the site.
+  const pnpm =
+    sandbox.environment.pnpm_config_userconfig === undefined
+      ? ""
+      : "pnpm reaches the npm registry another way and prints that error as a warning only. ";
+  return `It cannot use the Mac's certificate service, so a tool that checks certificates through macOS fails on https with a certificate error. ${pnpm}`;
 }
 
 /** What a sandbox with a minimum package age says about it, or nothing
@@ -58,14 +65,21 @@ function networkLimits(sandbox: ShellSandbox): string {
   return `${sites}, and ${ports}`;
 }
 
-/** What a command is told when the sandbox's proxy refused a site. Leaving
- *  the sandbox is not the fix for a site that is simply not on the list:
- *  only the person can add one. */
+/** What a command is told when the sandbox's proxy refused a site: which
+ *  one, and that the person can add it.
+ *
+ *  It does not say whether to leave the sandbox. It once said not to,
+ *  while the note a failed command also gets says how to leave, so a
+ *  model read two opposite instructions. And a sandbox with no site at
+ *  all was told to leave where one with a single unrelated site was told
+ *  not to. Leaving is the same judged step in both: the sandbox is what
+ *  runs without a question, and the list widens that, never narrows what
+ *  a command may ask to do outside. */
 export function blockedSitesNote(sites: string[]): string {
   const one = sites.length === 1;
   return (
     `The sandbox blocked ${sites.join(", ")}: ${one ? "it is" : "they are"} not on the list of sites sandboxed commands may reach. ` +
-    "Do not rerun this outside the sandbox for that. Tell the person which site was blocked, so they can add it to the list."
+    "The person can add a site to the list, so tell them which was blocked."
   );
 }
 

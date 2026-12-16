@@ -142,6 +142,20 @@ const OFFERING =
     "",
   ].join("\n");
 
+// A `chat` node that answers with the id of the connection it was called on.
+const NAMING =
+  TOOLS +
+  [
+    "public node tools(caller: Caller) {",
+    "  return [greet]",
+    "}",
+    "",
+    "public node chat(caller: Caller, message: string) {",
+    "  return caller.connection",
+    "}",
+    "",
+  ].join("\n");
+
 // A `tools` node that raises. It decides what a caller is offered, so it
 // must never ask that caller.
 const ASKING_TOOLS =
@@ -202,6 +216,7 @@ describe("a served run with its caller as parent", () => {
       offering: OFFERING,
       askingTools: ASKING_TOOLS,
       chatty: OFFERING,
+      naming: NAMING,
     });
     compiled = fixture.compiledPath("offering");
   });
@@ -927,6 +942,17 @@ describe("a served run with its caller as parent", () => {
       const stored = await store.open(connection.id, connection.secret);
       return JSON.stringify(stored?.messages ?? []);
     }
+
+    it("is given the id of the connection it came on", async () => {
+      const agent = await serve({}, fixture.compiledPath("naming"));
+      const perry = await parentOn(agent);
+      const other = await parentOn(agent);
+      expect(perry.id).not.toBe(other.id);
+      const idSeenOn = async (connection: ConnectionCredentials) =>
+        resultOf(await chatTo(agent, connection, "hi")).reply;
+      expect(await idSeenOn(perry)).toEqual({ success: true, value: perry.id });
+      expect(await idSeenOn(other)).toEqual({ success: true, value: other.id });
+    });
 
     it("reports what its model calls spent", async () => {
       script = ["Hello there."];

@@ -234,6 +234,8 @@ The caller is not shown a bound argument and cannot send one. Never make the id 
 
 A [policy](/guide/policies) rule cannot match on `connection`. The id is made after the connection is approved.
 
+The server fills the field in, so a served program needs no change. Code of your own that builds a `Caller` does: a test that calls your `tools` node with a hand-written caller now has to give `connection`, or the type checker reports the missing field.
+
 ## Who answers an interrupt
 
 Suppose `getWorkouts` raises an interrupt:

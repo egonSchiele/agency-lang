@@ -215,7 +215,7 @@ The offering side keeps the conversation for each connection. The caller sends o
 
 One caller can hold several connections, each with its own conversation. Its name and address are the same on all of them. `caller.connection` is the one field that differs: it is the same on every request of one connection, and it lasts as long as the connection does.
 
-Each request is a run of its own, with its own copy of every [global variable](/guide/state-isolation). A tool that sets a global changes nothing for the next message. So a program that keeps something for one conversation keeps it outside the run, in a file or a database, under `caller.connection`.
+Each request is a run of its own, with its own copy of every [global variable](/guide/state-isolation). A tool that sets a global changes nothing for the next message. So a program that keeps something for one conversation keeps it outside the run, under `caller.connection`. [Keeping something for one conversation](#keeping-something-for-one-conversation) shows how.
 
 Give the id to a tool with [`.partial`](/guide/partial-application), in the `tools` node:
 
@@ -235,6 +235,55 @@ The caller is not shown a bound argument and cannot send one. Never make the id 
 A [policy](/guide/policies) rule cannot match on `connection`. The id is made after the connection is approved.
 
 The server fills the field in, so a served program needs no change. Code of your own that builds a `Caller` does: a test that calls your `tools` node with a hand-written caller now has to give `connection`, or the type checker reports the missing field.
+
+### Keeping something for one conversation
+
+[`std::store`](/stdlib/store) keeps JSON under a key, in a folder. With the connection's id as the key, each conversation has its own data:
+
+```ts
+import { Caller } from "std::connect"
+import { readData, updateData } from "std::store"
+
+static const STORE = "~/.my-agent/connections"
+
+def setModel(connection: string, name: string): Result {
+  """
+  Choose the model for this conversation.
+  """
+  updateData(STORE, connection) as data {
+    data.model = name
+    return data
+  }?
+  return success("Using ${name}.")
+}
+
+public node tools(caller: Caller) {
+  return [setModel.partial(connection: caller.connection)]
+}
+
+public node chat(caller: Caller, message: string) {
+  const data = readData(STORE, caller.connection)
+  if (isFailure(data)) {
+    return data
+  }
+  const model = data.value.model ?? "default"
+  // ...answer with that model
+}
+```
+
+The serving policy approves the store, by its real path:
+
+```json
+{
+  "std::storeRead": [{ "match": { "store": "/Users/me/.my-agent/connections" }, "action": "approve" }],
+  "std::storeWrite": [{ "match": { "store": "/Users/me/.my-agent/connections" }, "action": "approve" }]
+}
+```
+
+- **Check what `updateData` returns.** The `?` after its block hands a failed update to the caller. Without it, the tool would answer "Using sonnet." when nothing was saved, for example when the policy has no rule for the store.
+- **A failed read is not "nothing chosen".** A key that was never written reads as `{}`. A damaged file, or a missing policy rule, is a failure, and `chat` returns it.
+- **The data outlives the conversation.** Nothing removes a connection, and a program is not told when a conversation ends, so each conversation leaves one file behind.
+- **A new connection starts with none.** A caller that has to connect again gets a new id, and what was kept under the old one no longer applies.
 
 ## Who answers an interrupt
 

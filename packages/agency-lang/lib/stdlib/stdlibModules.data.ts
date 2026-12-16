@@ -766,6 +766,11 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "logRow",
     "logExport"
   ],
+  "std::store": [
+    "readData",
+    "updateData",
+    "removeData"
+  ],
   "std::strategy": [
     "sample",
     "consensus",

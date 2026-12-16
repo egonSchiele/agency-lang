@@ -469,6 +469,7 @@ export default defineConfig({
             { text: "speech", link: "/stdlib/speech" },
             { text: "spill", link: "/stdlib/spill" },
             { text: "statelog", link: "/stdlib/statelog" },
+            { text: "store", link: "/stdlib/store" },
             { text: "strategy", link: "/stdlib/strategy" },
             { text: "supervise", link: "/stdlib/supervise" },
             { text: "syntax", link: "/stdlib/syntax" },

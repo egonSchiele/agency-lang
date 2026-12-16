@@ -74,3 +74,6 @@ If you want variables that are shared across all runs but mutable, put them in T
 | `global` | **isolated state** | can be mutable |
 | `static` | shared state | **immutable** |
 | TS code | shared state | can be mutable |
+| [`std::store`](/stdlib/store) | kept on disk, under a key you choose | changed with `updateData` |
+
+The first three live in memory and are gone when the process ends. Use a store for what must still be there on the next run, such as each user's settings.

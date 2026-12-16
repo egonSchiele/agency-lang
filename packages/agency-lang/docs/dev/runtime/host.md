@@ -123,7 +123,7 @@ A stdlib helper reaches the file part the way it reaches every other part: throu
 Three functions exist only on the host:
 
 - `updateText(root, target, change)` reads a file, calls `change` with its text (`null` when the file does not exist), and writes the result, with nothing able to run between the read and the write. A read followed by a separate write would let another branch of a `fork` write the same file in between, and one write would be lost.
-- `withLock(root, target, work)` holds a lock on one path for the length of `work`. The lock belongs to the host, so it covers every run that shares it, which the per-run lock in `lock.md` does not.
+- `withLock(root, target, work)` holds a lock on one path for the length of `work`. The lock covers every run in the process, which the per-run lock in `lock.md` does not. On `nodeHost` the table of locks is kept for the process (a `processSlot` in `nodeFilesPart.ts`), not for one host: each compiled program makes a host of its own, and an app that serves two programs has two hosts writing one disk. It does not reach another process.
 - `locate(dir, filename, operation)` finds the `dir` and `filename` an interrupt payload shows, found in one synchronous piece because it runs between a wrapper's call and its interrupt.
 
 `openForAppend(root, target)` keeps a file open for appends, for the trace writer, which adds a line at a time; `openForWrite` is for writes at an offset, for the model downloader.

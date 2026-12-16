@@ -160,6 +160,26 @@ node asking(store: string, key: string) {
   } with storeOnly
 }
 
+node askingRefused(store: string, key: string) {
+  handle {
+    const result = updateData(store, key) as data {
+      data.before = true
+      raise interrupt("go on?")
+      data.n = 1
+      return data
+    }
+    if (isFailure(result)) {
+      return [result.error, result.rejected, result.destructiveRan]
+    }
+    return "unexpected success"
+  } with (intr) {
+    if (intr.effect == "std::storeWrite") {
+      return approve()
+    }
+    return reject()
+  }
+}
+
 node remove(store: string, key: string) {
   handle {
     return removeData(store, key)
@@ -200,6 +220,7 @@ type Program = {
   dated(store: string, key: string): Promise<NodeResult>;
   datedField(store: string, key: string): Promise<NodeResult>;
   asking(store: string, key: string): Promise<NodeResult>;
+  askingRefused(store: string, key: string): Promise<NodeResult>;
   remove(store: string, key: string): Promise<NodeResult>;
   refused(store: string, key: string): Promise<NodeResult>;
   asked(store: string, key: string): Promise<NodeResult>;
@@ -445,6 +466,26 @@ describe("std::store", () => {
       const done = await program.respondToInterrupts(paused.data, [program.approve()]);
       expect(valueOf(done)).toEqual({ n: 11, other: "kept" });
       expect(kept("ada")).toEqual({ n: 11, other: "kept" });
+    });
+
+    it("writes nothing when a handler rejects its question", async () => {
+      // The failure is the rejection itself, and not an error from the
+      // code that handles one.
+      expect((await program.askingRefused(store, "ada")).data).toEqual([
+        "interrupt rejected",
+        true,
+        false,
+      ]);
+      expect(fs.existsSync(fileOf("ada"))).toBe(false);
+      expect(valueOf(await program.bump(store, "ada"))).toEqual({ n: 1 });
+    });
+
+    it("writes nothing when its question is rejected after the run paused", async () => {
+      const paused = await program.asking(store, "ada");
+      expect(program.hasInterrupts(paused.data)).toBe(true);
+      const done = await program.respondToInterrupts(paused.data, [program.reject()]);
+      expect(done.data.success).toBe(false);
+      expect(fs.existsSync(fileOf("ada"))).toBe(false);
     });
 
     it("does not hold the lock while it waits", async () => {

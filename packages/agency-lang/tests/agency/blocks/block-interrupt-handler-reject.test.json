@@ -1,0 +1,26 @@
+{
+  "tests": [
+    {
+      "nodeName": "returnReject",
+      "description": "A handler rejects an interrupt raised in a block that a node wrote",
+      "input": "",
+      "expectedOutput": "\"interrupt rejected\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "assignReject",
+      "description": "A handler rejects, with a message, an interrupt whose answer a block assigns",
+      "input": "",
+      "expectedOutput": "\"not allowed\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

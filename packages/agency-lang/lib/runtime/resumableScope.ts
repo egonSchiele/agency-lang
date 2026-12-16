@@ -71,9 +71,8 @@ export type ResumableScopeOpts = {
    *  generated function body. Disabled by default because pinned
    *  checkpoints accumulate without bound (evictIfNeeded only evicts
    *  unpinned) and the per-entry JSON deep-clone of stateStack +
-   *  globals is a real per-keystroke cost. Pair this with the
-   *  resultCheckpointSetup template which has the same behavior for
-   *  compiled Agency function bodies. Not related to the debugger —
+   *  globals is a real per-keystroke cost. A compiled Agency function
+   *  body never pins one, for the same reason. Not related to the debugger —
    *  for that, see `agency.callsite()` and the per-step ALS frame. */
   pinResultCheckpoint?: boolean;
 };

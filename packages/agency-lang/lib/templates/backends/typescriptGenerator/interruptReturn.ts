@@ -26,7 +26,7 @@ if (__response) {
     runner.halt({ messages: __run.threads, data: runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true }) });
     {{/nodeContext}}
     {{^nodeContext}}
-    runner.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run.ctx.checkpoints.get(__resultCheckpointId) }));
+    runner.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run.ctx.getResultCheckpoint() }));
     {{/nodeContext}}
     return;
   }

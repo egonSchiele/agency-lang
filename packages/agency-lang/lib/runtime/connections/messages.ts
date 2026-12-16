@@ -49,6 +49,15 @@ export const callerSchema = z
   .strict();
 export type Caller = z.infer<typeof callerSchema>;
 
+/** The caller as a served program's `tools` and `chat` nodes are given
+ *  it: the stored caller, and the id of the connection the request came
+ *  on. A program keeps what belongs to one conversation under that id.
+ *  It is a second type because a caller exists before its connection
+ *  does: the policy decides whether to let one in before any id is made.
+ *  So a policy rule never sees `connection`, and a connection's file
+ *  never stores it. */
+export type ServedCaller = Caller & { connection: string };
+
 export const connectRequestSchema = z
   .object({
     name: z.string(),

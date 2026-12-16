@@ -15,6 +15,7 @@ import {
   isConnectionId,
   type Caller,
   type Scope,
+  type ServedCaller,
 } from "../../runtime/connections/messages.js";
 
 const CONNECTIONS_DIR = "connections";
@@ -44,6 +45,13 @@ const storedConnectionSchema = z.object({
   scopes: z.array(z.string()).default([]),
   messages: z.array(z.unknown()),
 });
+
+/** The caller a node of the served program is given for a request on
+ *  `connection`. The one place that builds it, so the `tools` node and
+ *  the `chat` node cannot be given different callers. */
+export function servedCaller(connection: Pick<StoredConnection, "id" | "caller">): ServedCaller {
+  return { ...connection.caller, connection: connection.id };
+}
 
 export type StoredConnection = Omit<z.infer<typeof storedConnectionSchema>, "messages"> & {
   messages: MessageJSON[];

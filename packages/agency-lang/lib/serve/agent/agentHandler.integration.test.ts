@@ -70,6 +70,13 @@ const OFFERING =
     "  return nothing.secretField.more",
     "}",
     "",
+    "def whichConnection(connection: string): string {",
+    '  """',
+    "  Return the id of the connection this tool was offered on.",
+    '  """',
+    "  return connection",
+    "}",
+    "",
     "def offered(caller: Caller): any[] {",
     '  if (caller.address == "" || caller.callback == "refuse") {',
     "    return []",
@@ -79,6 +86,9 @@ const OFFERING =
     "  }",
     '  if (caller.name == "bound") {',
     '    return [greet.partial(name: "Ada")]',
+    "  }",
+    '  if (caller.name == "ids") {',
+    "    return [whichConnection.partial(connection: caller.connection)]",
     "  }",
     "  return [greet, noWorkouts]",
     "}",
@@ -389,6 +399,27 @@ describe("the agent handler", () => {
       const { connection } = await agent.connect("bound");
       const reply = await agent.send("POST", "/call/greet", connection, {
         args: { name: "Mallory" },
+      });
+      expect(reply.status).toBe(400);
+    });
+
+    it("gives the tools node the id of the connection the request came on", async () => {
+      const agent = await offering();
+      const first = await agent.connect("ids");
+      const second = await agent.connect("ids");
+      const idSeenOn = async (reply: typeof first) =>
+        (await agent.send("POST", "/call/whichConnection", reply.connection, { args: {} })).body;
+      expect(first.body.id).not.toBe(second.body.id);
+      expect(await idSeenOn(first)).toEqual({ success: true, value: first.body.id });
+      expect(await idSeenOn(second)).toEqual({ success: true, value: second.body.id });
+    });
+
+    it("refuses a connection id the caller sends in place of its own", async () => {
+      const agent = await offering();
+      const mine = await agent.connect("ids");
+      const theirs = await agent.connect("ids");
+      const reply = await agent.send("POST", "/call/whichConnection", mine.connection, {
+        args: { connection: theirs.body.id },
       });
       expect(reply.status).toBe(400);
     });

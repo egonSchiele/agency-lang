@@ -82,18 +82,51 @@ An agent offers tools with a `public node tools`. The node receives the
 
 The agent on the other end of a connection, as the offering side sees it.
 
-```ts
-/** The agent on the other end of a connection, as the offering side sees it. */
+  `connection` is the id of the connection the request came on, such as
+  `conn-4f1c2a9b03de`. It is the same on every request of one connection
+  and differs between two connections from one caller. Each request is a
+  run of its own, so a program that keeps something for one conversation
+  keeps it outside the run, under this id.
+
+  Give the id to a tool with `.partial`, never as a parameter the caller
+  fills in. A caller cannot set a bound argument, and one that could
+  name an id could change another conversation's data:
+
+  ```agency
+  public node tools(caller: Caller) {
+    return [setModel.partial(connection: caller.connection)]
+  }
+  ```
+
+````ts
+/** The agent on the other end of a connection, as the offering side sees it.
+
+  `connection` is the id of the connection the request came on, such as
+  `conn-4f1c2a9b03de`. It is the same on every request of one connection
+  and differs between two connections from one caller. Each request is a
+  run of its own, so a program that keeps something for one conversation
+  keeps it outside the run, under this id.
+
+  Give the id to a tool with `.partial`, never as a parameter the caller
+  fills in. A caller cannot set a bound argument, and one that could
+  name an id could change another conversation's data:
+
+  ```agency
+  public node tools(caller: Caller) {
+    return [setModel.partial(connection: caller.connection)]
+  }
+  ``` */
 export type Caller = {
   name: string;
   verified: boolean;
   sameUser: boolean;
   address: string;
-  callback?: string
+  callback?: string;
+  connection: string
 }
-```
+````
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L92))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L108))
 
 ### OfferedTool
 
@@ -107,7 +140,7 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L157))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L174))
 
 ### AvatarInfo
 
@@ -128,7 +161,7 @@ export type AvatarInfo = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L166))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L183))
 
 ### AgentIdentity
 
@@ -145,7 +178,7 @@ export type AgentIdentity = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L174))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L191))
 
 ### Connection
 
@@ -182,7 +215,7 @@ export type Connection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L191))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L208))
 
 ### ConnectionStatus
 
@@ -201,7 +234,7 @@ What the other agent says about a connection.
 export type ConnectionStatus = "accepted" | "refused" | "unreachable"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L332))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L349))
 
 ### Avatar
 
@@ -217,7 +250,7 @@ export type Avatar = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L346))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L363))
 
 ### OtherAgent
 
@@ -234,7 +267,7 @@ export type OtherAgent = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L486))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L503))
 
 ## Effects
 
@@ -256,7 +289,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L107))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L124))
 
 ### std::connectWithScopes
 
@@ -294,7 +327,7 @@ effect std::connectWithScopes {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L126))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L143))
 
 ### std::agentCall
 
@@ -310,7 +343,7 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L136))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L153))
 
 ### std::incomingConnection
 
@@ -335,7 +368,7 @@ effect std::incomingConnection {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L148))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L165))
 
 ### std::agents::askAgent
 
@@ -357,7 +390,7 @@ effect std::agents::askAgent {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L507))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L524))
 
 ## Constants
 
@@ -372,7 +405,7 @@ Other agents may be running on this machine. listAgents names them and says what
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L514))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L531))
 
 ## Functions
 
@@ -432,7 +465,7 @@ A key is not sent over `http://` to another machine, where anyone on
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L223))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L240))
 
 ### checkConnection
 
@@ -452,7 +485,7 @@ Ask the other agent whether it still accepts a connection. Use it after a call f
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L335))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L352))
 
 ### getAvatar
 
@@ -480,7 +513,7 @@ It raises no interrupt, as `checkConnection` raises none: it runs
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L359))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L376))
 
 ### tool
 
@@ -503,7 +536,7 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L370))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L387))
 
 ### chat
 
@@ -532,7 +565,7 @@ The same as `tool(connection, "chat")` and a call of that tool with
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L408))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L425))
 
 ### connectByName
 
@@ -566,7 +599,7 @@ Connect to an agent in the list on this machine, by the agent's name.
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L463))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L480))
 
 ### listAgents
 
@@ -583,7 +616,7 @@ The list a model reads to choose which agent to ask. It never holds a
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L495))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L512))
 
 ### askAgent
 
@@ -639,4 +672,4 @@ The tool to give a model. `callerName` is your program's own name, as
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L582))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L599))

@@ -44,6 +44,16 @@ const CHATTY =
     "",
   ].join("\n");
 
+// Answers with the id of the connection the message came on.
+const NAMING =
+  HEAD +
+  [
+    "public node chat(caller: Caller, message: string) {",
+    "  return caller.connection",
+    "}",
+    "",
+  ].join("\n");
+
 // Each turn adds a system prompt that differs from the last, the way one
 // that holds the time does. The reply reads the run's own usage, which a
 // host can record from its chat node.
@@ -120,6 +130,7 @@ describe("chat with an agent", () => {
       stamped: STAMPED,
       ensured: ENSURED,
       once: ONCE,
+      naming: NAMING,
     });
   });
 
@@ -141,6 +152,17 @@ describe("chat with an agent", () => {
       agent.send("POST", "/chat", connection, { message });
     return { agent, model, say };
   }
+
+  it("gives the chat node the connection's id, the same on every message", async () => {
+    const agent = await agentOn(fixture.compiledPath("naming"));
+    const first = await agent.connect("tester");
+    const second = await agent.connect("tester");
+    const say = async (reply: typeof first) =>
+      (await agent.send("POST", "/chat", reply.connection, { message: "hi" })).body;
+    expect(await say(first)).toEqual({ success: true, value: first.body.id });
+    expect(await say(first)).toEqual({ success: true, value: first.body.id });
+    expect(await say(second)).toEqual({ success: true, value: second.body.id });
+  });
 
   it("saves the conversation without system messages", async () => {
     const compiled = fixture.compiledPath("stamped");

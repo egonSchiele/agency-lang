@@ -6,6 +6,11 @@ import fs from "fs";
 import type { FileStat, HostFiles, WriteOptions } from "../host.js";
 import * as files from "./nodeFiles.js";
 import type { Seams } from "./nodeFiles.js";
+import { processSlot } from "../../runtime/processSlot.js";
+
+/** The locks `withLock` holds, by the path each is on, for every Node
+ *  host in the process. */
+const processLocks = processSlot<Record<string, Promise<void>>>("agency.nodeFileLocks", () => ({}));
 
 export type NodeFilesOptions = {
   /** Test-only hook that runs between the open and the validation of a
@@ -28,7 +33,11 @@ export function nodeFilesPart(options: NodeFilesOptions = {}, cwd?: string): Hos
     seams,
   });
   // One lock per path. A caller that holds it waits for the one before.
-  const locks: Record<string, Promise<void>> = {};
+  // The table is the process's, not this host's: every compiled program
+  // makes a host of its own, and they all write the same disk. With a
+  // table for each host, two programs served by one app would not take
+  // turns on one file.
+  const locks = processLocks.get();
 
   const base = (): string => cwd ?? process.cwd();
 

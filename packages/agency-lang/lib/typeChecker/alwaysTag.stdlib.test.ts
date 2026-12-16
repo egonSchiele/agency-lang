@@ -197,6 +197,10 @@ const EXPECTED: Record<string, string[]> = {
   "std::github::prCreate": ["owner", "repo"],
   "std::github::issueUpdate": ["owner", "repo"],
   "std::github::issueLabel": ["owner", "repo"],
+  // Pins the store's folder, whole: "always" means every key of this one
+  // store, and no other folder.
+  "std::storeRead": ["store"],
+  "std::storeWrite": ["store"],
   "std::skills::skillsDir": ["dir/**"],
   "std::skills::commandsDir": ["dir/**"],
   "std::skills::save": ["dir/**"],

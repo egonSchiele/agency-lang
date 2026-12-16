@@ -244,6 +244,25 @@ A rejection is not a tool error (`recordRejection` in `prompt.ts`):
 - An identical retry (same `repeatKey`) is refused before the start
   hook: no invoke, no re-raised interrupt. Checked before the repeat
   guard so the model hears "rejected", not "repeated".
+- `retryRejectedCalls: true` lets the model make a rejected call again,
+  per call (`llm(..., { retryRejectedCalls: true })`) or per branch
+  (`setLlmOptions`). It is off by default. It is for a program that may
+  approve a call it rejected earlier in the same `llm()` call: a
+  front-end where a person overrules a rejection after the fact, and the
+  agent is told to try again. Without it, that retry would never reach
+  the program. With it on:
+  - a rejected call is not remembered, so an identical retry raises its
+    interrupt again and the program decides;
+  - the rejection's text is the reason alone (`rejectionReply`). The line
+    "the call will not be executed" is left out, since it would be false,
+    and the model would read two opposite things once told to retry.
+
+  Two limits still apply. The count of rejections in a row removes a tool
+  at `maxToolRejections`. And the repeat guard counts a rejected call as
+  it counts any other (`noteRepeat`), so the same call rejected with the
+  same words `maxRepeatedToolCalls` times in a row is refused as a
+  repeat. A retry that is approved gives a different result and starts
+  the count again.
 - CONSECUTIVE rejections are counted per tool; at `maxToolRejections`
   (default `MAX_TOOL_REJECTIONS`, 5) the tool joins `removedTools`. A
   successful call resets the count: a narrow policy reject rule brushed

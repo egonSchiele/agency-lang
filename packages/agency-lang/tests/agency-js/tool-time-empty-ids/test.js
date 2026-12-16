@@ -56,7 +56,8 @@ __setLLMClient(llmClient);
 
 const ends = [];
 const callbacks = {
-  onToolCallEnd: ({ toolName, timeTaken }) => ends.push({ toolName, timeTaken }),
+  onToolCallEnd: ({ toolName, timeTaken, toolCallId }) =>
+    ends.push({ toolName, timeTaken, toolCallId }),
 };
 const final = await main({ callbacks });
 const quick = ends.find((end) => end.toolName === "quickTool");
@@ -67,6 +68,8 @@ writeFileSync(
     {
       finalData: final.data,
       tools: ends.map((end) => end.toolName),
+      // An empty id is told as none, so nobody matches two calls by it.
+      tellsNoId: ends.every((end) => end.toolCallId === undefined),
       quickToolHasOnlyItsOwnTime: quick !== undefined && quick.timeTaken < SLOW_TOOL_MS,
     },
     null,

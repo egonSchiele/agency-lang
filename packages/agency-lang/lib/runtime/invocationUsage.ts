@@ -75,6 +75,8 @@ export type UsageObservation =
       kind: ProviderUsageKind;
       reportedModel?: string | null;
       configuredModel?: string | null;
+      /** The provider a text or decision call asked for. */
+      provider?: string | null;
       cost?: SmoltalkCost | null;
       tokens?: SmoltalkTokens | null;
     }
@@ -82,6 +84,8 @@ export type UsageObservation =
   | { type: "manual"; amount: number };
 export type NormalizedDelta = {
   entry?: UsageEntry;
+  /** For `onUsage` only: the meter doesn't keep it. */
+  provider?: string;
   cost: CostBreakdown;
   tokens: TokenBreakdown;
   unpricedCallCount: number;
@@ -378,7 +382,20 @@ export function normalizeObservation(observation: UsageObservation): NormalizedD
     cost: copyCost(cost),
     tokens: copyTokens(tokens),
   };
-  return { entry, cost, tokens, unpricedCallCount: priced ? 0 : 1, attributionLost: malformed };
+  return {
+    entry,
+    provider: providerName(observation.provider),
+    cost,
+    tokens,
+    unpricedCallCount: priced ? 0 : 1,
+    attributionLost: malformed,
+  };
+}
+
+/** The provider `value` names, or undefined for anything but text. An empty
+ *  name means "pick one from the model's name", as no name does. */
+function providerName(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
 }
 
 function isUsageKind(value: unknown): value is UsageKind {
@@ -425,7 +442,10 @@ export function normalizeIpcUsageDelta(raw: unknown): NormalizedDelta | null {
     return { cost, tokens, unpricedCallCount, attributionLost };
   }
   if (recovery.malformed) attributionLost = true;
-  return { entry: recovery.entry, cost, tokens, unpricedCallCount, attributionLost };
+  // A child on an older version sends no provider. Its usage is still whole,
+  // so this never sets `attributionLost`.
+  const provider = providerName(obj.provider);
+  return { entry: recovery.entry, provider, cost, tokens, unpricedCallCount, attributionLost };
 }
 
 type IpcEntryRecovery =

@@ -11,9 +11,11 @@ type Person = {
 }
 
 let retryReasons: string[] = []
+let retryTargets: string[] = []
 
 callback("onLLMRetry") as data {
   retryReasons.push(data.reason)
+  retryTargets.push("${data.model} on ${data.provider}")
 }
 
 node retrySucceeds() {
@@ -50,9 +52,12 @@ node branchDefault() {
 }
 
 node hookReasons() {
-  const result: Person! = llm("always prose", { validationRetries: 1 })
+  const result: Person! = llm(
+    "always prose",
+    { validationRetries: 1, model: "gpt-4o-mini", provider: "openai" },
+  )
   if (result is success(person)) {
     return "unexpected-success"
   }
-  return retryReasons.join(",")
+  return [...retryReasons, ...retryTargets].join(", ")
 }

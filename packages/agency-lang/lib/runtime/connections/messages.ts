@@ -369,6 +369,7 @@ export const invocationUsageLineSchema = z
     tokens: z.unknown().optional(),
     unpricedCallCount: z.unknown().optional(),
     entry: z.unknown().optional(),
+    provider: z.unknown().optional(),
     attributionLost: z.unknown().optional(),
   })
   .loose();

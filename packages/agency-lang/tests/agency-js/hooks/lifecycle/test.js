@@ -24,14 +24,18 @@ const callbacks = {
   onNodeEnd: ({ nodeName }) => {
     hookLog.push({ hook: "onNodeEnd", nodeName });
   },
-  onLLMCallStart: ({ prompt, messages, model }) => {
+  onLLMCallStart: ({ prompt, messages, model, provider }) => {
     hookLog.push({
       hook: "onLLMCallStart",
       hasPrompt: typeof prompt === "string" && prompt.length > 0,
       hasMessages: Array.isArray(messages),
       messages: messages,
       hasModel: model !== undefined,
+      provider: provider ?? null,
     });
+  },
+  onUsage: ({ entry, priced, provider }) => {
+    hookLog.push({ hook: "onUsage", kind: entry.kind, priced, provider: provider ?? null });
   },
   onLLMCallEnd: ({ result, usage, timeTaken, messages, model, cost, provider }) => {
     hookLog.push({

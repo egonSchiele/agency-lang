@@ -229,7 +229,8 @@
     "toolStarts": [
       "saveDraft",
       "subagent"
-    ]
+    ],
+    "draftStartAndEndShareAnId": true
   },
   "objectResult": {
     "result": "object done",

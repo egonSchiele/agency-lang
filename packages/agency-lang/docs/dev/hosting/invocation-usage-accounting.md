@@ -38,7 +38,7 @@ Pure, no I/O. Three domain observations feed one normalizer:
 
 ```ts
 type UsageObservation =
-  | { type: "provider"; kind; reportedModel?; configuredModel?; cost?; tokens? }
+  | { type: "provider"; kind; reportedModel?; configuredModel?; provider?; cost?; tokens? }
   | { type: "attempt"; kind }          // dispatched, never resolved to a price
   | { type: "manual"; amount };        // addCost()
 ```

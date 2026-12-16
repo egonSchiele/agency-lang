@@ -1,7 +1,6 @@
 import type {
   CostEstimate,
   MessageJSON,
-  ModelName,
   PromptResult,
   TokenUsage,
   ToolCallJSON,
@@ -19,6 +18,7 @@ import { CALLBACK_PAYLOAD_LIMIT, sendCallbackToParent } from "./callbackForwardi
 import { parentOf } from "./runParent.js";
 import { AgencyAbort, RunControlSignal, type LLMCallErrorData } from "./errors.js";
 import type { UsageEntry } from "./invocationUsage.js";
+import type { LLMCallTarget } from "./modelIdentity.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { CheckpointJSON, TraceEvent } from "./trace/types.js";
@@ -30,10 +30,9 @@ export type LLMGiveUp = LLMCallErrorData & { message: string };
 
 /** What `onLLMError` gets: the failure, and the model and provider the
  *  call asked for. A program that sends calls to several providers needs
- *  them to tell whose failure this is. `provider` is undefined when the
- *  call named none, or an empty one, and the client picked one from the
- *  model's name. The Failure's `data` has neither field. */
-export type LLMErrorEvent = LLMGiveUp & { model?: string; provider?: string };
+ *  them to tell whose failure this is. The Failure's `data` has neither
+ *  field. */
+export type LLMErrorEvent = LLMGiveUp & LLMCallTarget;
 
 /** Where a streamed chunk came from. `callId` is new for each streaming
  *  model call, a retry included. `threadId` is the call's thread in the
@@ -57,8 +56,11 @@ export type StreamEvent =
 
 /** One paid piece of work. `entry` is the type a run's `usage.entries` has.
  *  `priced` is false when the provider gave no price: a price of 0 is a
- *  price. */
-export type UsageEvent = { entry: UsageEntry; priced: boolean };
+ *  price. `provider` is the one a text or decision call asked for. It is
+ *  undefined when the call named none, and for every other kind of charge.
+ *  `entry` doesn't hold it: entries are totals, one for each kind and
+ *  model, and checkpoints save them. */
+export type UsageEvent = { entry: UsageEntry; priced: boolean; provider?: string };
 
 /** One event of a run's log, as the line a log file would hold, with no
  *  line break at its end. `traceId` is the run's that logged it. */
@@ -74,11 +76,10 @@ export type CallbackMap = {
   onAgentEnd: { nodeName: string; result: RunNodeResult<any> };
   onNodeStart: { nodeName: string };
   onNodeEnd: { nodeName: string; data: any };
-  onLLMCallStart: {
+  onLLMCallStart: LLMCallTarget & {
     // A string, or an array of text/attachment parts (redacted for logging).
     prompt: string | UserContentInput;
     tools: { name: string; description?: string; schema: any }[];
-    model: ModelName | undefined;
     messages: MessageJSON[];
   };
   onLLMCallEnd: {
@@ -97,22 +98,34 @@ export type CallbackMap = {
     moduleId: string;
   };
   onFunctionEnd: { functionName: string; timeTaken: number };
-  onToolCallStart: { toolName: string; args: Record<string, unknown> };
+  onToolCallStart: {
+    toolName: string;
+    /** The model's id for this call, the same at its start and its end,
+     *  also when the run paused in between. Undefined when the model gave
+     *  none, which Gemini can do. Unique only within one model reply: a
+     *  subagent's call can have the id of the call that is running the
+     *  subagent. So match an end to its start by `toolName`, `toolCallId`
+     *  and `args` together. */
+    toolCallId?: string;
+    args: Record<string, unknown>;
+  };
   onToolCallEnd: {
     toolName: string;
+    /** The same id `onToolCallStart` got. */
+    toolCallId?: string;
     /** The call's named arguments, the same object `onToolCallStart` got. */
     args: Record<string, unknown>;
     result: any;
     timeTaken: number;
   };
-  onLLMRetry: {
+  onLLMRetry: LLMCallTarget & {
     attempt: number; // 1-based retry number
     maxRetries: number; // the configured retry count
     delayMs: number;
     reason: LLMRetryReason;
     detail: string;
   };
-  onLLMTimeout: { limitMs: number; attempt: number };
+  onLLMTimeout: LLMCallTarget & { limitMs: number; attempt: number };
   /** An LLM call gave up: the provider's error can't be retried, or the
    *  retries ran out. Not fired for a cancel. The call's Failure carries
    *  the same fields in `data`, except `model` and `provider`, which the

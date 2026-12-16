@@ -113,9 +113,10 @@ describe("a reply cut off by the output limit", () => {
     s.ctx.callbacks.onLLMRetry = (data: any) => {
       retries.push(data);
     };
-    await call(s, new MessageThread());
+    const asked = { model: "gpt-4o-mini", provider: "openai" };
+    await call(s, new MessageThread(), undefined, asked);
     expect(retries).toEqual([
-      expect.objectContaining({ reason: "cutOff", attempt: 1, maxRetries: 2 }),
+      expect.objectContaining({ ...asked, reason: "cutOff", attempt: 1, maxRetries: 2 }),
     ]);
   });
 

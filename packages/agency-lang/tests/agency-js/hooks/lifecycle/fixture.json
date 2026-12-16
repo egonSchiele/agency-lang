@@ -3,6 +3,7 @@
     "onAgentStart",
     "onNodeStart",
     "onLLMCallStart",
+    "onUsage",
     "onLLMCallEnd",
     "onAgentEnd"
   ],
@@ -26,7 +27,14 @@
           "content": "Classify this text as 'positive' or 'negative': 'I love this product'"
         }
       ],
-      "hasModel": true
+      "hasModel": true,
+      "provider": "openai"
+    },
+    {
+      "hook": "onUsage",
+      "kind": "completion",
+      "priced": true,
+      "provider": "openai"
     },
     {
       "hook": "onLLMCallEnd",

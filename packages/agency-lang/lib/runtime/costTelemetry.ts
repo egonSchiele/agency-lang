@@ -34,6 +34,7 @@ export type IpcInvocationUsageMessage = {
   tokens?: unknown;
   unpricedCallCount?: unknown;
   entry?: unknown;
+  provider?: unknown;
   attributionLost?: unknown;
 };
 

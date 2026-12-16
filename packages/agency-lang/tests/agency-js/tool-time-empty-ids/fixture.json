@@ -1,5 +1,6 @@
 {
   "finalData": "done",
   "tools": ["slowTool", "quickTool"],
+  "tellsNoId": true,
   "quickToolHasOnlyItsOwnTime": true
 }

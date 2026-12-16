@@ -7,6 +7,6 @@
   "retryDisabledCalls": 1,
   "branchDefault": "failure",
   "branchDefaultCalls": 3,
-  "hookReasons": "invalidStructuredOutput",
+  "hookReasons": "invalidStructuredOutput, gpt-4o-mini on openai",
   "validationErrorEvents": 4
 }

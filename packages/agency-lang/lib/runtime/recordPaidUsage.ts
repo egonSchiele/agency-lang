@@ -13,7 +13,7 @@
 // together, "authoritative cost" never depends on execution topology: the
 // same charge counts identically in-process and in a child.
 
-import type { PromptResult } from "smoltalk";
+import type { PromptResult, SmolConfig } from "smoltalk";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { GraphState } from "./types.js";
@@ -69,7 +69,7 @@ function usageEventOf(delta: NormalizedDelta): UsageEvent | null {
   const { cost, tokens } = delta;
   const priced = delta.unpricedCallCount === 0;
   if (delta.entry !== undefined) {
-    return { entry: delta.entry, priced };
+    return { entry: delta.entry, priced, provider: delta.provider };
   }
   return cost.totalCost > 0 ? { entry: { kind: "manual", model: "", cost, tokens }, priced } : null;
 }
@@ -85,19 +85,20 @@ export function recordUsage(
 }
 
 /** Account one LLM completion (the prompt completion site) as a provider
- *  observation. */
+ *  observation. `asked` is the config the call was sent with. */
 export function recordCompletionUsage(
   ctx: RuntimeContext<GraphState>,
   stack: StateStack,
   completion: Pick<PromptResult, "model" | "cost" | "usage">,
-  configuredModel: string | null | undefined,
+  asked: Partial<Pick<SmolConfig, "model" | "provider">>,
   kind: ProviderUsageKind = "completion",
 ): void {
   recordUsage(ctx, stack, {
     type: "provider",
     kind,
     reportedModel: completion.model,
-    configuredModel,
+    configuredModel: asked.model,
+    provider: asked.provider,
     cost: completion.cost,
     tokens: completion.usage,
   });

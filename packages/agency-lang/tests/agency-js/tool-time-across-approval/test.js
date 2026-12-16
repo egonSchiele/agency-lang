@@ -55,8 +55,14 @@ const llmClient = {
 __setLLMClient(llmClient);
 
 const times = [];
+// The start is told before the pause and the end after it, with one id.
+const ids = { start: [], end: [] };
 const callbacks = {
-  onToolCallEnd: ({ timeTaken }) => times.push(timeTaken),
+  onToolCallStart: ({ toolCallId }) => ids.start.push(toolCallId),
+  onToolCallEnd: ({ timeTaken, toolCallId }) => {
+    times.push(timeTaken);
+    ids.end.push(toolCallId);
+  },
 };
 const initial = await main({ callbacks });
 if (!hasInterrupts(initial.data)) {
@@ -72,6 +78,7 @@ writeFileSync(
     {
       finalData: final.data,
       ends: times.length,
+      ids,
       // A margin: Node's timers can fire a fraction early. The old code
       // reported about 50ms, so it still fails.
       countsWorkBeforeThePause: times[0] >= WORK_BEFORE_PAUSE_MS - TIMER_MARGIN_MS,

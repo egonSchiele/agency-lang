@@ -9,6 +9,7 @@ import type { ProviderUsageKind as UsageKind } from "./invocationUsage.js";
 import type { NormalizedLLMError, PromptConfig } from "./llmClient.js";
 import { decideRetry, enrichSchemaLimitationError } from "./llmRetry.js";
 import type { LLMRetryReason, RetryPolicy } from "./llmRetry.js";
+import { callTarget } from "./modelIdentity.js";
 import { meteredDispatch } from "./recordPaidUsage.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { RuntimeContext } from "./state/context.js";
@@ -305,6 +306,7 @@ export async function dispatchWithRetry(args: {
     return { message: String(err) };
   };
 
+  const target = callTarget(promptConfig);
   const retryHooks = {
     onRetry: (data: {
       attempt: number;
@@ -312,16 +314,11 @@ export async function dispatchWithRetry(args: {
       delayMs: number;
       reason: LLMRetryReason;
       detail: string;
-    }) => callHook(run, { name: "onLLMRetry", data }),
+    }) => callHook(run, { name: "onLLMRetry", data: { ...data, ...target } }),
     onTimeout: (data: { limitMs: number; attempt: number }) =>
-      callHook(run, { name: "onLLMTimeout", data }),
+      callHook(run, { name: "onLLMTimeout", data: { ...data, ...target } }),
     onError: (data: LLMGiveUp) =>
-      callHook(run, {
-        name: "onLLMError",
-        // An empty provider means "pick one from the model's name", as no
-        // provider does.
-        data: { ...data, model: promptConfig.model, provider: promptConfig.provider || undefined },
-      }),
+      callHook(run, { name: "onLLMError", data: { ...data, ...target } }),
   };
 
   const targetStack = stateStack ?? ctx.stateStack;

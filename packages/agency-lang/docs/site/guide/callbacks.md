@@ -81,6 +81,7 @@ Called before an LLM call is made. Side-effect only — the callback's return va
 - `prompt`: the prompt — either a string, or an array of text/attachment parts (redacted for logging)
 - `tools`: the tools available to the LLM, each with `name`, `description`, and `schema`
 - `model`: the model being used
+- `provider`: the provider the call asked for, or undefined when it named none
 - `messages`: the messages that will be sent
 
 ### onLLMCallEnd
@@ -102,12 +103,16 @@ Called just before the backend waits to retry an LLM call after a transient fail
 - `delayMs`: how long the backend will wait before this retry
 - `reason`: why we're retrying — `"timeout"`, `"connectionLost"`, `"streamInterrupted"`, `"rateLimit"`, `"serverError"`, or `"overloaded"`
 - `detail`: the raw provider message
+- `model`: the model the call asked for
+- `provider`: the provider the call asked for, or undefined when it named none
 
 ### onLLMTimeout
 Called whenever an LLM call exceeds its per-call deadline (`timeout`), whether or not a retry follows.
 
 - `limitMs`: the deadline that was exceeded
 - `attempt`: the 0-based attempt that timed out
+- `model`: the model the call asked for
+- `provider`: the provider the call asked for, or undefined when it named none
 
 ### onLLMError
 Called when an LLM call gives up: the provider's error can't be retried, or the retries ran out. The call then fails with `message`. Not called when the call is cancelled.
@@ -144,6 +149,7 @@ Use it to keep a total that is right however the run ends. `onLLMCallEnd` covers
 
 - `entry`: what was paid for, as in the run's `usage.entries`. `kind` is `"completion"`, `"decision"`, `"embedding"`, `"image"`, `"transcription"`, `"speech"` or `"manual"`. It also has the `model`, the `cost` and the `tokens`.
 - `priced`: false when the provider gave no price, so `entry.cost` is 0. A price of 0 counts as a price.
+- `provider`: the provider a `"completion"` or `"decision"` call asked for. It is undefined when the call named none, and for every other `kind`. For a connected agent's call, it is whatever that agent sent.
 
 ### onLog
 Called with each line of the run's [log](/cli/logs), as it is written. It is also called for the lines of a child process, and for those of a connected agent that gave you the `parent` scope.
@@ -211,12 +217,17 @@ import { emit } from "std::statelog"
 Called when the LLM invokes a tool call.
 
 - `toolName`: the name of the tool being called
+- `toolCallId`: the model's id for this call, or undefined when the model gives none, which Gemini can do
 - `args`: the arguments passed to the tool
+
+To match a call's end to its start, compare `toolName`, `toolCallId` and `args` together. The id alone isn't enough, because it is unique only within one model reply. When a tool runs a subagent, the subagent's own calls can have the same id while that tool is still running.
 
 ### onToolCallEnd
 Called when a tool call finishes.
 
 - `toolName`: the name of the tool
+- `toolCallId`: the id `onToolCallStart` got for this call
+- `args`: the arguments passed to the tool
 - `result`: the result returned by the tool
 - `timeTaken`: how long the tool call took in milliseconds
 

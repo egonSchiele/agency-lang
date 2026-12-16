@@ -73,6 +73,7 @@ async function withClient(
       host: nodeHost(),
       llmClient: client,
       statelogClient: { transcription, speechSynthesis },
+      callbacks: {},
       invocationUsage: meter,
       getAbortSignal: () => controller.signal,
     },

@@ -62,6 +62,7 @@ async function withClient(
       host: nodeHost(),
       llmClient: { image: imageImpl },
       statelogClient: { imageGeneration },
+      callbacks: {},
       invocationUsage: meter,
     },
     log: { imageGeneration },

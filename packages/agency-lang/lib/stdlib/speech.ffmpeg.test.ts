@@ -116,6 +116,7 @@ describe.skipIf(!hasFfmpeg && !required)("with ffmpeg", () => {
             }),
           },
           statelogClient: { speechSynthesis: async () => undefined },
+          callbacks: {},
           invocationUsage: new InvocationUsageMeter(),
           getAbortSignal: () => signal,
         },

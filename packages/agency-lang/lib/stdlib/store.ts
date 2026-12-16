@@ -5,6 +5,7 @@ import { __call } from "../runtime/call.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { hasInterrupts } from "../runtime/isInterrupt.js";
 import { failure, isFailure, isSuccess, success } from "../runtime/result.js";
+import type { StateStack } from "../runtime/state/stateStack.js";
 import { isPlainObject } from "../utils/isPlainObject.js";
 
 /**
@@ -19,7 +20,7 @@ const FILE_MODE = 0o600;
 
 /** Where a key's data is: the store's real folder and the key's file.
  *  `store` is the spelling `locate` gave, so two calls for one folder get
- *  the same text, and it is what a lock and a nested update are found by. */
+ *  the same text. */
 export type StorePlace = { store: string; file: string };
 
 type StoredObject = Record<string, unknown>;
@@ -91,27 +92,36 @@ export async function _readStore(store: string, file: string): Promise<StoredObj
   return readObject(host, await host.files.fixedRoot(store), file);
 }
 
-// The updates under way: the branch that holds each, and the file. An
-// update of a file from inside the block of an update of the same file
-// would wait for the lock its own caller holds, and never finish. It is
-// found here and refused. A branch is told apart by its state stack, so
-// two branches, and two runs, still wait for each other as they should.
-type HeldUpdate = { stack: unknown; path: string };
+// The updates under way, each by the state stack of the code that made it.
+// An update or a remove made from inside the block of an update is
+// refused, whatever its key:
+//
+// - Of the same key, it would wait for the lock its own caller holds, and
+//   never finish.
+// - Of another key, two requests can each hold the key the other wants:
+//   one updates `a` and inside its block `b`, the other `b` and inside
+//   its block `a`. Neither finishes, and both keys stay locked for the
+//   life of the process.
+//
+// "Inside" is `isWithin`, not `===`: a `fork` or `parallel` branch, and a
+// tool call the block's `llm()` makes, each run on a stack of their own
+// that was started from the block's.
+type HeldUpdate = { stack: StateStack };
 const heldUpdates: HeldUpdate[] = [];
 
-function holds(stack: unknown, lockPath: string): boolean {
-  return heldUpdates.some((held) => held.stack === stack && held.path === lockPath);
+function insideAnUpdate(stack: StateStack): boolean {
+  return heldUpdates.some((held) => stack.isWithin(held.stack));
 }
 
 /** Runs `work` holding the lock on a key's file. The lock is the host's,
  *  so it covers every run in the process. It is released when `work`
  *  returns, so it is never held while a run waits for an answer. */
 async function withFileLock<T>(
-  args: { host: Host; root: Root; store: string; file: string; stack: unknown },
+  args: { host: Host; root: Root; file: string; stack: StateStack },
   work: () => Promise<T>,
 ): Promise<T> {
-  const { host, root, store, file, stack } = args;
-  const entry: HeldUpdate = { stack, path: path.join(store, file) };
+  const { host, root, file, stack } = args;
+  const entry: HeldUpdate = { stack };
   return host.files.withLock(root, file, async () => {
     heldUpdates.push(entry);
     try {
@@ -123,7 +133,7 @@ async function withFileLock<T>(
 }
 
 const NESTED =
-  "This key is already being updated by the code that called this. Finish that update first, or use one update for both changes.";
+  "A store cannot be updated from inside the block of updateData. Finish that update first: change one key after the other, or make both changes to one key in one block.";
 
 /**
  * Read a key's object, hand it to `block`, and write what the block
@@ -151,10 +161,10 @@ export async function _updateStore(
   const run = currentRun();
   const host = run.ctx.host;
   const root = await host.files.fixedRoot(store);
-  if (holds(run.stack, path.join(store, file))) {
+  if (insideAnUpdate(run.stack)) {
     return failure(NESTED);
   }
-  return withFileLock({ host, root, store, file, stack: run.stack }, async () => {
+  return withFileLock({ host, root, file, stack: run.stack }, async () => {
     const current = await readObject(host, root, file);
     const returned = await __call(run, block, { type: "positional", args: [current] });
     if (hasInterrupts(returned) || isFailure(returned)) {
@@ -163,18 +173,31 @@ export async function _updateStore(
       // saved as the key's data.
       return returned;
     }
-    const next: unknown = isSuccess(returned) ? returned.value : returned;
-    if (!isPlainObject(next)) {
+    // What is checked, written and returned is the object as JSON keeps
+    // it. A `Date` is an object to JavaScript and a string to JSON: checked
+    // before the round trip, it would be saved as a string, and no later
+    // update could read the key. The round trip also makes the returned
+    // object the one the next read gives.
+    const text = jsonOf(isSuccess(returned) ? returned.value : returned);
+    const kept: unknown = text === undefined ? undefined : JSON.parse(text);
+    if (text === undefined || !isPlainObject(kept)) {
       return failure(
-        "The block of updateData must return an object. To keep one value, put it in a field.",
+        "The block of updateData must return an object that JSON can keep. To keep one value, put it in a field.",
       );
     }
-    const written = await __call(run, commit, {
-      type: "positional",
-      args: [JSON.stringify(next)],
-    });
-    return isFailure(written) ? written : success(next);
+    const written = await __call(run, commit, { type: "positional", args: [text] });
+    return isFailure(written) ? written : success(kept);
   });
+}
+
+/** The value as JSON text, or undefined for one JSON cannot hold, such as
+ *  a function or an object that refers to itself. */
+function jsonOf(value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Makes the store's folder, for this user only, when it is missing. A
@@ -197,11 +220,11 @@ export async function _writeStoreFile(store: string, file: string, text: string)
   await host.files.writeText(root, file, text, { fileMode: FILE_MODE, makeFolders: true });
 }
 
-/** Throws when the calling code is itself inside an update of this key's
- *  file. `removeData` calls it before its destructive region, so the
- *  refusal leaves the calling tool usable. */
-export function _refuseNestedUpdate(store: string, file: string): void {
-  if (holds(currentRun().stack, path.join(store, file))) {
+/** Throws when the calling code is inside the block of an update.
+ *  `removeData` calls it before its destructive region, so the refusal
+ *  leaves the calling tool usable. */
+export function _refuseNestedUpdate(): void {
+  if (insideAnUpdate(currentRun().stack)) {
     throw new Error(NESTED);
   }
 }
@@ -212,7 +235,7 @@ export async function _removeStoreFile(store: string, file: string): Promise<voi
   const run = currentRun();
   const host = run.ctx.host;
   const root = await host.files.fixedRoot(store);
-  await withFileLock({ host, root, store, file, stack: run.stack }, async () => {
+  await withFileLock({ host, root, file, stack: run.stack }, async () => {
     if ((await host.files.stat(root, file)) !== null) {
       await host.files.remove(root, file);
     }

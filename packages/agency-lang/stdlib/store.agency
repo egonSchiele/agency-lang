@@ -46,8 +46,11 @@ import {
 
   ## What is kept
 
-  - What is kept under a key is an object. A block that returns a string,
-    a list or `null` writes nothing, and `updateData` returns a failure.
+  - What is kept under a key is an object, as JSON keeps it. A block that
+    returns a string, a list or `null` writes nothing, and `updateData`
+    returns a failure. So does one that returns a `Date`, which JSON keeps
+    as a string. A `Date` in a field is kept as a string too, and
+    `updateData` returns the object as the next read will give it.
   - A block that returns a failure writes nothing, and `updateData`
     returns that failure. A block that returns `success(object)` writes
     the object.
@@ -85,8 +88,10 @@ import {
     written and other updates go on. After the answer, the block carries
     on with the object as it is then, and a change the block made before
     it asked is lost.
-  - **An update inside the block of an update of the same key fails.** It
-    would wait for itself. Make both changes in one block.
+  - **An update or a remove inside the block of `updateData` fails,**
+    whatever its key. Of the same key it would wait for itself, and of
+    another key two requests could each wait for the other. Change one key
+    after the other, or make both changes to one key in one block.
 */
 
 @always(store)
@@ -179,7 +184,7 @@ export def removeData(store: string, key: string): Result raises <std::storeWrit
     store: place.store,
     key: key
   })
-  const free = (try _refuseNestedUpdate(place.store, place.file))?
+  const free = (try _refuseNestedUpdate())?
 
   destructive {
     return try _removeStoreFile(place.store, place.file)

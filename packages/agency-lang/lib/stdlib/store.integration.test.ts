@@ -1,14 +1,16 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { compileFixtures, removeFixtures, type Fixture } from "../serve/agent/agentTestHelpers.js";
+import { safeDeleteDirectoryWithin } from "../utils.js";
 import { _storeFileName } from "./store.js";
 
 // Each node approves the store's own two effects and nothing else, so a
 // question a block asks pauses the run.
 const SOURCE = `
 import { readData, removeData, updateData } from "std::store"
+import { epoch } from "./dates.js"
 
 def storeOnly(intr: any) {
   if (intr.effect == "std::storeRead" || intr.effect == "std::storeWrite") {
@@ -99,6 +101,54 @@ node removeInside(store: string, key: string) {
   } with storeOnly
 }
 
+node forked(store: string, key: string) {
+  handle {
+    return updateData(store, key) as data {
+      const inner = fork([1]) as item {
+        return updateData(store, key) as again {
+          return again
+        }
+      }
+      if (isFailure(inner[0])) {
+        data.inner = inner[0].error
+      }
+      return data
+    }
+  } with storeOnly
+}
+
+node otherKey(store: string, key: string, other: string) {
+  handle {
+    return updateData(store, key) as data {
+      const inner = updateData(store, other) as again {
+        again.touched = true
+        return again
+      }
+      if (isFailure(inner)) {
+        data.inner = inner.error
+      }
+      return data
+    }
+  } with storeOnly
+}
+
+node dated(store: string, key: string) {
+  handle {
+    return updateData(store, key) as data {
+      return epoch()
+    }
+  } with storeOnly
+}
+
+node datedField(store: string, key: string) {
+  handle {
+    return updateData(store, key) as data {
+      data.when = epoch()
+      return data
+    }
+  } with storeOnly
+}
+
 node asking(store: string, key: string) {
   handle {
     return updateData(store, key) as data {
@@ -145,6 +195,10 @@ type Program = {
   bumpReporting(store: string, key: string): Promise<NodeResult>;
   nested(store: string, key: string): Promise<NodeResult>;
   removeInside(store: string, key: string): Promise<NodeResult>;
+  forked(store: string, key: string): Promise<NodeResult>;
+  otherKey(store: string, key: string, other: string): Promise<NodeResult>;
+  dated(store: string, key: string): Promise<NodeResult>;
+  datedField(store: string, key: string): Promise<NodeResult>;
   asking(store: string, key: string): Promise<NodeResult>;
   remove(store: string, key: string): Promise<NodeResult>;
   refused(store: string, key: string): Promise<NodeResult>;
@@ -165,7 +219,16 @@ describe("std::store", () => {
   beforeAll(async () => {
     // Two compiled programs, to check that two programs in one process
     // take turns on one key.
+    // A value only TypeScript can make: an object to JavaScript that JSON
+    // keeps as a string.
+    const folder = path.resolve(".agency-tmp", "std-store");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(
+      path.join(folder, "dates.js"),
+      "export function epoch() { return new Date(0); }\n",
+    );
     fixture = compileFixtures("std-store", { first: SOURCE, second: SOURCE });
+    expect(fixture.dir).toBe(folder);
     program = (await import(fixture.compiledPath("first"))) as Program;
     second = (await import(fixture.compiledPath("second"))) as Program;
   });
@@ -177,6 +240,10 @@ describe("std::store", () => {
   beforeEach(() => {
     home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agency-store-")));
     store = path.join(home, "made", "store");
+  });
+
+  afterEach(() => {
+    safeDeleteDirectoryWithin(os.tmpdir(), home);
   });
 
   const fileOf = (key: string): string => path.join(store, _storeFileName(key));
@@ -272,6 +339,21 @@ describe("std::store", () => {
       expect(kept("ada")).toEqual({ kept: true });
     });
 
+    it("writes nothing for a Date, which JSON keeps as a string", async () => {
+      await program.setTo(store, "ada", { kept: true });
+      const result = await program.dated(store, "ada");
+      expect(result.data.success).toBe(false);
+      expect(result.data.error).toContain("must return an object");
+      expect(kept("ada")).toEqual({ kept: true });
+      expect(valueOf(await program.bump(store, "ada"))).toEqual({ kept: true, n: 1 });
+    });
+
+    it("returns the object as the next read gives it", async () => {
+      const written = valueOf(await program.datedField(store, "ada"));
+      expect(written).toEqual({ when: "1970-01-01T00:00:00.000Z" });
+      expect(valueOf(await program.read(store, "ada"))).toEqual(written);
+    });
+
     it("leaves the old object in place when the block fails, and hands the failure on", async () => {
       await program.setTo(store, "ada", { kept: true });
       const result = await program.failing(store, "ada");
@@ -310,18 +392,44 @@ describe("std::store", () => {
       expect(kept("count")).toEqual({ n: 20 });
     });
 
+    const REFUSED = "cannot be updated from inside the block of updateData";
+
     it("fails an update of a key from inside an update of the same key", async () => {
       const result = await program.nested(store, "ada");
-      expect(valueOf(result)).toEqual({
-        inner: expect.stringContaining("already being updated"),
-      });
+      expect(valueOf(result)).toEqual({ inner: expect.stringContaining(REFUSED) });
     });
 
     it("fails a remove of a key from inside an update of the same key", async () => {
       const result = await program.removeInside(store, "ada");
-      expect(valueOf(result)).toEqual({
-        inner: expect.stringContaining("already being updated"),
+      expect(valueOf(result)).toEqual({ inner: expect.stringContaining(REFUSED) });
+    });
+
+    // A branch has a state stack of its own, started from the block's.
+    it("fails an update made from a fork inside the block, and the key is still usable", async () => {
+      const result = await program.forked(store, "ada");
+      expect(valueOf(result)).toEqual({ inner: expect.stringContaining(REFUSED) });
+      expect(valueOf(await program.bump(store, "ada"))).toEqual({
+        inner: expect.stringContaining(REFUSED),
+        n: 1,
       });
+    });
+
+    it("fails an update of another key from inside the block", async () => {
+      const result = await program.otherKey(store, "a", "b");
+      expect(valueOf(result)).toEqual({ inner: expect.stringContaining(REFUSED) });
+      expect(fs.existsSync(fileOf("b"))).toBe(false);
+    });
+
+    // Each would hold the key the other wants, if a nested update waited.
+    it("finishes two requests that nest the same two keys in opposite orders", async () => {
+      const [first, other] = await Promise.all([
+        program.otherKey(store, "a", "b"),
+        program.otherKey(store, "b", "a"),
+      ]);
+      expect(first.data.success).toBe(true);
+      expect(other.data.success).toBe(true);
+      expect(valueOf(await program.bump(store, "a"))).toMatchObject({ n: 1 });
+      expect(valueOf(await program.bump(store, "b"))).toMatchObject({ n: 1 });
     });
   });
 

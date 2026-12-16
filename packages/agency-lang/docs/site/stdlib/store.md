@@ -41,8 +41,11 @@ A store keeps data a program reads by its key. It is not `std::memory`,
 
   ## What is kept
 
-  - What is kept under a key is an object. A block that returns a string,
-    a list or `null` writes nothing, and `updateData` returns a failure.
+  - What is kept under a key is an object, as JSON keeps it. A block that
+    returns a string, a list or `null` writes nothing, and `updateData`
+    returns a failure. So does one that returns a `Date`, which JSON keeps
+    as a string. A `Date` in a field is kept as a string too, and
+    `updateData` returns the object as the next read will give it.
   - A block that returns a failure writes nothing, and `updateData`
     returns that failure. A block that returns `success(object)` writes
     the object.
@@ -80,8 +83,10 @@ A store keeps data a program reads by its key. It is not `std::memory`,
     written and other updates go on. After the answer, the block carries
     on with the object as it is then, and a change the block made before
     it asked is lost.
-  - **An update inside the block of an update of the same key fails.** It
-    would wait for itself. Make both changes in one block.
+  - **An update or a remove inside the block of `updateData` fails,**
+    whatever its key. Of the same key it would wait for itself, and of
+    another key two requests could each wait for the other. Change one key
+    after the other, or make both changes to one key in one block.
 
 ## Effects
 
@@ -95,7 +100,7 @@ effect std::storeRead {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L93))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L98))
 
 ### std::storeWrite
 
@@ -107,7 +112,7 @@ effect std::storeWrite {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L99))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L104))
 
 ## Functions
 
@@ -136,7 +141,7 @@ Read the object kept under a key in a store. A key with nothing kept reads as an
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L108))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L113))
 
 ### updateData
 
@@ -171,7 +176,7 @@ The block is given the key's object, or `{}` for a key with nothing
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L142))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L147))
 
 ### removeData
 
@@ -196,4 +201,4 @@ Removing a key that has nothing kept succeeds.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L170))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L175))

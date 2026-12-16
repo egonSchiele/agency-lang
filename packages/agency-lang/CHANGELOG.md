@@ -1,3 +1,7 @@
+## Dec 15 2026 — v0.57.4
+
+Add onUsage and onLog callbacks
+
 ## Dec 15 2026 — v0.57.3
 
 Give the sandbox a minimum age for new package versions

@@ -2,19 +2,17 @@
 
 Reviewed 2026-12-17. It covers the plan `2026-12-17-progress-notes-out-of-the-answer.md` (agency-lang, smoltalk, the Perry version bump) and the Perry change that shows notes beside tool calls, which was small enough to build without a plan.
 
-**Verdict:** build it, with one piece cut. The plan is updated to match.
+**Verdict:** build it. The review suggested cutting one piece, and the owner kept it. The plan is updated with the rest.
 
 ## Findings on the plan
 
-### 1. Cut the new stream chunk (changes the plan)
+### 1. The new stream chunk: kept
 
-The plan added a `commentary` chunk to smoltalk's `StreamChunk`, then a matching event, a test and a guide entry in agency-lang.
+The plan adds a `commentary` chunk to smoltalk's `StreamChunk`, and a matching event in agency-lang. The review suggested cutting it, because nothing streams today.
 
-Nothing would use it. Perry doesn't stream, and no agent in the standard library turns streaming on. It would also change a public type that other programs may switch over.
+**The owner's decision (2026-12-17): keep it.** The code is small. Adding it later would mean another smoltalk release, a wait for npm, another agency-lang release and another wait. With it in now, live notes between web searches become a change in Perry alone.
 
-**Now:** a stream keeps sending notes as `text` chunks, as it does today. Only the finished result separates them. Task 3 shrinks to a version bump.
-
-**What this leaves out:** a program that streams can't tell a note from the answer until the reply ends. Showing notes live between OpenAI's own web searches needs that, so the chunk belongs in the plan for that feature. Both bugs in this plan are still fixed in full.
+**What it costs:** a program that streams today gets notes as `text`. They will come as `commentary`, so a listener that prints only `text` stops printing them. Both changelogs say so.
 
 ### 2. The smoltalk fix is the bigger one
 
@@ -27,11 +25,11 @@ Task 1 fixes one agent. Task 2 fixes all of them.
 
 ### 3. One agency-lang release, not two
 
-With the chunk gone, agency-lang's part is a four-line change and a version bump. They go in one pull request, after smoltalk is published. If smoltalk's live check fails, Task 1 goes out alone.
+Both agency-lang tasks go in one pull request, after smoltalk is published. If smoltalk's live check fails, Task 1 goes out alone.
 
 ### 4. Too much documentation for the size
 
-The smoltalk README and the streaming guide don't need an entry for one optional field. The changelog and the type's own comment are enough.
+The smoltalk README and the streaming guide don't need an entry. The changelog, the types' own comments and one line in the list of `onStream` events are enough.
 
 ## Checked, and kept as planned
 
@@ -47,3 +45,15 @@ The smoltalk README and the streaming guide don't need an entry for one optional
 - **Long work still shows notes.** A run of more than six calls folds into one line, so the latest note shows under that line while the agent works.
 - **Cost.** Each update sends the whole chat, so a note is cut at 500 characters. The middle length in the log is 98.
 - **Known limit.** A reopened chat has no notes, because it has no tool rows either.
+
+## Anti-pattern check
+
+Run on 2026-12-17 against the shared catalog and both repos' own lists. Each finding is fixed in the plan.
+
+- **Duplicating existing code.** The plan's `responsesText` had its own message type, its own logprob filter and its own way to join notes. It now takes the output items and uses `ResponsesOutputItem`, `responsesOutputLogprobs` and `joinReasoningTexts`.
+- **Order-dependent mutable state.** The stream path kept a second record of every message, filled in by four events, beside the list of finished items it already had. It now keeps only the message being written.
+- **Imperative code everywhere.** Two places decided what counts as a note: the function and the stream loop. `isCommentary` is now the only code that reads `phase`.
+- **Useless special cases.** The sync path fell back to `response.output_text` when there were no messages. The SDK builds that field from the same messages, so the fallback is gone.
+- **Imperative code everywhere, in the tests.** The same cases were written out for the function, the sync path, the stream path and the subscription client. They are now one list that all four run.
+
+Left on purpose: Task 1 keeps `let answer: any`. The failure checks after it return that variable as a `Result`, and a `string` there doesn't typecheck.

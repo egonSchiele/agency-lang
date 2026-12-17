@@ -4,7 +4,7 @@
 
 Written 2026-12-17, and updated the same day after the architecture review (`2026-12-17-progress-notes-out-of-the-answer-review.md`). Nothing in this plan is built.
 
-**What the review cut:** a new `commentary` stream chunk and the agency-lang code to pass it on. Nothing streams today. Both bugs are still fixed in full. The chunk belongs with the feature that needs it, live notes between OpenAI's own web searches.
+**The stream chunk stays.** The review suggested leaving out the new `commentary` chunk, since nothing uses it yet. The owner kept it (2026-12-17): a later change would mean another full round of smoltalk and agency-lang releases. This plan adds everything live notes will need from both packages.
 
 **Goal:** a research answer reaches the person as plain text, with real line breaks and no progress notes stuck to its front.
 
@@ -107,77 +107,117 @@ phase?: 'commentary' | 'final_answer' | null;
 **Files**
 - Add: `packages/smoltalk/lib/util/responsesText.ts` and `responsesText.test.ts`
 - Change: `packages/smoltalk/lib/clients/openaiResponses.ts` (`_textSync`, `_textStream`)
-- Change: `packages/smoltalk/lib/types.ts` (`PromptResult`, `promptResult()`)
-- Test: `openaiResponses.stream.test.ts`, `openaiResponses.logprobs.test.ts`, `openaiSubscription.test.ts`, `openai-responses.live.test.ts`
+- Change: `packages/smoltalk/lib/clients/logprobs.ts` (export `ResponsesOutputItem`, and give it `phase`)
+- Change: `packages/smoltalk/lib/types.ts` (`PromptResult`, `promptResult()`, `StreamChunk`)
+- Test: `openaiResponses.commentary.test.ts` (new), `openai-responses.live.test.ts`
 - Change: `packages/smoltalk/CHANGELOG.md`
 
 `SmolOpenAiSubscription` (the ChatGPT plan) extends this client and reads its stream, so it needs no code of its own.
 
-**New field**
+**New types**
 
 ```ts
 // PromptResult
 /** Progress notes the model wrote before its answer, in order. Set only
  *  when `output` leaves them out. */
 commentary?: string[];
+
+// StreamChunk
+/** Text of a progress note, as it is written. A reply of only notes also
+ *  has them in the `done` result's `output`. */
+| { type: "commentary"; text: string }
 ```
 
-**The one function that decides**
+**The one place that decides: `responsesText.ts`**
 
 ```ts
-export type ResponsesMessage = { text: string; phase?: string | null; logprobs?: OpenAILogprob[] };
-export type ResponsesText = { output: string | null; commentary?: string[]; logprobs: OpenAILogprob[] };
+export type ResponsesText = {
+  output: string | null;
+  commentary?: string[];
+  logprobs?: TokenLogprob[];
+};
 
-export function responsesText(messages: ResponsesMessage[]): ResponsesText;
+/** Whether a message is a progress note. The only code that reads `phase`. */
+export function isCommentary(item: ResponsesOutputItem): boolean;
+
+/** What a Responses reply says: its answer, and its notes apart from it. */
+export function responsesText(output: ResponsesOutputItem[]): ResponsesText;
 ```
 
-1. A message is a note when its phase is `"commentary"`. Any other message is part of the answer, including one with no phase.
-2. With at least one non-empty answer message, `output` is the answer messages joined as today. The notes go in `commentary`, and `logprobs` covers the answer only.
+1. A message with the phase `"commentary"` is a note. Any other message is part of the answer, including one with no phase.
+2. With any answer text, `output` is the answer messages joined as today. The notes go in `commentary`.
 3. With only notes, `output` is the notes joined with a blank line, and `commentary` is not set.
+4. `logprobs` covers the messages `output` was made from.
 
-Rule 3 matters. When the model writes a note beside a tool call, Agency reads that note from `output` and keeps it in the conversation. Moving it would break `agency agent`'s trace.
+It takes the response's output items, as `responsesOutputLogprobs` and `responsesReasoningText` beside it do. It uses `responsesOutputLogprobs` for rule 4 and `joinReasoningTexts` for rule 3, and writes neither again.
 
-**The sync path** builds the list from `response.output`. If that has no messages, it uses `response.output_text`, as today.
+Rule 3 matters. When the model writes a note beside a tool call, Agency reads that note from `output` and keeps it in the conversation. Moving it would break `agency agent`'s trace and Perry's notes.
 
-**The stream path** keeps one entry per `item_id`:
-- `response.output_item.added` gives the phase, before the first text.
-- `response.output_text.delta` adds text. It yields a `text` chunk for a note and for the answer, as today.
-- `response.output_text.done` adds logprobs.
-- `response.output_item.done` sets the phase again, in case it was missing at first.
+**The sync path** is one call: `responsesText(response.output)`. It stops reading `response.output_text`, which the SDK builds from the same items.
 
-- [ ] **Step 1: One live call, before any other code.** Add this to `openai-responses.live.test.ts`: `gpt-5.4-mini`, `hostedTools: ["web_search"]`, a `{ response: string }` schema, and a prompt that asks for one sentence before each search. Print each message's `phase`. This needs the owner's `OPENAI_API_KEY` and costs a few cents.
+**The stream path** already collects every finished item in `outputItems`. It needs one thing more: the message being written now. `openMessage` is that message, and takes the place of the two variables there today, `content` and `logprobEntries`.
+
+| Event | What it does |
+| --- | --- |
+| `output_item.added`, a message | starts `openMessage` with the item's phase |
+| `output_text.delta` | adds the text, and yields a `commentary` or `text` chunk by `isCommentary(openMessage)` |
+| `output_text.done` | adds the logprobs |
+| `output_item.done`, a message | clears `openMessage`, since the finished item is now in `outputItems` |
+
+At the end, the reply is `responsesText([...outputItems, openMessage])`. A reply cut off in the middle of a message keeps the text it got, because that text is still in `openMessage`.
+
+- [ ] **Step 1: One live call, before any other code.** Add this to `openai-responses.live.test.ts`: `gpt-5.4-mini`, `hostedTools: ["web_search"]`, a `{ response: string }` schema, and a prompt that asks for one sentence before each search. Print each message's `phase`, from `output_item.added` and from `output_item.done`. This needs the owner's `OPENAI_API_KEY` and costs a few cents.
   **If notes arrive with no phase, stop and report.** The log doesn't keep raw responses, so this is the one thing the trace can't prove. Task 1 still fixes the line breaks.
-- [ ] **Step 2: Write the failing unit tests for `responsesText`:**
-  - two notes, then an answer: `output` is the answer, `commentary` has both notes in order
-  - only notes: `output` is `"A\n\nB"`, `commentary` is undefined
+- [ ] **Step 2: Write the failing tests as one list of cases.** Each case is a list of messages and the result it should give:
+
+```ts
+type Case = { name: string; messages: ResponsesOutputItem[]; expected: ResponsesText };
+```
+
+  - two notes, then a JSON answer: `output` is the JSON alone, and `commentary` has both notes in order
+  - only notes: `output` is `"A\n\nB"`, and `commentary` is not set
   - no phase on any message: joined with nothing between, as today
   - a note, then an empty answer: `output` is the note
   - no messages: `output` is null
-  - logprobs on both: only the answer's are returned
-- [ ] **Step 3: Write the failing client tests:**
-  - stream: two notes and a JSON answer. `JSON.parse(result.output)` works, `commentary` has both notes, and the chunks are three `text` and a `done`, as today
-  - stream: a note, then a function call. `output` is the note and the tool call is there
-  - stream: the phase comes only on `output_item.done`. `result.output` is still the answer alone
-  - stream: deltas with no `item_id` still make one answer
-  - sync: the same two notes and answer
-  - subscription client: the same, through `textSync`
-- [ ] **Step 4: Write `responsesText`, the field and both paths.**
-- [ ] **Step 5: Run the tests and the typecheck.** `pnpm --filter smoltalk exec vitest run lib/util/responsesText.test.ts lib/clients/openai`, then `pnpm typecheck`.
+  - logprobs on a note and an answer: only the answer's come back
+
+  `responsesText.test.ts` runs the list through the function. `openaiResponses.commentary.test.ts` runs the same list through the sync path, the stream path and the subscription client. One helper turns a case's messages into stream events.
+- [ ] **Step 3: Write the tests only a stream can have:**
+  - the chunks for two notes and an answer are `commentary`, `commentary`, `text`, `done`
+  - a note, then a function call: `output` is the note, and the tool call is there
+  - the phase comes only on `output_item.done`: the chunk is `text`, and `output` is still the answer alone
+  - cut off in the middle of the answer: `output` has the part that came, and the stop reason is `max_tokens`
+- [ ] **Step 4: Write `responsesText.ts`, the types and both paths.** In `promptResult()`, `commentary` is passed on as `rawData` is.
+- [ ] **Step 5: Run the tests and the typecheck.** `pnpm --filter smoltalk exec vitest run lib/util/responsesText.test.ts lib/clients`, then `pnpm typecheck`. The existing stream tests that send only text events must pass unchanged. A sync fixture that sets `output_text` with no message item gets the item a real response has.
 - [ ] **Step 6: Finish the live test.** It asserts that `output` parses as JSON and that no note is inside it. Run `pnpm --filter smoltalk test:live`.
-- [ ] **Step 7: Changelog,** then commit. It says that a stream still sends notes as `text`, so joining the chunks gives more than `output`.
+- [ ] **Step 7: Changelog,** then commit. It says that streamed notes now come as `commentary` chunks and no longer as `text`.
 
 ---
 
-## Task 3 (agency-lang): take the new smoltalk
+## Task 3 (agency-lang): take the new smoltalk, and pass notes to `onStream`
 
 After smoltalk is published, in the same pull request as Task 1.
 
 **Files**
 - Change: `packages/agency-lang/package.json` (smoltalk version) and the lockfile
+- Change: `packages/agency-lang/lib/runtime/hooks.ts` (`StreamEvent`)
+- Change: `packages/agency-lang/lib/runtime/streaming.ts` (`consumeStream`)
+- Test: `packages/agency-lang/lib/runtime/streaming.test.ts`
+- Change: `packages/agency-lang/docs/site/guide/callbacks.md` (one line in the `onStream` list)
 
-- [ ] **Step 1: Bump, install, build, and run `lib/runtime/streaming.test.ts` and the researcher tests.** Then commit.
+`consumeStream` ignores chunk types it doesn't know. Without this, a program that streams would stop getting the notes it gets today as text.
 
-`commentary` needs no code in Agency. `onLLMCallEnd` and the run log already carry the whole result.
+```ts
+// StreamEvent
+| { type: "commentary"; text: string }
+```
+
+- [ ] **Step 1: Failing test:** a stream with a `commentary` chunk calls `onStream` with `{ type: "commentary", text }`, in order with the `text` chunks.
+- [ ] **Step 2: Bump smoltalk, add the type, and add a case to `consumeStream` beside `"text"`.**
+- [ ] **Step 3: Build, and run `streaming.test.ts` and the researcher tests.**
+- [ ] **Step 4: Add the line to `callbacks.md`,** then commit. The pull request says that a listener printing only `text` no longer prints notes.
+
+The `commentary` field on the result needs no code here. `onLLMCallEnd` and the run log already carry the whole result.
 
 ---
 
@@ -201,6 +241,7 @@ After agency-lang is published. As in #351: `package.json`, `pnpm-workspace.yaml
 3. A tool round's note must stay in `output` and in the conversation.
 4. A reply cut off during its notes must keep its `max_tokens` stop reason.
 5. Logprobs must match the text in `output`.
+6. A program that streams must still get every note, as `commentary` where it was `text`.
 
 ## Not in this plan
 
@@ -212,4 +253,4 @@ After agency-lang is published. As in #351: `package.json`, `pnpm-workspace.yaml
 ## Showing the notes as the agent works
 
 - **Notes beside a tool call: built,** in Perry's `progress-notes` branch. It needed no streaming and doesn't depend on this plan.
-- **Notes between OpenAI's own web searches: later, with its own plan.** These searches happen inside one model call, so Perry hears nothing until it ends. The trace's call took 24 seconds. It needs Perry to turn on Agency's `stream: true`, and it needs the stream chunk this plan leaves out.
+- **Notes between OpenAI's own web searches: later, with its own plan.** These searches happen inside one model call, so Perry hears nothing until it ends. The trace's call took 24 seconds. After this plan, the work left is all in Perry: turn on Agency's `stream: true` and show the `commentary` chunks. No more smoltalk or agency-lang releases.

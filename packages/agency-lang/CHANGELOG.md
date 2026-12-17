@@ -1,3 +1,26 @@
+## Dec 17 2026 — v0.57.6
+
+### Breaking
+
+- **Stdlib agents no longer offer `saveDraft` to their model.** An agent that runs out of time or money now returns a failure unless its own code saved something. Reviewers no longer return findings the model saved partway through. To let a model save drafts, pass `extraTools: [saveDraft]`.
+- **`researcherAgent` and `agencyResearcherAgent` lose `offerSaveDraft`.** Update any call that passes `fileLimits` by position, since it comes right after.
+- **`SAVE_DRAFT_HINT` and `draftTools` are gone from `std::agents/lib/toolkits`.**
+
+### LLM calls
+
+- With OpenAI models, progress notes such as "I'm checking the docs." are no longer part of the answer. `onStream` gets them as `commentary` chunks, and the model still sees its own notes and web searches on later turns.
+- A model that keeps saving the same draft with `saveDraft` is now refused, as it already was for other repeated tool calls.
+
+### Agents
+
+- The researcher no longer returns raw JSON when the model writes a note before its answer.
+- `verifierAgent` and `agencyReviewAgent` take `failOpen: false`, which returns a failure when the model's review fails or doesn't finish. By default, that still looks the same as a clean review.
+- The planner, the coordinator's review and writing agents, and the toolbox no longer report an unfinished review as a clean one.
+
+### Other
+
+- smoltalk is updated to 0.23.2.
+
 ## Dec 16 2026 — v0.57.5
 
 - Add more information in some callbacks, such as the provider along with the model

@@ -2,7 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Written 2026-12-17. Not approved. Nothing is built.
+Written 2026-12-17, and updated the same day after the architecture review (`2026-12-17-progress-notes-out-of-the-answer-review.md`). Nothing in this plan is built.
+
+**What the review cut:** a new `commentary` stream chunk and the agency-lang code to pass it on. Nothing streams today. Both bugs are still fixed in full. The chunk belongs with the feature that needs it, live notes between OpenAI's own web searches.
 
 **Goal:** a research answer reaches the person as plain text, with real line breaks and no progress notes stuck to its front.
 
@@ -26,6 +28,10 @@ I'll check Cua's homepage…I'll check the Driver docs…{"response":"**Cua give
 
 - **agency-lang only:** the line breaks are right. The notes are still stuck to the front of the answer: `I'll check the docs.Water boils at 100 C.`
 - **smoltalk only:** this reply is right, because the JSON parses again. The researcher still asks for JSON it doesn't need.
+
+The smoltalk fix is the bigger one. The `coding`, `data`, `explorer` and `oracle` agents use the same web search, so their answers can have notes stuck to the front too. `review` and `expert` return typed data, so a note there costs a second model call.
+
+**Order:** smoltalk first, then one agency-lang pull request with Tasks 1 and 3, then Perry. If smoltalk's live check fails, Task 1 goes out alone.
 
 ## Rules for the work
 
@@ -101,22 +107,19 @@ phase?: 'commentary' | 'final_answer' | null;
 **Files**
 - Add: `packages/smoltalk/lib/util/responsesText.ts` and `responsesText.test.ts`
 - Change: `packages/smoltalk/lib/clients/openaiResponses.ts` (`_textSync`, `_textStream`)
-- Change: `packages/smoltalk/lib/types.ts` (`PromptResult`, `promptResult()`, `StreamChunk`)
+- Change: `packages/smoltalk/lib/types.ts` (`PromptResult`, `promptResult()`)
 - Test: `openaiResponses.stream.test.ts`, `openaiResponses.logprobs.test.ts`, `openaiSubscription.test.ts`, `openai-responses.live.test.ts`
-- Change: `packages/smoltalk/CHANGELOG.md`, `README.md`
+- Change: `packages/smoltalk/CHANGELOG.md`
 
 `SmolOpenAiSubscription` (the ChatGPT plan) extends this client and reads its stream, so it needs no code of its own.
 
-**New types**
+**New field**
 
 ```ts
 // PromptResult
 /** Progress notes the model wrote before its answer, in order. Set only
  *  when `output` leaves them out. */
 commentary?: string[];
-
-// StreamChunk
-| { type: "commentary"; text: string }
 ```
 
 **The one function that decides**
@@ -138,7 +141,7 @@ Rule 3 matters. When the model writes a note beside a tool call, Agency reads th
 
 **The stream path** keeps one entry per `item_id`:
 - `response.output_item.added` gives the phase, before the first text.
-- `response.output_text.delta` adds text. It yields a `commentary` chunk for a note and a `text` chunk for everything else.
+- `response.output_text.delta` adds text. It yields a `text` chunk for a note and for the answer, as today.
 - `response.output_text.done` adds logprobs.
 - `response.output_item.done` sets the phase again, in case it was missing at first.
 
@@ -152,35 +155,29 @@ Rule 3 matters. When the model writes a note beside a tool call, Agency reads th
   - no messages: `output` is null
   - logprobs on both: only the answer's are returned
 - [ ] **Step 3: Write the failing client tests:**
-  - stream: two notes and a JSON answer. `JSON.parse(result.output)` works, and the chunks are `commentary`, `commentary`, `text`, `done`
+  - stream: two notes and a JSON answer. `JSON.parse(result.output)` works, `commentary` has both notes, and the chunks are three `text` and a `done`, as today
   - stream: a note, then a function call. `output` is the note and the tool call is there
   - stream: the phase comes only on `output_item.done`. `result.output` is still the answer alone
   - stream: deltas with no `item_id` still make one answer
   - sync: the same two notes and answer
   - subscription client: the same, through `textSync`
-- [ ] **Step 4: Write `responsesText`, the types and both paths.**
+- [ ] **Step 4: Write `responsesText`, the field and both paths.**
 - [ ] **Step 5: Run the tests and the typecheck.** `pnpm --filter smoltalk exec vitest run lib/util/responsesText.test.ts lib/clients/openai`, then `pnpm typecheck`.
 - [ ] **Step 6: Finish the live test.** It asserts that `output` parses as JSON and that no note is inside it. Run `pnpm --filter smoltalk test:live`.
-- [ ] **Step 7: Changelog and README,** then commit. The changelog says that a stream now sends notes as `commentary` chunks.
+- [ ] **Step 7: Changelog,** then commit. It says that a stream still sends notes as `text`, so joining the chunks gives more than `output`.
 
 ---
 
 ## Task 3 (agency-lang): take the new smoltalk
 
-After smoltalk is published. Same pull request as Task 1 if the timing works, or a second one.
+After smoltalk is published, in the same pull request as Task 1.
 
 **Files**
 - Change: `packages/agency-lang/package.json` (smoltalk version) and the lockfile
-- Change: `packages/agency-lang/lib/runtime/hooks.ts` (`StreamEvent`), `lib/runtime/streaming.ts` (`consumeStream`) and its tests
-- Change: `docs/site/guide/streaming.md`
 
-`consumeStream` ignores chunk types it doesn't know. Without a change, a program that streams would stop receiving the notes it gets today as text.
+- [ ] **Step 1: Bump, install, build, and run `lib/runtime/streaming.test.ts` and the researcher tests.** Then commit.
 
-- [ ] **Step 1: Failing test:** a stream with a `commentary` chunk calls `onStream` with `{ type: "commentary", text }`.
-- [ ] **Step 2: Add the type to `StreamEvent` and a case to `consumeStream`.** Run the streaming tests.
-- [ ] **Step 3: Document it in the streaming guide,** then commit.
-
-`commentary` needs no other code in Agency. `onLLMCallEnd` and the run log already carry the whole result.
+`commentary` needs no code in Agency. `onLLMCallEnd` and the run log already carry the whole result.
 
 ---
 
@@ -207,16 +204,12 @@ After agency-lang is published. As in #351: `package.json`, `pnpm-workspace.yaml
 
 ## Not in this plan
 
-- **Showing notes in Perry.** See the next section.
+- **Showing notes live between web searches.** See the next section.
 - **The notes already in old chats.** The saved text stays as it is.
 - **Sending `phase` back to OpenAI.** The SDK says dropping it can make follow-ups worse. smoltalk drops it today, and this plan doesn't change that.
 - **Gemini's notes.** Some also run together in the log. That is another client.
 
-## Next: showing the notes as the agent works
+## Showing the notes as the agent works
 
-This doesn't need streaming first. It comes in two parts:
-
-1. **Notes beside a tool call: no streaming.** Agency's prompts already ask every model for these (`PROGRESS_NOTE`). They arrive in `onLLMCallEnd`, before the tools run. Perry's handler in `src/agent/events.ts:810` keeps the cost and the tokens and drops the text. In the current log, 86 of the 189 replies that called a tool had a note, from Claude, Gemini and GPT. Showing them needs a new transcript item, the engine's wire format and a row in the Mac app.
-2. **Notes between OpenAI's own web searches: streaming.** These searches happen inside one model call, so Perry hears nothing until it ends. The trace's call took 24 seconds. Agency already supports `stream: true` and `onStream`. Perry would turn it on and handle the new `commentary` chunks. The answer's own text wouldn't have to stream.
-
-Part 1 covers every provider and is the smaller piece, so it should come first, with its own plan.
+- **Notes beside a tool call: built,** in Perry's `progress-notes` branch. It needed no streaming and doesn't depend on this plan.
+- **Notes between OpenAI's own web searches: later, with its own plan.** These searches happen inside one model call, so Perry hears nothing until it ends. The trace's call took 24 seconds. It needs Perry to turn on Agency's `stream: true`, and it needs the stream chunk this plan leaves out.

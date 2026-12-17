@@ -7,7 +7,7 @@ def farewell(name: string): string {
 }
 
 node main() {
-  const result: string = llm("First, use the greet function to greet Adit. Then, use the farewell function to say goodbye to Adit. Return ONLY the two results separated by a space, nothing else.", {
+  const result: string = llm("First, use the greet function to greet Adit. Then, use the farewell function to say goodbye to Adit. Then reply with exactly the two texts they returned, separated by a space.", {
     tools: [greet, farewell]
   })
   return result

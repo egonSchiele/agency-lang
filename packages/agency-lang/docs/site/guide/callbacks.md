@@ -235,6 +235,7 @@ Called when a tool call finishes.
 Called during streaming LLM responses. The data is a tagged union with one of these types:
 
 - `{ type: "text", text }` — a chunk of streamed text
+- `{ type: "commentary", text }` — a chunk of a progress note the model wrote before its answer, such as "I'm checking the docs." (OpenAI only)
 - `{ type: "tool_call", toolCall }` — a streamed tool call
 - `{ type: "done", result }` — streaming is complete
 - `{ type: "error", error }` — an error occurred during streaming

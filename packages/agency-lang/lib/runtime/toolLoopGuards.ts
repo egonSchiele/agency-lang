@@ -112,6 +112,17 @@ export function repeatsBefore(streak: RepeatStreak, key: string): number {
   return streak.key === key ? streak.count : 0;
 }
 
+/** Whether the next call with this key is one repeat too many. */
+export function isRepeatedTooOften(
+  state: Pick<GateState, "repeatStreak" | "maxRepeatedToolCalls">,
+  key: string,
+): boolean {
+  return (
+    state.maxRepeatedToolCalls > 0 &&
+    repeatsBefore(state.repeatStreak, key) >= state.maxRepeatedToolCalls
+  );
+}
+
 export function resetRepeat(streak: RepeatStreak): void {
   Object.assign(streak, freshRepeatStreak());
 }
@@ -212,10 +223,7 @@ function checkCall(state: GateState, input: GateInput): GateVerdict {
     // "repeated".
     return "priorRejected";
   }
-  if (
-    state.maxRepeatedToolCalls > 0 &&
-    repeatsBefore(state.repeatStreak, callKey) >= state.maxRepeatedToolCalls
-  ) {
+  if (isRepeatedTooOften(state, callKey)) {
     return "repeated";
   }
   return "proceed";

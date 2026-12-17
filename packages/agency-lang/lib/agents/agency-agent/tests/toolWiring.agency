@@ -24,7 +24,7 @@ import { buildTools as oracleTools } from "std::agents/oracle"
 import { buildTools as explorerTools } from "std::agents/explorer"
 // The two research agents researchAgent routes to. researchTools is handed to
 // whichever one runs as extraTools, so the list that reaches the provider is
-// the agent's own tools plus researchTools plus the saveDraft the agent appends.
+// the agent's own tools plus researchTools.
 import { buildTools as agencyResearcherOwnTools } from "std::agents/agency/researcher"
 import { buildTools as researcherOwnTools } from "std::agents/researcher"
 import { filter, find, map } from "std::array"
@@ -86,16 +86,10 @@ node codeToolsHaveUniqueNames() {
   return pingWith(codeTools())
 }
 
-// What each coder really sends: the stdlib coding agent's tools, the tools
-// this agent adds, and the saveDraft the stdlib agent appends. The Agency
-// coder is the one at risk, because the brief docs tools and agencyCli join
-// the coding agent's own tools.
-node composedCodeToolsHaveUniqueNames() {
-  return pingWith([...codeTools(), saveDraft])
-}
-
+// What the Agency coder really sends: the brief docs tools and agencyCli
+// join the coding agent's own tools.
 node composedAgencyCodeToolsHaveUniqueNames() {
-  return pingWith([...agencyCodeAgentTools(), saveDraft])
+  return pingWith(agencyCodeAgentTools())
 }
 
 node researchToolsHaveUniqueNames() {
@@ -103,14 +97,14 @@ node researchToolsHaveUniqueNames() {
 }
 
 // Pinging a list on its own is what let a real duplicate through: researchTools
-// carried saveDraft and so did the agent receiving it, so neither list was wrong
+// and the agent receiving it once held the same tool, so neither list was wrong
 // by itself. These ping what each research agent actually sends.
 node composedAgencyResearchToolsHaveUniqueNames() {
-  return pingWith([...agencyResearcherOwnTools(), ...researchTools(), saveDraft])
+  return pingWith([...agencyResearcherOwnTools(), ...researchTools()])
 }
 
 node composedResearchToolsHaveUniqueNames() {
-  return pingWith([...researcherOwnTools(), ...researchTools(), saveDraft])
+  return pingWith([...researcherOwnTools(), ...researchTools()])
 }
 
 node oracleToolsHaveUniqueNames() {
@@ -241,26 +235,20 @@ node coordinatorTurnOffersNoQuestion(): string {
   return "ok"
 }
 
-// The lists the oracle and the Agency reviewer send, with the saveDraft
-// tool each agent appends.
-node composedOracleToolsHaveUniqueNames() {
-  return pingWith([...oracleTools(), saveDraft])
-}
-
-node composedAgencyReviewToolsHaveUniqueNames() {
-  return pingWith([...agencyReviewTools(), saveDraft])
+node agencyReviewToolsHaveUniqueNames() {
+  return pingWith(agencyReviewTools())
 }
 
 // The coders get the job tools on top of their own in an interactive
 // session, so these are the lists that reach the provider there.
 node composedCodeToolsWithJobsHaveUniqueNames() {
   setInteractive(true)
-  return pingWith([...codeTools(), ...sessionJobTools(), saveDraft])
+  return pingWith([...codeTools(), ...sessionJobTools()])
 }
 
 node composedAgencyCodeToolsWithJobsHaveUniqueNames() {
   setInteractive(true)
-  return pingWith([...agencyCodeAgentTools(), ...sessionJobTools(), saveDraft])
+  return pingWith([...agencyCodeAgentTools(), ...sessionJobTools()])
 }
 
 def countNamed(names: string[], name: string): number {

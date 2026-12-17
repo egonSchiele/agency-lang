@@ -7,7 +7,6 @@ import {
   memoryTools,
   CODING_RULES,
   PROGRESS_NOTE,
-  SAVE_DRAFT_HINT,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
 import { CommandJudge } from "std::safeBash"
@@ -44,7 +43,7 @@ callback that does.
 // Kept short on purpose. Read docs/dev/agents/coding-agent.md before adding a rule.
 static const systemPrompt = """${CODING_RULES}
 ## Communicating with the user
-${PROGRESS_NOTE}${SAVE_DRAFT_HINT}
+${PROGRESS_NOTE}
 """
 
 static const skills = agentSkill("coding")
@@ -83,7 +82,7 @@ def solve(
     llmOptions(
     model: model,
     provider: provider,
-    tools: [...buildTools(commandJudge, fileLimits), ...extraTools, saveDraft],
+    tools: [...buildTools(commandJudge, fileLimits), ...extraTools],
     spillToolResultsOver: AGENT_SPILL_OVER,
     hostedTools: hostedSearchTools(model, provider),
   ),
@@ -122,8 +121,6 @@ export handoff def codingAgent(
   @param fileLimits - File limits bound on every file and shell tool, or null for none
   """
 
-  // Return position: a draft the model saved reaches the guard, which
-  // returns it as the backup answer if the budget runs out.
   return solve(
     task: task,
     context: context,

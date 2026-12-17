@@ -59,14 +59,12 @@ def consult(
     systemMessage(systemPrompt)
   }
 
-  // Return position so a saveDraft the model files mid-consult propagates
-  // out as partial ExpertGuidance; an assignment here would drop it.
   return llm(
     "Task:\n${withContext(task: task, context: context)}",
     llmOptions(
     model: model,
     provider: provider,
-    tools: buildTools().concat(extraTools).concat([saveDraft]),
+    tools: buildTools().concat(extraTools),
     spillToolResultsOver: AGENT_SPILL_OVER,
     hostedTools: hostedSearchTools(model, provider),
   ),

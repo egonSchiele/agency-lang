@@ -106,7 +106,8 @@ export function partitionIntrinsicCalls<
  * inside one span so span-pairing consumers see intrinsic calls too;
  * deliberate differences from that path: one step instead of
  * per-phase branch steps (there is no branch), and timeTaken 0 (an
- * inline state write has no meaningful duration).
+ * inline state write has no meaningful duration). Returns the text the
+ * model was sent, which the loop needs to count repeated calls.
  */
 export async function runIntrinsicCall(opts: {
   run: Run;
@@ -120,7 +121,7 @@ export async function runIntrinsicCall(opts: {
   messages: MessageThread;
   /** The tool loop's round, logged with the call. */
   round: number;
-}): Promise<void> {
+}): Promise<string> {
   const { intrinsic, toolCall, stateStack, draftSchema, statelogClient } = opts;
   const callArgs = toolCall.arguments ?? {};
   // DELIBERATE divergence from the dispatched-tool branch, which opens
@@ -171,6 +172,7 @@ export async function runIntrinsicCall(opts: {
         name: toolCall.name,
       }),
     );
+    return ack;
   } finally {
     statelogClient.endSpan(toolSpanId);
   }

@@ -1,4 +1,4 @@
-import { main, disabled, __setLLMClient } from "./agent.js";
+import { main, disabled, drafts, draftsDisabled, __setLLMClient } from "./agent.js";
 import { writeFileSync } from "fs";
 import { ToolCall } from "smoltalk";
 
@@ -7,7 +7,7 @@ const COST = { inputCost: 0, outputCost: 0, totalCost: 0, currency: "USD" };
 
 // A client that replays a script of tool-call rounds, then finishes, and
 // keeps the messages of its last call so the tool messages can be read.
-function scriptedClient(script) {
+function scriptedClient(script, toolName = "probe") {
   let round = 0;
   const client = {
     lastMessages: [],
@@ -27,7 +27,7 @@ function scriptedClient(script) {
         success: true,
         value: {
           output: null,
-          toolCalls: calls.map((args, i) => new ToolCall(`call-${round}-${i}`, "probe", args)),
+          toolCalls: calls.map((args, i) => new ToolCall(`call-${round}-${i}`, toolName, args)),
           model: "test",
           usage: USAGE,
           cost: COST,
@@ -74,6 +74,27 @@ __setLLMClient(unguarded);
 await disabled();
 const unguardedMsgs = toolMessages(unguarded);
 
+// The same five calls to saveDraft: 1-3 run, 4 is refused, 5 runs again.
+const draft = { value: "my answer" };
+const saving = scriptedClient([[draft], [draft], [draft], [draft], [draft]], "saveDraft");
+__setLLMClient(saving);
+await drafts();
+const savingMsgs = toolMessages(saving);
+
+// A changed draft is a new call, and starts a new count.
+const changing = scriptedClient(
+  [[draft], [draft], [{ value: "a better answer" }], [draft], [draft]],
+  "saveDraft",
+);
+__setLLMClient(changing);
+await drafts();
+
+const savingUnguarded = scriptedClient([[draft], [draft], [draft], [draft], [draft]], "saveDraft");
+__setLLMClient(savingUnguarded);
+await draftsDisabled();
+
+const saved = (messages) => messages.filter((m) => m.startsWith("Draft saved")).length;
+
 const out = {
   guardedRan: guardedMsgs.filter((m) => m === "ok:x").length,
   guardedRefused: guardedMsgs.filter((m) => m.includes("It was not run")).length,
@@ -81,6 +102,11 @@ const out = {
   markupRefused: guardedMsgs.some((m) => m.includes("tool-call markup") && m.includes("`flags`")),
   markupNeverRan: !guardedMsgs.includes("ok:y"),
   unguardedRan: unguardedMsgs.filter((m) => m === "ok:x").length,
+  draftsSaved: saved(savingMsgs),
+  draftRefusals: savingMsgs.filter((m) => m.includes("call 4 to saveDraft")).length,
+  fourthDraftWasRefused: savingMsgs[3].includes("It was not run"),
+  changedDraftsSaved: saved(toolMessages(changing)),
+  unguardedDraftsSaved: saved(toolMessages(savingUnguarded)),
 };
 
 writeFileSync("__result.json", JSON.stringify(out, null, 2));

@@ -585,23 +585,3 @@ export def memoryTools(): any[] {
 // a tool call arrives in the same response, so it reports progress without
 // spending a model round, as a separate status tool would.
 export static const PROGRESS_NOTE = "- When you call a tool, write one short sentence in the same response saying what you are doing. That sentence is how the user follows your progress."
-
-// A model-facing instruction, spliced into an agent's prompt when the agent
-// offers the `saveDraft` tool. Tells the model to checkpoint its best answer
-// so a run cut short by a budget guard still returns something useful.
-export static const SAVE_DRAFT_HINT = "\n\nIf you might run low on time or budget, call `saveDraft` with your best answer so far as you work, and update it as you improve. If the run is cut short, the last draft you saved is what the user receives — a run that saved nothing returns nothing."
-
-// A model often calls `saveDraft` alone in a response, and each such call
-// costs a model round. When nothing reads the draft, the round buys nothing.
-// An agent that offers the tool also gives the model SAVE_DRAFT_HINT.
-export def draftTools(offer: boolean): any[] {
-  """
-  Return the `saveDraft` tool, or no tools when `offer` is false.
-
-  @param offer - Whether a caller reads the agent's draft when its budget runs out.
-  """
-  if (offer) {
-    return [saveDraft]
-  }
-  return []
-}

@@ -62,7 +62,6 @@ export handoff def researchAgent(
       provider: settings.provider,
       extraTools: researchTools(),
       keepDraft: false,
-      offerSaveDraft: false,
       fileLimits: fileLimitsOf(settings),
     )
   } else {
@@ -75,7 +74,6 @@ export handoff def researchAgent(
       provider: settings.provider,
       extraTools: researchTools(),
       keepDraft: false,
-      offerSaveDraft: false,
       fileLimits: fileLimitsOf(settings),
     )
   }

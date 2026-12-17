@@ -5,7 +5,6 @@ import {
   agencyDocTools,
   webTools,
   spillTools,
-  SAVE_DRAFT_HINT,
   PROGRESS_NOTE,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
@@ -111,7 +110,7 @@ summary, which is the fastest way to answer "what exists".
   question or apologies for length. Get to the substance.
 
 ## Communicating with the user
-${PROGRESS_NOTE}${SAVE_DRAFT_HINT}
+${PROGRESS_NOTE}
 
 """
 
@@ -147,7 +146,7 @@ def survey(
     llmOptions(
     model: model,
     provider: provider,
-    tools: [...buildTools(fileLimits), ...extraTools, saveDraft],
+    tools: [...buildTools(fileLimits), ...extraTools],
     spillToolResultsOver: AGENT_SPILL_OVER,
     hostedTools: hostedSearchTools(model, provider),
     reasoningEffort: "high",
@@ -186,8 +185,6 @@ export handoff def explorerAgent(
   @param fileLimits - File limits bound on the read tool, or null for none.
   """
 
-  // Return position: a draft the model saved reaches the guard, which
-  // returns it as the backup answer if the budget runs out.
   return survey(
     question: question,
     context: context,

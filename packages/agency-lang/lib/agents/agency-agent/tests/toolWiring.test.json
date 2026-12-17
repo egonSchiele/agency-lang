@@ -16,21 +16,6 @@
       ]
     },
     {
-      "nodeName": "composedCodeToolsHaveUniqueNames",
-      "input": "",
-      "expectedOutput": "\"ok\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ],
-      "llmMocks": [
-        {
-          "return": "pong"
-        }
-      ]
-    },
-    {
       "nodeName": "composedAgencyCodeToolsHaveUniqueNames",
       "input": "",
       "expectedOutput": "\"ok\"",
@@ -196,22 +181,7 @@
       ]
     },
     {
-      "nodeName": "composedOracleToolsHaveUniqueNames",
-      "input": "",
-      "expectedOutput": "\"ok\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ],
-      "llmMocks": [
-        {
-          "return": "pong"
-        }
-      ]
-    },
-    {
-      "nodeName": "composedAgencyReviewToolsHaveUniqueNames",
+      "nodeName": "agencyReviewToolsHaveUniqueNames",
       "input": "",
       "expectedOutput": "\"ok\"",
       "evaluationCriteria": [

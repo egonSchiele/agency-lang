@@ -34,6 +34,7 @@ node trippedReviewFailsOpenByDefault(): string {
 // over, and the guard trips before the second reply is used.
 const CUT_SHORT_COST = 0.000003
 
+// No built-in tool saves a draft, so these give the judge one that does.
 // The judge saves one finding, then runs past the budget. The finding
 // covers only part of the work, so with failOpen: false the review is a
 // failure, which carries the finding in its data.
@@ -42,6 +43,7 @@ node cutShortReviewIsAFailureWhenNotFailOpen(): string {
     "the answer is 3",
     "compute 1+1",
     maxCost: CUT_SHORT_COST,
+    extraTools: [saveDraft],
     failOpen: false,
   )
   if (isFailure(findings)) {
@@ -53,7 +55,12 @@ node cutShortReviewIsAFailureWhenNotFailOpen(): string {
 // The same review with the default failOpen: the saved finding, and not
 // the second reply's "never seen".
 node cutShortReviewReturnsItsFindingsByDefault(): string {
-  const findings = reviewAgent("the answer is 3", "compute 1+1", maxCost: CUT_SHORT_COST)
+  const findings = reviewAgent(
+    "the answer is 3",
+    "compute 1+1",
+    maxCost: CUT_SHORT_COST,
+    extraTools: [saveDraft],
+  )
   if (isFailure(findings)) {
     return "failure"
   }

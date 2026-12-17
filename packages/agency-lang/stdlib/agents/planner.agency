@@ -3,7 +3,7 @@ import { agencyCodingAgent } from "std::agents/agency/coding"
 import { codingAgent } from "std::agents/coding"
 import { feedbackHasErrors, renderFeedback } from "std::agents/lib/feedback"
 import { llmOptions, withContext } from "std::agents/lib/shared"
-import { readOnlyFileTools, SAVE_DRAFT_HINT, PROGRESS_NOTE } from "std::agents/lib/toolkits"
+import { readOnlyFileTools, PROGRESS_NOTE } from "std::agents/lib/toolkits"
 import { verifierAgent } from "std::agents/verifier"
 import { guarded } from "std::decorators"
 import { getAgentCwd, FileLimits } from "std::index"
@@ -60,7 +60,7 @@ Prefer to DO THE WORK directly: call codingAgent (or researchAgent, or direct to
 
 
 ## Communicating with the user
-${PROGRESS_NOTE}${SAVE_DRAFT_HINT}
+${PROGRESS_NOTE}
 """
 
 static const planExample = """EXAMPLE, compose a worker in a node main. Worker agents return a Result, so unwrap it:
@@ -283,7 +283,7 @@ export def plannerAgent(
         llmOptions(
         model: model,
         provider: provider,
-        tools: [...buildTools(fileLimits), ...extraTools, saveDraft],
+        tools: [...buildTools(fileLimits), ...extraTools],
       ),
       )
     }

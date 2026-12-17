@@ -6,7 +6,6 @@ import {
   agencyDocTools,
   webTools,
   spillTools,
-  SAVE_DRAFT_HINT,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
 import { FileLimits } from "std::index"
@@ -81,7 +80,7 @@ authoritative — consult them rather than recalling.
 - Don't pad with summaries of what you read. The caller wants your
   conclusion and the evidence behind it, not a tour of the codebase.
 - Don't ask clarifying questions unless the request is genuinely
-  ambiguous — make a reasonable assumption, state it, and answer.${SAVE_DRAFT_HINT}
+  ambiguous — make a reasonable assumption, state it, and answer.
 """
 
 // Read-only by design: the oracle inspects, consults, and judges, and a
@@ -117,7 +116,7 @@ def consider(
     llmOptions(
     model: model,
     provider: provider,
-    tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft]),
+    tools: buildTools(fileLimits).concat(extraTools),
     spillToolResultsOver: AGENT_SPILL_OVER,
     hostedTools: hostedSearchTools(model, provider),
     reasoningEffort: "high",
@@ -155,8 +154,6 @@ export handoff def oracleAgent(
   @param fileLimits - File limits bound on the tools that read files, or null for none.
   """
 
-  // Return position: a draft the model saved reaches the guard, which
-  // returns it as the backup answer if the budget runs out.
   return consider(
     question: question,
     context: context,

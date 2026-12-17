@@ -194,13 +194,12 @@ def judgeAgainstTask(
 ): Feedback[] {
   systemMessage(systemPrompt, expires: "llmCall")
   const prompt = judgePrompt(source, task, context)
-  // Return position so a model saveDraft propagates as partial findings.
   return llm(
     prompt,
     llmOptions(
       model: model,
       provider: provider,
-      tools: buildTools().concat(extraTools).concat([saveDraft]),
+      tools: buildTools().concat(extraTools),
       spillToolResultsOver: AGENT_SPILL_OVER,
       hostedTools: hostedSearchTools(model, provider),
       validationRetries: 2,
@@ -262,8 +261,6 @@ export def agencyReviewAgent(
 
 // The guarded half of agencyReviewAgent: only the model's judgment runs
 // under the budget, so the parse and typecheck findings always arrive.
-// Return position: when the budget runs out, the findings the model saved
-// reach the guard and come back as the result.
 @guarded(cost: maxCost, time: maxTime, label: "agencyReviewAgent")
 def agencyReviewUnderBudget(
   source: string,

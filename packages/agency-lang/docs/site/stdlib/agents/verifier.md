@@ -10,8 +10,8 @@ The verifier derives criteria, uses tools to check the work, and returns
 execution tools, so the caller's handlers decide which commands may run.
 Use `reviewAgent` to judge text without running it.
 
-A stopped run may return saved partial findings. A failed verification
-returns no findings, so an empty list alone does not prove the work passed.
+A failed verification, or one the budget stopped, returns no findings, so
+an empty list alone does not prove the work passed.
 
 ## Functions
 
@@ -76,4 +76,4 @@ Check work on disk against task criteria with tools and return findings.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L80))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L79))

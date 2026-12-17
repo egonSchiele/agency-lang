@@ -6,7 +6,6 @@ import {
   readOnlyGitTools,
   webTools,
   spillTools,
-  SAVE_DRAFT_HINT,
 } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
 import { FileLimits } from "std::index"
@@ -21,8 +20,8 @@ Pass a diff or source text and optional project guidelines. The reviewer
 can read repository files and Git history to check duplication and
 conventions. It assumes compilers, linters, and tests run separately.
 
-A stopped review may return saved partial findings. A failed review
-returns no findings, so an empty list alone does not prove a completed review.
+A failed review, or one the budget stopped, returns no findings, so an
+empty list alone does not prove a completed review.
 */
 
 static const systemPrompt = """You review TypeScript code for readability and architecture.
@@ -79,7 +78,7 @@ How to review:
    report it once and say it repeats.
 
 Keep each finding brief, concrete, and pointed at the construct it is
-about.${SAVE_DRAFT_HINT}"""
+about."""
 
 static const skills = agentSkill("typescript/review")
 
@@ -133,13 +132,12 @@ ${work}
 
 Return a list of feedback items.
 """
-  // Return position so a model saveDraft propagates as partial findings.
   return llm(
     prompt,
     llmOptions(
       model: model,
       provider: provider,
-      tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft]),
+      tools: buildTools(fileLimits).concat(extraTools),
       spillToolResultsOver: AGENT_SPILL_OVER,
       hostedTools: hostedSearchTools(model, provider),
     ),
@@ -189,9 +187,7 @@ export def typescriptReviewAgent(
 }
 
 // The guarded half of typescriptReviewAgent, a def of its own because the
-// exported def post-processes the guard's Result. Return position: when
-// the budget runs out, the findings the model saved reach the guard and
-// come back as the result.
+// exported def post-processes the guard's Result.
 @guarded(cost: maxCost, time: maxTime, label: "typescriptReviewAgent")
 def typescriptReviewUnderBudget(
   work: string,

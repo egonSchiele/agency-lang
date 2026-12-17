@@ -88,10 +88,9 @@ once.
    "no answer".
 2. **A trip, and a value reached the guard.** That value, as a success.
    A draft that reaches the guard is the backup answer: that is what
-   `saveDraft` is for, and the agent prompts promise it ("the most recent
-   draft is what the caller receives"). The value can be a finished
-   answer, such as the last attempt `revise` saved, or a draft the model
-   saved halfway through. A string gets one line appended:
+   `saveDraft` is for. The value is usually a finished answer, such as the
+   last attempt `revise` saved. It can be a draft a model saved halfway
+   through, when a caller gave the agent `saveDraft` in `extraTools`. A string gets one line appended:
    `[researcherAgent: the time budget ran out, so this answer may be unfinished or unchecked. It is the best answer so far.]`
 3. **A trip, and nothing reached the guard.** A failure naming the
    budget, "its time budget of 30m ran out", with
@@ -123,33 +122,21 @@ result travels to the guard by the ordinary salvage rules
 through, a `finalize` hands its return value up, and an assignment without
 a `finalize` drops it.
 
-When the model calls the `saveDraft` tool, the draft is filed on the frame
-running the `llm()` call (`tests/agency/guards/savedraft-tool-basic.agency`).
-So an agent whose inner def ends in `return llm(...)` passes the model's
-draft to the guard when its body returns that call, directly or from
-inside a `thread` block:
+**No stdlib agent gives its model `saveDraft`.** They all did until
+December 2026. Models called it alone in a response, so each save cost a
+model round, and one reviewer saved its finished review 15 times in a row.
+An agent whose budget runs out now returns a failure, or no findings from a
+reviewer that fails open, unless its code saved something:
 
-- **The oracle, the explorer, and the Agency researcher** return
-  `consider(...)`, `survey(...)`, or `answer(...)`.
-- **The coding, data, expert, and Agency expert agents** return their
-  inner call from inside their `thread` block.
 - **The planner** saves its summary after each step with `saveDraft`, in
   the decorated body itself.
-- **The researcher** returns `researchLoop(...)`, which returns
-  `revise(...)`. `revise`'s `finalize` hands back the last completed
-  attempt, or, before any attempt completes, the draft the unfinished
-  attempt saved (`stdlib/strategy.agency`).
-
-- **The reviewers and verifiers** (`reviewAgent`, `typescriptReviewAgent`,
-  `agencyReviewAgent`, `verifierAgent`, `agencyVerifierAgent`) return
-  their judge call from inside the thread in their inner def, so the
-  findings the model saved come back after a trip. Their prompts tell the
-  model to save its findings as it goes for this reason.
+- **The researcher** saves its answer once it has one.
 - **`agencyCodingAgent`** returns `generateLoop(...)`, which returns
   `revise(...)`, from inside its thread.
 - **The writing reviewer** runs its cuts and tics passes first, in a
-  `parallel` block, then the main pass on its own, with a `finalize` that
-  hands up the main pass's saved findings and the side passes' findings.
+  `parallel` block, then the main pass on its own. When the budget runs
+  out during the main pass, its `finalize` returns null, so the trip is a
+  failure and the side passes' findings are dropped.
   The main pass cannot run inside the `parallel` block: a `parallel` arm is
   a `fork` branch, which drops its partial result, and a trip inside an arm
   also skips the enclosing def's `finalize`
@@ -169,17 +156,10 @@ through unchanged.
 
 **A review with nothing saved is not a clean pass.** The reviewers fail
 open by default: a review that could not run, including one whose budget
-ran out before the model saved any findings, returns no findings. A check
+ran out, returns no findings. A check
 that reads "no findings" as "accepted" would then report an unreviewed
 answer as reviewed. So the loop that acts on a review calls it with
 `failOpen: false`: the writing rewrite (`docs/dev/agents/writing-rewrite-agent.md`).
-
-**A review cut short is not a clean pass either.** A reviewer whose budget
-runs out after it saved some findings hands back findings for the points
-it reached, and nothing in them marks the rest as unchecked. So
-`reviewAgent` passes `keepDraft: failOpen` to its guard: with
-`failOpen: false` the trip is a failure naming the budget, with the saved
-findings in its data as `draft`.
 
 **The coordinator's research call fails on a budget trip.** `researchAgent`
 (`stdlib/agents/brains/coordinator/research.agency`)
@@ -190,19 +170,6 @@ passes `keepDraft: false` to `researcherAgent` and
 `agencyResearcherAgent`. A trip is then a failure: the handoff hands back
 with "stopped before finishing", and the coordinator says what is
 unfinished from the work above.
-
-**The agent's researchers are not offered `saveDraft`.** The failure
-above carries the draft in its data, and nothing in the agent reads it:
-`replyText` and the tool loop show only the message. A model often calls
-`saveDraft` alone in a response, so each call would be a model round that
-buys nothing. `researchAgent` passes `offerSaveDraft: false` to both
-researchers, which then leave `saveDraft` out of their tools
-(`draftTools(offerSaveDraft)` in `stdlib/agents/lib/toolkits.agency`).
-A caller that reads `draft` from the failure leaves `offerSaveDraft` at
-its default, true. The researcher then adds `SAVE_DRAFT_HINT` as a system
-message with `expires: "llmCall"`, so the instruction leaves the thread
-with the call that offered the tool. A second call on the same thread
-with `offerSaveDraft: false` is not told to use a tool it lacks.
 
 **Known gap: a trip during `sleep()` bypasses the handler** (ticket
 ADI-137). A time guard that fires while `sleep()` is running cancels the

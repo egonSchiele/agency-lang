@@ -14,3 +14,12 @@ node main() {
 node disabled() {
   return llm("use the tool", { tools: [probe], maxRepeatedToolCalls: 0 })
 }
+
+// saveDraft is run by the loop itself, not dispatched like `probe`.
+node drafts() {
+  return llm("save as you go", { tools: [saveDraft] })
+}
+
+node draftsDisabled() {
+  return llm("save as you go", { tools: [saveDraft], maxRepeatedToolCalls: 0 })
+}

@@ -62,10 +62,13 @@ import {
   computeGateVerdict,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
   markupArgument,
+  isRepeatedTooOften,
   noteRepeat,
   refusalMessage,
   runnableHandoffs,
   repeatKey,
+  repeatedCallMessage,
+  repeatsBefore,
   resetRepeat,
   configOffered,
   pastRoundCap,
@@ -1254,51 +1257,6 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           round >= roundLimit,
         );
 
-        // Ordered interception (partials-ergonomics spec Part 2):
-        // intrinsic calls run inline at their call-list position, so
-        // two saves in one round apply in list order BY CONSTRUCTION
-        // (`for...of`, not `forEach` — async forEach callbacks are not
-        // awaited in order). The stack here is [..., owner, runPrompt]
-        // (setupFunction pushed our frame), so setSavedDraft's
-        // callerFrame() write lands on the owner, same as the def
-        // path. Below the cap, intrinsics deliberately ignore
-        // maxToolCallRounds and removedTools. The ack rides the LIVE thread; the next
-        // interrupt-path checkpoint's snapshotMessages() captures it —
-        // do NOT add a redundant snapshot here. (A lost ack would be a
-        // dangling tool_use, which real providers reject.)
-        for (const { toolCall, callIndex, intrinsic } of intrinsicCalls) {
-          const callSlug = `${callIndex}_${toolCall.id}`;
-          await pr.beforeToolCall(`round.${round}.tool.${callSlug}`, toolCall);
-          await pr.step(`round.${round}.tool.${callSlug}.intrinsic`, () =>
-            runIntrinsicCall({
-              run,
-              intrinsic,
-              toolCall,
-              stateStack,
-              draftSchema: args.draftSchema,
-              statelogClient: run.log,
-              ctx,
-              model: clientConfig.model,
-              messages,
-              round,
-            }),
-          );
-        }
-
-        // Tool calls in one round run concurrently via pr.parallel. Each
-        // tool gets its own BranchRunner. If any branch's `step` returns
-        // interrupts, sibling branches still run to completion; pr.parallel
-        // batches the collected interrupts, stamps ONE shared checkpoint,
-        // and throws PromptBailout — bailout is caught at the outer try.
-        //
-        // `removedTools` and `toolErrorCounts` use eventually-consistent
-        // semantics across branches (strategy B in the plan): same-round
-        // removal is best-effort and removals always take effect from the
-        // NEXT round (the .filter() after this parallel call). The
-        // rejection counters share these semantics: outcomes apply in
-        // branch-completion order, so a same-round mix of rejections and
-        // approvals of ONE tool near the removal limit is best-effort too.
-
         // Resolved from the STABLE full list, not toolFunctions: on
         // resume, runPrompt entry rebuilds toolFunctions without the
         // names in removedTools, and a call that legitimately started
@@ -1322,6 +1280,73 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           maxToolCallRounds: roundLimit,
           maxRepeatedToolCalls,
         });
+
+        // Ordered interception (partials-ergonomics spec Part 2):
+        // intrinsic calls run inline at their call-list position, so
+        // two saves in one round apply in list order BY CONSTRUCTION
+        // (`for...of`, not `forEach` — async forEach callbacks are not
+        // awaited in order). The stack here is [..., owner, runPrompt]
+        // (setupFunction pushed our frame), so setSavedDraft's
+        // callerFrame() write lands on the owner, same as the def
+        // path. Below the cap, intrinsics deliberately ignore
+        // maxToolCallRounds and removedTools. They get the same check for
+        // repeated calls as every other tool. The ack rides the LIVE thread; the next
+        // interrupt-path checkpoint's snapshotMessages() captures it —
+        // do NOT add a redundant snapshot here. (A lost ack would be a
+        // dangling tool_use, which real providers reject.)
+        for (const { toolCall, callIndex, intrinsic } of intrinsicCalls) {
+          const callSlug = `${callIndex}_${toolCall.id}`;
+          const invocationKey = `round.${round}.tool.${callSlug}.intrinsic`;
+          const { callKey } = gateInputFor(toolCall);
+          // Decided once and saved, like the gate's verdicts below: the
+          // streak changes as calls run, so a resumed pass could decide
+          // differently.
+          self.runnerState.repeatedIntrinsics ??= {};
+          self.runnerState.repeatedIntrinsics[invocationKey] ??= isRepeatedTooOften(
+            gateState(),
+            callKey,
+          );
+          if (self.runnerState.repeatedIntrinsics[invocationKey]) {
+            await pr.step(`${invocationKey}.repeated`, async () => {
+              const repeats = repeatsBefore(repeatStreak, callKey);
+              pushToolNotice(repeatedCallMessage(toolCall.name, repeats), toolCall);
+              resetRepeat(repeatStreak);
+            });
+            continue;
+          }
+          await pr.beforeToolCall(`round.${round}.tool.${callSlug}`, toolCall);
+          // The run and its count are one step, so a resume repeats neither.
+          await pr.step(invocationKey, async () => {
+            const ack = await runIntrinsicCall({
+              run,
+              intrinsic,
+              toolCall,
+              stateStack,
+              draftSchema: args.draftSchema,
+              statelogClient: run.log,
+              ctx,
+              model: clientConfig.model,
+              messages,
+              round,
+            });
+            noteRepeat(repeatStreak, callKey, ack);
+          });
+        }
+
+        // Tool calls in one round run concurrently via pr.parallel. Each
+        // tool gets its own BranchRunner. If any branch's `step` returns
+        // interrupts, sibling branches still run to completion; pr.parallel
+        // batches the collected interrupts, stamps ONE shared checkpoint,
+        // and throws PromptBailout — bailout is caught at the outer try.
+        //
+        // `removedTools` and `toolErrorCounts` use eventually-consistent
+        // semantics across branches (strategy B in the plan): same-round
+        // removal is best-effort and removals always take effect from the
+        // NEXT round (the .filter() after this parallel call). The
+        // rejection counters share these semantics: outcomes apply in
+        // branch-completion order, so a same-round mix of rejections and
+        // approvals of ONE tool near the removal limit is best-effort too.
+
         await pr.step(`round.${round}.runnableHandoffs`, async () => {
           self.runnerState.runnableHandoffs ??= {};
           self.runnerState.runnableHandoffs[round] = runnableHandoffs(

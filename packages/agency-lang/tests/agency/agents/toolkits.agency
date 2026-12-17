@@ -10,7 +10,6 @@ import {
   agencyDocTools,
   agencyCodeTools,
   spillTools,
-  draftTools,
   jobTools,
  } from "std::agents/lib/toolkits"
 import { coordinatorTools } from "std::agents/brains/coordinator"
@@ -206,13 +205,6 @@ def noBundleHasDuplicateNames(): boolean {
     }
   }
   return true
-}
-
-// An agent whose draft nobody reads offers no saveDraft.
-def draftToolsFollowOffer(): boolean {
-  const offered = map(draftTools(true), \tool -> tool.name)
-  const offeredOne = offered.length == 1 && offered[0] == "saveDraft"
-  return offeredOne && draftTools(false).length == 0
 }
 
 // The wikipedia tools must not advertise a bare `search`, which collides with
@@ -431,7 +423,6 @@ node main() {
     writableIsASupersetOfReadOnly: writableIsASupersetOfReadOnly(),
     readOnlyGitIsTheReadHalfOfGitTools: readOnlyGitIsTheReadHalfOfGitTools(),
     noBundleHasDuplicateNames: noBundleHasDuplicateNames(),
-    draftToolsFollowOffer: draftToolsFollowOffer(),
     wikipediaToolsAreRenamed: wikipediaToolsAreRenamed(),
     docsToolsHaveStableNames: docsToolsHaveStableNames(),
     fileAndShellToolsAreCwdBound: fileAndShellToolsAreCwdBound(),

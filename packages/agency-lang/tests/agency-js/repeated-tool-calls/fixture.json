@@ -4,5 +4,10 @@
   "refusalNamesCall": true,
   "markupRefused": true,
   "markupNeverRan": true,
-  "unguardedRan": 5
+  "unguardedRan": 5,
+  "draftsSaved": 4,
+  "draftRefusals": 1,
+  "fourthDraftWasRefused": true,
+  "changedDraftsSaved": 5,
+  "unguardedDraftsSaved": 5
 }

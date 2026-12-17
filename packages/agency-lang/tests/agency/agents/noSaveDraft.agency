@@ -1,0 +1,79 @@
+// No stdlib agent gives its model `saveDraft`, or tells it to call it.
+// Each agent runs against scripted replies, and the callback reads what its
+// model was sent. An agent that made no call would pass without being
+// checked, so it is reported too.
+import { agencyCodingAgent } from "std::agents/agency/coding"
+import { agencyExpertAgent } from "std::agents/agency/expert"
+import { agencyResearcherAgent } from "std::agents/agency/researcher"
+import { agencyReviewAgent } from "std::agents/agency/review"
+import { agencyVerifierAgent } from "std::agents/agency/verifier"
+import { codingAgent } from "std::agents/coding"
+import { dataAgent } from "std::agents/data"
+import { expertAgent } from "std::agents/expert"
+import { explorerAgent } from "std::agents/explorer"
+import { oracleAgent } from "std::agents/oracle"
+import { plannerAgent } from "std::agents/planner"
+import { researcherAgent } from "std::agents/researcher"
+import { reviewAgent } from "std::agents/review"
+import { typescriptReviewAgent } from "std::agents/typescript/review"
+import { verifierAgent } from "std::agents/verifier"
+import { writingReviewAgent } from "std::agents/writing/review"
+
+// The Agency coder reads the language reference, which lists the function
+// for the programs it writes.
+static const LANGUAGE_REFERENCE = "- Model calls: `llm`, `saveDraft`"
+
+let calls = 0
+let problems: string[] = []
+let running = ""
+
+callback("onLLMCallStart") as data {
+  calls = calls + 1
+  for (offered in data.tools) {
+    if (offered.name == "saveDraft") {
+      problems.push("${running} offers saveDraft")
+    }
+  }
+  for (msg in data.messages) {
+    const text: string = "${msg.content}"
+    const instructions = text.replace(LANGUAGE_REFERENCE, "")
+    if (msg.role == "system" && instructions.includes("saveDraft")) {
+      problems.push("${running} is told about saveDraft")
+    }
+  }
+}
+
+static const SOURCE = "node main() {\n  return 1\n}"
+
+def check(name: string, run: () -> any) {
+  running = name
+  calls = 0
+  thread {
+    handle {
+      run()
+    } with approve
+  }
+  if (calls == 0) {
+    problems.push("${name} made no call")
+  }
+}
+
+node main(): string[] {
+  check("coding", \ -> codingAgent("say hi"))
+  check("data", \ -> dataAgent("say hi"))
+  check("expert", \ -> expertAgent("say hi"))
+  check("explorer", \ -> explorerAgent("say hi"))
+  check("oracle", \ -> oracleAgent("say hi"))
+  check("planner", \ -> plannerAgent("say hi"))
+  check("researcher", \ -> researcherAgent("say hi"))
+  check("review", \ -> reviewAgent("hi", "say hi"))
+  check("verifier", \ -> verifierAgent("say hi"))
+  check("agency/coding", \ -> agencyCodingAgent("say hi"))
+  check("agency/expert", \ -> agencyExpertAgent("say hi"))
+  check("agency/researcher", \ -> agencyResearcherAgent("say hi"))
+  check("agency/review", \ -> agencyReviewAgent(SOURCE, "return 1"))
+  check("agency/verifier", \ -> agencyVerifierAgent(SOURCE, "return 1"))
+  check("typescript/review", \ -> typescriptReviewAgent("const a = 1", "say hi"))
+  check("writing/review", \ -> writingReviewAgent("Hi.", "say hi"))
+  return problems
+}

@@ -68,9 +68,11 @@ export function keepToolCalls(
     thread.removeAt(index);
     return;
   }
-  // The reasoning that led to the text stays with it, so smoltalk can send
-  // it back to the model that made it.
-  thread.replaceAt(index, smoltalk.assistantMessage(text, { reasoning: carrier.reasoning }));
+  // The reasoning that led to the text stays with it, and so do the text's
+  // label and the notes before it, so smoltalk can send them back to the
+  // model that made them.
+  const { reasoning, commentary, phase } = carrier;
+  thread.replaceAt(index, smoltalk.assistantMessage(text, { reasoning, commentary, phase }));
 }
 
 function hasAssistantTurn(messages: MessageThread): boolean {

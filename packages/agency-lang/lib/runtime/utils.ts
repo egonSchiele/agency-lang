@@ -1,3 +1,4 @@
+import { z } from "zod";
 import * as smoltalk from "smoltalk";
 import type { PromptResult, ToolCallJSON } from "smoltalk";
 import { color } from "@/utils/termcolors.js";
@@ -68,8 +69,9 @@ function warnUnserializableReplyField(
  *  completion carried beyond its text rides on it, where `lastReply()` in
  *  std::thread reads it back: thinking, usage, cost, and a provider's extras
  *  such as a decision model's answers. The reasoning record rides on it too,
- *  so smoltalk can send it back to the model that produced it. Each of
- *  thinking, logprobs, usage, cost, and the reasoning record goes through
+ *  so smoltalk can send it back to the model that produced it, and so do the
+ *  progress notes the model wrote before its answer. Each of these but the
+ *  provider's extras goes through
  *  {@link serializableExtra} so a shape that would not survive smoltalk's
  *  fromJSON on restore is dropped rather than left to break a checkpoint. An
  *  unset `toolCalls` serializes exactly as an omitted one. */
@@ -99,6 +101,12 @@ export function buildReplyMessage(
       smoltalk.ReasoningRecordSchema,
       warn("reasoning"),
     ),
+    commentary: serializableExtra(
+      completion.commentary,
+      z.array(z.string()),
+      warn("progress notes"),
+    ),
+    phase: serializableExtra(completion.phase, smoltalk.MessagePhaseSchema, warn("phase")),
     rawData: completion.rawData,
   });
 }

@@ -11,9 +11,8 @@ prompt or its tools reaches all of them.
 The system prompt starts with `CODING_RULES` from
 `std::agents/lib/toolkits`: one sentence and five rules about which tool to
 use for what. The agent's minimal brain uses the same text. After it comes
-a hint for each tool that goes unused without one:
-`PROGRESS_NOTE` (a sentence beside each tool call, which the agent's trace
-prints) and `SAVE_DRAFT_HINT` (`saveDraft`).
+`PROGRESS_NOTE`, which asks for a sentence beside each tool call. The
+agent's trace prints it.
 
 Every rule in the prompt is sent with every request, and rules have not
 bought correct answers when measured. On SWE-bench Verified, a prompt

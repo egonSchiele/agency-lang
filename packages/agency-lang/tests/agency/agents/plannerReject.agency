@@ -11,3 +11,18 @@ node rejectReturnsRejectedWithoutRunning(): boolean {
   const result = runApproved("t", "plan outline", "export node main() { return 1 }", state) with reject
   return result.summary =~ re/rejected/ && result.done
 }
+
+const PLAN_STATE = { summary: "", done: false, extra: "", fileLimits: null }
+
+// The plan ran and the check passed.
+node verifiedPlanSaysSo(): string {
+  const result = runApproved("t", "plan", "export node main() { return 1 }", PLAN_STATE) with approve
+  return result.summary
+}
+
+// The plan ran and the check failed to finish. The summary must not say
+// the plan was verified, and the plan is not run again.
+node unfinishedCheckIsNotVerified(): any[] {
+  const result = runApproved("t", "plan", "export node main() { return 1 }", PLAN_STATE) with approve
+  return [result.summary.includes("was not verified"), result.done]
+}

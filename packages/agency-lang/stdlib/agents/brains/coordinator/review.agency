@@ -43,6 +43,7 @@ export def reviewAgent(settings: AgentSettings, userMsg: string, agencyTask: boo
       context: settings.context,
       model: settings.model,
       provider: settings.provider,
+      failOpen: false,
     )
     return renderFeedback(general)
   }
@@ -51,6 +52,8 @@ export def reviewAgent(settings: AgentSettings, userMsg: string, agencyTask: boo
 
 // Every review of Agency code here goes through this. Without a task the
 // reviewer reports only parse and type errors, so it always gets one.
+// `failOpen: false`, so a review that did not finish is not reported as one
+// that found no problems.
 def reviewAgencySource(
   settings: AgentSettings,
   source: string,
@@ -67,6 +70,7 @@ def reviewAgencySource(
     model: settings.model,
     provider: settings.provider,
     dir: dir,
+    failOpen: false,
   )
 }
 

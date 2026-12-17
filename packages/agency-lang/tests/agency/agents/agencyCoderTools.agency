@@ -200,6 +200,21 @@ node reviewOfAMissingFileFails(): any[] {
   return [isFailure(result), calls.length]
 }
 
+// The judge's call fails, so nothing judged the file. That must not read as
+// "No problems found."
+node unfinishedReviewIsNotClean(): any[] {
+  const dir = seed("unfinished")
+  const result = reviewAgencyFile(settingsWith([]), join(dir, "solution.agency")) with approve
+  return [isFailure(result), textOf(result).includes("No problems found.")]
+}
+
+// The type error is reported even though the judge's call fails.
+node typeErrorSurvivesAnUnfinishedReview(): boolean {
+  const dir = seed("bad-unfinished")
+  const result = reviewAgencyFile(settingsWith([]), join(dir, "bad.agency")) with approve
+  return textOf(result).includes("Error: ")
+}
+
 // The reviewer judges pasted Agency code too. It used to be given no task,
 // and reported only parse and type errors.
 node pastedAgencyCodeIsJudged(): string {

@@ -50,6 +50,9 @@ export type StreamSource = {
 /** What a streamed chunk carries. */
 export type StreamEvent =
   | { type: "text"; text: string }
+  /** Text of a progress note the model writes before its answer, between a
+   *  provider's own web searches. OpenAI's Responses API only. */
+  | { type: "commentary"; text: string }
   | { type: "tool_call"; toolCall: ToolCallJSON }
   | { type: "done"; result: PromptResult }
   | { type: "error"; error: any };

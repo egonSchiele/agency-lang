@@ -9,8 +9,8 @@ The verifier checks the returned value and can inspect files the program
 created. A program that cannot run produces an error finding.
 Use `agencyReviewAgent` to check source without executing it.
 
-A stopped run may return saved partial findings. A failed judgment returns
-no findings, so an empty list alone does not prove the program passed.
+A failed judgment, or one the budget stopped, returns no findings, so an
+empty list alone does not prove the program passed.
 
 ## Functions
 
@@ -71,4 +71,4 @@ Run an Agency program and judge its result against a task.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/verifier.agency#L100))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/verifier.agency#L99))

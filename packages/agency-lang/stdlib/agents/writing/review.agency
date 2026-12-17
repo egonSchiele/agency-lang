@@ -7,7 +7,6 @@ import {
 import {
   readOnlyFileTools,
   writableFileTools,
-  SAVE_DRAFT_HINT,
  } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
 import { FileLimits } from "std::index"
@@ -22,8 +21,9 @@ Pass prose or a request naming files. The reviewer reports findings and
 can apply edits when the request explicitly asks for them. Separate passes
 look for unnecessary passages, verbal tics, and readability problems.
 
-By default, a failed review returns no findings. Pass `failOpen: false` to
-receive failures. A budget stop may still return saved partial findings.
+By default, a failed review returns no findings, and one the budget stopped
+returns the findings of the passes that finished. Pass `failOpen: false` to
+get a failure instead.
 */
 
 optimize static const systemPrompt = """You review prose for readability and for whether it reliably communicates the facts this reader needs. Spelling and grammar checkers run separately; your role is the judgment layer — find prose that is technically correct but that will mislead, slow, or fail this reader.
@@ -49,7 +49,7 @@ How to review, stepwise:
 6. Do not invent errors or facts. Rewrites should preserve the original facts; if you must add a fact to make the text actionable, mark that rewrite advisory and call out the added fact.
 7. A clean verdict is a fine outcome. Never pad findings with generic advice. Always offer one concrete rewrite for each substantive finding.
 
-Keep each finding short, factual, and actionable: quote the passage, name the principle, and give one concrete fix. ${SAVE_DRAFT_HINT}"""
+Keep each finding short, factual, and actionable: quote the passage, name the principle, and give one concrete fix."""
 
 // The cuts pass: one question of every part of the text, does this reader
 // need it. Returns cuts only, never rewrites.
@@ -394,13 +394,12 @@ explicitly asks you to apply the fixes; when it does, apply them with the
 edit tool, one finding at a time, and still return the findings you applied.
 Return a list of feedback items.
 """
-  // Return position so a model saveDraft propagates as partial findings.
   return llm(
     prompt,
     llmOptions(
       model: model,
       provider: provider,
-      tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft]),
+      tools: buildTools(fileLimits).concat(extraTools),
     ),
   )
 }
@@ -431,7 +430,7 @@ export def writingReviewAgent(
   @param provider - Provider for the model override, ignored when model is empty.
   @param session - Name a conversation for the main review, or "" for an isolated thread.
   @param extraTools - Tools added to the main review only.
-  @param failOpen - False returns review failures, while saved partial findings can still succeed.
+  @param failOpen - False makes a failed or unfinished review return a failure instead of the findings it has.
   @param fileLimits - File limits bound on the file tools, or null for none.
   """
   const captured = writingReviewUnderBudget(
@@ -444,6 +443,7 @@ export def writingReviewAgent(
     session: session,
     extraTools: extraTools,
     fileLimits: fileLimits,
+    failOpen: failOpen,
     maxCost: maxCost,
     maxTime: maxTime,
   )
@@ -458,9 +458,9 @@ export def writingReviewAgent(
 // passes run first, in parallel, each with its own short prompt, so the
 // main prompt carries misreadings only. The main pass runs after them and
 // on its own: a draft saved inside a parallel arm never reaches the guard,
-// and a trip inside one skips this def's finalize. Here the assignment
-// binds the findings the model saved into `items`, and the finalize hands
-// them up when the budget runs out.
+// and a trip inside one skips this def's finalize. No built-in tool saves a
+// draft. When one in `extraTools` does, the assignment binds it into
+// `items`, and the finalize hands it up when the budget runs out.
 @guarded(cost: maxCost, time: maxTime, label: "writingReviewAgent")
 def writingReviewUnderBudget(
   text: string,
@@ -472,6 +472,7 @@ def writingReviewUnderBudget(
   session: string,
   extraTools: any[],
   fileLimits: FileLimits | null,
+  failOpen: boolean,
   maxCost: number,
   maxTime: number,
 ): Result<Feedback[]> {
@@ -510,14 +511,13 @@ def writingReviewUnderBudget(
   }
   return [...items, ...cuts, ...tics]
 
-  // The budget ran out during the main pass: the findings the model saved,
-  // with the side passes' findings. Null when it saved none, so the guard
-  // reports the stop.
+  // The budget ran out during the main pass. `items` is null when no draft
+  // was saved. Returning null makes the guard report the stop.
   finalize {
-    if (items == null) {
+    if (!failOpen) {
       return null
     }
-    return [...items, ...cuts, ...tics]
+    return [...(items ?? []), ...cuts, ...tics]
   }
 }
 

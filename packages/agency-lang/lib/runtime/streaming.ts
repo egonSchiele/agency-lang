@@ -85,7 +85,8 @@ async function consumeStream(
   for await (const chunk of completion) {
     switch (chunk.type) {
       case "text":
-        await deliver({ type: "text", text: chunk.text });
+      case "commentary":
+        await deliver({ type: chunk.type, text: chunk.text });
         break;
       case "tool_call":
         toolCalls.push(chunk.toolCall);

@@ -1,6 +1,6 @@
 import { hostedSearchTools, searchTools } from "std::agents/lib/search"
 import { AGENT_SPILL_OVER, llmOptions, withContext } from "std::agents/lib/shared"
-import { limited, webTools, spillTools, draftTools, PROGRESS_NOTE, SAVE_DRAFT_HINT } from "std::agents/lib/toolkits"
+import { limited, webTools, spillTools, PROGRESS_NOTE } from "std::agents/lib/toolkits"
 import { guarded } from "std::decorators"
 import { FileLimits } from "std::index"
 import { agentSkill } from "std::skills"
@@ -23,8 +23,7 @@ if that follow-up is blank. No separate reviewer checks the answer.
 As an LLM tool, this handoff continues the caller's conversation. From code,
 use a `thread` block to isolate the research. `keepDraft: false` makes a
 budget stop a failure even when a draft is available. The draft is then in
-the failure's data as `draft`. Pass `offerSaveDraft: false` as well when
-nothing reads that draft, so the model spends no rounds saving one.
+the failure's data as `draft`.
 
 The model reports progress in a sentence beside each tool call, and
 nothing prints it by default. `std::agents/lib/toolkits` shows the
@@ -87,7 +86,6 @@ def research(
   model: string,
   provider: string,
   extraTools: any[],
-  offerSaveDraft: boolean,
   fileLimits: FileLimits | null,
 ): Result<string> {
   const researchTools = buildTools(fileLimits)
@@ -104,19 +102,15 @@ def research(
       }
     }
   }
-  // The instruction goes with the tool. It expires with this llm() call,
-  // so a later call on the same thread that does not offer saveDraft is
-  // not told to use it.
-  if (offerSaveDraft) {
-    systemMessage(SAVE_DRAFT_HINT.trim(), label: "save-draft-hint", expires: "llmCall")
-  }
   const question = withContext(task: task, context: context)
-  let answer: any = llm(
+  // `string` asks the model for plain text. `any` would ask for JSON, and
+  // accept a reply that is not.
+  const reply: string = llm(
     question,
     llmOptions(
       model: model,
       provider: provider,
-      tools: [...researchTools, ...extraTools, ...draftTools(offerSaveDraft)],
+      tools: [...researchTools, ...extraTools],
       spillToolResultsOver: AGENT_SPILL_OVER,
       hostedTools: hostedSearchTools(model, provider),
       // A research run is many searches and fetches; the default ten
@@ -124,6 +118,8 @@ def research(
       maxToolCallRounds: 30
     ),
   )
+  // `any`, so the failure checks below can return it as a failure.
+  let answer: any = reply
   // A failed call, such as replies the output limit kept cutting off, is
   // passed on. It is not an empty answer to ask for again.
   if (isFailure(answer)) {
@@ -156,7 +152,6 @@ export handoff def researcherAgent(
   extraTools: any[] = [],
   history: ThreadMessage[] = [],
   keepDraft: boolean = true,
-  offerSaveDraft: boolean = true,
   fileLimits: FileLimits | null = null,
 ): Result<string> {
   """
@@ -172,12 +167,11 @@ export handoff def researcherAgent(
   @param provider - Provider for the model override, ignored when model is empty.
   @param extraTools - Extra tools to offer the LLM, appended to the built-in set
   @param keepDraft - False returns a budget failure even when a draft was saved.
-  @param offerSaveDraft - False keeps `saveDraft` out of the model's tools, for a caller that never reads the draft.
   @param fileLimits - File limits bound on the read tool, or null for none
   """
 
-  // Return position: when the budget runs out, the draft the research
-  // pass saved reaches the guard and comes back as the result.
+  // Return position: the answer `research` saved reaches the guard, so it
+  // comes back even if the budget runs out right after.
   return research(
     task: task,
     context: context,
@@ -185,7 +179,6 @@ export handoff def researcherAgent(
     model: model,
     provider: provider,
     extraTools: extraTools,
-    offerSaveDraft: offerSaveDraft,
     fileLimits: fileLimits,
   )
 }
@@ -234,7 +227,6 @@ node evalMain(input: ResearchEvalInput): string {
       maxTime: 6m,
       // The configuration agency agent runs, so the suite scores it.
       keepDraft: false,
-      offerSaveDraft: false,
     )
   } with researchOnlyHandler
   if (answer is failure(err)) {

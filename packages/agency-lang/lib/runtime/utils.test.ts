@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { AssistantMessage, type PromptResult } from "smoltalk";
 import {
+  buildReplyMessage,
   deepFreeze,
   extractStructuredResponse,
   normalizeModelUsage,
@@ -519,5 +521,26 @@ describe("serializableExtra", () => {
     const kept = serializableExtra(original, anything);
     (original.details[0] as { text: string }).text = "changed";
     expect(kept).toEqual({ details: [{ text: "a" }] });
+  });
+});
+
+describe("buildReplyMessage", () => {
+  const build = (completion: Partial<PromptResult>) =>
+    buildReplyMessage({ output: "It is 26.", toolCalls: [], ...completion }, [], "error", {
+      log: () => undefined,
+    });
+
+  it("keeps the notes a model wrote before its answer, through a checkpoint", () => {
+    const reply = build({ commentary: ["Looking it up."], phase: "final_answer" });
+    const restored = AssistantMessage.fromJSON(JSON.parse(JSON.stringify(reply)));
+    expect(restored.content).toBe("It is 26.");
+    expect(restored.commentary).toEqual(["Looking it up."]);
+    expect(restored.phase).toBe("final_answer");
+  });
+
+  it("drops notes and a label it could not restore", () => {
+    const reply = build({ commentary: [1], phase: "draft" } as any);
+    expect(reply.commentary).toBeUndefined();
+    expect(reply.phase).toBeUndefined();
   });
 });

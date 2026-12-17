@@ -47,10 +47,9 @@ def consult(
   if (threadIsNew()) {
     systemMessage(systemPrompt)
   }
-  // Return position so a model saveDraft propagates as partial guidance.
   return llm(
     "Task:\n${withContext(task: task, context: context)}",
-    llmOptions(model: model, provider: provider, tools: buildTools(fileLimits).concat(extraTools).concat([saveDraft])),
+    llmOptions(model: model, provider: provider, tools: buildTools(fileLimits).concat(extraTools)),
   )
 }
 

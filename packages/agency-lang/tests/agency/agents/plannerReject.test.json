@@ -1,6 +1,47 @@
 {
   "sourceFile": "plannerReject.agency",
   "tests": [
-    { "nodeName": "rejectReturnsRejectedWithoutRunning", "input": "", "expectedOutput": "true", "evaluationCriteria": [{ "type": "exact" }] }
+    { "nodeName": "rejectReturnsRejectedWithoutRunning", "input": "", "expectedOutput": "true", "evaluationCriteria": [{ "type": "exact" }] },
+    {
+      "nodeName": "verifiedPlanSaysSo",
+      "description": "a plan whose check passed is reported as verified",
+      "input": "",
+      "expectedOutput": "\"Plan completed and verified.\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": [
+            "it returns 1"
+          ]
+        },
+        {
+          "return": []
+        }
+      ]
+    },
+    {
+      "nodeName": "unfinishedCheckIsNotVerified",
+      "description": "a plan whose check did not finish is not reported as verified",
+      "input": "",
+      "expectedOutput": "[true, true]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": [
+            "it returns 1"
+          ]
+        }
+      ]
+    }
   ]
 }

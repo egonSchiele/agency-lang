@@ -9,8 +9,9 @@ Pass prose or a request naming files. The reviewer reports findings and
 can apply edits when the request explicitly asks for them. Separate passes
 look for unnecessary passages, verbal tics, and readability problems.
 
-By default, a failed review returns no findings. Pass `failOpen: false` to
-receive failures. A budget stop may still return saved partial findings.
+By default, a failed review returns no findings, and one the budget stopped
+returns the findings of the passes that finished. Pass `failOpen: false` to
+get a failure instead.
 
 ## Types
 
@@ -89,11 +90,11 @@ Review prose for readability and return findings, applying edits only when reque
 | provider | `string` | "" | Provider for the model override, ignored when model is empty. |
 | session | `string` | "" | Name a conversation for the main review, or "" for an isolated thread. |
 | extraTools | `any[]` | [] | Tools added to the main review only. |
-| failOpen | `boolean` | true | False returns review failures, while saved partial findings can still succeed. |
+| failOpen | `boolean` | true | False makes a failed or unfinished review return a failure instead of the findings it has. |
 | fileLimits | `FileLimits \| null` | null | File limits bound on the file tools, or null for none. |
 
 **Returns:** `Result<Feedback[]>`
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L408))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/writing/review.agency#L407))

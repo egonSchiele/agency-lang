@@ -29,6 +29,13 @@ failure. Asking again would hide it.
 The answer is saved with `saveDraft` before it is returned, so a budget
 that runs out after the pass still has it.
 
+## The answer is asked for as plain text
+
+The first call's reply is typed `string`. Typed `any`, the call asks the
+model for `{"response": ...}`. A model that writes a note before its answer
+then sends text that is not JSON, `any` accepts it as it is, and the user
+reads raw JSON with `\n` in place of line breaks.
+
 ## Why there is no grounding review
 
 Do not add a review-and-fix loop back without new evidence. An eval of ten

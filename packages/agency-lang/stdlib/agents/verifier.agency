@@ -1,6 +1,6 @@
 import { Feedback, failOpenFeedback } from "std::agents/lib/feedback"
 import { AGENT_SPILL_OVER, llmOptions } from "std::agents/lib/shared"
-import { limited, readOnlyFileTools, readOnlyGitTools, shellTools, agencyCodeTools, SAVE_DRAFT_HINT } from "std::agents/lib/toolkits"
+import { limited, readOnlyFileTools, readOnlyGitTools, shellTools, agencyCodeTools } from "std::agents/lib/toolkits"
 import { concurrencyPool } from "std::concurrency"
 import { guarded } from "std::decorators"
 import { FileLimits } from "std::index"
@@ -15,8 +15,9 @@ The verifier derives criteria, uses tools to check the work, and returns
 execution tools, so the caller's handlers decide which commands may run.
 Use `reviewAgent` to judge text without running it.
 
-A stopped run may return saved partial findings. A failed verification
-returns no findings, so an empty list alone does not prove the work passed.
+By default, a failed verification, or one the budget stopped, returns no
+findings, so an empty list alone does not prove the work passed. Pass
+`failOpen: false` to get a failure instead.
 */
 
 static const POOL_SIZE = 4
@@ -54,11 +55,10 @@ Method:
    For Agency code there is no `agency` command line here: run a `.test.json` harness with `testFile(file)` and check a source file with `typecheck`. Do not search for an `agency` executable.
 3. A criterion you did NOT computationally verify is itself a gap — report it as one. A near-miss on any numeric constraint is an error: report the actual computed value vs. the requirement (e.g. "Tm difference 6.5°C, limit 5°C").
 
-Never say the artifact "appears" or "should" satisfy something. Run it, measure it, and report a concrete pass/fail per criterion with the numbers.${SAVE_DRAFT_HINT}"""
+Never say the artifact "appears" or "should" satisfy something. Run it, measure it, and report a concrete pass/fail per criterion with the numbers."""
 
 // The judgment call, split out so its declared `Feedback[]` return type
-// flows into `llm` and a model saveDraft propagates as typed partial
-// findings when an outer guard trips.
+// flows into `llm`.
 def judgeCriteria(
   prompt: string,
   model: string,
@@ -71,7 +71,7 @@ def judgeCriteria(
     llmOptions(
     model: model,
     provider: provider,
-    tools: [...buildTools(fileLimits), ...extraTools, saveDraft],
+    tools: [...buildTools(fileLimits), ...extraTools],
     spillToolResultsOver: AGENT_SPILL_OVER,
   ),
   )
@@ -87,10 +87,10 @@ export def verifierAgent(
   session: string = "",
   extraTools: any[] = [],
   fileLimits: FileLimits | null = null,
+  failOpen: boolean = true,
 ): Result<Feedback[]> {
   """
   Check work on disk against task criteria with tools and return findings.
-  A failed verification returns no findings.
 
   @param criteria - Known criteria to check alongside those derived from the task.
   @param maxCost - Cost budget in USD.
@@ -100,8 +100,9 @@ export def verifierAgent(
   @param session - Name a conversation to reuse across calls, or "" for an isolated thread.
   @param extraTools - Tools available to criteria generation and verification.
   @param fileLimits - File limits bound on every file and shell tool, or null for none.
+  @param failOpen - False makes a failed or unfinished verification return a failure instead of no findings.
   """
-  return failOpenFeedback(verifyUnderBudget(
+  const verified = verifyUnderBudget(
     task: task,
     criteria: criteria,
     model: model,
@@ -111,13 +112,15 @@ export def verifierAgent(
     fileLimits: fileLimits,
     maxCost: maxCost,
     maxTime: maxTime,
-  ))
+  )
+  if (failOpen) {
+    return failOpenFeedback(verified)
+  }
+  return verified
 }
 
 // The guarded half of verifierAgent, a def of its own because the exported
-// def post-processes the guard's Result. Return position: when the budget
-// runs out, the findings the model saved reach the guard and come back as
-// the result.
+// def post-processes the guard's Result.
 @guarded(cost: maxCost, time: maxTime, label: "verifierAgent")
 def verifyUnderBudget(
   task: string,

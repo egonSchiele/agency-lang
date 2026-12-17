@@ -90,6 +90,22 @@ describe("handleStreamingResponse", () => {
     expect(second.expectedThread).toBe(first.expectedThread);
   });
 
+  it("a progress note is delivered as commentary, in order with the text", async () => {
+    const seen: StreamData[] = [];
+    const list: StreamChunk[] = [
+      { type: "commentary", text: "I'm checking the docs." },
+      { type: "text", text: "It is 26." },
+      { type: "done", result: DONE },
+    ];
+    await stream({ ctx: listeningCtx(seen), threads: storeWithActiveThread(), list });
+
+    expect(seen).toMatchObject([
+      { type: "commentary", text: "I'm checking the docs." },
+      { type: "text", text: "It is 26." },
+      { type: "done" },
+    ]);
+  });
+
   it("a chunk from a branch carries the branch's thread", async () => {
     const seen: StreamData[] = [];
     const ctx = listeningCtx(seen);

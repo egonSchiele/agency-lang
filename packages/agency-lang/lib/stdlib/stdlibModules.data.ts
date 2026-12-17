@@ -247,8 +247,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "agencyDocToolsBrief",
     "agencyDocs",
     "agencyCodeTools",
-    "memoryTools",
-    "draftTools"
+    "memoryTools"
   ],
   "std::agents/oracle": [
     "buildTools",

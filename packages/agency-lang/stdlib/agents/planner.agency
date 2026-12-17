@@ -3,7 +3,7 @@ import { agencyCodingAgent } from "std::agents/agency/coding"
 import { codingAgent } from "std::agents/coding"
 import { feedbackHasErrors, renderFeedback } from "std::agents/lib/feedback"
 import { llmOptions, withContext } from "std::agents/lib/shared"
-import { readOnlyFileTools, SAVE_DRAFT_HINT, PROGRESS_NOTE } from "std::agents/lib/toolkits"
+import { readOnlyFileTools, PROGRESS_NOTE } from "std::agents/lib/toolkits"
 import { verifierAgent } from "std::agents/verifier"
 import { guarded } from "std::decorators"
 import { getAgentCwd, FileLimits } from "std::index"
@@ -60,7 +60,7 @@ Prefer to DO THE WORK directly: call codingAgent (or researchAgent, or direct to
 
 
 ## Communicating with the user
-${PROGRESS_NOTE}${SAVE_DRAFT_HINT}
+${PROGRESS_NOTE}
 """
 
 static const planExample = """EXAMPLE, compose a worker in a node main. Worker agents return a Result, so unwrap it:
@@ -161,6 +161,17 @@ def completedState(state: PlanState): PlanState {
   }
 }
 
+// The plan ran, so it is not run again: a second run would repeat whatever
+// the first one did. The summary says the check is missing.
+def unverifiedState(state: PlanState, reason: string): PlanState {
+  return {
+    summary: "Plan completed, but its result was not verified: ${reason}",
+    done: true,
+    extra: state.extra,
+    fileLimits: state.fileLimits
+  }
+}
+
 def regenState(state: PlanState, gaps: string): PlanState {
   return {
     summary: state.summary,
@@ -189,7 +200,17 @@ def fallbackState(task: string, state: PlanState): PlanState {
 def judgeAfterRun(task: string, state: PlanState): PlanState {
   // Capped: this runs once per plan attempt inside the planner's budget, and
   // the verifier's own default would let a single check take a fifth of it.
-  const fb = verifierAgent(task: task, maxCost: $5.00, maxTime: 5m, fileLimits: state.fileLimits)
+  // `failOpen: false`, so a check that did not finish is not read as a pass.
+  const fb = verifierAgent(
+    task: task,
+    maxCost: $5.00,
+    maxTime: 5m,
+    fileLimits: state.fileLimits,
+    failOpen: false,
+  )
+  if (fb is failure(reason)) {
+    return unverifiedState(state, reason)
+  }
   return if feedbackHasErrors(fb) then regenState(state, renderFeedback(fb)) else completedState(state)
 }
 
@@ -283,7 +304,7 @@ export def plannerAgent(
         llmOptions(
         model: model,
         provider: provider,
-        tools: [...buildTools(fileLimits), ...extraTools, saveDraft],
+        tools: [...buildTools(fileLimits), ...extraTools],
       ),
       )
     }

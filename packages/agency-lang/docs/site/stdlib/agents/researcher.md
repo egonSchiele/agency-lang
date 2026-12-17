@@ -12,8 +12,7 @@ if that follow-up is blank. No separate reviewer checks the answer.
 As an LLM tool, this handoff continues the caller's conversation. From code,
 use a `thread` block to isolate the research. `keepDraft: false` makes a
 budget stop a failure even when a draft is available. The draft is then in
-the failure's data as `draft`. Pass `offerSaveDraft: false` as well when
-nothing reads that draft, so the model spends no rounds saving one.
+the failure's data as `draft`.
 
 The model reports progress in a sentence beside each tool call, and
 nothing prints it by default. `std::agents/lib/toolkits` shows the
@@ -37,7 +36,7 @@ export type ResearchEvalInput = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L216))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L209))
 
 ## Functions
 
@@ -61,7 +60,7 @@ Return the researcher's source lookup and communication tools.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L47))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L46))
 
 ### researcherAgent
 
@@ -77,7 +76,6 @@ researcherAgent(
   extraTools: any[] = [],
   history: ThreadMessage[] = [],
   keepDraft: boolean = true,
-  offerSaveDraft: boolean = true,
   fileLimits: FileLimits | null = null,
 ): Result<string>
 ```
@@ -98,7 +96,6 @@ Answer a research question from web and Wikipedia sources and return a
 | extraTools | `any[]` | [] | Extra tools to offer the LLM, appended to the built-in set |
 | history | `ThreadMessage[]` | [] | Prior messages, oldest first, used only when the active thread is empty. |
 | keepDraft | `boolean` | true | False returns a budget failure even when a draft was saved. |
-| offerSaveDraft | `boolean` | true | False keeps `saveDraft` out of the model's tools, for a caller that never reads the draft. |
 | fileLimits | `FileLimits \| null` | null | File limits bound on the read tool, or null for none |
 
 **Returns:** `Result<string>`
@@ -107,4 +104,4 @@ Answer a research question from web and Wikipedia sources and return a
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L149))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/researcher.agency#L145))

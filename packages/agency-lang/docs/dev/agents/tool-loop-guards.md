@@ -165,6 +165,14 @@ then starts a fresh streak. The guard applies to every tool regardless of
 its `idempotent` or `destructive` markers: the signal is "same input, same
 output, asked again, with nothing in between", not the tool's nature.
 
+`saveDraft` gets the same check. The loop runs it inline rather than as a
+dispatched call, so it does not pass through the gate: the loop asks
+`isRepeatedTooOften` itself, and counts the save in the step that runs it.
+The refused save is a copy of the draft already saved, so nothing is lost.
+Its count is a streak of its own, `self.intrinsicRepeatStreak`. A model that
+saves a draft beside every `read` would otherwise reset the count for `read`
+each time, and the repeated `read` would never be refused.
+
 Setting: `llm(..., { maxRepeatedToolCalls: n })` per call,
 `setLlmOptions({ maxRepeatedToolCalls: n })` per branch; `0` disables.
 The streak lives on the runPrompt frame as `self.repeatStreak`. `noteRepeat`

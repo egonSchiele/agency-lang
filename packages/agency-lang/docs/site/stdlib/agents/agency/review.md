@@ -60,11 +60,11 @@ agencyReviewAgent(
   extraTools: any[] = [],
   dir: string = "",
   strict: boolean = false,
+  failOpen: boolean = true,
 ): Result<Feedback[]>
 ```
 
 Check Agency source for parse and type errors, and review it against a task when given.
-  A failed LLM review contributes no findings.
 
 **Parameters:**
 
@@ -81,6 +81,7 @@ Check Agency source for parse and type errors, and review it against a task when
 | extraTools | `any[]` | [] | Tools added to the LLM review. |
 | dir | `string` | "" | Base directory for the source's relative imports. |
 | strict | `boolean` | false | True uses the name checks applied during sandboxed compilation. |
+| failOpen | `boolean` | true | False makes a failed or unfinished task review return a failure, unless the parse and type checks found errors. |
 
 **Returns:** `Result<Feedback[]>`
 
@@ -88,4 +89,4 @@ Check Agency source for parse and type errors, and review it against a task when
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/review.agency#L211))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/agency/review.agency#L210))

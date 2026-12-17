@@ -428,9 +428,17 @@ export function endThreadWithAnswer(thread: MessageThread, answerText: string): 
   const index = messages.length - 1;
   const last = messages[index];
   if (last !== undefined && last.role === "assistant" && !carriesToolCalls(last)) {
-    // The answer takes the replaced reply's reasoning record with it.
-    const reasoning = (last as smoltalk.AssistantMessage).reasoning;
-    thread.replaceAt(index, smoltalk.assistantMessage(answerText, { reasoning }));
+    // The answer takes the replaced reply's reasoning record and notes with
+    // it. The text replaced may itself be labeled a note; the answer is not.
+    const { reasoning, commentary, phase } = last as smoltalk.AssistantMessage;
+    thread.replaceAt(
+      index,
+      smoltalk.assistantMessage(answerText, {
+        reasoning,
+        commentary,
+        phase: phase === undefined ? undefined : "final_answer",
+      }),
+    );
     return;
   }
   thread.push(smoltalk.assistantMessage(answerText));

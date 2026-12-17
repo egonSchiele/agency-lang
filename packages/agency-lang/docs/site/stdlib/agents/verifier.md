@@ -10,8 +10,9 @@ The verifier derives criteria, uses tools to check the work, and returns
 execution tools, so the caller's handlers decide which commands may run.
 Use `reviewAgent` to judge text without running it.
 
-A stopped run may return saved partial findings. A failed verification
-returns no findings, so an empty list alone does not prove the work passed.
+By default, a failed verification, or one the budget stopped, returns no
+findings, so an empty list alone does not prove the work passed. Pass
+`failOpen: false` to get a failure instead.
 
 ## Functions
 
@@ -35,7 +36,7 @@ Return the verifier's file inspection, command execution, and Agency check tools
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L31))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/verifier.agency#L32))
 
 ### verifierAgent
 
@@ -50,11 +51,11 @@ verifierAgent(
   session: string = "",
   extraTools: any[] = [],
   fileLimits: FileLimits | null = null,
+  failOpen: boolean = true,
 ): Result<Feedback[]>
 ```
 
 Check work on disk against task criteria with tools and return findings.
-  A failed verification returns no findings.
 
 **Parameters:**
 
@@ -69,6 +70,7 @@ Check work on disk against task criteria with tools and return findings.
 | session | `string` | "" | Name a conversation to reuse across calls, or "" for an isolated thread. |
 | extraTools | `any[]` | [] | Tools available to criteria generation and verification. |
 | fileLimits | `FileLimits \| null` | null | File limits bound on every file and shell tool, or null for none. |
+| failOpen | `boolean` | true | False makes a failed or unfinished verification return a failure instead of no findings. |
 
 **Returns:** `Result<Feedback[]>`
 

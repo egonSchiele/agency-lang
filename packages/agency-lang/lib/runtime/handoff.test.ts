@@ -495,6 +495,34 @@ describe("endThreadWithAnswer", () => {
     expect((thread.getMessages()[1] as smoltalk.AssistantMessage).reasoning).toEqual(record);
   });
 
+  it("keeps the replaced reply's notes, and labels the answer as one", () => {
+    const thread = new MessageThread();
+    thread.push(smoltalk.userMessage("q"));
+    thread.push(
+      smoltalk.assistantMessage("Let me check.", { commentary: ["Looking."], phase: "commentary" }),
+    );
+    endThreadWithAnswer(thread, "3 events");
+    const answer = thread.getMessages()[1] as smoltalk.AssistantMessage;
+    expect(answer.commentary).toEqual(["Looking."]);
+    expect(answer.phase).toBe("final_answer");
+  });
+
+  it("gives the answer no label when the replaced reply had none", () => {
+    const thread = new MessageThread();
+    thread.push(smoltalk.assistantMessage("Let me check."));
+    endThreadWithAnswer(thread, "3 events");
+    expect((thread.getMessages()[0] as smoltalk.AssistantMessage).phase).toBeUndefined();
+  });
+
+  it("keeps a note's label when its only tool call is removed", () => {
+    const thread = new MessageThread();
+    thread.push(
+      smoltalk.assistantMessage("Let me check.", { toolCalls: [toolCall()], phase: "commentary" }),
+    );
+    dropHandoffToolCall(thread, explorerCall);
+    expect((thread.getMessages()[0] as smoltalk.AssistantMessage).phase).toBe("commentary");
+  });
+
   it("replaces the caller's leftover text left by dropHandoffToolCall", () => {
     const thread = new MessageThread();
     thread.push(smoltalk.userMessage("q"));

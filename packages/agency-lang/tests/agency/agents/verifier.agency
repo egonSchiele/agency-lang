@@ -7,3 +7,21 @@ node findingsAggregateAcrossCriteria(): boolean {
   const findings = verifierAgent("produce out.txt with the number 42")
   return feedbackHasErrors(findings)
 }
+
+// The judge runs past the budget. The caller that acts on the result asks
+// for a failure, since an empty list would read as work that passed.
+def stopped(failOpen: boolean): string {
+  const findings = verifierAgent("produce out.txt", maxTime: 1s, failOpen: failOpen)
+  if (isFailure(findings)) {
+    return "failure"
+  }
+  return "success:${findings.value.length}"
+}
+
+node stoppedVerificationFailsOpenByDefault(): string {
+  return stopped(true)
+}
+
+node stoppedVerificationIsAFailureWhenNotFailOpen(): string {
+  return stopped(false)
+}

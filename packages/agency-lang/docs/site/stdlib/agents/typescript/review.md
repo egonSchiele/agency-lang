@@ -9,8 +9,8 @@ Pass a diff or source text and optional project guidelines. The reviewer
 can read repository files and Git history to check duplication and
 conventions. It assumes compilers, linters, and tests run separately.
 
-A stopped review may return saved partial findings. A failed review
-returns no findings, so an empty list alone does not prove a completed review.
+A failed review, or one the budget stopped, returns no findings, so an
+empty list alone does not prove a completed review.
 
 ## Types
 
@@ -32,7 +32,7 @@ export type TsReviewEvalInput = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L227))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L223))
 
 ## Functions
 
@@ -52,7 +52,7 @@ Return repository and web lookup tools for TypeScript reviews.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L86))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L85))
 
 ### typescriptReviewAgent
 
@@ -95,4 +95,4 @@ Review TypeScript readability, architecture, and project conventions.
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L149))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/typescript/review.agency#L147))

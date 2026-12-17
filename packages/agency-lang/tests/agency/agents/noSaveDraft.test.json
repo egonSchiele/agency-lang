@@ -1,0 +1,260 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "every stdlib agent calls its model without the saveDraft tool and without a word about it",
+      "input": "",
+      "expectedOutput": "[]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": {
+        "*": [
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          },
+          {
+            "return": "hi"
+          }
+        ]
+      }
+    }
+  ]
+}

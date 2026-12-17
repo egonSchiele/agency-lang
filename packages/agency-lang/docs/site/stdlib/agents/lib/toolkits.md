@@ -68,14 +68,6 @@ export static const PROGRESS_NOTE = "- When you call a tool, write one short sen
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L587))
 
-### SAVE_DRAFT_HINT
-
-```ts
-export static const SAVE_DRAFT_HINT = "\n\nIf you might run low on time or budget, call `saveDraft` with your best answer so far as you work, and update it as you improve. If the run is cut short, the last draft you saved is what the user receives — a run that saved nothing returns nothing."
-```
-
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L592))
-
 ## Functions
 
 ### limited
@@ -441,21 +433,3 @@ Return `remember` and `recall` when memory is active on this branch.
 **Returns:** `any[]`
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L573))
-
-### draftTools
-
-```ts
-draftTools(offer: boolean): any[]
-```
-
-Return the `saveDraft` tool, or no tools when `offer` is false.
-
-**Parameters:**
-
-| Name | Type | Default | Description |
-|---|---|---|---|
-| offer | `boolean` |  | Whether a caller reads the agent's draft when its budget runs out. |
-
-**Returns:** `any[]`
-
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/toolkits.agency#L597))

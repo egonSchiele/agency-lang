@@ -1,0 +1,23 @@
+// The researcher asks for its answer as plain text. Asked for JSON, a model
+// that writes a note before its answer sends back a reply that is neither,
+// and the answer reaches the user as raw JSON. See
+// docs/dev/agents/research-loop.md.
+import { researcherAgent } from "std::agents/researcher"
+
+def rejectEverything(intr) {
+  return reject()
+}
+
+node main(): string {
+  handle {
+    const answer = researcherAgent(
+      task: "what is the boiling point of water",
+      maxCost: $1.00,
+      maxTime: 1m,
+    )
+    if (answer is failure(err)) {
+      return "failed: ${err}"
+    }
+    return answer.value
+  } with rejectEverything
+}

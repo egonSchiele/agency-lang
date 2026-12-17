@@ -1,4 +1,46 @@
-# Architecture review: keep progress notes out of the answer
+# Review of the revised plan: keep progress notes out of the answer
+
+2026-12-17 · **Revise Task 2 before implementing it.** Task 1 can proceed independently. Keep the `commentary` chunk as agreed. The open question is when the client can tell a note from an answer.
+
+## 1. Require the live check to observe a note
+
+A model can skip the requested preamble and return valid JSON. That passes Step 6 without exercising the bug. A note can also get its first `commentary` label on `output_item.done`. In that case Step 3 explicitly expects the client to send the note as `text`. A listener that prints only `text` has already printed it by the time the corrected result arrives.
+
+Record the same message ID at `added` and `done`. Use these outcomes for Steps 1 and 6:
+
+- **No separate note:** inconclusive. Retry with a prompt that elicits one or stop and report that the check did not reproduce the bug.
+- **Note labeled at `added`:** verify that the listener receives its text as `commentary`, that the result retains the note, and that the answer alone parses as JSON.
+- **Note labeled only at `done`:** the completed answer can be clean. Document that live filtering is best effort, or buffer unlabeled messages until their phase is known if clean live text is required. Buffering delays ordinary unphased replies too.
+- **Note never labeled:** stop as planned.
+
+The API-key test exercises a different model and route from Perry. In Task 4, verify that the ChatGPT-plan run actually produced a separate note. A clean answer alone cannot establish that this route labels notes early enough for live display.
+
+## 2. Specify how the stream keeps text and logprobs
+
+Consider a stream that sends token scores on `output_text.done`, then sends a finished message with text but no scores on `output_item.done`. The plan stores the scores in `openMessage` and then clears it. The finished item is all that reaches `responsesText`, so the scores disappear.
+
+Use the finished message as the source of text and phase. Preserve scores from the matching text part when the finished part omits them. Test both that case and one where both events carry the same scores. Each token should appear once. Also specify that a delta without `output_item.added` starts an unphased message, as required by the existing text-only fixtures.
+
+For notes `A` and `B`, the fallback inserts a blank line that has no model token. Define the guarantee as scores for the selected model tokens in order. If callers need exact reconstruction of `output`, omit scores when inserting separators. Add a two-note case to pin the decision.
+
+## 3. Test interruption during a note
+
+Task 2 tests a cutoff during the answer. Review criterion 4 asks about a cutoff during a note. Send a labeled note delta followed by `response.incomplete` with reason `max_output_tokens`, without a finished message. Assert that `output` contains the partial note once, `commentary` is absent on the result, and `stopReason` is `max_tokens`. Keep the partial-answer test too. It exercises a different selection rule.
+
+## Scope and release impact
+
+| Task | Effort | Impact and recommendation |
+| --- | --- | --- |
+| 1. Researcher | Small | Restores paragraphs for one agent. Keep as the fallback if the live check fails. |
+| 2. Responses client | Medium | Fixes mixed replies across agents. Keep one shared selector for sync and streaming. |
+| 3. Agency callbacks | Small | Preserves access to notes for streaming users. Add the Agency changelog entry promised below. Mention that exhaustive TypeScript switches may need a new case. |
+| 4. Perry | Small | Required to deliver both fixes. Verify the subscription route before claiming live support. |
+
+I checked the revised plan against the worktree’s researcher, stream consumer and callback types. The local smoltalk install is 0.22.0. I could not inspect the pinned 0.23.1 checkout. The event sequences above are proposed regression cases, not observations from a live call.
+
+---
+
+# Earlier architecture review: keep progress notes out of the answer
 
 Reviewed 2026-12-17. It covers the plan `2026-12-17-progress-notes-out-of-the-answer.md` (agency-lang, smoltalk, the Perry version bump) and the Perry change that shows notes beside tool calls, which was small enough to build without a plan.
 

@@ -2,7 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Written 2026-12-17, and updated the same day after the architecture review (`2026-12-17-progress-notes-out-of-the-answer-review.md`). Nothing in this plan is built.
+Written 2026-12-17, and updated the same day after the architecture review (`2026-12-17-progress-notes-out-of-the-answer-review.md`). Tasks 1 to 3 are built. Task 4 waits for the releases.
+
+**Where the build differs from Task 2.** The stream path below keeps one open message and lets the finished message decide the text. A review of the code showed that this loses text when a finished message comes without it, or when a message starts before the last one ends. As built, `streamedMessages` keeps every message by its `output_index`. A message's text is what was streamed. The finished copy adds its label, and its text only when none was streamed. `withStreamedScores` was not needed.
+
+**What the live check found.** Every note was labeled at `output_item.added`. With a JSON schema, `gpt-5.4-mini` wrote its notes as JSON too, and `commentary` has them as written.
 
 **The stream chunk stays.** The review suggested leaving out the new `commentary` chunk, since nothing uses it yet. The owner kept it (2026-12-17): a later change would mean another full round of smoltalk and agency-lang releases. This plan adds everything live notes will need from both packages.
 

@@ -258,6 +258,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
    *  removedTools. */
   const rejectionCounts: Record<string, number> = self.rejectionCounts;
   const repeatStreak: RepeatStreak = self.repeatStreak;
+  const intrinsicRepeatStreak: RepeatStreak = self.intrinsicRepeatStreak;
   // The calling function's locals, for decision 8. Read from `args` (not the
   // frame) because it belongs to the CALLER, not to runPrompt's own frame.
   const destructiveSink: { __destructiveRan?: boolean } | undefined = args.destructiveSink;
@@ -1290,7 +1291,8 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         // callerFrame() write lands on the owner, same as the def
         // path. Below the cap, intrinsics deliberately ignore
         // maxToolCallRounds and removedTools. They get the same check for
-        // repeated calls as every other tool. The ack rides the LIVE thread; the next
+        // repeated calls as every other tool, with a streak of their own.
+        // The ack rides the LIVE thread; the next
         // interrupt-path checkpoint's snapshotMessages() captures it —
         // do NOT add a redundant snapshot here. (A lost ack would be a
         // dangling tool_use, which real providers reject.)
@@ -1303,14 +1305,14 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           // differently.
           self.runnerState.repeatedIntrinsics ??= {};
           self.runnerState.repeatedIntrinsics[invocationKey] ??= isRepeatedTooOften(
-            gateState(),
+            { repeatStreak: intrinsicRepeatStreak, maxRepeatedToolCalls },
             callKey,
           );
           if (self.runnerState.repeatedIntrinsics[invocationKey]) {
             await pr.step(`${invocationKey}.repeated`, async () => {
-              const repeats = repeatsBefore(repeatStreak, callKey);
+              const repeats = repeatsBefore(intrinsicRepeatStreak, callKey);
               pushToolNotice(repeatedCallMessage(toolCall.name, repeats), toolCall);
-              resetRepeat(repeatStreak);
+              resetRepeat(intrinsicRepeatStreak);
             });
             continue;
           }
@@ -1329,7 +1331,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
               messages,
               round,
             });
-            noteRepeat(repeatStreak, callKey, ack);
+            noteRepeat(intrinsicRepeatStreak, callKey, ack);
           });
         }
 

@@ -1,0 +1,19 @@
+import { writingReviewAgent } from "std::agents/writing/review"
+
+// The cuts and tics passes finish, then the main pass runs past the budget.
+def stopped(failOpen: boolean): string {
+  const findings = writingReviewAgent("Some text.", "say hi", maxTime: 2s, failOpen: failOpen)
+  if (isFailure(findings)) {
+    return "failure"
+  }
+  return "success:${findings.value.length}"
+}
+
+// The findings of the two finished passes come back.
+node stoppedReviewKeepsFinishedPasses(): string {
+  return stopped(true)
+}
+
+node stoppedReviewIsAFailureWhenNotFailOpen(): string {
+  return stopped(false)
+}

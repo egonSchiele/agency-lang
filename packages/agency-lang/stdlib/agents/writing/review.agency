@@ -21,8 +21,9 @@ Pass prose or a request naming files. The reviewer reports findings and
 can apply edits when the request explicitly asks for them. Separate passes
 look for unnecessary passages, verbal tics, and readability problems.
 
-By default, a failed review, or one the budget stopped, returns no
-findings. Pass `failOpen: false` to get a failure instead.
+By default, a failed review returns no findings, and one the budget stopped
+returns the findings of the passes that finished. Pass `failOpen: false` to
+get a failure instead.
 */
 
 optimize static const systemPrompt = """You review prose for readability and for whether it reliably communicates the facts this reader needs. Spelling and grammar checkers run separately; your role is the judgment layer — find prose that is technically correct but that will mislead, slow, or fail this reader.
@@ -429,7 +430,7 @@ export def writingReviewAgent(
   @param provider - Provider for the model override, ignored when model is empty.
   @param session - Name a conversation for the main review, or "" for an isolated thread.
   @param extraTools - Tools added to the main review only.
-  @param failOpen - False makes a failed or unfinished review return a failure instead of no findings.
+  @param failOpen - False makes a failed or unfinished review return a failure instead of the findings it has.
   @param fileLimits - File limits bound on the file tools, or null for none.
   """
   const captured = writingReviewUnderBudget(
@@ -442,6 +443,7 @@ export def writingReviewAgent(
     session: session,
     extraTools: extraTools,
     fileLimits: fileLimits,
+    failOpen: failOpen,
     maxCost: maxCost,
     maxTime: maxTime,
   )
@@ -470,6 +472,7 @@ def writingReviewUnderBudget(
   session: string,
   extraTools: any[],
   fileLimits: FileLimits | null,
+  failOpen: boolean,
   maxCost: number,
   maxTime: number,
 ): Result<Feedback[]> {
@@ -508,13 +511,13 @@ def writingReviewUnderBudget(
   }
   return [...items, ...cuts, ...tics]
 
-  // The budget ran out during the main pass. With no draft saved, `items` is
-  // null, and returning null makes the guard report the stop.
+  // The budget ran out during the main pass. `items` is null when no draft
+  // was saved. Returning null makes the guard report the stop.
   finalize {
-    if (items == null) {
+    if (!failOpen) {
       return null
     }
-    return [...items, ...cuts, ...tics]
+    return [...(items ?? []), ...cuts, ...tics]
   }
 }
 

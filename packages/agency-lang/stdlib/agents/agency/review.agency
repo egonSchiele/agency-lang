@@ -219,10 +219,10 @@ export def agencyReviewAgent(
   extraTools: any[] = [],
   dir: string = "",
   strict: boolean = false,
+  failOpen: boolean = true,
 ): Result<Feedback[]> {
   """
   Check Agency source for parse and type errors, and review it against a task when given.
-  A failed LLM review contributes no findings.
 
   @param task - What the code should do, or "" for static checks only.
   @param maxCost - Cost budget in USD for the task review.
@@ -233,6 +233,7 @@ export def agencyReviewAgent(
   @param extraTools - Tools added to the LLM review.
   @param dir - Base directory for the source's relative imports.
   @param strict - True uses the name checks applied during sandboxed compilation.
+  @param failOpen - False makes a failed or unfinished task review return a failure, unless the parse and type checks found errors.
   """
   let feedback: Result<Feedback[]> = success([])
   const parsed = parseFeedback(source)
@@ -256,7 +257,12 @@ export def agencyReviewAgent(
     maxCost: maxCost,
     maxTime: maxTime,
   )
-  return mergeFeedback(feedback, failOpenFeedback(judged))
+  // Parse and type errors already say the source is not accepted, so they
+  // are worth more to the caller than the review's failure.
+  if (failOpen || feedbackHasErrors(feedback)) {
+    return mergeFeedback(feedback, failOpenFeedback(judged))
+  }
+  return mergeFeedback(feedback, judged)
 }
 
 // The guarded half of agencyReviewAgent: only the model's judgment runs

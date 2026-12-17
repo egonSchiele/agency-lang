@@ -29,6 +29,7 @@ export def writingAgent(settings: AgentSettings, userMsg: string): string {
       model: settings.model,
       provider: settings.provider,
       fileLimits: fileLimitsOf(settings),
+      failOpen: false,
     ))
   }
   return reply

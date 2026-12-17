@@ -135,8 +135,8 @@ reviewer that fails open, unless its code saved something:
   `revise(...)`, from inside its thread.
 - **The writing reviewer** runs its cuts and tics passes first, in a
   `parallel` block, then the main pass on its own. When the budget runs
-  out during the main pass, its `finalize` returns null, so the trip is a
-  failure and the side passes' findings are dropped.
+  out during the main pass, its `finalize` returns the findings of those two
+  passes. With `failOpen: false` it returns null, so the trip is a failure.
   The main pass cannot run inside the `parallel` block: a `parallel` arm is
   a `fork` branch, which drops its partial result, and a trip inside an arm
   also skips the enclosing def's `finalize`
@@ -158,8 +158,19 @@ through unchanged.
 open by default: a review that could not run, including one whose budget
 ran out, returns no findings. A check
 that reads "no findings" as "accepted" would then report an unreviewed
-answer as reviewed. So the loop that acts on a review calls it with
-`failOpen: false`: the writing rewrite (`docs/dev/agents/writing-rewrite-agent.md`).
+answer as reviewed. So code that acts on a review calls it with
+`failOpen: false`:
+
+- **The writing rewrite** (`docs/dev/agents/writing-rewrite-agent.md`).
+- **The planner**, which verifies the program it ran. When the check does not
+  finish, it says the result was not verified. It does not run the plan
+  again, because that would repeat whatever the first run did.
+- **The coordinator's review and writing agents**, which show the failure's
+  message where an empty list would read as a clean review.
+- **The toolbox's `reviewSource`**, where a failed review ends the design.
+
+`typescriptReviewAgent` and `agencyVerifierAgent` have no `failOpen` option.
+Nothing in the repo acts on their result.
 
 **The coordinator's research call fails on a budget trip.** `researchAgent`
 (`stdlib/agents/brains/coordinator/research.agency`)

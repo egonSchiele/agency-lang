@@ -162,6 +162,32 @@
         { "return": { "code": "def broken( {" } },
         { "return": { "code": "def broken( {" } }
       ]
+    },
+    {
+      "nodeName": "unfinishedReviewIsNotClean",
+      "description": "a review whose judge never answered is a failure, not a clean review",
+      "input": "",
+      "expectedOutput": "[true, false]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": []
+    },
+    {
+      "nodeName": "typeErrorSurvivesAnUnfinishedReview",
+      "description": "a type error is reported when the judge never answered",
+      "input": "",
+      "expectedOutput": "true",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": []
     }
   ]
 }

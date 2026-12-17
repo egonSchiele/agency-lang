@@ -9,5 +9,8 @@
   "draftRefusals": 1,
   "fourthDraftWasRefused": true,
   "changedDraftsSaved": 5,
-  "unguardedDraftsSaved": 5
+  "unguardedDraftsSaved": 5,
+  "probeRanBesideSaves": 3,
+  "probeRefusedBesideSaves": 1,
+  "draftsSavedBesideProbe": 4
 }

@@ -1,0 +1,72 @@
+{
+  "tests": [
+    {
+      "nodeName": "stoppedReviewKeepsFinishedPasses",
+      "description": "a review the budget stopped returns the findings of the passes that finished",
+      "input": "",
+      "expectedOutput": "\"success:2\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": [
+            {
+              "error": false,
+              "feedback": "cut this"
+            }
+          ]
+        },
+        {
+          "return": [
+            {
+              "error": false,
+              "feedback": "cut this"
+            }
+          ]
+        },
+        {
+          "return": [],
+          "delayMs": 60000
+        }
+      ]
+    },
+    {
+      "nodeName": "stoppedReviewIsAFailureWhenNotFailOpen",
+      "description": "the same review is a failure with failOpen: false",
+      "input": "",
+      "expectedOutput": "\"failure\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": [
+            {
+              "error": false,
+              "feedback": "cut this"
+            }
+          ]
+        },
+        {
+          "return": [
+            {
+              "error": false,
+              "feedback": "cut this"
+            }
+          ]
+        },
+        {
+          "return": [],
+          "delayMs": 60000
+        }
+      ]
+    }
+  ]
+}

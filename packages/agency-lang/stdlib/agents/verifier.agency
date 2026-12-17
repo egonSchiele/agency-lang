@@ -15,8 +15,9 @@ The verifier derives criteria, uses tools to check the work, and returns
 execution tools, so the caller's handlers decide which commands may run.
 Use `reviewAgent` to judge text without running it.
 
-A failed verification, or one the budget stopped, returns no findings, so
-an empty list alone does not prove the work passed.
+By default, a failed verification, or one the budget stopped, returns no
+findings, so an empty list alone does not prove the work passed. Pass
+`failOpen: false` to get a failure instead.
 */
 
 static const POOL_SIZE = 4
@@ -86,10 +87,10 @@ export def verifierAgent(
   session: string = "",
   extraTools: any[] = [],
   fileLimits: FileLimits | null = null,
+  failOpen: boolean = true,
 ): Result<Feedback[]> {
   """
   Check work on disk against task criteria with tools and return findings.
-  A failed verification returns no findings.
 
   @param criteria - Known criteria to check alongside those derived from the task.
   @param maxCost - Cost budget in USD.
@@ -99,8 +100,9 @@ export def verifierAgent(
   @param session - Name a conversation to reuse across calls, or "" for an isolated thread.
   @param extraTools - Tools available to criteria generation and verification.
   @param fileLimits - File limits bound on every file and shell tool, or null for none.
+  @param failOpen - False makes a failed or unfinished verification return a failure instead of no findings.
   """
-  return failOpenFeedback(verifyUnderBudget(
+  const verified = verifyUnderBudget(
     task: task,
     criteria: criteria,
     model: model,
@@ -110,7 +112,11 @@ export def verifierAgent(
     fileLimits: fileLimits,
     maxCost: maxCost,
     maxTime: maxTime,
-  ))
+  )
+  if (failOpen) {
+    return failOpenFeedback(verified)
+  }
+  return verified
 }
 
 // The guarded half of verifierAgent, a def of its own because the exported

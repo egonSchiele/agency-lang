@@ -203,6 +203,7 @@ Fires for each streaming chunk when `stream` is enabled. Called directly (not th
 | Variant | Fields | Description |
 |---------|--------|-------------|
 | `text` | `{ type: "text", text: string }` | A text chunk from the model |
+| `commentary` | `{ type: "commentary", text: string }` | A chunk of a progress note the model wrote before its answer (OpenAI only) |
 | `tool_call` | `{ type: "tool_call", toolCall: ToolCallJSON }` | A tool call from the model |
 | `done` | `{ type: "done", result: PromptResult }` | Stream complete |
 | `error` | `{ type: "error", error: any }` | Stream error |

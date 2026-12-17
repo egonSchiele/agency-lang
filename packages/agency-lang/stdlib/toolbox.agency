@@ -870,6 +870,7 @@ def reviewSource(source: string, settings: DraftSettings): Result<Review> {
     dir: settings.stagingDir,
     model: settings.model,
     provider: settings.provider,
+    failOpen: false,
   )
   if (reviewed is failure(reviewErr)) {
     return failure("review failed: ${reviewErr}")

@@ -1,4 +1,4 @@
-import { main, disabled, drafts, draftsDisabled, __setLLMClient } from "./agent.js";
+import { main, disabled, drafts, draftsDisabled, probeAndSave, __setLLMClient } from "./agent.js";
 import { writeFileSync } from "fs";
 import { ToolCall } from "smoltalk";
 
@@ -27,7 +27,10 @@ function scriptedClient(script, toolName = "probe") {
         success: true,
         value: {
           output: null,
-          toolCalls: calls.map((args, i) => new ToolCall(`call-${round}-${i}`, toolName, args)),
+          toolCalls: calls.map(
+            (args, i) =>
+              new ToolCall(`call-${round}-${i}`, args.tool ?? toolName, args.args ?? args),
+          ),
           model: "test",
           usage: USAGE,
           cost: COST,
@@ -93,6 +96,17 @@ const savingUnguarded = scriptedClient([[draft], [draft], [draft], [draft], [dra
 __setLLMClient(savingUnguarded);
 await draftsDisabled();
 
+// Four rounds, each with the same probe call and a new draft. The saves do
+// not reset probe's count, so its fourth call is refused.
+const both = [1, 2, 3, 4].map((n) => [
+  { tool: "probe", args: same },
+  { tool: "saveDraft", args: { value: `draft ${n}` } },
+]);
+const mixed = scriptedClient(both);
+__setLLMClient(mixed);
+await probeAndSave();
+const mixedMsgs = toolMessages(mixed);
+
 const saved = (messages) => messages.filter((m) => m.startsWith("Draft saved")).length;
 
 const out = {
@@ -107,6 +121,9 @@ const out = {
   fourthDraftWasRefused: savingMsgs[3].includes("It was not run"),
   changedDraftsSaved: saved(toolMessages(changing)),
   unguardedDraftsSaved: saved(toolMessages(savingUnguarded)),
+  probeRanBesideSaves: mixedMsgs.filter((m) => m === "ok:x").length,
+  probeRefusedBesideSaves: mixedMsgs.filter((m) => m.includes("call 4 to probe")).length,
+  draftsSavedBesideProbe: saved(mixedMsgs),
 };
 
 writeFileSync("__result.json", JSON.stringify(out, null, 2));

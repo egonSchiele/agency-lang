@@ -111,7 +111,9 @@ def research(
     systemMessage(SAVE_DRAFT_HINT.trim(), label: "save-draft-hint", expires: "llmCall")
   }
   const question = withContext(task: task, context: context)
-  let answer: any = llm(
+  // `string` asks the model for plain text. `any` would ask for JSON, and
+  // accept a reply that is not.
+  const reply: string = llm(
     question,
     llmOptions(
       model: model,
@@ -124,6 +126,8 @@ def research(
       maxToolCallRounds: 30
     ),
   )
+  // `any`, so the failure checks below can return it as a failure.
+  let answer: any = reply
   // A failed call, such as replies the output limit kept cutting off, is
   // passed on. It is not an empty answer to ask for again.
   if (isFailure(answer)) {

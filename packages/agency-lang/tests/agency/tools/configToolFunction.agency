@@ -3,6 +3,6 @@ def greet(name: string): string {
 }
 
 node main() {
-  const result: string = llm("Use the greet function to greet Steve. Return ONLY the result of the function call, nothing else.", { tools: [greet] })
+  const result: string = llm("Use the greet function to greet Steve. Then reply with exactly the text it returned.", { tools: [greet] })
   return result
 }

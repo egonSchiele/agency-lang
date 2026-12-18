@@ -1,0 +1,43 @@
+{
+  "withoutTheSetting": {
+    "surfacedAtStart": [],
+    "written": {
+      "first": true,
+      "second": true
+    }
+  },
+  "onEveryLeg": {
+    "surfacedAtStart": [
+      "std::write"
+    ],
+    "surfacedAfterResume": [
+      "std::write"
+    ],
+    "written": {
+      "first": true,
+      "second": false
+    }
+  },
+  "forgottenOnResume": {
+    "surfacedAtStart": [
+      "std::write"
+    ],
+    "surfacedAfterResume": [
+      "std::write"
+    ],
+    "written": {
+      "first": true,
+      "second": false
+    }
+  },
+  "scriptedApproveWithoutTheSetting": {
+    "surfaced": [],
+    "written": true
+  },
+  "scriptedApproveWithTheSetting": {
+    "surfaced": [
+      "std::write"
+    ],
+    "written": false
+  }
+}

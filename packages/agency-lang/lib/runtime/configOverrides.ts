@@ -1,7 +1,7 @@
 import type { SmolConfig } from "smoltalk";
 
 import { parseDurationMs } from "../duration.js";
-import type { AgencyConfig } from "../config/config.js";
+import type { AgencyConfig, UnansweredChildInterrupts } from "../config/config.js";
 import type { StatelogConfig } from "../statelogClient.js";
 import type { LogLevel } from "../logger.js";
 import type { MemoryConfig } from "./memory/types.js";
@@ -27,6 +27,7 @@ export type RuntimeContextConstructorArgs = {
   verbose?: boolean;
   memory?: MemoryConfig;
   logLevel?: LogLevel;
+  unansweredChildInterrupts?: UnansweredChildInterrupts;
 };
 
 let activeRuntimeConfigOverrides: Partial<AgencyConfig> | undefined;
@@ -100,6 +101,8 @@ export async function withRuntimeConfigOverrides<T>(
  *   • `client.maxToolResultChars` and `client.maxToolSchemaChars` → the tool
  *     caps.
  *   • `checkpoints.maxRestores` → the restore cap.
+ *   • `sandbox.unansweredChildInterrupts` → what this program tells a child
+ *     process that asks. `sandbox.trustedModules` is still not applied.
  *
  * A field added here goes in `HOST_CONFIG_PATHS` (`hostConfigPaths.ts`) too,
  * unless a run cannot take it once it has started.
@@ -181,6 +184,13 @@ export function applyRuntimeConfigOverridesToContextArgs(
   }
   if (overrides.checkpoints?.maxRestores !== undefined) {
     merged.maxRestores = overrides.checkpoints.maxRestores;
+  }
+  // What this program tells a child process that asks. It is the parent's
+  // own choice: a parent never hands it to a child (`parentConfigOverrides`
+  // leaves it out), and a served request cannot set it
+  // (`selectContextOverride` leaves it out).
+  if (overrides.sandbox?.unansweredChildInterrupts !== undefined) {
+    merged.unansweredChildInterrupts = overrides.sandbox.unansweredChildInterrupts;
   }
 
   return merged;

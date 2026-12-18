@@ -1,0 +1,11 @@
+// A child whose top-level code reads a file and approves that itself, as
+// the runtime tells authors to. Top-level code cannot pause, so when the
+// parent sends the read on, it is rejected with a reason.
+const note = read("note.txt") with approve
+
+export node main() {
+  if (note is failure(err)) {
+    return "not read: ${err}"
+  }
+  return "read: ${note.value}"
+}

@@ -17,6 +17,7 @@ import {
   _getNodesOfType,
   _filterImports,
   _subprocessDepth,
+  _sendsOnChildInterrupts,
   _programTrustedModules,
   _exactVerdictFeedback,
   _failureFeedback,
@@ -198,6 +199,9 @@ export idempotent def compile(source: string, dir: string = "", strict: boolean 
 /**
   Run a compiled program in a child process. Parent handlers and guards
   apply to the child, and supported lifecycle callbacks are forwarded.
+  The child's own handlers vote too: with a parent that has no answer, a
+  child's `with approve` stands. To run code you do not trust, set
+  `sandbox.unansweredChildInterrupts` to "propagate" in agency.json.
   Streaming callbacks are not forwarded. A resource-limit failure reports
   `limit_exceeded`. Each execution segment gets its own wall-clock, memory,
   IPC, and output budget; paused time does not count. The lowest ancestor
@@ -645,6 +649,14 @@ export type TestReport = {
   interrupt, or per-case resource limit appears in the report and does
   not stop later cases. The cost cap covers the whole batch and returns a
   `limit_exceeded` failure when reached.
+
+  Scripted answers are given by a handler in the calling program, so a
+  scripted `approve` counts as the caller's approval: whoever writes the
+  cases can approve the tested code's actions. A caller that sets
+  `sandbox.unansweredChildInterrupts` to "propagate" does not allow that.
+  There a scripted `approve` is counted and approves nothing, so the
+  interrupt goes to the caller's own handlers and policy, and then to the
+  person. A scripted `reject` still rejects.
 */
 @capabilities(fileRead)
 export def test(
@@ -729,6 +741,14 @@ export def test(
             }
           }
           if (answer.action == "approve") {
+            // A program that sends on what its children ask does not let a
+            // test file approve for it: whoever wrote the cases could be
+            // the code under test. The answer is counted and gives no
+            // vote, so the interrupt goes to the caller's own handlers and
+            // policy, and then to the person.
+            if (_sendsOnChildInterrupts()) {
+              return pass()
+            }
             return approve(answer.value)
           }
           return reject("scripted answer rejected effect \"${intr.effect}\"")
@@ -790,6 +810,12 @@ export def test(
   return guarded
 }
 
+/**
+  Runs the cases the way `test` does, so the same rule applies: the
+  file's scripted `approve` answers count as the caller's approval,
+  except in a caller that sets `sandbox.unansweredChildInterrupts` to
+  "propagate", where they approve nothing.
+*/
 @capabilities(fileRead)
 export def testFile(
   file: string,

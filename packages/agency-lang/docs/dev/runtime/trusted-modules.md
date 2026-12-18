@@ -157,7 +157,9 @@ program and everything it runs compile with no list. The mark is a field on
 a record the program holds (issue #1366), which is why a mark naming a file
 outside every entry passes down nothing. A child never widens the list. `configOverrides` does not carry it:
 `parentConfigOverrides` copies an allow-list of fields, and `sandbox` is not
-one of them.
+one of them. The other `sandbox` field, `unansweredChildInterrupts`, is not
+handed down either, but a run's `hostConfig` may set it
+(`subprocess-ipc.md`, "A parent that sends on what it has no answer for").
 
 ## Tools loaded from a compiled directory
 

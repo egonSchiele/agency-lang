@@ -23,6 +23,7 @@ export const HOST_CONFIG_PATHS: string[] = [
   "client.openRouter",
   "client.maxToolResultChars",
   "client.maxToolSchemaChars",
+  "sandbox.unansweredChildInterrupts",
 ];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

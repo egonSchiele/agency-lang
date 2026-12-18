@@ -1,0 +1,14 @@
+// A child that approves two writes of its own. The second is raised on
+// the leg that resumes after the first was answered. Both files are in a
+// temporary folder the test made.
+export node main(first: string, second: string) {
+  const one = write(first, "first, by the child") with approve
+  const two = write(second, "second, by the child") with approve
+  if (one is failure(err)) {
+    return "first not written: ${err}"
+  }
+  if (two is failure(err)) {
+    return "second not written: ${err}"
+  }
+  return "both written"
+}

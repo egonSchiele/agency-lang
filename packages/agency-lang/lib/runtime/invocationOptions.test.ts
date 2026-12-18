@@ -137,6 +137,22 @@ describe("resolveInvocation — config projection", () => {
     });
   });
 
+  // A served request's `config` must never turn the sandbox setting off:
+  // that would let a caller reopen, for its own run, what the host closed
+  // with `hostConfig`. Only this allow-list stops it.
+  it("drops a request's sandbox settings", () => {
+    const resolved = resolveInvocation({
+      kind: "fresh",
+      options: {
+        traceId: "run",
+        config: { maxCallDepth: 12, sandbox: { unansweredChildInterrupts: "pass" } },
+        hostConfig: { sandbox: { unansweredChildInterrupts: "propagate" } },
+      },
+    });
+    expect(resolved.contextOverride).toEqual({ maxCallDepth: 12 });
+    expect(resolved.hostConfig?.sandbox?.unansweredChildInterrupts).toBe("propagate");
+  });
+
   it("returns no context override when no supported field is supplied", () => {
     const resolved = resolveInvocation({
       kind: "fresh",

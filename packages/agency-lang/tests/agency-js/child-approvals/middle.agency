@@ -1,0 +1,14 @@
+// A child that runs a grandchild and approves everything the grandchild
+// does. It is a child process too, so its approval does not stand either:
+// the root's reply decides.
+import { runFile } from "std::agency"
+
+export node main(file: string) {
+  handle {
+    const ran = runFile(".", "selfWrite.agency", "main", { file: file })
+    if (ran is failure(err)) {
+      return "grandchild failed: ${err}"
+    }
+    return ran.value.data
+  } with approve
+}

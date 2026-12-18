@@ -26,13 +26,13 @@ import { detachedRun, currentRun, withRun, type Run } from "./asyncContext.js";
 import type { SpanContext } from "../statelogClient.js";
 import {
   gatherChainOutcome,
-  outcomeForRunThatCannotPause,
   type HandlerChainOutcome,
   type Interrupt,
   type InterruptInfo,
   type InterruptSource,
 } from "./interrupts.js";
 import { whileAnsweringSubprocess } from "./answeringSubprocess.js";
+import { replyToChild } from "./childReply.js";
 import { runBatch } from "./runBatch.js";
 import { AgencyAbort, AgencyCancelledError } from "./errors.js";
 import type { State, StateStack } from "./state/stateStack.js";
@@ -920,13 +920,7 @@ export async function handleChildInterrupt(session: ChildSession, msg: any): Pro
           ),
         ),
     );
-    session.sendDecision(
-      msg.interruptId,
-      // A run that cannot pause, such as a served function call, reports a
-      // rejection for what its chain left unsettled. Otherwise the child
-      // would pause and hand back interrupts this run has nowhere to put.
-      outcomeForRunThatCannotPause(stored.ctx, effect, outcome),
-    );
+    session.sendDecision(msg.interruptId, replyToChild({ session, effect, outcome }));
   } catch (err) {
     session.sendDecision(msg.interruptId, {
       kind: "rejected",

@@ -127,6 +127,7 @@ export const checkpointSchema = z.object({
   spawnCount: z.number().int().nonnegative().optional(),
   heldJobs: z.array(heldJobSchema).optional(),
   heldConnections: z.array(heldConnectionSchema).optional(),
+  sendsOnChildInterrupts: z.literal(true).optional(),
   signature: z.string().optional(),
 });
 

@@ -218,6 +218,24 @@ describe("applyRuntimeConfigOverridesToContextArgs — client settings", () => {
     const result = applyRuntimeConfigOverridesToContextArgs(baked, { maxCallDepth: 9 });
     expect(result.smoltalkDefaults).toEqual(baked.smoltalkDefaults);
   });
+
+  it("applies sandbox.unansweredChildInterrupts and leaves it alone when unset", () => {
+    const baked = bakedSandbox();
+    const set = applyRuntimeConfigOverridesToContextArgs(baked, {
+      sandbox: { unansweredChildInterrupts: "propagate" },
+    });
+    expect(set.unansweredChildInterrupts).toBe("propagate");
+    const unset = applyRuntimeConfigOverridesToContextArgs(set, { maxCallDepth: 9 });
+    expect(unset.unansweredChildInterrupts).toBe("propagate");
+  });
+
+  it("does not apply sandbox.trustedModules", () => {
+    const baked = bakedSandbox();
+    const result = applyRuntimeConfigOverridesToContextArgs(baked, {
+      sandbox: { trustedModules: [{ source: "src", compiled: "dist" }] },
+    });
+    expect("trustedModules" in result).toBe(false);
+  });
 });
 
 describe("RuntimeContext honors AGENCY_CONFIG_OVERRIDES at construction", () => {
@@ -449,6 +467,7 @@ describe("HOST_CONFIG_PATHS", () => {
     "client.openRouter": { client: { openRouter: { provider: { only: ["alibaba"] } } } },
     "client.maxToolResultChars": { client: { maxToolResultChars: 5 } },
     "client.maxToolSchemaChars": { client: { maxToolSchemaChars: 6 } },
+    "sandbox.unansweredChildInterrupts": { sandbox: { unansweredChildInterrupts: "propagate" } },
   };
 
   it("has an example here for every path, so a new path cannot skip the check below", () => {

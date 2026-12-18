@@ -172,6 +172,10 @@ export const recommendedAutoApprovePolicy: Policy = {
   ...minimalAutoApprovePolicy,
   // A sandboxed subprocess: the code it runs raises its own effects back
   // through this same policy, so approving the launch grants nothing more.
+  // That holds when the parent answers every interrupt, as
+  // `cliPolicyHandler` does. A parent with a run policy is silent where no
+  // rule matches, and the child's own `with approve` then stands, unless
+  // the parent set `sandbox.unansweredChildInterrupts` to "propagate".
   "std::run": approve,
   // A shell line whose commands read no file and change nothing, such as
   // `pwd`, with every word known before it runs (stdlib/safeBash.agency).

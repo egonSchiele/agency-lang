@@ -72,6 +72,30 @@ There is ONE logical handler chain spanning both processes: child handlers are t
 | noResponse  | approve      | approve |
 | noResponse  | noResponse   | propagate to user |
 
+### A parent that sends on what it has no answer for
+
+The row "approve | noResponse → approve" treats the child as part of the program. That is wrong for a parent that runs code it does not trust: with a silent parent, the child's `with approve` is the only vote. A host that gives the run a policy (`makeRunPolicyHandler`) is silent about everything no rule matches, so it has this hole. `cliPolicyHandler` does not: it answers every interrupt.
+
+`sandbox.unansweredChildInterrupts` lets the parent choose. The values are the handler words: the parent behaves as if its chain ended with one more handler, for a child process's interrupts only.
+
+| Value | The parent replies | The row becomes |
+|---|---|---|
+| `"pass"` (default) | noResponse | approve \| noResponse → approve |
+| `"propagate"` | propagated | approve \| no answer → propagate to user |
+
+- **Where.** `replyToChild` in `lib/runtime/childReply.ts` is the one place that decides what a child is told. It runs two steps in a fixed order: `outcomeForChildProcess` turns "no response" into "propagated", then `outcomeForRunThatCannotPause` turns what is still unsettled into a rejection for a run that cannot pause. `mergeChainOutcomes` is unchanged.
+- **Only a child process.** A session with no `source`. Another agent keeps its outcome. The session decides, never the interrupt's `from`: a child process that passes on another agent's interrupt is still a child process.
+- **The parent's own value.** It is read in the parent's process when it answers. A child cannot change it, and `parentConfigOverrides` does not hand it down. A served request's `config` cannot set it (`selectContextOverride`).
+- **Two ways to set it.** `agency.json` bakes it into the compiled program. A run's `hostConfig` sets it for one run and wins. A value in `agency.json` is in every compiled module, so setting it changes each module's code fingerprint (`checkpoint-code-fingerprints.md`): a host with saved checkpoints uses `hostConfig`.
+- **A resume does not remember `hostConfig`, but it does remember this setting.** A host should still pass it on every resume, merged into any `hostConfig` it already passes. One that forgets is covered by the checkpoint, below (`tests/agency-js/child-approvals-host-config`, "forgottenOnResume").
+- **Nested children.** The root replies "propagated" to the middle process, and propagate wins the middle's merge. So a middle process cannot approve for a grandchild.
+- **Top-level code of a child.** It cannot pause. When a parent took part and the raise is still unsettled, `renderVerdict` rejects it with `topLevelOfChildRefusal`, which names the setting. Before, it failed in `Checkpoint.fromStateStack` with advice to write `with approve`, which the author already had.
+- **The standard library's approvals in a child stop counting too.** The parent cannot tell them from the program's, and never believes what a child says about itself (`sourceOfChildInterrupt`). `recommended` has rules for two common ones: a GET to a public https address, and leaving the shell sandbox. It has none for the variables the data connectors read for themselves, so in a child those reads are the person's to decide (`docs/dev/agents/approval-policies.md`).
+- **`test()` and `testFile()` give no approval under `"propagate"`.** A case's scripted answers come from a handler `test()` wraps around `run` in `stdlib/agency.agency`. That handler runs in the parent, so a scripted `approve` would be a parent approval, and code that can call `testFile` could approve its own actions through a test file it wrote. So under `"propagate"` a scripted `approve` is counted against the case's list and returns `pass()` (`_sendsOnChildInterrupts`): the interrupt goes to the caller's own handlers and policy, and then to the person. A scripted `reject` still rejects. Under `"pass"` nothing changes. Test: `scriptedApprove` in `tests/agency-js/child-approvals`.
+- **A resume keeps the setting.** A checkpoint of a run that had `"propagate"` carries `sendsOnChildInterrupts: true`, and `restoreState` turns the setting on from it (`adoptSendsOnChildInterrupts`). So a resume whose caller forgot to pass `hostConfig` again still sends on. A resume can turn the setting on and never off. A checkpoint of a `"pass"` run keeps the bytes it had.
+
+Tests: `tests/agency-js/child-approvals` (the setting baked in) and `tests/agency-js/child-approvals-host-config` (set per run, and a resume).
+
 The parent ALWAYS replies explicitly; the child never infers from silence. When the parent process is itself a subprocess, `gatherChainOutcome` recurses upward and replies with the merged outcome of everything above — this is what makes nesting compose.
 
 ## Pause and resume

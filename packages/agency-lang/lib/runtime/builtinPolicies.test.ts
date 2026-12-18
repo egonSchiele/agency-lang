@@ -230,8 +230,9 @@ describe("builtinPolicy", () => {
     for (const name of ["HOME", "PATH", "TMPDIR"]) {
       expect(checkPolicyExplicit(recommended, read(name), dirs), name).toEqual({ type: "approve" });
     }
-    // A name that only looks like one on the list, and a secret.
-    for (const name of ["GITHUB_TOKEN", "HOMEX", "MY_HOME", "home", "HOME,PWD"]) {
+    // A name that only looks like one on the list, and a secret. A data
+    // connector's own key is a secret too: reading it asks.
+    for (const name of ["GITHUB_TOKEN", "HOMEX", "MY_HOME", "home", "HOME,PWD", "FRED_API_KEY"]) {
       expect(checkPolicyExplicit(recommended, read(name), dirs)?.type, name).not.toBe("approve");
     }
     const minimal = builtinPolicy("minimal", "/work")!;

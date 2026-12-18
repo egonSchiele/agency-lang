@@ -208,9 +208,13 @@ behaviour, which a parent that trusts its child relies on
 `docs/dev/runtime/subprocess-ipc.md`, "A parent that sends on what it has
 no answer for".
 Tests: `tests/agency-js/child-approvals`, `tests/agency-js/child-approvals-host-config`.
+Two ways around it were closed with it. A test case's scripted `approve`
+(`test()`, `testFile()`) approves nothing under `"propagate"`, since code
+that can call `testFile` could write the test file. And a checkpoint
+carries the setting, so a resume whose caller forgot to pass `hostConfig`
+again still has it.
 Residual: the setting is opt-in, so a host that does not know of it still
-has the hole. A host that forgets to pass `hostConfig` on a resume gets it
-back, with no error.
+has the hole.
 
 ### B3. The sandbox flags do not imply a policy (#970)
 

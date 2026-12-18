@@ -1,0 +1,10 @@
+// A child that writes with no approval of its own. Run by `test()`, whose
+// case scripts an `approve` for the write. `file` is in a temporary folder
+// the test made.
+export node main(file: string) {
+  const written = write(file, "by the tested program")
+  if (written is failure(err)) {
+    return "not written: ${err}"
+  }
+  return "written"
+}

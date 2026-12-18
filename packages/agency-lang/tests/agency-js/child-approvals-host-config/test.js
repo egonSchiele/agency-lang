@@ -1,10 +1,10 @@
 // sandbox.unansweredChildInterrupts set for one run, with `hostConfig`. A
 // resume does not remember `hostConfig`, so a host passes the setting on
-// every resume, as it passes its policy. The last case shows what a host
-// that forgets gets: no error, and the child's approvals count again.
+// every resume, as it passes its policy. A host that forgets is covered:
+// the checkpoint carries the setting, so the resumed run still has it.
 //
 // The child writes into a temporary folder made here, and nowhere else.
-import { runChild, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
+import { runChild, testChild, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
 import { existsSync, mkdtempSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -37,6 +37,14 @@ async function twoWrites({ name, start, resume }) {
   return { surfacedAtStart, surfacedAfterResume: effectsOf(resumed.data), written: written() };
 }
 
+/** Run `test()` on a program that writes, with a case that scripts an
+ *  `approve` for the write. Says what surfaced and whether the file exists. */
+async function scriptedApprove({ name, start }) {
+  const file = join(dir, `${name}.txt`);
+  const ran = await testChild("plainWrite.agency", { file }, { policy, hostConfig: start });
+  return { surfaced: effectsOf(ran.data), written: existsSync(file) };
+}
+
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -45,8 +53,12 @@ writeFileSync(
       withoutTheSetting: await twoWrites({ name: "without" }),
       // On the start and on the resume: each write surfaces in turn.
       onEveryLeg: await twoWrites({ name: "every-leg", start: sendOn, resume: sendOn }),
-      // Forgotten on the resume: the second write goes through unasked.
+      // Forgotten on the resume: the checkpoint carries the setting, so
+      // the second write surfaces all the same.
       forgottenOnResume: await twoWrites({ name: "forgotten", start: sendOn }),
+      // A test case's scripted `approve`, with and without the setting.
+      scriptedApproveWithoutTheSetting: await scriptedApprove({ name: "scripted-without" }),
+      scriptedApproveWithTheSetting: await scriptedApprove({ name: "scripted-with", start: sendOn }),
     },
     null,
     2,

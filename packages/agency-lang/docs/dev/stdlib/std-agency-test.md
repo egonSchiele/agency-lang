@@ -115,8 +115,11 @@ those files). Execution deliberately stays split by trust posture:
 `agency test` runs YOUR code with authoritative scripted answers; `test()`
 runs someone else's under the handler chain.
 
-The scripted answers are themselves handler votes in the caller's process.
-A program that sets `sandbox.unansweredChildInterrupts` to `"propagate"`
-still counts a scripted `approve`, so whoever writes the cases can approve
-the tested code's actions. See "A parent that sends on what it has no
-answer for" in `docs/dev/runtime/subprocess-ipc.md`.
+The scripted answers are themselves handler votes in the caller's process,
+so whoever writes the cases can approve the tested code's actions. A
+program that sets `sandbox.unansweredChildInterrupts` to `"propagate"`
+does not allow that: there a scripted `approve` is counted against the
+case's list and returns `pass()`, so the interrupt goes to the caller's own
+handlers and policy, and then to the person. A scripted `reject` still
+rejects. See "A parent that sends on what it has no answer for" in
+`docs/dev/runtime/subprocess-ipc.md`.

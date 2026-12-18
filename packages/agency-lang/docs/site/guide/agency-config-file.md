@@ -273,11 +273,13 @@ A program that starts a run from TypeScript can set
 `sandbox.unansweredChildInterrupts` for that run with the `hostConfig`
 option, and must pass it again on every resume.
 
-The setting does not cover `test()` and `testFile()` from `std::agency`. A
-test case's scripted answers come from your program, so a scripted
-`approve` counts as your approval. Do not give those two functions to code
-you do not trust. See
+With `"propagate"`, a scripted `approve` in a test case for `test()` or
+`testFile()` from `std::agency` approves nothing, so code that writes its
+own test file cannot approve its own actions through it. See
 [Code you run in a child process](/guide/handlers#code-you-run-in-a-child-process).
+
+A run that was started with `"propagate"` keeps it when it is resumed,
+even if the resume leaves the setting out.
 
 The workflow's subprocess loads your compiled files instead of compiling the
 source, so build your project before you run a workflow. Only workflows read

@@ -17,6 +17,7 @@ import {
   _getNodesOfType,
   _filterImports,
   _subprocessDepth,
+  _sendsOnChildInterrupts,
   _programTrustedModules,
   _exactVerdictFeedback,
   _failureFeedback,
@@ -650,10 +651,12 @@ export type TestReport = {
   `limit_exceeded` failure when reached.
 
   Scripted answers are given by a handler in the calling program, so a
-  scripted `approve` counts as the caller's approval, even when the caller
-  sets `sandbox.unansweredChildInterrupts` to "propagate". Whoever writes
-  the cases can approve the tested code's actions. Do not give `test` to
-  code you do not trust.
+  scripted `approve` counts as the caller's approval: whoever writes the
+  cases can approve the tested code's actions. A caller that sets
+  `sandbox.unansweredChildInterrupts` to "propagate" does not allow that.
+  There a scripted `approve` is counted and approves nothing, so the
+  interrupt goes to the caller's own handlers and policy, and then to the
+  person. A scripted `reject` still rejects.
 */
 @capabilities(fileRead)
 export def test(
@@ -738,6 +741,14 @@ export def test(
             }
           }
           if (answer.action == "approve") {
+            // A program that sends on what its children ask does not let a
+            // test file approve for it: whoever wrote the cases could be
+            // the code under test. The answer is counted and gives no
+            // vote, so the interrupt goes to the caller's own handlers and
+            // policy, and then to the person.
+            if (_sendsOnChildInterrupts()) {
+              return pass()
+            }
             return approve(answer.value)
           }
           return reject("scripted answer rejected effect \"${intr.effect}\"")
@@ -800,10 +811,10 @@ export def test(
 }
 
 /**
-  Runs the cases the way `test` does, so the same warning applies: the
-  file's scripted answers count as the caller's approval, even when the
-  caller sets `sandbox.unansweredChildInterrupts` to "propagate". Do not
-  give `testFile` to code you do not trust.
+  Runs the cases the way `test` does, so the same rule applies: the
+  file's scripted `approve` answers count as the caller's approval,
+  except in a caller that sets `sandbox.unansweredChildInterrupts` to
+  "propagate", where they approve nothing.
 */
 @capabilities(fileRead)
 export def testFile(

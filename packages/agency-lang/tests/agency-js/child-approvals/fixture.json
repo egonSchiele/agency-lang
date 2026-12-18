@@ -30,6 +30,13 @@
     "returned": "not written: the child said no",
     "written": false
   },
+  "scriptedApprove": {
+    "surfaced": [
+      "std::write"
+    ],
+    "returned": null,
+    "written": false
+  },
   "nested": {
     "surfaced": [
       "std::write"

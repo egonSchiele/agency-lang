@@ -630,11 +630,6 @@ export function outcomeForRunThatCannotPause(
   return ctx.cannotPause && unsettled ? { kind: "rejected", value: nobodyToAsk(effect) } : outcome;
 }
 
-/** Render a merged chain outcome into the shape `interruptWithHandlers`
- * returns, emitting the matching statelog event: approved/rejected resolve
- * in place; propagated/noResponse surface to the user as an Interrupt[].
- * Shared by the IPC and non-IPC decision paths so verdict rendering and
- * statelog dispatch live in exactly one place. */
 /** What a raise at the top level of a child program is told when the
  *  parent sent it on to a person. That code cannot pause to ask. */
 export function topLevelOfChildRefusal(effect: string): string {
@@ -648,6 +643,11 @@ export function topLevelOfChildRefusal(effect: string): string {
   );
 }
 
+/** Render a merged chain outcome into the shape `interruptWithHandlers`
+ * returns, emitting the matching statelog event: approved/rejected resolve
+ * in place; propagated/noResponse surface to the user as an Interrupt[].
+ * Shared by the IPC and non-IPC decision paths so verdict rendering and
+ * statelog dispatch live in exactly one place. */
 function renderVerdict(
   run: Run,
   merged: HandlerChainOutcome,

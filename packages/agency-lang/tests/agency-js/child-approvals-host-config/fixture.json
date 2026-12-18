@@ -22,10 +22,22 @@
     "surfacedAtStart": [
       "std::write"
     ],
-    "surfacedAfterResume": [],
+    "surfacedAfterResume": [
+      "std::write"
+    ],
     "written": {
       "first": true,
-      "second": true
+      "second": false
     }
+  },
+  "scriptedApproveWithoutTheSetting": {
+    "surfaced": [],
+    "written": true
+  },
+  "scriptedApproveWithTheSetting": {
+    "surfaced": [
+      "std::write"
+    ],
+    "written": false
   }
 }

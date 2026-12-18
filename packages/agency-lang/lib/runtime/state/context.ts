@@ -1031,6 +1031,7 @@ export class RuntimeContext<T> {
     // and getTokens() agree after a restore as well as before one.
     this.invocationUsage.resumeFrom(checkpoint.usage);
     this.adoptSpawnCount(checkpoint.spawnCount);
+    this.adoptSendsOnChildInterrupts(checkpoint.sendsOnChildInterrupts);
     this.adoptHeldJobs(checkpoint.heldJobs);
     // As for held jobs: the run keeps every connection it holds and adds
     // the checkpoint's.
@@ -1042,6 +1043,18 @@ export class RuntimeContext<T> {
    *  checkpoint's, because a restore does not stop a job. */
   adoptHeldJobs(saved: HeldJob[] | undefined): void {
     this.heldJobs = mergeHeldJobs(this.heldJobs, saved);
+  }
+
+  /** Keep sending on what child processes ask when the checkpoint's run
+   *  did. A resume does not remember its caller's `hostConfig`, and a
+   *  caller that forgot to pass the setting again would turn it off with
+   *  no error: a child's own approvals would count again. So a resume can
+   *  turn the setting on and never off. A checkpoint is not a place to
+   *  loosen it either: one that lacks the mark changes nothing. */
+  adoptSendsOnChildInterrupts(saved: true | undefined): void {
+    if (saved === true) {
+      this.unansweredChildInterrupts = "propagate";
+    }
   }
 
   /** Take the count of started programs a checkpoint saved. The count is

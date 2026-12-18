@@ -169,6 +169,14 @@ export function _subprocessDepth(): number {
   return getRuntimeContext().ctx.subprocessDepth ?? 0;
 }
 
+/** Whether this program sends on what its child processes ask and it has
+ *  no answer for (`sandbox.unansweredChildInterrupts` at "propagate"). In
+ *  such a program `test()` gives no approval from a case's scripted
+ *  answers: whoever wrote the cases could be the code under test. */
+export function _sendsOnChildInterrupts(): boolean {
+  return getRuntimeContext().ctx.unansweredChildInterrupts === "propagate";
+}
+
 export function _typecheck(
   source: string,
   dir: string = "",

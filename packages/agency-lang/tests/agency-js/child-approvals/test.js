@@ -9,6 +9,7 @@ import {
   runChild,
   runChildApprovingWrites,
   runChildFn,
+  testChild,
   hasInterrupts,
   approve,
   respondToInterrupts,
@@ -34,7 +35,11 @@ function returnedBy(data) {
   if (hasInterrupts(data)) {
     return null;
   }
-  return data.success ? data.value.data : `run failed: ${data.error}`;
+  if (!data.success) {
+    return `run failed: ${data.error}`;
+  }
+  // `test()` returns a report, and `runFile` the child's own value.
+  return "cases" in data.value ? { pass: data.value.pass } : data.value.data;
 }
 
 /** Run one child, and say what surfaced, what it returned and whether its
@@ -97,6 +102,15 @@ const outcomes = {
     child: "selfReject.agency",
     name: "rejects",
     policy: everything,
+  }),
+  // A test case scripts an `approve` for the tested program's write. That
+  // answer comes from a handler in this program, so it would count as this
+  // program's approval. Here it gives none: the write surfaces.
+  scriptedApprove: await runCase({
+    node: testChild,
+    child: "plainWrite.agency",
+    name: "scripted",
+    policy: launchOnly,
   }),
   // A middle process approves for a grandchild. The root's reply decides,
   // so the write surfaces at the root, and runs once answered: a resume

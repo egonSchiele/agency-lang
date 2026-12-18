@@ -491,12 +491,17 @@ repo, branch `sandbox-approvals`).
   in a child. But the child would have to say where an approval came
   from, and the parent never believes what a child says about itself
   (`sourceOfChildInterrupt`).
-- **Keeping the value in the checkpoint, so a resume can only tighten
-  it.** It would guard a host that forgets to pass `hostConfig` again.
-  Left out for now: the setting then has two sources of truth, and
-  `policy`, which a host can forget the same way, has only one. The docs
-  sentence above and a host-side test (Perry has one) cover it. Worth
-  doing if a second host gets this wrong.
+- **(Taken after review.) Keeping the value in the checkpoint, so a
+  resume can only tighten it.** This plan first left it out. The PR
+  review asked for it: a resume that forgets a security setting should
+  not fail open. As built, a checkpoint of a `"propagate"` run carries
+  `sendsOnChildInterrupts: true`, and `restoreState` turns the setting
+  on from it (`adoptSendsOnChildInterrupts`).
+- **(Taken after review.) A test case's scripted `approve` under
+  `"propagate"`.** `test()` gives the answers from a handler in the
+  parent, so a scripted approve counted as the parent's own, and code
+  that could call `testFile` could approve itself through a test file.
+  As built, under `"propagate"` a scripted approve returns `pass()`.
 - **A flag on the sandboxed compile that refuses code with handlers.**
   It would keep the standard library's own approvals working in a child.
   Sandboxed code could then not use a handler even to reject. Not tried.

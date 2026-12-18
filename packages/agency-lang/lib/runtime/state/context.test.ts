@@ -234,6 +234,50 @@ describe("throwIfCancelled", () => {
   });
 });
 
+// `sandbox.unansweredChildInterrupts`. A resume does not remember its
+// caller's `hostConfig`, so the checkpoint carries the setting: a caller
+// that forgot to pass it again must not turn it off with no error.
+describe("sending on what child processes ask, across a resume", () => {
+  const checkpointOf = (ctx: RuntimeContext<any>): Checkpoint => {
+    ctx.stateStack.nodesTraversed = ["main"];
+    return Checkpoint.fromStateStack(ctx.stateStack, ctx, {
+      moduleId: "m",
+      scopeName: "main",
+      stepPath: "0",
+    });
+  };
+  const sendOn = { sandbox: { unansweredChildInterrupts: "propagate" as const } };
+
+  it("is kept by a resume whose caller left the setting out", async () => {
+    const first = await makeMockCtx().createExecutionContext({
+      runId: "run-1",
+      hostConfig: sendOn,
+    });
+    const checkpoint = checkpointOf(first);
+    expect(checkpoint.toJSON().sendsOnChildInterrupts).toBe(true);
+
+    const resumed = await makeMockCtx().createExecutionContext({ runId: "run-1" });
+    expect(resumed.unansweredChildInterrupts).toBe("pass");
+    resumed.restoreState(Checkpoint.fromJSON(JSON.parse(JSON.stringify(checkpoint.toJSON())))!);
+    expect(resumed.unansweredChildInterrupts).toBe("propagate");
+  });
+
+  // A checkpoint cannot loosen the setting: one from a "pass" run, or from
+  // before the field, changes nothing.
+  it("is not turned off by a checkpoint of a run that did not have it", async () => {
+    const first = await makeMockCtx().createExecutionContext({ runId: "run-1" });
+    const checkpoint = checkpointOf(first);
+    expect(checkpoint.toJSON()).not.toHaveProperty("sendsOnChildInterrupts");
+
+    const resumed = await makeMockCtx().createExecutionContext({
+      runId: "run-1",
+      hostConfig: sendOn,
+    });
+    resumed.restoreState(checkpoint);
+    expect(resumed.unansweredChildInterrupts).toBe("propagate");
+  });
+});
+
 describe("the count of started programs", () => {
   it("starts at zero, on a context and on the execution context made from it", async () => {
     const ctx = makeMockCtx();

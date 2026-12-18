@@ -60,8 +60,9 @@ export type InvocationOptions = {
    *
    *  A host that sets `sandbox.unansweredChildInterrupts` here passes it on
    *  every resume, merged into any `hostConfig` it already passes. A
-   *  resume that leaves it out shows no error: a child process's own
-   *  approvals count again.
+   *  resume that leaves it out still has "propagate" when the run it
+   *  resumes had it: the checkpoint carries it
+   *  (`adoptSendsOnChildInterrupts`).
    *
    *  Its `budget` is the starting program's own limit, such as a
    *  `--max-cost` flag. Unlike `config.budget`, it beats an `AGENCY_MAX_COST`

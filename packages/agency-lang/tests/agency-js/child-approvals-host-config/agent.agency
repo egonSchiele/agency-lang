@@ -2,8 +2,16 @@
 // the `hostConfig` option. This folder has no agency.json, so nothing is
 // baked in: the compiled program is the same as one that never heard of
 // the setting. See docs/dev/runtime/subprocess-ipc.md.
-import { runFile } from "std::agency"
+import { runFile, test } from "std::agency"
 
 export node runChild(filename: string, args: Record<string, any>) {
   return runFile(".", filename, "main", args)
+}
+
+// A test case that scripts an `approve` for the tested program's write.
+// With no setting, that approve counts, as it always has.
+export node testChild(filename: string, args: Record<string, any>) {
+  return test(".", filename, [
+    { node: "main", args: args, expected: "written", interrupts: [{ action: "approve" }] }
+  ])
 }

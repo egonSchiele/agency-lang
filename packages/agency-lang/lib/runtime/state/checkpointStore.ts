@@ -185,6 +185,7 @@ export type CheckpointArgs = {
   spawnCount?: number;
   heldJobs?: HeldJob[];
   heldConnections?: HeldConnection[];
+  sendsOnChildInterrupts?: true;
   signature?: string;
 };
 
@@ -214,6 +215,8 @@ export type CheckpointJSON = {
   heldJobs?: HeldJob[];
   /** Present only when the run held a connection to another agent. */
   heldConnections?: HeldConnection[];
+  /** Present only when the run sent on what its child processes asked. */
+  sendsOnChildInterrupts?: true;
   signature?: string;
 };
 
@@ -328,6 +331,10 @@ export class Checkpoint implements SourceLocation {
   /** The connections to other agents the run held, each with its secret.
    *  Absent when it held none. See docs/dev/hosting/agent-connections.md. */
   public heldConnections?: HeldConnection[];
+  /** Set when the run had `sandbox.unansweredChildInterrupts` at
+   *  "propagate", so a resume keeps it even when its caller forgot to pass
+   *  the setting again (`adoptSendsOnChildInterrupts`). Absent otherwise. */
+  public sendsOnChildInterrupts?: true;
   /** HMAC checksum embedded at creation when a signing key is configured.
    *  Absent on unsigned checkpoints. See lib/runtime/checkpointChecksum.ts. */
   public signature?: string;
@@ -350,6 +357,7 @@ export class Checkpoint implements SourceLocation {
     this.spawnCount = args.spawnCount;
     this.heldJobs = args.heldJobs;
     this.heldConnections = args.heldConnections;
+    this.sendsOnChildInterrupts = args.sendsOnChildInterrupts;
     this.signature = args.signature;
   }
 
@@ -814,6 +822,9 @@ export class Checkpoint implements SourceLocation {
     if (this.heldConnections !== undefined) {
       json.heldConnections = this.heldConnections;
     }
+    if (this.sendsOnChildInterrupts !== undefined) {
+      json.sendsOnChildInterrupts = this.sendsOnChildInterrupts;
+    }
     if (this.signature !== undefined) {
       json.signature = this.signature;
     }
@@ -876,6 +887,9 @@ export class Checkpoint implements SourceLocation {
     }
     if (ctx.heldConnections.length > 0) {
       args.heldConnections = ctx.heldConnections.map(copyHeldConnection);
+    }
+    if (ctx.unansweredChildInterrupts === "propagate") {
+      args.sendsOnChildInterrupts = true;
     }
     const checkpoint = new Checkpoint(args);
     // Keep this the last statement: the signature must cover every field,

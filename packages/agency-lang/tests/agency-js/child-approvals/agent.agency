@@ -2,7 +2,16 @@
 // sandbox.unansweredChildInterrupts to "propagate", so a child process's
 // own approval does not stand: what this program's handlers and policy do
 // not answer goes to the person. See docs/dev/runtime/subprocess-ipc.md.
-import { runFile } from "std::agency"
+import { runFile, test } from "std::agency"
+
+// A test case that scripts an `approve` for the tested program's write.
+// Whoever wrote the case could be the code under test, so in this program
+// the scripted approve gives no approval and the write goes to the person.
+export node testChild(filename: string, args: Record<string, any>) {
+  return test(".", filename, [
+    { node: "main", args: args, expected: "written", interrupts: [{ action: "approve" }] }
+  ])
+}
 
 // Nothing here answers the child's interrupts. The policy the test passes
 // is the only other voice.

@@ -114,3 +114,9 @@ fallback for expectedOutput that is not JSON; the sandbox profile refuses
 those files). Execution deliberately stays split by trust posture:
 `agency test` runs YOUR code with authoritative scripted answers; `test()`
 runs someone else's under the handler chain.
+
+The scripted answers are themselves handler votes in the caller's process.
+A program that sets `sandbox.unansweredChildInterrupts` to `"propagate"`
+still counts a scripted `approve`, so whoever writes the cases can approve
+the tested code's actions. See "A parent that sends on what it has no
+answer for" in `docs/dev/runtime/subprocess-ipc.md`.

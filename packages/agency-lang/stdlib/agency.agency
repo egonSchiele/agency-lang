@@ -648,6 +648,12 @@ export type TestReport = {
   interrupt, or per-case resource limit appears in the report and does
   not stop later cases. The cost cap covers the whole batch and returns a
   `limit_exceeded` failure when reached.
+
+  Scripted answers are given by a handler in the calling program, so a
+  scripted `approve` counts as the caller's approval, even when the caller
+  sets `sandbox.unansweredChildInterrupts` to "propagate". Whoever writes
+  the cases can approve the tested code's actions. Do not give `test` to
+  code you do not trust.
 */
 @capabilities(fileRead)
 export def test(
@@ -793,6 +799,12 @@ export def test(
   return guarded
 }
 
+/**
+  Runs the cases the way `test` does, so the same warning applies: the
+  file's scripted answers count as the caller's approval, even when the
+  caller sets `sandbox.unansweredChildInterrupts` to "propagate". Do not
+  give `testFile` to code you do not trust.
+*/
 @capabilities(fileRead)
 export def testFile(
   file: string,

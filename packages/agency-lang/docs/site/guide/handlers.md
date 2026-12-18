@@ -236,10 +236,11 @@ The two values are the handler words. Your program then behaves as if its chain 
 
 With `"propagate"`, a child's approval counts only when you approve too, with a handler or a policy rule. A child can still reject, and its rejection is still final.
 
-Two things to know:
+Three things to know:
 
 - **Code at the top level of a child cannot be asked.** It runs before any node, so it cannot pause. With `"propagate"` and no rule of yours, such a raise is rejected, and its message names the setting. Add a rule for it to your policy.
 - **The standard library's own approvals inside a child stop counting too.** For example, a data connector approves its own fetch. In a child that fetch needs a rule of yours. The [`recommended` policy](/guide/policies) has rules for the common ones.
+- **Scripted answers in `test()` and `testFile()` still count.** These two functions from `std::agency` run a program's test cases in child processes, and a case can list answers for the interrupts it expects. Those answers are given by a handler in *your* program, so a scripted `approve` is your approval. Code that can call `testFile` can write a test case that approves every interrupt, and the program under test then writes, fetches, or runs commands with nobody asked. If you rely on this setting, do not give `test` or `testFile` to a model or to any other code you do not trust.
 
 This setting covers child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.
 

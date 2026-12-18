@@ -1,4 +1,4 @@
-# A child process cannot approve its own actions
+# A setting for what a parent tells a child that asks
 
 ## The problem
 
@@ -14,238 +14,336 @@ node main() {
 }
 ```
 
-A host whose policy has no rule for that write never hears about it as a
-question. The file is written.
+This was found in Perry on 2026-12-17 and checked by running it. The
+policy approved only `std::run`:
 
-This was found in Perry on 2026-12-17 and checked by running it:
-
-| Where the code ran | Policy | Result |
-| --- | --- | --- |
-| A learned tool from a file (`learn`) | only `std::run` approved | file written, nobody asked |
-| A program for `runAgency` (the `script` pack) | only `std::run` approved | file written, nobody asked |
-| The same tool, written without `with approve` | only `std::run` approved | the person is asked |
+| What ran | Result |
+| --- | --- |
+| A learned tool from a file, writing `with approve` | file written, nobody asked |
+| A program for `runAgency`, writing `with approve` | file written, nobody asked |
+| The same learned tool, with no `with approve` | the person is asked |
 
 ### Why it happens
 
-The handler chain spans both processes, and the child merges the two
-halves (`mergeChainOutcomes` in `lib/runtime/interrupts.ts`). The table
-in `docs/dev/runtime/subprocess-ipc.md` has this row:
+The handler chain spans both processes. The child runs its own handlers,
+asks the parent, and merges the two answers (`mergeChainOutcomes` in
+`lib/runtime/interrupts.ts`). The table in
+`docs/dev/runtime/subprocess-ipc.md` has this row:
 
 | Child chain | Parent chain | Combined outcome |
 | --- | --- | --- |
 | approve | noResponse | approve |
 
 The row is on purpose (`tests/agency/subprocess/vote-child-approve-parent-silent`).
-It treats the child as part of the program, so its vote counts like any
-other handler's.
+It is right for a parent that trusts its child: the child is part of the
+program, and its vote counts like any other handler's.
 
-That is wrong for the code a child usually runs. `compile` is the
-sandboxed compile. Its input is source a model wrote or a file someone
-dropped in a folder. Three places in this repo already say the child is
-trusted less than the parent, or promise that it cannot act alone:
+It is wrong for a parent that runs code it does not trust. Whether the
+parent ever gives "no response" depends on how it applies its policy:
 
-- `lib/runtime/ipc.ts`: "a child process is trusted less than this one".
-- `lib/runtime/builtinPolicies.ts`, on approving `std::run`: "the code it
-  runs raises its own effects back through this same policy, so approving
-  the launch grants nothing more".
-- `docs/dev/agents/self-writing-agent.md`: "generated code cannot do
-  anything the user has not approved".
+- `agency agent` uses `cliPolicyHandler`, which answers every interrupt:
+  a rule, a prompt, or a rejection. It never gives "no response", so a
+  child there cannot approve itself.
+- A host that gives the run a policy (`InvocationOptions.policy`,
+  `agency run --policy`, `createAgentHandler`) gets `makeRunPolicyHandler`,
+  which answers only what a rule matches. For the rest it gives "no
+  response", and the child's approval stands. Perry is such a host.
 
-The promise holds in `agency agent`, because `cliPolicyHandler` answers
-every interrupt: a rule, a prompt, or a rejection. It never stays silent.
-
-It does not hold for a host that gives the run a policy
-(`InvocationOptions.policy`, `agency run --policy`, `createAgentHandler`).
-That handler (`makeRunPolicyHandler`) answers only what a rule matches.
-For anything else it stays silent, and the child's approval stands.
-Perry is such a host. So is any served agent that runs generated code.
-
-A host cannot fix this with a catch-all rule (`"*": propagate`). A rule
-cannot tell the child's raise from the host's own, so the rule also
-overrides every approval the host's own code gives. In Perry that broke
-session start (checked by running it).
+A host cannot close this with a catch-all rule (`"*": propagate`). A rule
+cannot tell a child's raise from the host's own, so the rule also
+overrides every approval the host's own code gives. Tried in Perry: 438
+of 3,958 tests failed, and a session did not start.
 
 ## The change
 
-When the parent answers an interrupt that a child process raised, and
-the parent's chain has no answer, the parent replies **propagated**. It
-used to reply **noResponse**.
+Let the parent choose what it tells a child process when its own chain
+has no answer.
 
-Propagate beats approve in the merge, so the child's own approval no
-longer settles anything. The interrupt goes to the person, as it does
-when the child has no handler at all.
+```json
+// agency.json
+{
+  "sandbox": { "unansweredChildInterrupts": "propagate" }
+}
+```
 
-The new table:
+A host that starts the run from TypeScript can set it for that run
+instead, with the `hostConfig` option it already has:
+
+```ts
+await main({ policy, hostConfig: { sandbox: { unansweredChildInterrupts: "propagate" } } });
+```
+
+| Value | What the parent replies | What happens |
+| --- | --- | --- |
+| `"pass"` (the default) | no response | The child's own approval stands. This is today's behaviour. |
+| `"propagate"` | propagated | The interrupt goes to the person, whatever the child's handlers said. |
+
+With `"propagate"`, the table's row becomes:
 
 | Child chain | Parent chain | Combined outcome |
 | --- | --- | --- |
-| reject | (never consulted) | reject |
-| any | reject | reject |
-| any | propagate | propagate to user |
-| propagate | approve | propagate to user |
-| approve | approve | approve |
-| noResponse | approve | approve |
-| approve | **no answer** | **propagate to user** (was approve) |
-| noResponse | no answer | propagate to user |
+| approve | no answer | propagate to user |
 
-In words: **a child's approval counts only when the parent approves too.**
-A child can still reject, and can still send a question on to the person.
+Every other row is the same under both values. In words, with
+`"propagate"`: **a child's approval counts only when the parent approves
+too.** A child can still reject, and can still send a question on.
 
-### What does not change
+### What the setting does not change
 
 - **Another agent** (a connection with the `parent` scope). Its own
-  handlers and serving policy still decide first, on its own machine. Only
-  a child process is covered: `session.source === undefined`.
-- **`agency agent`.** Its handler never gives "no answer", so the new
-  branch is never reached.
+  handlers and serving policy decide first, on its own machine. The
+  setting covers a child process only.
 - **A rule or a parent handler that approves.** The parent's answer is
-  then "approved", and the action runs without a question.
+  then "approved", and the action runs with no question.
 - **A parent rejection.** Still final.
 - **A run that cannot pause** (a served function call). It already turns
-  "propagated" into a rejection (`outcomeForRunThatCannotPause`). A
-  child's self-approved action there is now refused with "Nobody
-  approved …", where before it ran.
+  "propagated" into a rejection (`outcomeForRunThatCannotPause`). With
+  the setting on, a child's self-approved action is refused there with
+  "Nobody approved …".
 
-### Nested children
+### Who the setting belongs to
 
-A grandchild's interrupt goes to the middle process, which merges its own
-chain with the root's answer and reports the result. The root now replies
-"propagated" to the middle process when it has no answer. Propagate wins
-the middle merge, so a middle process cannot approve for a grandchild
-either.
+- **The parent reads its own value.** The child is never asked and has no
+  way to change it. The setting is read in the parent's process, when it
+  answers the child.
+- **Two places set it, and both are the parent's.** `agency.json` bakes
+  it into the compiled program. The run's `hostConfig` sets it for one
+  run and wins over `agency.json`, as it does for `maxCallDepth`. A
+  resume does not remember `hostConfig`, so the host passes it again, as
+  it passes `policy` again.
+- **Why `hostConfig` matters.** A value in `agency.json` is baked into
+  every compiled module, so setting it changes each module's code
+  fingerprint (`docs/dev/runtime/checkpoint-code-fingerprints.md`). A
+  host with saved checkpoints could then resume none of them. Perry is
+  such a host: every chat waiting for a message is paused in one module.
+  `hostConfig` changes no compiled code.
+- **A parent does not hand it to its children.** It is left out of
+  `parentConfigOverrides`. A child's own value never matters to the
+  parent's reply.
+- **With nested children, the root decides.** A grandchild's interrupt
+  goes to the middle process, which merges its own chain with the root's
+  reply. A root with `"propagate"` replies "propagated" to the middle
+  process, and propagate wins that merge. So a middle process cannot
+  approve for a grandchild, whatever its own value is.
 
 ## The code
 
-One file changes: `lib/runtime/ipc.ts`.
+### 1. The config (`lib/config/config.ts`)
 
-Add a small pure function beside `sourceOfChildInterrupt`:
+Add the field to `SandboxConfig` and to the schema:
+
+```ts
+export type SandboxConfig = {
+  trustedModules?: TrustedModules[];
+  /** What this program tells a child process about an interrupt the
+   *  child raised, when this program's own handlers and policy have no
+   *  answer. "pass" (the default): no response, so the child's own
+   *  approval stands. "propagate": the interrupt goes to the person.
+   *  Set "propagate" in a program that runs code it does not trust. */
+  unansweredChildInterrupts?: "pass" | "propagate";
+};
+```
+
+```ts
+sandbox: z
+  .object({
+    trustedModules: z.array(…),
+    unansweredChildInterrupts: z.enum(["pass", "propagate"]),
+  })
+  .partial(),
+```
+
+### 2. Baking it in (`lib/backends/typescriptBuilder.ts`, about line 4702)
+
+Beside the lines that pass `sandbox.trustedModules` to the runtime
+context, pass the new field when it is set:
+
+```ts
+if (cfg.sandbox?.unansweredChildInterrupts) {
+  runtimeCtxArgs.unansweredChildInterrupts = ts.str(cfg.sandbox.unansweredChildInterrupts);
+}
+```
+
+### 3. The runtime context (`lib/runtime/state/context.ts`)
+
+Model it on `maxCallDepth`, which is also baked in and also settable by
+`hostConfig`:
+
+- A field `unansweredChildInterrupts`, default `"pass"`, set from the
+  constructor's arguments (beside line 451).
+- In `createExecutionContext`, the execution context takes
+  `effective.unansweredChildInterrupts ?? this.unansweredChildInterrupts`
+  (beside line 632), where `effective` already merges the run's
+  `hostConfig`.
+
+In `lib/runtime/configOverrides.ts`: add the field to
+`RuntimeContextConstructorArgs`, and have
+`applyRuntimeConfigOverridesToContextArgs` copy
+`overrides.sandbox?.unansweredChildInterrupts` when it is set. Do not add
+it to `parentConfigOverrides`.
+
+In `lib/runtime/hostConfigPaths.ts`: add
+`"sandbox.unansweredChildInterrupts"` to `HOST_CONFIG_PATHS`.
+`sandbox.trustedModules` stays out of both, as its comment says.
+
+### 4. The reply (`lib/runtime/ipc.ts`)
+
+A small pure function beside `sourceOfChildInterrupt`:
 
 ```ts
 /** What this process tells a child about an interrupt the child raised.
- *  A child process is trusted less than this one, so its own approval
- *  must not stand alone: "no answer" here becomes "propagated", which
- *  beats an approval in the child's merge. Another agent (a session with
- *  a source) keeps the outcome as it is. */
-export function outcomeForChild(
-  source: InterruptSource | undefined,
-  outcome: HandlerChainOutcome,
-): HandlerChainOutcome {
-  const fromChildProcess = source === undefined;
-  return fromChildProcess && outcome.kind === "noResponse" ? { kind: "propagated" } : outcome;
+ *  A program that set `sandbox.unansweredChildInterrupts` to "propagate"
+ *  does not let a child process's own approval stand alone: "no
+ *  response" becomes "propagated", which beats an approval in the
+ *  child's merge. Another agent (a session with a source) keeps the
+ *  outcome as it is. */
+export function outcomeForChild(args: {
+  source: InterruptSource | undefined;
+  unanswered: "pass" | "propagate";
+  outcome: HandlerChainOutcome;
+}): HandlerChainOutcome {
+  const fromChildProcess = args.source === undefined;
+  const sendOn =
+    fromChildProcess && args.unanswered === "propagate" && args.outcome.kind === "noResponse";
+  return sendOn ? { kind: "propagated" } : args.outcome;
 }
 ```
 
 Use it in `handleChildInterrupt`:
 
 ```ts
-session.sendDecision(
-  msg.interruptId,
-  outcomeForRunThatCannotPause(stored.ctx, effect, outcomeForChild(session.source, outcome)),
-);
+const told = outcomeForChild({
+  source: session.source,
+  unanswered: stored.ctx.unansweredChildInterrupts,
+  outcome,
+});
+session.sendDecision(msg.interruptId, outcomeForRunThatCannotPause(stored.ctx, effect, told));
 ```
 
 `mergeChainOutcomes` does not change. The parent's side is the right
 place: the parent is the trusted process, so the rule does not depend on
-what the child's runtime does with the reply.
+what the child does with the reply.
 
-This change was tried on 2026-12-17 (and reverted): it builds, and it
-closes both cases in the table at the top.
+The three lines at the heart of this were tried on 2026-12-17 with no
+setting in front (always on), then reverted. They build, they close both
+cases in the table at the top, and Perry's whole suite passes with them.
 
 ## Tests
 
-### Tests that flip
+No existing test changes: the default is today's behaviour. With the
+rule always on, 5 of the 61 files in `tests/agency/subprocess` failed,
+which is why it is a setting.
 
-Running `tests/agency/subprocess` with the change, 5 of 61 files fail.
-Each one has a child that approves itself under a silent parent, which is
-the behaviour being removed.
+### Unit tests
 
-| Test | What to do |
-| --- | --- |
-| `vote-child-approve-parent-silent` | Rename to `vote-child-approve-parent-silent-asks`. Expect the interrupt to surface, answer it in the test's `interrupts`, and expect the same output. |
-| `nested-basic` | Give the parent a handler that approves, or answer the surfaced interrupt. |
-| `pause-fork-mixed` | The third interrupt (`std::bash`) now surfaces. Add its answer. |
-| `pause-then-child-handler` | The second interrupt (`std::bash`) now surfaces. Add its answer. |
-| `run-function`, one case of 16 | "Continue the function?" now surfaces. Add its answer. |
+- `lib/runtime/ipc.test.ts`, for `outcomeForChild`: each of the four
+  outcomes, under both values, with and without a source. Only "no
+  response, child process, propagate" changes.
+- `lib/config/config.test.ts`, beside "AgencyConfig sandbox key": the
+  field accepts its two values and refuses any other.
+- `lib/runtime/hostConfigPaths` and `configOverrides` tests: a
+  `hostConfig` that names `sandbox.unansweredChildInterrupts` is applied,
+  one that names `sandbox.trustedModules` is still ignored, and
+  `parentConfigOverrides` carries neither.
 
-### New tests
+### Agency-js tests
 
-In `tests/agency/subprocess/`:
+These need an `agency.json` of their own, as `tests/agency-js/trusted-modules`
+has. One new folder, `tests/agency-js/child-approvals`, with
+`"sandbox": { "unansweredChildInterrupts": "propagate" }` and one driver
+that takes the case's name:
 
-- `vote-child-approve-parent-approve`: both approve, the action runs, no
-  question.
-- `vote-child-approve-parent-rejects`: the parent's rejection wins
-  (`vote-child-reject-parent-approve` covers the other direction).
-- `nested-middle-cannot-approve`: a grandchild's write, approved by the
-  middle process, with a silent root: the question surfaces.
+| Case | Parent | Child | Expect |
+| --- | --- | --- | --- |
+| self-approve surfaces | approves `std::run` only | `write … with approve` | the run returns the `std::write` interrupt; no file |
+| answered, then runs | as above, then the test approves | the same | the file is written |
+| rule approves | a policy rule approves the write | the same | file written, nothing returned |
+| parent handler approves | a handler around `run` approves the write | the same | file written, nothing returned |
+| child rejects | approves everything | a handler that rejects | no file; a child's reject is still final |
+| nested | root approves `std::run` only | a middle program that runs a grandchild inside `handle … with approve`; the grandchild writes | the write surfaces at the root |
+| cannot pause | a served function call | `write … with approve` | failure "Nobody approved"; no file |
 
-In `tests/agency-js/` (a host with a run policy, as Perry is):
+A second folder, `tests/agency-js/child-approvals-host-config`, with no
+`sandbox` block in its `agency.json`. Its test passes the setting in
+`hostConfig`, and runs the first two cases through a pause and a resume:
 
-- `policy-child-self-approve`: a child writes `with approve`. With a
-  policy that has no rule for the write, the run returns the interrupt.
-  With an approve rule, the write happens and nothing is returned.
-- The same child under a run that cannot pause: the write fails with
-  "Nobody approved".
+- with `hostConfig` on the start and on the resume, the write surfaces
+  and then runs;
+- with no `hostConfig` at all, the file is written and nothing is
+  returned (today's behaviour, for a host with a run policy). `vote-child-approve-parent-silent` already pins this in the
+Agency tests; this pins it for a host with a run policy.
 
-In `lib/runtime/ipc.test.ts`, unit tests for `outcomeForChild`: each of
-the four outcomes, with and without a source.
+Run the single files, not the whole suite (`CLAUDE.md`).
 
-Run the single files that changed, not the whole suite (`CLAUDE.md`).
-
-## What else this changes
+## What else the setting changes, when it is on
 
 - **The standard library's own approvals inside a child stop counting
-  too.** The parent cannot tell them from the program's. Two are reachable
-  from generated code:
+  too.** The parent cannot tell them from the program's. Three are
+  reachable from generated code:
   - Safe Bash approves leaving the shell sandbox itself when no rule
-    decides (`stdlib/safeBash.agency`). In a child, with no parent rule
-    for `std::bash::outsideSandbox`, that now asks. `recommended` and
-    Perry both have a rule for it, so neither changes.
+    decides (`stdlib/safeBash.agency`). In a child that now needs a
+    parent rule for `std::bash::outsideSandbox`. `recommended` has one.
   - The data connectors approve their own fetches to their fixed domains
     (`connectorFetch(…) with approve` in `stdlib/data/wikidata.agency`,
-    and the note in `stdlib/data/connector.agency`), and
-    `stdlib/vision.agency` has one approval of its own. A host that learns
-    one of these modules as a tool runs it in a child, so its fetch now
-    needs a parent rule. `recommended` approves a GET to a public https
-    address, which should cover the connectors. **Not yet run:** learn
-    `std::wikidata` under `recommended` with this change and call
-    `search`, and confirm nothing asks. Do this before the release.
-- **A program that runs its own trusted code in a child** and relied on
-  that code's `with approve` now gets a question. The fix on its side is a
-  handler around the `run` call that approves what it means to allow.
-  `testFile` already works this way: its scripted answers are parent-side.
+    and the note in `stdlib/data/connector.agency`). A host that learns
+    one of these modules as a tool runs it in a child, so its fetch needs
+    a parent rule. `recommended` approves a GET to a public https
+    address, which should cover them.
+  - `stdlib/vision.agency` has one approval of its own.
 - **A model call inside a child is not affected.** `llm()` raises no
-  interrupt. Its cost is already counted against the parent's guards
+  interrupt. Its cost already counts against the parent's guards
   (`cost-child-spend-in-getcost`, `cost-guard-trips-on-child-spend`).
 
-## Docs to update
+**To run before the release:** with the setting on and the `recommended`
+policy, learn `std::wikidata` and call `search`. Confirm nothing asks. If
+something does, add the rule to `recommended` in the same release.
 
-- `docs/dev/runtime/subprocess-ipc.md`: the table, and the line "The
-  parent reports; the child decides": the parent never reports silence to
-  a child process.
+## Docs
+
+- `docs/site/guide/agency-config-file.md`: a row for
+  `sandbox.unansweredChildInterrupts` under `sandbox.trustedModules`, and
+  two sentences on when to set it.
+- `docs/site/guide/handlers.md`, after "The rules of handlers": a short
+  section, "Code you run in a child process", with the example at the top
+  of this plan and the setting.
+- `docs/dev/runtime/subprocess-ipc.md`: the table gets the row for
+  `"propagate"`, and a paragraph on who the setting belongs to.
+- `docs/dev/runtime/trusted-modules.md`: one line where it says `sandbox`
+  is not copied by `parentConfigOverrides`, naming the new field too.
 - `docs/dev/agents/approval-policies.md`, "`with approve` in library code
-  is one vote": say that in a child program it counts only with the
-  parent's approval.
-- `docs/dev/security/roadmap.md`: add this as a fixed item under B, next
-  to B1. B3 (#970) is the same class for `agency run` with no policy and
-  stays open.
-- `docs/site/guide/handlers.md`, after "The rules of handlers": one
-  paragraph and an example, saying that code run with `run` or `runCode`
-  cannot approve itself.
-- The docstring of `run` in `stdlib/agency.agency`: the same sentence.
-  Rebuild the stdlib docs with `make`.
+  is one vote": the parent's policy sends it to a person only when the
+  parent's handler answers every interrupt, or the setting is on.
+- `docs/dev/security/roadmap.md`: a new item under B, beside B1. B3
+  (#970) is the same class for `agency run` with no policy, and stays
+  open.
+- The docstring of `run` in `stdlib/agency.agency`: one sentence naming
+  the setting. Rebuild the stdlib docs with `make`.
+- `lib/runtime/builtinPolicies.ts`, the comment on `"std::run": approve`:
+  "approving the launch grants nothing more" holds only when the parent
+  answers every interrupt or has the setting on. Say so.
 
 ## Release
 
-One release, 0.57.7. Perry needs nothing else from agency-lang for this
-(its plan: `docs/superpowers/plans/2026-12-17-sandbox-approvals.md` in
-the Perry repo).
+One release, 0.57.7. Perry then needs the version, the setting in the
+`hostConfig` its driver passes, and the tests already written
+(`docs/superpowers/plans/2026-12-17-sandbox-approvals.md` in the Perry
+repo, branch `sandbox-approvals`).
 
-## The option not taken
+## Options not taken
 
-**Fix it only in Perry,** with a handler that propagates when Perry is
-answering a child and no rule matches. It needs no release, but it is not
-exact. The only signal a handler has is `isAnsweringSubprocess()`, a
-count for the whole process. While one child is being answered, Perry's
-own raises in other branches would be treated as the child's, and Perry's
-own approvals would be overridden at random. It would also leave every
-other host with the hole.
+- **Always on, with no setting.** It protects every host with no setup,
+  but it reverses the decision `vote-child-approve-parent-silent` pins
+  and fails 5 of the 61 sandbox tests. A parent that trusts its child
+  would lose a behaviour it relies on.
+- **A mark on a child's interrupts that a policy rule can match**
+  (`"*": [{ "match": { "sandboxed": "true" }, "action": "propagate" }]`).
+  Tried against Perry on 2026-12-17: it works. It asks every host to
+  write the rule, and it adds a rule key to the policy format. It can be
+  added later if rules that apply only to sandboxed code are wanted.
+- **A handler around each `run` call, in the host.** Exact where the host
+  makes the call, but a host cannot wrap the calls the standard library
+  makes: the brains append learned tools themselves
+  (`stdlib/agents/brains/minimal.agency`, `coordinator.agency`).
+- **A flag on the sandboxed compile that refuses code with handlers.**
+  It would keep the standard library's own approvals working in a child.
+  Sandboxed code could then not use a handler even to reject. Not tried.

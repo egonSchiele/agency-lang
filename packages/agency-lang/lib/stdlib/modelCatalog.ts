@@ -45,17 +45,16 @@ export type ModelInfo = {
   /** Native context window in tokens. For an image model, the longest
    *  prompt its text encoder reads, in tokens; a longer one is cut off. */
   contextWindow: number;
-  /** License identifier (SPDX-ish). Curated entries are permissive only
-   *  (apache-2.0 / mit); restrictively-licensed models (older Gemma's custom
-   *  terms, llama) are intentionally excluded. Gemma 4 ships under apache-2.0,
-   *  so it qualifies; Gemma 1–3 did not.
+  /** The model's license, as a short lowercase name: an SPDX id such as
+   *  `apache-2.0` or `mit`, or the name the model card gives a custom
+   *  license, such as `qwen-community-1.0`. `agency local list` shows it.
+   *  Never `other` or `unknown`, which say nothing about the terms.
    *
-   *  One entry is a deliberate exception: `qwen3.8-flash-next` ships under
-   *  the Qwen Community License 1.0. A business that sells model hosting, or
-   *  an AI coding or office assistant, needs Qwen's permission to use it
-   *  commercially. Its description says so, and `agency local list` shows
-   *  the license. The catalog shape test names it, so a second exception
-   *  fails there until someone decides to allow it.
+   *  Any license may be listed. When it restricts who may use the model,
+   *  the description says who needs the maker's permission. For example,
+   *  `qwen3.8-flash-next`'s says a business that sells model hosting, or an
+   *  AI coding or office assistant, needs Qwen's permission to use it
+   *  commercially.
    *
    *  This must be the license the model itself DECLARES, never one inferred
    *  from its base model. Apache-2.0 is permissive, not copyleft — its §4 lets
@@ -86,10 +85,11 @@ export type Sampling = {
   topK?: number;
 };
 
-/** Curated short-name → ModelInfo catalog. Permissive licenses only
- *  (apache-2.0 / mit), with the one exception described on `license`.
+/** Curated short-name → ModelInfo catalog. Each entry names its license;
+ *  see `license` for what a restrictive one must say.
  *  Every repo comes from an uploader known to be legitimate: the lab
- *  that made the model, unsloth for GGUF, or mlx-community for MLX.
+ *  that made the model, unsloth or ggml-org (the llama.cpp project) for
+ *  GGUF, or mlx-community for MLX.
  *  One MLX entry, `glm-5.3-flash-mlx`, comes from Jundot, who wrote the
  *  oMLX server that runs it; mlx-community has no build of that model
  *  that runs well on a Mac.
@@ -376,7 +376,30 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     sha256: "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
     sampling: { temperature: 1.0, topP: 0.95, topK: 20 },
   },
-  // The next four entries are split across several files, so they carry no
+  // Mistral 5 Nano and Flash (Mistral names the repos NemoChonk). Mistral
+  // trained the experts, which hold most of the weights, at 4 bits
+  // (MXFP4), so the MXFP4 file below is the whole model, not a reduced copy.
+  // llama.cpp added these models on 2026-12-17 (llama.cpp #35028), after
+  // its newest release, so for now only a llama-server built from llama.cpp
+  // main can run them; smoltalk-llama-cpp's bundled llama.cpp cannot load
+  // them yet. The repo also holds an image-input file (`mmproj-…`) that
+  // these entries do not download. The license is the same for both: see
+  // the description.
+  "mistral-5-nano": {
+    backend: "llama-cpp",
+    uri: "hf:ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+    params: "95B (A7B)",
+    sizeBytes: 59897383776,
+    kind: "chat",
+    tags: [],
+    contextWindow: 1048576,
+    license: "mistral-5-ecosystem-open-weight",
+    description:
+      "Mistral 5 Nano preview, 7B active; this 4-bit file is the full model. Needs llama.cpp from 2026-12-17 or later. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+    sha256: "52fdf74c8b99e85edf99ba063331668c2001119cc6b1c3d505ac723499928115",
+    sampling: { temperature: 1.0, topP: 1.0 },
+  },
+  // The next five entries are split across several files, so they carry no
   // sha256 (see `sha256` above).
   "qwen3.8-flash-next": {
     backend: "llama-cpp",
@@ -412,6 +435,23 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     contextWindow: 1048576,
     license: "mit",
     description: "glm-5.3-flash at 3 bits, for a machine the 4-bit build does not fit.",
+  },
+  // The 2-bit (IQ2_M) build, because the native 4-bit one (255 GB) does not
+  // fit in a 256 GB Mac. IQ2_M squeezes the experts below the 4 bits they
+  // were trained at; the rest of the model stays at 8 bits. See the
+  // comment above `mistral-5-nano` for the llama.cpp requirement.
+  "mistral-5-flash-2bit": {
+    backend: "llama-cpp",
+    uri: "hf:ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF:IQ2_M",
+    params: "422B (A24B)",
+    sizeBytes: 157710213280,
+    kind: "chat",
+    tags: [],
+    contextWindow: 1048576,
+    license: "mistral-5-ecosystem-open-weight",
+    description:
+      "Mistral 5 Flash preview at 2 bits, 24B active, at some cost in quality. Needs llama.cpp from 2026-12-17 or later. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+    sampling: { temperature: 1.0, topP: 1.0 },
   },
   "glm-5.3-flash": {
     backend: "llama-cpp",

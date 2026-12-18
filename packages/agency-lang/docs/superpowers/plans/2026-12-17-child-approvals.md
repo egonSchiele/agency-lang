@@ -88,6 +88,11 @@ Every other row is the same under both values. In words, with
 `"propagate"`: **a child's approval counts only when the parent approves
 too.** A child can still reject, and can still send a question on.
 
+The two values are the handler words on purpose. The setting makes the
+parent behave as if its chain ended with one more handler, which returns
+`pass()` or `propagate()` for a child's interrupt. The docs say it that
+way.
+
 ### What the setting does not change
 
 - **Another agent** (a connection with the `parent` scope). Its own
@@ -267,9 +272,19 @@ which is why it is a setting.
 - `lib/runtime/ipc.test.ts`, for `outcomeForChildProcess`: each of the
   four outcomes, under both values, with and without a source, written as
   one table of cases. Only "no response, child process, propagate"
-  changes. For `replyToChild`: with the setting on, a run that cannot
-  pause turns a child's unanswered interrupt into a rejection, which
-  proves the order of the two steps.
+  changes. One row is a child process passing on another agent's
+  interrupt: the interrupt has a `from`, the session has no source, and
+  the setting still applies. That row stops a later change from reading
+  `from` in place of the session's source. For `replyToChild`: with the
+  setting on, a run that cannot pause turns a child's unanswered
+  interrupt into a rejection, which proves the order of the two steps.
+- `lib/runtime/invocationOptions.test.ts`: a run with `hostConfig` set to
+  `"propagate"` and a request `config` set to `"pass"` ends up with
+  `"propagate"`. A served request must never turn the setting off, and
+  today only `selectContextOverride`'s allow-list stops it.
+- `lib/runtime/builtinPolicies.test.ts`: `recommended` approves a read of
+  each of the three connector variables, and still asks about another
+  name.
 - `lib/config/config.test.ts`, beside "AgencyConfig sandbox key": the
   field accepts its two values and refuses any other.
 - `lib/runtime/hostConfigPaths` and `configOverrides` tests: a
@@ -296,7 +311,10 @@ real path such as the home folder.
 | rule approves | a policy rule approves the write | the same | file written, nothing returned |
 | parent handler approves | a handler around `run` approves the write | the same | file written, nothing returned |
 | child rejects | approves everything | a handler that rejects | no file; a child's reject is still final |
-| nested | root approves `std::run` only | a middle program that runs a grandchild inside `handle … with approve`; the grandchild writes | the write surfaces at the root |
+| nested | root approves `std::run` only | a middle program that runs a grandchild inside `handle … with approve`; the grandchild writes | the write surfaces at the root; the test approves it, and the file is written (a resume through two levels) |
+| top level | approves `std::run` only | `const text = read(…) with approve` at the top level | the read is rejected with the message that names the setting; the program still runs and returns |
+| top level, ruled | a policy rule approves the read | the same | the read happens, nothing returned |
+| a relayed agent | approves `std::run` only | calls another agent, whose tool raises | the interrupt reaches the parent with a `from` and still surfaces |
 | cannot pause | a served function call | `write … with approve` | failure "Nobody approved"; no file |
 
 A second folder, `tests/agency-js/child-approvals-host-config`, with no
@@ -313,32 +331,110 @@ Run the single files, not the whole suite (`CLAUDE.md`).
 
 ## What else the setting changes, when it is on
 
-- **The standard library's own approvals inside a child stop counting
-  too.** The parent cannot tell them from the program's. Three are
-  reachable from generated code:
-  - Safe Bash approves leaving the shell sandbox itself when no rule
-    decides (`stdlib/safeBash.agency`). In a child that now needs a
-    parent rule for `std::bash::outsideSandbox`. `recommended` has one.
-  - The data connectors approve their own fetches to their fixed domains
-    (`connectorFetch(…) with approve` in `stdlib/data/wikidata.agency`,
-    and the note in `stdlib/data/connector.agency`). A host that learns
-    one of these modules as a tool runs it in a child, so its fetch needs
-    a parent rule. `recommended` approves a GET to a public https
-    address, which should cover them.
-  - `stdlib/vision.agency` has one approval of its own.
-- **A model call inside a child is not affected.** `llm()` raises no
-  interrupt. Its cost already counts against the parent's guards
-  (`cost-child-spend-in-getcost`, `cost-guard-trips-on-child-spend`).
+### The standard library's own approvals inside a child stop counting
 
-**To run before the release:** with the setting on and the `recommended`
-policy, learn `std::wikidata` and call `search`. Confirm nothing asks. If
-something does, add the rule to `recommended` in the same release.
+The parent cannot tell them from the program's. A grep of `stdlib/` for
+`with approve` and `return approve()`, leaving out doc examples, finds
+these. Each one, in a child, now needs a rule or a handler in the parent:
+
+| Group | Where | Effect |
+| --- | --- | --- |
+| A variable read when the module loads | `data/wikidata.agency:43` (`WIKIDATA_USER_AGENT`), `data/finance/edgar.agency:48` (`SEC_USER_AGENT`) | `std::env` |
+| A key read in a call | `data/finance/fred.agency:188,209` (`FRED_API_KEY`), `llm.agency:233` (`pickProvider`), `agents/lib/search.agency:75,97` (the search providers' keys) | `std::env` |
+| A connector's fetch to its fixed domains | `wikidata`, `usaspending`, `finance/dbnomics`, `finance/edgar`, `finance/fred`, `social/bluesky`, `news/gdelt`, `people/littlesis`, `tech/hackernews`, `tech/yc` | `std::http::fetch`, `fetchJSON` |
+| Leaving the shell sandbox | `safeBash.agency:7826` | `std::bash::outsideSandbox` |
+| `test()` launching its cases | `agency.agency:717` | `std::run` |
+| `askAgent`'s own connect and call | `connect.agency:648,655` | `std::connect`, `std::agentCall` |
+| One approval in `vision.agency:25` | | |
+
+### What that does, measured
+
+Run in Perry on 2026-12-17, with the rule always on, the `recommended`
+policy plus Perry's rules, and each module learned as a tool (so it runs
+in a child):
+
+| Tool | Without the change | With the change |
+| --- | --- | --- |
+| `std::data/wikidata` `wikidataSearch` | nothing asked | nothing asked, but the load logs "Cannot create checkpoint … use `with approve`" twice: the read of `WIKIDATA_USER_AGENT` fails, so the person's own value is never used |
+| `std::data/finance/fred` `fredSeriesInfo` | nothing asked | asks `std::env` for `FRED_API_KEY` |
+
+The fetches are fine: `recommended` approves a GET to a public https
+address. The environment reads are not: `recommended` approves ten
+variables by name, and these are not among them.
+
+With one more rule, both tools ran with nothing asked and no error:
+
+```json
+{ "match": { "name": "{WIKIDATA_USER_AGENT,SEC_USER_AGENT,FRED_API_KEY}" }, "action": "approve" }
+```
+
+**So this release adds that rule to `recommended`,** under `std::env`,
+beside the ten names it has. These are the three variables the data
+connectors read for themselves. The rule lets any code in the run read
+them, sandboxed code included. Two are user-agent strings. The third is
+a free API key. That is narrower than today, where sandboxed code can
+read any variable by approving itself.
+
+The search providers' keys and `pickProvider` are left without a rule:
+they run in the host's own process in `agency agent` and in Perry, not in
+a child.
+
+A saved policy does not follow `recommended`
+(`docs/dev/agents/approval-policies.md`). A host with saved policies
+adds the rule its own way. Perry does, in memory.
+
+### A child's top-level code cannot be asked
+
+Top-level code cannot pause, which is why the runtime tells authors to
+write `with approve` there. A child's top-level raise asks the parent too
+(`tests/agency/subprocess/handler-reject-child-top-level`). With the
+setting on and no parent rule, the parent replies "propagated", which
+beats the child's approval, and the child has to pause where it cannot.
+Today that ends in `checkpointStore.ts:846`:
+
+> Cannot create checkpoint … Please use `const foo = funcName() with approve` syntax.
+
+The author already did that, so the advice is wrong. The wikidata row
+above is this case.
+
+**The result to pin: the raise is rejected, with a reason that names the
+cause.** `renderVerdict` (`lib/runtime/interrupts.ts`) already refuses,
+as a rejection, an interrupt raised inside a handler function, because
+that place cannot pause either. Add the same for top-level code whose
+parent's reply forced the pause: when the merged outcome is "propagated",
+the parent took part (`resolvedBy` is `"ipc"`), and the stack has no
+current node, return a rejection:
+
+> Nobody approved "std::env" for code at the top level of a child
+> program, which cannot pause to ask. The parent program sends on what it
+> has no rule for (`sandbox.unansweredChildInterrupts`). Add a rule for
+> it to the parent's policy.
+
+The raise site gets a failed Result and the module goes on loading, as it
+does today after the CheckpointError is turned into a failure. A raise at
+the top level of a program with no parent keeps today's error, whose
+advice is right there.
+
+### A model call inside a child is not affected
+
+`llm()` raises no interrupt. Its cost already counts against the
+parent's guards (`cost-child-spend-in-getcost`,
+`cost-guard-trips-on-child-spend`).
 
 ## Docs
 
 - `docs/site/guide/agency-config-file.md`: a row for
   `sandbox.unansweredChildInterrupts` under `sandbox.trustedModules`, and
   two sentences on when to set it.
+- The `hostConfig` comment in `lib/runtime/invocationOptions.ts`, and the
+  guide page for it: "A resume does not remember `hostConfig`. Pass the
+  setting on every resume, and merge it into any `hostConfig` you already
+  pass. A resume that leaves it out shows no error: the child's approvals
+  count again."
+- `docs/dev/hosting/per-invocation-config.md`: add the field to the list
+  of fields a request's `config` cannot set.
+- `docs/dev/agents/approval-policies.md`, "`recommended` approves reading
+  ten variables": it is thirteen now, and why.
 - `docs/site/guide/handlers.md`, after "The rules of handlers": a short
   section, "Code you run in a child process", with the example at the top
   of this plan and the setting.
@@ -380,6 +476,17 @@ repo, branch `sandbox-approvals`).
   makes the call, but a host cannot wrap the calls the standard library
   makes: the brains append learned tools themselves
   (`stdlib/agents/brains/minimal.agency`, `coordinator.agency`).
+- **Trusting an approval that came from the standard library or a
+  trusted module.** It would keep the connectors' own approvals working
+  in a child. But the child would have to say where an approval came
+  from, and the parent never believes what a child says about itself
+  (`sourceOfChildInterrupt`).
+- **Keeping the value in the checkpoint, so a resume can only tighten
+  it.** It would guard a host that forgets to pass `hostConfig` again.
+  Left out for now: the setting then has two sources of truth, and
+  `policy`, which a host can forget the same way, has only one. The docs
+  sentence above and a host-side test (Perry has one) cover it. Worth
+  doing if a second host gets this wrong.
 - **A flag on the sandboxed compile that refuses code with handlers.**
   It would keep the standard library's own approvals working in a child.
   Sandboxed code could then not use a handler even to reject. Not tried.

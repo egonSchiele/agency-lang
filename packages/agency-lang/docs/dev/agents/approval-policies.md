@@ -54,17 +54,18 @@ from the `env` tool, and a shell line that expands the variable, as in
 `echo $HOME` (`docs/dev/stdlib/safe-bash.md`, "A variable in a word asks
 `std::env`"). `minimal` has no such rule.
 
-It approves three more, the variables the data connectors read for
-themselves: `WIKIDATA_USER_AGENT`, `SEC_USER_AGENT` and `FRED_API_KEY`.
-Each connector approves its own read, but that approval loses to any
-handler that asks, and does not count at all in a child of a program that
-set `sandbox.unansweredChildInterrupts` to `"propagate"`. Two of the
-reads run when the module loads, where code cannot pause to ask. Measured
-in Perry on 2026-12-17 with that setting on and no rule: a learned
-`std::data/wikidata` tool logged a failed read at load, and
-`std::data/finance/fred` asked for `FRED_API_KEY`. With the rule, neither
-did. The cost is that any code in the run may read these three: two
-user-agent strings and a free API key.
+It has no rule for the variables the data connectors read for themselves
+(`WIKIDATA_USER_AGENT`, `SEC_USER_AGENT`, `FRED_API_KEY`), on purpose. A
+rule matches what is read and not who reads it, so one would also let a
+model read the key with a shell line such as `echo $FRED_API_KEY`. Each
+connector approves its own read, which counts while every other handler
+is silent. In a child of a program that set
+`sandbox.unansweredChildInterrupts` to `"propagate"` it does not count,
+and the read is the person's to decide, as any other read of a variable
+is. Measured in Perry on 2026-12-17 with that setting on: a learned
+`std::data/finance/fred` tool asked for `FRED_API_KEY`, and a learned
+`std::data/wikidata` tool, whose read runs when the module loads and
+cannot be asked, had it rejected and went on with its default user agent.
 
 ## A saved policy does not follow `recommended`
 

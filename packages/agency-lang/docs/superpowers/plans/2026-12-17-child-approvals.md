@@ -292,9 +292,8 @@ which is why it is a setting.
   `"propagate"` and a request `config` set to `"pass"` ends up with
   `"propagate"`. A served request must never turn the setting off, and
   today only `selectContextOverride`'s allow-list stops it.
-- `lib/runtime/builtinPolicies.test.ts`: `recommended` approves a read of
-  each of the three connector variables, and still asks about another
-  name.
+- `lib/runtime/builtinPolicies.test.ts`: `recommended` does not approve a
+  read of `FRED_API_KEY`.
 - `lib/config/config.test.ts`, beside "AgencyConfig sandbox key": the
   field accepts its two values and refuses any other.
 - `lib/runtime/hostConfigPaths` and `configOverrides` tests: a
@@ -372,26 +371,26 @@ The fetches are fine: `recommended` approves a GET to a public https
 address. The environment reads are not: `recommended` approves ten
 variables by name, and these are not among them.
 
-With one more rule, both tools ran with nothing asked and no error:
+**No rule is added for these reads. They are the person's to decide.**
 
-```json
-{ "match": { "name": "{WIKIDATA_USER_AGENT,SEC_USER_AGENT,FRED_API_KEY}" }, "action": "approve" }
-```
+An earlier draft of this plan added an approve rule for the three
+variables to `recommended`, and it was built and then taken out. A rule
+matches what is read and not who reads it. So it would also have let a
+model read the key with a shell line such as `echo $FRED_API_KEY`, which
+asks today. The ten variables `recommended` approves hold no secret, and
+`FRED_API_KEY` is one.
 
-**So this release adds that rule to `recommended`,** under `std::env`,
-beside the ten names it has. These are the three variables the data
-connectors read for themselves. The rule lets any code in the run read
-them, sandboxed code included. Two are user-agent strings. The third is
-a free API key. That is narrower than today, where sandboxed code can
-read any variable by approving itself.
+So, with the setting on and a connector learned as a tool:
 
-The search providers' keys and `pickProvider` are left without a rule:
-they run in the host's own process in `agency agent` and in Perry, not in
-a child.
+- A read in a call (`FRED_API_KEY`) is a question for the person, like
+  any other read of a variable. "Always approve" saves a rule if they
+  want one.
+- A read when the module loads (`WIKIDATA_USER_AGENT`, `SEC_USER_AGENT`)
+  cannot be asked. It is rejected with the message below, and the
+  connector goes on with its default user agent.
 
-A saved policy does not follow `recommended`
-(`docs/dev/agents/approval-policies.md`). A host with saved policies
-adds the rule its own way. Perry does, in memory.
+A connector that runs in the host's own process is not affected: its own
+approval still counts there.
 
 ### A child's top-level code cannot be asked
 
@@ -444,7 +443,8 @@ parent's guards (`cost-child-spend-in-getcost`,
 - `docs/dev/hosting/per-invocation-config.md`: add the field to the list
   of fields a request's `config` cannot set.
 - `docs/dev/agents/approval-policies.md`, "`recommended` approves reading
-  ten variables": it is thirteen now, and why.
+  ten variables": why it has no rule for the variables the data
+  connectors read for themselves.
 - `docs/site/guide/handlers.md`, after "The rules of handlers": a short
   section, "Code you run in a child process", with the example at the top
   of this plan and the setting.

@@ -193,6 +193,18 @@
       "description": "Qwen's general MoE (3B active). 27B-class quality at 9B speed, needs ~32 GB RAM.",
       "sha256": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375"
     },
+    "mistral-5-nano": {
+      "backend": "llama-cpp",
+      "uri": "hf:ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+      "params": "95B (A7B)",
+      "sizeBytes": 59897383776,
+      "kind": "chat",
+      "tags": [],
+      "contextWindow": 1048576,
+      "license": "mistral-5-ecosystem-open-weight-license",
+      "description": "Mistral 5 Nano preview, 7B active; this 4-bit file is the full model. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+      "sha256": "52fdf74c8b99e85edf99ba063331668c2001119cc6b1c3d505ac723499928115"
+    },
     "deepseek-r1-distill-llama-8b": {
       "backend": "llama-cpp",
       "uri": "hf:unsloth/DeepSeek-R1-Distill-Llama-8B-GGUF:Q4_K_M",
@@ -385,6 +397,17 @@
       "contextWindow": 1048576,
       "license": "mit",
       "description": "glm-5.3-flash at 3 bits, for a machine the 4-bit build does not fit."
+    },
+    "mistral-5-flash-2bit": {
+      "backend": "llama-cpp",
+      "uri": "hf:ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF:IQ2_M",
+      "params": "422B (A24B)",
+      "sizeBytes": 157710213280,
+      "kind": "chat",
+      "tags": [],
+      "contextWindow": 1048576,
+      "license": "mistral-5-ecosystem-open-weight-license",
+      "description": "Mistral 5 Flash preview at 2 bits, 24B active, at some cost in quality. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission."
     },
     "glm-5.3-flash": {
       "backend": "llama-cpp",

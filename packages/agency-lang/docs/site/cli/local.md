@@ -337,7 +337,7 @@ without any network call.
 
 - **Cache dir**: `AGENCY_MODELS_DIR` env var, else `client.modelsDir` in the nearest `agency.json`, else `~/.agency-agent/models`. `agency local list` prints the resolved directory on its first line. The default is shared with `agency agent --local` and `agency run --local`, so a `local download` pre-populates what both reuse.
 - **Aliases**: written to the nearest `agency.json` walking up from the current directory; if none is found, `~/agency.json` is used. The CLI prints which file it edited on every add/remove.
-- **Curated catalog**: permissive licenses only (apache-2.0 / mit); restrictively-licensed weights (Gemma 1–3's custom terms, llama) are intentionally excluded. Gemma 4 ships under apache-2.0, so it is included.
+- **Curated catalog licenses**: the catalog includes models under any license, and `agency local alias list` shows each one. Most are apache-2.0 or mit. When a license restricts who may use a model, the model's description says who needs the maker's permission. For example, `mistral-5-nano` is under the Mistral 5 Ecosystem Open-Weight license: a company with more than $1 billion a year in revenue, or one offering the model as a hosted service, needs Mistral's permission.
 
 ### Config
 

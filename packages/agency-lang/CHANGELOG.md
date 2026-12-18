@@ -1,3 +1,5 @@
+## Dec 17 2026 — v0.57.7
+Allow hosts to specify whether parents pass or propagate on their child processes' interrupts by default.
 ## Dec 17 2026 — v0.57.6
 
 ### Breaking

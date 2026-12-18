@@ -97,9 +97,14 @@ describe("curated catalog shape", () => {
   it("every entry has a non-empty uri, params, description, a kind, and tags", () => {
     const validKinds = new Set(["chat", "embedding", "speech", "image", "vision", "controlnet"]);
     const validTags = new Set(["coding", "reasoning", "writing", "science", "uncensored"]);
-    // A license is a short lowercase name ("apache-2.0", "qwen-community-1.0"),
-    // never a word that hides the terms.
-    const vagueLicenses = ["other", "unknown", "custom", "proprietary"];
+    // Every license the catalog accepts. A new one fails here until someone
+    // adds it and says whether it restricts who may use the model.
+    const knownLicenses: Record<string, "permissive" | "restricted"> = {
+      "apache-2.0": "permissive",
+      mit: "permissive",
+      "qwen-community-1.0": "restricted",
+      "mistral-5-ecosystem-open-weight-license": "restricted",
+    };
     for (const [name, info] of Object.entries(CURATED_LOCAL_MODELS)) {
       expect(info.uri, `${name}.uri`).toMatch(/^(hf|mlx|diffusers):/);
       expect(info.backend, `${name}.backend`).toBe(backendOfTarget(info.uri));
@@ -115,8 +120,12 @@ describe("curated catalog shape", () => {
       if (info.kind !== "chat") {
         expect(info.tags, `${name}.tags`).toEqual([]);
       }
-      expect(info.license, `${name}.license`).toMatch(/^[a-z0-9][a-z0-9.-]*$/);
-      expect(vagueLicenses, `${name}.license=${info.license}`).not.toContain(info.license);
+      const licenseKind = knownLicenses[info.license];
+      expect(licenseKind, `${name}.license=${info.license}`).toBeDefined();
+      // A restrictive license's description says who needs permission.
+      if (licenseKind === "restricted") {
+        expect(info.description, `${name}.description`).toMatch(/permission/);
+      }
     }
   });
   it("smollm2-135m is present (integration suite depends on it)", () => {

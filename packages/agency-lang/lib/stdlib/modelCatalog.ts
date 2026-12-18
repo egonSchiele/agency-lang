@@ -50,11 +50,14 @@ export type ModelInfo = {
    *  license, such as `qwen-community-1.0`. `agency local list` shows it.
    *  Never `other` or `unknown`, which say nothing about the terms.
    *
-   *  Any license may be listed. When it restricts who may use the model,
-   *  the description says who needs the maker's permission. For example,
-   *  `qwen3.8-flash-next`'s says a business that sells model hosting, or an
-   *  AI coding or office assistant, needs Qwen's permission to use it
-   *  commercially.
+   *  Any license may be listed, once it is added to `knownLicenses` in the
+   *  catalog shape test (`localModels.test.ts`), marked permissive or
+   *  restricted. A new license fails that test until someone adds it on
+   *  purpose. When it restricts who may use the model, the description
+   *  says who needs the maker's permission (the test checks for the word
+   *  "permission"). For example, `qwen3.8-flash-next`'s says a business
+   *  that sells model hosting, or an AI coding or office assistant, needs
+   *  Qwen's permission to use it commercially.
    *
    *  This must be the license the model itself DECLARES, never one inferred
    *  from its base model. Apache-2.0 is permissive, not copyleft — its §4 lets
@@ -380,8 +383,15 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
   // trained the experts, which hold most of the weights, at 4 bits
   // (MXFP4), so the MXFP4 file below is the whole model, not a reduced copy.
   // llama.cpp added these models on 2026-12-17 (llama.cpp #35028), after
-  // its newest release, so for now only a llama-server built from llama.cpp
-  // main can run them; smoltalk-llama-cpp's bundled llama.cpp cannot load
+  // its newest release. So they run only under `agency local serve`, which
+  // starts the user's own llama-server (see `chooseLlamaServer` in
+  // `lib/cli/llamaServer.ts`), built from llama.cpp main:
+  //
+  //   AGENCY_LLAMA_SERVER=~/src/llama.cpp/build/bin/llama-server \
+  //     agency local serve mistral-5-nano
+  //
+  // `agency run --local` and `agency agent --local` load a GGUF model in
+  // process with smoltalk-llama-cpp's bundled llama.cpp, which cannot load
   // them yet. The repo also holds an image-input file (`mmproj-…`) that
   // these entries do not download. The license is the same for both: see
   // the description.
@@ -393,9 +403,9 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     kind: "chat",
     tags: [],
     contextWindow: 1048576,
-    license: "mistral-5-ecosystem-open-weight",
+    license: "mistral-5-ecosystem-open-weight-license",
     description:
-      "Mistral 5 Nano preview, 7B active; this 4-bit file is the full model. Needs llama.cpp from 2026-12-17 or later. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+      "Mistral 5 Nano preview, 7B active; this 4-bit file is the full model. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
     sha256: "52fdf74c8b99e85edf99ba063331668c2001119cc6b1c3d505ac723499928115",
     sampling: { temperature: 1.0, topP: 1.0 },
   },
@@ -439,7 +449,7 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
   // The 2-bit (IQ2_M) build, because the native 4-bit one (255 GB) does not
   // fit in a 256 GB Mac. IQ2_M squeezes the experts below the 4 bits they
   // were trained at; the rest of the model stays at 8 bits. See the
-  // comment above `mistral-5-nano` for the llama.cpp requirement.
+  // comment above `mistral-5-nano` for how to run it.
   "mistral-5-flash-2bit": {
     backend: "llama-cpp",
     uri: "hf:ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF:IQ2_M",
@@ -448,9 +458,9 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     kind: "chat",
     tags: [],
     contextWindow: 1048576,
-    license: "mistral-5-ecosystem-open-weight",
+    license: "mistral-5-ecosystem-open-weight-license",
     description:
-      "Mistral 5 Flash preview at 2 bits, 24B active, at some cost in quality. Needs llama.cpp from 2026-12-17 or later. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+      "Mistral 5 Flash preview at 2 bits, 24B active, at some cost in quality. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
     sampling: { temperature: 1.0, topP: 1.0 },
   },
   "glm-5.3-flash": {

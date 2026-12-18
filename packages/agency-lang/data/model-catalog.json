@@ -201,8 +201,8 @@
       "kind": "chat",
       "tags": [],
       "contextWindow": 1048576,
-      "license": "mistral-5-ecosystem-open-weight",
-      "description": "Mistral 5 Nano preview, 7B active; this 4-bit file is the full model. Needs llama.cpp from 2026-12-17 or later. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+      "license": "mistral-5-ecosystem-open-weight-license",
+      "description": "Mistral 5 Nano preview, 7B active; this 4-bit file is the full model. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
       "sha256": "52fdf74c8b99e85edf99ba063331668c2001119cc6b1c3d505ac723499928115"
     },
     "deepseek-r1-distill-llama-8b": {
@@ -406,8 +406,8 @@
       "kind": "chat",
       "tags": [],
       "contextWindow": 1048576,
-      "license": "mistral-5-ecosystem-open-weight",
-      "description": "Mistral 5 Flash preview at 2 bits, 24B active, at some cost in quality. Needs llama.cpp from 2026-12-17 or later. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission."
+      "license": "mistral-5-ecosystem-open-weight-license",
+      "description": "Mistral 5 Flash preview at 2 bits, 24B active, at some cost in quality. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission."
     },
     "glm-5.3-flash": {
       "backend": "llama-cpp",

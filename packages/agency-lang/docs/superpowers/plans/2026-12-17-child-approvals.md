@@ -201,6 +201,16 @@ In `lib/runtime/hostConfigPaths.ts`: add
 
 ### 4. The reply (`lib/runtime/ipc.ts`)
 
+**As built:** the two functions are in a new file,
+`lib/runtime/childReply.ts`. With them, `ipc.ts` went over the lint's
+1,250 lines. `ipc.ts` imports `replyToChild` from it.
+
+**Also as built:** the "a relayed agent" case is a row of the unit table
+(`outcomeForChildProcess`), not a host-level case, which would need a
+served agent in the test folder. And the top-level message covers a
+parent that sent the raise on by a rule or handler too, since the child
+cannot tell which it was.
+
 Today `handleChildInterrupt` adjusts the chain's outcome in line, with
 one call (`outcomeForRunThatCannotPause`). This plan adds a second
 adjustment, and the two must run in a fixed order: "no response" becomes

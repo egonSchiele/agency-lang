@@ -34,6 +34,8 @@ import {
   buildResumeInstruction,
   trustedModulesForChild,
 } from "./ipc.js";
+import { outcomeForChildProcess, replyToChild } from "./childReply.js";
+import type { HandlerChainOutcome, InterruptSource } from "./interrupts.js";
 import { State, StateStack } from "./state/stateStack.js";
 import { InvocationUsageMeter } from "./invocationUsage.js";
 import { AgencyAbort, AgencyCancelledError } from "./errors.js";
@@ -1354,6 +1356,14 @@ describe("parentConfigOverrides", () => {
     expect(sent.client?.providerModules).toBeUndefined();
   });
 
+  // What a parent tells a child that asks is the parent's own choice, and
+  // the trusted modules reach a child another way (SubprocessRunInfo).
+  it("never hands a child the sandbox settings", async () => {
+    const execCtx = await propagatingContext().createExecutionContext({ runId: "run-1" });
+    expect(execCtx.unansweredChildInterrupts).toBe("propagate");
+    expect(parentConfigOverrides(execCtx).sandbox).toBeUndefined();
+  });
+
   it("a served context passes its invocation's limits on", async () => {
     const ctx = new RuntimeContext({
       statelogConfig: {
@@ -1372,6 +1382,155 @@ describe("parentConfigOverrides", () => {
       contextOverride: { maxCallDepth: 5 },
     });
     expect(parentConfigOverrides(execCtx).maxCallDepth).toBe(5);
+  });
+});
+
+/** A program compiled with `sandbox.unansweredChildInterrupts: "propagate"`. */
+function propagatingContext(): RuntimeContext<any> {
+  return new RuntimeContext({
+    statelogConfig: { host: "", apiKey: "", projectId: "", debugMode: false, observability: false },
+    smoltalkDefaults: { model: "gpt-5-mini" },
+    dirname: "/project",
+    unansweredChildInterrupts: "propagate",
+  });
+}
+
+describe("outcomeForChildProcess", () => {
+  const anotherAgent: InterruptSource = {
+    address: "https://agent.example",
+    groups: [],
+    connection: "conn-1",
+    name: "hawk",
+    via: [],
+  };
+  const noResponse: HandlerChainOutcome = { kind: "noResponse" };
+  const propagated: HandlerChainOutcome = { kind: "propagated" };
+  const approved: HandlerChainOutcome = { kind: "approved", value: undefined };
+  const rejected: HandlerChainOutcome = { kind: "rejected", value: "no" };
+
+  // Only one row changes anything: a child process, a parent that sends on
+  // what it has no answer for, and a chain that gave no response. A child
+  // process that passes on another agent's interrupt is a "child process"
+  // row too: the session has no source, whatever the interrupt's `from`.
+  const cases: {
+    name: string;
+    source: InterruptSource | undefined;
+    unanswered: "pass" | "propagate";
+    outcome: HandlerChainOutcome;
+    expected: HandlerChainOutcome;
+  }[] = [
+    {
+      name: "child process, propagate, no response",
+      source: undefined,
+      unanswered: "propagate",
+      outcome: noResponse,
+      expected: propagated,
+    },
+    {
+      name: "child process, propagate, approved",
+      source: undefined,
+      unanswered: "propagate",
+      outcome: approved,
+      expected: approved,
+    },
+    {
+      name: "child process, propagate, rejected",
+      source: undefined,
+      unanswered: "propagate",
+      outcome: rejected,
+      expected: rejected,
+    },
+    {
+      name: "child process, propagate, propagated",
+      source: undefined,
+      unanswered: "propagate",
+      outcome: propagated,
+      expected: propagated,
+    },
+    {
+      name: "child process, pass, no response",
+      source: undefined,
+      unanswered: "pass",
+      outcome: noResponse,
+      expected: noResponse,
+    },
+    {
+      name: "child process, pass, approved",
+      source: undefined,
+      unanswered: "pass",
+      outcome: approved,
+      expected: approved,
+    },
+    {
+      name: "another agent, propagate, no response",
+      source: anotherAgent,
+      unanswered: "propagate",
+      outcome: noResponse,
+      expected: noResponse,
+    },
+    {
+      name: "another agent, propagate, approved",
+      source: anotherAgent,
+      unanswered: "propagate",
+      outcome: approved,
+      expected: approved,
+    },
+    {
+      name: "another agent, pass, no response",
+      source: anotherAgent,
+      unanswered: "pass",
+      outcome: noResponse,
+      expected: noResponse,
+    },
+  ];
+
+  // `baseIt`: the function is pure and keeps nothing on a frame.
+  baseIt.each(cases)("$name", ({ source, unanswered, outcome, expected }) => {
+    expect(outcomeForChildProcess({ source, unanswered, outcome })).toEqual(expected);
+  });
+});
+
+describe("replyToChild", () => {
+  const reply = async (overrides: { cannotPause: boolean }): Promise<HandlerChainOutcome> => {
+    const ctx = await propagatingContext().createExecutionContext({ runId: "run-1" });
+    ctx.cannotPause = overrides.cannotPause;
+    return replyToChild({
+      session: { source: undefined, branchRun: { ctx } as Run },
+      effect: "std::write",
+      outcome: { kind: "noResponse" },
+    });
+  };
+
+  it("sends on what a child process asked and this program left unanswered", async () => {
+    expect(await reply({ cannotPause: false })).toEqual({ kind: "propagated" });
+  });
+
+  // The order of the two steps: "no response" becomes "propagated" first,
+  // and a run that cannot pause then turns it into a rejection.
+  it("rejects it in a run that cannot pause", async () => {
+    const told = await reply({ cannotPause: true });
+    expect(told.kind).toBe("rejected");
+  });
+
+  it("a hostConfig turns the setting on for one run", async () => {
+    const ctx = new RuntimeContext({
+      statelogConfig: {
+        host: "",
+        apiKey: "",
+        projectId: "",
+        debugMode: false,
+        observability: false,
+      },
+      smoltalkDefaults: { model: "gpt-5-mini" },
+      dirname: "/project",
+    });
+    const plain = await ctx.createExecutionContext({ runId: "run-1" });
+    const guarded = await ctx.createExecutionContext({
+      runId: "run-2",
+      hostConfig: { sandbox: { unansweredChildInterrupts: "propagate" } },
+    });
+    expect(plain.unansweredChildInterrupts).toBe("pass");
+    expect(guarded.unansweredChildInterrupts).toBe("propagate");
   });
 });
 

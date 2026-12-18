@@ -206,6 +206,43 @@ The rules of handlers are thus:
 
 Of course, a handler doesn't need to approve, reject, or propagate. It can simply choose to log the interrupt data, print out the lyrics to "A Day in the Life," or whatever. A handler that never returns a verdict has passed, whether or not it said `pass()` out loud. And if *every* handler passes, nobody in the chain made a decision, so the interrupt propagates up to the user — the same safe default you get when there is no handler at all.
 
+## Code you run in a child process
+
+`run`, `runCode` and the other functions in `std::agency` run a program in a child process. The handler chain crosses into the child: the child's handlers go first, then yours. So a handler inside the child is one more vote:
+
+```ts
+// A program a model wrote. You run it with runCode().
+node main() {
+  write("notes.txt", "…") with approve
+}
+```
+
+If your own handlers and policy have nothing to say about that write, the child's `with approve` is the only vote, and the write happens. Nobody is asked.
+
+That is what you want for a child you wrote yourself. It is not what you want for code you do not trust, such as code a model wrote. For that, set this in `agency.json`:
+
+```json
+{
+  "sandbox": { "unansweredChildInterrupts": "propagate" }
+}
+```
+
+The two values are the handler words. Your program then behaves as if its chain ended with one more handler, just for the child's interrupts:
+
+| Value | The extra handler | What happens to the write above |
+| --- | --- | --- |
+| `"pass"` (the default) | `return pass()` | The child's approval stands, and the write happens. |
+| `"propagate"` | `return propagate()` | The write goes to the user, whatever the child's handlers said. |
+
+With `"propagate"`, a child's approval counts only when you approve too, with a handler or a policy rule. A child can still reject, and its rejection is still final.
+
+Two things to know:
+
+- **Code at the top level of a child cannot be asked.** It runs before any node, so it cannot pause. With `"propagate"` and no rule of yours, such a raise is rejected, and its message names the setting. Add a rule for it to your policy.
+- **The standard library's own approvals inside a child stop counting too.** For example, a data connector approves its own fetch. In a child that fetch needs a rule of yours. The [`recommended` policy](/guide/policies) has rules for the common ones.
+
+This setting covers child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.
+
 ## Handlers and branches
 
 A handler applies only inside the branch that registered it. In a `fork`, a `parallel` block, or an `async` call, a handler inside one branch answers that branch's interrupts and none of its siblings'. A handler around the whole block answers every branch.

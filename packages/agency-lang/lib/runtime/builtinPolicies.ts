@@ -168,10 +168,19 @@ function webReadRules(): PolicyRule[] {
   ];
 }
 
+// `WIKIDATA_USER_AGENT` (stdlib/data/wikidata.agency), `SEC_USER_AGENT`
+// (stdlib/data/finance/edgar.agency) and `FRED_API_KEY`
+// (stdlib/data/finance/fred.agency), as one glob.
+const CONNECTOR_VARIABLES = "{WIKIDATA_USER_AGENT,SEC_USER_AGENT,FRED_API_KEY}";
+
 export const recommendedAutoApprovePolicy: Policy = {
   ...minimalAutoApprovePolicy,
   // A sandboxed subprocess: the code it runs raises its own effects back
   // through this same policy, so approving the launch grants nothing more.
+  // That holds when the parent answers every interrupt, as
+  // `cliPolicyHandler` does. A parent with a run policy is silent where no
+  // rule matches, and the child's own `with approve` then stands, unless
+  // the parent set `sandbox.unansweredChildInterrupts` to "propagate".
   "std::run": approve,
   // A shell line whose commands read no file and change nothing, such as
   // `pwd`, with every word known before it runs (stdlib/safeBash.agency).
@@ -190,6 +199,14 @@ export const recommendedAutoApprovePolicy: Policy = {
       match: { name: "{HOME,PWD,USER,LOGNAME,SHELL,TERM,LANG,TMPDIR,PATH,HOSTNAME}" },
       action: "approve",
     },
+    // The variables the data connectors read for themselves: two
+    // user-agent strings and FRED's free key. Each connector approves its
+    // own read, but that counts only while every other handler is silent,
+    // and not at all in a child of a program that sends on what it has no
+    // answer for (`sandbox.unansweredChildInterrupts`). Two of the reads
+    // run when the module loads, where code cannot pause to ask. With the
+    // rule, any code in the run may read these three.
+    { match: { name: CONNECTOR_VARIABLES }, action: "approve" },
   ],
   // `writeSettingsFile` creates the agent home when it is missing. An
   // empty directory decides nothing, and the write into it still asks.

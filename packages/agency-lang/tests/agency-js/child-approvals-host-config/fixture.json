@@ -1,0 +1,31 @@
+{
+  "withoutTheSetting": {
+    "surfacedAtStart": [],
+    "written": {
+      "first": true,
+      "second": true
+    }
+  },
+  "onEveryLeg": {
+    "surfacedAtStart": [
+      "std::write"
+    ],
+    "surfacedAfterResume": [
+      "std::write"
+    ],
+    "written": {
+      "first": true,
+      "second": false
+    }
+  },
+  "forgottenOnResume": {
+    "surfacedAtStart": [
+      "std::write"
+    ],
+    "surfacedAfterResume": [],
+    "written": {
+      "first": true,
+      "second": true
+    }
+  }
+}

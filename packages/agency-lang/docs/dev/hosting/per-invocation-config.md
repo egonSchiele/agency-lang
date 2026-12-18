@@ -69,7 +69,11 @@ Applied per-invocation: `observability`, `budget`, `maxCallDepth`,
 Every other `AgencyConfig` field is deliberately **inert** in this channel,
 because the projection never copies it. That includes `log.logFile`,
 `log.debugMode`, `traceFile`, `traceDir`, and every `client.*` field such as
-`defaultModel` and `providerModules`. `traceFile` and `traceDir` resolve before
+`defaultModel` and `providerModules`, and both `sandbox` fields. A request
+that could set `sandbox.unansweredChildInterrupts` to `"pass"` would let a
+caller's own run approve what its child programs do, after the host turned
+that off with `hostConfig` (`docs/dev/runtime/subprocess-ipc.md`); a test
+in `invocationOptions.test.ts` pins that it is dropped. `traceFile` and `traceDir` resolve before
 the execution context exists and are an arbitrary-write surface.
 `client.providerModules` registers process-globally and persists across calls, so
 it is not invocation-local. Per-call model selection is deferred, since it has to

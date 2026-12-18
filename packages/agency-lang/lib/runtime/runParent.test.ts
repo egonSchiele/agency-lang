@@ -5,7 +5,11 @@ import { addCostTo } from "./cost.js";
 import { withInvocationSignal } from "./externalSignals.js";
 import { CostGuard } from "./guard.js";
 import { invokeCallbacks } from "./hooks.js";
-import { interruptWithHandlers, type HandlerChainOutcome } from "./interrupts.js";
+import {
+  interruptWithHandlers,
+  topLevelOfChildRefusal,
+  type HandlerChainOutcome,
+} from "./interrupts.js";
 import { resolveInvocation } from "./invocationOptions.js";
 import { installRootBudget } from "./rootBudget.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
@@ -64,6 +68,10 @@ function makeCtx(handlers: HandlerFn[] = []): RuntimeContext<any> {
     dirname: process.cwd(),
   });
   ctx.runId = "run-test";
+  // The raise is inside a node, as nearly every raise is. Code at the top
+  // level of a program has no node and cannot pause; that case has its own
+  // test below.
+  ctx.stateStack.nodesTraversed = ["main"];
   handlers.forEach((fn) => ctx.pushHandler(fn, [], null));
   return ctx;
 }
@@ -216,6 +224,27 @@ describe("an interrupt in a run that was given a parent", () => {
       }
     });
   }
+
+  // Top-level code runs before any node, so it cannot pause. When the
+  // parent sends its raise on, the raise is rejected with a reason, not
+  // surfaced: a surfaced one would fail at the checkpoint, with advice to
+  // write the `with approve` the author already wrote.
+  it("at the top level, what the parent sends on is rejected with the reason", async () => {
+    const parent = memoryParent({ kind: "propagated" });
+    const ctx = makeCtx([approveHandler]);
+    ctx.stateStack.nodesTraversed = [];
+    ctx.parent = parent.channel;
+    const verdict = await raiseBash(ctx);
+    expect(verdict).toEqual({ type: "reject", value: topLevelOfChildRefusal("std::bash") });
+  });
+
+  it("at the top level, what the parent approves still runs", async () => {
+    const parent = memoryParent({ kind: "approved", value: "outer" });
+    const ctx = makeCtx();
+    ctx.stateStack.nodesTraversed = [];
+    ctx.parent = parent.channel;
+    expect(await raiseBash(ctx)).toMatchObject({ type: "approve" });
+  });
 });
 
 describe("a callback in a run that was given a parent", () => {

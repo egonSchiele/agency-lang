@@ -4706,6 +4706,11 @@ export class TypeScriptBuilder {
         ),
       );
     }
+    // Emitted only when set, so a program that leaves it out compiles to
+    // the same bytes as before and keeps its code fingerprint.
+    if (cfg.sandbox?.unansweredChildInterrupts !== undefined) {
+      runtimeCtxArgs.unansweredChildInterrupts = ts.str(cfg.sandbox.unansweredChildInterrupts);
+    }
 
     const traceConfigFields: Record<string, TsNode> = {
       program: ts.str(this.moduleId),

@@ -203,6 +203,16 @@ describe("AgencyConfig sandbox key", () => {
     const config = { sandbox: { trustedModules: [{ source: "src/agent" }] } };
     expect(AgencyConfigSchema.safeParse(config).success).toBe(false);
   });
+
+  it.each(["pass", "propagate"])("accepts unansweredChildInterrupts %s", (value) => {
+    const config = { sandbox: { unansweredChildInterrupts: value } };
+    expect(AgencyConfigSchema.safeParse(config).success).toBe(true);
+  });
+
+  it("rejects any other unansweredChildInterrupts", () => {
+    const config = { sandbox: { unansweredChildInterrupts: "approve" } };
+    expect(AgencyConfigSchema.safeParse(config).success).toBe(false);
+  });
 });
 
 describe("AgencyConfig maxToolCallRounds key", () => {

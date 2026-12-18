@@ -635,6 +635,19 @@ export function outcomeForRunThatCannotPause(
  * in place; propagated/noResponse surface to the user as an Interrupt[].
  * Shared by the IPC and non-IPC decision paths so verdict rendering and
  * statelog dispatch live in exactly one place. */
+/** What a raise at the top level of a child program is told when the
+ *  parent sent it on to a person. That code cannot pause to ask. */
+export function topLevelOfChildRefusal(effect: string): string {
+  return (
+    `Nobody approved "${effect}" for code at the top level of a child ` +
+    `program, which cannot pause to ask. The parent program sent it on to ` +
+    `a person: a rule or handler of its own did, or it sends on whatever ` +
+    `it has no answer for (sandbox.unansweredChildInterrupts). A ` +
+    `\`with approve\` in the child does not change that. Add a rule for ` +
+    `"${effect}" to the parent's policy.`
+  );
+}
+
 function renderVerdict(
   run: Run,
   merged: HandlerChainOutcome,
@@ -705,6 +718,23 @@ function renderVerdict(
         `pause. Have an outer handler approve or reject this effect ` +
         `instead.`,
     };
+  }
+  // Top-level code of a child program cannot pause either: it runs before
+  // any node, so there is no checkpoint to take. The author is told to
+  // write `with approve` there, and has. But a parent's "propagated" beats
+  // that approval, so without this the raise would fail in
+  // `Checkpoint.fromStateStack` with advice the author already followed.
+  // Reject it and say what happened. Only when a parent took part
+  // (`resolvedBy` is "ipc"): a raise at the top level of a program with no
+  // parent keeps that error, whose advice is right there.
+  if (resolvedBy === "ipc" && ctx.stateStack.currentNodeId() === undefined) {
+    run.log.interruptResolved({
+      interruptId,
+      outcome: "rejected",
+      resolvedBy,
+      interrupt: summary,
+    });
+    return { type: "reject", value: topLevelOfChildRefusal(effect) };
   }
   // A served function call runs one time, with no node to pause at, so
   // there is nobody to surface this to. Reject it, as `agency run` rejects

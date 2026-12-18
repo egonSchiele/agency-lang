@@ -54,6 +54,18 @@ from the `env` tool, and a shell line that expands the variable, as in
 `echo $HOME` (`docs/dev/stdlib/safe-bash.md`, "A variable in a word asks
 `std::env`"). `minimal` has no such rule.
 
+It approves three more, the variables the data connectors read for
+themselves: `WIKIDATA_USER_AGENT`, `SEC_USER_AGENT` and `FRED_API_KEY`.
+Each connector approves its own read, but that approval loses to any
+handler that asks, and does not count at all in a child of a program that
+set `sandbox.unansweredChildInterrupts` to `"propagate"`. Two of the
+reads run when the module loads, where code cannot pause to ask. Measured
+in Perry on 2026-12-17 with that setting on and no rule: a learned
+`std::data/wikidata` tool logged a failed read at load, and
+`std::data/finance/fred` asked for `FRED_API_KEY`. With the rule, neither
+did. The cost is that any code in the run may read these three: two
+user-agent strings and a free API key.
+
 ## A saved policy does not follow `recommended`
 
 `policy.json` is written once, from the built-in the user picked on
@@ -343,8 +355,12 @@ again, and prints a warning the first time. The answers still apply for
 the rest of the session.
 
 `with approve` in library code is one vote. In a child program, the
-interrupt still reaches the parent's handlers, so a parent policy with no
-rule for that file sends it to a person.
+interrupt still reaches the parent's handlers. A parent whose handler
+answers every interrupt, as `cliPolicyHandler` and `checkPolicy` do,
+sends it to a person when no rule matches. A parent with a run policy
+(`makeRunPolicyHandler`) is silent there, and the child's approval
+stands, unless the parent set `sandbox.unansweredChildInterrupts` to
+`"propagate"` (`docs/dev/runtime/subprocess-ipc.md`).
 
 The coding agent saves the policy picked at first launch through its own
 `saveStartupPolicy` (`lib/agents/agency-agent/lib/policy.agency`), which

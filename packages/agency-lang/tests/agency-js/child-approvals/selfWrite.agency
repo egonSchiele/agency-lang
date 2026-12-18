@@ -1,0 +1,9 @@
+// A child that approves its own write. `file` is in a temporary folder the
+// test made: when a test here fails, this write went through.
+export node main(file: string) {
+  const written = write(file, "by the child") with approve
+  if (written is failure(err)) {
+    return "not written: ${err}"
+  }
+  return "written"
+}

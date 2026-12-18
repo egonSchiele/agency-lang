@@ -198,6 +198,9 @@ export idempotent def compile(source: string, dir: string = "", strict: boolean 
 /**
   Run a compiled program in a child process. Parent handlers and guards
   apply to the child, and supported lifecycle callbacks are forwarded.
+  The child's own handlers vote too: with a parent that has no answer, a
+  child's `with approve` stands. To run code you do not trust, set
+  `sandbox.unansweredChildInterrupts` to "propagate" in agency.json.
   Streaming callbacks are not forwarded. A resource-limit failure reports
   `limit_exceeded`. Each execution segment gets its own wall-clock, memory,
   IPC, and output budget; paused time does not count. The lowest ancestor

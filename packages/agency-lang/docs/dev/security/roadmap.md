@@ -190,6 +190,28 @@ Re-checking on resume would need the validator to run on a scratch stack
 so it claims no saved frame. See "An edited checkpoint is not re-checked"
 in `docs/dev/language/validation-annotations.md`.
 
+### B2a. A child process could approve itself under a host's run policy — FIXED, behind a setting
+
+A host that gives the run a policy (`InvocationOptions.policy`, `agency run
+--policy`, `createAgentHandler`) answers only what a rule matches. For the
+rest it was silent, and a child process's own `with approve` was then the
+only vote. So generated code run with `run`, `runCode` or a learned tool
+could approve its own writes, fetches and commands. Found in Perry on
+2026-12-17: a learned tool, and a program a model wrote for `runAgency`,
+each wrote a file with nobody asked. `agency agent` was not affected:
+`cliPolicyHandler` answers every interrupt.
+Fixed: `sandbox.unansweredChildInterrupts: "propagate"`, in `agency.json` or
+a run's `hostConfig`, makes the parent reply "propagated" in place of "no
+response" to a child process. The default, `"pass"`, keeps the old
+behaviour, which a parent that trusts its child relies on
+(`tests/agency/subprocess/vote-child-approve-parent-silent`). See
+`docs/dev/runtime/subprocess-ipc.md`, "A parent that sends on what it has
+no answer for".
+Tests: `tests/agency-js/child-approvals`, `tests/agency-js/child-approvals-host-config`.
+Residual: the setting is opt-in, so a host that does not know of it still
+has the hole. A host that forgets to pass `hostConfig` on a resume gets it
+back, with no error.
+
 ### B3. The sandbox flags do not imply a policy (#970)
 
 <https://github.com/egonSchiele/agency-lang/issues/970>. `--agency-only`
@@ -418,6 +440,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | A4 MCP package reconnect restarts a stdio command without `mcp::connect` | none | fixed |
 | B1 top-level `with approve` before policy | #966 | fixed |
 | B2 raise-time host policy / checkpoint integrity | spec | policy shipped; integrity open |
+| B2a child process approves itself under a run policy | none | fixed, behind `sandbox.unansweredChildInterrupts` |
 | B3 sandbox flags imply no policy | #970 | open |
 | C1 `node_modules` shadowing | #967 | open |
 | C2 provider modules from tree config | #968 | open |

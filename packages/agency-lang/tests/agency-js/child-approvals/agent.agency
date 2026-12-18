@@ -1,0 +1,36 @@
+// A host that runs code it does not trust. This folder's agency.json sets
+// sandbox.unansweredChildInterrupts to "propagate", so a child process's
+// own approval does not stand: what this program's handlers and policy do
+// not answer goes to the person. See docs/dev/runtime/subprocess-ipc.md.
+import { runFile } from "std::agency"
+
+// Nothing here answers the child's interrupts. The policy the test passes
+// is the only other voice.
+export node runChild(filename: string, args: Record<string, any>) {
+  return runFile(".", filename, "main", args)
+}
+
+// A handler of this program's own approves the child's write. A parent's
+// approval still counts.
+export node runChildApprovingWrites(filename: string, args: Record<string, any>) {
+  handle {
+    return runFile(".", filename, "main", args)
+  } with (intr) {
+    if (intr.effect == "std::write") {
+      return approve()
+    }
+    return pass()
+  }
+}
+
+// A served function cannot pause, so what nobody answers is rejected.
+export def runChildFn(filename: string, file: string): string {
+  """
+  Run a child program that writes a file, and say what came back.
+  """
+  const ran = runFile(".", filename, "main", { file: file })
+  if (ran is failure(err)) {
+    return "run failed: ${err}"
+  }
+  return "child returned: ${ran.value.data}"
+}

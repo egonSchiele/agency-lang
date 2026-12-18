@@ -1,0 +1,13 @@
+// A child that rejects its own write. A child's rejection is final,
+// whatever the parent would have said.
+export node main(file: string) {
+  handle {
+    const written = write(file, "by the child")
+    if (written is failure(err)) {
+      return "not written: ${err}"
+    }
+    return "written"
+  } with (intr) {
+    return reject("the child said no")
+  }
+}

@@ -1,0 +1,9 @@
+// A host that turns sandbox.unansweredChildInterrupts on for one run, with
+// the `hostConfig` option. This folder has no agency.json, so nothing is
+// baked in: the compiled program is the same as one that never heard of
+// the setting. See docs/dev/runtime/subprocess-ipc.md.
+import { runFile } from "std::agency"
+
+export node runChild(filename: string, args: Record<string, any>) {
+  return runFile(".", filename, "main", args)
+}

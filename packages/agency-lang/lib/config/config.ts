@@ -580,8 +580,24 @@ export const ModelAliasSchema = z.union([
 /** A `client.modelAliases` value: a bare URI or the rich object form. */
 export type ModelAlias = z.infer<typeof ModelAliasSchema>;
 
+/** What a program tells a child process about an interrupt the child
+ *  raised, when the program's own handlers and policy have no answer. The
+ *  two values are the handler words: the program behaves as if its chain
+ *  ended with one more handler that returns `pass()` or `propagate()`.
+ *  "pass": no response, so the child's own approval stands.
+ *  "propagate": the interrupt goes to the person, whatever the child's
+ *  handlers said. */
+export const UNANSWERED_CHILD_INTERRUPTS = ["pass", "propagate"] as const;
+export type UnansweredChildInterrupts = (typeof UNANSWERED_CHILD_INTERRUPTS)[number];
+export const DEFAULT_UNANSWERED_CHILD_INTERRUPTS: UnansweredChildInterrupts = "pass";
+
 /** The `sandbox` block of `agency.json`. */
 export type SandboxConfig = {
+  /** Set "propagate" in a program that runs code it does not trust, so
+   *  that code cannot approve its own actions. Defaults to "pass". A host
+   *  can set it for one run with `hostConfig`, and must pass it again on
+   *  every resume. See docs/dev/runtime/subprocess-ipc.md. */
+  unansweredChildInterrupts?: UnansweredChildInterrupts;
   /** Directories of `.agency` modules the host vouches for, each with the
    *  directory its compiled JavaScript is in. A workflow may call tools
    *  from these modules, and the child runs the host's compiled files
@@ -780,6 +796,7 @@ export const AgencyConfigSchema = z
     sandbox: z
       .object({
         trustedModules: z.array(z.object({ source: z.string(), compiled: z.string() }).strict()),
+        unansweredChildInterrupts: z.enum(UNANSWERED_CHILD_INTERRUPTS),
       })
       .partial(),
     // maxCost is dollars: negatives (disable) and 0 (no paid spend) are both

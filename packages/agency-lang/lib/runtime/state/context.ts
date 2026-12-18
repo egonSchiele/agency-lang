@@ -49,7 +49,12 @@ import {
   type RuntimeContextConstructorArgs,
 } from "../configOverrides.js";
 import type { ResolvedInvocation } from "../invocationOptions.js";
-import { readConfigOverrides, TRACE_ID_ENV } from "../../config/config.js";
+import {
+  DEFAULT_UNANSWERED_CHILD_INTERRUPTS,
+  readConfigOverrides,
+  TRACE_ID_ENV,
+  type UnansweredChildInterrupts,
+} from "../../config/config.js";
 import type { Checkpoint } from "./checkpointStore.js";
 import { CheckpointStore, RESULT_ENTRY_LABEL } from "./checkpointStore.js";
 import { reportWaits, type OpenWait } from "../waits.js";
@@ -296,6 +301,12 @@ export class RuntimeContext<T> {
    *  them; a subprocess takes its list from `SubprocessRunInfo`. See
    *  `effectiveTrustedModules` in `lib/compiler/trustedModules.ts`. Defaults to `[]`. */
   trustedModules: TrustedModules[];
+  /** What this program tells a child process about an interrupt the child
+   *  raised, when this program's own chain has no answer
+   *  (`sandbox.unansweredChildInterrupts`). Baked in from `agency.json`,
+   *  and a run's `hostConfig` can set it for that run. Read by
+   *  `replyToChild` in `lib/runtime/childReply.ts`. */
+  unansweredChildInterrupts: UnansweredChildInterrupts;
   private _llmClient: LLMClient;
   private _interruptResponses: Record<string, { response: InterruptResponse }> = {};
 
@@ -403,6 +414,7 @@ export class RuntimeContext<T> {
     maxToolSchemaChars?: number;
     providerModules?: string[];
     trustedModules?: TrustedModules[];
+    unansweredChildInterrupts?: UnansweredChildInterrupts;
     dirname: string;
     maxRestores?: number;
     maxCallDepth?: number;
@@ -505,6 +517,8 @@ export class RuntimeContext<T> {
     this.maxToolSchemaChars = args.maxToolSchemaChars;
     this.providerModules = args.providerModules ?? [];
     this.trustedModules = args.trustedModules ?? [];
+    this.unansweredChildInterrupts =
+      args.unansweredChildInterrupts ?? DEFAULT_UNANSWERED_CHILD_INTERRUPTS;
     this._llmClient = new SmoltalkClient();
     // The deterministic client when AGENCY_LLM_MOCKS is set. The test runner
     // (lib/cli/util.ts) sets the variable to a JSON string when
@@ -593,6 +607,7 @@ export class RuntimeContext<T> {
       maxToolSchemaChars: this.maxToolSchemaChars,
       providerModules: this.providerModules,
       maxRestores: this.maxRestores,
+      unansweredChildInterrupts: this.unansweredChildInterrupts,
     };
     const effective = [invocation.hostConfig, contextOverride].reduce(
       // The merge reads the process's active overrides when it is handed
@@ -610,6 +625,8 @@ export class RuntimeContext<T> {
     execCtx.maxToolSchemaChars = effective.maxToolSchemaChars;
     execCtx.providerModules = effective.providerModules ?? this.providerModules;
     execCtx.trustedModules = this.trustedModules;
+    execCtx.unansweredChildInterrupts =
+      effective.unansweredChildInterrupts ?? this.unansweredChildInterrupts;
     execCtx._llmClient = this._llmClient;
     execCtx.dirname = this.dirname;
     // A log file the program named for this invocation, in `logFile` or else

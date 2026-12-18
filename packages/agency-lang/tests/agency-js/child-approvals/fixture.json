@@ -1,0 +1,53 @@
+{
+  "selfApproveSurfaces": {
+    "surfaced": [
+      "std::write"
+    ],
+    "returned": null,
+    "written": false
+  },
+  "answeredThenRuns": {
+    "surfaced": [
+      "std::write"
+    ],
+    "writtenBeforeAnswer": false,
+    "surfacedAgain": [],
+    "returned": "written",
+    "written": true
+  },
+  "ruleApproves": {
+    "surfaced": [],
+    "returned": "written",
+    "written": true
+  },
+  "parentHandlerApproves": {
+    "surfaced": [],
+    "returned": "written",
+    "written": true
+  },
+  "childRejects": {
+    "surfaced": [],
+    "returned": "not written: the child said no",
+    "written": false
+  },
+  "nested": {
+    "surfaced": [
+      "std::write"
+    ],
+    "writtenBeforeAnswer": false,
+    "surfacedAgain": [],
+    "returned": "written",
+    "written": true
+  },
+  "topLevel": {
+    "rejected": true,
+    "namesTheSetting": true,
+    "oldAdvice": false
+  },
+  "topLevelRuled": "read: A note the top-level read asks for.\n",
+  "served": {
+    "status": "returned",
+    "refused": true,
+    "written": false
+  }
+}

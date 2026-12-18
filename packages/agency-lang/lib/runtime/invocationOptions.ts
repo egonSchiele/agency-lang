@@ -58,6 +58,11 @@ export type InvocationOptions = {
    *  `traceDir` included. A resume does not remember it, so the caller
    *  passes it again.
    *
+   *  A host that sets `sandbox.unansweredChildInterrupts` here passes it on
+   *  every resume, merged into any `hostConfig` it already passes. A
+   *  resume that leaves it out shows no error: a child process's own
+   *  approvals count again.
+   *
    *  Its `budget` is the starting program's own limit, such as a
    *  `--max-cost` flag. Unlike `config.budget`, it beats an `AGENCY_MAX_COST`
    *  or `AGENCY_MAX_TIME` the process inherited. Its `log.logFile` is made

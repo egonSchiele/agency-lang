@@ -130,17 +130,24 @@ too.** A child can still reject, and can still send a question on.
 
 ### 1. The config (`lib/config/config.ts`)
 
-Add the field to `SandboxConfig` and to the schema:
+Name the two values once, and build the type and the schema from that
+one list. Every other file in this plan imports the type; none spells
+the two strings out again.
 
 ```ts
+/** What a program tells a child process about an interrupt the child
+ *  raised, when the program's own handlers and policy have no answer.
+ *  "pass": no response, so the child's own approval stands.
+ *  "propagate": the interrupt goes to the person. */
+export const UNANSWERED_CHILD_INTERRUPTS = ["pass", "propagate"] as const;
+export type UnansweredChildInterrupts = (typeof UNANSWERED_CHILD_INTERRUPTS)[number];
+export const DEFAULT_UNANSWERED_CHILD_INTERRUPTS: UnansweredChildInterrupts = "pass";
+
 export type SandboxConfig = {
   trustedModules?: TrustedModules[];
-  /** What this program tells a child process about an interrupt the
-   *  child raised, when this program's own handlers and policy have no
-   *  answer. "pass" (the default): no response, so the child's own
-   *  approval stands. "propagate": the interrupt goes to the person.
-   *  Set "propagate" in a program that runs code it does not trust. */
-  unansweredChildInterrupts?: "pass" | "propagate";
+  /** Set "propagate" in a program that runs code it does not trust.
+   *  Defaults to "pass". */
+  unansweredChildInterrupts?: UnansweredChildInterrupts;
 };
 ```
 
@@ -148,7 +155,7 @@ export type SandboxConfig = {
 sandbox: z
   .object({
     trustedModules: z.array(…),
-    unansweredChildInterrupts: z.enum(["pass", "propagate"]),
+    unansweredChildInterrupts: z.enum(UNANSWERED_CHILD_INTERRUPTS),
   })
   .partial(),
 ```
@@ -169,8 +176,9 @@ if (cfg.sandbox?.unansweredChildInterrupts) {
 Model it on `maxCallDepth`, which is also baked in and also settable by
 `hostConfig`:
 
-- A field `unansweredChildInterrupts`, default `"pass"`, set from the
-  constructor's arguments (beside line 451).
+- A field `unansweredChildInterrupts: UnansweredChildInterrupts`, set
+  from the constructor's arguments (beside line 451), or
+  `DEFAULT_UNANSWERED_CHILD_INTERRUPTS`.
 - In `createExecutionContext`, the execution context takes
   `effective.unansweredChildInterrupts ?? this.unansweredChildInterrupts`
   (beside line 632), where `effective` already merges the run's
@@ -188,18 +196,24 @@ In `lib/runtime/hostConfigPaths.ts`: add
 
 ### 4. The reply (`lib/runtime/ipc.ts`)
 
-A small pure function beside `sourceOfChildInterrupt`:
+Today `handleChildInterrupt` adjusts the chain's outcome in line, with
+one call (`outcomeForRunThatCannotPause`). This plan adds a second
+adjustment, and the two must run in a fixed order: "no response" becomes
+"propagated" first, and only then does a run that cannot pause turn
+"propagated" into a rejection. So one function holds both, and
+`handleChildInterrupt` only says what it wants.
+
+Two small pure functions beside `sourceOfChildInterrupt`:
 
 ```ts
-/** What this process tells a child about an interrupt the child raised.
- *  A program that set `sandbox.unansweredChildInterrupts` to "propagate"
- *  does not let a child process's own approval stand alone: "no
+/** A child process's own approval does not stand alone in a program
+ *  that set `sandbox.unansweredChildInterrupts` to "propagate": "no
  *  response" becomes "propagated", which beats an approval in the
  *  child's merge. Another agent (a session with a source) keeps the
  *  outcome as it is. */
-export function outcomeForChild(args: {
+export function outcomeForChildProcess(args: {
   source: InterruptSource | undefined;
-  unanswered: "pass" | "propagate";
+  unanswered: UnansweredChildInterrupts;
   outcome: HandlerChainOutcome;
 }): HandlerChainOutcome {
   const fromChildProcess = args.source === undefined;
@@ -207,18 +221,32 @@ export function outcomeForChild(args: {
     fromChildProcess && args.unanswered === "propagate" && args.outcome.kind === "noResponse";
   return sendOn ? { kind: "propagated" } : args.outcome;
 }
+
+/** What this process tells a child about an interrupt the child raised,
+ *  given what this process's own chain made of it. The one place that
+ *  decides it. */
+export function replyToChild(args: {
+  session: ChildSession;
+  effect: string;
+  outcome: HandlerChainOutcome;
+}): HandlerChainOutcome {
+  const ctx = args.session.branchRun.ctx;
+  const sentOn = outcomeForChildProcess({
+    source: args.session.source,
+    unanswered: ctx.unansweredChildInterrupts,
+    outcome: args.outcome,
+  });
+  return outcomeForRunThatCannotPause(ctx, args.effect, sentOn);
+}
 ```
 
-Use it in `handleChildInterrupt`:
+`handleChildInterrupt` then reads:
 
 ```ts
-const told = outcomeForChild({
-  source: session.source,
-  unanswered: stored.ctx.unansweredChildInterrupts,
-  outcome,
-});
-session.sendDecision(msg.interruptId, outcomeForRunThatCannotPause(stored.ctx, effect, told));
+session.sendDecision(msg.interruptId, replyToChild({ session, effect, outcome }));
 ```
+
+`outcomeForRunThatCannotPause` stays as it is, with its tests.
 
 `mergeChainOutcomes` does not change. The parent's side is the right
 place: the parent is the trusted process, so the rule does not depend on
@@ -236,9 +264,12 @@ which is why it is a setting.
 
 ### Unit tests
 
-- `lib/runtime/ipc.test.ts`, for `outcomeForChild`: each of the four
-  outcomes, under both values, with and without a source. Only "no
-  response, child process, propagate" changes.
+- `lib/runtime/ipc.test.ts`, for `outcomeForChildProcess`: each of the
+  four outcomes, under both values, with and without a source, written as
+  one table of cases. Only "no response, child process, propagate"
+  changes. For `replyToChild`: with the setting on, a run that cannot
+  pause turns a child's unanswered interrupt into a rejection, which
+  proves the order of the two steps.
 - `lib/config/config.test.ts`, beside "AgencyConfig sandbox key": the
   field accepts its two values and refuses any other.
 - `lib/runtime/hostConfigPaths` and `configOverrides` tests: a
@@ -251,7 +282,12 @@ which is why it is a setting.
 These need an `agency.json` of their own, as `tests/agency-js/trusted-modules`
 has. One new folder, `tests/agency-js/child-approvals`, with
 `"sandbox": { "unansweredChildInterrupts": "propagate" }` and one driver
-that takes the case's name:
+that takes the case's name.
+
+**Every case writes into a new temporary folder the test makes, and
+nowhere else.** When one of these tests fails, the child's write went
+through, so the file it writes must be one nobody minds. No test names a
+real path such as the home folder.
 
 | Case | Parent | Child | Expect |
 | --- | --- | --- | --- |

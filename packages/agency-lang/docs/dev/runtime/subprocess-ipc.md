@@ -123,6 +123,8 @@ On the parent side, `_run` — a `runBatch` adopter with a single child (`subpro
 { type: "interrupted", interrupts: SerializedInterrupt[], checkpoint, subprocessSessionId }
 { type: "error", error: string }
 { type: "lockAcquire" | "lockRelease", ... }
+{ type: "hostCall", requestId, name, args }   // see "Host functions"
+{ type: "hostCancel", requestId }
 { type: "invocationUsage", cost?, tokens?, entry?, provider?, unpricedCallCount?, attributionLost? }
                                  // fire-and-forget, one per paid call
 { type: "invocationUsageIncomplete" } // usage from here down is a lower bound
@@ -135,6 +137,7 @@ On the parent side, `_run` — a `runBatch` adopter with a single child (`subpro
 { type: "resume", scriptPath, node, checkpoint, interrupts, responses, ipcPayload?, configOverrides?, runId?, subprocessSessionId?, spanContext?, depth?, maxDepth? }
 { type: "decision", interruptId, outcome: HandlerChainOutcome }
 { type: "lockGranted", ... }
+{ type: "hostResult", requestId, value?, error? }
 ```
 
 `input` rides only on eval runs. It is delivered as the node's single
@@ -186,6 +189,27 @@ Other code still uses `.agency-tmp/` in the project (`lib/utils/agencyTempDir.ts
 `compile()` compiles through the closure validator (`lib/compiler/closureValidator.ts`), which enforces a pure-Agency closure. Imports may name `std::` modules and `.agency` files inside `dir`, the confinement boundary the caller passes. An empty `dir`, the default, means no local import can resolve. TypeScript and JavaScript files, Node builtins, `pkg::` packages, symlinks, and compile-time splices are all refused anywhere in the import closure. Splices are refused before anything could expand them, because a splice generator executes in the compiling process.
 
 The one exception is a trusted module, which `std::workflow` alone compiles against. Its import is emitted as a `file:` URL of the host's compiled file, and the compiled program lists those files' paths in `trustedModules`. See `docs/dev/runtime/trusted-modules.md`.
+
+## Host functions
+
+A program declares a function its host provides with `expected def` (`docs/dev/language/expected-functions.md`). A child process has a default host with no functions, so it reaches its parent's.
+
+```ts
+// tool.agency, run in a child
+expected def openUrl(url: string): Result<string> raises <app::open>
+```
+
+- **The parent tells the child what it provides.** `providedHostFunctions` in `lib/runtime/hostFunctions.ts` lists each function's name and gate. `invokeSubprocess` puts the list on the instruction's identity, beside `underPolicy`, so it is rebuilt for every `run` and `resume`. The bootstrap seeds it into `SubprocessRunInfo`.
+- **The child looks a name up the same way as the root.** `providerOf` returns the host's own function, or one built from the parent's list whose `run` calls `sendHostCallToParent`. Nothing else in the child knows which process it is in: the gate, the call, and the check before the run are the code the root runs.
+- **The gate is raised in the child.** It is an ordinary interrupt, so it reaches the parent's handlers and policy as every child interrupt does, and a child nobody answers checkpoints and exits.
+- **The call is `hostCall`, answered by `hostResult`.** `answerHostMessage` in `lib/runtime/childHostCalls.ts` runs the function through `callForChild` and replies with the value or the error text. The request id pairs them, as it does for `lockAcquire` and `lockGranted`.
+- **A grandchild's call relays with no extra code.** The middle process answers `hostCall` through `providerOf`, which finds the function in its own parent's list and asks upward.
+- **The parent owns the call's signal.** It aborts a call when the child sends `hostCancel`, which the child does when its own run is cancelled mid-call. `settle` in `lib/runtime/ipc.ts` calls `abortHostCalls` for the session, which covers a kill, a limit, and an exit.
+- **The parent does not check the gate again.** It trusts that the child's runtime raised it. Sandboxed Agency code cannot send `hostCall` itself: the only way to it is a call the compiler wrote.
+- **Only a child process is answered.** The `hostCall` case is in the child-process message handler. A connected agent's messages go through the shared child session code, which has no such case.
+- **`spawn` passes nothing.** A spawned process outlives the run that started it.
+
+`tests/agency-js/expected-function-child` covers a pause and resume, a policy rule of the parent's, a grandchild, a tool that needs a function the host lacks, `learn`, and a child killed during a call.
 
 ## What a child inherits
 

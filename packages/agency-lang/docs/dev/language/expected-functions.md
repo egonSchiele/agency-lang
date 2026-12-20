@@ -81,6 +81,10 @@ The header imports nothing new, so a program with no expected function compiles 
 
 It copies the arguments and the returned value through JSON, so a function behaves the same in one process and across a child process. It wraps the value in `success` when `wrapsResult` is true.
 
+## Child processes
+
+A child process calls its parent's host functions. `providerOf` is where that happens: in a child it builds a function from the list the parent sent, and that function's `run` asks the parent. `docs/dev/runtime/subprocess-ipc.md`, "Host functions", has the messages and the rules.
+
 ## The check before the run
 
 `requiredHostFunctionsOf` in `lib/compilationUnit.ts` lists the required expected functions of a file and of every file it imports. It takes the closure from `symbolTable.viewFrom(file)`, because a table handed down from an importing file holds that file's functions too. The builder passes the list to the module's `RuntimeContext` as `requiredHostFunctions`, and only when it is not empty.
@@ -102,3 +106,4 @@ A host's effect has no declaration in Agency, so it has no `@always` tags. `alwa
 - `lib/typeChecker/expectedFunctionEffects.test.ts`: the effects reach a caller.
 - `tests/agency-js/expected-function-gate`: a pause and resume, a policy that matches the data, a rejection, and an unlisted effect.
 - `tests/agency-js/expected-function-missing`: a missing function on a fresh run and on a resume, the fallback body, and a host that lost an optional function during a pause.
+- `tests/agency-js/expected-function-child`: calls from a child process and from a grandchild.

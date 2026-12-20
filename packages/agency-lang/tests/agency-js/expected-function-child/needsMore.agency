@@ -1,0 +1,13 @@
+// Needs a function the host in this test does not provide.
+expected def displayImage(path: string): string
+
+export node main(url: string) {
+  return displayImage(url)
+}
+
+export def show(path: string): string {
+  """
+  Show an image.
+  """
+  return displayImage(path)
+}

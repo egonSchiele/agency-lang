@@ -8,8 +8,10 @@
 
 import type { HostFunction } from "../host/host.js";
 import type { Run } from "./asyncContext.js";
+import { sendHostCallToParent, serializedByteLength } from "./ipcChild.js";
 import { success } from "./result.js";
 import type { RuntimeContext } from "./state/context.js";
+import { getSubprocessRunInfo, isIpcMode, type ProvidedHostFunction } from "./subprocessRunInfo.js";
 
 /** A required expected function, and the file that declared it. */
 export type RequiredHostFunction = {
@@ -45,12 +47,57 @@ function missingText(name: string, hostName: string, file: string | null): strin
 
 type HostContext = Pick<RuntimeContext<any>, "host">;
 
-/** The function that answers `name` for this run, if there is one. An own
- *  property only: a name such as `toString` must not find one on the
- *  prototype. */
+/** The function that answers `name` for this run, if there is one: the
+ *  host's own, or in a child process one the parent provides, which runs
+ *  by asking the parent. An own property only: a name such as `toString`
+ *  must not find one on the prototype. */
 function providerOf(ctx: HostContext, name: string): HostFunction | undefined {
   const { functions } = ctx.host;
-  return Object.prototype.hasOwnProperty.call(functions, name) ? functions[name] : undefined;
+  if (Object.prototype.hasOwnProperty.call(functions, name)) {
+    return functions[name];
+  }
+  const provided = fromParent(ctx).find((entry) => entry.name === name);
+  if (provided === undefined) {
+    return undefined;
+  }
+  return {
+    gate: provided.gate,
+    run: (args, call) => sendHostCallToParent(name, args, call.signal),
+  };
+}
+
+/** What the parent process provides. Empty outside a child process. */
+function fromParent(ctx: HostContext): ProvidedHostFunction[] {
+  return isIpcMode(ctx.host) ? (getSubprocessRunInfo().hostFunctions ?? []) : [];
+}
+
+/** What this run can provide to a child process it starts: the host's own
+ *  functions, and the ones its own parent provides, which it passes on. */
+export function providedHostFunctions(ctx: HostContext): ProvidedHostFunction[] {
+  const own = Object.entries(ctx.host.functions).map(([name, provider]): ProvidedHostFunction => ({
+    name,
+    gate: provider.gate,
+  }));
+  const ownNames = own.map((entry) => entry.name);
+  const passedOn = fromParent(ctx).filter((entry) => !ownNames.includes(entry.name));
+  return [...own, ...passedOn];
+}
+
+/** Run a host function for a child process that asked for it. The child's
+ *  runtime raised the gate before it asked, so there is none here. */
+export async function callForChild(
+  ctx: HostContext,
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const provider = providerOf(ctx, name);
+  if (provider === undefined) {
+    return hostMissing(ctx, name);
+  }
+  const copied = jsonCopy(args, `The arguments of ${name}`) as Record<string, unknown>;
+  const returned = await provider.run(copied, { signal });
+  return jsonCopy(returned, `What the host returned from ${name}`);
 }
 
 /** The required functions this run's host does not provide. */
@@ -133,15 +180,9 @@ function jsonCopy(value: unknown, what: string): unknown {
   if (value === undefined) {
     return null;
   }
-  let text: string | undefined;
-  try {
-    text = JSON.stringify(value);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`${what} cannot be written as JSON: ${reason}`);
+  const written = serializedByteLength(value);
+  if (!written.ok) {
+    throw new Error(`${what} cannot be written as JSON: ${written.error}`);
   }
-  if (text === undefined) {
-    throw new Error(`${what} cannot be written as JSON.`);
-  }
-  return JSON.parse(text);
+  return JSON.parse(written.serialized);
 }

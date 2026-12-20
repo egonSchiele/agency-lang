@@ -19,6 +19,8 @@ import type { AgencyConfig } from "../config/config.js";
 import { effectiveTrustedModules, type TrustedModules } from "../compiler/trustedModules.js";
 import { logReceivers } from "./logReceivers.js";
 import { isUnderPolicy } from "./underPolicy.js";
+import { providedHostFunctions } from "./hostFunctions.js";
+import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
 import type { RuntimeContext } from "./state/context.js";
@@ -345,6 +347,9 @@ export type RunSession = Omit<ChildSession, "sendDecision" | "abort" | "source">
    * for the lifetime of the parent signal, leaking once per execution
    * segment under fork/race or a TimeGuard. */
   detachAbortListener: (() => void) | null;
+  /** The host functions this child is waiting on, by request id. Each is
+   *  aborted when the child cancels the call or the session settles. */
+  hostCalls: Record<string, AbortController>;
 };
 
 /** How one subprocess execution segment ended: a value (including limit
@@ -707,6 +712,7 @@ function settle(s: RunSession, fn: (v: any) => void, value: any): void {
     s.detachAbortListener = null;
   }
   cleanupSessionLocks(s.ctx, s.sessionId);
+  abortHostCalls(s.hostCalls);
   fn(value);
 }
 
@@ -1285,6 +1291,10 @@ export async function handleChildMessage(s: RunSession, msg: any): Promise<void>
     settle(s, s.resolvePromise, { type: "interrupted", msg } satisfies SessionOutcome);
   } else if (msg.type === "error") {
     handleErrorMessage(s, msg);
+  } else if (msg.type === "hostCall" || msg.type === "hostCancel") {
+    // Only a child process is answered: a connected agent's messages go
+    // through the shared child session code, which has no such case.
+    await answerHostMessage(s, msg, (reply) => trySendDecision(s, reply));
   } else if (msg.type === "lockAcquire") {
     await handleLockAcquireMessage(s, msg);
   } else if (msg.type === "lockRelease") {
@@ -1384,6 +1394,7 @@ async function runSubprocessSession(opts: {
       stdoutBytes: 0,
       stoppedForwarding: false,
       detachAbortListener: null,
+      hostCalls: {},
     };
     if (opts.abortSignal) {
       const signal = opts.abortSignal;
@@ -1502,6 +1513,7 @@ async function invokeSubprocess(args: {
         trustedModules: args.trustedModules,
         underPolicy: isUnderPolicy(args.branchRun),
         sendLog: logReceivers(args.ctx).length > 0,
+        hostFunctions: providedHostFunctions(args.ctx),
       },
     });
     const outcome = await runSubprocessSession({

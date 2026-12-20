@@ -133,6 +133,30 @@ export type IpcLockReleaseMessage = {
   ownerId?: string;
 };
 
+/** A child's call of a host function its parent provides. The parent
+ *  answers with `hostResult`. See docs/dev/language/expected-functions.md. */
+export type IpcHostCallMessage = {
+  type: "hostCall";
+  requestId: string;
+  name: string;
+  /** The call's arguments by parameter name. */
+  args: Record<string, unknown>;
+};
+
+/** The child's run was cancelled while it waited for `hostResult`. */
+export type IpcHostCancelMessage = {
+  type: "hostCancel";
+  requestId: string;
+};
+
+export type IpcHostResultMessage = {
+  type: "hostResult";
+  requestId: string;
+  value?: unknown;
+  /** Set when the host's function threw, or the parent refused the call. */
+  error?: string;
+};
+
 export type SubprocessToParent =
   | IpcInterruptMessage
   | IpcResultMessage
@@ -140,10 +164,12 @@ export type SubprocessToParent =
   | IpcErrorMessage
   | IpcLockAcquireMessage
   | IpcLockReleaseMessage
+  | IpcHostCallMessage
+  | IpcHostCancelMessage
   | IpcInvocationUsageMessage
   | { type: "invocationUsageIncomplete" }
   | IpcCallbackMessage;
-export type ParentToSubprocess = IpcDecisionMessage | IpcLockGrantedMessage;
+export type ParentToSubprocess = IpcDecisionMessage | IpcLockGrantedMessage | IpcHostResultMessage;
 
 let subprocessIpcPayloadLimit = Infinity;
 
@@ -268,6 +294,63 @@ export async function sendInterruptOn(
         resolve(msg.outcome as HandlerChainOutcome);
       }
     });
+    channel.send(outMsg);
+  });
+}
+
+/** Ask the parent to run a host function, and wait for what it returned.
+ *  Rejects with the parent's error, or with the signal's reason when the
+ *  run is cancelled first. A cancel also tells the parent, so the host's
+ *  function sees its own signal abort. */
+export async function sendHostCallToParent(
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const channel = defaultHost().system.parentChannel();
+  if (channel === null) {
+    throw new Error(
+      "sendHostCallToParent called without an IPC channel. This function can only be used inside a forked subprocess (AGENCY_IPC=1).",
+    );
+  }
+  signal.throwIfAborted();
+  const outMsg = {
+    type: "hostCall",
+    requestId: nanoid(),
+    name,
+    args,
+  } satisfies IpcHostCallMessage;
+  ipcLog("send", { type: outMsg.type, requestId: outMsg.requestId, name });
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      finish();
+      try {
+        channel.send({
+          type: "hostCancel",
+          requestId: outMsg.requestId,
+        } satisfies IpcHostCancelMessage);
+      } catch {
+        // the parent is gone, and its call went with it
+      }
+      reject(signal.reason);
+    };
+    const stop = channel.onMessage((msg: any) => {
+      if (msg.type !== "hostResult" || msg.requestId !== outMsg.requestId) {
+        return;
+      }
+      finish();
+      ipcLog("recv", { type: msg.type, requestId: msg.requestId });
+      if (typeof msg.error === "string") {
+        reject(new Error(msg.error));
+        return;
+      }
+      resolve(msg.value ?? null);
+    });
+    const finish = (): void => {
+      stop();
+      signal.removeEventListener("abort", onAbort);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
     channel.send(outMsg);
   });
 }

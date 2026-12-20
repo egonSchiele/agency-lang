@@ -11,7 +11,7 @@
  */
 
 import { defaultHost } from "#default-host";
-import type { Host } from "../host/host.js";
+import type { Host, HostGate } from "../host/host.js";
 import type { RootLog } from "../statelogClient.js";
 import type { TrustedModules } from "../compiler/trustedModules.js";
 
@@ -44,6 +44,17 @@ export type SubprocessRunInfo = {
   /** Whether anyone above this child gets its log lines. The child writes
    * its log file itself, so it sends the lines only when this is true. */
   sendLog?: boolean;
+  /** The host functions the parent provides, which this process calls by
+   * asking the parent. Absent at the root. See
+   * docs/dev/language/expected-functions.md. */
+  hostFunctions?: ProvidedHostFunction[];
+};
+
+/** A host function as a parent describes it to a child: the name, and the
+ *  gate when it has one. The function itself stays in the parent. */
+export type ProvidedHostFunction = {
+  name: string;
+  gate?: HostGate;
 };
 
 /** Identity the child adopts, carried on both startup instructions: the
@@ -68,6 +79,9 @@ export type SubprocessIdentity = {
   /** Whether the parent's run has anyone to give a log line to
    *  (`logReceivers`). */
   sendLog?: boolean;
+  /** What the parent's run provides (`providedHostFunctions`). Rebuilt
+   *  from the parent on every segment, run and resume alike. */
+  hostFunctions?: ProvidedHostFunction[];
 };
 
 /** Whether this process is a forked Agency subprocess (AGENCY_IPC=1 is set

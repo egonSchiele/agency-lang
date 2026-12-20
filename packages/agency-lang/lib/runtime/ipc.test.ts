@@ -348,6 +348,7 @@ const makeBareSession = (overrides: Record<string, any> = {}): any => ({
   stdoutBytes: 0,
   stoppedForwarding: false,
   detachAbortListener: null,
+  hostCalls: {},
   ...overrides,
 });
 

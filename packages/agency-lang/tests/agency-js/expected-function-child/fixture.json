@@ -1,0 +1,36 @@
+{
+  "interruptEffect": "app::open",
+  "interruptMessage": "Open this page?",
+  "interruptData": {
+    "url": "https://example.com"
+  },
+  "calledBeforeApproval": 0,
+  "approved": {
+    "__type": "resultType",
+    "success": true,
+    "value": "opened https://example.com"
+  },
+  "byPolicyPaused": false,
+  "byPolicy": {
+    "__type": "resultType",
+    "success": true,
+    "value": "opened https://agency-lang.com"
+  },
+  "grandchild": {
+    "__type": "resultType",
+    "success": true,
+    "value": "opened https://grandchild.test"
+  },
+  "needsMoreNamesTheFunction": true,
+  "learnNamesTheFunction": true,
+  "learnedAToolTheHostCovers": "learned",
+  "waitedSucceeded": false,
+  "waits": [
+    "aborted"
+  ],
+  "opened": [
+    "https://example.com",
+    "https://agency-lang.com",
+    "https://grandchild.test"
+  ]
+}

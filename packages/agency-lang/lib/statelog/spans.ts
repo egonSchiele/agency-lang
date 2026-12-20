@@ -25,14 +25,6 @@ export type SpanType =
   // every group's request, sent together. Opened before the round's
   // requests go out and closed when the last group answers.
   | "decisionBatch"
-  // Memory-subsystem umbrella spans. Each one wraps a single
-  // user-facing memory operation; the inner `llmCall`/`embedding`
-  // spans nest underneath via AsyncLocalStorage so a viewer can
-  // collapse the whole operation into one row.
-  | "memoryRemember"
-  | "memoryRecall"
-  | "memoryForget"
-  | "memoryCompaction"
   // One subprocess execution segment (std::agency run()). On the parent
   // side it wraps the whole session; in the child it is the synthetic
   // root frame adopted from the parent so child spans nest under it.

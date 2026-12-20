@@ -1053,21 +1053,17 @@ describe("StatelogClient", () => {
     });
 
     /**
-     * Lock-in that the new memory SpanTypes are accepted by `startSpan`
-     * (they're a closed union and a typo here would not be a runtime
+     * Lock-in that the embedding SpanType is accepted by `startSpan`
+     * (it's a closed union and a typo here would not be a runtime
      * error, only a type error — this asserts the runtime behaviour
      * for completeness).
      */
-    it("startSpan accepts the new memory and embedding span types", async () => {
-      const file = newLogFile("memspans");
+    it("startSpan accepts the embedding span type", async () => {
+      const file = newLogFile("embedspans");
       const client = fileClient(file);
       const ids: (string | undefined)[] = [];
-      ids.push(client.startSpan("memoryRemember"));
-      ids.push(client.startSpan("memoryRecall"));
-      ids.push(client.startSpan("memoryForget"));
-      ids.push(client.startSpan("memoryCompaction"));
       ids.push(client.startSpan("embedding"));
-      // All five returned a non-empty id (i.e. were not rejected).
+      // It returned a non-empty id (i.e. was not rejected).
       for (const id of ids) expect(typeof id).toBe("string");
       // Close in reverse order to match the stack discipline.
       for (let i = ids.length - 1; i >= 0; i--) client.endSpan(ids[i]);

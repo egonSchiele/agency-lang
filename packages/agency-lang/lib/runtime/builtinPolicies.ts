@@ -144,11 +144,6 @@ function toolboxHousekeepingRules(): PolicyRule[] {
 }
 
 export const minimalAutoApprovePolicy: Policy = {
-  "std::memory::remember": approve,
-  "std::memory::forget": approve,
-  "std::memory::recall": approve,
-  "std::memory::enableMemory": approve,
-  "std::memory::disableMemory": approve,
   "std::exec": agencyExecApproveRules(),
 };
 
@@ -377,7 +372,7 @@ export const BUILTIN_POLICIES: { name: string; description: string }[] = [
   {
     name: "minimal",
     description:
-      "Auto-approve only memory and the safe read-only agency subcommands; prompt for everything else.",
+      "Auto-approve only the safe read-only agency subcommands; prompt for everything else.",
   },
   {
     name: "with-writes",

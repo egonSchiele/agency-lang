@@ -165,7 +165,7 @@ describe("builtin named-arg validation (llm options)", () => {
 
   it("accepts several known options as named args", () => {
     const errors = errorsFrom(
-      `node main() { let r = llm("hi", model: "gpt-4o-mini", maxTokens: 50, memory: true)\n print(r) }`,
+      `node main() { let r = llm("hi", model: "gpt-4o-mini", maxTokens: 50, hostedTools: ["web_search"])\n print(r) }`,
     );
     expect(errors).toHaveLength(0);
   });

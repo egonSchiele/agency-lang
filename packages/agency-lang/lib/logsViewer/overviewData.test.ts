@@ -221,11 +221,11 @@ describe("overview errors", () => {
     expect(failed.enclosing.map((tool) => tool.toolName)).toEqual(["researchAgent"]);
   });
 
-  it("keeps the memory manager's own request failures out of the chart columns", () => {
+  it("keeps a request failure outside an llmCall span out of the chart columns", () => {
     const root = trace([
       span("llmCall", [leaf("promptCompletion", 1_000, { timeTaken: 100 })], { id: "L" }),
       span(
-        "memoryCompaction",
+        "embedding",
         [leaf("error", 2_000, { message: "503 overloaded", errorType: "llmError" })],
         { id: "M" },
       ),

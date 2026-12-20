@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from "vitest";
 import * as smoltalk from "smoltalk";
 import { runInTestContext } from "./asyncContext.js";
 import type { LLMMock } from "./deterministicClient.js";
-import { buildCompactionPrompt } from "./memory/compaction.js";
 import { runPrompt } from "./prompt.js";
 import { makeCtx, pingTool, RecordingClient } from "./promptTestHelpers.js";
 import { MessageThread } from "./state/messageThread.js";
@@ -57,43 +56,5 @@ describe("reasoning records on the thread", () => {
     await call(s, thread, { model: "model-a" });
     await call(s, thread, { model: "model-b" });
     expect(reasoningIn(s.client.requests[1])).toEqual(["plan"]);
-  });
-
-  it("compaction leaves reasoning out of the summary, and kept messages keep their records", async () => {
-    const record: smoltalk.ReasoningRecord = {
-      provider: "openrouter",
-      model: "m",
-      text: "secret plan",
-      format: "reasoning",
-    };
-    const older = [
-      smoltalk.userMessage("first question"),
-      smoltalk.assistantMessage("first answer", { reasoning: record }),
-    ];
-    // Passes before any change: the summary prompt reads content only. It
-    // guards against a later change that serializes whole messages.
-    expect(buildCompactionPrompt(older)).not.toContain("secret plan");
-
-    const s = setup([{ return: "ok" }]);
-    const thread = new MessageThread();
-    for (const message of older) {
-      thread.push(message);
-    }
-    vi.spyOn(s.ctx, "getActiveMemoryManager").mockReturnValue({
-      onTurn: async () => {},
-      // Summarize the first message and keep the rest.
-      compactIfNeeded: async (_run: unknown, messages: smoltalk.Message[]) => ({
-        systemPrefixIndices: [],
-        summaryMessageContent: "summary",
-        keptIndices: messages.map((_message, index) => index).slice(1),
-        tailIndices: [],
-      }),
-    } as any);
-    await call(s, thread);
-    expect(thread.getMessages().some((message) => message.content === "summary")).toBe(true);
-    const kept = thread
-      .getMessages()
-      .find((message) => message.content === "first answer") as smoltalk.AssistantMessage;
-    expect(kept.reasoning).toEqual(record);
   });
 });

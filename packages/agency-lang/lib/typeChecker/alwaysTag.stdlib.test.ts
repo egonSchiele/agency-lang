@@ -228,11 +228,6 @@ const EXPECTED: Record<string, string[]> = {
   // A review of a designed workflow, like the skills and toolbox reviews:
   // nothing is pinned.
   "std::workflow::review": [],
-  "std::memory::enableMemory": [],
-  "std::memory::disableMemory": [],
-  "std::memory::remember": [],
-  "std::memory::recall": [],
-  "std::memory::forget": [],
   "std::listEvents": ["calendarId"],
   // createEvent and updateEvent carry no calendarId in their payload.
   "std::createEvent": [],

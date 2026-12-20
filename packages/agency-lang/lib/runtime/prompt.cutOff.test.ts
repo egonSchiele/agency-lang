@@ -132,23 +132,6 @@ describe("a reply cut off by the output limit", () => {
     ]);
   });
 
-  it("a retry of the first request carries the recalled memory facts again", async () => {
-    const s = setup([EMPTY_CUT_OFF, { return: "done" }]);
-    vi.spyOn(s.ctx, "getActiveMemoryManager").mockReturnValue({
-      recallForInjection: async () => "the user likes tea",
-      onTurn: async () => {},
-      compactIfNeeded: async () => null,
-    } as any);
-    const thread = new MessageThread();
-    expect(await call(s, thread, undefined, { memory: true })).toBe("done");
-    const facts = "Relevant context from memory:\nthe user likes tea";
-    const factsIn = (messages: smoltalk.Message[]) =>
-      messages.filter((message) => textOf(message) === facts).length;
-    expect(factsIn(s.client.requests[0])).toBe(1);
-    expect(factsIn(s.client.requests[1])).toBe(1);
-    expect(factsIn(thread.getMessages())).toBe(0);
-  });
-
   it("an empty cut-off reply in a schema call is retried before validation", async () => {
     const s = setup([EMPTY_CUT_OFF, { return: { a: 1 } }]);
     const result = await call(s, new MessageThread(), z.object({ a: z.number() }));

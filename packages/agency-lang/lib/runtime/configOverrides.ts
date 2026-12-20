@@ -4,7 +4,6 @@ import { parseDurationMs } from "../duration.js";
 import type { AgencyConfig, UnansweredChildInterrupts } from "../config/config.js";
 import type { StatelogConfig } from "../statelogClient.js";
 import type { LogLevel } from "../logger.js";
-import type { MemoryConfig } from "./memory/types.js";
 import type { TraceConfig } from "./trace/types.js";
 import { inheritClientDefaults } from "./llmConfig.js";
 
@@ -25,7 +24,6 @@ export type RuntimeContextConstructorArgs = {
   budget?: { maxCost?: number; maxTimeMs?: number };
   traceConfig?: TraceConfig;
   verbose?: boolean;
-  memory?: MemoryConfig;
   logLevel?: LogLevel;
   unansweredChildInterrupts?: UnansweredChildInterrupts;
 };

@@ -75,9 +75,6 @@ export effectSet Auth = <std::authorize, std::getAccessToken, std::revokeAuth>
 /** Calendar access: listing and mutating events including calendar authorization. */
 export effectSet Calendar = <std::listEvents, std::createEvent, std::updateEvent, std::deleteEvent, std::authorizeCalendar>
 
-/** Agent long-term memory: recall, remember, forget, and enable/disable. */
-export effectSet Memory = <std::memory::recall, std::memory::remember, std::memory::forget, std::memory::enableMemory, std::memory::disableMemory>
-
 /** Read-only Notes access: reading, searching, and listing. */
 export effectSet NotesRead = <std::notes::read, std::notes::search, std::notes::list>
 

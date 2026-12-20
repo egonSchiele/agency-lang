@@ -19,7 +19,6 @@ export const RISK_BY_SET: Record<string, EffectRisk> = {
   Network: "change",
   AwsS3: "change",
   Calendar: "change",
-  Memory: "change",
   Shell: "danger",
   Secrets: "danger",
   Messaging: "danger",

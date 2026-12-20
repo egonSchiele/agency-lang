@@ -87,7 +87,7 @@ const MERGED_FIELD_BY_FIELD: string[] = ["replyLimits", "warnAtRoundsLeft"];
  *
  * Branch-scoped: inside a fork/race/tool branch this writes that
  * branch's own slice (seeded from the parent at fork time by
- * `runBatch.inheritBranchMemory`), so the change is visible in-branch
+ * `runBatch.inheritBranchLlmDefaults`), so the change is visible in-branch
  * and does not leak to siblings or the parent after join. It rides the
  * serialized `stack.other`, so it survives interrupt/resume. `runPrompt`
  * merges it over the baked `smoltalkDefaults` and under any per-call

@@ -19,7 +19,7 @@ import { AgencyCancelledError, makeAbortCause } from "../errors.js";
 import type { AbortCause } from "../errors.js";
 import type { Clock } from "../clock.js";
 import { defaultHost } from "#default-host";
-import { requireCapabilities, withClock, type Host, type ParentChannel } from "../../host/host.js";
+import { withClock, type Host, type ParentChannel } from "../../host/host.js";
 import { resolvePolicyDirs } from "../policyDirs.js";
 import type { Policy, PolicyDirs } from "../policy.js";
 import { DEFAULT_MAX_CALL_DEPTH } from "../callDepth.js";
@@ -31,10 +31,6 @@ import type { InterruptResponse } from "../interrupts.js";
 import { LLMClient, SmoltalkClient } from "../llmClient.js";
 import { DeterministicClient } from "../deterministicClient.js";
 import { mergeLlmConfig, type CallConfig } from "../llmConfig.js";
-import { MemoryManager } from "../memory/manager.js";
-import { MemoryFrame } from "../memory/frame.js";
-import { getOrCreateStore } from "../memory/registry.js";
-import type { MemoryConfig } from "../memory/types.js";
 import { GlobalStore } from "../state/globalStore.js";
 import { StateStack } from "../state/stateStack.js";
 import { TraceWriter } from "../trace/traceWriter.js";
@@ -345,7 +341,7 @@ export class RuntimeContext<T> {
   subprocessDepth: number = getSubprocessRunInfo().depth;
   verbose: boolean;
   /**
-   * Log threshold used by ad-hoc subsystem loggers (memory, etc.).
+   * Log threshold used by ad-hoc subsystem loggers.
    * Plumbed in from `AgencyConfig.logLevel` so users can crank it up to
    * `"debug"` when investigating issues without recompiling. The logger
    * itself is stateless — consumers call `createLogger(execCtx.logLevel)`
@@ -388,25 +384,6 @@ export class RuntimeContext<T> {
    *  (which bypasses the constructor via Object.create). */
   invocationUsage: InvocationUsageMeter = new InvocationUsageMeter();
 
-  // Memory layer (resolved decisions in
-  // docs/superpowers/plans/2026-05-12-memory-layer.md and
-  // docs/superpowers/plans/2026-05-29-memory-config-in-code.md).
-  //
-  // `jsonMemoryConfig` is the immutable seed from `agency.json`'s
-  // `memory:` block. Each execCtx pushes it as the bottom frame on
-  // its stateStack at construction so the active config is always
-  // "top of stack or nothing." Code calls to `enableMemory(...)`
-  // push additional frames on top. The "code wins over JSON" rule
-  // is structural, not coded.
-  //
-  // Per-execCtx managers are cached by `configKey` so we don't
-  // rebuild a heavy MemoryManager every time stdlib code looks up
-  // the active manager. Cache lives on each execCtx (not on this
-  // parent context) because manager construction takes the
-  // execCtx's own statelog client / log level / llm client.
-  jsonMemoryConfig?: MemoryConfig;
-  private memoryManagerCache: Record<string, MemoryManager> = {};
-
   constructor(args: {
     statelogConfig: StatelogConfig;
     smoltalkDefaults: Partial<SmolConfig>;
@@ -422,7 +399,6 @@ export class RuntimeContext<T> {
     budget?: { maxCost?: number; maxTimeMs?: number };
     traceConfig?: TraceConfig;
     verbose?: boolean;
-    memory?: MemoryConfig;
     /** Threshold for ad-hoc subsystem loggers. Optional so existing
      *  test/runtime constructors keep working; defaults to "info" to
      *  match the established no-debug-by-default behavior. */
@@ -532,15 +508,6 @@ export class RuntimeContext<T> {
 
     if (this.host.settings.read("AGENCY_COVERAGE")) {
       this.coverageCollector = getProcessCoverageCollector(this.host);
-    }
-
-    // JSON-derived memory config is kept as an immutable seed; the
-    // actual store + manager are looked up lazily through
-    // `getActiveMemoryManager()` on each execCtx so there's a single
-    // source of truth (the active stateStack's frame stack).
-    if (args.memory) {
-      requireCapabilities(this.host, ["fileRead", "fileWrite"], "memory");
-      this.jsonMemoryConfig = args.memory;
     }
   }
 
@@ -733,118 +700,7 @@ export class RuntimeContext<T> {
     }
     execCtx.coverageCollector = this.coverageCollector;
 
-    // Memory layer: per-execCtx state.
-    //   - jsonMemoryConfig is forwarded so `getActiveMemoryManager()`
-    //     can re-seed the bottom frame on resumes from old
-    //     checkpoints that pre-date frames-on-stateStack.
-    //   - memoryManagerCache is per-execCtx (statelog client, llm
-    //     client, log level are all per-execCtx).
-    //   - JSON config seeds the BOTTOM frame on the new stateStack;
-    //     after this point the active stack is the only source of
-    //     truth. Code-level `enableMemory(...)` pushes on top.
-    execCtx.jsonMemoryConfig = this.jsonMemoryConfig;
-    execCtx.memoryManagerCache = {};
-    if (this.jsonMemoryConfig) {
-      execCtx.stateStack.pushMemoryFrame(new MemoryFrame(this.jsonMemoryConfig, execCtx.host));
-    }
-
     return execCtx;
-  }
-
-  /**
-   * Resolve the active `MemoryManager` for the current stateStack.
-   *
-   * Single rule: top of `stateStack.other.memoryFrames` (accessed via
-   * `activeMemoryFrame()`) wins. No fallback to a "default" manager —
-   * the JSON config gets seeded as the bottom frame at execCtx
-   * creation, so if JSON was set there will always be a frame and
-   * this never returns `undefined` for JSON-only setups.
-   *
-   * The one back-compat seam: a checkpoint written before
-   * `memoryFrames` existed (or one taken right after a user called
-   * `disableMemory()` on the JSON-seeded bottom frame) has no frames.
-   * If `jsonMemoryConfig` is set we re-seed it as a courtesy so old
-   * traces resume as before. If the user explicitly popped, they
-   * call `enableMemory(...)` again to turn it back on.
-   *
-   * Managers are cached per execCtx keyed by `configKey` so
-   * push/pop/push of the same dir reuses one instance — important
-   * for the "pop back to A returns A's manager" semantics.
-   */
-  getActiveMemoryManager(branchStack: StateStack): MemoryManager | undefined {
-    // Resolve memory against the ACTIVE branch stack, not the top-level
-    // `this.stateStack`. Inside a fork/race/tool branch the active stack
-    // is that branch's own slice (seeded from the parent at fork time via
-    // `inheritMemoryFrom`), so `enableMemory`/`setMemoryId` inside a branch
-    // are visible to that branch and don't leak to siblings/parent.
-    //
-    // The caller passes its run's stack.
-    const stack = branchStack;
-    let frame = stack.activeMemoryFrame();
-    if (
-      !frame &&
-      // TOP-LEVEL ONLY. `stack === this.stateStack` is true at the top
-      // level and in bootstrap frames, false inside any fork/race/tool
-      // branch (a branch's ALS stack is its own slice — see node.ts).
-      // This back-compat re-seed must never run on a branch: branches
-      // receive memory via `inheritMemoryFrom` at fork time, so a branch
-      // with `jsonMemoryConfig` set already has a frame array
-      // (`hasMemoryFrameStack()` true) and never reaches here anyway —
-      // the guard just makes that impossible by construction.
-      stack === this.stateStack &&
-      this.jsonMemoryConfig &&
-      !stack.hasMemoryFrameStack()
-    ) {
-      // Triggers only when resuming a TOP-LEVEL stack from a checkpoint
-      // written before memory frames existed: `StateStack.fromJSON` has
-      // no `other.memoryFrames` key, and `restoreState` does not re-seed.
-      // Re-seed the JSON bottom frame so resume behaves like a fresh run.
-      // An empty-array stack (user explicitly called `disableMemory()`)
-      // has `hasMemoryFrameStack()` true and is NOT re-seeded — that
-      // would resurrect what the user asked to turn off.
-      stack.pushMemoryFrame(new MemoryFrame(this.jsonMemoryConfig, this.host));
-      frame = stack.activeMemoryFrame();
-    }
-    if (!frame) return undefined;
-
-    const cached = this.memoryManagerCache[frame.configKey];
-    if (cached) return cached;
-
-    const manager = new MemoryManager({
-      store: getOrCreateStore(this.host.files, frame.configKey, this.logLevel),
-      config: frame.config,
-      llmClient: this._llmClient,
-      smoltalkDefaults: this.smoltalkDefaults,
-      source: this.traceConfig?.program ?? "agent",
-      // Threshold for memory's internal logger; promoting this to
-      // "debug" in agency.json surfaces every tier/extract/compact
-      // step on stderr.
-      logLevel: this.logLevel,
-      logSink: this.host.settings,
-      memoryIdRef: {
-        // memoryId is orthogonal to which frame is active — it lives
-        // on `<stack>.other.memoryId` and persists across frame
-        // pushes/pops. Each access takes the run of the call it serves
-        // (not a captured one): this manager is cached per configKey and
-        // shared across concurrent branches, so each branch's get/set
-        // must resolve to ITS own stack.
-        get: (run) => {
-          const id = run.stack.other.memoryId;
-          return typeof id === "string" ? id : "default";
-        },
-        set: (run, id: string) => {
-          run.stack.other.memoryId = id;
-        },
-      },
-    });
-    this.memoryManagerCache[frame.configKey] = manager;
-    return manager;
-  }
-
-  /** Iterate every cached memory manager. Used at shutdown so a
-   *  branch that opened a side store doesn't lose its writes. */
-  getAllCachedMemoryManagers(): MemoryManager[] {
-    return Object.values(this.memoryManagerCache);
   }
 
   /** Register a handler. `liveGuardIds` is REQUIRED and each caller
@@ -1002,7 +858,6 @@ export class RuntimeContext<T> {
     this.statelogClient = null as any;
     this.handlers = null as any;
     this.traceWriter = null;
-    this.memoryManagerCache = {};
   }
 
   /** Get the most recent result-entry checkpoint for the current function. */

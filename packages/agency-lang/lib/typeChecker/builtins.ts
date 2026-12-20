@@ -190,10 +190,6 @@ const llmOptionProperties: { key: string; value: VariableType }[] = [
   // capability name, e.g. ["web_search"]. Forwarded to smoltalk via the
   // LLMClient PromptConfig. See lib/runtime/llmClient.ts.
   { key: "hostedTools", value: optional(stringArray) },
-  // `memory: true` enables retrieval/injection on this llm() call.
-  // The object form is reserved for future config (e.g. per-call
-  // model override); for now only the boolean form is wired.
-  { key: "memory", value: optional(boolean) },
   // Per-call cap on characters of a tool result fed back to the LLM
   // (overrides agency.json `client.maxToolResultChars`). `0` disables.
   { key: "maxToolResultChars", value: optional(number) },

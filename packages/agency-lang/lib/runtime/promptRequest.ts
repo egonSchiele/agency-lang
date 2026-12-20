@@ -15,7 +15,6 @@ import {
   redactPromptForLog,
 } from "./promptEvents.js";
 import type { DecisionLog } from "../statelog/wireTypes.js";
-import { isGuardExceededError } from "./guard.js";
 import { callHook } from "./hooks.js";
 import { type PromptConfig } from "./llmClient.js";
 import { GuardTripRetry, throwRetryForResumableTrip } from "./guardTripInterrupt.js";
@@ -118,43 +117,6 @@ async function dispatchFailureToThrow(
     // ignore — never let logging shadow the original failure
   }
   return err;
-}
-
-/** Post-turn memory work: let the memory manager observe the completed turn
- *  and compact the thread if it has grown past its threshold. Skipped when a
- *  guard is already over budget, since memory's own LLM calls would spend
- *  past the cap. A memory failure is logged, not fatal — except a guard-
- *  exceeded error, which must keep unwinding. */
-async function runPostTurnMemory(
-  run: Run,
-  targetStack: StateStack,
-  messages: MessageThread,
-): Promise<void> {
-  if (targetStack.anyGuardOverBudget()) return;
-  const memoryManager = run.ctx.getActiveMemoryManager(run.stack);
-  if (!memoryManager) return;
-  try {
-    const original = messages.getMessages();
-    await memoryManager.onTurn(run, original);
-    const plan = await memoryManager.compactIfNeeded(run, original);
-    if (plan) {
-      // Reassemble the thread from the ORIGINAL smoltalk Message
-      // instances so tool_call metadata, ids, and other class-level
-      // fields survive untouched. Expiring messages from the compacted
-      // range stay, after the summary, for their owners to remove.
-      const pick = (indices: number[]) => indices.map((i) => original[i]);
-      const summary = smoltalk.systemMessage(plan.summaryMessageContent);
-      messages.setMessages([
-        ...pick(plan.systemPrefixIndices),
-        summary,
-        ...pick(plan.keptIndices),
-        ...pick(plan.tailIndices),
-      ]);
-    }
-  } catch (err) {
-    if (isGuardExceededError(err)) throw err;
-    ctxLogger(run.ctx).warn(`[memory] post-turn hook failed: ${(err as Error).message}`);
-  }
 }
 
 export async function _runPrompt({
@@ -293,7 +255,6 @@ export async function _runPrompt({
   });
 
   recordCompletionUsage(ctx, targetStack, completion, clientConfig, usageKind);
-  await runPostTurnMemory(run, targetStack, messages);
 
   await callHook(run, {
     name: "onLLMCallEnd",

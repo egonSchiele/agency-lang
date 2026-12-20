@@ -71,9 +71,8 @@ export function overviewData(trace: TreeNode): OverviewData {
     }
   }
   // A request that failed before the provider answered: an llmError inside
-  // an llmCall span. The memory manager logs llmErrors of its own for its
-  // extraction and compaction calls, which are not calls in the chart; those
-  // are marked on a call like any other error.
+  // an llmCall span. An llmError outside one is not a call in the chart; it
+  // is marked on a call like any other error.
   const isFailedRequest = (error: TraceError): boolean =>
     error.errorType === "llmError" &&
     nearestAncestor(error.node, index, (node) => node.label === "llmCall") !== undefined;

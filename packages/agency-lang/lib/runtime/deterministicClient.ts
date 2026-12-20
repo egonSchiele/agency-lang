@@ -375,12 +375,10 @@ export class DeterministicClient implements LLMClient {
     }
   }
 
-  // The deterministic client never makes network calls. Returning a
-  // failure here lets the MemoryManager's best-effort try/catch silently
-  // skip Tier 2 (vector) recall in tests rather than dialing a real
-  // embedding provider when AGENCY_LLM_MOCKS is set. Tests that need to
-  // exercise vector recall should register a custom client via
-  // setLLMClient() with their own embed implementation.
+  // The deterministic client never makes network calls, so `embed`
+  // returns a failure rather than dialing a real embedding provider when
+  // AGENCY_LLM_MOCKS is set. Tests that need vectors should register a
+  // custom client via setLLMClient() with their own embed implementation.
   /** Answers one request. Inside a parallel block the collector merges
    *  several llm() calls into one request, each call's questions under a
    *  `c<id>_` prefix; those consume one mock per call, in call order, and

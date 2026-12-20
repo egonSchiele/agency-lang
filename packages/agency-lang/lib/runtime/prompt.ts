@@ -30,7 +30,6 @@ import { roundWarningSettings, type WarnAtRoundsLeft } from "./roundWarning.js";
 import { armCallTimeout, runWithRetry } from "./llmDispatch.js";
 import { redactMessagesForLog } from "./promptEvents.js";
 import { markThreadCancelled, needsThreadRepair, restoreThreadForResume } from "./threadRepair.js";
-import { isGuardExceededError } from "./guard.js";
 import { callHook, invokeCallbacks } from "./hooks.js";
 import { hasInterrupts, isRejected } from "./interrupts.js";
 import { withHostKeys } from "./llmClient.js";
@@ -122,20 +121,8 @@ import { MessageThread, type MessageThreadJSON } from "./state/messageThread.js"
 import { EMPTY_TURN_MARKS, StateStack, claimFrameForScope } from "./state/stateStack.js";
 import { GraphState } from "./types.js";
 import { extractStructuredResponse } from "./utils.js";
-import { _runPrompt, ctxLogger, type Tool } from "./promptRequest.js";
+import { _runPrompt, type Tool } from "./promptRequest.js";
 export type { RunPromptResult, Tool } from "./promptRequest.js";
-
-/** Flatten a prompt (a string, or an array of text/attachment parts) to plain
- *  text for consumers that require a string — e.g. memory recall and log
- *  previews. Attachments are dropped. Statelog does NOT use this: it keeps the
- *  structured prompt, redacted (see `redactMessagesForLog`). */
-export function promptText(p: string | UserContentInput): string {
-  if (typeof p === "string") return p;
-  return p
-    .map((x) => (typeof x === "string" ? x : x.type === "text" ? x.text : null))
-    .filter((s): s is string => s !== null)
-    .join(" ");
-}
 
 /** Test-only surface for the pure tool-result-cap helpers. Not part of
  *  the supported runtime API. */
@@ -284,15 +271,13 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   const atRoundCap = (nextRound: number = self.toolCallRound) => nextRound >= roundLimit;
 
   // Remove agency-only / runtime-only keys from clientConfig before passing
-  // to smoltalk. `tools` is consumed above. `memory` is a runtime directive
-  // smoltalk doesn't understand. `retries` / `timeout` / `backoff` are the
+  // to smoltalk. `tools` is consumed above. `retries` / `timeout` / `backoff` are the
   // resilience policy (resolved below); if the codegen forwarded them on
   // `clientConfig` they'd otherwise hit the LLM client as foreign options.
   // `label` is an observability-only debug tag — stripping it here is what
   // keeps it off the provider wire.
   const {
     tools: _extractedTools,
-    memory: memoryOption,
     maxToolResultChars: callMaxToolResultChars,
     spillToolResultsOver: callSpillOver,
     maxRepeatedToolCalls: ccMaxRepeatedToolCalls,
@@ -311,7 +296,6 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     RetryConfig & {
       tools?: any[];
       messages?: smoltalk.MessageJSON[];
-      memory?: boolean | { model?: string };
       replyLimits?: ReplyLimits;
       maxToolResultChars?: number;
       spillToolResultsOver?: number;
@@ -695,30 +679,6 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       self.pendingToolCalls = toolCalls.length > 0 ? toolCalls : null;
     });
   };
-  /** Recall memory facts for the prompt and push them to expire with the
-   *  request that `expiryKey` names. Only the first request of a call gets
-   *  them, and a cut-off retry that replaces the first request. */
-  const pushRecalledFacts = async (expiryKey: string): Promise<void> => {
-    const recallManager = ctx.getActiveMemoryManager(run.stack);
-    if (!memoryOption || !recallManager) {
-      return;
-    }
-    try {
-      const facts = await recallManager.recallForInjection(run, promptText(prompt));
-      if (facts) {
-        messages.push(smoltalk.systemMessage(`Relevant context from memory:\n${facts}`), null, {
-          at: "request",
-          key: expiryKey,
-        });
-      }
-    } catch (err) {
-      // Guard trips are signals, not best-effort failures — let
-      // them bubble to the surrounding `withCostGuard` scope.
-      if (isGuardExceededError(err)) throw err;
-      ctxLogger(ctx).warn(`[memory] recall injection failed: ${(err as Error).message}`);
-    }
-  };
-
   /** Remove the reply that cannot be the answer (cut off empty, or with
    *  its tool call lost) and send the request again, with a note that
    *  lasts for that one request. */
@@ -726,8 +686,6 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     const attempt: number = self.cutOffPending ?? self.cutOffAttempt;
     const which = { cutOffRetry: attempt };
     const expiryKey = requestExpiryKey(which);
-    // No tool round has run, so this retry replaces the first request.
-    const replacesFirstRequest = self.toolCallRound === 0;
     await resendRequest(
       which,
       () =>
@@ -740,9 +698,6 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         }),
       () => advanceRetryAttempt(finalReplyFrame, attempt),
       async () => {
-        if (replacesFirstRequest) {
-          await pushRecalledFacts(expiryKey);
-        }
         pushRetryNote(messages, expiryKey, reason);
       },
     );
@@ -791,18 +746,9 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     // The initial request is a step so it is idempotent on resume
     // (re-entries after a later tool-batch bailout skip it).
     await requestStepWithTripRetry({ first: true }, async () => {
-      // The recalled facts expire with this one request.
-      const factsKey = requestExpiryKey({ first: true });
-      await pushRecalledFacts(factsKey);
       // The llmCall span is already open (before the loop). On error,
-      // the outer `finally` closes it. The injected-facts removal is a
-      // finally so a GuardTripRetry unwind cannot leave the recall
-      // message in the thread and duplicate it on re-issue.
-      try {
-        await sendRequest(atRoundCap());
-      } finally {
-        messages.expire("request", factsKey);
-      }
+      // the outer `finally` closes it.
+      await sendRequest(atRoundCap());
       self.messagesJSON = snapshotThread();
       self.pendingToolCalls = toolCalls.length > 0 ? toolCalls : null;
     });

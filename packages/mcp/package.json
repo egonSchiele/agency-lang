@@ -33,7 +33,8 @@
     "agency": "agency",
     "test": "vitest",
     "test:run": "vitest run",
-    "test:agency-js": "agency test js tests/agency-js -p 8"
+    "test:agency-js": "agency test js tests/agency-js -p 8",
+    "prepublishOnly": "tsc"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0"

@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "test": {
-      "command": "npx",
-      "args": ["tsx", "../../__tests__/testServer.ts"]
+      "command": "node",
+      "args": ["../../__tests__/testServer.mjs"]
     }
   }
 }

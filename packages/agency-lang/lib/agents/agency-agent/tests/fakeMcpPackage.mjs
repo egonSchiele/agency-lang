@@ -5,7 +5,6 @@
 //   { type: "http", url: ..., auth: "oauth" }  needs a login until one finishes
 // A login finishes with no browser. The records live in module state, as the
 // real package's manager is one per process.
-import { AgencyFunction } from "agency-lang/runtime";
 
 export const MCP_PACKAGE_VERSION = "0.0.6";
 
@@ -114,19 +113,4 @@ export function readMcpConfig() {
 
 export async function validateMcpServers() {
   return { success: true, value: null };
-}
-
-export function mcpToolToAgencyFunction(tool, call) {
-  const originalName = tool.name.slice(`${tool.serverName}__`.length);
-  return new AgencyFunction({
-    name: tool.name,
-    module: `mcp:${tool.serverName}`,
-    fn: async () => call(tool.serverName, originalName, {}),
-    params: [],
-    toolDefinition: {
-      name: tool.name,
-      description: tool.description,
-      schema: { ...tool.inputSchema, toJSONSchema: () => tool.inputSchema },
-    },
-  });
 }

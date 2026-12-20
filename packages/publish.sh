@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes the package in the current directory: kokoro, lora,
+# Publishes the package in the current directory: kokoro, lora, mcp,
 # whisper-local or tesseract-local. Run it through `make publish`, which
 # passes NPM_PUBLISH_FLAGS (such as --dry-run) on to `npm publish`.
 #

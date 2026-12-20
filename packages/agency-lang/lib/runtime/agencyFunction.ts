@@ -17,6 +17,12 @@ import { formatRequiredUnboundRuntimeError } from "./toolBlockDiagnostics.js";
 import { enterCallable } from "./capabilities.js";
 import type { Capability } from "../host/host.js";
 import type { CreatedTool } from "./createdTool.js";
+import {
+  isJsonSchemaTool,
+  jsonSchemaTool,
+  objectSchema,
+  withoutParameters,
+} from "./jsonSchemaTool.js";
 
 export const UNSET: unique symbol = Symbol("UNSET");
 
@@ -54,6 +60,13 @@ export type FuncParam = {
    * `docs/dev/language/parameter-aliases.md`.
    */
   aliases?: string[];
+  /**
+   * True when `null` is a real value for this parameter, so a model's `null`
+   * is kept even though the parameter has a default. Set for an MCP tool
+   * whose schema allows `null` (lib/runtime/mcpTool.ts). Absent everywhere
+   * else, where a `null` for a defaulted parameter means "left out".
+   */
+  acceptsNull?: boolean;
   boundValue?: unknown;
   isBound?: boolean;
 };
@@ -796,6 +809,14 @@ export class AgencyFunction {
 }
 
 function buildReducedSchema(originalSchema: any, unboundParams: FuncParam[]): any {
+  if (isJsonSchemaTool(originalSchema)) {
+    const json = originalSchema.toJSONSchema();
+    const unboundNames = unboundParams.map((p) => p.name);
+    const bound = Object.keys(objectSchema(json).properties).filter(
+      (name) => !unboundNames.includes(name),
+    );
+    return jsonSchemaTool(withoutParameters(json, bound));
+  }
   if (!originalSchema || !originalSchema.shape) return originalSchema;
   const unboundNames = unboundParams.map((p) => p.name);
   const shape = originalSchema.shape;

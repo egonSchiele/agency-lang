@@ -8,7 +8,6 @@ vi.mock("./mcpResolver.js", () => ({
 vi.mock("./mcpBridge.mjs", () => ({
   mcpRaw: vi.fn(),
   packageVersion: vi.fn(async () => "0.0.6"),
-  mcpToolToAgencyFunction: vi.fn(async (tool) => ({ name: tool.name })),
   readProjectMcpConfig: vi.fn(async () => ({})),
   connectServer: vi.fn(),
   serverStates: vi.fn(async () => ({})),
@@ -23,6 +22,11 @@ vi.mock("./mcpBridge.mjs", () => ({
 }));
 
 import * as bridge from "./mcpBridge.mjs";
+import { agency } from "../runtime/agency.js";
+import type { AgencyFunction } from "../runtime/agencyFunction.js";
+import { ThreadStore } from "../runtime/state/threadStore.js";
+import { callFromOutside } from "../runtime/toolInvocation.js";
+import { makeMockCtx } from "../runtime/__tests__/testHelpers.js";
 import * as resolver from "./mcpResolver.js";
 import {
   _mergeMcpServers,
@@ -47,10 +51,33 @@ import { RuntimeContext } from "../runtime/state/context.js";
 import { ThreadStore } from "../runtime/state/threadStore.js";
 import { AgencyCancelledError } from "../runtime/errors.js";
 
-const ok = (tools: any[]) => ({ success: true, value: { tools, callTool: async () => "r" } });
+/** A tool as the package hands it over, for the server its name starts with. */
+const toolNamed = (name: string) => ({
+  name,
+  description: "",
+  serverName: name.split("__")[0],
+  inputSchema: { type: "object", properties: {} },
+  __mcpTool: true as const,
+});
+
+const ok = (names: string[], callTool = vi.fn(async () => "r")) => ({
+  success: true,
+  value: { tools: names.map(toolNamed), callTool },
+});
 const bad = (msg: string) => ({ success: false, error: msg });
 
 beforeEach(() => vi.clearAllMocks());
+
+/** Call an MCP tool the way a model's call reaches it, with no handler to
+ *  answer the `mcp::call` interrupt it raises. */
+function callWithNoHandler(tool: AgencyFunction): Promise<unknown> {
+  const ctx = makeMockCtx();
+  return agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, (run) =>
+    agency.withResumableScope({ name: "outer" }, async (scope) =>
+      scope.step(() => tool.invoke(run, callFromOutside({}))),
+    ),
+  );
+}
 
 describe("_mergeMcpServers", () => {
   it("project overrides global", () => {
@@ -73,17 +100,24 @@ describe("_loadMcpTools", () => {
   });
 
   it("wraps a server's tools", async () => {
-    (bridge.mcpRaw as any).mockResolvedValue(ok([{ name: "s__t" }]));
+    (bridge.mcpRaw as any).mockResolvedValue(ok(["s__t"]));
     const tools = await _loadMcpTools({ s: {} } as any);
-    expect(tools).toHaveLength(1);
-    expect(bridge.mcpToolToAgencyFunction).toHaveBeenCalled();
+    expect(tools.map((tool) => tool.name)).toEqual(["s__t"]);
+  });
+
+  it("gates each tool, so an unapproved call never reaches the server", async () => {
+    const callTool = vi.fn(async () => "r");
+    (bridge.mcpRaw as any).mockResolvedValue(ok(["s__t"], callTool));
+    const [tool] = await _loadMcpTools({ s: {} } as any);
+    await callWithNoHandler(tool);
+    expect(callTool).not.toHaveBeenCalled();
   });
 
   it("skips a failing server but loads the others, with a warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     (bridge.mcpRaw as any)
       .mockResolvedValueOnce(bad("down")) // first server fails
-      .mockResolvedValueOnce(ok([{ name: "g__t" }])); // second succeeds
+      .mockResolvedValueOnce(ok(["g__t"])); // second succeeds
     const tools = await _loadMcpTools({ broken: {}, good: {} } as any);
     expect(tools).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("broken"));
@@ -101,7 +135,7 @@ describe("_loadMcpToolsWithStatus", () => {
   it("reports connected for a loaded server and unavailable for a failed one", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     (bridge.mcpRaw as any)
-      .mockResolvedValueOnce(ok([{ name: "g__t" }])) // good (first, primed)
+      .mockResolvedValueOnce(ok(["g__t"])) // good (first, primed)
       .mockResolvedValueOnce(bad("down")); // broken
     const { tools, status } = await _loadMcpToolsWithStatus({ good: {}, broken: {} } as any);
     expect(tools).toHaveLength(1);
@@ -114,10 +148,10 @@ describe("_loadMcpToolsWithStatus", () => {
   });
 });
 
-const connected = (names: string[]) => ({
+const connected = (names: string[], callTool = vi.fn(async () => "r")) => ({
   status: "connected",
-  tools: names.map((name) => ({ name })),
-  callTool: async () => "r",
+  tools: names.map(toolNamed),
+  callTool,
 });
 
 describe("_mcpCommandLine", () => {
@@ -223,10 +257,13 @@ describe("_connectMcpServers", () => {
     expect(states[0].tools).toHaveLength(1);
   });
 
-  it("gates a connected server's tools", async () => {
-    (bridge.connectServer as any).mockResolvedValue(connected(["a__t", "a__u"]));
-    await _connectMcpServers({ a: {} } as any);
-    expect(bridge.mcpToolToAgencyFunction).toHaveBeenCalledTimes(2);
+  it("gates a connected server's tools, so an unapproved call never reaches the server", async () => {
+    const callTool = vi.fn(async () => "r");
+    (bridge.connectServer as any).mockResolvedValue(connected(["a__t", "a__u"], callTool));
+    const [state] = await _connectMcpServers({ a: {} } as any);
+    expect(state.tools.map((tool) => tool.name)).toEqual(["a__t", "a__u"]);
+    await callWithNoHandler(state.tools[0]);
+    expect(callTool).not.toHaveBeenCalled();
   });
 
   it("returns [] when the package is too old", async () => {

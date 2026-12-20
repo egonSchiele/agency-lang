@@ -287,14 +287,15 @@ export function toolResultCapper(cap: number, spill: SpillSettings | null) {
  *  behaves exactly as if the LLM had omitted the key (the default applies).
  *  Params without a default keep their value untouched: a required arg passed
  *  `null` still surfaces its normal type error for the model to correct, and
- *  an intentionally-nullable param is left alone. */
+ *  an intentionally-nullable param is left alone. A parameter marked
+ *  `acceptsNull` keeps its `null` too: there `null` is a value. */
 export function dropNullDefaultedArgs(
   args: Record<string, any> | null | undefined,
   params: readonly FuncParam[],
 ): Record<string, any> {
   const out: Record<string, any> = { ...args };
   for (const param of params) {
-    if (param.hasDefault && out[param.name] === null) {
+    if (param.hasDefault && !param.acceptsNull && out[param.name] === null) {
       delete out[param.name];
     }
   }

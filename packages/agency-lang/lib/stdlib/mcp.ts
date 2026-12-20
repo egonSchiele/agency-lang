@@ -9,16 +9,17 @@ import { leafCancel } from "./abortable.js";
 import { currentRun } from "../runtime/asyncContext.js";
 import { success, failure, isFailure, type ResultValue } from "../runtime/index.js";
 import type { AgencyFunction } from "../runtime/agencyFunction.js";
+import { mcpToolToAgencyFunction } from "../runtime/mcpTool.js";
 
 // Local structural types. Do NOT `import type … from "@agency-lang/mcp"`: the
 // package is an optional, uninstalled dependency, so a build-time import (even
 // type-only) fails to resolve under pnpm (TS2307) and breaks the "non-dependency"
-// precedent localModels.ts follows. Only `.name` is used off a tool.
+// precedent localModels.ts follows. The package hands over its tools as
+// plain `McpTool` descriptions, which this file turns into Agency functions.
 // Server maps here are unvalidated: they come from settings.json, from files
 // about to be edited, and from Agency values. The validated type is
 // McpServers in lib/config/mcpServers.ts.
 type RawMcpServerConfig = Record<string, unknown>;
-type McpTool = { name: string };
 export type RawMcpServers = Record<string, RawMcpServerConfig>;
 
 export function _isMcpAvailable(): boolean {
@@ -102,11 +103,7 @@ export async function _loadMcpToolsForServer(
   }
   const { tools, callTool } = res.value;
   const gated = gate(callTool);
-  return Promise.all(
-    tools.map(
-      (tool: McpTool) => mcpBridge.mcpToolToAgencyFunction(tool, gated) as Promise<AgencyFunction>,
-    ),
-  );
+  return tools.map((tool) => mcpToolToAgencyFunction(tool, gated));
 }
 
 /** Load every configured server and report per-server status. Returns flat
@@ -260,11 +257,7 @@ async function toServerState(
     return { name, status: "needsLogin", message: "", tools: [] };
   }
   const gated = gate(state.callTool);
-  const tools = await Promise.all(
-    state.tools.map(
-      (tool) => mcpBridge.mcpToolToAgencyFunction(tool, gated) as Promise<AgencyFunction>,
-    ),
-  );
+  const tools = state.tools.map((tool) => mcpToolToAgencyFunction(tool, gated));
   return { name, status: "connected", message: "", tools };
 }
 

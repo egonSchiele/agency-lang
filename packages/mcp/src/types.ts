@@ -20,10 +20,4 @@ export function isOAuthServer(config: McpServerConfig): config is McpHttpServerC
   return isHttpServer(config) && config.auth === "oauth";
 }
 
-export type McpTool = {
-  name: string;
-  description: string;
-  serverName: string;
-  inputSchema: Record<string, unknown>;
-  __mcpTool: true;
-};
+export type { McpTool } from "agency-lang/runtime";

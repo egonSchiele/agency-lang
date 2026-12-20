@@ -33,7 +33,7 @@
 // # What it exposes
 //
 // Thin async pass-throughs to the package's real exports — mcpRaw,
-// readMcpConfig, mcpToolToAgencyFunction, MCP_PACKAGE_VERSION, and the 0.0.6
+// readMcpConfig, MCP_PACKAGE_VERSION, and the 0.0.6
 // exports connectServer, serverStates, startLogin, finishLogin, cancelLogin,
 // logout, disconnectServer, configureServers, pendingServers, and
 // markServerFailed. The shapes are
@@ -60,10 +60,6 @@ export async function mcpRaw(serverName, options) {
 
 export async function readProjectMcpConfig(cwd) {
   return (await load()).readMcpConfig(cwd);
-}
-
-export async function mcpToolToAgencyFunction(tool, callTool) {
-  return (await load()).mcpToolToAgencyFunction(tool, callTool);
 }
 
 export async function packageVersion() {

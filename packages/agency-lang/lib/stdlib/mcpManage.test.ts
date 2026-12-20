@@ -13,7 +13,6 @@ vi.mock("./mcpBridge.mjs", () => ({
   validateMcpServers: vi.fn(async () => success(null)),
   mcpRaw: vi.fn(),
   packageVersion: vi.fn(async () => "0.0.3"),
-  mcpToolToAgencyFunction: vi.fn(),
   readProjectMcpConfig: vi.fn(async () => ({})),
 }));
 

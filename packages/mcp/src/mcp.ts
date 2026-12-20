@@ -1,9 +1,14 @@
 import { createRequire } from "node:module";
 import { McpManager, type ServerRecord } from "./mcpManager.js";
-import { mcpToolToAgencyFunction } from "./toolAdapter.js";
 import { readMcpConfig } from "./configReader.js";
 import type { McpServerConfig, McpTool } from "./types.js";
-import { success, failure, registerGlobalHook, type ResultValue } from "agency-lang/runtime";
+import {
+  success,
+  failure,
+  mcpToolToAgencyFunction,
+  registerGlobalHook,
+  type ResultValue,
+} from "agency-lang/runtime";
 
 let singleton: McpManager | null = null;
 let cleanupRegistered = false;
@@ -78,7 +83,7 @@ export async function mcp(
   }
 
   const tools = result.value;
-  const agencyFunctions = tools.map((tool: any) =>
+  const agencyFunctions = tools.map((tool: McpTool) =>
     mcpToolToAgencyFunction(tool, (sn, tn, args) =>
       manager.callTool(sn, tn, args),
     ),
@@ -268,7 +273,9 @@ export function markServerFailed(serverName: string, message: string): Promise<v
 }
 
 export { readMcpConfig, validateMcpServers } from "./configReader.js";
-export { mcpToolToAgencyFunction } from "./toolAdapter.js";
+// The adapter lives in agency-lang, which also uses it for `std::mcp`. It is
+// exported here for the callers that imported it from this package.
+export { mcpToolToAgencyFunction } from "agency-lang/runtime";
 
 export const MCP_PACKAGE_VERSION: string = (() => {
   // Resolve the package.json from BOTH src/mcp.ts (../package.json, vitest) and

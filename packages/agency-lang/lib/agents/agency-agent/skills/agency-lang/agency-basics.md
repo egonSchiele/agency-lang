@@ -1198,4 +1198,4 @@ Before you write a loop that builds a list, counts, groups, or removes duplicate
 - `std::validation`: types and checks for structured output. `Json`, `JsonObject`, `Email`, `MatchesPattern`, `isInt`, `isPositive`
 - `std::http`: `fetch`, `fetchJSON`, `fetchMarkdown`
 
-The standard library has many more modules than these: web search, data sources, git, GitHub, images, speech, terminal UI, memory, and ready-made agents. When a task needs something not listed here, look through the `agencyStdlib` tool's file list before writing it by hand. The task is likely already a function.
+The standard library has many more modules than these: web search, data sources, git, GitHub, images, speech, terminal UI, and ready-made agents. When a task needs something not listed here, look through the `agencyStdlib` tool's file list before writing it by hand. The task is likely already a function.

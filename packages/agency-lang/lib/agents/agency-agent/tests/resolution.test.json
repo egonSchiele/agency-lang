@@ -64,7 +64,7 @@
     {
       "nodeName": "derivedSlotAlwaysParsesPrefix",
       "input": "",
-      "expectedOutput": "{\"model\":\"text-embedding-3-small\",\"provider\":\"openai\",\"via\":\"settings:per-slot\"}",
+      "expectedOutput": "{\"model\":\"gpt-image-1\",\"provider\":\"openai\",\"via\":\"settings:per-slot\"}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -74,7 +74,7 @@
     {
       "nodeName": "derivedSlotNeverInheritsProvider",
       "input": "",
-      "expectedOutput": "{\"model\":\"text-embedding-3-small\",\"provider\":\"\",\"via\":\"settings:per-slot\"}",
+      "expectedOutput": "{\"model\":\"gpt-image-1\",\"provider\":\"\",\"via\":\"settings:per-slot\"}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -84,7 +84,7 @@
     {
       "nodeName": "chatModelSkipsDerivedSlot",
       "input": "",
-      "expectedOutput": "\"claude-opus-4-8/|built-in:embedding(derived)\"",
+      "expectedOutput": "\"claude-opus-4-8/|built-in:image(derived)\"",
       "evaluationCriteria": [
         {
           "type": "exact"

@@ -286,8 +286,8 @@ node main() {
     }
   }
 
-  // The preset, the models, the tool limits and memory. This is the
-  // process's own setup: model resolution feeds the memory layer, and its
+  // The preset, the models and the tool limits. This is the
+  // process's own setup: its
   // reads of settings.json come before the policy handler exists, or they
   // would prompt. A resumed session does it too, and then restores, which
   // replaces only the Agency state.

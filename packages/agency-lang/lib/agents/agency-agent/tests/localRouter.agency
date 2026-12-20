@@ -23,7 +23,6 @@ static const DEFAULTS: Record<string, string> = {
 node localSessionKeepsTheRouter(): string {
   configureLocalModel(
     LOCAL_MODEL,
-    "",
     "openrouter/jev-1.14",
   )
   return "${getRouterProvider()}/${getRouterModel()}"
@@ -73,7 +72,7 @@ node localStartWithNoImageModelLeavesItEmpty(): string {
 }
 
 node localRouterOffIsEmpty(): string {
-  configureLocalModel(LOCAL_MODEL, "", "off")
+  configureLocalModel(LOCAL_MODEL, "off")
   return getRouterModel()
 }
 

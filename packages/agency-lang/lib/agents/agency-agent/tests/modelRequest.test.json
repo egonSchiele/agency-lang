@@ -84,7 +84,7 @@
     {
       "nodeName": "localPresetRunsLocal",
       "input": "",
-      "expectedOutput": "\"qwen3.5-2b|mlx/nomic-embed\"",
+      "expectedOutput": "\"qwen3.5-2b|openai/gpt-image-1\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -104,7 +104,7 @@
     {
       "nodeName": "aLocalChoiceRunsLocal",
       "input": "",
-      "expectedOutput": "\"qwen3.5-2b||openrouter/jev-1.14|openai/gpt-image-2\"",
+      "expectedOutput": "\"qwen3.5-2b|openrouter/jev-1.14|openai/gpt-image-2\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -112,9 +112,9 @@
       ]
     },
     {
-      "nodeName": "aLocalChoiceKeepsALocalEmbedding",
+      "nodeName": "anImageChoiceBeatsALocalPresets",
       "input": "",
-      "expectedOutput": "\"qwen3.5-2b|mlx/nomic-embed|| qwen3.5-2b|mlx/preset-embed||\"",
+      "expectedOutput": "\"qwen3.5-2b||openai/gpt-image-1 qwen3.5-2b||openai/preset-image\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -124,7 +124,7 @@
     {
       "nodeName": "aChatModelChoiceLeavesALocalPreset",
       "input": "",
-      "expectedOutput": "\"hosted qwen3.5-2b||openrouter/jev-1.14|\"",
+      "expectedOutput": "\"hosted qwen3.5-2b|openrouter/jev-1.14|\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -165,36 +165,6 @@
       "nodeName": "localWithChatFlagIsAnError",
       "input": "",
       "expectedOutput": "true",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "localWithHostedEmbeddingFlagIsRefused",
-      "input": "",
-      "expectedOutput": "\"With --local, the embedding slot must name a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>.\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "aHostedEmbeddingIsLeftOut",
-      "input": "",
-      "expectedOutput": "\"qwen3.5-2b||| qwen3.5-2b|||\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "localWithEmbeddingFlagIsFine",
-      "input": "",
-      "expectedOutput": "{\"slots\":{\"embedding\":\"mlx/nomic-embed\"},\"provider\":\"\",\"local\":\"qwen3.5-2b\",\"effort\":null}",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -332,7 +302,7 @@
       ]
     },
     {
-      "nodeName": "anEmbeddingChoiceKeepsThePresetEffort",
+      "nodeName": "aRouterChoiceKeepsThePresetEffort",
       "input": "",
       "expectedOutput": "\"high\"",
       "evaluationCriteria": [
@@ -425,16 +395,6 @@
       "nodeName": "routerOffFlagIsAccepted",
       "input": "",
       "expectedOutput": "\"off\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "embeddingOffFlagIsRefused",
-      "input": "",
-      "expectedOutput": "true",
       "evaluationCriteria": [
         {
           "type": "exact"

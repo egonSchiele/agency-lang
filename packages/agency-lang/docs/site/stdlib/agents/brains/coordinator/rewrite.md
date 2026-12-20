@@ -6,8 +6,8 @@ description: "The rewriter of the Agency agent's coordinator brain. The"
 # rewrite
 
 rewrite lives in `std::agents/writing/rewrite`. This wrapper only
-  separates the prose from the request around it and adds the thread and
-  memory an agent turn needs.
+  separates the prose from the request around it and adds the thread
+  an agent turn needs.
 
 ## Functions
 
@@ -32,4 +32,4 @@ Rewrite prose for readability and return the rewritten text. Runs the
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/rewrite.agency#L27))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/rewrite.agency#L26))

@@ -5,13 +5,12 @@
 
 // `main` is the chat model, the one every brain runs on. The others are
 // derived: each points away from the chat model.
-export static const SLOTS = ["main", "embedding", "router", "judge", "image"]
+export static const SLOTS = ["main", "router", "judge", "image"]
 
 export type SlotKind = "chat" | "derived"
 
 export static const SLOT_KIND: Record<string, SlotKind> = {
   main: "chat",
-  embedding: "derived",
   router: "derived",
   judge: "derived",
   image: "derived"
@@ -61,10 +60,6 @@ static const SLOT_PROVIDERS: Record<string, string[]> = {
 /** A derived slot points away from the chat model, so its value must name
   its provider. What a message calls the slot, and the form it shows. */
 static const PROVIDER_FORM: Record<string, { title: string; example: string }> = {
-  embedding: {
-    title: "Embedding",
-    example: "openai/text-embedding-3-small"
-  },
   router: {
     title: "Router",
     example: "openrouter/jev-1.14"
@@ -110,7 +105,7 @@ export def isChatSlot(name: string): boolean {
   return slotKind(name) != "derived"
 }
 
-/** How a message names the slot ("Embedding"), and an example value in
+/** How a message names the slot ("Router"), and an example value in
   the provider/model form. Only for a slot that needs the form. */
 export def providerFormTitle(name: string): string {
   return PROVIDER_FORM[name].title

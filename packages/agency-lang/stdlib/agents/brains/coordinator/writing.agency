@@ -2,12 +2,11 @@
   @summary The writing reviewer of the Agency agent's coordinator brain.
   The review itself lives in `std::agents/writing/review`. That reviewer
   reads the files a message names and applies fixes only when asked, so
-  all that is left here is the thread and memory an agent turn needs.
+  all that is left here is the thread an agent turn needs.
 */
 import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { renderFeedback } from "std::agents/lib/feedback"
 import { writingReviewAgent } from "std::agents/writing/review"
-import { setMemoryId } from "std::memory"
 import { emit } from "std::statelog"
 
 export def writingAgent(settings: AgentSettings, userMsg: string): string {
@@ -22,7 +21,6 @@ export def writingAgent(settings: AgentSettings, userMsg: string): string {
   emit({ type: "agencyAgent.subagentStart", agent: "writingAgent", message: userMsg })
   let reply = ""
   thread(label: "writing", summarize: true) {
-    setMemoryId("writing")
     reply = renderFeedback(writingReviewAgent(
       text: userMsg,
       context: settings.context,

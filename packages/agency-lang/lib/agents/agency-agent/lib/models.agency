@@ -1,7 +1,7 @@
 /*
  * Model selection policy for the Agency Agent.
  *
- * Pure, side-effect-free helpers (no memory/LLM init on import) so they
+ * Pure, side-effect-free helpers (no LLM init on import) so they
  * can be unit-tested in isolation. `shared.agency` consumes these and
  * owns the actual side effects (setLlmOptions, exit).
  *
@@ -48,23 +48,14 @@ static const BASE_URL_PROVIDERS: Record<string, string> = {
   litellm: "LITELLM_BASE_URL"
 }
 
-/** Providers that run on this machine. They need no key and no base URL,
- *  and they appear in the embedding slot as mlx/<model> or
- *  llama-cpp/<model>. */
+/** Providers that run on this machine. They need no key and no base URL. */
 export static const LOCAL_PROVIDERS: string[] = ["mlx", "llama-cpp"]
-
-/** Whether a spec such as `mlx/nomic-embed` names a model on a local
-  provider. A local chat model embeds only with one of these. */
-export def isLocalModelSpec(spec: string): boolean {
-  return LOCAL_PROVIDERS.includes(parseModelSpec(spec, false, knownProviders()).provider)
-}
 
 /** The first env var the provider requires that the environment leaves
  *  unset or empty, or "" when the provider is fully configured. Checks the
  *  API-key var, then the base-URL var for proxy providers. A truly-custom
  *  or local provider requires nothing and always returns "". The single
- *  home of "is this provider usable" — checkProviderEnv and the memory
- *  embedding validation both consume it. */
+ *  home of "is this provider usable". */
 export def missingProviderEnvVar(provider: string): string {
   const varName = envVarFor(provider)
   if (varName != "") {
@@ -285,8 +276,7 @@ export type Resolved = {
 /** Built-in default for (provider, slot, price). Phase 1 honors only "standard",
   deriving the chat model from `planModels` along the DETECTED-provider path
   (provider arg empty, detected = provider) so the values are byte-identical to
-  env auto-detection. `derived` slots (embedding) return empty; memory derives
-  the embed model from the active provider. Providers without baked defaults
+  env auto-detection. `derived` slots return empty. Providers without baked defaults
   return failure. Dispatch on SLOT_KIND so the mapping lives in one table. */
 export def priceDefault(
   provider: string,
@@ -294,7 +284,7 @@ export def priceDefault(
   price: string,
 ): Result<Resolved> {
   // The derived default is provider-independent, so it must not gate on
-  // the MODELS lookup: on an openai session the embedding slot falls
+  // the MODELS lookup: on an openai session a derived slot falls
   // through to here, and the promoted "openai-responses" ctx provider has
   // no MODELS entry.
   if (slotKind(slot) == "derived") {

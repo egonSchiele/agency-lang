@@ -5,22 +5,16 @@
   goes to `researcherAgent` (web, Wikipedia, URLs). General is the default
   because a general researcher asked about Agency is merely less expert,
   while the Agency researcher asked about anything else has only Agency
-  documentation to answer from. This file adds the formatting rules and
-  the memory tools the coordinator gives its specialists.
+  documentation to answer from. This file adds the formatting rules
+  the coordinator gives its specialists.
 */
 import { _insideToolCall } from "agency-lang/stdlib-lib/thread.js"
 import { agencyResearcherAgent } from "std::agents/agency/researcher"
 import { AgentSettings, fileLimitsOf } from "std::agents/brains/settings"
 import { timeBudget } from "std::agents/brains/coordinator/budgets"
-import { memoryTools } from "std::agents/lib/toolkits"
 import { researcherAgent } from "std::agents/researcher"
-import { setMemoryId } from "std::memory"
 import { emit } from "std::statelog"
 import { handBack } from "std::thread"
-
-def researchTools(): any[] {
-  return memoryTools()
-}
 
 static const researchStyle = """For a question spanning more than two sources, list the sources you plan to check in the same response as your first search.
 
@@ -49,7 +43,6 @@ export handoff def researchAgent(
     for the default ($50, $10 for an Agency topic).
   """
   emit({ type: "agencyAgent.subagentStart", agent: "researchAgent", message: userMsg })
-  setMemoryId("research")
   const context = "${researchStyle}\n\n${settings.context}"
   let answer: Result<string> = failure("no research ran")
   if (agencyTopic) {
@@ -60,7 +53,6 @@ export handoff def researchAgent(
       maxTime: timeBudget(maxSeconds, 10m),
       model: settings.model,
       provider: settings.provider,
-      extraTools: researchTools(),
       keepDraft: false,
       fileLimits: fileLimitsOf(settings),
     )
@@ -72,7 +64,6 @@ export handoff def researchAgent(
       maxTime: timeBudget(maxSeconds, 30m),
       model: settings.model,
       provider: settings.provider,
-      extraTools: researchTools(),
       keepDraft: false,
       fileLimits: fileLimitsOf(settings),
     )

@@ -91,8 +91,8 @@ node priceMainOpenaiPromoted(): Resolved {
   return unwrapResolved(priceDefault("openai", "main", "standard"))
 }
 
-node priceEmbeddingDerived(): Resolved {
-  return unwrapResolved(priceDefault("anthropic", "embedding", "standard"))
+node priceImageDerived(): Resolved {
+  return unwrapResolved(priceDefault("anthropic", "image", "standard"))
 }
 
 node priceUnknownProviderFails(): boolean {
@@ -116,14 +116,14 @@ node modelFlagUnifiedNoMissplit(): { slot: string; model: string } {
 }
 
 
-// The local providers are known, so an embedding slot can name mlx/<model>.
+// The local providers are known, so a spec can name mlx/<model>.
 node localProvidersAreKnown(): string {
   const known = knownProviders()
   return "${known.includes("mlx")}/${known.includes("llama-cpp")}"
 }
 
-node embeddingSpecWithLocalProvider(): ModelSpec {
-  return parseModelSpec("mlx/mlx-community/Qwen3-Embedding-4B-4bit-DWQ", false, knownProviders())
+node specWithLocalProvider(): ModelSpec {
+  return parseModelSpec("mlx/mlx-community/Qwen3-4B-4bit", false, knownProviders())
 }
 
 // With no --provider, a model named by a flag picks the provider that

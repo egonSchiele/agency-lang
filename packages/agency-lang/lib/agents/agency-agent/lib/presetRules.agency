@@ -14,7 +14,6 @@ import { isPlainObject } from "./utils.agency"
 
 export type PresetSlots = {
   main?: string;
-  embedding?: string;
   router?: string;
   image?: string
 }

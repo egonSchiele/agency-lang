@@ -22,8 +22,8 @@ node kindOfMain(): string {
   return slotKind("main")
 }
 
-node kindOfEmbedding(): string {
-  return slotKind("embedding")
+node kindOfImage(): string {
+  return slotKind("image")
 }
 
 // The router takes only the providers that answer decisions; every other
@@ -36,16 +36,12 @@ node routerTakesTheDecisionProviders(): string {
 
 // An llmOptions block reaches the chat slots only.
 node optionsReachTheChatSlots(): string {
-  return chatSlots(["main", "embedding", "router"]).join(",")
+  return chatSlots(["main", "image", "router"]).join(",")
 }
 
 // Only a slot with a default can be turned off.
 node routerCanBeOff(): boolean {
   return slotCanBeOff("router")
-}
-
-node embeddingCannotBeOff(): boolean {
-  return slotCanBeOff("embedding")
 }
 
 node mainCannotBeOff(): boolean {

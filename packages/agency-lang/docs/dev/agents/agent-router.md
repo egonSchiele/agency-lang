@@ -204,9 +204,6 @@ the subagent's prompt, which for the researcher is the user's text followed
 by the researcher's style notes and the call's context. When the coordinator
 calls a subagent as a tool, the user's message is on the thread as well.
 
-`researchAgent` sets the memory id to `"research"`; `coordinatorBrain` sets
-it back to `"main"` after the routed call.
-
 ## Interrupts and sessions
 
 The subagent runs inside `coordinatorBrain`, under the same

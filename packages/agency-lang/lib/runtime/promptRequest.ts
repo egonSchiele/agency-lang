@@ -1,6 +1,5 @@
 import * as smoltalk from "smoltalk";
 import { PromptResult, ToolCallJSON, UserContentInput } from "smoltalk";
-import { createLogger, type Logger } from "../logger.js";
 import type { Run } from "./asyncContext.js";
 import { AgencyCancelledError, isAbortError, readCause } from "./errors.js";
 import { recordCompletionUsage } from "./recordPaidUsage.js";
@@ -47,11 +46,6 @@ export type RunPromptResult = {
    *  model's answer. Set by `_runPrompt`; a direct-return path may omit it. */
   usageKind?: ProviderUsageKind;
 };
-
-/** The runtime's logger for a run: its level, writing to its host. */
-export function ctxLogger(ctx: RuntimeContext<any>): Logger {
-  return createLogger(ctx.logLevel, ctx.host.settings);
-}
 
 /** Turn a failed dispatch into the error `_runPrompt` should throw, logging
  *  the outcome on the way.

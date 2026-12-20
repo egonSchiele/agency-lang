@@ -115,7 +115,7 @@ with what the code did:
    covers fails the case and names the host function, the capability, and
    the innermost function that was running. A use made while no function
    was running is a note, not a failure: it is the runtime's own work after
-   a node returned (a memory frame being saved) or top-level code, and no
+   a node returned or top-level code, and no
    tag can cover it.
 
 Two capabilities are left out. `llm`: both platforms have it, and a model

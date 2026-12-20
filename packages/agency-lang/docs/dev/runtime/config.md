@@ -207,7 +207,7 @@ With no model anywhere (no flag, no `client.defaultModel`), codegen bakes
 inferred route for an OpenAI model is the base `openai` client, which has no
 hosted web search). A configured model without a provider is baked alone, so
 smoltalk infers the provider for the model the user named. The same constant
-is the fallback in the memory manager, the optimizer's mutator, and
+is the fallback in the optimizer's mutator and
 `SimpleOpenAIClient`. Note that the gpt-5 family rejects
 `temperature`; a program that sets it must also name a model that accepts it.
 

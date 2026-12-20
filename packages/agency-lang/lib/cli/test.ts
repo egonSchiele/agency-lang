@@ -921,7 +921,7 @@ async function runTestFile(
     const tests: Tests = loadTests(testFile);
 
     // Merge the config files beside the .test.json over the project config,
-    // so fixtures can opt into config-driven features like the memory layer.
+    // so fixtures can opt into config-driven features.
     // The same anchor precompile groups by (lib/cli/precompile.ts), so a
     // declared sourceFile elsewhere never runs JS compiled under one config
     // against another.

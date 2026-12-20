@@ -12,7 +12,7 @@ import { lacksProviderForm, parseModelFlag, providerFormMessage } from "./models
 import { Preset, PresetSlots } from "./presetRules.agency"
 import { RawLayer } from "./resolution.agency"
 import { ModelSettings } from "./settings.agency"
-import { chatSlots, isChatSlot, providerFormExample, SLOTS } from "./slots.agency"
+import { chatSlots, isChatSlot, providerFormExample, removedSlotNote, SLOTS } from "./slots.agency"
 
 /** The startup model flags. `slots` holds --model: a bare model is
   `main`, the chat model, and `slot=model` names another slot. `local` is
@@ -80,7 +80,7 @@ def modelFlagSlot(parsed: ParsedModelFlag): Record<string, string> {
 
 def modelFlagProblem(parsed: ParsedModelFlag, hasChatModel: boolean, local: string | null): string {
   if (!SLOTS.includes(parsed.slot)) {
-    return "Unknown model slot '${parsed.slot}' in --model. Valid slots: ${SLOTS.join(", ")}."
+    return "Unknown model slot '${parsed.slot}' in --model. Valid slots: ${SLOTS.join(", ")}.${removedSlotNote(parsed.slot)}"
   }
   if (lacksProviderForm(parsed.slot, parsed.model)) {
     return providerFormMessage(parsed.slot, parsed.model, "--model ${parsed.slot}=${providerFormExample(parsed.slot)}")

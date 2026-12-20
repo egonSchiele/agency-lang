@@ -45,6 +45,11 @@ node imageWithoutProvider(): string[] {
   return presetProblems("x", { slots: { image: "gpt-image-1" } }, true)
 }
 
+// A slot that was removed says so, so the reader need not look it up.
+node removedEmbeddingSlot(): string[] {
+  return presetProblems("x", { slots: { embedding: "openai/text-embedding-3-small" } }, true)
+}
+
 node zeroRounds(): string[] {
   return presetProblems("x", { maxToolCallRounds: 0 }, true)
 }

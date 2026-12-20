@@ -67,7 +67,7 @@ import {
   loadSettings,
  } from "./settings.agency"
 import { notice } from "./notice.agency"
-import { isChatSlot, providerFormExample, SLOTS } from "./slots.agency"
+import { isChatSlot, providerFormExample, removedSlotNote, SLOTS } from "./slots.agency"
 import { ToolLimits, applyToolLimits, startupLimitFlags } from "./toolLimits.agency"
 import {
   demoteProvider,
@@ -345,7 +345,7 @@ export def trySwitchModel(
   let next: Session = JSON.parse(JSON.stringify(prior))
   const parsed = parseModelFlag(spec)
   if (!SLOTS.includes(parsed.slot)) {
-    return failure("Unknown model slot '${parsed.slot}'. Valid slots: ${SLOTS.join(", ")}.")
+    return failure("Unknown model slot '${parsed.slot}'. Valid slots: ${SLOTS.join(", ")}.${removedSlotNote(parsed.slot)}")
   }
   if (lacksProviderForm(parsed.slot, parsed.model)) {
     // A derived slot exists to point AWAY from the chat provider, so the

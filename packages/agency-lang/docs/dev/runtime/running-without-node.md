@@ -162,9 +162,7 @@ smoltalk reads API keys with its own `env()`, which on Node is `process.env` and
 
 The generated header reads the same table (`buildSmoltalkDefaults` in `lib/backends/typescriptBuilder.ts` emits one slot per entry), through the module's default host, when the module loads, and bakes `""` for each one it does not find. In a page that is every slot, because the app's variables arrive later on the host it passes to the node. `withHostKeys` treats an empty slot as unset for that reason.
 
-The memory manager's own text and embedding calls go through `withHostKeys` too, with the run's host, since it is built from the context both platforms share.
-
-A model call needs the `llm` capability. `runPrompt` and the memory manager check it with `requireCapabilities` before anything is sent, so a host built without `llm` refuses the call, and the program sees a failed call with the usual message.
+A model call needs the `llm` capability. `runPrompt` checks it with `requireCapabilities` before anything is sent, so a host built without `llm` refuses the call, and the program sees a failed call with the usual message.
 
 ## What is left
 

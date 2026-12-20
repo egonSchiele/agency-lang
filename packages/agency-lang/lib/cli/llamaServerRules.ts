@@ -69,8 +69,8 @@ function textOf(content: unknown): string {
 /** The request with every system message folded into one at the front. A
  *  chat template takes one system message and wants it first; the Qwen
  *  3.8 and Ternary Bonsai templates refuse the request otherwise. An
- *  Agency program sends several when an agent's persona or memory's
- *  recalled context joins a conversation already under way. Their texts
+ *  Agency program sends several when an agent's persona joins a
+ *  conversation already under way. Their texts
  *  are joined with blank lines, in order, and the rest of the conversation
  *  keeps its order. The merged message has only `role` and `content`.
  *

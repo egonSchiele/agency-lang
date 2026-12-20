@@ -78,6 +78,21 @@ export def isKnownSlot(name: string): boolean {
   return SLOTS.includes(name)
 }
 
+// What to do about a slot that once existed, for the message that refuses it.
+static const REMOVED_SLOTS: Record<string, string> = {
+  embedding: "the embedding slot was removed; delete it"
+}
+
+/** A note to end an unknown-slot message with: " <what to do>" for a slot
+  that was removed, or "" for a name that was never a slot. */
+export def removedSlotNote(name: string): string {
+  const note = REMOVED_SLOTS[name]
+  if (note == null) {
+    return ""
+  }
+  return " ${note}."
+}
+
 export def slotKind(name: string): SlotKind {
   return SLOT_KIND[name]
 }

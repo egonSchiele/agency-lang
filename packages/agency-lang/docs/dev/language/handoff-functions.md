@@ -71,7 +71,7 @@ stale once anything rewrites the thread and shifts its indexes. The expiry is pa
 checkpoint. The scope stack is not serialized, because the `.invoke`
 step re-enters it when a resume re-runs the dispatch. See
 `docs/dev/runtime/expiring-messages.md` for the mechanism the strip
-shares with the memory facts and the round warning.
+shares with the retry note and the round warning.
 
 The return value still reaches the code that awaited the call, through
 `setResultOnBranch`, unchanged.

@@ -12,7 +12,7 @@ Adding a new module to the agency standard library follows a general pattern.
 
 ## Accessing runtime state from a TS binding
 
-If a stdlib TS helper needs to read or change per-run state, such as the memory manager, the logger, or the abort signal, it reads the run it was called under. Do not use a module-level singleton. Several `runNode` calls can share one Node.js process and would race on it.
+If a stdlib TS helper needs to read or change per-run state, such as the logger or the abort signal, it reads the run it was called under. Do not use a module-level singleton. Several `runNode` calls can share one Node.js process and would race on it.
 
 `currentRun()` returns that run. It is only right until the helper's first `await`, and throws after it, so call it on the first line and keep the result. [`docs/dev/runtime/async-context.md`](../runtime/async-context.md) owns the mechanism.
 

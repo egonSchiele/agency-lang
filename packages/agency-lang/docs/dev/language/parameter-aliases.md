@@ -45,7 +45,7 @@ A `null` value under an alias key counts as absent: it is dropped and never conf
 
 ## The tool-loop gate never throws
 
-`gateInputFor` in `prompt.ts` runs inside the `runnableHandoffs` and `gateVerdicts` steps and at the start of each dispatch. A throw there escapes `runPrompt` and fails the whole `llm()` call, with no tool result for any call in the round. So the gate calls `AgencyFunction.canonicalizeNamedArgs`, a one-line wrapper over `canonicalKeys`, and uses `args` and `corrections` while ignoring `conflict`. On a conflict the arguments stay as the model wrote them, and the invoke reports the conflict through the ordinary failure path.
+`gateInput` in `toolLoopGuards.ts` runs inside the `runnableHandoffs` and `gateVerdicts` steps and at the start of each dispatch. A throw there escapes `runPrompt` and fails the whole `llm()` call, with no tool result for any call in the round. So the gate calls `AgencyFunction.canonicalizeNamedArgs`, a one-line wrapper over `canonicalKeys`, and uses `args` and `corrections` while ignoring `conflict`. On a conflict the arguments stay as the model wrote them, and the invoke reports the conflict through the ordinary failure path.
 
 The gate corrects first, and derives everything else from the corrected arguments: the null-default drop and the markup check match keys by parameter name, and the repeat key must be the same for `fetch(url: x)` and `fetch(baseUrl: x)`. So three identical calls mixing the two spellings trip the repeated-call refusal, and a call rejected under one spelling is `priorRejected` under the other. `resolveNamed` corrects again inside the invoke; the helper is idempotent, so the two agree by construction.
 
@@ -73,7 +73,7 @@ The ticket's first draft said `.partial()` accepts an alias and that an Agency-t
 - `lib/parsers/parsers.ts`: `defParameterParser` and `defVariadicParameterParser`.
 - `lib/typeChecker/index.ts` (`checkParameterAliases`, AG2022), `checker.ts` and `synthesizer.ts` (AG6042).
 - `lib/runtime/agencyFunction.ts`: `forgiveAliases`, `canonicalizeNamedArgs`, `namedArgsWithoutAliases`.
-- `lib/runtime/prompt.ts` (`gateInputFor`, the tool invoke, the two log records), `lib/runtime/node.ts`, `lib/statelogClient.ts`.
+- `lib/runtime/toolLoopGuards.ts` (`gateInput`), `lib/runtime/prompt.ts` (the tool invoke, the two log records), `lib/runtime/node.ts`, `lib/statelogClient.ts`.
 - `lib/serve/mcp/adapter.ts`, `lib/runtime/llmClient.ts`.
 - `lib/backends/agencyGenerator.ts`, `lib/cli/doc.ts`, `lib/backends/typescriptBuilder.ts`.
 - Tests: `lib/utils/parameterAliases.test.ts`, `lib/typeChecker/parameterAliases.test.ts`, the alias blocks in `agencyFunction.test.ts`, `toolLoopGuards.test.ts`, `llmClient.test.ts`, `adapter.test.ts`, `functionFrame.integration.test.ts`, `agencyGenerator.test.ts`, `doc.test.ts`, `toolSchemaContribution.test.ts`, the fixture `tests/typescriptGenerator/parameterAliases.agency`, and the execution test `tests/agency/parameter-aliases.agency`.

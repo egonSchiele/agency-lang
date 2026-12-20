@@ -35,7 +35,7 @@ import { callHook, invokeCallbacks } from "./hooks.js";
 import { hasInterrupts, isRejected } from "./interrupts.js";
 import { withHostKeys } from "./llmClient.js";
 import type { CallConfig } from "./llmConfig.js";
-import { callTarget } from "./modelIdentity.js";
+import { callTarget, providerOf } from "./modelIdentity.js";
 import { setupFunction } from "./node.js";
 // See docs/dev/agents/promptRunner.md for the control-flow abstraction used here.
 import {
@@ -59,12 +59,12 @@ import {
   syncShownTools,
 } from "./hiddenTools.js";
 import {
-  argumentFault,
   computeGateVerdict,
+  gateInput,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
-  markupArgument,
   isRepeatedTooOften,
   loopFailure,
+  nextBadArgumentRounds,
   noteRepeat,
   refusalMessage,
   runnableHandoffs,
@@ -75,6 +75,7 @@ import {
   configOffered,
   roundCap,
   toolsOffered,
+  type CallingReply,
   type GateState,
   type GateVerdict,
   type RepeatStreak,
@@ -113,7 +114,6 @@ import {
   stringifyToolResult,
   TIER_SUFFIX,
   unwrapToolResultForLlm,
-  toolArgumentsFor,
   callFromOutside,
   spillSettings,
   toolResultCapper,
@@ -1249,15 +1249,6 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         // `round` value, so completedSteps keys match.
         const round = self.toolCallRound;
 
-        // Partition the round once: intrinsic calls handle inline (in
-        // order, below); everything else dispatches concurrently. Past
-        // the cap every call dispatches, so the gate refuses it.
-        const { intrinsicCalls, dispatchCalls } = partitionIntrinsicCalls(
-          toolCalls,
-          toolFunctions,
-          round >= roundLimit,
-        );
-
         // Resolved from the STABLE full list, not toolFunctions: on
         // resume, runPrompt entry rebuilds toolFunctions without the
         // names in removedTools, and a call that legitimately started
@@ -1266,17 +1257,24 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         // verdict refuses them first.
         const handlerFor = (toolCall: smoltalk.ToolCallJSON): AgencyFunction | null =>
           agencyFunctions.find((fn) => fn.name === toolCall.name) ?? null;
-        const gateInputFor = (toolCall: smoltalk.ToolCallJSON) => {
-          const handler = handlerFor(toolCall);
-          const { namedArgs, argCorrections } = toolArgumentsFor(handler, toolCall);
-          const markupArg = handler ? markupArgument(namedArgs, handler.params) : null;
-          const fault = argumentFault(toolCall, handler, {
-            stopReason: self.lastStopReason,
-            toolCalls,
-          });
-          const callKey = handler ? repeatKey(handler.name, namedArgs) : "";
-          return { toolCall, handler, namedArgs, argCorrections, markupArg, fault, callKey };
+        const reply: CallingReply = {
+          stopReason: self.lastStopReason,
+          provider: providerOf(clientConfig),
+          toolCalls,
         };
+        const gateInputFor = (toolCall: smoltalk.ToolCallJSON) =>
+          gateInput(toolCall, handlerFor(toolCall), reply);
+
+        // Partition the round once: intrinsic calls handle inline (in
+        // order, below); everything else dispatches concurrently. Past
+        // the cap every call dispatches, so the gate refuses it, and so
+        // does a call whose arguments did not arrive.
+        const { intrinsicCalls, dispatchCalls } = partitionIntrinsicCalls(
+          toolCalls,
+          toolFunctions,
+          (toolCall) => round >= roundLimit || gateInputFor(toolCall).fault !== null,
+        );
+
         const gateState = (): GateState => ({
           removedTools,
           rejectedCalls,
@@ -1363,9 +1361,10 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         const roundHandoffs: string[] = self.runnerState.runnableHandoffs[round];
         const dispatchItems = dispatchCalls.map((toolCall, index) => ({ toolCall, index }));
         type DispatchItem = (typeof dispatchItems)[number];
-        const gateCallFor = (item: DispatchItem) => {
-          return { ...gateInputFor(item.toolCall), runnableHandoffs: roundHandoffs };
-        };
+        const gateCallFor = (item: DispatchItem) => ({
+          ...gateInputFor(item.toolCall),
+          runnableHandoffs: roundHandoffs,
+        });
         // MUST match the branchKey the body uses below
         // (`stack.getOrCreateBranch(branchKey)`) so runBatch and the body
         // operate on the same branch. Keyed by the tool call's POSITION in
@@ -1399,10 +1398,10 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
             );
           }
           // Counted in this step so that a resume does not count it twice.
-          const refusedForArguments = (item: DispatchItem): boolean =>
-            self.runnerState.gateVerdicts[invocationKeyFor(item)] === "badArguments";
-          const allRefused = dispatchItems.length > 0 && dispatchItems.every(refusedForArguments);
-          self.badArgumentRounds = allRefused ? self.badArgumentRounds + 1 : 0;
+          self.badArgumentRounds = nextBadArgumentRounds(self.badArgumentRounds, {
+            ranInline: intrinsicCalls.length,
+            verdicts: dispatchItems.map((i) => self.runnerState.gateVerdicts[invocationKeyFor(i)]),
+          });
         });
         const proceeds = (item: DispatchItem): boolean =>
           self.runnerState.gateVerdicts[invocationKeyFor(item)] === "proceed";
@@ -1795,6 +1794,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           round,
           roundLimit,
           badArgumentRounds: self.badArgumentRounds,
+          stopReason: self.lastStopReason,
         });
         if (ending !== null) {
           // This round's calls are already refused and answered, so the

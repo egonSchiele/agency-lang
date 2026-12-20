@@ -3,7 +3,7 @@
  * a tool call before it runs, and the text each refusal sends the model.
  * See docs/dev/agents/tool-loop-guards.md.
  */
-import { DEFAULT_TOOL_RESULT_CHARS } from "./toolInvocation.js";
+import { DEFAULT_TOOL_RESULT_CHARS, toolArgumentsFor } from "./toolInvocation.js";
 import { sha256Text } from "../utils/hash.js";
 import type * as smoltalk from "smoltalk";
 import type { StatelogErrorType } from "../statelog/wireTypes.js";
@@ -65,57 +65,86 @@ export type ArgumentFault = "cutOff" | "unreadable";
 /** The reply a tool call came in. */
 export type CallingReply = {
   stopReason: string | null;
+  /** The provider that sent it, when known. */
+  provider: string | undefined;
   toolCalls: smoltalk.ToolCallJSON[];
 };
 
+/** Providers that can send a cut-off call as an object with the unfinished
+ *  parameter missing, and nothing else to say it was cut off. Anthropic does
+ *  when it is not streaming. The others must stay off this list: Gemini drops
+ *  the unfinished call and keeps the whole ones before it, and a whole call
+ *  may leave out an optional parameter. */
+const SENDS_PARTIAL_OBJECTS = ["anthropic"];
+
+/** The fault of arguments that did not arrive, from why the reply stopped. */
+function faultFor(stopReason: string | null): ArgumentFault {
+  return stopReason === "length" ? "cutOff" : "unreadable";
+}
+
 /** What is wrong with a call's arguments, or null when they all arrived.
- *
  *  smoltalk sets `invalidArguments` when a provider sent text that is not a
- *  JSON object. Anthropic, without streaming, sends an object instead, and
- *  leaves out the parameter it was writing. So the last call of a reply the
- *  output limit cut off is also at fault when it leaves out a parameter.
- *  Being last is not enough: Gemini drops the unfinished call and keeps the
- *  whole ones before it. */
+ *  JSON object. A provider in `SENDS_PARTIAL_OBJECTS` gives no such sign, so
+ *  the last call of its cut-off reply is at fault when it leaves out a
+ *  parameter. */
 export function argumentFault(
   toolCall: smoltalk.ToolCallJSON,
   handler: AgencyFunction | null,
   reply: CallingReply,
 ): ArgumentFault | null {
-  const replyCutOff = reply.stopReason === "length";
+  const fault = faultFor(reply.stopReason);
   if (toolCall.invalidArguments !== undefined) {
-    return replyCutOff ? "cutOff" : "unreadable";
+    return fault;
   }
-  const isLastCall = reply.toolCalls.at(-1) === toolCall;
-  if (replyCutOff && isLastCall && leavesOutParameter(toolCall, handler)) {
-    return "cutOff";
-  }
-  return null;
+  const mayBePartial =
+    fault === "cutOff" &&
+    SENDS_PARTIAL_OBJECTS.includes(reply.provider ?? "") &&
+    reply.toolCalls.at(-1) === toolCall;
+  return mayBePartial && leavesOutParameter(toolCall, handler) ? fault : null;
 }
 
-/** Whether a call leaves out a parameter the tool's schema offers. The
- *  schema has no bound parameters. A parameter the model set to `null`
- *  counts as written. */
+/** Whether a call leaves out a parameter the model could have set. A bound
+ *  one is not offered to the model, and one set to `null` counts as written.
+ *  Read from the parameters and not the schema, because an MCP tool's schema
+ *  is plain JSON Schema. */
 function leavesOutParameter(
   toolCall: smoltalk.ToolCallJSON,
   handler: AgencyFunction | null,
 ): boolean {
-  const schema = handler?.toolDefinition?.schema as { shape?: Record<string, unknown> } | undefined;
-  if (!handler || !schema?.shape) {
+  if (handler === null) {
     return false;
   }
   const { args } = handler.canonicalizeNamedArgs(toolCall.arguments ?? {});
-  return Object.keys(schema.shape).some((name) => !(name in args));
+  const offered = handler.getUnboundParams().filter((param) => !param.isFunctionTyped);
+  return offered.some((param) => !(param.name in args));
 }
 
-/** What the model reads for each fault. */
-const FAULT_MESSAGES: Record<ArgumentFault, (toolName: string) => string> = {
-  cutOff: (toolName) =>
-    `Error: the reply reached the output limit while writing the arguments for ${toolName}, so ` +
-    `they are incomplete. This call was not run. Call ${toolName} again with shorter arguments, ` +
-    `or split the work into smaller calls.`,
-  unreadable: (toolName) =>
-    `Error: the arguments for ${toolName} were not a JSON object, so they could not be read. ` +
-    `This call was not run. Call ${toolName} again with complete arguments.`,
+/** What each fault says: the refusal the model reads, and the failure that
+ *  ends the `llm()` call when the model keeps doing it. */
+type FaultText = { refusal: (toolName: string) => string; failure: LoopFailure };
+
+const FAULT_TEXT: Record<ArgumentFault, FaultText> = {
+  cutOff: {
+    refusal: (toolName) =>
+      `Error: the reply reached the output limit while writing the arguments for ${toolName}, so ` +
+      `they are incomplete. This call was not run. Call ${toolName} again with shorter ` +
+      `arguments, or split the work into smaller calls.`,
+    failure: {
+      errorType: "replyCutOff",
+      message:
+        "The model kept reaching its output limit while writing tool calls. Raise maxTokens, " +
+        "or ask for smaller tool calls.",
+    },
+  },
+  unreadable: {
+    refusal: (toolName) =>
+      `Error: the arguments for ${toolName} were not a JSON object, so they could not be read. ` +
+      `This call was not run. Call ${toolName} again with complete arguments.`,
+    failure: {
+      errorType: "droppedToolCall",
+      message: "The model kept writing tool calls whose arguments were not a JSON object.",
+    },
+  },
 };
 
 /** JSON with object keys sorted at every level, so two calls that pass the
@@ -235,6 +264,26 @@ export type GateInput = {
   callKey: string;
 };
 
+/** What the gate needs to know about one call of `reply`, and the arguments
+ *  the tool would get. Reads nothing that changes while the round runs, so a
+ *  resumed pass gets the same answer. */
+export function gateInput(
+  toolCall: smoltalk.ToolCallJSON,
+  handler: AgencyFunction | null,
+  reply: CallingReply,
+) {
+  const { namedArgs, argCorrections } = toolArgumentsFor(handler, toolCall);
+  return {
+    toolCall,
+    handler,
+    namedArgs,
+    argCorrections,
+    markupArg: handler ? markupArgument(namedArgs, handler.params) : null,
+    fault: argumentFault(toolCall, handler, reply),
+    callKey: handler ? repeatKey(handler.name, namedArgs) : "",
+  };
+}
+
 export type GateCall = GateInput & {
   /** The handoff calls of this round that pass every other check, from
    *  `runnableHandoffs`. */
@@ -316,7 +365,7 @@ export function refusalMessage(
     case "badArguments":
       // fault is non-null whenever the verdict says badArguments, as for
       // markupArg below.
-      return FAULT_MESSAGES[call.fault ?? "unreadable"](name);
+      return FAULT_TEXT[call.fault ?? "unreadable"].refusal(name);
     case "markup":
       // markupArg is non-null whenever the verdict says markup: both
       // derive from the same replay-stable inputs.
@@ -364,13 +413,27 @@ export function toolsOffered<T>(tools: T[], atCap: boolean): T[] {
   return atCap ? [] : tools;
 }
 
-/** Where the tool loop stands at the end of a round. Both counts are on
- *  the frame, so a resumed pass decides the same way. */
+/** How many rounds in a row had every call refused as `badArguments`, now
+ *  that this round's verdicts are in. A call the loop ran inline, such as
+ *  `saveDraft`, is progress and starts the count again. */
+export function nextBadArgumentRounds(
+  previous: number,
+  round: { ranInline: number; verdicts: GateVerdict[] },
+): number {
+  const allRefused =
+    round.ranInline === 0 && round.verdicts.every((verdict) => verdict === "badArguments");
+  return allRefused ? previous + 1 : 0;
+}
+
+/** Where the tool loop stands at the end of a round. All of it is on the
+ *  frame, so a resumed pass decides the same way. */
 export type RoundEnd = {
   round: number;
   roundLimit: number;
   /** Rounds in a row in which every call was refused as `badArguments`. */
   badArgumentRounds: number;
+  /** Why the reply that made this round's calls stopped. */
+  stopReason: string | null;
 };
 
 export type LoopFailure = { errorType: StatelogErrorType; message: string };
@@ -389,12 +452,7 @@ export function loopFailure(end: RoundEnd): LoopFailure | null {
   // Each of these rounds cost a whole reply. The same limit as for a reply
   // that was cut off before it called a tool.
   if (end.badArgumentRounds > FINAL_REPLY_RETRIES) {
-    return {
-      errorType: "replyCutOff",
-      message:
-        `The model's tool calls arrived with incomplete arguments ${end.badArgumentRounds} ` +
-        `rounds in a row. Raise maxTokens, or ask for smaller tool calls.`,
-    };
+    return FAULT_TEXT[faultFor(end.stopReason)].failure;
   }
   return null;
 }

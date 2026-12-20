@@ -101,6 +101,32 @@ export function pingTool(): { ping: AgencyFunction; runs: () => number } {
   return { ping, runs: () => count };
 }
 
+/** A tool shaped like the ones packages/mcp/src/toolAdapter.ts makes: its
+ *  schema is plain JSON Schema, and none of its parameters has a default. */
+export function mcpShapedTool(write: (args: unknown[]) => string): AgencyFunction {
+  const inputSchema = {
+    type: "object",
+    properties: { path: { type: "string" }, content: { type: "string" } },
+    required: ["path"],
+  };
+  return new AgencyFunction({
+    name: "files__write",
+    module: "mcp:files",
+    fn: (_run: unknown, ...args: unknown[]) => write(args),
+    params: Object.keys(inputSchema.properties).map((name) => ({
+      name,
+      hasDefault: false,
+      defaultValue: undefined,
+      variadic: false,
+    })),
+    toolDefinition: {
+      name: "files__write",
+      description: "Write a file.",
+      schema: { ...inputSchema, toJSONSchema: () => inputSchema } as any,
+    },
+  });
+}
+
 /** A tool whose one parameter is optional, so it runs with no arguments.
  *  It records the arguments of each run. */
 export function noteTool(): { note: AgencyFunction; notes: unknown[] } {

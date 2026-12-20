@@ -11,7 +11,7 @@ import { ToolCall } from "smoltalk";
 const USAGE = { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, totalTokens: 2 };
 const COST = { inputCost: 0, outputCost: 0, totalCost: 0, currency: "USD" };
 const CUT_OFF_TEXT = '{"text":"It was a dark';
-// COUPLING: must match FAULT_MESSAGES in lib/runtime/toolLoopGuards.ts.
+// COUPLING: must match FAULT_TEXT in lib/runtime/toolLoopGuards.ts.
 const REFUSAL = "Error: the reply reached the output limit while writing the arguments for note";
 
 const cutOffNote = (id) => new ToolCall(id, "note", CUT_OFF_TEXT);

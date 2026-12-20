@@ -3,7 +3,13 @@ import type * as smoltalk from "smoltalk";
 import { runInTestContext } from "./asyncContext.js";
 import type { LLMMock } from "./deterministicClient.js";
 import { runPrompt } from "./prompt.js";
-import { makeCtx, noteTool, RecordingClient } from "./promptTestHelpers.js";
+import {
+  makeCtx,
+  mcpShapedTool,
+  noteTool,
+  RecordingClient,
+  stdlibShapedSaveDraft,
+} from "./promptTestHelpers.js";
 import { isFailure } from "./result.js";
 import { MessageThread } from "./state/messageThread.js";
 import { ThreadStore } from "./state/threadStore.js";
@@ -29,7 +35,12 @@ async function run(mocks: LLMMock[], extraConfig: Record<string, unknown> = {}) 
     runPrompt(current, {
       prompt: "go",
       messages: thread,
-      clientConfig: { tools: [note], maxRepeatedToolCalls: 0, ...extraConfig } as any,
+      clientConfig: {
+        tools: [note],
+        maxRepeatedToolCalls: 0,
+        provider: "anthropic",
+        ...extraConfig,
+      } as any,
     }),
   );
   const toolReplies = thread
@@ -68,6 +79,41 @@ describe("tool arguments that did not arrive", () => {
     expect(notes).toEqual([]);
     expect(requests).toBe(3);
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ errorType: "replyCutOff" }));
+  });
+
+  it("does not run a cut-off MCP tool", async () => {
+    const writes: unknown[] = [];
+    const mcpWrite = mcpShapedTool((args) => {
+      writes.push(args);
+      return "written";
+    });
+    const cutOff: LLMMock = {
+      toolCall: { name: "files__write", args: { path: "a.txt" } },
+      stopReason: "length",
+    };
+    const { toolReplies } = await run([cutOff, { return: "done" }], { tools: [mcpWrite] });
+    expect(writes).toEqual([]);
+    expect(toolReplies[0]).toContain("reached the output limit");
+  });
+
+  it("tells the model a saveDraft was cut off, and counts it towards the limit", async () => {
+    const cutOff: LLMMock = { toolCall: { name: "saveDraft", args: {} }, stopReason: "length" };
+    const tools = [stdlibShapedSaveDraft()];
+    const { result, toolReplies, requests } = await run([cutOff, cutOff, cutOff], { tools });
+    expect(isFailure(result)).toBe(true);
+    expect(requests).toBe(3);
+    expect(toolReplies[0]).toContain("writing the arguments for saveDraft");
+  });
+
+  it("runs a whole call from another provider, though it leaves out a parameter", async () => {
+    const { notes } = await run([CUT_OFF, { return: "done" }], { provider: "google" });
+    expect(notes).toHaveLength(1);
+  });
+
+  it("knows Anthropic from the model's name when the call names no provider", async () => {
+    const config = { provider: undefined, model: "claude-sonnet-5-5" };
+    const { notes } = await run([CUT_OFF, { return: "done" }], config);
+    expect(notes).toEqual([]);
   });
 
   it("starts the count again after a round that ran a tool", async () => {

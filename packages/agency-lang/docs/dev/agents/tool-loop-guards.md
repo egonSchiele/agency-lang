@@ -203,25 +203,38 @@ What arrives depends on the provider. These are real replies from
 | The call | Fault | What the model reads |
 |---|---|---|
 | has `invalidArguments`, and the reply stopped for `"length"` | `cutOff` | the reply reached the output limit, so write shorter arguments |
-| is the last one of a reply that stopped for `"length"`, and leaves out a parameter | `cutOff` | the same |
+| came from Anthropic, is the last one of a reply that stopped for `"length"`, and leaves out a parameter | `cutOff` | the same |
 | has `invalidArguments`, and the reply stopped for another reason | `unreadable` | the arguments were not a JSON object |
 
-Being last is not enough, because Gemini's last call is a whole one. The
-parameters are those in the tool's schema, so one bound with `.partial()`
-does not count. A parameter the model set to `null` counts as written. A
-whole call can still be refused when it leaves out an optional parameter
-and the reply ends right after it. That costs one round.
+The second signal is for the providers in `SENDS_PARTIAL_OBJECTS` only.
+Gemini drops the unfinished call and keeps the ones before it, so its last
+call is whole, and a whole call often leaves out an optional parameter:
 
-A call with a fault gets the `badArguments` verdict and does not run. When
-every call of a round gets it, the round counts towards a limit, and the
-third such round in a row ends the `llm()` call with a failure that names
-`maxTokens` (`loopFailure`). Without the limit, a model that writes the same
-long file every round would pay for a whole reply each time until the round
-cap. The count, `self.badArgumentRounds`, changes only inside the round's
-`gateVerdicts` step, so a resume does not count a round twice.
+```
+read({ path: "a.txt" })        // whole, leaves out the optional `offset`
+write({ path: "b.txt", ... })  // cut off, so Gemini drops it
+```
 
-`saveDraft` does not go through the gate. A cut-off call to it saves nothing,
-and its own error tells the model that the value is missing.
+With that rule for every provider, `read` would be refused each round until
+the `llm()` call failed. Anthropic sometimes drops the unfinished call too.
+Then a whole call of its own can be refused in the same way.
+
+The parameters come from the function's own list, not from its schema,
+because an MCP tool's schema is plain JSON Schema. One bound with
+`.partial()` does not count, and one the model set to `null` counts as
+written.
+
+A call with a fault gets the `badArguments` verdict and does not run. That
+includes `saveDraft`, which the loop otherwise runs itself:
+`partitionIntrinsicCalls` sends a call with a fault to the gate. When every
+call of a round gets the verdict, the round counts towards a limit, and the
+third such round in a row ends the `llm()` call with a failure
+(`loopFailure`). For `cutOff` the failure names `maxTokens` and is logged as
+`replyCutOff`. For `unreadable` it is logged as `droppedToolCall`. Without
+the limit, a model that writes the same long file every round would pay for
+a whole reply each time until the round cap. The count,
+`self.badArgumentRounds`, changes only inside the round's `gateVerdicts`
+step, so a resume does not count a round twice.
 
 `invalidArguments` stays on the assistant message, so the text of a cut-off
 call is in checkpoints, traces and the statelog, as whole arguments are. It
@@ -535,7 +548,8 @@ says why. Fixing a parser belongs in the server
   `loopFailure`, `markupArgument`, `repeatKey`, `noteRepeat`).
 - Arguments that did not arrive: `lib/runtime/prompt.badArguments.test.ts`
   runs the loop with a cut-off call alone, beside a whole one, and three
-  rounds in a row. `tests/agency-js/cut-off-arguments-resume` pauses a whole
+  rounds in a row, with an MCP-shaped tool, with `saveDraft`, and with a
+  whole call from another provider. `tests/agency-js/cut-off-arguments-resume` pauses a whole
   call beside a cut-off one and resumes it.
 - The round cap: `lib/runtime/prompt.toolRounds.test.ts` runs the loop
   against a scripted client with a cap of 3 and checks the fourth round

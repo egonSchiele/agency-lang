@@ -136,7 +136,7 @@ You can pass an options object as the second parameter, or use named arguments. 
 | `baseUrl` | `{ ollama?, openRouter?, deepInfra?, liteLlm?, openAiCompat?, mlx?, typesafe? }`, with a string URL for each provider you override. |
 | `maxTokens` | `number` |
 | `temperature` | `number` |
-| `reasoningEffort` | `"low" \| "medium" \| "high"` |
+| `reasoningEffort` | `"none" \| "minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| "max"`. A level the model does not have becomes the nearest one it has. |
 | `thinking` | `{ enabled: boolean, budgetTokens?: number }` |
 | `stream` | `boolean` |
 

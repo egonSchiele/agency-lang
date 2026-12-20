@@ -59,10 +59,12 @@ import {
   syncShownTools,
 } from "./hiddenTools.js";
 import {
+  argumentFault,
   computeGateVerdict,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
   markupArgument,
   isRepeatedTooOften,
+  loopFailure,
   noteRepeat,
   refusalMessage,
   runnableHandoffs,
@@ -71,8 +73,6 @@ import {
   repeatsBefore,
   resetRepeat,
   configOffered,
-  pastRoundCap,
-  pastRoundCapMessage,
   roundCap,
   toolsOffered,
   type GateState,
@@ -1270,8 +1270,12 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           const handler = handlerFor(toolCall);
           const { namedArgs, argCorrections } = toolArgumentsFor(handler, toolCall);
           const markupArg = handler ? markupArgument(namedArgs, handler.params) : null;
+          const fault = argumentFault(toolCall, handler, {
+            stopReason: self.lastStopReason,
+            toolCalls,
+          });
           const callKey = handler ? repeatKey(handler.name, namedArgs) : "";
-          return { toolCall, handler, namedArgs, argCorrections, markupArg, callKey };
+          return { toolCall, handler, namedArgs, argCorrections, markupArg, fault, callKey };
         };
         const gateState = (): GateState => ({
           removedTools,
@@ -1360,14 +1364,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         const dispatchItems = dispatchCalls.map((toolCall, index) => ({ toolCall, index }));
         type DispatchItem = (typeof dispatchItems)[number];
         const gateCallFor = (item: DispatchItem) => {
-          const { handler, markupArg, callKey } = gateInputFor(item.toolCall);
-          return {
-            toolCall: item.toolCall,
-            handler,
-            markupArg,
-            callKey,
-            runnableHandoffs: roundHandoffs,
-          };
+          return { ...gateInputFor(item.toolCall), runnableHandoffs: roundHandoffs };
         };
         // MUST match the branchKey the body uses below
         // (`stack.getOrCreateBranch(branchKey)`) so runBatch and the body
@@ -1401,6 +1398,11 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
               gateCallFor(item),
             );
           }
+          // Counted in this step so that a resume does not count it twice.
+          const refusedForArguments = (item: DispatchItem): boolean =>
+            self.runnerState.gateVerdicts[invocationKeyFor(item)] === "badArguments";
+          const allRefused = dispatchItems.length > 0 && dispatchItems.every(refusedForArguments);
+          self.badArgumentRounds = allRefused ? self.badArgumentRounds + 1 : 0;
         });
         const proceeds = (item: DispatchItem): boolean =>
           self.runnerState.gateVerdicts[invocationKeyFor(item)] === "proceed";
@@ -1789,13 +1791,17 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           await pr.step("guardGate.final", guardGate);
           return turnEnded.returnValue;
         }
-        if (pastRoundCap(round, roundLimit)) {
+        const ending = loopFailure({
+          round,
+          roundLimit,
+          badArgumentRounds: self.badArgumentRounds,
+        });
+        if (ending !== null) {
           // This round's calls are already refused and answered, so the
           // thread has no dangling tool call.
           await pr.step("guardGate.final", guardGate);
-          const message = pastRoundCapMessage(roundLimit);
-          run.log.error({ errorType: "limitExceeded", message });
-          return failure(message);
+          run.log.error(ending);
+          return failure(ending.message);
         }
         // The function form's list for the next request, computed once
         // every call of this round has finished and saved beside this
@@ -1921,7 +1927,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         // even when the caller swallows the failure. Fires with the
         // llmCall span still open; pairing consumers ignore error events.
         run.log.error({
-          errorType: "structuredOutput",
+          errorType: decision.errorType,
           message: decision.message,
         });
         return failure(decision.message);

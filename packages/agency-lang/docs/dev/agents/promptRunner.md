@@ -58,7 +58,7 @@ Gemini return empty tool-call ids, so the same slug repeats across
 rounds.
 
 - `runnerState.gateVerdicts` — the refusal-gate verdict for each call
-  (removed, unhandled, tooManyRounds, markup, priorRejected, repeated,
+  (removed, unhandled, tooManyRounds, badArguments, markup, priorRejected, repeated,
   or proceed), computed once in the call's `.gate` step. The gates read
   `removedTools`, `rejectedCalls`, and `repeatStreak`, all of which
   mutate as sibling branches complete.

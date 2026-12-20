@@ -100,3 +100,24 @@ export function pingTool(): { ping: AgencyFunction; runs: () => number } {
   });
   return { ping, runs: () => count };
 }
+
+/** A tool whose one parameter is optional, so it runs with no arguments.
+ *  It records the arguments of each run. */
+export function noteTool(): { note: AgencyFunction; notes: unknown[] } {
+  const notes: unknown[] = [];
+  const note = new AgencyFunction({
+    name: "note",
+    module: "test.agency",
+    fn: (_run: unknown, text: unknown) => {
+      notes.push(text);
+      return "noted";
+    },
+    params: [{ name: "text", hasDefault: true, defaultValue: undefined, variadic: false }],
+    toolDefinition: {
+      name: "note",
+      description: "Save a note.",
+      schema: z.object({ text: z.string().nullable() }),
+    },
+  });
+  return { note, notes };
+}

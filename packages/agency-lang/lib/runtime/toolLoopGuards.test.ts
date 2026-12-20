@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
+import { ToolCall } from "smoltalk";
+import { z } from "zod";
 import { AgencyFunction } from "./agencyFunction.js";
 import {
+  argumentFault,
   computeGateVerdict,
   DEFAULT_MAX_REPEATED_TOOL_CALLS,
   freshRepeatStreak,
+  loopFailure,
   markupArgument,
   noteRepeat,
   refusalMessage,
@@ -144,6 +148,7 @@ describe("computeGateVerdict", () => {
     toolCall: { id: "c1", name: handler.name, arguments: {} },
     handler,
     markupArg: null,
+    fault: null,
     callKey: repeatKey(handler.name, {}),
     runnableHandoffs: handoffs,
   });
@@ -188,6 +193,7 @@ describe("runnableHandoffs", () => {
     toolCall: { id: handler.name, name: handler.name, arguments: {} },
     handler,
     markupArg: null,
+    fault: null,
     callKey: repeatKey(handler.name, {}),
   });
   const state = (removedTools: string[]): GateState => ({
@@ -253,6 +259,7 @@ describe("parameter aliases in the gate", () => {
       toolCall: { id: "c1", name: "fetchLike", arguments: { url: "https://a" } },
       handler: fetchLike,
       markupArg: null,
+      fault: null,
       callKey: keyFor({ url: "https://a" }),
       runnableHandoffs: [],
     };
@@ -270,5 +277,167 @@ describe("resultCap", () => {
 
   it("keeps a per-call 0, which disables the cap", () => {
     expect(resultCap(0, 20_000, { maxToolResultChars: 80_000 })).toBe(0);
+  });
+});
+
+describe("argumentFault", () => {
+  const param = (name: string, hasDefault: boolean, aliases: string[] = []) => ({
+    name,
+    hasDefault,
+    defaultValue: undefined,
+    variadic: false,
+    aliases,
+  });
+  const write = new AgencyFunction({
+    name: "write",
+    module: "test.agency",
+    fn: () => "written",
+    params: [param("path", false, ["file"]), param("content", true)],
+    toolDefinition: {
+      name: "write",
+      description: "Write a file.",
+      schema: z.object({ path: z.string(), content: z.string().nullable() }),
+    },
+  });
+  const now = new AgencyFunction({
+    name: "now",
+    module: "test.agency",
+    fn: () => "noon",
+    params: [],
+    toolDefinition: { name: "now", description: "The time.", schema: z.object({}) },
+  });
+  const CUT_OFF_TEXT = '{"path":"story.txt","content":"It was a dark';
+  const whole = { path: "a.txt", content: "ok" };
+
+  /** The fault of the last of `calls`, in a reply that stopped for `stopReason`. */
+  const faultOfLast = (
+    stopReason: string | null,
+    calls: ToolCall[],
+    handler: AgencyFunction | null = write,
+  ) => argumentFault(calls[calls.length - 1], handler, { stopReason, toolCalls: calls });
+
+  // What each provider sends for a write call the output limit cut off,
+  // seen on real models on 2026-12-20.
+  it("OpenAI and streamed Anthropic: text that is not a JSON object", () => {
+    expect(faultOfLast("length", [new ToolCall("c1", "write", CUT_OFF_TEXT)])).toBe("cutOff");
+  });
+
+  it("Anthropic without streaming: an object with a parameter missing", () => {
+    expect(faultOfLast("length", [new ToolCall("c1", "write", { path: "story.txt" })])).toBe(
+      "cutOff",
+    );
+    expect(faultOfLast("length", [new ToolCall("c1", "write", {})])).toBe("cutOff");
+  });
+
+  it("Gemini: the last call is whole, because the unfinished one was dropped", () => {
+    expect(faultOfLast("length", [new ToolCall("c1", "write", whole)])).toBeNull();
+  });
+
+  it("only suspects the last call of a cut-off reply", () => {
+    const first = new ToolCall("c1", "write", { path: "a.txt" });
+    const last = new ToolCall("c2", "write", { path: "b.txt" });
+    const reply = { stopReason: "length", toolCalls: [first, last] };
+    expect(argumentFault(first, write, reply)).toBeNull();
+    expect(argumentFault(last, write, reply)).toBe("cutOff");
+  });
+
+  it("lets a call leave out an optional parameter when the reply finished", () => {
+    expect(faultOfLast("tool_use", [new ToolCall("c1", "write", { path: "a.txt" })])).toBeNull();
+  });
+
+  it("calls unreadable arguments unreadable when the reply finished", () => {
+    expect(faultOfLast("tool_use", [new ToolCall("c1", "write", CUT_OFF_TEXT)])).toBe("unreadable");
+    expect(faultOfLast(null, [new ToolCall("c1", "write", CUT_OFF_TEXT)])).toBe("unreadable");
+  });
+
+  it("counts a null argument and an alias as written", () => {
+    const nulled = new ToolCall("c1", "write", { path: "a.txt", content: null });
+    expect(faultOfLast("length", [nulled])).toBeNull();
+    const aliased = new ToolCall("c1", "write", { file: "a.txt", content: "ok" });
+    expect(faultOfLast("length", [aliased])).toBeNull();
+  });
+
+  it("does not count a bound parameter, or a tool with none, as left out", () => {
+    const bound = write.partial({ content: "fixed" });
+    expect(faultOfLast("length", [new ToolCall("c1", "write", { path: "a.txt" })], bound)).toBe(
+      null,
+    );
+    expect(faultOfLast("length", [new ToolCall("c1", "now", {})], now)).toBeNull();
+  });
+
+  it("reads the same after the call is saved and loaded", () => {
+    const saved = JSON.parse(JSON.stringify(new ToolCall("c1", "write", CUT_OFF_TEXT)));
+    expect(argumentFault(saved, write, { stopReason: "length", toolCalls: [saved] })).toBe(
+      "cutOff",
+    );
+  });
+});
+
+describe("the badArguments verdict", () => {
+  const ping = new AgencyFunction({
+    name: "ping",
+    module: "test.agency",
+    fn: () => "pong",
+    params: [],
+    toolDefinition: null,
+  });
+  const state = (overrides: Partial<GateState> = {}): GateState => ({
+    removedTools: [],
+    rejectedCalls: [],
+    repeatStreak: freshRepeatStreak(),
+    toolCallRound: 0,
+    maxToolCallRounds: 10,
+    maxRepeatedToolCalls: DEFAULT_MAX_REPEATED_TOOL_CALLS,
+    ...overrides,
+  });
+  const call = (overrides: Partial<GateCall>): GateCall => ({
+    toolCall: { id: "c1", name: "ping", arguments: {} },
+    handler: ping,
+    markupArg: null,
+    fault: "cutOff",
+    callKey: repeatKey("ping", {}),
+    runnableHandoffs: [],
+    ...overrides,
+  });
+
+  it("refuses the call, after the removed-tool and round-cap checks", () => {
+    expect(computeGateVerdict(state(), call({}))).toBe("badArguments");
+    expect(computeGateVerdict(state({ removedTools: ["ping"] }), call({}))).toBe("removed");
+    expect(computeGateVerdict(state({ toolCallRound: 10 }), call({}))).toBe("tooManyRounds");
+  });
+
+  it("tells the model about the output limit only when the limit was the cause", () => {
+    expect(refusalMessage(state(), "badArguments", call({}))).toBe(
+      "Error: the reply reached the output limit while writing the arguments for ping, so they " +
+        "are incomplete. This call was not run. Call ping again with shorter arguments, or split " +
+        "the work into smaller calls.",
+    );
+    expect(refusalMessage(state(), "badArguments", call({ fault: "unreadable" }))).toBe(
+      "Error: the arguments for ping were not a JSON object, so they could not be read. This " +
+        "call was not run. Call ping again with complete arguments.",
+    );
+  });
+});
+
+describe("loopFailure", () => {
+  const ending = { round: 1, roundLimit: 10, badArgumentRounds: 0 };
+
+  it("lets an ordinary round go on", () => {
+    expect(loopFailure(ending)).toBeNull();
+    expect(loopFailure({ ...ending, round: 10 })).toBeNull();
+    expect(loopFailure({ ...ending, badArgumentRounds: 2 })).toBeNull();
+  });
+
+  it("ends the call past the round cap", () => {
+    expect(loopFailure({ ...ending, round: 11 })).toEqual({
+      errorType: "limitExceeded",
+      message: "The model kept calling tools after its 10 tool rounds were used up.",
+    });
+  });
+
+  it("ends the call at the third round in a row of bad arguments, and names maxTokens", () => {
+    const failed = loopFailure({ ...ending, badArgumentRounds: 3 });
+    expect(failed?.errorType).toBe("replyCutOff");
+    expect(failed?.message).toContain("maxTokens");
   });
 });

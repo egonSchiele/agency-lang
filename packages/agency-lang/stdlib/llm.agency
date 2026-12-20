@@ -72,6 +72,11 @@ export type LlmBaseUrls = {
   laya?: string
 }
 
+/** How hard a reasoning model thinks, from least to most. A level the
+   model does not have becomes the nearest one it has. `"none"` turns
+   thinking off where the model allows it. */
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+
 /** Default options for `llm()` calls. Every field is optional; only the
    fields you pass are changed. `provider` is normally derived from the
    model name. Set it only when the name doesn't imply a provider (e.g.
@@ -127,7 +132,7 @@ export type LlmDefaults = {
   model?: string;
   provider?: string;
   temperature?: number;
-  reasoningEffort?: "low" | "medium" | "high";
+  reasoningEffort?: ReasoningEffort;
   thinking?: { enabled: boolean, budgetTokens?: number };
   replyLimits?: { hedgeLimit?: number, repeatLimit?: number, limitAnswers?: boolean };
   maxTokens?: number;

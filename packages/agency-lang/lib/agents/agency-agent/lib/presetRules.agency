@@ -63,7 +63,7 @@ static const KIND_RULES: Record<string, string> = {
   slots: "must be an object of slot names to models",
   positiveWholeNumber: "must be a whole number above zero",
   wholeNumber: "must be a whole number, zero or more",
-  effort: "must be low, medium, high, or default",
+  effort: "must be ${EFFORT_CHOICES.join(", ")}",
   llmOptions: "must be an object of llm() options"
 }
 

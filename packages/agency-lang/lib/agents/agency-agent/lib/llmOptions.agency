@@ -45,7 +45,8 @@ export type LlmOptions = {
 // settings.json), reasoningEffort (--effort), and maxTokens (the
 // capabilities settings). Applying a block nulls every key listed here, so
 // a key with another owner would be undone by every switch. rawAttributes
-// is left out until smoltalk stops it replacing the model (smoltalk#73).
+// is left out because it can set any request field that smoltalk does not
+// build itself.
 export static const LLM_OPTION_KEYS: string[] = [
   "openRouter",
   "thinking",

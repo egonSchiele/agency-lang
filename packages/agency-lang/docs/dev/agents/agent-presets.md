@@ -279,7 +279,8 @@ up. A one-shot run prints no header, so it does not show the line.
 Keys with another owner are refused. `model`, `provider`, and the two tool
 limits have fields of their own, `reasoningEffort` comes from the effort
 rule below, and `maxTokens` comes from the capabilities settings. `rawAttributes` is
-refused until smoltalk stops it from replacing the model (smoltalk#73).
+refused because it can set any request field that smoltalk does not build
+itself.
 
 The default `maxTokens` is resolved in `resolveCapabilities`
 (`lib/capabilities.agency`), lowest layer first:
@@ -294,8 +295,8 @@ The default `maxTokens` is resolved in `resolveCapabilities`
    compaction ran. `o3` has a 200,000-token window and a 100,000-token
    output limit, and gets 40,000.
 3. The provider's entry in `PROVIDER_CAPABILITIES`. Anthropic is held to
-   20,000, because its client refuses a non-streaming request above 21,333
-   and the agent does not stream. A local provider keeps a small cap.
+   20,000, because a much longer reply could pass the 10-minute limit on one
+   call. smoltalk 0.24.0 can send more than that without streaming. A local provider keeps a small cap.
 4. The model's entry in `MODEL_CAPABILITIES`, for a model whose limit is
    known and is not in the catalog, such as the GLM 5.3 family at 131,072.
 

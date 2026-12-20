@@ -114,6 +114,14 @@ the normal policy (two retries with backoff) instead of failing at once. A
 400 that names the field it rejected, such as `messages.1.content: ...`, is
 still terminal.
 
+### A refusal
+
+A model that declines to answer returns its words as the `output`, with the stop reason `"content_filter"`, on every provider that reports refusals. smoltalk does not check such a reply against the schema. For a typed `llm()` call, `decideValidationRetry` returns a failure that quotes the refusal and logs it with `errorType: "contentFilter"`. It does not use a validation retry, because asking again for JSON does not change the answer. A call that returns a plain `string` returns the refusal's text.
+
+### A request that never connected
+
+The OpenAI and Anthropic SDKs report any request that never connected as `Connection error.`, with no status. Agency retries it as a lost connection. Each Agency attempt is three tries inside the SDK.
+
 ### A used-up allowance, and the error's code
 
 A `429` usually means "slow down", and Agency retries it. OpenAI's
@@ -174,7 +182,7 @@ Both reach the log with no Agency code: `emitPromptCompletion` (`lib/runtime/pro
 
 `servedBy` does not go on the assistant message in the thread, so `lastReply()` does not return it: `buildReplyMessage` (`lib/runtime/utils.ts`) copies named fields only. The reasoning does, as a reasoning record. See the next section.
 
-Two request options go the other way. `openRouter.provider` chooses which companies OpenRouter may use, for example `{ provider: { ignore: ["open-inference"] } }`; it can be set per call, with `setLlmOptions`, or as `client.openRouter` in `agency.json`. `rawAttributes` is spread into the request body for a field Agency has no option for, such as `top_k`. It is spread after the fields the client builds, so today it can also replace them, the model included (smoltalk#73).
+Two request options go the other way. `openRouter.provider` chooses which companies OpenRouter may use, for example `{ provider: { ignore: ["open-inference"] } }`; it can be set per call, with `setLlmOptions`, or as `client.openRouter` in `agency.json`. `rawAttributes` is spread into the request body for a field Agency has no option for, such as `top_k`. Since smoltalk 0.24.0 it cannot replace a field that smoltalk builds, such as the model, the messages, or the token cap. smoltalk leaves those out and logs a warning.
 
 ## Reasoning sent back to the model
 
@@ -204,7 +212,7 @@ Two other places depend on how much reasoning there is:
 - **Traces.** A trace stores a whole checkpoint at every step (`docs/dev/runtime/trace.md`), so reasoning makes an `.agencytrace` file grow with the square of the run.
 - **Compaction size.** Both compactions estimate a message's size from its text, and both add its reasoning record through `reasoningChars` (`lib/runtime/reasoningSize.ts`), because the record goes back to the model. The agent's compaction (`lib/stdlib/agentCompaction.ts`) uses that estimate to decide how much to keep, and memory compaction (`lib/runtime/memory/compaction.ts`) uses it for its token trigger. Neither summary includes the reasoning.
 
-**Open issue.** Anthropic's newest models and OpenAI's newer models use earlier reasoning only while the system prompt, the tools, and the messages before it are unchanged. After a change, the API drops the reasoning that follows it. Every provider's prompt cache also matches by exact prefix, so the same change makes everything after it a cache miss. Agency changes earlier history in several places:
+**Open issue.** Anthropic's newest models and OpenAI's newer models use earlier reasoning only while the system prompt, the tools, and the messages before it are unchanged. After a change, the API drops the reasoning that follows it. Every provider's prompt cache also matches by exact prefix, so the same change makes everything after it a cache miss. Before smoltalk 0.24.0, every system message on the Responses API went in `instructions`, at the front, so changing any of them lost the whole cache. Now changing a later one keeps the cache before it. Agency changes earlier history in several places:
 
 - an expiring message is removed when its owner ends: the memory facts after a request, the round warning and the agent's global instructions after an `llm()` call, and a handoff's persona after the handoff;
 - the tool list shrinks at the round cap, and removed tools leave it;

@@ -244,7 +244,7 @@
     {
       "nodeName": "presetWithUnknownEffort",
       "input": "",
-      "expectedOutput": "[\"effort must be low, medium, high, or default\"]",
+      "expectedOutput": "[\"effort must be none, minimal, low, medium, high, xhigh, max, default\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

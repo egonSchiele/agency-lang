@@ -67,7 +67,7 @@ node presetKeepsOnlyItsName(): string {
 // An effort the start can't use is dropped; one it can is kept.
 node badEffortDropped(): string {
   // As a hand-edited file holds it: the reader checks no effort's value.
-  const edited: any = { preset: "", choices: { slots: {}, effort: "max" } }
+  const edited: any = { preset: "", choices: { slots: {}, effort: "extreme" } }
   const bad = checkedChoices(edited)
   const good = checkedChoices({ preset: "", choices: { slots: {}, effort: "low" } })
   if (isFailure(bad) || isFailure(good)) {

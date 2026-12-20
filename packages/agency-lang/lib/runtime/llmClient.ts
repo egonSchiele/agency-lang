@@ -1,4 +1,11 @@
-import type { Message, PromptResult, Result, SmolConfig, StreamChunk } from "smoltalk";
+import type {
+  Message,
+  PromptResult,
+  ReasoningEffort,
+  Result,
+  SmolConfig,
+  StreamChunk,
+} from "smoltalk";
 import * as smoltalk from "smoltalk";
 import type { ZodType } from "zod";
 import { DEFAULT_EMBEDDING_MODEL, DEFAULT_IMAGE_MODEL } from "../constants.js";
@@ -35,7 +42,7 @@ export type PromptConfig = {
     enabled: boolean;
     budgetTokens?: number;
   };
-  reasoningEffort?: "low" | "medium" | "high";
+  reasoningEffort?: ReasoningEffort;
   logprobs?: { top?: number };
   /** Per-provider key map (same shape as `SmolConfig["apiKey"]`). No bare-string
    *  shorthand — that would route a key to `openAi` regardless of the actual

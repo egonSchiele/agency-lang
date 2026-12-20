@@ -427,7 +427,7 @@ node effortFromArgs(): string {
 }
 
 node badEffortIsAnError(): boolean {
-  return isFailure(modelFlagsFromArgs({ flags: { effort: "max" }, positionals: [] }))
+  return isFailure(modelFlagsFromArgs({ flags: { effort: "extreme" }, positionals: [] }))
 }
 
 def effortWithChoices(choices: any): string {

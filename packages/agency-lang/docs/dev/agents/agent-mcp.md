@@ -113,6 +113,7 @@ The agent needs `@agency-lang/mcp` 0.0.6 or newer. `mcpPackageProblem()` returns
 | `packages/mcp/src/mcp.ts` | The 0.0.6 exports. |
 | `lib/stdlib/mcp.ts`, `stdlib/mcp.agency` | The `std::mcp` functions, the gating of tools, the version check, `mcp::connect`, and `mcp::logout`. |
 | `lib/stdlib/mcpVersion.ts` | The minimum package version. |
+| `lib/runtime/mcpTool.ts` | `mcpToolToAgencyFunction`: one MCP tool as an Agency function. The package imports it from here. |
 | `lib/agents/agency-agent/lib/mcp.agency` | Startup and `getMcpTools`. |
 | `lib/agents/agency-agent/lib/mcpMenu.agency` | The `/mcp` menu. |
 | `lib/agents/agency-agent/tests/mcpMenu.agency` | The menu tests, against `tests/fakeMcpPackage.mjs`. |

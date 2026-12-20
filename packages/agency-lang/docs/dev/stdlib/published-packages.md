@@ -76,7 +76,7 @@ main and in the daily run.
 
 ## Publishing a package
 
-kokoro, lora, whisper-local and tesseract-local publish with
+kokoro, lora, mcp, whisper-local and tesseract-local publish with
 `make publish`, a target each of their makefiles includes from
 `packages/publish.mk`. It runs `packages/publish.sh`:
 

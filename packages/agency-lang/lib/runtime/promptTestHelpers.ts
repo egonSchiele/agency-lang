@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Result, PromptResult, StreamChunk } from "smoltalk";
 import type * as smoltalk from "smoltalk";
 import { AgencyFunction } from "./agencyFunction.js";
+import { mcpToolToAgencyFunction, type McpTool } from "./mcpTool.js";
 import { DeterministicClient, type LLMMock } from "./deterministicClient.js";
 import type { EmbedConfig, EmbedResult, LLMClient, PromptConfig } from "./llmClient.js";
 import { RuntimeContext } from "./state/context.js";
@@ -101,30 +102,22 @@ export function pingTool(): { ping: AgencyFunction; runs: () => number } {
   return { ping, runs: () => count };
 }
 
-/** A tool shaped like the ones packages/mcp/src/toolAdapter.ts makes: its
- *  schema is plain JSON Schema, and none of its parameters has a default. */
-export function mcpShapedTool(write: (args: unknown[]) => string): AgencyFunction {
-  const inputSchema = {
-    type: "object",
-    properties: { path: { type: "string" }, content: { type: "string" } },
-    required: ["path"],
-  };
-  return new AgencyFunction({
+/** An MCP tool, `files__write`, built by the same adapter as a real one:
+ *  `path` is required and `content` is optional. `write` sees each call's
+ *  arguments. */
+export function mcpShapedTool(write: (args: Record<string, unknown>) => string): AgencyFunction {
+  const tool: McpTool = {
     name: "files__write",
-    module: "mcp:files",
-    fn: (_run: unknown, ...args: unknown[]) => write(args),
-    params: Object.keys(inputSchema.properties).map((name) => ({
-      name,
-      hasDefault: false,
-      defaultValue: undefined,
-      variadic: false,
-    })),
-    toolDefinition: {
-      name: "files__write",
-      description: "Write a file.",
-      schema: { ...inputSchema, toJSONSchema: () => inputSchema } as any,
+    description: "Write a file.",
+    serverName: "files",
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string" }, content: { type: "string" } },
+      required: ["path"],
     },
-  });
+    __mcpTool: true,
+  };
+  return mcpToolToAgencyFunction(tool, async (_server, _tool, args) => write(args));
 }
 
 /** A tool whose one parameter is optional, so it runs with no arguments.

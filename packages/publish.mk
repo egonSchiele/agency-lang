@@ -1,4 +1,4 @@
-# The publish target for kokoro, lora, whisper-local and tesseract-local.
+# The publish target for kokoro, lora, mcp, whisper-local and tesseract-local.
 # Each one's makefile includes this file; publish.sh does the work. See
 # "Publishing a package" in agency-lang/docs/dev/stdlib/published-packages.md.
 #

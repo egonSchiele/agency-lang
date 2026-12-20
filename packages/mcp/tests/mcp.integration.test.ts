@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { McpManager } from "../src/mcpManager.js";
-import { mcpToolToAgencyFunction } from "../src/toolAdapter.js";
+import { mcpToolToAgencyFunction } from "../src/mcp.js";
 import { inTestFrame } from "./testFrame.js";
 import path from "path";
 import { fileURLToPath } from "url";

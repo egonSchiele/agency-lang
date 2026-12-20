@@ -80,21 +80,4 @@ describe.skipIf(!BUILT)("mcpBridge <-> @agency-lang/mcp contract", () => {
     await bridge.cancelLogin("no-such-server");
     await bridge.disconnectServer("no-such-server");
   });
-
-  it("mcpToolToAgencyFunction is callable and yields an AgencyFunction", async () => {
-    const calls: string[] = [];
-    const tool = {
-      name: "srv__do",
-      description: "d",
-      serverName: "srv",
-      inputSchema: { type: "object", properties: {} },
-      __mcpTool: true,
-    };
-    const fn = await bridge.mcpToolToAgencyFunction(tool as any, async (s: string, t: string) => {
-      calls.push(`${s}/${t}`);
-      return "ok";
-    });
-    expect(typeof (fn as any).invoke).toBe("function");
-    expect((fn as any).name).toBe("srv__do");
-  });
 });

@@ -1,9 +1,15 @@
 import { createRequire } from "node:module";
 import { McpManager, type ServerRecord } from "./mcpManager.js";
-import { mcpToolToAgencyFunction } from "./toolAdapter.js";
 import { readMcpConfig } from "./configReader.js";
 import type { McpServerConfig, McpTool } from "./types.js";
-import { success, failure, registerGlobalHook, type ResultValue } from "agency-lang/runtime";
+import {
+  success,
+  failure,
+  mcpToolToAgencyFunction,
+  registerGlobalHook,
+  type McpCallTool,
+  type ResultValue,
+} from "agency-lang/runtime";
 
 let singleton: McpManager | null = null;
 let cleanupRegistered = false;
@@ -16,7 +22,7 @@ export type McpRawOptions = {
 
 export type McpRawResult = {
   tools: McpTool[];
-  callTool: (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+  callTool: CallTool;
 };
 
 function getManager(
@@ -78,7 +84,7 @@ export async function mcp(
   }
 
   const tools = result.value;
-  const agencyFunctions = tools.map((tool: any) =>
+  const agencyFunctions = tools.map((tool: McpTool) =>
     mcpToolToAgencyFunction(tool, (sn, tn, args) =>
       manager.callTool(sn, tn, args),
     ),
@@ -113,7 +119,8 @@ export async function mcpRaw(
   return success(value);
 }
 
-export type CallTool = (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+/** Kept under this name for programs that import it from the package. */
+export type CallTool = McpCallTool;
 
 /** A server's state, as the 0.0.6 exports return it. */
 export type ServerState =
@@ -268,7 +275,9 @@ export function markServerFailed(serverName: string, message: string): Promise<v
 }
 
 export { readMcpConfig, validateMcpServers } from "./configReader.js";
-export { mcpToolToAgencyFunction } from "./toolAdapter.js";
+// The adapter lives in agency-lang, which also uses it for `std::mcp`. It is
+// exported here for the callers that imported it from this package.
+export { mcpToolToAgencyFunction } from "agency-lang/runtime";
 
 export const MCP_PACKAGE_VERSION: string = (() => {
   // Resolve the package.json from BOTH src/mcp.ts (../package.json, vitest) and

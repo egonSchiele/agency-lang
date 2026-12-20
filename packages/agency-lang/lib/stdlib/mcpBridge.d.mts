@@ -4,41 +4,42 @@
 
 export type McpRawResultValue = {
   success: boolean;
-  value?: { tools: { name: string }[]; callTool: (server: string, tool: string, args: Record<string, unknown>) => Promise<string> };
+  value?: {
+    tools: McpTool[];
+    callTool: McpCallTool;
+  };
   error?: unknown;
 };
 
 export function mcpRaw(
   serverName: string,
-  options?: { config?: Record<string, unknown>; onOAuthRequired?: (data: unknown) => void | Promise<void> },
+  options?: {
+    config?: Record<string, unknown>;
+    onOAuthRequired?: (data: unknown) => void | Promise<void>;
+  },
 ): Promise<McpRawResultValue>;
 
 export function readProjectMcpConfig(cwd: string): Promise<Record<string, unknown>>;
 
-export function mcpToolToAgencyFunction(
-  tool: { name: string },
-  callTool: (server: string, tool: string, args: Record<string, unknown>) => Promise<string>,
-): Promise<unknown>;
-
 export function packageVersion(): Promise<string>;
 
 import type { ResultValue } from "../runtime/index.js";
+import type { McpCallTool, McpTool } from "../runtime/mcpTool.js";
 
-export function validateMcpServers(
-  servers: Record<string, unknown>,
-): Promise<ResultValue>;
-
-export type BridgeCallTool = (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+export function validateMcpServers(servers: Record<string, unknown>): Promise<ResultValue>;
 
 export type BridgeServerState =
-  | { status: "connected"; tools: { name: string; description?: string }[]; callTool: BridgeCallTool }
+  | { status: "connected"; tools: McpTool[]; callTool: McpCallTool }
   | { status: "needsLogin" }
   | { status: "failed"; message: string };
 
 type ConfigOption = { config: Record<string, unknown> };
 type BridgeFailed = { status: "failed"; message: string };
 
-export function connectServer(serverName: string, options: ConfigOption): Promise<BridgeServerState>;
+export function connectServer(
+  serverName: string,
+  options: ConfigOption,
+): Promise<BridgeServerState>;
 export function serverStates(): Promise<Record<string, BridgeServerState>>;
 export function startLogin(
   serverName: string,

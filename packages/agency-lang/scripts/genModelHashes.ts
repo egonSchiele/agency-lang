@@ -16,18 +16,20 @@ export function parseHfUri(uri: string): { user: string; repo: string; quant: st
   return { user: m[1], repo: m[2], quant: m[3] };
 }
 
-/** One file in a Hugging Face repo. `file` may include a subfolder. */
-export type HfFile = { user: string; repo: string; file: string };
+/** One file in a Hugging Face repo. `file` may include a subfolder.
+ *  `revision` is the branch or commit to read it from. */
+export type HfFile = { user: string; repo: string; file: string; revision: string };
 
 /** Split `hf:user/repo/file.gguf` (the file form, used where a quant tag
- *  matches more than one file). The file may sit in a subfolder. Returns
- *  null for any other URI. */
+ *  matches more than one file). The file may sit in a subfolder. A
+ *  `#<commit>` at the end pins the file to that commit; without one it is
+ *  the newest on `main`. Returns null for any other URI. */
 export function parseHfFileUri(uri: string): HfFile | null {
-  const match = /^hf:([^/:]+)\/([^/:]+)\/([^:]+\.gguf)$/.exec(uri);
+  const match = /^hf:([^/:]+)\/([^/:]+)\/([^:#]+\.gguf)(?:#([\w.-]+))?$/.exec(uri);
   if (!match) {
     return null;
   }
-  return { user: match[1], repo: match[2], file: match[3] };
+  return { user: match[1], repo: match[2], file: match[3], revision: match[4] ?? "main" };
 }
 
 /** The repo and the one file a curated URI names, or why there is none. */
@@ -45,7 +47,7 @@ async function pinnedFile(uri: string): Promise<HfFile | string> {
   if (!file) {
     return `not a single-file ${parsed.quant} gguf (sharded?)`;
   }
-  return { user: parsed.user, repo: parsed.repo, file };
+  return { user: parsed.user, repo: parsed.repo, file, revision: "main" };
 }
 
 /** The lone `.gguf` whose name contains `quant`; null if zero or many (a sharded
@@ -66,11 +68,11 @@ async function repoFiles(user: string, repo: string): Promise<string[]> {
  *  Uses `redirect: "manual"` because the header lives on huggingface.co's 302
  *  to the CDN, not the final CDN response. NEVER use `etag`/`x-xet-hash` (a
  *  different chunk hash). */
-async function fetchSha256(user: string, repo: string, file: string): Promise<string | null> {
+async function fetchSha256({ user, repo, file, revision }: HfFile): Promise<string | null> {
   // Encode per path segment so a subdir in `rfilename` (e.g. `gguf/model.gguf`)
   // keeps its slashes — `encodeURIComponent` on the whole path would break it.
   const encodedFile = file.split("/").map(encodeURIComponent).join("/");
-  const url = `https://huggingface.co/${user}/${repo}/resolve/main/${encodedFile}`;
+  const url = `https://huggingface.co/${user}/${repo}/resolve/${revision}/${encodedFile}`;
   const res = await fetch(url, { method: "HEAD", redirect: "manual" });
   const etag = res.headers.get("x-linked-etag");
   if (!etag) return null;
@@ -85,7 +87,7 @@ async function main(): Promise<void> {
       console.warn(`skip ${name}: ${target}`);
       continue;
     }
-    const sha = await fetchSha256(target.user, target.repo, target.file);
+    const sha = await fetchSha256(target);
     if (!sha) {
       console.warn(`skip ${name}: no X-Linked-ETag`);
       continue;

@@ -22,6 +22,13 @@ describe("genModelHashes helpers", () => {
       user: "prism-ml",
       repo: "Ternary-Bonsai-2.5-27B-GGUF",
       file: "Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+      revision: "main",
+    });
+    expect(parseHfFileUri("hf:user/repo/model.gguf#48991d10")).toEqual({
+      user: "user",
+      repo: "repo",
+      file: "model.gguf",
+      revision: "48991d10",
     });
     expect(parseHfFileUri("hf:user/repo/gguf/model.gguf")?.file).toBe("gguf/model.gguf");
     expect(parseHfFileUri("hf:unsloth/Qwen3.5-2B-GGUF:Q4_K_M")).toBeNull();

@@ -307,6 +307,11 @@ the fresh `sha256` values, and prints the lines to paste into
 so treat the script as the source of truth and the committed hashes as a
 snapshot.
 
+For a single-file model whose repo keeps replacing the file, name the commit
+at the end of the URI: `hf:org/repo/file.gguf#<commit>`. The download and the
+script then both use that commit, so a new upload cannot break the pin.
+`mistral-5-nano` does this.
+
 ### Sharded models are NOT verified yet
 
 `node-llama-cpp` handles two multi-part layouts: GGUF-split keeps the parts as

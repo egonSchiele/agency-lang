@@ -381,32 +381,33 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
   },
   // Mistral 5 Nano and Flash (Mistral names the repos NemoChonk). Mistral
   // trained the experts, which hold most of the weights, at 4 bits
-  // (MXFP4), so the MXFP4 file below is the whole model, not a reduced copy.
-  // llama.cpp added these models on 2026-12-17 (llama.cpp #35028), after
-  // its newest release. So they run only under `agency local serve`, which
-  // starts the user's own llama-server (see `chooseLlamaServer` in
-  // `lib/cli/llamaServer.ts`), built from llama.cpp main:
+  // (MXFP4). The Nano file keeps them as they are and stores the other
+  // weights at 8 bits.
   //
-  //   AGENCY_LLAMA_SERVER=~/src/llama.cpp/build/bin/llama-server \
-  //     agency local serve mistral-5-nano
-  //
+  // `agency local serve` can run them, because it starts the user's own
+  // llama-server (see `chooseLlamaServer` in `lib/cli/llamaServer.ts`).
+  // That has to be b13450 or later, which has llama.cpp #35028 and #35052.
   // `agency run --local` and `agency agent --local` load a GGUF model in
   // process with smoltalk-llama-cpp's bundled llama.cpp, which cannot load
-  // them yet. The repo also holds an image-input file (`mmproj-…`) that
-  // these entries do not download. The license is the same for both: see
-  // the description.
+  // them yet. The repos also hold an image-input file (`mmproj-…`) and a
+  // draft model for faster decoding (`mtp-…`), which these entries do not
+  // download. The license is the same for both: see the description.
+  //
+  // `#48991d10…` pins Nano to one commit of the repo. ggml-org replaced
+  // this file three times in its first two days, and each new file fails
+  // the sha256 check of the one before it.
   "mistral-5-nano": {
     backend: "llama-cpp",
-    uri: "hf:ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+    uri: "hf:ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf#48991d10ec5bf9742ac5f36964b3109b393728db",
     params: "95B (A7B)",
-    sizeBytes: 59897383776,
+    sizeBytes: 53382640032,
     kind: "chat",
     tags: [],
     contextWindow: 1048576,
     license: "mistral-5-ecosystem-open-weight-license",
     description:
-      "Mistral 5 Nano preview, 7B active; this 4-bit file is the full model. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
-    sha256: "52fdf74c8b99e85edf99ba063331668c2001119cc6b1c3d505ac723499928115",
+      "Mistral 5 Nano preview, 7B active, with the experts at the 4 bits they were trained at. Runs only under `agency local serve` with llama-server b13450 or later; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+    sha256: "6df4f05d9a7baabed209a5b935de5c5fe4770665915a1c1b07f1fa04f617da7b",
     sampling: { temperature: 1.0, topP: 1.0 },
   },
   // The next five entries are split across several files, so they carry no
@@ -446,21 +447,22 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     license: "mit",
     description: "glm-5.3-flash at 3 bits, for a machine the 4-bit build does not fit.",
   },
-  // The 2-bit (IQ2_M) build, because the native 4-bit one (255 GB) does not
-  // fit in a 256 GB Mac. IQ2_M squeezes the experts below the 4 bits they
-  // were trained at; the rest of the model stays at 8 bits. See the
-  // comment above `mistral-5-nano` for how to run it.
+  // The Q2_K build, because the native 4-bit one (233 GB) leaves a 256 GB
+  // Mac no room for anything else. Half of each expert's weights are cut to
+  // 2 bits and the other half stay at the 4 bits they were trained at. See
+  // the comment above `mistral-5-nano` for how to run it. It is not pinned
+  // to a commit: with no sha256, a replaced file does not fail the download.
   "mistral-5-flash-2bit": {
     backend: "llama-cpp",
-    uri: "hf:ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF:IQ2_M",
+    uri: "hf:ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF:Q2_K",
     params: "422B (A24B)",
-    sizeBytes: 157710213280,
+    sizeBytes: 192123067488,
     kind: "chat",
     tags: [],
     contextWindow: 1048576,
     license: "mistral-5-ecosystem-open-weight-license",
     description:
-      "Mistral 5 Flash preview at 2 bits, 24B active, at some cost in quality. Runs only under `agency local serve` with a llama-server built from llama.cpp after 2026-12-17; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+      "Mistral 5 Flash preview, 24B active, with half its expert weights cut to 2 bits, at some cost in quality. A 192 GB download. Runs only under `agency local serve` with llama-server b13450 or later; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
     sampling: { temperature: 1.0, topP: 1.0 },
   },
   "glm-5.3-flash": {

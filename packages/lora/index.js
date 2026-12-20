@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { _planTraining, _train, _loraInfo } from "./dist/src/agency.js";
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js";
 import { dirname, basename } from "agency-lang/stdlib/path.js";
@@ -83,7 +83,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-6-luna",
+    model: "gpt-5-mini",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -147,7 +147,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "2e46e97cfb0d7e6530163989b08b0ec81382f61132cce30f66cd8c45b9ea019d");
+__registerModuleFingerprint("index.agency", "f0fb85fe1b1647d8388ae912ede3ff7cc4b7df4cecf08eff49d5781f8dbd8d6c");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -156,7 +156,6 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
-__registerTool(_invokeOffered);
 __registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
@@ -265,6 +264,7 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
     sampleEvery = __stack.args["sampleEvery"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "trainLora", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -382,7 +382,7 @@ async function __trainLora_impl(__run, imagesDir, trigger, base, outPath, steps 
             "estimatedMinutes": __stack.locals.plan.value.estimatedMinutes
           }, "./index.agency");
           if (isRejected(__handlerResult)) {
-            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.getResultCheckpoint() }));
+            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.checkpoints.get(__resultCheckpointId) }));
             return;
           }
           if (!isApproved(__handlerResult)) {
@@ -576,6 +576,7 @@ async function __loraInfo_impl(__run, path2) {
     path2 = __stack.args["path"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "loraInfo", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -678,7 +679,7 @@ async function __loraInfo_impl(__run, path2) {
             "filename": __stack.locals.__hoist_2
           }, "./index.agency");
           if (isRejected(__handlerResult)) {
-            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.getResultCheckpoint() }));
+            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.checkpoints.get(__resultCheckpointId) }));
             return;
           }
           if (!isApproved(__handlerResult)) {
@@ -774,7 +775,6 @@ const loraInfo = __AgencyFunction.create({
     idempotent: true
   }
 }, __toolRegistry);
-const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:trainLora": { "1": { "line": 126, "col": 2 }, "2": { "line": 127, "col": 6 }, "3": { "line": 127, "col": 2 }, "4": { "line": 133, "col": 12 }, "5": { "line": 134, "col": 17 }, "6": { "line": 130, "col": 2 }, "7": { "line": 138, "col": 2 }, "3.0": { "line": 128, "col": 4 } }, "index.agency:loraInfo": { "1": { "line": 149, "col": 2 }, "2": { "line": 150, "col": 6 }, "3": { "line": 150, "col": 2 }, "4": { "line": 154, "col": 9 }, "5": { "line": 155, "col": 14 }, "6": { "line": 153, "col": 2 }, "7": { "line": 157, "col": 2 }, "3.0": { "line": 151, "col": 4 } } };
 export {
@@ -786,7 +786,6 @@ export {
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
-  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,

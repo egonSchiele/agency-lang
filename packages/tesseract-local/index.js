@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd } from "agency-lang/stdlib/index.js";
 import { readText as readTextImpl } from "./dist/src/ocr.js";
 import { z } from "agency-lang/zod";
 import {
@@ -21,7 +21,6 @@ import {
   resumeFromCheckpoint as _resumeFromCheckpoint,
   resumeCliFromCheckpoint as _resumeCliFromCheckpoint,
   rewindFrom as _rewindFrom,
-  patchCheckpoint as _patchCheckpoint,
   runExportedFunction as _runExportedFunction,
   runExportedFunctionForServe as _runExportedFunctionForServe,
   runNodeForServe as _runNodeForServe,
@@ -34,20 +33,16 @@ import {
   runtimeFailure,
   isFailure,
   stampFailureBoundary,
-  __paramSchema,
-  __takeArgOverrides,
   AgencyFunction as __AgencyFunction,
   UNSET as __UNSET,
   __call,
   withChildRun as __withChildRun,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
-  defaultHost as __defaultHost,
-  path
+  defaultHost as __defaultHost
 } from "agency-lang/runtime";
 const __host = __defaultHost();
 const __dirname = __host.system.moduleDir(import.meta.url);
-const __sourceFile = path.join(__dirname, "index.agency");
 const __globalCtx = new RuntimeContext({
   statelogConfig: {
     host: "",
@@ -64,15 +59,13 @@ const __globalCtx = new RuntimeContext({
       openRouter: __host.settings.read("OPENROUTER_API_KEY") || "",
       deepInfra: __host.settings.read("DEEPINFRA_API_KEY") || "",
       liteLlm: __host.settings.read("LITELLM_API_KEY") || "",
-      openAiCompat: __host.settings.read("OPENAI_COMPAT_API_KEY") || "",
-      groq: __host.settings.read("GROQ_API_KEY") || "",
-      typesafe: __host.settings.read("TYPESAFE_API_KEY") || ""
+      openAiCompat: __host.settings.read("OPENAI_COMPAT_API_KEY") || ""
     },
     baseUrl: {
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-6-luna",
+    model: "gpt-5-mini",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -96,19 +89,17 @@ function propagate() {
 function pass() {
   return { type: "pass" };
 }
-const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
-const __resumeFromCheckpoint = (checkpoint2, overrides, edits) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits });
-const patchCheckpoint = (checkpoint2, edits) => _patchCheckpoint(checkpoint2, edits, __globalCtx.host.settings);
+const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, metadata: opts?.metadata });
+const __resumeFromCheckpoint = (checkpoint2, overrides) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint: checkpoint2, overrides });
 const __invokeFunction = (fn, namedArgs) => _runExportedFunction({ ctx: __globalCtx, fn, namedArgs, initializeGlobals: __initializeGlobals });
 const __invokeFunctionForServe = (fn, namedArgs, invocation) => _runExportedFunctionForServe({ ctx: __globalCtx, fn, namedArgs, invocation, initializeGlobals: __initializeGlobals });
 const __invokeNodeForServe = (nodeName, data, invocation) => _runNodeForServe({ ctx: __globalCtx, nodeName, data, invocation, initializeGlobals: __initializeGlobals });
-const __respondToInterruptsForServe = (interrupts, responses, opts) => _respondToInterruptsForServe({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
+const __respondToInterruptsForServe = (interrupts, responses, opts) => _respondToInterruptsForServe({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, metadata: opts?.metadata, invocation: opts?.invocation });
 const __setDebugger = (dbg) => {
   __globalCtx.debuggerState = dbg;
 };
-const __getDebugger = () => __globalCtx.debuggerState;
 const __setTraceFile = (filePath) => {
   __globalCtx.traceConfig.traceFile = filePath;
 };
@@ -136,17 +127,14 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "b032dae7d12df7ca302a27d19fa54255ba399657adaf028229313fc8c26f93e3");
+__registerModuleFingerprint("index.agency", "5ee1d4f3dc1fb2d79df00fb75949a709db71f41513b82e73603c06e9ad33b136");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
 __registerTool(sleep);
 __registerTool(saveDraft);
 __registerTool(_guard);
-__registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
-__registerTool(_invokeOffered);
-__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -171,7 +159,6 @@ __registerTool(flatten);
 __registerTool(setAgentCwd);
 __registerTool(getAgentCwd);
 __registerTool(applyAgentCwd);
-__registerTool(Call);
 async function __initializeGlobals(__run) {
   const __ctx = __run.ctx;
   if (__ctx.globals.isInitialized("index.agency")) {
@@ -190,7 +177,6 @@ async function __readText_impl(__run, filepath, language = __UNSET) {
   const __stack = __setupData.stack;
   const __step = __setupData.step;
   const __self = __setupData.self;
-  const __activation = __self;
   const __ctx = __run.ctx;
   let __forked;
   let __functionCompleted = false;
@@ -201,12 +187,21 @@ async function __readText_impl(__run, filepath, language = __UNSET) {
   let __funcStartTime = performance.now();
   __stack.args["filepath"] = filepath;
   __stack.args["language"] = language === __UNSET ? `eng` : language;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["filepath", "language"]);
-  if (__overridden !== void 0) {
-    filepath = __stack.args["filepath"];
-    language = __stack.args["language"];
-  }
+  __self.__destructiveRan = __self.__destructiveRan ?? false;
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "readText", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
+  if (__ctx._pendingArgOverrides?.moduleId === __stack.moduleId && __ctx._pendingArgOverrides?.scopeName === __stack.scopeName) {
+    const __overrides = __ctx._pendingArgOverrides.values;
+    __ctx._pendingArgOverrides = void 0;
+    if ("filepath" in __overrides) {
+      filepath = __overrides["filepath"];
+      __stack.args["filepath"] = filepath;
+    }
+    if ("language" in __overrides) {
+      language = __overrides["language"];
+      __stack.args["language"] = language;
+    }
+  }
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -214,7 +209,6 @@ async function __readText_impl(__run, filepath, language = __UNSET) {
       threads: __setupData.threads
     }, "its body", async (__run2) => {
       await runner.hook(0, __run2, async (__run3) => {
-        __activation.__destructiveRan = __activation.__destructiveRan ?? false;
         await callHook(__run3, {
           name: "onFunctionStart",
           data: {
@@ -238,7 +232,7 @@ async function __readText_impl(__run, filepath, language = __UNSET) {
     });
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false);
+        stampFailureBoundary(runner.haltResult, __self.__destructiveRan);
       }
       return runner.haltResult;
     }
@@ -263,12 +257,12 @@ async function __readText_impl(__run, filepath, language = __UNSET) {
     }
     return runtimeFailure(__error, {
       checkpoint: __run.ctx.getResultCheckpoint(),
-      destructiveRan: __activation.__destructiveRan,
+      destructiveRan: __self.__destructiveRan,
       functionName: "readText",
       args: __stack.args
     });
   } finally {
-    __run.stack.release(__stack);
+    __run.stack.pop();
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -283,7 +277,6 @@ async function __readText_impl(__run, filepath, language = __UNSET) {
 const readText = __AgencyFunction.create({
   name: "readText",
   module: "index.agency",
-  sourceFile: __sourceFile,
   fn: __readText_impl,
   params: [{
     name: "filepath",
@@ -304,22 +297,21 @@ const readText = __AgencyFunction.create({
     name: "readText",
     description: `Recognize the text in an image locally with Tesseract. Nothing is
   uploaded. Slower and less accurate than macOS Vision, but runs on any
-  platform.`,
-    schema: z.object({ "filepath": __paramSchema(z.string(), "Path to a PNG or JPEG image", null, false), "language": __paramSchema(z.string(), 'Tesseract language code; only "eng" ships today', '"eng"', true) })
+  platform.
+
+  @param filepath - Path to a PNG or JPEG image
+  @param language - Tesseract language code; only "eng" ships today`,
+    schema: z.object({ "filepath": z.string(), "language": z.string().nullable().describe("Default: eng") })
   },
-  exported: true,
-  returnSchema: () => z.string()
+  exported: true
 }, __toolRegistry);
-const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:readText": { "1": { "line": 37, "col": 2 } } };
 export {
   __getCheckpoints,
-  __getDebugger,
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
-  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,
@@ -333,7 +325,6 @@ export {
   isDebugger,
   isInterrupt,
   isPaused,
-  patchCheckpoint,
   readText,
   reject,
   respondToInterrupts,

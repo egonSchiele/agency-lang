@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { sendEmail as sendEmailImpl } from "./dist/src/email.js";
 import { z } from "agency-lang/zod";
 import {
@@ -35,6 +35,7 @@ import {
   isFailure,
   stampFailureBoundary,
   __tryCall,
+  __paramSchema,
   __takeArgOverrides,
   AgencyFunction as __AgencyFunction,
   UNSET as __UNSET,
@@ -42,10 +43,12 @@ import {
   withChildRun as __withChildRun,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
-  defaultHost as __defaultHost
+  defaultHost as __defaultHost,
+  path
 } from "agency-lang/runtime";
 const __host = __defaultHost();
 const __dirname = __host.system.moduleDir(import.meta.url);
+const __sourceFile = path.join(__dirname, "index.agency");
 const __globalCtx = new RuntimeContext({
   statelogConfig: {
     host: "",
@@ -70,7 +73,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-5-mini",
+    model: "gpt-6-luna",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -94,9 +97,9 @@ function propagate() {
 function pass() {
   return { type: "pass" };
 }
-const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
+const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
 const __resumeFromCheckpoint = (checkpoint2, overrides, edits) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits });
 const patchCheckpoint = (checkpoint2, edits) => _patchCheckpoint(checkpoint2, edits, __globalCtx.host.settings);
 const __invokeFunction = (fn, namedArgs) => _runExportedFunction({ ctx: __globalCtx, fn, namedArgs, initializeGlobals: __initializeGlobals });
@@ -134,7 +137,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "7c479749e3c8131c7bcec1f3c3e63197eb8d8e36348b2d107908381d994dd984");
+__registerModuleFingerprint("index.agency", "bb989f1fa438ffd90e8914f38ebdd91fb784c29b683f97d5b7e44d8b63530990");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -143,6 +146,8 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
+__registerTool(_invokeOffered);
+__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -225,7 +230,6 @@ async function __sendEmail_impl(__run, from, to, subject, html = __UNSET, text =
     pass2 = __stack.args["pass"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "sendEmail", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -316,7 +320,7 @@ async function __sendEmail_impl(__run, from, to, subject, html = __UNSET, text =
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -331,6 +335,7 @@ async function __sendEmail_impl(__run, from, to, subject, html = __UNSET, text =
 const sendEmail = __AgencyFunction.create({
   name: "sendEmail",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __sendEmail_impl,
   params: [{
     name: "from",
@@ -427,10 +432,12 @@ const sendEmail = __AgencyFunction.create({
   toolDefinition: {
     name: "sendEmail",
     description: `Send an email via SMTP using Nodemailer. Works with any email provider (Gmail, Outlook, Yahoo, self-hosted, etc). Requires SMTP_HOST env var or pass host directly. Authentication (SMTP_USER/SMTP_PASS) is optional. Set port to 0 for auto-detection (default 587). Secure is auto-detected from port and SMTP_SECURE env var when not explicitly set.`,
-    schema: z.object({ "from": z.string(), "to": z.string(), "subject": z.string(), "html": z.string().nullable().describe("Default: "), "text": z.string().nullable().describe("Default: "), "cc": z.string().nullable().describe("Default: "), "bcc": z.string().nullable().describe("Default: "), "replyTo": z.string().nullable().describe("Default: "), "host": z.string().nullable().describe("Default: "), "port": z.number().nullable().describe("Default: 0"), "secure": z.boolean().nullable().describe("Default: false"), "user": z.string().nullable().describe("Default: "), "pass": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "from": z.string(), "to": z.string(), "subject": z.string(), "html": __paramSchema(z.string(), null, '""', true), "text": __paramSchema(z.string(), null, '""', true), "cc": __paramSchema(z.string(), null, '""', true), "bcc": __paramSchema(z.string(), null, '""', true), "replyTo": __paramSchema(z.string(), null, '""', true), "host": __paramSchema(z.string(), null, '""', true), "port": __paramSchema(z.number(), null, "0", true), "secure": __paramSchema(z.boolean(), null, "false", true), "user": __paramSchema(z.string(), null, '""', true), "pass": __paramSchema(z.string(), null, '""', true) })
   },
-  exported: true
+  exported: true,
+  returnSchema: () => z.any()
 }, __toolRegistry);
+const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:sendEmail": { "1": { "line": 47, "col": 2 } } };
 export {
@@ -439,6 +446,7 @@ export {
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
+  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,

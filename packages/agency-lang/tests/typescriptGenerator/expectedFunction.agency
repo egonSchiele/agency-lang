@@ -1,0 +1,19 @@
+expected def displayImage(path: string): Result<null> {
+  """
+  Show an image to the person.
+
+  @param path - The image file to show
+  """
+}
+
+expected def openUrl(url: string): Result<null> raises <app::open>
+
+expected def note(text: string): string {
+  return "kept ${text}"
+}
+
+node main() {
+  const shown = displayImage("/tmp/chart.png")
+  const opened = openUrl("https://example.com") with approve
+  return note("done")
+}

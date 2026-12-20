@@ -19,9 +19,12 @@ import {
   type HostSystem,
   type HostTerminal,
   type MakeHostArgs,
+  type HostFunctions,
 } from "./host.js";
 
 export type BrowserHostOptions = {
+  /** The functions this host provides to `expected def` declarations. */
+  functions?: HostFunctions;
   /** Defaults to the browser's row in `PLATFORM_CAPABILITIES`. */
   capabilities?: Capability[];
   /** The variables `env.get` and `settings.read` answer from: the API
@@ -45,6 +48,7 @@ export function browserHost(options: BrowserHostOptions = {}): Host {
     capabilities: options.capabilities ?? [...PLATFORM_CAPABILITIES.browser],
     onUse: options.onUse,
     onCallable: options.onCallable,
+    functions: options.functions,
     parts: {
       network: { fetch: options.fetch ?? ((input, init) => globalThis.fetch(input, init)) },
       env: browserEnv(variables),

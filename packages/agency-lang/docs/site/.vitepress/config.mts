@@ -232,6 +232,7 @@ export default defineConfig({
               link: "/guide/cross-thread-context",
             },
             { text: "Capabilities", link: "/guide/capabilities" },
+            { text: "Expected Functions", link: "/guide/expected-functions" },
           ],
         },
       ],

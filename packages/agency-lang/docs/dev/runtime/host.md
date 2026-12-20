@@ -51,6 +51,20 @@ On Node both read `process.env`. The difference is who asks.
 
 `print` goes through `terminal.print(values)`, which takes the values: `nodeHost` hands them to `console.log`, so an object prints the way Node prints it, and that is the text the stdlib's tests compare. `input` goes through `terminal.readLine(prompt, signal)`, which gives up the read when the signal aborts. `writeOut` and `writeErr` write raw text for the stdlib functions that write to standard output or standard error. `readAll` is everything on standard input until it ends, for `readStdin`. `size()` is the width and height in cells, or null when standard output is not a terminal, and `supportsColor()` says whether to write ANSI colour: on Node, no when `NO_COLOR` is set, yes when `FORCE_COLOR` is set to anything but an empty string, `0`, or `false`, and otherwise yes when standard output is a terminal. The layout viewport, `ttyColor`, and every `"auto"` colour setting read those two.
 
+### Host functions
+
+`host.functions` is a table of functions the app provides to Agency code, by name:
+
+```ts
+const host = nodeHost({
+  functions: {
+    displayImage: { run: async ({ path }) => null },
+  },
+});
+```
+
+Agency code declares one with `expected def displayImage(path: string): Result<null>` and calls it like any function. A function can carry a `gate`, an effect and a message, and the runtime raises that interrupt before each call. `nodeHost`, `browserHost`, and `memoryHost` all take `functions` and hand it to `makeHost`. A host given none has an empty table. It is not a capability part: no capability names it, and a program that needs a function the host lacks is refused before it starts. `docs/dev/language/expected-functions.md` has the rest.
+
 ## `makeHost` builds every host
 
 ```ts

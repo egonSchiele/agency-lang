@@ -1,0 +1,113 @@
+---
+name: Expected functions
+description: How Agency code declares a function it expects the host app to provide with `expected def`, and how the app provides it from TypeScript.
+---
+
+# Expected functions
+
+An app that runs Agency code can offer it functions of its own. The Agency code says which ones it expects:
+
+```ts
+expected def displayImage(path: string): Result<null>
+
+export def showChart(data: number[]): Result<null> {
+  return displayImage("/tmp/chart.png")
+}
+```
+
+The app provides them when it starts a run:
+
+```ts
+import { nodeHost } from "agency-lang/runtime";
+import { main } from "./charts.js";
+
+const host = nodeHost({
+  functions: {
+    displayImage: {
+      run: async ({ path }) => {
+        await appWindow.showImage(path);
+        return null;
+      },
+    },
+  },
+});
+
+const result = await main({ host });
+```
+
+The two sides are matched by name. `run` gets the call's arguments by parameter name.
+
+## What the app writes
+
+- **Check the arguments.** Agency does not check them against the declaration, so `run` should.
+- **Return a plain value, and throw on an error.** A thrown error becomes a failure in the Agency code. When the declaration returns a `Result`, the value comes back wrapped in a success.
+- **Use JSON values.** The arguments and the returned value are copied through JSON.
+- **Pass the host again on a resume.** A resume does not remember it:
+
+  ```ts
+  await respondToInterrupts(result.data, responses, { invocation: { host } });
+  ```
+
+## An expected function is an ordinary function
+
+Apart from its body, an expected function is a `def`. You can export it, mark it `destructive`, and pass it to a model as a tool. Its tool description comes from a docstring:
+
+```ts
+expected def displayImage(path: string): Result<null> {
+  """
+  Show an image to the person.
+
+  @param path - The image file to show
+  """
+}
+```
+
+## Required and optional
+
+A declaration with no body, or with only a docstring, is required. A program with a required function does not start on a host that lacks it:
+
+```
+MissingHostFunctionError: This program needs the host function displayImage, which the node host does not provide. displayImage is declared in tools/charts.agency.
+```
+
+Give the function a body to make it optional. The body runs when the host does not provide the function:
+
+```ts
+expected def displayImage(path: string): Result<null> {
+  print("Image saved at ${path}")
+  return success(null)
+}
+```
+
+`agency run`, `agency debug`, `agency test`, and `agency serve` provide no functions. They refuse a program with a required function and run every fallback body.
+
+## Asking for approval before a call
+
+The app decides which functions need approval. It gives the function a gate:
+
+```ts
+openUrl: {
+  gate: { effect: "app::openUrl", message: "Open this page?" },
+  run: async ({ url }) => { ... },
+}
+```
+
+Before each call, Agency raises an [interrupt](/guide/interrupts) with that effect and message. The interrupt's data is the call's arguments, so a [policy](/guide/policies) can match on them:
+
+```json
+{
+  "app::openUrl": [
+    { "match": { "url": "https://github.com/*" }, "action": "approve" }
+  ]
+}
+```
+
+The declaration has to list the effect:
+
+```ts
+expected def openUrl(url: string): Result<null> raises <app::openUrl>
+```
+
+- The listed effects count as the function's own [effects](/guide/effects-and-raises), so a caller marked `raises <>` cannot call it.
+- A call is refused when the host's gate uses an effect the declaration does not list. It is never made without the interrupt.
+- List effects by name. An effect set's name or `<*>` is refused here.

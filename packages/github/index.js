@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { createBranch as createBranchImpl } from "./dist/src/branches.js";
 import { deleteBranch as deleteBranchImpl } from "./dist/src/branches.js";
 import { branchExists as branchExistsImpl } from "./dist/src/branches.js";
@@ -46,6 +46,7 @@ import {
   runtimeFailure,
   isFailure,
   stampFailureBoundary,
+  __paramSchema,
   __takeArgOverrides,
   AgencyFunction as __AgencyFunction,
   UNSET as __UNSET,
@@ -53,10 +54,12 @@ import {
   withChildRun as __withChildRun,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
-  defaultHost as __defaultHost
+  defaultHost as __defaultHost,
+  path
 } from "agency-lang/runtime";
 const __host = __defaultHost();
 const __dirname = __host.system.moduleDir(import.meta.url);
+const __sourceFile = path.join(__dirname, "index.agency");
 const __globalCtx = new RuntimeContext({
   statelogConfig: {
     host: "",
@@ -81,7 +84,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-5-mini",
+    model: "gpt-6-luna",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -105,9 +108,9 @@ function propagate() {
 function pass() {
   return { type: "pass" };
 }
-const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
+const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
 const __resumeFromCheckpoint = (checkpoint2, overrides, edits) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits });
 const patchCheckpoint = (checkpoint2, edits) => _patchCheckpoint(checkpoint2, edits, __globalCtx.host.settings);
 const __invokeFunction = (fn, namedArgs) => _runExportedFunction({ ctx: __globalCtx, fn, namedArgs, initializeGlobals: __initializeGlobals });
@@ -145,7 +148,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "ec5671947eadbdfdfb6fe83b5a3ac265a49513e59a6d3ebca6714dc64f85d747");
+__registerModuleFingerprint("index.agency", "4eb45b615d020d43f6bc39ee08a85215a261bda18a48f3359b4c838d2e76d195");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -154,6 +157,8 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
+__registerTool(_invokeOffered);
+__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -220,7 +225,6 @@ async function __createBranch_impl(__run, name, from = __UNSET, owner = __UNSET,
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "createBranch", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -291,7 +295,7 @@ async function __createBranch_impl(__run, name, from = __UNSET, owner = __UNSET,
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -306,6 +310,7 @@ async function __createBranch_impl(__run, name, from = __UNSET, owner = __UNSET,
 const createBranch = __AgencyFunction.create({
   name: "createBranch",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __createBranch_impl,
   params: [{
     name: "name",
@@ -346,7 +351,7 @@ const createBranch = __AgencyFunction.create({
   toolDefinition: {
     name: "createBranch",
     description: "No description provided.",
-    schema: z.object({ "name": z.string(), "from": z.string().nullable().describe("Default: "), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "name": z.string(), "from": __paramSchema(z.string(), null, '""', true), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -376,7 +381,6 @@ async function __deleteBranch_impl(__run, name, owner = __UNSET, repo = __UNSET,
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "deleteBranch", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -445,7 +449,7 @@ async function __deleteBranch_impl(__run, name, owner = __UNSET, repo = __UNSET,
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -460,6 +464,7 @@ async function __deleteBranch_impl(__run, name, owner = __UNSET, repo = __UNSET,
 const deleteBranch = __AgencyFunction.create({
   name: "deleteBranch",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __deleteBranch_impl,
   params: [{
     name: "name",
@@ -493,7 +498,7 @@ const deleteBranch = __AgencyFunction.create({
   toolDefinition: {
     name: "deleteBranch",
     description: "No description provided.",
-    schema: z.object({ "name": z.string(), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "name": z.string(), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -523,7 +528,6 @@ async function __branchExists_impl(__run, name, owner = __UNSET, repo = __UNSET,
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "branchExists", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -592,7 +596,7 @@ async function __branchExists_impl(__run, name, owner = __UNSET, repo = __UNSET,
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -607,6 +611,7 @@ async function __branchExists_impl(__run, name, owner = __UNSET, repo = __UNSET,
 const branchExists = __AgencyFunction.create({
   name: "branchExists",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __branchExists_impl,
   params: [{
     name: "name",
@@ -640,7 +645,7 @@ const branchExists = __AgencyFunction.create({
   toolDefinition: {
     name: "branchExists",
     description: "No description provided.",
-    schema: z.object({ "name": z.string(), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "name": z.string(), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -674,7 +679,6 @@ async function __commitFiles_impl(__run, message, files = __UNSET, authorName = 
     branch = __stack.args["branch"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "commitFiles", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -747,7 +751,7 @@ async function __commitFiles_impl(__run, message, files = __UNSET, authorName = 
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -762,6 +766,7 @@ async function __commitFiles_impl(__run, message, files = __UNSET, authorName = 
 const commitFiles = __AgencyFunction.create({
   name: "commitFiles",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __commitFiles_impl,
   params: [{
     name: "message",
@@ -809,7 +814,7 @@ const commitFiles = __AgencyFunction.create({
   toolDefinition: {
     name: "commitFiles",
     description: "No description provided.",
-    schema: z.object({ "message": z.string(), "files": z.array(z.string()).nullable().describe("Default: []"), "authorName": z.string().nullable().describe("Default: "), "authorEmail": z.string().nullable().describe("Default: "), "push": z.boolean().nullable().describe("Default: true"), "branch": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "message": z.string(), "files": __paramSchema(z.array(z.string()), null, "[]", true), "authorName": __paramSchema(z.string(), null, '""', true), "authorEmail": __paramSchema(z.string(), null, '""', true), "push": __paramSchema(z.boolean(), null, "true", true), "branch": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -849,7 +854,6 @@ async function __openPullRequest_impl(__run, title, body, head2, base = __UNSET,
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "openPullRequest", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -928,7 +932,7 @@ async function __openPullRequest_impl(__run, title, body, head2, base = __UNSET,
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -943,6 +947,7 @@ async function __openPullRequest_impl(__run, title, body, head2, base = __UNSET,
 const openPullRequest = __AgencyFunction.create({
   name: "openPullRequest",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __openPullRequest_impl,
   params: [{
     name: "title",
@@ -1011,7 +1016,7 @@ const openPullRequest = __AgencyFunction.create({
   toolDefinition: {
     name: "openPullRequest",
     description: "No description provided.",
-    schema: z.object({ "title": z.string(), "body": z.string(), "head": z.string(), "base": z.string().nullable().describe("Default: "), "draft": z.boolean().nullable().describe("Default: false"), "labels": z.array(z.string()).nullable().describe("Default: []"), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "title": z.string(), "body": z.string(), "head": z.string(), "base": __paramSchema(z.string(), null, '""', true), "draft": __paramSchema(z.boolean(), null, "false", true), "labels": __paramSchema(z.array(z.string()), null, "[]", true), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -1045,7 +1050,6 @@ async function __listPullRequests_impl(__run, state = __UNSET, base = __UNSET, h
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "listPullRequests", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -1118,7 +1122,7 @@ async function __listPullRequests_impl(__run, state = __UNSET, base = __UNSET, h
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -1133,6 +1137,7 @@ async function __listPullRequests_impl(__run, state = __UNSET, base = __UNSET, h
 const listPullRequests = __AgencyFunction.create({
   name: "listPullRequests",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __listPullRequests_impl,
   params: [{
     name: "state",
@@ -1180,7 +1185,7 @@ const listPullRequests = __AgencyFunction.create({
   toolDefinition: {
     name: "listPullRequests",
     description: "No description provided.",
-    schema: z.object({ "state": z.string().nullable().describe("Default: open"), "base": z.string().nullable().describe("Default: "), "head": z.string().nullable().describe("Default: "), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "state": __paramSchema(z.string(), null, '"open"', true), "base": __paramSchema(z.string(), null, '""', true), "head": __paramSchema(z.string(), null, '""', true), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -1212,7 +1217,6 @@ async function __commentOnPullRequest_impl(__run, number, body, owner = __UNSET,
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "commentOnPullRequest", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -1283,7 +1287,7 @@ async function __commentOnPullRequest_impl(__run, number, body, owner = __UNSET,
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -1298,6 +1302,7 @@ async function __commentOnPullRequest_impl(__run, number, body, owner = __UNSET,
 const commentOnPullRequest = __AgencyFunction.create({
   name: "commentOnPullRequest",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __commentOnPullRequest_impl,
   params: [{
     name: "number",
@@ -1338,7 +1343,7 @@ const commentOnPullRequest = __AgencyFunction.create({
   toolDefinition: {
     name: "commentOnPullRequest",
     description: "No description provided.",
-    schema: z.object({ "number": z.number(), "body": z.string(), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "number": z.number(), "body": z.string(), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -1370,7 +1375,6 @@ async function __addLabel_impl(__run, number, labels, owner = __UNSET, repo = __
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "addLabel", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -1441,7 +1445,7 @@ async function __addLabel_impl(__run, number, labels, owner = __UNSET, repo = __
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -1456,6 +1460,7 @@ async function __addLabel_impl(__run, number, labels, owner = __UNSET, repo = __
 const addLabel = __AgencyFunction.create({
   name: "addLabel",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __addLabel_impl,
   params: [{
     name: "number",
@@ -1496,7 +1501,7 @@ const addLabel = __AgencyFunction.create({
   toolDefinition: {
     name: "addLabel",
     description: "No description provided.",
-    schema: z.object({ "number": z.number(), "labels": z.array(z.string()), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "number": z.number(), "labels": z.array(z.string()), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -1530,7 +1535,6 @@ async function __requestReview_impl(__run, number, reviewers = __UNSET, teamRevi
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "requestReview", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -1603,7 +1607,7 @@ async function __requestReview_impl(__run, number, reviewers = __UNSET, teamRevi
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -1618,6 +1622,7 @@ async function __requestReview_impl(__run, number, reviewers = __UNSET, teamRevi
 const requestReview = __AgencyFunction.create({
   name: "requestReview",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __requestReview_impl,
   params: [{
     name: "number",
@@ -1665,7 +1670,7 @@ const requestReview = __AgencyFunction.create({
   toolDefinition: {
     name: "requestReview",
     description: "No description provided.",
-    schema: z.object({ "number": z.number(), "reviewers": z.array(z.string()).nullable().describe("Default: []"), "teamReviewers": z.array(z.string()).nullable().describe("Default: []"), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "number": z.number(), "reviewers": __paramSchema(z.array(z.string()), null, "[]", true), "teamReviewers": __paramSchema(z.array(z.string()), null, "[]", true), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -1697,7 +1702,6 @@ async function __listIssues_impl(__run, state = __UNSET, labels = __UNSET, owner
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "listIssues", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -1768,7 +1772,7 @@ async function __listIssues_impl(__run, state = __UNSET, labels = __UNSET, owner
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -1783,6 +1787,7 @@ async function __listIssues_impl(__run, state = __UNSET, labels = __UNSET, owner
 const listIssues = __AgencyFunction.create({
   name: "listIssues",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __listIssues_impl,
   params: [{
     name: "state",
@@ -1823,7 +1828,7 @@ const listIssues = __AgencyFunction.create({
   toolDefinition: {
     name: "listIssues",
     description: "No description provided.",
-    schema: z.object({ "state": z.string().nullable().describe("Default: open"), "labels": z.array(z.string()).nullable().describe("Default: []"), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "state": __paramSchema(z.string(), null, '"open"', true), "labels": __paramSchema(z.array(z.string()), null, "[]", true), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -1855,7 +1860,6 @@ async function __commentOnIssue_impl(__run, number, body, owner = __UNSET, repo 
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "commentOnIssue", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -1926,7 +1930,7 @@ async function __commentOnIssue_impl(__run, number, body, owner = __UNSET, repo 
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -1941,6 +1945,7 @@ async function __commentOnIssue_impl(__run, number, body, owner = __UNSET, repo 
 const commentOnIssue = __AgencyFunction.create({
   name: "commentOnIssue",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __commentOnIssue_impl,
   params: [{
     name: "number",
@@ -1981,7 +1986,7 @@ const commentOnIssue = __AgencyFunction.create({
   toolDefinition: {
     name: "commentOnIssue",
     description: "No description provided.",
-    schema: z.object({ "number": z.number(), "body": z.string(), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "number": z.number(), "body": z.string(), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -2015,7 +2020,6 @@ async function __createIssue_impl(__run, title, body, labels = __UNSET, owner = 
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "createIssue", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -2088,7 +2092,7 @@ async function __createIssue_impl(__run, title, body, labels = __UNSET, owner = 
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -2103,6 +2107,7 @@ async function __createIssue_impl(__run, title, body, labels = __UNSET, owner = 
 const createIssue = __AgencyFunction.create({
   name: "createIssue",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __createIssue_impl,
   params: [{
     name: "title",
@@ -2150,7 +2155,7 @@ const createIssue = __AgencyFunction.create({
   toolDefinition: {
     name: "createIssue",
     description: "No description provided.",
-    schema: z.object({ "title": z.string(), "body": z.string(), "labels": z.array(z.string()).nullable().describe("Default: []"), "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "title": z.string(), "body": z.string(), "labels": __paramSchema(z.array(z.string()), null, "[]", true), "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
@@ -2178,7 +2183,6 @@ async function __defaultBranch_impl(__run, owner = __UNSET, repo = __UNSET, toke
     token = __stack.args["token"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "defaultBranch", stack: __run.stack, threads: __setupData.threads });
-  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -2245,7 +2249,7 @@ async function __defaultBranch_impl(__run, owner = __UNSET, repo = __UNSET, toke
       args: __stack.args
     });
   } finally {
-    __run.stack.pop();
+    __run.stack.release(__stack);
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -2260,6 +2264,7 @@ async function __defaultBranch_impl(__run, owner = __UNSET, repo = __UNSET, toke
 const defaultBranch = __AgencyFunction.create({
   name: "defaultBranch",
   module: "index.agency",
+  sourceFile: __sourceFile,
   fn: __defaultBranch_impl,
   params: [{
     name: "owner",
@@ -2286,10 +2291,11 @@ const defaultBranch = __AgencyFunction.create({
   toolDefinition: {
     name: "defaultBranch",
     description: "No description provided.",
-    schema: z.object({ "owner": z.string().nullable().describe("Default: "), "repo": z.string().nullable().describe("Default: "), "token": z.string().nullable().describe("Default: ") })
+    schema: z.object({ "owner": __paramSchema(z.string(), null, '""', true), "repo": __paramSchema(z.string(), null, '""', true), "token": __paramSchema(z.string(), null, '""', true) })
   },
   exported: true
 }, __toolRegistry);
+const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:createBranch": { "1": { "line": 20, "col": 2 } }, "index.agency:deleteBranch": { "1": { "line": 25, "col": 2 } }, "index.agency:branchExists": { "1": { "line": 30, "col": 2 } }, "index.agency:commitFiles": { "1": { "line": 35, "col": 2 } }, "index.agency:openPullRequest": { "1": { "line": 47, "col": 2 } }, "index.agency:listPullRequests": { "1": { "line": 52, "col": 2 } }, "index.agency:commentOnPullRequest": { "1": { "line": 57, "col": 2 } }, "index.agency:addLabel": { "1": { "line": 62, "col": 2 } }, "index.agency:requestReview": { "1": { "line": 67, "col": 2 } }, "index.agency:listIssues": { "1": { "line": 72, "col": 2 } }, "index.agency:commentOnIssue": { "1": { "line": 77, "col": 2 } }, "index.agency:createIssue": { "1": { "line": 82, "col": 2 } }, "index.agency:defaultBranch": { "1": { "line": 87, "col": 2 } } };
 export {
@@ -2298,6 +2304,7 @@ export {
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
+  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,

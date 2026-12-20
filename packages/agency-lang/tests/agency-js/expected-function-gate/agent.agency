@@ -1,0 +1,6 @@
+// The host provides `openUrl`, and asks approval for it with `app::open`.
+expected def openUrl(url: string): Result<string> raises <app::open>
+
+node open(url: string) {
+  return openUrl(url)
+}

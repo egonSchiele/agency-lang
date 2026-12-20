@@ -23,6 +23,8 @@ import type {
 } from "./symbolTable.js";
 import { collectTypeAliasTags } from "./symbolTable.js";
 import type { Capability } from "./host/host.js";
+import type { RequiredHostFunction } from "./runtime/hostFunctions.js";
+import { moduleIdFor } from "./config/moduleId.js";
 import { walkNodes } from "./utils/node.js";
 import { functionContainsDestructiveBlock } from "./backends/functionContainsDestructiveBlock.js";
 import { resultTypeForValidation } from "./typeChecker/validation.js";
@@ -137,6 +139,11 @@ export type CompilationUnit = {
   /** Local names (defs + imports + re-exports) marked `destructive`. Read
    *  by codegen's `NameClassifier.isDestructiveCall` to track destructive
    *  execution. */
+  /** The expected functions this file's program cannot run without: its
+   *  own and those of every file it imports, each with the module that
+   *  declared it. Codegen bakes the list into the module's runtime
+   *  context. See docs/dev/language/expected-functions.md. */
+  requiredHostFunctions: RequiredHostFunction[];
   destructiveFunctions: Record<string, boolean>;
   /** Local names marked `idempotent`. Populated for symmetry with
    *  `destructiveFunctions`, but idempotent has NO codegen role today: the
@@ -219,6 +226,45 @@ function registerMarkers(
   }
 }
 
+/** Every required expected function among `declared`, as the runtime
+ *  reports a missing one. */
+function requiredFrom(
+  declared: { name: string; requiredFromHost?: boolean }[],
+  file: string,
+): RequiredHostFunction[] {
+  return declared
+    .filter((entry) => entry.requiredFromHost === true)
+    .map((entry) => ({ name: entry.name, file }));
+}
+
+/** The required expected functions of `fromFile` and of every file it
+ *  imports. The closure is taken from `fromFile` itself, because a table
+ *  handed down from an importing file holds that file's functions too. */
+function requiredHostFunctionsOf(
+  program: AgencyProgram,
+  symbolTable: SymbolTable | undefined,
+  fromFile: string | undefined,
+): RequiredHostFunction[] {
+  const closure = fromFile === undefined ? null : (symbolTable?.viewFrom(fromFile) ?? null);
+  if (closure === null) {
+    const own = program.nodes
+      .filter((node): node is FunctionDefinition => node.type === "function")
+      .map((node) => ({
+        name: declaredName(node.functionName),
+        requiredFromHost: node.requiredFromHost,
+      }));
+    return requiredFrom(own, fromFile === undefined ? "this file" : moduleIdFor(fromFile));
+  }
+  return closure.filePaths().flatMap((file) => {
+    const symbols = Object.values(closure.getFile(file) ?? {});
+    const functions = symbols.filter(
+      (symbol): symbol is FunctionSymbol =>
+        symbol.kind === "function" && symbol.reExportedFrom === undefined,
+    );
+    return requiredFrom(functions, moduleIdFor(file));
+  });
+}
+
 export function buildCompilationUnit(
   program: AgencyProgram,
   symbolTable?: SymbolTable,
@@ -233,10 +279,13 @@ export function buildCompilationUnit(
     importStatements: [],
     importedFunctions: {},
     jsImportedNames: {},
+    requiredHostFunctions: [],
     destructiveFunctions: {},
     idempotentFunctions: {},
     sourceText,
   };
+
+  unit.requiredHostFunctions = requiredHostFunctionsOf(program, symbolTable, fromFile);
 
   // Top-level pass: collect functions, graph nodes, imports.
   for (const node of program.nodes) {

@@ -301,6 +301,7 @@ export const FUNCTION_MARKER_KEYWORDS = [
   "idempotent",
   "handoff",
   "decorator",
+  "expected",
 ] as const;
 export type FunctionMarkerKeyword = (typeof FUNCTION_MARKER_KEYWORDS)[number];
 
@@ -323,6 +324,9 @@ export type FunctionMarkers = {
    *  record and the decorated body as a block, and only such a def may be
    *  named in a tag. See docs/dev/language/decorators.md. */
   decorator?: boolean;
+  /** Declared `expected def`: the host supplies the body. See
+   *  docs/dev/language/expected-functions.md. */
+  expected?: boolean;
 };
 
 /** The keywords set on `markers`, in print order. */
@@ -359,6 +363,12 @@ export type FunctionDefinition = BaseNode & {
   /** Declared effect set this function may raise (`raises <...>`).
    *  Absent = unconstrained (may raise anything). */
   raises?: VariableType;
+  /** Only on an `expected def` written with no braces at all, so the
+   *  formatter prints it back that way. */
+  noBody?: boolean;
+  /** Set by the expected-function lowering, which replaces the body: the
+   *  written body had no statement, so the host must provide the function. */
+  requiredFromHost?: boolean;
 };
 
 /** Where a call the decorator lowering synthesized came from: the decorator

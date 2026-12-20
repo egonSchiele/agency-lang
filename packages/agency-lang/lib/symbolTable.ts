@@ -59,6 +59,8 @@ export type FunctionSymbol = {
    *  everything it calls. See docs/dev/language/capabilities.md. */
   capabilities?: Capability[];
   reExportedFrom?: ReExportedFrom;
+  /** An `expected def` with no fallback body: the host must provide it. */
+  requiredFromHost?: boolean;
 };
 
 export type NodeSymbol = {
@@ -564,6 +566,7 @@ export function classifySymbols(program: AgencyProgram): FileSymbols {
           parameters: withDecoratorTypes(node),
           returnType: node.returnType ?? null,
           returnTypeValidated: node.returnTypeValidated,
+          requiredFromHost: node.requiredFromHost,
           interruptEffects: collectDirectInterruptEffects(
             declaredName(node.functionName),
             node.body,

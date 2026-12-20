@@ -25,6 +25,7 @@ import { AgencyConfig } from "./config/config.js";
 import { lowerPatterns, PatternLoweringError } from "./lowering/patternLowering.js";
 import { desugarComprehensionsInBody } from "./lowering/comprehensionDesugar.js";
 import { LoweringError } from "./lowering/loweringError.js";
+import { lowerExpectedFunctions } from "./lowering/expectedFunctionLowering.js";
 import render from "./templates/backends/agency/template.js";
 import { preludeImportLine } from "./prelude.js";
 import {
@@ -312,6 +313,10 @@ export function parseAgency(
         // into existing AST constructs. The format path opts out by passing
         // `lower: false` so it can print patterns back as patterns.
         result.result.nodes = lowerPatterns(result.result.nodes);
+
+        // Last, so a fallback body is already lowered when it moves into
+        // the else branch.
+        result.result.nodes = lowerExpectedFunctions(result.result.nodes);
       }
       return result;
     }

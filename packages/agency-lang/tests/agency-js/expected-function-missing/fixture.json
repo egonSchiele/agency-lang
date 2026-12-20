@@ -1,0 +1,12 @@
+{
+  "noFunctionsShow": "MissingHostFunctionError: This program needs the host function displayImage, which the node host does not provide. displayImage is declared in tests/agency-js/expected-function-missing/agent.agency.",
+  "noFunctionsKeep": "MissingHostFunctionError: This program needs the host function displayImage, which the node host does not provide. displayImage is declared in tests/agency-js/expected-function-missing/agent.agency.",
+  "shown": "shown /tmp/chart.png",
+  "fellBack": "kept hello",
+  "askedNobody": "nobody to ask",
+  "hostKept": "host kept hello",
+  "pausedAtTheGate": true,
+  "lostRequired": "MissingHostFunctionError: This program needs the host function displayImage, which the node host does not provide. displayImage is declared in tests/agency-js/expected-function-missing/agent.agency.",
+  "lostOptionalSucceeded": false,
+  "lostOptionalError": "This program needs the host function ask, which the node host does not provide."
+}

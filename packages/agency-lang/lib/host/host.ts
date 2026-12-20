@@ -7,6 +7,7 @@
 
 import type { Clock } from "../runtime/clock.js";
 import type { LogLevel } from "../logger.js";
+import type { InterruptSource } from "../runtime/interrupts.js";
 
 /** The seven things a host may lack or refuse. A function or node names
  *  the ones it needs with the `@capabilities(...)` tag, and the compiler
@@ -479,6 +480,35 @@ export type HostParts = {
   random: HostRandom;
 };
 
+/** The interrupt the runtime raises before each call of a host function.
+ *  Its data is the call's arguments by parameter name. */
+export type HostGate = {
+  effect: string;
+  message: string;
+};
+
+/** What a host function is told about one call. */
+export type HostCall = {
+  /** Aborted when the run is cancelled. */
+  signal: AbortSignal;
+  /** Where the call came from, with the meaning `from` has on an
+   *  interrupt. Null when this host's own program made the call. */
+  from: InterruptSource | null;
+};
+
+/** A function the host provides to Agency code that declared it with
+ *  `expected def`. `args` holds the call's arguments by parameter name, as
+ *  JSON values, and the function checks them itself. It returns a JSON
+ *  value and throws on an error. See
+ *  docs/dev/language/expected-functions.md. */
+export type HostFunction = {
+  run: (args: Record<string, unknown>, call: HostCall) => Promise<unknown> | unknown;
+  /** Absent means the call needs no approval. */
+  gate?: HostGate;
+};
+
+export type HostFunctions = Record<string, HostFunction>;
+
 export type Host = {
   /** Names the host in error messages: "node", "browser", "memory". */
   name: string;
@@ -496,6 +526,9 @@ export type Host = {
   settings: HostSettings;
   clock: Clock;
   random: HostRandom;
+  /** The functions this host provides to `expected def` declarations, by
+   *  name. Empty on a host that was given none. */
+  functions: HostFunctions;
 };
 
 /** The capability each capability part needs. A part not listed here
@@ -577,6 +610,8 @@ export type MakeHostArgs = {
    *  so a program cannot turn it on or point it somewhere by changing a
    *  setting at run time. */
   onCallable?: (event: CallableEvent) => void;
+  /** The host functions, by name. See `HostFunction`. */
+  functions?: HostFunctions;
 };
 
 /**
@@ -624,6 +659,7 @@ export function makeHost(args: MakeHostArgs): Host {
     settings: parts.settings,
     clock: parts.clock,
     random: parts.random,
+    functions: { ...args.functions },
   };
 }
 

@@ -1315,6 +1315,10 @@ export class AgencyGenerator {
     }
     prefixes.push(...markerKeywordsOf(node.markers), "def");
     const prefix = `${prefixes.join(" ")} ${declaredName(node.functionName)}`;
+    if (node.noBody) {
+      const declaration = this.indentStr(this.buildSignature(prefix, node, "", "source"));
+      return this.formatDocComment(node) + tags + declaration;
+    }
     const signature = this.buildSignature(prefix, node, " {", "source");
 
     let result = this.indentStr(`${signature}\n`);

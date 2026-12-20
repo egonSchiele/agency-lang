@@ -6,7 +6,7 @@ export type McpRawResultValue = {
   success: boolean;
   value?: {
     tools: McpTool[];
-    callTool: (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+    callTool: McpCallTool;
   };
   error?: unknown;
 };
@@ -24,18 +24,12 @@ export function readProjectMcpConfig(cwd: string): Promise<Record<string, unknow
 export function packageVersion(): Promise<string>;
 
 import type { ResultValue } from "../runtime/index.js";
-import type { McpTool } from "../runtime/mcpTool.js";
+import type { McpCallTool, McpTool } from "../runtime/mcpTool.js";
 
 export function validateMcpServers(servers: Record<string, unknown>): Promise<ResultValue>;
 
-export type BridgeCallTool = (
-  server: string,
-  tool: string,
-  args: Record<string, unknown>,
-) => Promise<string>;
-
 export type BridgeServerState =
-  | { status: "connected"; tools: McpTool[]; callTool: BridgeCallTool }
+  | { status: "connected"; tools: McpTool[]; callTool: McpCallTool }
   | { status: "needsLogin" }
   | { status: "failed"; message: string };
 

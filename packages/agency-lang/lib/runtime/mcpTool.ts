@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { AgencyFunction, type FuncParam } from "./agencyFunction.js";
+import { isPlainObject } from "../utils/isPlainObject.js";
 import { jsonSchemaTool, objectSchema, type ObjectSchema } from "./jsonSchemaTool.js";
 
 /** A tool as an MCP server lists it. `name` is `<server>__<tool>`. */
@@ -26,26 +27,51 @@ export type McpCallTool = (
 /** The keywords that say where a schema's shared types live and how to read them. */
 const SHARED_TYPE_KEYWORDS = ["$schema", "$defs", "definitions"];
 
-/** Whether a property's schema allows `null`. A `$ref` can point at the
- *  tool's shared types, so they go along. When zod cannot read the schema
- *  (it refuses `if`/`then`, for one) the answer is yes, so the server sees
- *  what the model wrote and can refuse it itself. */
+/** Keywords that can let `null` through, whatever the property's `type` says. */
+const MAY_ALLOW_NULL = [
+  "anyOf",
+  "oneOf",
+  "allOf",
+  "not",
+  "$ref",
+  "enum",
+  "const",
+  "if",
+  "nullable",
+];
+
+/** Whether a property's schema allows `null`. A plain one-word `type` other
+ *  than "null", such as `"string"`, does not, and most properties are like
+ *  that, so zod reads only the rest. The agent builds its MCP tools again on
+ *  every turn. A `$ref` can point at the tool's shared types, so they go
+ *  along when the property has one. When zod cannot read the schema (it
+ *  refuses `if`/`then`, for one) the answer is yes, so the server sees what
+ *  the model wrote and can refuse it itself. */
 function allowsNull(property: unknown, schema: ObjectSchema): boolean {
-  if (typeof property !== "object" || property === null) {
+  if (!isPlainObject(property)) {
     return true;
   }
-  const shared = Object.fromEntries(
-    SHARED_TYPE_KEYWORDS.filter((keyword) => schema[keyword] !== undefined).map((keyword) => [
-      keyword,
-      schema[keyword],
-    ]),
-  );
+  const plainType = typeof property.type === "string" && property.type !== "null";
+  if (plainType && !MAY_ALLOW_NULL.some((keyword) => keyword in property)) {
+    return false;
+  }
+  const shared = JSON.stringify(property).includes('"$ref"') ? sharedTypes(schema) : {};
   try {
     return z.fromJSONSchema({ ...shared, ...property } as never).safeParse(null).success;
   } catch {
     // An unreadable schema is not an error here: the answer is yes, as above.
     return true;
   }
+}
+
+/** The parts of `schema` a `$ref` inside one of its properties can need. */
+function sharedTypes(schema: ObjectSchema): Record<string, unknown> {
+  return Object.fromEntries(
+    SHARED_TYPE_KEYWORDS.filter((keyword) => schema[keyword] !== undefined).map((keyword) => [
+      keyword,
+      schema[keyword],
+    ]),
+  );
 }
 
 /** One Agency parameter for one of the tool's properties. A property the

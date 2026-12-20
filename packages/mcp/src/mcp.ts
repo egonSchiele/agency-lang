@@ -7,6 +7,7 @@ import {
   failure,
   mcpToolToAgencyFunction,
   registerGlobalHook,
+  type McpCallTool,
   type ResultValue,
 } from "agency-lang/runtime";
 
@@ -21,7 +22,7 @@ export type McpRawOptions = {
 
 export type McpRawResult = {
   tools: McpTool[];
-  callTool: (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+  callTool: CallTool;
 };
 
 function getManager(
@@ -118,7 +119,8 @@ export async function mcpRaw(
   return success(value);
 }
 
-export type CallTool = (server: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+/** Kept under this name for programs that import it from the package. */
+export type CallTool = McpCallTool;
 
 /** A server's state, as the 0.0.6 exports return it. */
 export type ServerState =

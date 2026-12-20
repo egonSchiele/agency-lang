@@ -24,7 +24,6 @@ vi.mock("./mcpBridge.mjs", () => ({
 import * as bridge from "./mcpBridge.mjs";
 import { agency } from "../runtime/agency.js";
 import type { AgencyFunction } from "../runtime/agencyFunction.js";
-import { ThreadStore } from "../runtime/state/threadStore.js";
 import { callFromOutside } from "../runtime/toolInvocation.js";
 import { makeMockCtx } from "../runtime/__tests__/testHelpers.js";
 import * as resolver from "./mcpResolver.js";

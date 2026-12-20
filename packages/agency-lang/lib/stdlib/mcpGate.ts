@@ -1,11 +1,6 @@
 import { agency } from "../runtime/agency.js";
 import { isApproved } from "../runtime/interrupts.js";
-
-export type CallToolFn = (
-  server: string,
-  tool: string,
-  args: Record<string, unknown>,
-) => Promise<string>;
+import type { McpCallTool } from "../runtime/mcpTool.js";
 
 const EFFECT = "mcp::call";
 
@@ -16,7 +11,7 @@ const EFFECT = "mcp::call";
  *  In the agent cliPolicyHandler is always installed and resolves approve or
  *  reject; the fail-closed default guards reuse outside that wiring and the
  *  --print path. */
-export function gate(realCallTool: CallToolFn): CallToolFn {
+export function gate(realCallTool: McpCallTool): McpCallTool {
   return async (server, tool, args) => {
     const response = await agency.withResumableScope({ name: `mcp:${server}:${tool}` }, async (s) =>
       s.step(() =>

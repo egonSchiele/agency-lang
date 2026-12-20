@@ -65,7 +65,7 @@ Other agents reach the session by the folder's name. `agency agent --listen bill
 
 A session started with `agency agent --brain talktest` has the two tools that ask: `listAgents` and `askAgent`. See [connecting agents](/guide/connecting-agents#agents-on-the-same-machine).
 
-The answering agent can read the folder, read public web pages, and run read-only shell commands. It cannot write, edit, move, or remove a file anywhere, save anything to your memory, or touch your clipboard. Each question may cost at most $2. When an answer fails, the reason is in `~/.agency/agents/errors.log`.
+The answering agent can read the folder, read public web pages, and run read-only shell commands. It cannot write, edit, move, or remove a file anywhere, or touch your clipboard. Each question may cost at most $2. When an answer fails, the reason is in `~/.agency/agents/errors.log`.
 
 The session that asks shows you each question before it is sent, with the other agent's name and the message. The folder is in the question's details. "Always approve" there covers that agent from then on, even after it restarts.
 

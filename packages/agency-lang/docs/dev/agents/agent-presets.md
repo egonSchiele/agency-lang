@@ -63,7 +63,7 @@ checked the way a flag is: a missing key fails the start, and the start
 falls back.
 
 Any model flag (`--model`, `--provider`, `--local`, including
-`--model embedding=...`) empties the preset layer.
+`--model router=...`) empties the preset layer.
 The preset's model fields are dropped as a group, so a provider from one
 source is never paired with a model from another.
 
@@ -76,10 +76,10 @@ provider, which `resolveDetected` picks. When the chat model came from a
 flag, that is the model's own provider, or `openai` when the catalog does
 not list it either.
 
-The `router` slot (`docs/dev/agents/agent-router.md`) is set the way the
-embedding slot is: `--model router=<provider>/<model>`, `slots.router` in a
-preset, or `settings.model.slots.router`. Both are derived slots: the value
-must name its provider, a bare `--model` never sets them, and they get no
+The `router` slot (`docs/dev/agents/agent-router.md`) is set with
+`--model router=<provider>/<model>`, `slots.router` in a
+preset, or `settings.model.slots.router`. It is a derived slot: the value
+must name its provider, a bare `--model` never sets it, and it gets no
 `llmOptions`. The router accepts only the providers that answer decisions
 (`DECISION_PROVIDERS` in `lib/slots.agency`), and it may be set beside
 `local`. The router also accepts `off`, which turns routing off.
@@ -120,20 +120,14 @@ a pick in `choices.slots`. So the last settings, `/preset save` and the
 preset's changes all see it. The two replace each other:
 
 - `/local` drops the chat model from `choices.slots`, and the options set
-  for it (`withLocalChoice`). It drops a hosted embedding model too: a
-  local model embeds only with a local one, and `configureLocalModel`
-  refuses any other. The router, the image model, the judge and the
-  effort stay.
+  for it (`withLocalChoice`). The router, the image model, the judge and
+  the effort stay.
 - `/model <chat model>` drops `choices.local`.
 
 `localModelOf` reads the choices first: `choices.local` runs local, and a
 chat model in `choices.slots` runs hosted, whatever `--local` or a local
-preset says. The router, image and embedding models come from the
-choices, the flags or the preset, but a hosted embedding model is left
-out wherever it comes from: it was chosen for a hosted chat model. So a
-session started with `--model embedding=openai/…` can still use `/local`.
-`--local` with a hosted `--model embedding=` is refused at startup
-(`modelFlagProblem`), with a message about the flag.
+preset says. The router and image models come from the
+choices, the flags or the preset.
 
 `/local`, a pick on a local session and the next start set up the same
 models from the same request (`applyLocalRequest`, and `applyModelRequest`
@@ -141,12 +135,11 @@ at start), then apply the request's options and effort. A router or
 image model the request leaves empty keeps the one the session runs now,
 as `/local` always has.
 
-- A router, image or embedding pick on a local session keeps the chat
+- A router or image pick on a local session keeps the chat
   model local (`switchLocalSlot`), where resolving it as a hosted request
   would replace it.
 - A pick that would be kept and never run is refused: a judge, since
-  `configureLocalModel` sets only the chat, embedding, router and image
-  slots, and a hosted embedding model, which `localModelOf` leaves out. A
+  `configureLocalModel` sets only the chat, router and image slots. A
   judge chosen *before* `/local` stays in the choices, so a later
   `/model <chat model>` brings it back.
 
@@ -381,7 +374,7 @@ A preset's effort was chosen for its models, so it is dropped when the
 models change: by a model flag, which also drops the preset's models and
 `llmOptions`, or by a `/model` choice of a chat model. After
 `--preset glm` with `"effort": "low"`, typing `/model claude-opus-4-8`
-sends Opus no level. A `/model embedding=...` choice keeps it. This
+sends Opus no level. A `/model router=...` choice keeps it. This
 differs from the preset's `llmOptions` block, which a `/model` switch
 keeps.
 
@@ -457,7 +450,7 @@ A preset may be named `constructor`, so every lookup by name goes through
 `savedEntry`, which reads a key only when the record has it.
 
 `savePreset` takes `PresetInput`, which has no `default` field, and whose
-`slots` is an object with named fields: `main`, `embedding`, `router`,
+`slots` is an object with named fields: `main`, `router`,
 and `image`. A `Record` in a tool
 parameter becomes a JSON schema that OpenAI and Anthropic reject.
 Replacing a preset marked `default` keeps the mark (`keepDefaultFlag`):
@@ -481,7 +474,7 @@ The model fields depend on where the session's provider came from:
 
 | Provider | Model fields written |
 |---|---|
-| None: a local request | `local`, and `slots.embedding` and `slots.router` from the request. |
+| None: a local request | `local`, and `slots.router` and `slots.image` from the request. |
 | `--provider` or the preset | `provider`, and the `slots` of the flattened layers. |
 | `settings.model.provider` | The `slots` of the flattened layers. No `provider`: it stays in settings. |
 | Detected from API keys | The derived slots of the flattened layers. If those layers name a chat model, `slots.main` as `provider/model`, from the resolved slot. No `provider`. |

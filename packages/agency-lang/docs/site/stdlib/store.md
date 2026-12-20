@@ -5,8 +5,7 @@ description: "Keep JSON under a key, in a folder, between runs."
 
 # store
 
-A store keeps data a program reads by its key. It is not `std::memory`,
-  which keeps facts an agent recalls by their meaning.
+A store keeps data a program reads by its key.
 
   Every run starts with a fresh copy of each global, so a program that
   serves many users, or many conversations, keeps what belongs to each of
@@ -100,7 +99,7 @@ effect std::storeRead {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L98))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L97))
 
 ### std::storeWrite
 
@@ -112,7 +111,7 @@ effect std::storeWrite {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L104))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L103))
 
 ## Functions
 
@@ -141,7 +140,7 @@ Read the object kept under a key in a store. A key with nothing kept reads as an
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L113))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L112))
 
 ### updateData
 
@@ -176,7 +175,7 @@ The block is given the key's object, or `{}` for a key with nothing
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L147))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L146))
 
 ### removeData
 
@@ -201,4 +200,4 @@ Removing a key that has nothing kept succeeds.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L175))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L174))

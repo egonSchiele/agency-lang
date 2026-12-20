@@ -41,6 +41,6 @@ control.
 ## Tests
 
 `lib/stdlib/embedding.test.ts` covers the accounting with a fake client.
-`DeterministicClient.embed` returns a failure on purpose so that memory
-tests skip vector recall, which rules out an Agency execution test for
+`DeterministicClient.embed` returns a failure on purpose, since it never
+makes a network call, which rules out an Agency execution test for
 `embed`. `tests/agency/cosineSimilarity.agency` covers the pure half.

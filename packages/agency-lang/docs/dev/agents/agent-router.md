@@ -35,7 +35,7 @@ Otherwise the coordinator takes the turn.
 
 ## The slot
 
-`router` is a slot of the `derived` kind, beside `embedding`
+`router` is a slot of the `derived` kind
 (`lib/agents/agency-agent/lib/slots.agency`). It is set with
 
 ```
@@ -113,8 +113,8 @@ empty model and provider, with a `via` such as `in-session:off`, and the
 rest of the agent reads an empty model as no router. In a local session,
 `localRouterSlot` reads `off` the same way as no value.
 
-`off` means nothing in a slot with no default. `embedding=off` is refused
-with the provider-form message, and `main=off` names a model called `off`.
+`off` means nothing in a slot with no default: `main=off` names a model
+called `off`.
 
 ## The question
 
@@ -227,8 +227,7 @@ its checkpoint does not ask the router again.
 - A question about the Agency language should go to the coordinator, which
   sets `agencyTopic` on `researchAgent`. The coordinator's line claims these
   questions, but no logged turn tested that.
-- No coordinator on a routed turn: no memory recall, and no closing remark
-  after the subagent.
+- No coordinator on a routed turn: no closing remark after the subagent.
 - The confidence floor was measured on Jev. Another model's 0.7 can mean
   something else.
 

@@ -12,9 +12,10 @@ There are three today:
    is removed when the body returns. The stdlib agents push their persona
    with `expires: "llmCall"` instead, so it leaves with the agent's
    `llm()` call whether a model or code called the agent.
-2. The "Relevant context from memory" system message that `llm(…, {
-   memory: true })` adds. It is removed when the request it was recalled
-   for returns.
+2. The note sent with a retried request, after a reply was cut off empty
+   or lost its tool call (`pushRetryNote`, see
+   `docs/dev/agents/tool-loop-guards.md`). It is removed when that one
+   request returns.
 3. The round warning (`warnAtRoundsLeft`, see
    `docs/dev/agents/tool-loop-guards.md`). It is removed when the `llm()`
    call that sent it returns.
@@ -157,14 +158,6 @@ messages by position. `MessageThread.fromJSON` reads both and writes
 them into the messages' metadata. A scope string becomes
 `{ at: "handoff", key: <the string> }`. `toJSON` never writes them.
 
-## Compaction
-
-Memory compaction replaces the older part of a thread with a summary.
-It leaves expiring messages out of the text it summarizes and keeps them
-in the thread, right after the summary (`keptIndices` on the plan from
-`compactIfNeeded`). Their owners remove them later, and their text never
-lives on in the summary.
-
 ## Clones keep expiring messages
 
 `newSubthreadChild` copies its parent's messages through their JSON, so
@@ -172,9 +165,9 @@ a subthread starts with the parent's expiring messages. Nothing removes
 them from the child. This is correct because a child never outlives the
 owner of a message it copied:
 
-- Memory facts are pushed right before a request and removed right after
+- A retry note is pushed right before a request and removed right after
   it. No Agency code runs in between, so nothing forks the thread while
-  they are there.
+  it is there.
 - A handoff persona is copied into a `subthread {}` opened inside the
   body, and the body's calls in that subthread need it. The subthread
   ends with its block, before the body returns.
@@ -201,18 +194,16 @@ To add a message that should not outlive its call, request, or handoff,
 push it with an expiry and let its owner call `expire`. Do not find the
 message again by its content or its position.
 
-Five other edits change history, and they are the only edits of
+Four other edits change history, and they are the only edits of
 assistant and tool messages:
 
 1. `dropHandoffToolCall` removes a handoff's call from an assistant
    message's tool-call list.
 2. `endThreadWithAnswer` replaces a trailing assistant message with the
    answer.
-3. Memory compaction replaces the older part of the thread with a
-   summary.
-4. `repairReopenedThread` appends tool results for calls an abandoned
+3. `repairReopenedThread` appends tool results for calls an abandoned
    turn left without one.
-5. The tool loop removes an empty reply that the output limit cut off,
+4. The tool loop removes an empty reply that the output limit cut off,
    before it retries (`docs/dev/agents/tool-loop-guards.md`).
 
 ## Files
@@ -223,18 +214,16 @@ assistant and tool messages:
   `claimUnkeyed`, `labelAt`, `expiryAt`, and the legacy fold in
   `fromJSON`.
 - `lib/runtime/loopFrame.ts`: the call's key.
-- `lib/runtime/prompt.ts`: the claim in `pushPrompt`, the memory facts
-  and their `finally`, and the `llmCall` expiry in the `finally` of
-  `runPrompt`.
+- `lib/runtime/prompt.ts`: the claim in `pushPrompt`, and the `llmCall`
+  expiry in the `finally` of `runPrompt`.
+- `lib/runtime/finalReplyRetry.ts`: `pushRetryNote`.
 - `lib/runtime/handoff.ts`: `closeHandoff` and `stripHandoffSystemMessages`.
 - `lib/runtime/turnBoundary.ts`: `roundWarningProducer`.
-- `lib/runtime/memory/manager.ts`: `compactIfNeeded` and `keptIndices`.
 - `lib/stdlib/thread.ts` and `stdlib/thread.agency`: the `expires`
   argument of `systemMessage` and `userMessage`.
 - Tests: `lib/runtime/state/messageMetadata.test.ts`,
   `lib/runtime/state/messageThread.test.ts`,
   `lib/runtime/prompt.toolRounds.test.ts`,
   `tests/agency/threads/expires-llm-call.agency`,
-  `tests/agency/memory/llm-injection.agency`,
   `tests/agency-js/round-warning`, and `warningInsideHandoff` in
   `tests/agency-js/handoff`.

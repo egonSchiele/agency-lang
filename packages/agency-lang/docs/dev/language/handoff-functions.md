@@ -67,9 +67,7 @@ the body's messages can land on the caller's thread as valid history.
    the way out.
 
 The strip finds the persona by its expiry. A recorded position would go
-stale: memory compaction rewrites the thread and shifts every index. It
-keeps expiring messages out of the summary, so the persona is still there
-to remove. The expiry is part of the message's JSON, so it survives a
+stale once anything rewrites the thread and shifts its indexes. The expiry is part of the message's JSON, so it survives a
 checkpoint. The scope stack is not serialized, because the `.invoke`
 step re-enters it when a resume re-runs the dispatch. See
 `docs/dev/runtime/expiring-messages.md` for the mechanism the strip

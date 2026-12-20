@@ -210,13 +210,12 @@ A hosted resume request (`MAX_BODY_BYTES`, 10 MB, in `lib/serve/constants.ts`) h
 Two other places depend on how much reasoning there is:
 
 - **Traces.** A trace stores a whole checkpoint at every step (`docs/dev/runtime/trace.md`), so reasoning makes an `.agencytrace` file grow with the square of the run.
-- **Compaction size.** Both compactions estimate a message's size from its text, and both add its reasoning record through `reasoningChars` (`lib/runtime/reasoningSize.ts`), because the record goes back to the model. The agent's compaction (`lib/stdlib/agentCompaction.ts`) uses that estimate to decide how much to keep, and memory compaction (`lib/runtime/memory/compaction.ts`) uses it for its token trigger. Neither summary includes the reasoning.
+- **Compaction size.** The agent's compaction (`lib/stdlib/agentCompaction.ts`) estimates a message's size from its text and adds its reasoning record through `reasoningChars` (`lib/runtime/reasoningSize.ts`), because the record goes back to the model. It uses that estimate to decide how much to keep. The summary does not include the reasoning.
 
 **Open issue.** Anthropic's newest models and OpenAI's newer models use earlier reasoning only while the system prompt, the tools, and the messages before it are unchanged. After a change, the API drops the reasoning that follows it. Every provider's prompt cache also matches by exact prefix, so the same change makes everything after it a cache miss. Before smoltalk 0.24.0, every system message on the Responses API went in `instructions`, at the front, so changing any of them lost the whole cache. Now changing a later one keeps the cache before it. Agency changes earlier history in several places:
 
-- an expiring message is removed when its owner ends: the memory facts after a request, the round warning and the agent's global instructions after an `llm()` call, and a handoff's persona after the handoff;
-- the tool list shrinks at the round cap, and removed tools leave it;
-- memory compaction replaces older messages with a summary.
+- an expiring message is removed when its owner ends: the retry note after a request, the round warning and the agent's global instructions after an `llm()` call, and a handoff's persona after the handoff;
+- the tool list shrinks at the round cap, and removed tools leave it.
 
 This is Linear ADI-294.
 

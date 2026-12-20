@@ -13,7 +13,7 @@ For the auto-imported standard library (`print`, `sleep`, `read`, `fetch`, `rang
 
 | Name | Signature | Description |
 |---|---|---|
-| `llm` | `llm(prompt: any, options?): T` | Send a message to an LLM and return its response. The prompt is a string, or an array mixing text and `image()`/`file()` attachments. The return type `T` is inferred from the variable annotation at the call site and compiled to a JSON schema. `options` accepts `model`, `provider`, `apiKey`, `maxTokens`, `temperature`, `stream`, `reasoningEffort` (`"low"`/`"medium"`/`"high"`), `thinking` (`{ enabled, budgetTokens? }`), `tools`, `hostedTools`, `memory`, `maxToolResultChars`, `retries`, `timeout`, `backoff` (`{ initial?, factor?, max? }`), and `metadata`. The same fields can also be passed as named arguments. See [LLMs](/guide/llm). |
+| `llm` | `llm(prompt: any, options?): T` | Send a message to an LLM and return its response. The prompt is a string, or an array mixing text and `image()`/`file()` attachments. The return type `T` is inferred from the variable annotation at the call site and compiled to a JSON schema. `options` accepts `model`, `provider`, `apiKey`, `maxTokens`, `temperature`, `stream`, `reasoningEffort` (`"low"`/`"medium"`/`"high"`), `thinking` (`{ enabled, budgetTokens? }`), `tools`, `hostedTools`, `maxToolResultChars`, `retries`, `timeout`, `backoff` (`{ initial?, factor?, max? }`), and `metadata`. The same fields can also be passed as named arguments. See [LLMs](/guide/llm). |
 
 ## Checkpointing
 

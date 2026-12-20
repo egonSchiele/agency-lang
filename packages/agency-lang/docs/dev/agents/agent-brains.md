@@ -592,9 +592,6 @@ package.
   per run.
 - Attachments are detected only for the main target. Named targets get bare
   text.
-- A library user who has memory on gets the coordinator's memory calls: it
-  sets the memory id to `"main"` and passes `memory: true`, and the
-  research wrapper offers the memory tools. Memory is off in `agency agent`.
 
 ## A compiler bug met while building this
 

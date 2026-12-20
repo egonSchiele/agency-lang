@@ -104,7 +104,7 @@ The two callers-must-observe rules are:
   - returned value → (if `recordBranchOutcomes`) call `setResultOnBranch(key, value)`.
 - **Shared checkpoint stamp + overwrite.** If any child interrupted, stamp ONE shared checkpoint at `checkpointLocation` and overwrite `intr.checkpoint` + `intr.checkpointId` on every interrupt in the batch. This overwrite is intentional (per commit c72b9c1574): every interrupt in a batch deliberately resumes from the same point.
 - **Cost-propagation hooks.** `seedBranchCost` / `propagateBranchCost` for mode `"all"` / `"sequential"`. For mode `"race"`, the asymmetric pair `propagateLoserCost` / `propagateWinnerCost` (losers eagerly at race time, winner deferred until winner-branch finally completes).
-- **Guard and memory inheritance.** The parent's time guards pause for the duration of the batch (`pauseParentTimeGuards`), each branch gets a clone (`mode: "sum"` for `"sequential"`, `"max"` for the concurrent modes), and `rehydrateInheritedGuards` / `inheritBranchMemory` carry the parent's executing handlers, inherited guards, and memory into the branch stack.
+- **Guard and LLM-defaults inheritance.** The parent's time guards pause for the duration of the batch (`pauseParentTimeGuards`), each branch gets a clone (`mode: "sum"` for `"sequential"`, `"max"` for the concurrent modes), and `rehydrateInheritedGuards` / `inheritBranchLlmDefaults` carry the parent's executing handlers, inherited guards, and `std::llm` defaults into the branch stack.
 - **Cleanup on success.** No-interrupt success path: propagate cost, then `parentFrame.popBranches()`.
 - **Defensive guards.** Duplicate-child-key check; mode-flip mismatch assert (if `raceWinnerLocalKey` holds a number but `mode !== "race"`, throw a clear error).
 

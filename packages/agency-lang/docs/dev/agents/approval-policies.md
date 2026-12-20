@@ -115,7 +115,7 @@ which permission is being asked for is legible before the reason for it.
 The effect name, and nothing else, is colored by how much the action
 matters (`effectRisk` in `lib/runtime/effectRisk.ts`). Green is a read
 (`FileRead`, `NotesRead`). Yellow is a change (`FileWrite`, `NotesWrite`,
-`Network`, `AwsS3`, `Calendar`, `Memory`, and any effect in no listed set,
+`Network`, `AwsS3`, `Calendar`, and any effect in no listed set,
 a program's own effects among them). Red is a danger (`Shell`, `Secrets`,
 `Messaging`, `Auth`). An effect in several sets takes the highest. The
 table there names concrete sets only: a set built from others, such as

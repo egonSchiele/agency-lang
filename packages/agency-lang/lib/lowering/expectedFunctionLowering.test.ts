@@ -103,12 +103,12 @@ describe("parsing an expected def", () => {
 describe("formatting an expected def", () => {
   it("prints a declaration with no body back with no braces", () => {
     const source = "expected def openUrl(url: string): string raises <app::open>\n";
-    expect(formatSource(source).trim()).toBe(source.trim());
+    expect(formatSource(source)?.trim()).toBe(source.trim());
   });
 
   it("prints a fallback body back", () => {
     const source = 'expected def displayImage(path: string): string {\n  return "shown"\n}\n';
-    expect(formatSource(source).trim()).toBe(source.trim());
+    expect(formatSource(source)?.trim()).toBe(source.trim());
   });
 });
 

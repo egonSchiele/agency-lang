@@ -23,7 +23,7 @@ export const CHECKED_CAPABILITIES: Capability[] = CAPABILITIES.filter(
  *  host use no running function's tag covers: the host function, the
  *  capability, and the innermost function that was running. `outside` is
  *  a host use made while no function was running: the runtime's own work
- *  after a node returned (a memory frame being saved), or top-level code.
+ *  after a node returned, or top-level code.
  *  No tag can cover those, so they are notes and do not fail the case. */
 export type CapabilityCheckResult = { uncovered: string[]; outside: string[] };
 

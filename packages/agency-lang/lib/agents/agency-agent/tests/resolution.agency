@@ -147,18 +147,18 @@ node buildLayersImmediacyOuter(): Resolved {
 
 // Rule 1: a derived slot always parses its provider prefix, even when the
 // session provider is established. buildLayers with providerEstablished
-// true must still split the embedding value.
+// true must still split the image value.
 node derivedSlotAlwaysParsesPrefix(): Resolved {
   const layers = buildLayers(
     [
       { name: "in-session", slots: {} },
       { name: "cli", slots: {} },
-      { name: "settings", slots: { embedding: "openai/text-embedding-3-small" } },
+      { name: "settings", slots: { image: "openai/gpt-image-1" } },
     ],
     ["anthropic", "openai", "google"],
     true,
   )
-  return unwrapResolved(resolveSlot("embedding", layers, CTX))
+  return unwrapResolved(resolveSlot("image", layers, CTX))
 }
 
 // Rule 2: a derived slot with no provider prefix resolves with an EMPTY
@@ -168,15 +168,15 @@ node derivedSlotNeverInheritsProvider(): Resolved {
     [
       { name: "in-session", slots: {} },
       { name: "cli", slots: {} },
-      { name: "settings", slots: { embedding: "text-embedding-3-small" } },
+      { name: "settings", slots: { image: "gpt-image-1" } },
     ],
     ["anthropic", "openai", "google"],
     false,
   )
-  return unwrapResolved(resolveSlot("embedding", layers, CTX))
+  return unwrapResolved(resolveSlot("image", layers, CTX))
 }
 
-// Rule 3: the chat model never reaches the embedding slot, which falls
+// Rule 3: the chat model never reaches the image slot, which falls
 // through to the built-in empty derived value.
 node chatModelSkipsDerivedSlot(): string {
   let cliLayer = emptyLayer("cli")
@@ -187,8 +187,8 @@ node chatModelSkipsDerivedSlot(): string {
     }
   }
   const main = unwrapResolved(resolveSlot("main", [cliLayer], CTX))
-  const embedding = unwrapResolved(resolveSlot("embedding", [cliLayer], CTX))
-  return "${main.model}/${embedding.model}|${embedding.via}"
+  const image = unwrapResolved(resolveSlot("image", [cliLayer], CTX))
+  return "${main.model}/${image.model}|${image.via}"
 }
 
 static const PROVIDERS = ["anthropic", "openai", "google"]

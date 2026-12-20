@@ -31,7 +31,7 @@ describe("the policy an answering run works under", () => {
     }
   });
 
-  it.each(["std::write", "std::memory::remember", "std::clipboardCopy", "std::exec"])(
+  it.each(["std::write", "std::clipboardCopy", "std::exec"])(
     "has no rule for %s, so it is declined",
     (effect) => {
       expect(_answeringPolicy()[effect]).toBeUndefined();

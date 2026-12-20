@@ -447,8 +447,8 @@ export class TypeScriptBuilder {
   private configDefaults(): Partial<AgencyConfig> {
     return {
       maxToolCallRounds: 10,
-      // Top-level threshold for runtime subsystem loggers (memory,
-      // etc.). Distinct from `client.logLevel` which is the
+      // Top-level threshold for runtime subsystem loggers.
+      // Distinct from `client.logLevel` which is the
       // smoltalk-internal one. "info" matches the existing
       // no-debug-by-default behavior — users opt in via agency.json.
       logLevel: "info",
@@ -4660,7 +4660,7 @@ export class TypeScriptBuilder {
     // Always render the top-level logLevel; `configDefaults()` guarantees
     // a value, so this never emits a runtime default-fallback path. The
     // RuntimeContext uses this to construct ad-hoc loggers in subsystems
-    // (e.g. memory) on demand.
+    // on demand.
     if (this.agencyConfig.logLevel) {
       runtimeCtxArgs.logLevel = ts.str(this.agencyConfig.logLevel);
     }
@@ -4722,35 +4722,6 @@ export class TypeScriptBuilder {
       traceConfigFields.traceFile = ts.str(this.agencyConfig.traceFile);
     }
     runtimeCtxArgs.traceConfig = ts.obj(traceConfigFields);
-
-    if (this.agencyConfig.memory) {
-      const mem = this.agencyConfig.memory;
-      const memoryFields: Record<string, TsNode> = {
-        dir: ts.str(mem.dir),
-      };
-      if (mem.model) memoryFields.model = ts.str(mem.model);
-      if (mem.autoExtract?.interval !== undefined) {
-        memoryFields.autoExtract = ts.obj({
-          interval: ts.raw(String(mem.autoExtract.interval)),
-        });
-      }
-      if (mem.compaction) {
-        const compFields: Record<string, TsNode> = {};
-        if (mem.compaction.trigger) {
-          compFields.trigger = ts.str(mem.compaction.trigger);
-        }
-        if (mem.compaction.threshold !== undefined) {
-          compFields.threshold = ts.raw(String(mem.compaction.threshold));
-        }
-        memoryFields.compaction = ts.obj(compFields);
-      }
-      if (mem.embeddings?.model) {
-        memoryFields.embeddings = ts.obj({
-          model: ts.str(mem.embeddings.model),
-        });
-      }
-      runtimeCtxArgs.memory = ts.obj(memoryFields);
-    }
 
     const runtimeCtxStatements: TsNode[] = [
       ts.constDecl("__globalCtx", ts.new(ts.id("RuntimeContext"), [ts.obj(runtimeCtxArgs)])),

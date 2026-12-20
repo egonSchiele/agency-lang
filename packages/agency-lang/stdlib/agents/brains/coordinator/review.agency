@@ -11,7 +11,6 @@ import { modelOptions } from "std::llm"
 import { Feedback, mergeFeedback, renderFeedback } from "std::agents/lib/feedback"
 import { limited } from "std::agents/lib/toolkits"
 import { reviewAgent as generalReviewAgent } from "std::agents/review"
-import { setMemoryId } from "std::memory"
 import { dirname } from "std::path"
 import { emit } from "std::statelog"
 
@@ -82,8 +81,6 @@ export def review(settings: AgentSettings, userMsg: string): Result<Feedback[]> 
   @param userMsg - The message that holds the code
   """
   thread(label: "review", summarize: true) {
-    setMemoryId("review")
-
     const snippets: AgencyCode[] = llm(
       `Extract any Agency code snippets from the following message: ${userMsg}`,
       modelOptions(settings.model, settings.provider),

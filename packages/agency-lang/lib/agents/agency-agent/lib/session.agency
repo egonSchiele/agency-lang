@@ -11,7 +11,6 @@ import {
   listModelNames,
  } from "std::agency/local"
 import { hostedModelInfo, listHostedModels, setLlmOptions } from "std::llm"
-import { disableMemory } from "std::memory"
 import { filterEntries } from "std::object"
 import { isTTY } from "std::system"
 import { chooseOption, ChoiceItem } from "std::ui/cli"
@@ -42,8 +41,6 @@ import {
   knownProviders,
   parseModelFlag,
   lacksProviderForm,
-  isLocalModelSpec,
-  missingProviderEnvVar,
   providerFormMessage,
   Resolved,
   takesSlashModelNames,
@@ -70,41 +67,24 @@ import {
   loadSettings,
  } from "./settings.agency"
 import { notice } from "./notice.agency"
-import { isChatSlot, providerFormExample, SLOTS } from "./slots.agency"
+import { isChatSlot, providerFormExample, removedSlotNote, SLOTS } from "./slots.agency"
 import { ToolLimits, applyToolLimits, startupLimitFlags } from "./toolLimits.agency"
 import {
   demoteProvider,
   applyResolved,
-  overrideFromResolved,
   configureLocalModel,
   defaultSlots,
   explicitRouterSpec,
   imageSpec,
   getResolvedSlots,
   getCapabilities,
-  getCapabilitiesResolved,
   currentProvider,
-  markMemoryEnabledByOverride,
-  embeddingKeyStatus,
-  memoryEnablePlan,
-  enableAgentMemory,
   resolveHostedModels,
   resolveRequestAgainst,
  } from "../shared.agency"
 
 // In-session model selection state: the /model choices.
 export type Session = ModelChoices
-
-// Whether startup enabled memory WITH the embedding override. The pause
-// guard in reactToSlotChange consults this instead of re-deriving from the
-// slots: a keyless override took the fallback path, so memory runs on
-// DERIVED embeddings and a main-provider change still shifts the embedding
-// space. Exported mutator so tests (and agent startup) can drive the guard.
-let _memoryEmbeddingsPinned = false
-
-export def markMemoryEmbeddingsPinned(pinned: boolean) {
-  _memoryEmbeddingsPinned = pinned
-}
 
 // The startup model flags and settings.model, kept for the session so
 // /model and /preset resolve with the same inputs startup did, without
@@ -180,7 +160,7 @@ export def applyModelRequest(request: ModelRequest, settings: ModelSettings): Re
     if (!_localModelsAllowed()) {
       return failure(LOCAL_MODELS_OFF)
     }
-    configureLocalModel(local.model, local.embedding, local.router, local.image)?
+    configureLocalModel(local.model, local.router, local.image)?
     applyRequestOptions(request, settings)
     return success(true)
   }
@@ -315,37 +295,6 @@ def withoutStaleOptions(prior: Session, next: Session): Session {
   return withoutOptions(next)
 }
 
-// Persistent knowledge graph, gated on the capability profile.
-export def maybeEnableMemory() {
-  const status = embeddingKeyStatus(getResolvedSlots())
-  const capabilities = getCapabilitiesResolved()
-  const plan = memoryEnablePlan(capabilities.values.memory, capabilities.sources.memory, status)
-  markMemoryEmbeddingsPinned(plan == "enable-override")
-  return match(plan) {
-    "skip" => null
-    "enable-override" => {
-      if (!capabilities.values.memory) {
-        markMemoryEnabledByOverride()
-      }
-      enableAgentMemory(status.override)
-      return null
-    }
-    "enable-fallback" => {
-      print(
-        color.dim(
-        "Memory: the embedding slot needs ${status.varName}, which is not set. Falling back to the default embedding behavior.",
-      ),
-      )
-      enableAgentMemory()
-      return null
-    }
-    _ => {
-      enableAgentMemory()
-      return null
-    }
-  }
-}
-
 /** What a model switch produced: the new choices, every resolved slot,
   and the slots that changed. */
 export type ModelSwitch = {
@@ -396,7 +345,7 @@ export def trySwitchModel(
   let next: Session = JSON.parse(JSON.stringify(prior))
   const parsed = parseModelFlag(spec)
   if (!SLOTS.includes(parsed.slot)) {
-    return failure("Unknown model slot '${parsed.slot}'. Valid slots: ${SLOTS.join(", ")}.")
+    return failure("Unknown model slot '${parsed.slot}'. Valid slots: ${SLOTS.join(", ")}.${removedSlotNote(parsed.slot)}")
   }
   if (lacksProviderForm(parsed.slot, parsed.model)) {
     // A derived slot exists to point AWAY from the chat provider, so the
@@ -435,7 +384,6 @@ export def trySwitchModel(
 }
 
 static const NO_LOCAL_JUDGE = "Could not switch model: a session on a local model has no judge. Switch to a hosted chat model with /model first."
-static const NO_HOSTED_EMBEDDING = "Could not switch model: a session on a local model embeds only with a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>."
 
 /** What a pick on a session that runs a local model needs: the new
   choices, the slot picked, and the slots before. */
@@ -445,18 +393,14 @@ type LocalSlotPick = {
   before: Record<string, Resolved>
 }
 
-// A router, image or embedding pick on a session that runs a local model.
+// A router or image pick on a session that runs a local model.
 // The chat model stays local: resolving the request as a hosted one would
 // put a hosted model in its place. A pick a local model would keep and
 // never run is refused: the judge, which a local model doesn't have
-// (`configureLocalModel` sets only the chat, embedding, router and image
-// slots), and a hosted embedding model, which `localModelOf` leaves out.
+// (`configureLocalModel` sets only the chat, router and image slots).
 def switchLocalSlot(pick: LocalSlotPick): Result<ModelSwitch> {
   if (pick.slot == "judge") {
     return failure(NO_LOCAL_JUDGE)
-  }
-  if (pick.slot == "embedding" && !isLocalModelSpec(pick.next.slots["embedding"] ?? "")) {
-    return failure(NO_HOSTED_EMBEDDING)
   }
   applyLocalRequest(currentModelRequest(pick.next))?
   const resolved = getResolvedSlots()
@@ -479,7 +423,7 @@ def applyLocalRequest(request: ModelRequest): Result<boolean> {
   }
   const router = if local.router != "" then local.router else explicitRouterSpec()
   const image = if local.image != "" then local.image else imageSpec()
-  configureLocalModel(local.model, local.embedding, router, image)?
+  configureLocalModel(local.model, router, image)?
   applyRequestOptions(request, _startupModelSettings)
   return success(true)
 }
@@ -489,15 +433,14 @@ def withoutLocal(session: Session): Session {
 }
 
 /** The choices after a /local pick of `model`: the pick replaces the chat
-  model, and the options set for that model are dropped. A hosted
-  embedding model is dropped too, since a local model can only embed with
-  a local one. The router, the image model, the judge and the effort
+  model, and the options set for that model are dropped. The router,
+  the image model, the judge and the effort
   stay. A local model doesn't run the judge, but it is kept on purpose:
   a later `/model <chat model>` brings it back. A judge picked *on* a
   local session is refused instead (`switchLocalSlot`), since nothing
   would ever have run it. */
 export def withLocalChoice(choices: ModelChoices, model: string): ModelChoices {
-  const kept = filterEntries(choices.slots, \(spec, slot) -> keptByLocal(slot, spec))
+  const kept = filterEntries(choices.slots, \(spec, slot) -> !isChatSlot(slot))
   return {
     ...withoutOptions(choices),
     slots: kept,
@@ -505,12 +448,6 @@ export def withLocalChoice(choices: ModelChoices, model: string): ModelChoices {
   }
 }
 
-def keptByLocal(slot: string, spec: string): boolean {
-  if (isChatSlot(slot)) {
-    return false
-  }
-  return slot != "embedding" || isLocalModelSpec(spec)
-}
 
 // The session's own model choices: what /model and the useLlmOptions tool
 // have set since startup. Session state, so it is kept here with the
@@ -569,9 +506,6 @@ export def applyModelSpec(spec: string): Result<Record<string, Resolved>> {
     return switched
   }
   _choices = switched.value.session
-  for (change in switched.value.changes) {
-    reactToSlotChange(change)
-  }
   return success(switched.value.resolved)
 }
 
@@ -621,51 +555,7 @@ export def applyPresetAnswer(name: string): Result<PresetSwitch> {
     return switched
   }
   _choices = switched.value.session
-  for (change in switched.value.changes) {
-    reactToSlotChange(change)
-  }
   return switched
-}
-
-/** React to one resolved-slot change. Phase 1: a `main`-slot provider change
-  means the embedding space behind memory changed, so pause memory and warn.
-  (std::memory has no tier-2-only toggle yet -- full pause; structured recall
-  returns when a selective toggle lands.) Returns true if it emitted the notice. */
-export def reactToSlotChange(change: SlotChange): boolean {
-  if (change.slot == "main" && change.before.provider != change.after.provider) {
-    // Skip the pause only when startup actually enabled memory WITH the
-    // override. A set-but-keyless slot took the fallback path, so memory
-    // runs on derived embeddings and the provider change still shifts
-    // the embedding space behind recall.
-    if (_memoryEmbeddingsPinned) {
-      return false
-    }
-    notice("Warning: provider changed - memory is paused until restart (recall would be unreliable).")
-    // `with approve`: the agent is deliberately auto-pausing memory on a
-    // provider switch, not asking the user — so don't surface an approval prompt.
-    disableMemory() with approve
-    return true
-  }
-  if (change.slot == "embedding") {
-    const override = overrideFromResolved(change.after)
-    if (override != null) {
-      const missing = missingProviderEnvVar(override.provider)
-      if (missing != "") {
-        notice(
-          "Warning: the embedding slot needs ${missing}, which is not set. The assignment takes effect at next agent start, and memory falls back to the default embedding behavior until it is exported.",
-          "warning",
-        )
-        return true
-      }
-      // The healthy path must not be silent: enableMemory already ran,
-      // so the user would otherwise believe embeddings switched now.
-      notice(
-        "Embedding slot set: memory embeddings use ${override.provider}/${override.model} at next agent start.",
-      )
-      return true
-    }
-  }
-  return false
 }
 
 /** `/local`: run the session on a local model, as the `local` answer asks.
@@ -676,16 +566,12 @@ export def useLocalModel(model: string): Result<boolean> {
   if (!_localModelsAllowed()) {
     return failure(LOCAL_MODELS_OFF)
   }
-  const before = getResolvedSlots()
   // Kept in the choices, so the last settings, `/preset save` and the
   // preset's changes all see the pick, as they see a /model pick.
   const next = withLocalChoice(_choices, model)
   applyLocalRequest(currentModelRequest(next))?
   _choices = next
   configureSearch(true)
-  for (change in diffResolved(before, getResolvedSlots())) {
-    reactToSlotChange(change)
-  }
   return success(true)
 }
 

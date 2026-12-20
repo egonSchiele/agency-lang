@@ -1,7 +1,7 @@
 // The single accounting boundary for the serve cost seam.
 //
 // Every paid unit of work — an LLM completion/embedding/image (prompt.ts,
-// memory/manager.ts, stdlib/image.ts), an `addCost` charge (cost.ts), and a
+// stdlib/embedding.ts, stdlib/image.ts), an `addCost` charge (cost.ts), and a
 // subprocess's relayed usage (ipc.ts) — becomes one domain observation or one
 // already-recovered IPC delta that flows through this ONE synchronous sink. The
 // sink (1) bills the branch's cost guards via `StateStack.billCharge`, (2)

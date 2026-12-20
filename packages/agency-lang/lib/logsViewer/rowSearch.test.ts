@@ -114,7 +114,6 @@ describe("searchTrace", () => {
         messages: [system, user, go],
         completion: { output: "first" },
       }),
-      event("memoryCompaction", 150, "L"),
       event("promptCompletion", 200, "L", null, {
         threadIdentity: "main",
         messages: [system, { role: "system", content: "summary of the zebra work" }, go],

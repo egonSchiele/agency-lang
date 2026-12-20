@@ -270,7 +270,6 @@ Some code keeps a function and calls it later, when the run that stored it is no
 | The listener for a subprocess's messages, in `ipc.ts` | The branch run of the call that started the subprocess |
 | `makeLazyCallbackRef` in `functionRefReviver.ts` | The run its caller passes |
 | `makeRawInvoker` in `serve/discovery.ts` | The run its caller passes |
-| The memory manager | The run each method is called with. One manager serves every fork branch |
 
 The subprocess listener's stored run keeps the executing-handler list from when the subprocess was started. So a subprocess started in a handler function does not have that handler asked about its interrupts, and a subprocess started in a handler body does. `tests/agency/subprocess/handler-function-starts-child` covers the first case and `handler-approve` the second.
 

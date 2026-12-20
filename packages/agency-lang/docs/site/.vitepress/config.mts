@@ -182,7 +182,6 @@ export default defineConfig({
             },
             { text: "Template Agency", link: "/guide/template-agency" },
             { text: "Splices", link: "/guide/splices" },
-            { text: "Memory", link: "/guide/memory" },
           ],
         },
         {
@@ -254,7 +253,6 @@ export default defineConfig({
           items: [
             { text: "Overview", link: "/agent/index" },
             { text: "Models and settings", link: "/agent/models" },
-            { text: "Memory", link: "/agent/memory" },
             { text: "Project context and commands", link: "/agent/project-context" },
             { text: "MCP servers", link: "/agent/mcp" },
           ],
@@ -440,7 +438,6 @@ export default defineConfig({
             { text: "markdown", link: "/stdlib/markdown" },
             { text: "math", link: "/stdlib/math" },
             { text: "mcp", link: "/stdlib/mcp" },
-            { text: "memory", link: "/stdlib/memory" },
             {
               text: "messaging",
               collapsed: true,

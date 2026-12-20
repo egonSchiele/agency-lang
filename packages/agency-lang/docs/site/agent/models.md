@@ -21,7 +21,6 @@ agency agent --model claude-opus-4-8
 
 The agent has one chat model, in the **main** slot. Every brain and subagent runs on it. The other slots point away from it:
 
-- **embedding** — computes vector embeddings, needed for [memory](/agent/memory)
 - **router** — a small model that sends a plain message straight to the coder or the researcher
 - **judge** — a decision model that may refuse a shell command too complex to review
 - **image** — the model the agent makes images with
@@ -78,7 +77,7 @@ agency agent --local ./model.gguf    # a local .gguf file
 
 You can also just start to agency agent with `agency agent --local`, and it will guide you through the entire process. If you pick a model that you haven't downloaded, Agency will download it for you from hugging face.
 
-`--local` runs the chat model locally and downloads it on first use. It is mutually exclusive with a `--model` chat model. Local models have no embedding endpoint, so memory falls back to its default behavior.
+`--local` runs the chat model locally and downloads it on first use. It is mutually exclusive with a `--model` chat model.
 
 The ability to use local models is an important feature of Agency, and it's only possible because of important contributions by a few people:
 

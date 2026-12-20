@@ -18,7 +18,6 @@ export const ANSWERING_EFFECTS = [
   "std::env",
   "std::bash::readonly",
   "std::run",
-  "std::memory::recall",
   "std::skills::skillsDir",
   "std::skills::commandsDir",
   "std::toolbox::scan",
@@ -67,11 +66,6 @@ export const NOT_FOR_ANSWERING = [
   "std::edit",
   "std::mkdir",
   "std::remove",
-  // The user's memory, which their own sessions read later.
-  "std::memory::remember",
-  "std::memory::forget",
-  "std::memory::enableMemory",
-  "std::memory::disableMemory",
   // The toolbox's own files under the agent home.
   "std::toolbox::recordUse",
   "std::toolbox::writeFile",

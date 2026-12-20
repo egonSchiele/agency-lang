@@ -1,7 +1,7 @@
 /** @module Declarative per-model capability profiles for the agency agent.
   Pure data + resolution; no I/O. A capability profile answers "what should
-  the agent enable for THIS model?" — small local models get no summarizer,
-  no memory, and a token cap. Resolution is per-field across
+  the agent enable for THIS model?" — small local models get no summarizer
+  and a token cap. Resolution is per-field across
   seven layers: user model > user provider > user global > built-in model >
   built-in provider > model catalog > built-in default. See
   docs/superpowers/specs/2026-07-09-model-capabilities-design.md.
@@ -19,14 +19,12 @@ import { replyRoom } from "./contextBudget.agency"
 /** The total, resolved profile. Every field has a value after resolution. */
 export type Capabilities = {
   summarize: boolean;
-  memory: boolean;
   maxTokens?: number
 }
 
 /** A partial entry: states only what it changes. */
 export type CapabilityPatch = {
   summarize?: boolean;
-  memory?: boolean;
   maxTokens?: number
 }
 
@@ -38,12 +36,10 @@ export type CapabilitySettings = {
 }
 
 /** Per-field provenance: which layer set each value. One of "default",
-  "catalog" (maxTokens only), "provider", "model", "user-global", "user-provider", "user-model", and
-  for memory only, "embedding-override" (see withMemoryFromEmbeddingOverride).
+  "catalog" (maxTokens only), "provider", "model", "user-global", "user-provider", "user-model".
   A concrete type (not Record) so the /settings renderer is exhaustive. */
 export type CapabilitySources = {
   summarize: string;
-  memory: string;
   maxTokens: string
 }
 
@@ -69,11 +65,6 @@ export static const CAPABILITY_FIELDS: CapabilityField[] = [
   description: "thread summary after each turn"
 },
   {
-  key: "memory",
-  label: "memory",
-  description: "persistent knowledge graph"
-},
-  {
   key: "maxTokens",
   label: "maxTokens",
   description: "default output cap per LLM call"
@@ -89,7 +80,6 @@ export static const CAPABILITY_FIELDS: CapabilityField[] = [
   budget on thinking and return an empty reply. */
 export static const CAPABILITY_DEFAULT: Capabilities = {
   summarize: true,
-  memory: true,
   maxTokens: 64000
 }
 
@@ -102,30 +92,20 @@ static const ANTHROPIC_MAX_TOKENS = 20000
   Keys are DEMOTED provider names ("openai", never "openai-responses" —
   see demoteProvider in shared.agency). */
 export static const PROVIDER_CAPABILITIES: Record<string, CapabilityPatch> = {
-  // No embeddings endpoint. Users who want memory anyway can override;
-  // it runs with Tier-2 semantic recall disabled.
   anthropic: {
-    memory: false,
     maxTokens: ANTHROPIC_MAX_TOKENS
   },
   // The safety profile for local models. Every un-curated local model
   // lands here. Small models under a JSON grammar can miss their stop
   // token and generate until the context fills, so the summarizer is
   // off and output is capped.
-  // memory: off for lack of embeddings. --model embedding=llama-cpp/nomic-embed-text
-  // turns it on (memoryEnablePlan); the other three lines stay.
   "llama-cpp": {
     summarize: false,
-    memory: false,
     maxTokens: 2000
   },
-  // No embeddings endpoint of its own. Naming an embedding model in the
-  // embedding slot (--model embedding=mlx/<model>) turns memory on; see
-  // memoryEnablePlan.
   // maxTokens: a local server's models are not in the catalog, and the
   // unknown-model cap is sized for hosted models.
   mlx: {
-    memory: false,
     maxTokens: 20000
   }
 }
@@ -154,14 +134,6 @@ export static const MODEL_CAPABILITIES: Record<string, CapabilityPatch> = {
   }
 }
 
-/** True when the provider's built-in profile turns memory off. Today that
-  means the provider has no embeddings endpoint. Reading the table keeps
-  the /settings notice in sync with the actual defaults. */
-export def providerLacksEmbeddings(provider: string): boolean {
-  const patch = PROVIDER_CAPABILITIES[provider]
-  return patch != null && patch.memory == false
-}
-
 /** Apply one patch layer on top of a resolution-in-progress. Pure: returns
   a new ResolvedCapabilities. A null/missing patch is a no-op. */
 def applyPatch(
@@ -182,10 +154,6 @@ def applyPatch(
     values.summarize = patch.summarize
     sources.summarize = source
   }
-  if (patch.memory != null) {
-    values.memory = patch.memory
-    sources.memory = source
-  }
   if (patch.maxTokens != null) {
     values.maxTokens = patch.maxTokens
     sources.maxTokens = source
@@ -194,15 +162,6 @@ def applyPatch(
     values: values,
     sources: sources
   }
-}
-
-/** Memory on because the embedding slot names a model, which outranks a
-  provider profile's off (the profile is off only for lack of an embeddings
-  endpoint). Recorded as its own source so /settings can say why. */
-export def withMemoryFromEmbeddingOverride(
-  current: ResolvedCapabilities,
-): ResolvedCapabilities {
-  return applyPatch(current, { memory: true }, "embedding-override")
 }
 
 /** The model's own output limit from the model catalog, as a patch, or null
@@ -239,7 +198,6 @@ export def resolveCapabilities(
     },
     sources: {
       summarize: "default",
-      memory: "default",
       maxTokens: "default"
     }
   }
@@ -271,15 +229,6 @@ def sanitizePatch(patch: CapabilityPatch, label: string): CapabilityPatch {
     } else {
       print(
         "Warning: settings.json capabilities ${label} has non-boolean summarize; ignoring it.",
-      )
-    }
-  }
-  if (patch.memory != null) {
-    if (typeof patch.memory == "boolean") {
-      kept.memory = patch.memory
-    } else {
-      print(
-        "Warning: settings.json capabilities ${label} has non-boolean memory; ignoring it.",
       )
     }
   }
@@ -422,9 +371,6 @@ def patchFieldToNull(patch: CapabilityPatch, field: string): CapabilityPatch {
   if (field == "summarize") {
     out.summarize = null
   }
-  if (field == "memory") {
-    out.memory = null
-  }
   if (field == "maxTokens") {
     out.maxTokens = null
   }
@@ -433,7 +379,7 @@ def patchFieldToNull(patch: CapabilityPatch, field: string): CapabilityPatch {
 
 /** True when every field of the patch is null or absent. */
 def patchIsEmpty(patch: CapabilityPatch): boolean {
-  return patch.summarize == null && patch.memory == null && patch.maxTokens == null
+  return patch.summarize == null && patch.maxTokens == null
 }
 
 /** Copy a record without one key. Rebuilds the record because keys,

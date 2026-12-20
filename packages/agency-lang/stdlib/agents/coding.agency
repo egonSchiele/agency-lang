@@ -4,7 +4,6 @@ import { AGENT_SPILL_OVER, llmOptions, withContext } from "std::agents/lib/share
 import {
   codingFileAndShellTools,
   fetchTools,
-  memoryTools,
   CODING_RULES,
   PROGRESS_NOTE,
  } from "std::agents/lib/toolkits"
@@ -60,7 +59,6 @@ export def buildTools(commandJudge: CommandJudge | null = null, fileLimits: File
     getAgentCwd,
     ...codingFileAndShellTools(commandJudge, fileLimits),
     githubAgent,
-    ...memoryTools(),
     ...fetchTools(),
     ...searchTools(),
     skills,

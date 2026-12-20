@@ -7,7 +7,7 @@ description: "The writing reviewer of the Agency agent's coordinator brain."
 
 The review itself lives in `std::agents/writing/review`. That reviewer
   reads the files a message names and applies fixes only when asked, so
-  all that is left here is the thread and memory an agent turn needs.
+  all that is left here is the thread an agent turn needs.
 
 ## Functions
 
@@ -32,4 +32,4 @@ Review prose for readability: passages a reader will misread, lose the
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/writing.agency#L13))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/writing.agency#L12))

@@ -3,7 +3,6 @@ import type { HandlerEntry } from "../types.js";
 import type { QueuedReplyAttachment } from "../replyAttachments.js";
 import { guardFromJSON, TimeGuard } from "../guard.js";
 import { Checkpoint } from "../index.js";
-import { MemoryFrame } from "../memory/frame.js";
 import { deepClone } from "../utils.js";
 import { type Clock, realClock } from "../clock.js";
 import type { StatelogClient } from "../../statelogClient.js";
@@ -747,105 +746,20 @@ export class StateStack {
     }
   }
 
-  /** Lazy accessor for the frame array, creating it on first push.
-   *  Created with sentinel-marking semantics: once the array exists
-   *  (even if popped to empty), `hasMemoryFrameStack()` returns true,
-   *  which distinguishes "user explicitly disabled memory" from
-   *  "stack restored from a pre-memoryFrames checkpoint". */
-  private memoryFramesArr(): MemoryFrame[] | undefined {
-    return this.other.memoryFrames as MemoryFrame[] | undefined;
-  }
-
-  /** True iff the memory-frame stack has been touched on this
-   *  StateStack (push or pop has run at least once). Returns false
-   *  for stacks restored from pre-memoryFrames checkpoints, which is
-   *  the only legitimate trigger for the JSON-config re-seed back
-   *  in `getActiveMemoryManager`. */
-  hasMemoryFrameStack(): boolean {
-    return this.memoryFramesArr() !== undefined;
-  }
-
   /**
-   * Push a memory frame onto this stack. Frames live in `other.memoryFrames`
-   * so they serialize and fork-clone for free via the existing
-   * `other` deepClone path. Callers MUST NOT touch the underlying
-   * array directly — go through these methods.
-   *
-   * Same-`configKey` as the active frame is a no-op so the common
-   * pattern `static const _ = enableMemory(...)` + an
-   * `enableMemory(...)` in `main()` doesn't double-stack the same
-   * frame. Different-dir pushes stack on top; pop with
-   * `popMemoryFrame()` or use the `memory(){}` block for lexical
-   * scoping.
-   *
-   * Returns `true` if the frame was actually pushed, `false` if
-   * deduped. The block form (`memory(){}` in stdlib/memory.agency)
-   * pairs this with `popMemoryFrame()` so a no-op push doesn't
-   * unbalance the pop. ALWAYS materializes `other.memoryFrames` (even
-   * on dedup) so `hasMemoryFrameStack()` flips true on first push —
-   * checkpoints from this point on are recognised as "memory-aware".
+   * Seed this stack's run-wide LLM defaults (set via `std::llm`
+   * setLlmOptions/setModel) from a parent stack at fork time: a fork
+   * branch inherits the parent's defaults, then its own setLlmOptions
+   * mutates this shallow copy, never the parent's object. Caller must
+   * only invoke this on a FRESH branch. See `inheritBranchLlmDefaults`
+   * in `runBatch.ts`, which guards on the branch not yet having its own
+   * defaults so a resumed branch keeps its serialized ones.
    */
-  pushMemoryFrame(frame: MemoryFrame): boolean {
-    const existing = this.memoryFramesArr() ?? [];
-    if (this.memoryFramesArr() === undefined) {
-      // Materialize so hasMemoryFrameStack() flips true; protects
-      // against the dedup-no-push case looking identical to a fresh
-      // stack on a future resume.
-      this.other.memoryFrames = existing;
-    }
-    const top = this.activeMemoryFrame();
-    if (top && MemoryFrame.equals(top, frame)) return false;
-    existing.push(frame);
-    return true;
-  }
-
-  /**
-   * Seed this stack's memory state (active id + frame stack) from a
-   * parent stack at fork time, so a branch INHERITS the run-wide memory
-   * config while its own later `setMemoryId` / `enableMemory` /
-   * `disableMemory` affect only this branch. The frame stack is
-   * shallow-copied (a fresh array sharing the immutable `MemoryFrame`
-   * refs) so push/pop on the branch can't mutate the parent's array;
-   * `memoryId` is a string copy. Caller must only invoke this on a FRESH
-   * branch — see `inheritBranchMemory` in `runBatch.ts`, which guards on
-   * the branch not yet having its own memory state so a resumed branch
-   * keeps its serialized frames/id.
-   */
-  inheritMemoryFrom(parent: StateStack): void {
-    const pid = parent.other.memoryId;
-    if (typeof pid === "string") {
-      this.other.memoryId = pid;
-    }
-    const pframes = parent.memoryFramesArr();
-    if (pframes !== undefined) {
-      this.other.memoryFrames = [...pframes];
-    }
-    // Run-wide LLM defaults set via `std::llm` (setLlmOptions/setModel)
-    // ride the same branch inheritance: a fork branch inherits the
-    // parent's defaults at fork time, then its own setLlmOptions mutates
-    // this shallow copy — never the parent's object.
+  inheritLlmDefaultsFrom(parent: StateStack): void {
     const pllm = parent.other.llmDefaults;
     if (pllm !== undefined) {
       this.other.llmDefaults = { ...pllm };
     }
-  }
-
-  /** Pop the top memory frame, including the JSON-seeded bottom frame.
-   *  Returns the popped frame or `undefined` if the stack is already
-   *  empty.
-   *
-   *  When the last frame is popped the array stays present (but
-   *  empty) so `activeMemoryFrame()` returns `undefined` and the
-   *  old-checkpoint re-seed in `getActiveMemoryManager()` knows the
-   *  user explicitly disabled memory rather than restored an
-   *  ancient snapshot. */
-  popMemoryFrame(): MemoryFrame | undefined {
-    return this.memoryFramesArr()?.pop();
-  }
-
-  /** The active memory frame, or `undefined` if memory is currently off. */
-  activeMemoryFrame(): MemoryFrame | undefined {
-    return this.memoryFramesArr()?.at(-1);
   }
 
   pushGuard(guard: Guard): void {
@@ -897,18 +811,6 @@ export class StateStack {
    *  instead of throwing so callers keep their own throw semantics.
    *  This is also the detection sibling the resumable-guards plan's
    *  PR 2 raise sites need. */
-  /** Side-effect-free probe: is any unsuspended guard over budget and
-   *  armed right now? Unlike detectTrippedGuard, this never calls
-   *  check() — TimeGuard's check consumes its one-shot trip latch, so
-   *  probing through it would eat a real trip. Used to gate optional
-   *  paid work (memory hooks) in the window between a crossing charge
-   *  and the next guard gate. */
-  anyGuardOverBudget(): boolean {
-    return this.guards.some(
-      (g) => !this.suspendedGuardIds.includes(g.guardId) && g.overBudgetAndArmed(),
-    );
-  }
-
   /** Non-consuming probe for the runner's step-boundary raise: the
    *  innermost unsuspended, non-root guard with a live trip to ask
    *  about (Guard.raisableTripAtStep — in practice time guards only;
@@ -1073,7 +975,7 @@ export class StateStack {
    * accumulator, charge every active guard, and — in a subprocess —
    * forward the charge to the parent so ITS cost guards see the spend
    * live. The single billing sequence every paid site runs — llm
-   * (prompt.ts), addCost (cost.ts; memory and image generation pay
+   * (prompt.ts), addCost (cost.ts; image generation pays
    * through it), and the parent-side subprocess telemetry handler
    * (ipc.ts, which is what relays grandchild spend upward in nested
    * trees). Enforcement stays at call sites because it legitimately

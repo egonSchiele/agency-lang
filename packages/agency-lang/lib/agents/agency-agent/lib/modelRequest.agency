@@ -8,11 +8,11 @@ import { filterEntries } from "std::object"
 
 import { EffortChoice, parseEffort } from "./effort.agency"
 import { LlmOptions } from "./llmOptions.agency"
-import { isLocalModelSpec, lacksProviderForm, parseModelFlag, providerFormMessage } from "./models.agency"
+import { lacksProviderForm, parseModelFlag, providerFormMessage } from "./models.agency"
 import { Preset, PresetSlots } from "./presetRules.agency"
 import { RawLayer } from "./resolution.agency"
 import { ModelSettings } from "./settings.agency"
-import { chatSlots, isChatSlot, providerFormExample, SLOTS } from "./slots.agency"
+import { chatSlots, isChatSlot, providerFormExample, removedSlotNote, SLOTS } from "./slots.agency"
 
 /** The startup model flags. `slots` holds --model: a bare model is
   `main`, the chat model, and `slot=model` names another slot. `local` is
@@ -46,7 +46,6 @@ export type ModelRequest = {
 
 export type LocalModel = {
   model: string;
-  embedding: string;
   router: string;
   image: string
 }
@@ -81,18 +80,13 @@ def modelFlagSlot(parsed: ParsedModelFlag): Record<string, string> {
 
 def modelFlagProblem(parsed: ParsedModelFlag, hasChatModel: boolean, local: string | null): string {
   if (!SLOTS.includes(parsed.slot)) {
-    return "Unknown model slot '${parsed.slot}' in --model. Valid slots: ${SLOTS.join(", ")}."
+    return "Unknown model slot '${parsed.slot}' in --model. Valid slots: ${SLOTS.join(", ")}.${removedSlotNote(parsed.slot)}"
   }
   if (lacksProviderForm(parsed.slot, parsed.model)) {
     return providerFormMessage(parsed.slot, parsed.model, "--model ${parsed.slot}=${providerFormExample(parsed.slot)}")
   }
   if (local != null && hasChatModel) {
-    return "Pass either --model (hosted) or --local (local), not both. The exceptions are --model embedding=<provider>/<model>, --model router=<provider>/<model>, and --model image=<provider>/<model>."
-  }
-  // A local model leaves a hosted embedding model out (localModelOf), so
-  // it is refused here, where the message can name the flag.
-  if (local != null && parsed.slot == "embedding" && parsed.model != "" && !isLocalModelSpec(parsed.model)) {
-    return "With --local, the embedding slot must name a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>."
+    return "Pass either --model (hosted) or --local (local), not both. The exceptions are --model router=<provider>/<model> and --model image=<provider>/<model>."
   }
   return ""
 }
@@ -100,7 +94,7 @@ def modelFlagProblem(parsed: ParsedModelFlag, hasChatModel: boolean, local: stri
 export def modelFlagsFromArgs(args: Record<string, any>): Result<ModelFlags> {
   """
   Read the model flags from parsed agent args. Fails on an unknown
-  --model slot, an embedding or router model without a provider, --local
+  --model slot, a router model without a provider, --local
   with a chat model flag, or an --effort that is not one of its choices.
 
   @param args - The result of parseAgentArgs
@@ -167,9 +161,7 @@ export def localModelOf(request: ModelRequest): LocalModel | null {
   preset, which counts only when no model flag was given.
 
   The router and image model come from the session's choices, then the
-  flags, then the preset, as they do for a hosted run. So does the
-  embedding model, but only a local one: a local chat model can't embed
-  with a hosted one, which was chosen for a hosted chat model.
+  flags, then the preset, as they do for a hosted run.
 
   @param request - The model request
   """
@@ -180,10 +172,8 @@ export def localModelOf(request: ModelRequest): LocalModel | null {
   const preset = request.preset
   const presetSlots: Record<string, string> = if preset == null || hasModelFlags(request.flags) then {} else slotMap(preset.slots ?? {})
   const layers: Record<string, string>[] = [request.choices.slots, request.flags.slots, presetSlots]
-  const embeddings = [layer["embedding"] ?? "" for layer in layers]
   return {
     model: model,
-    embedding: firstSet([spec for spec in embeddings if isLocalModelSpec(spec)]),
     router: firstSet([layer["router"] ?? "" for layer in layers]),
     image: firstSet([layer["image"] ?? "" for layer in layers])
   }

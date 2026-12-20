@@ -10,8 +10,7 @@ import {
 /** @module
   @summary Keep JSON under a key, in a folder, between runs.
 
-  A store keeps data a program reads by its key. It is not `std::memory`,
-  which keeps facts an agent recalls by their meaning.
+  A store keeps data a program reads by its key.
 
   Every run starts with a fresh copy of each global, so a program that
   serves many users, or many conversations, keeps what belongs to each of

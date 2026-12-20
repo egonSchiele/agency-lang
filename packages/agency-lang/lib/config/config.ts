@@ -449,36 +449,6 @@ export interface AgencyConfig {
   };
 
   /**
-   * Enables the memory layer for this project. When set, every agent run
-   * receives a `MemoryManager` on its RuntimeContext, std::memory becomes
-   * usable, and `llm({ memory: true })` injects relevant facts.
-   */
-  memory?: {
-    /** Directory where per-memoryId subdirectories of JSON files are stored. */
-    dir: string;
-    /** Default model used for extraction / compaction / LLM-tier recall. */
-    model?: string;
-    autoExtract?: {
-      /** Number of LLM turns between auto-extraction passes. Default: 5. */
-      interval?: number;
-    };
-    compaction?: {
-      /** Trigger metric: "token" estimates or raw "messages" count. */
-      trigger?: "token" | "messages";
-      /** Threshold above which compaction runs. */
-      threshold?: number;
-    };
-    embeddings?: {
-      /** Embedding model name (forwarded to smoltalk.embed). Required for
-       *  the local providers, mlx and llama-cpp, which have no default. */
-      model?: string;
-      /** The provider that serves `model`. Set it when the model name does
-       *  not imply one, which is every local model. */
-      provider?: string;
-    };
-  };
-
-  /**
    * Visual thresholds used by `agency logs view`. Durations at or
    * above `slowMs` (default 300000) render amber; durations below
    * `fastMs` (default 100) render gray. Costs at or above
@@ -840,20 +810,6 @@ export const AgencyConfigSchema = z
         external: z.array(z.string()),
       })
       .partial(),
-    memory: z.object({
-      dir: z.string(),
-      model: z.string().optional(),
-      autoExtract: z.object({ interval: z.number().optional() }).optional(),
-      compaction: z
-        .object({
-          trigger: z.enum(["token", "messages"]).optional(),
-          threshold: z.number().optional(),
-        })
-        .optional(),
-      embeddings: z
-        .object({ model: z.string().optional(), provider: z.string().optional() })
-        .optional(),
-    }),
   })
   .partial()
   .loose();

@@ -336,21 +336,16 @@ function rehydrateInheritedGuards(branch: BranchState, parentStack: StateStack, 
   branch.guardsRehydrated = true;
 }
 
-/** Seed a fresh branch's dynamic state (memory id + frame stack, and the
- *  `std::llm` defaults) from the parent so the branch inherits the
- *  run-wide config, while its own later `setMemoryId`/`enableMemory`/
- *  `disableMemory`/`setLlmOptions` stay branch-local. Fresh-branch
- *  detection mirrors `seedBranchCost`: a value-based check (resume-safe —
- *  does not rely on a live-only flag) so a resumed branch, whose stack
- *  was restored from JSON with its own serialized state, is never
- *  re-seeded from the parent. */
-function inheritBranchMemory(branchStack: StateStack, parentStack: StateStack): void {
-  const fresh =
-    !branchStack.hasMemoryFrameStack() &&
-    branchStack.other.memoryId === undefined &&
-    branchStack.other.llmDefaults === undefined;
-  if (!fresh) return;
-  branchStack.inheritMemoryFrom(parentStack);
+/** Seed a fresh branch's `std::llm` defaults from the parent so the
+ *  branch inherits the run-wide config, while its own later
+ *  `setLlmOptions` stays branch-local. Fresh-branch detection mirrors
+ *  `seedBranchCost`: a value-based check (resume-safe, it does not rely
+ *  on a live-only flag) so a resumed branch, whose stack was restored
+ *  from JSON with its own serialized state, is never re-seeded from the
+ *  parent. */
+function inheritBranchLlmDefaults(branchStack: StateStack, parentStack: StateStack): void {
+  if (branchStack.other.llmDefaults !== undefined) return;
+  branchStack.inheritLlmDefaultsFrom(parentStack);
 }
 
 /** Wire up a branch's AbortController + composed signal, seed cost, and
@@ -375,7 +370,7 @@ function startInvoke<T>(
   // CostGuard, the child's stack.guards just holds a shared reference
   // to the parent's instance — no install plumbing involved.
   rehydrateInheritedGuards(t.branch, parentStack, t.child.key);
-  inheritBranchMemory(t.branch.stack, parentStack);
+  inheritBranchLlmDefaults(t.branch.stack, parentStack);
   const signal = composeBranchAbortSignal(t.branch, parentStack);
   // Arm inherited time-guard clones NOW rather than lazily at the
   // branch's first Runner step: TS-only branches (the subprocess

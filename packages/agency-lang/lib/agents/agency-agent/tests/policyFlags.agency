@@ -77,12 +77,16 @@ node bareNamePassthrough(): string {
 }
 
 // Flags also overlay onto a built-in --policy, and the built-in's own
-// rules survive underneath.
+// rules survive underneath. `minimal` approves the safe read-only agency
+// subcommands, such as `agency ast`.
 node flagsOverlayOntoBuiltin(): string[] {
   const { policyFile, sessionPolicy } = getPolicyForAgent("minimal", "myapp::x", "", false)
   return [
     label(policyFile == SESSION_POLICY_PATH, "session-path", "wrong-path"),
     decide(sessionPolicy, "myapp::x"),
-    decide(sessionPolicy, "std::memory::recall"),
+    checkPolicy(sessionPolicy, {
+      effect: "std::exec",
+      data: { command: "agency", args: ["ast", "foo.agency"] }
+    }).type,
   ]
 }

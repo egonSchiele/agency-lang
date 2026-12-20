@@ -435,10 +435,7 @@ an assistant message with no content and no tool calls, and the reply's
 usage and cost were recorded when it arrived. The retry then sends the
 request again with a user message, `CUT_OFF_NOTE`, that asks the model to
 reason more briefly. The note expires when that request returns, so the
-model sees it once and the thread does not keep it. When no tool round
-has run yet, the retry replaces the call's first request, so it also
-carries the memory facts recalled for the prompt, which expire with it in
-the same way.
+model sees it once and the thread does not keep it.
 
 The limit is the constant `FINAL_REPLY_RETRIES` (2), counted per `llm()`
 call, not per round. A retry costs a full request, so a model that always

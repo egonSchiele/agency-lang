@@ -154,8 +154,7 @@ with, or a run can trigger a load of another model. Start the server with
 the repo id or the absolute directory path, whichever `resolve` prints.
 
 The agent's `PROVIDER_CAPABILITIES` table has an `mlx` entry with
-`memory: false` only. The server has no embeddings endpoint, so the agent's
-memory stays off. The models are large enough for the full prompt.
+`maxTokens` only. The models are large enough for the full prompt.
 
 ## The record file and the directory layout
 
@@ -706,11 +705,10 @@ the body), each a copy of something `mlxChatServer.py` does:
 - `withOneSystemMessage` folds every system message into one at the
   front (`one_system_message`). The Qwen 3.8 and Ternary Bonsai templates
   refuse a system message anywhere else, and Agency sends one there when
-  an agent's persona or memory's recalled context joins a conversation
-  under way. The cost: memory's message is different on each call, and
-  after the merge it sits at the start of the prompt, so `llama-server`
-  re-reads the whole conversation each turn instead of reusing its prompt
-  cache. The MLX server pays the same.
+  an agent's persona joins a conversation under way. The cost: a message
+  that differs from call to call sits at the start of the prompt after
+  the merge, so `llama-server` re-reads the whole conversation instead of
+  reusing its prompt cache. The MLX server pays the same.
 - `withoutSchemaWhenToolsAllowed` drops `response_format` while a tool
   may be called (`schema_can_be_enforced`). `llama-server` holds the whole
   reply to a schema, so with tools and a schema together the model could
@@ -778,17 +776,6 @@ kind is refused before anything loads. The front door needs no
 change, since it forwards by the `model` field at whatever path the
 request used. Readiness probes an embedding process with an embeddings
 request.
-
-Memory never derives an embedding model for a local provider. It needs
-`memory.embeddings` in `agency.json` with the served name and
-`"provider": "mlx"`, or in `agency agent`, `--model embedding=mlx/<name>`
-(on the command line or in `/model`). A catalog name resolves to the
-served name; a repo id passes through. Naming an embedding model turns
-memory on even though the `mlx` capability profile has it off: in
-`memoryEnablePlan`, a provider-level off yields to a ready embedding
-override, and a user-level off wins. The resolved capability then reads
-`memory: true` from the source `embedding-override`, which `/settings`
-shows.
 
 ## Speech
 

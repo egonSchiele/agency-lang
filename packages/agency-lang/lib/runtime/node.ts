@@ -219,25 +219,15 @@ async function initFreshExecCtx(
 }
 
 /**
- * Tear down an execution context after a fresh run: persist any cached
- * MemoryManager state, then release resources. Memory writes are
- * best-effort — a save failure is logged, never thrown — and every cached
- * manager is iterated so a fork branch's side store isn't lost. Shared by
- * `runNode` and `runExportedFunction`; callers run their own span/trace
- * teardown around this.
+ * Tear down an execution context after a fresh run: release its
+ * resources. Shared by `runNode` and `runExportedFunction`; callers run
+ * their own span/trace teardown around this.
  *
  * This does not wait for remote statelog POSTs. A node returns as soon as
  * its work is done, and the log requests finish in the background. The
  * process waits for them once, before it exits (`flushPendingStatelogPosts`).
  */
 async function finalizeExecCtx(execCtx: RuntimeContext<GraphState>): Promise<void> {
-  for (const manager of execCtx.getAllCachedMemoryManagers()) {
-    try {
-      await manager.save();
-    } catch (err) {
-      console.warn(`[memory] save failed: ${(err as Error).message}`);
-    }
-  }
   execCtx.cleanup();
 }
 
@@ -261,7 +251,7 @@ async function finalizeExecCtx(execCtx: RuntimeContext<GraphState>): Promise<voi
  * module-level `callback(...)` blocks, then runs the call inside a
  * node-grade ALS frame with a real `ThreadStore` (so functions that use
  * `llm()` / message threads work), and tears it down like `runNode` does
- * (persist memory, flush statelog).
+ * (release resources).
  *
  * Two deliberate divergences from `runNode`, both consequences of the
  * stateless-RPC model:

@@ -359,14 +359,7 @@ The `mlx:` prefix is the spelling that always works. You need it for a model you
 
 ### Differences from GGUF models
 
-The table at the end of [What is different about a local model](#llamacpp-and-the-mlx-server-side-by-side) sets the two backends side by side. One difference is not in it: the agent's memory feature needs an embedding model, and a chat server does not serve one unless you name one. Name it when you start the server, and name it for the agent too. `serve` knows an embedding model when it sees one, so no flag is needed:
-
-```bash
-agency local serve qwen3.5-27b-mlx qwen3-embedding-4b-mlx
-agency agent --local qwen3.5-27b-mlx --model embedding=mlx/qwen3-embedding-4b-mlx
-```
-
-In `agency.json`, the same thing is `embeddings: { model, provider: "mlx" }` under the memory settings.
+The table at the end of [What is different about a local model](#llamacpp-and-the-mlx-server-side-by-side) sets the two backends side by side.
 
 ## Generate images on a Mac
 

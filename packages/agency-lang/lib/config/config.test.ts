@@ -112,68 +112,6 @@ describe("AgencyConfigSchema", () => {
       expect(result.success).toBe(false);
     }
   });
-
-  describe("memory block", () => {
-    it("accepts a minimal memory block (only `dir`)", () => {
-      const result = AgencyConfigSchema.safeParse({
-        memory: { dir: ".agency/memory" },
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it("accepts a fully populated memory block", () => {
-      const result = AgencyConfigSchema.safeParse({
-        memory: {
-          dir: ".agency/memory",
-          model: "gpt-4o-mini",
-          autoExtract: { interval: 5 },
-          compaction: { trigger: "token", threshold: 50000 },
-          embeddings: { model: "text-embedding-3-small" },
-        },
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it("keeps embeddings.provider", () => {
-      const result = AgencyConfigSchema.safeParse({
-        memory: {
-          dir: ".agency/memory",
-          embeddings: { model: "mlx-community/Qwen3-Embedding-4B-4bit-DWQ", provider: "mlx" },
-        },
-      });
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.memory?.embeddings?.provider).toBe("mlx");
-      }
-    });
-
-    it("rejects a memory block missing the required `dir`", () => {
-      const result = AgencyConfigSchema.safeParse({
-        memory: { model: "gpt-4o-mini" },
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it("rejects an invalid compaction.trigger value", () => {
-      const result = AgencyConfigSchema.safeParse({
-        memory: {
-          dir: ".agency/memory",
-          compaction: { trigger: "bogus" },
-        },
-      });
-      expect(result.success).toBe(false);
-    });
-
-    it("rejects a non-numeric autoExtract.interval", () => {
-      const result = AgencyConfigSchema.safeParse({
-        memory: {
-          dir: ".agency/memory",
-          autoExtract: { interval: "five" },
-        },
-      });
-      expect(result.success).toBe(false);
-    });
-  });
 });
 
 describe("AgencyConfig maxCallDepth key", () => {

@@ -1192,8 +1192,7 @@ async function runResumeInvocation(
       execCtx.rootLogWithSpans.endSpan(agentRunSpanId); // end agentRun span
     }
   }
-  // Resume tears down with cleanup() (no memory-save/statelog-flush — that is
-  // the fresh-run path's finalizeExecCtx); wrap it to match the cleanup shape.
+  // Resume tears down with cleanup(); wrap it to match the cleanup shape.
   return finishServedInvocation(execCtx, outcome, async () => execCtx.cleanup());
 }
 

@@ -1,6 +1,6 @@
 /** @module
   @summary A line the agent wants a person to see in the middle of a
-  session, such as "memory is paused". It is an event and not a print, so
+  session, such as "Compacting the conversation". It is an event and not a print, so
   each front-end shows it its own way: the terminal prints it
   (trace.agency), and an app draws it.
 */

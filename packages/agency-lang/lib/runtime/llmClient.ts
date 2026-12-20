@@ -185,7 +185,7 @@ export type LLMClient = {
   text(config: PromptConfig): Promise<Result<PromptResult>>;
   textStream(config: PromptConfig): AsyncGenerator<StreamChunk>;
   /** Generate embeddings for one or more inputs. Returning a failure
-   *  Result lets callers (e.g. memory Tier 2) silently skip rather
+   *  Result lets callers report it rather
    *  than crash when a client doesn't support embeddings. */
   embed(input: string | string[], config?: Partial<EmbedConfig>): Promise<Result<EmbedResult>>;
   /** Generate an image. Optional — clients that don't support it omit the

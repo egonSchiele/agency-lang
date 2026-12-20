@@ -287,6 +287,5 @@ export type {
   TypeValidationDescriptor,
   RecursiveValidationOpts,
 } from "./validateChain.js";
-export type { MemoryConfig } from "./memory/types.js";
 export { createLogger } from "../logger.js";
 export type { LogLevel, Logger } from "../logger.js";

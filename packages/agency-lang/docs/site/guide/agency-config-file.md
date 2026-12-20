@@ -135,28 +135,6 @@ Turns on logging. See [Observability](/guide/observability) for details.
 | `log.requestTimeoutMs` | How long to wait for the statelog server on each event, in milliseconds. Default `1500`. |
 | `log.maxValueChars` | The most characters any string, and any top-level field of an event, may hold in the log. A longer value is cut and marked. Default `100000`; `0` turns the cap off. Like the other `log` settings, it is read when the program is compiled, so recompile after you change it. |
 
-## Memory
-
-Enable the memory layer so agents can store and recall facts across runs. Setting this makes `std::memory` usable and lets `llm({ memory: true })` inject relevant facts. See [Memory](/guide/memory) for details.
-
-```json
-{
-  "memory": {
-    "dir": "./.agency-memory",
-    "autoExtract": { "interval": 5 },
-    "compaction": { "trigger": "token", "threshold": 8000 }
-  }
-}
-```
-
-| Option | Description |
-| --- | --- |
-| `dir` | Where memory JSON files live (required if you use `memory`). |
-| `model` | Model used for extraction, compaction, and recall. |
-| `autoExtract.interval` | How many turns to wait before running an auto-extraction on message history. Default `5`. |
-| `compaction` | Controls when a conversation gets compacted. When the thread crosses `threshold`, Agency extracts facts from the older messages in the conversation, summarizes them with an LLM, and replaces them with a single summary message. Roughly the older half of the conversation is compacted. Use `trigger` to pick the metric: either `"token"` (estimated at roughly 4 characters per token) or `"messages"` (raw message count). Defaults to `trigger: "token"` and `threshold: 50000`. |
-| `embeddings.model` | Embedding model for semantic recall. |
-
 ## Debugging and tracing
 
 ```json

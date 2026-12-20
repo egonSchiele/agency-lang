@@ -81,26 +81,6 @@
       ]
     },
     {
-      "nodeName": "reactNotifiesOnMainProviderChange",
-      "input": "",
-      "expectedOutput": "true",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "reactSilentOnSameProvider",
-      "input": "",
-      "expectedOutput": "false",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
       "nodeName": "modelItemsNonEmpty",
       "input": "",
       "expectedOutput": "true",
@@ -181,9 +161,9 @@
       ]
     },
     {
-      "nodeName": "switchAcceptsPrefixedEmbedding",
+      "nodeName": "switchAcceptsPrefixedImage",
       "input": "",
-      "expectedOutput": "\"text-embedding-3-small/openai\"",
+      "expectedOutput": "\"gpt-image-1/openai\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -191,7 +171,7 @@
       ]
     },
     {
-      "nodeName": "switchRejectsBareEmbedding",
+      "nodeName": "switchRejectsBareImage",
       "input": "",
       "expectedOutput": "\"|0\"",
       "evaluationCriteria": [
@@ -201,7 +181,7 @@
       ]
     },
     {
-      "nodeName": "chatModelDoesNotReachEmbedding",
+      "nodeName": "chatModelDoesNotReachImage",
       "input": "",
       "expectedOutput": "\"empty\"",
       "evaluationCriteria": [
@@ -211,39 +191,9 @@
       ]
     },
     {
-      "nodeName": "reactWarnsOnKeylessEmbeddingSlot",
-      "input": "",
-      "expectedOutput": "\"true/true\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "reactStaysQuietOnClearedEmbeddingSlot",
-      "input": "",
-      "expectedOutput": "false",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "mainProviderChangeSkipsPauseWithPinnedEmbedding",
-      "input": "",
-      "expectedOutput": "false",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
       "nodeName": "switchChatModelFromPromotedOpenaiSession",
       "input": "",
-      "expectedOutput": "\"claude-sonnet-4-6/|built-in:embedding(derived)\"",
+      "expectedOutput": "\"claude-sonnet-4-6/|built-in:image(derived)\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -254,16 +204,6 @@
       "nodeName": "switchPerSlotFromPromotedOpenaiSession",
       "input": "",
       "expectedOutput": "\"gpt-5.6-sol/jev-1.14\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "mainProviderChangeStillPausesWhenOverrideFellBack",
-      "input": "",
-      "expectedOutput": "true",
       "evaluationCriteria": [
         {
           "type": "exact"

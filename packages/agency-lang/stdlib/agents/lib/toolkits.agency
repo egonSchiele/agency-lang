@@ -42,7 +42,6 @@ import {
  } from "std::github"
 import { fetchMarkdown } from "std::http"
 import { FileLimits, NO_FILE_LIMITS } from "std::index"
-import { isMemoryActive, remember, recall } from "std::memory"
 import { join } from "std::path"
 import { safeBash, startJob, CommandJudge } from "std::safeBash"
 import { jobOutput, stopJob } from "std::jobs"
@@ -68,8 +67,8 @@ import {
 @summary Compose agents from named bundles of file, web, GitHub, and other tools.
 
 Build an agent's tool list by combining the bundles it needs. Call
-`searchTools()` and `memoryTools()` inside a function so they use the
-current API keys and memory settings. The caller's handlers still
+`searchTools()` inside a function so it uses the
+current API keys. The caller's handlers still
 decide which actions to approve.
 
 ```ts
@@ -568,17 +567,6 @@ export def agencyCodeTools(limits: FileLimits | null = null): any[] {
   @param limits - File limits to bind on testFile, which reads files, or null for none
   """
   return [typecheck, parseAST, limited(testFile, limits)]
-}
-
-export def memoryTools(): any[] {
-  """
-  Return `remember` and `recall` when memory is active on this branch.
-  Otherwise return an empty list.
-  """
-  if (isMemoryActive()) {
-    return [remember, recall]
-  }
-  return []
 }
 
 // A model-facing instruction for an agent's prompt. A sentence written beside

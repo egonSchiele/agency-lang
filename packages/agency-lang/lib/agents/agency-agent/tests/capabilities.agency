@@ -3,7 +3,6 @@ import {
   sanitizeCapabilitySettings,
   mergeCapabilityOverride,
   removeCapabilityField,
-  providerLacksEmbeddings,
   CapabilitySettings,
  } from "../lib/capabilities.agency"
 import {
@@ -22,7 +21,7 @@ import { replyRoom } from "../lib/contextBudget.agency"
 // 64000 maxTokens default, which the table owns.
 node unknownModelGetsDefaults(): string {
   const resolved = resolveCapabilities("some-new-model", "some-provider", {})
-  return "${resolved.values.summarize}/${resolved.values.memory}/${resolved.values.maxTokens}/${resolved.sources.maxTokens}"
+  return "${resolved.values.summarize}/${resolved.values.maxTokens}/${resolved.sources.maxTokens}"
 }
 
 // A model the catalog knows gets its own output limit. The expected number
@@ -134,24 +133,18 @@ node userModelBeatsUserProvider(): string {
   return "${resolved.values.maxTokens}/${resolved.sources.maxTokens}"
 }
 
-// Per-field independence: a user memory override must not disturb the
-// provider-sourced summarize/maxTokens fields.
+// Per-field independence: a user summarize override must not disturb the
+// provider-sourced maxTokens field.
 node perFieldResolution(): string {
   const user: CapabilitySettings = {
     models: {
       "qwen3.5-2b": {
-        memory: true
+        summarize: true
       }
     }
   }
   const resolved = resolveCapabilities("qwen3.5-2b", "llama-cpp", user)
-  return "${resolved.sources.memory}/${resolved.sources.summarize}/${resolved.sources.maxTokens}"
-}
-
-// Anthropic default: memory off, everything else the hosted default.
-node anthropicMemoryOff(): string {
-  const resolved = resolveCapabilities("claude-opus-4-8", "anthropic", {})
-  return "${resolved.values.memory}/${resolved.values.summarize}/${resolved.values.maxTokens}"
+  return "${resolved.values.summarize}/${resolved.sources.summarize}/${resolved.values.maxTokens}/${resolved.sources.maxTokens}"
 }
 
 // Sanitize covers all three sections: invalid values drop, valid
@@ -160,13 +153,13 @@ node sanitizeDropsInvalid(): string {
   const cleaned = sanitizeCapabilitySettings(
     {
     global: {
-      memory: "huge",
-      summarize: false
+      summarize: "huge",
+      maxTokens: 300
     },
     models: {
       "m1": {
         maxTokens: -5,
-        memory: true
+        summarize: false
       }
     },
     providers: {
@@ -183,12 +176,7 @@ node sanitizeDropsInvalid(): string {
   if (globalPatch == null || models == null || providers == null) {
     return "missing-section"
   }
-  return "${globalPatch.memory}/${globalPatch.summarize}/${models["m1"].maxTokens}/${models["m1"].memory}/${providers["openai"].maxTokens}/${providers["openai"].summarize}"
-}
-
-// The /settings Tier-2 notice keys off the table, not hardcoded names.
-node lacksEmbeddingsFromTable(): string {
-  return "${providerLacksEmbeddings("anthropic")}/${providerLacksEmbeddings("llama-cpp")}/${providerLacksEmbeddings("openai")}"
+  return "${globalPatch.summarize}/${globalPatch.maxTokens}/${models["m1"].maxTokens}/${models["m1"].summarize}/${providers["openai"].maxTokens}/${providers["openai"].summarize}"
 }
 
 // Merge preserves sibling fields in the same entry (review test-gap:
@@ -214,11 +202,11 @@ node mergePreservesSiblings(): string {
 node removeDeletesOneField(): string {
   let user: CapabilitySettings = {}
   user = mergeCapabilityOverride(user, "model", "qwen3.5-2b", {
-    memory: true,
+    summarize: true,
     maxTokens: 512
   })
   user = removeCapabilityField(user, "model", "qwen3.5-2b", "maxTokens")
-  user = removeCapabilityField(user, "model", "no-such-model", "memory")
+  user = removeCapabilityField(user, "model", "no-such-model", "summarize")
   const models = user.models
   if (models == null) {
     return "missing"
@@ -226,7 +214,7 @@ node removeDeletesOneField(): string {
   // The nulled maxTokens must fall back to the provider layer's 2000
   // rather than stick at 512. That proves null reads as absent.
   const resolved = resolveCapabilities("qwen3.5-2b", "llama-cpp", user)
-  return "${models["qwen3.5-2b"].memory}/${models["qwen3.5-2b"].maxTokens}/${resolved.values.maxTokens}/${resolved.sources.maxTokens}"
+  return "${models["qwen3.5-2b"].summarize}/${models["qwen3.5-2b"].maxTokens}/${resolved.values.maxTokens}/${resolved.sources.maxTokens}"
 }
 
 // refresh + get round-trip through the shared cache. Resets settings.json

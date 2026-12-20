@@ -74,7 +74,7 @@
     {
       "nodeName": "capabilitiesSanitizedOnLoad",
       "input": "",
-      "expectedOutput": "\"undefined/false/undefined\"",
+      "expectedOutput": "\"{\\\"summarize\\\":false}\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -102,7 +102,7 @@
       ]
     },
     {
-      "nodeName": "dropsBareEmbeddingSlotValue",
+      "nodeName": "dropsBareImageSlotValue",
       "input": "",
       "expectedOutput": "\"null/opus\"",
       "evaluationCriteria": [
@@ -112,9 +112,9 @@
       ]
     },
     {
-      "nodeName": "keepsPrefixedEmbeddingSlotValue",
+      "nodeName": "keepsPrefixedImageSlotValue",
       "input": "",
-      "expectedOutput": "\"openai/text-embedding-3-small\"",
+      "expectedOutput": "\"openai/gpt-image-1\"",
       "evaluationCriteria": [
         {
           "type": "exact"

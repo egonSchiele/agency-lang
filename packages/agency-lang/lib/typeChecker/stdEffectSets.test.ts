@@ -66,7 +66,6 @@ describe("std::effectSets — read-capable non-filesystem sets permit their own 
     ["Network", "std::http::fetch"],
     ["Calendar", "std::listEvents"],
     ["Secrets", "std::getSecret"],
-    ["Memory", "std::memory::recall"],
   ];
 
   cases.forEach(([set, readEffect]) => {

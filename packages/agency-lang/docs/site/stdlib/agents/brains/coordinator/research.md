@@ -10,8 +10,8 @@ a router over two stdlib agents. `agencyTopic: true` goes to
   goes to `researcherAgent` (web, Wikipedia, URLs). General is the default
   because a general researcher asked about Agency is merely less expert,
   while the Agency researcher asked about anything else has only Agency
-  documentation to answer from. This file adds the formatting rules and
-  the memory tools the coordinator gives its specialists.
+  documentation to answer from. This file adds the formatting rules
+  the coordinator gives its specialists.
 
 ## Functions
 
@@ -45,4 +45,4 @@ Answer a question that needs reading rather than writing: looking something
 
 **Throws:** `std::guard`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/research.agency#L29))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/brains/coordinator/research.agency#L23))

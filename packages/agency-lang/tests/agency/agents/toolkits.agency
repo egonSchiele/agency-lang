@@ -36,8 +36,7 @@ import { buildTools as explorerTools } from "std::agents/explorer"
 import { buildTools as agencyVerifierTools } from "std::agents/agency/verifier"
 import { buildTools as agencyReviewTools } from "std::agents/agency/review"
 
-// Only bundles that always have tools. brainCoordinator.agency checks
-// the memory tools with memory on and off.
+// Only bundles that always have tools.
 def allBundles(): any[] {
   return [
     readOnlyFileTools(),

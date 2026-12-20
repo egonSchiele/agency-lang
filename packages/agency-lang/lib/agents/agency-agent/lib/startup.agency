@@ -1,11 +1,9 @@
 /** @module
   @summary What `agency agent` sets up before its first turn: the preset
-  and the models, the tool limits, the capability cap, and memory off.
+  and the models, the tool limits, and the capability cap.
   `agent.agency` calls it for a session and for a one-shot run, before the
   policy handler exists, so none of its reads prompt.
 */
-import { disableMemory } from "std::memory"
-
 import { setJobToolsOn } from "./cliTools.agency"
 import { startPresetAndModels } from "./lastSettings.agency"
 import { activePreset } from "./presets.agency"
@@ -44,11 +42,6 @@ export def setUpSession(args: any, oneShot: boolean): Result<string[]> {
   notePresetBaseline()
   // The lowest cap of the chat models, as every model change sets it.
   applySharedMaxTokens()
-
-  // Memory stays off for the agent. After every model reply it ran a fact
-  // extraction and a summary on another model, and the tool calls waited
-  // for both.
-  disableMemory() with approve
 
   return success(started.value)
 }

@@ -9,12 +9,11 @@ import { filterEntries } from "std::object"
 import { EFFORT_CHOICES, EffortChoice } from "./effort.agency"
 import { checkLlmOptions, LlmOptions } from "./llmOptions.agency"
 import { lacksProviderForm, providerFormMessage } from "./models.agency"
-import { isKnownSlot, providerFormExample, slotKind } from "./slots.agency"
+import { isKnownSlot, providerFormExample, removedSlotNote, slotKind } from "./slots.agency"
 import { isPlainObject } from "./utils.agency"
 
 export type PresetSlots = {
   main?: string;
-  embedding?: string;
   router?: string;
   image?: string
 }
@@ -137,9 +136,17 @@ def fieldProblems(value: any, allowed: string[]): string[] {
   return [...unknown, ...wrongKind]
 }
 
+def unknownSlotProblem(slot: string): string {
+  const note = removedSlotNote(slot)
+  if (note == "") {
+    return "has an unknown slot '${slot}'"
+  }
+  return "has an unknown slot '${slot}':${note}"
+}
+
 def slotProblems(slots: Record<string, any>): string[] {
   const names = setKeys(slots)
-  const unknown = ["has an unknown slot '${slot}'" for slot in names if !isKnownSlot(slot)]
+  const unknown = [unknownSlotProblem(slot) for slot in names if !isKnownSlot(slot)]
   const known = [slot for slot in names if isKnownSlot(slot)]
   const notText = ["slots.${slot} must be a non-empty string" for slot in known if !kindHolds("text", slots[slot])]
   const textSlots = [slot for slot in known if kindHolds("text", slots[slot])]

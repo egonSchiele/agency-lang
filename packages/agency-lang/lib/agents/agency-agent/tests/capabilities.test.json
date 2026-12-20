@@ -4,7 +4,7 @@
     {
       "nodeName": "unknownModelGetsDefaults",
       "input": "",
-      "expectedOutput": "\"true/true/64000/default\"",
+      "expectedOutput": "\"true/64000/default\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -104,17 +104,7 @@
     {
       "nodeName": "perFieldResolution",
       "input": "",
-      "expectedOutput": "\"user-model/provider/provider\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "anthropicMemoryOff",
-      "input": "",
-      "expectedOutput": "\"false/true/20000\"",
+      "expectedOutput": "\"true/user-model/2000/provider\"",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -124,17 +114,7 @@
     {
       "nodeName": "sanitizeDropsInvalid",
       "input": "",
-      "expectedOutput": "\"undefined/false/undefined/true/undefined/true\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
-      "nodeName": "lacksEmbeddingsFromTable",
-      "input": "",
-      "expectedOutput": "\"true/true/false\"",
+      "expectedOutput": "\"undefined/300/undefined/false/undefined/true\"",
       "evaluationCriteria": [
         {
           "type": "exact"

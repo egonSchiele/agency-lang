@@ -115,7 +115,7 @@ with what the code did:
    covers fails the case and names the host function, the capability, and
    the innermost function that was running. A use made while no function
    was running is a note, not a failure: it is the runtime's own work after
-   a node returned (a memory frame being saved) or top-level code, and no
+   a node returned or top-level code, and no
    tag can cover it.
 
 Two capabilities are left out. `llm`: both platforms have it, and a model
@@ -275,7 +275,6 @@ The functions that raise nothing and touch the host carry their own tag:
 | `std::auth/keyring`, `std::auth/oauth`, `std::calendar` | `isKeyringAvailable`: `subprocess`. `isAuthorized`, `isCalendarAuthorized`: `fileRead`. |
 | `std::skills` | the scans (`docsSkill`, `agentSkill`, `agentPrompt`, `scanEntries`, `checkSkillInputs`): `fileRead`. |
 | `std::toolbox`, `std::speech`, `std::thread` | the private readers (`expandRoot`, `moduleFacts`, `metaFacts`, `realOutput`) and `attachToReply`: `fileRead`. |
-| `std::memory` | `memory`, the block that persists its frame: `fileRead, fileWrite`. |
 | `std::policy`, `std::safeBash` | `addPolicyRules`, `runWrite` (private): `fileRead, fileWrite`. `missingPolicyRules`, `prepareRedirectWrite`: `fileRead`. |
 | `std::mcp` | `readProjectMcpConfig`: `fileRead`. `loadMcpTools`, `loadMcpToolsWithStatus`: `fileRead, fileWrite, subprocess, network`. |
 | `std::agency`, `std::agency/eval` | the functions that compile or read a file: `fileRead`. `run` and its siblings: `subprocess, fileWrite` as well. |

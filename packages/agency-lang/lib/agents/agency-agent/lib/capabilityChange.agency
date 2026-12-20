@@ -4,8 +4,6 @@
   apply what can apply now. The screen that picks the change is the
   terminal's (capabilitiesUi.agency).
 */
-import { disableMemory } from "std::memory"
-
 import {
   CapabilityPatch,
   mergeCapabilityOverride,
@@ -14,25 +12,21 @@ import {
 import { applySharedMaxTokens, sharedMaxTokens } from "./session.agency"
 import { getCapabilitySettings, loadSettings, saveSettings } from "./settings.agency"
 import {
-  EmbeddingKeyStatus,
-  embeddingKeyStatus,
   getCapabilities,
   getCapabilitiesResolved,
   getCapabilityModelKey,
   getCapabilityProvider,
-  getResolvedSlots,
   refreshCapabilities,
  } from "../shared.agency"
 
 /** The capability profile as the `/settings` screen shows it: the model
-  and provider it is for, each field's value and the layer it came from,
-  and whether the embedding slot has the key it needs. */
+  and provider it is for, and each field's value and the layer it came
+  from. */
 export type CapabilityReport = {
   model: string;
   provider: string;
   values: any;
-  sources: any;
-  embedding: EmbeddingKeyStatus
+  sources: any
 }
 
 /** One change `/settings` asks for. `scope` is "model", "provider" or
@@ -50,8 +44,7 @@ export def capabilityReport(): CapabilityReport {
     model: getCapabilityModelKey(),
     provider: getCapabilityProvider(),
     values: resolved.values,
-    sources: resolved.sources,
-    embedding: embeddingKeyStatus(getResolvedSlots())
+    sources: resolved.sources
   }
 }
 
@@ -66,9 +59,6 @@ def scopeTargetName(scopeKey: string): string {
 def patchFor(field: string, value: any): CapabilityPatch | null {
   if (field == "summarize" && value is boolean) {
     return { summarize: value }
-  }
-  if (field == "memory" && value is boolean) {
-    return { memory: value }
   }
   if (field == "maxTokens" && value is number && value > 0) {
     return { maxTokens: value }
@@ -114,15 +104,6 @@ export def applyCapabilityChange(change: CapabilityChange): Result<string[]> {
     const held = applyLiveMaxTokens()
     if (held != "") {
       lines.push(held)
-    }
-  }
-  if (change.field == "memory") {
-    if (getCapabilities().memory) {
-      // The ON direction cannot live-apply: turning memory on raises file
-      // interrupts mid-session. The OFF direction raises none.
-      lines.push("Memory turns on at next agent start (enabling mid-session would raise policy prompts).")
-    } else {
-      disableMemory() with approve
     }
   }
   const done = if change.value == null then "Override removed." else "Saved."

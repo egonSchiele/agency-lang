@@ -207,7 +207,7 @@ With no model anywhere (no flag, no `client.defaultModel`), codegen bakes
 inferred route for an OpenAI model is the base `openai` client, which has no
 hosted web search). A configured model without a provider is baked alone, so
 smoltalk infers the provider for the model the user named. The same constant
-is the fallback in the memory manager, the optimizer's mutator, and
+is the fallback in the optimizer's mutator and
 `SimpleOpenAIClient`. Note that the gpt-5 family rejects
 `temperature`; a program that sets it must also name a model that accepts it.
 
@@ -303,7 +303,6 @@ Type-checker settings live under `typechecker`, not at the top level.
 | `spawn.interrupts.preemptivelyCreateCheckpoint` | `boolean` | Save the checkpoint of a question held under `--wait-for-response` to `~/.agency/held/`, so a process that dies while holding can be resumed (default: `false`). See `docs/dev/runtime/spawn.md`. |
 | `budget.maxCost` | `number` | Dollars of LLM spend for the run. `< 0` disables, `0` is a real limit. Must be finite. A `--max-cost` flag wins over it. |
 | `budget.maxTime` | `string` | Duration string such as `30s`, `5m`, `1h`. `<= 0` disables. |
-| `memory` | object | Enables the memory layer: `dir`, `model`, `autoExtract.interval`, `compaction.trigger`/`threshold`, `embeddings.model` |
 | `client` | `Partial<SmolConfig>` | Smoltalk client defaults: `logLevel`, `defaultModel`, `defaultProvider`, the `apiKey` and `baseUrl` per-provider maps, `providerModules`, `modelAliases`, `modelsDir`, and a nested `statelog` block |
 | `client.openRouter` | `{ provider?: {...} }` | Which companies OpenRouter may send each call to, for every call in the run: `order`, `only`, `ignore`, `allowFallbacks`, `requireParameters`, `dataCollection`, `sort`, `quantizations`, as in smoltalk's `OpenRouterProviderPreferences`. Baked into the smoltalk defaults; a `setLlmOptions` or per-call `openRouter` replaces it whole. Other providers ignore it. |
 

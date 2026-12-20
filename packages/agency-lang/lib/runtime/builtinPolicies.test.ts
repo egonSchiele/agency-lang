@@ -301,9 +301,9 @@ describe("builtinPolicy", () => {
     }
   });
 
-  it("resolves 'minimal' with memory approved but reads absent", () => {
+  it("resolves 'minimal' with the agency commands approved but reads absent", () => {
     const p = builtinPolicy("minimal", "/tmp/base");
-    expect(p!["std::memory::remember"]).toEqual([{ action: "approve" }]);
+    expect(p!["std::exec"]).toBeDefined();
     expect(p!["std::read"]).toBeUndefined();
   });
 

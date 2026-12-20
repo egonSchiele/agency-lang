@@ -291,10 +291,6 @@ function inferSpanLabel(evt: EventEnvelope): string {
     case "handlerDecision":
       return "handlerChain";
     default:
-      // The memory umbrella events (`memoryRemember`, `memoryRecall`,
-      // `memoryForget`, `memoryCompaction`) intentionally hit this
-      // branch — their event type already matches the SpanType, so the
-      // default returns the right label without a per-case mapping.
       return evt.data.type;
   }
 }

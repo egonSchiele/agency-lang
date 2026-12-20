@@ -1,12 +1,7 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { describe, it, expect, afterEach } from "vitest";
 import { RuntimeContext } from "./context.js";
 import { Checkpoint } from "./checkpointStore.js";
-import { StateStack } from "./stateStack.js";
 import { AgencyCancelledError } from "../errors.js";
-import { _resetStoreRegistry, MemoryFrame } from "../memory/index.js";
 
 function makeMockCtx() {
   return new RuntimeContext({
@@ -111,117 +106,6 @@ describe("RuntimeContext", () => {
       expect(execCtx.heldJobs).toEqual([]);
       expect(execCtx.startingJobs).toBe(0);
     });
-  });
-});
-
-describe("RuntimeContext memory frames", () => {
-  let tmpRoot: string;
-  let dirA: string;
-  let dirB: string;
-  let dirJson: string;
-
-  beforeEach(() => {
-    _resetStoreRegistry();
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ctxmem-"));
-    dirA = path.join(tmpRoot, "a");
-    dirB = path.join(tmpRoot, "b");
-    dirJson = path.join(tmpRoot, "json");
-    fs.mkdirSync(dirA);
-    fs.mkdirSync(dirB);
-    fs.mkdirSync(dirJson);
-  });
-
-  afterEach(() => {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-    _resetStoreRegistry();
-  });
-
-  function makeCtx(memory?: { dir: string }) {
-    return new RuntimeContext({
-      statelogConfig: {
-        host: "https://example.com",
-        apiKey: "test-api-key",
-        projectId: "test-project",
-        debugMode: false,
-      },
-      smoltalkDefaults: {},
-      dirname: tmpRoot,
-      memory,
-    });
-  }
-
-  it("getActiveMemoryManager() returns undefined when nothing is configured", async () => {
-    const ctx = makeCtx();
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    expect(execCtx.getActiveMemoryManager(execCtx.stateStack)).toBeUndefined();
-  });
-
-  it("returns a JSON-seeded manager when only agency.json is set", async () => {
-    const ctx = makeCtx({ dir: dirJson });
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    const m = execCtx.getActiveMemoryManager(execCtx.stateStack);
-    expect(m).toBeDefined();
-  });
-
-  it("frame push overrides JSON; pop returns to JSON manager (same instance)", async () => {
-    const ctx = makeCtx({ dir: dirJson });
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    const jsonManager = execCtx.getActiveMemoryManager(execCtx.stateStack);
-    expect(jsonManager).toBeDefined();
-
-    execCtx.stateStack.pushMemoryFrame(new MemoryFrame({ dir: dirA }, execCtx.host));
-    const aManager = execCtx.getActiveMemoryManager(execCtx.stateStack);
-    expect(aManager).toBeDefined();
-    expect(aManager).not.toBe(jsonManager);
-
-    execCtx.stateStack.popMemoryFrame();
-    expect(execCtx.getActiveMemoryManager(execCtx.stateStack)).toBe(jsonManager);
-  });
-
-  it("manager cache survives push/pop/push (pop back returns the cached A)", async () => {
-    const ctx = makeCtx();
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    execCtx.stateStack.pushMemoryFrame(new MemoryFrame({ dir: dirA }, execCtx.host));
-    const a1 = execCtx.getActiveMemoryManager(execCtx.stateStack);
-
-    execCtx.stateStack.pushMemoryFrame(new MemoryFrame({ dir: dirB }, execCtx.host));
-    const b = execCtx.getActiveMemoryManager(execCtx.stateStack);
-    expect(b).not.toBe(a1);
-
-    execCtx.stateStack.popMemoryFrame();
-    const a2 = execCtx.getActiveMemoryManager(execCtx.stateStack);
-    expect(a2).toBe(a1);
-  });
-
-  it("re-seeds the JSON bottom frame when restoring an old checkpoint without memoryFrames", async () => {
-    const ctx = makeCtx({ dir: dirJson });
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-
-    // Simulate an old-format stateStack: has `other.memoryId` but no
-    // `other.memoryFrames` (predates this feature).
-    const stack = new StateStack();
-    stack.other.memoryId = "alice";
-    execCtx.stateStack = stack;
-
-    const m = execCtx.getActiveMemoryManager(execCtx.stateStack);
-    expect(m).toBeDefined();
-    expect(execCtx.stateStack.activeMemoryFrame()?.configKey).toBe(fs.realpathSync(dirJson));
-  });
-
-  it("returns undefined after the user pops the JSON-seeded bottom frame", async () => {
-    // Per plan resolved decision (Gap 5): disableMemory() pops
-    // whatever is on top, including the JSON-seeded bottom frame.
-    // Memory then goes off until the next enableMemory(). The
-    // old-checkpoint re-seed deliberately does NOT fire after an
-    // explicit pop — `popMemoryFrame` leaves an empty array on the
-    // stack so we can distinguish "never set" from "explicitly
-    // emptied."
-    const ctx = makeCtx({ dir: dirJson });
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    expect(execCtx.getActiveMemoryManager(execCtx.stateStack)).toBeDefined();
-
-    execCtx.stateStack.popMemoryFrame();
-    expect(execCtx.getActiveMemoryManager(execCtx.stateStack)).toBeUndefined();
   });
 });
 

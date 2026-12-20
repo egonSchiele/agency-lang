@@ -31,7 +31,7 @@
       ]
     },
     {
-      "nodeName": "researchToolsHaveUniqueNames",
+      "nodeName": "agencyResearcherToolsHaveUniqueNames",
       "input": "",
       "expectedOutput": "\"ok\"",
       "evaluationCriteria": [
@@ -46,22 +46,7 @@
       ]
     },
     {
-      "nodeName": "composedAgencyResearchToolsHaveUniqueNames",
-      "input": "",
-      "expectedOutput": "\"ok\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ],
-      "llmMocks": [
-        {
-          "return": "pong"
-        }
-      ]
-    },
-    {
-      "nodeName": "composedResearchToolsHaveUniqueNames",
+      "nodeName": "researcherToolsHaveUniqueNames",
       "input": "",
       "expectedOutput": "\"ok\"",
       "evaluationCriteria": [

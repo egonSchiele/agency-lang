@@ -1,21 +1,16 @@
 /*
- * Shared bootstrap for the Agency Agent.
- *
- * Sole responsibilities:
- *   - Compute the per-user state directory `$HOME/.agency-agent`.
- *   - Enable persistent memory so each subagent's `remember`/`recall`
- *     calls land in a stable on-disk knowledge graph.
+ * Shared bootstrap for the Agency Agent: the per-user state directory
+ * `$HOME/.agency-agent`, the resolved model slots, and the capability
+ * profile of the current model.
  */
 import { _exit } from "agency-lang/stdlib-lib/system.js"
 import { registerLocalModel, localModelBackend, mlxServedName } from "std::agency/local"
 import { keys } from "std::object"
 import { setLlmOptions, envVarFor } from "std::llm"
-import { enableMemory, MemoryConfig } from "std::memory"
 import { env } from "std::system"
 
 import {
   resolveCapabilities,
-  withMemoryFromEmbeddingOverride,
   Capabilities,
   ResolvedCapabilities,
  } from "./lib/capabilities.agency"
@@ -24,7 +19,6 @@ import {
   knownProviders,
   missingProviderEnvVar,
   parseModelSpec,
-  LOCAL_PROVIDERS,
   Resolved,
  } from "./lib/models.agency"
 import { ModelRequest, detectionModel, requestLayers, requestProvider } from "./lib/modelRequest.agency"
@@ -65,20 +59,12 @@ export def resolveMaxToolCallRounds(
 }
 
 
-// Per-user state directory for the agent (persistent memory + saved
-// policy). We expand `~` ourselves via `env("HOME")` because
-// `enableMemory(...)`'s underlying `MemoryFrame` calls
-// `path.resolve(cwd, dir)` directly — Node's `path.resolve` does NOT
-// expand `~`, so passing `"~/.agency-agent/memory"` would silently
-// create a literal `./~/.agency-agent/memory` under cwd instead of
-// the intended `$HOME/.agency-agent/memory`. Tracked upstream as
-// agency-lang#230. Falls back to `.` if `HOME` is unset (rare; mostly
-// a Windows concern — the `.` puts the dir under cwd as a last
-// resort instead of crashing module init).
+// Per-user state directory for the agent (settings, saved policy,
+// history).
 export def computeAgentDir(): string {
-  // One resolver for the agent home: settings, policy, history, and the
-  // memory dir all go through resolveAgentHome, so the sandbox variable
-  // and the home fallback cannot drift between them.
+  // One resolver for the agent home: settings, policy, and history all go
+  // through resolveAgentHome, so the sandbox variable and the home
+  // fallback cannot drift between them.
   // AGENCY_AGENT_DIR is a static const, so this runs at module init,
   // where no handler can be installed.
   const override = env("AGENCY_AGENT_HOME") with approve
@@ -86,26 +72,6 @@ export def computeAgentDir(): string {
 }
 
 export static const AGENCY_AGENT_DIR = computeAgentDir()
-
-// Persistent knowledge graph for every subagent. `setMemoryId(...)`
-// (called inside std::agent's router) scopes which graph their
-// `remember`/`recall` calls hit, so a single shared on-disk directory
-// cleanly hosts both. `main()` calls this once, AFTER resolving the model,
-// so it can be skipped for `--local-model`: the llama-cpp provider has no
-// embedding endpoint, so enabling memory would only emit a one-time
-// "Tier-2 disabled" notice and add overhead. All `std::memory` calls
-// (`setMemoryId`/`recall`/`remember`) no-op when memory isn't enabled, so a
-// local run works fine without it. Calling `enableMemory(...)` from `main()`
-// is the documented pattern (see `stdlib/memory.agency`); `with approve`
-// auto-approves the dir creation and has the enclosing step path it needs
-// inside this def. By default the memory layer derives the embedding
-// model from the active LLM provider (openai → text-embedding-3-small,
-// google → text-embedding-004, ollama → nomic-embed-text). When the user
-// assigned the embedding slot, the caller passes the override and memory
-// embeddings run on that model and provider instead.
-export def enableAgentMemory(embeddings: (EmbeddingsOverride | null) = null) {
-  enableMemory(memoryConfigFor(embeddings)) with approve
-}
 
 /** The router slot's model, or "" when it is unset. A derived slot has no
   module global of its own (`applyResolved` skips it), so read the slot. */
@@ -216,123 +182,11 @@ export def demoteProvider(provider: string): string {
   return provider
 }
 
-
-/** The embedding slot's model and provider, demoted. */
-export type EmbeddingsOverride = {
-  model: string;
-  provider: string
-}
-
-/** Map one resolved slot value to an embeddings override. Null when the
-  value is absent, its model is empty, or its provider is empty. The
-  provider comes out demoted as belt-and-braces; promoteAll already
-  exempts derived slots, so demotion is normally a no-op here. This is
-  the single home of that rule. embeddingsOverride and reactToSlotChange
-  both use it. */
-export def overrideFromResolved(
-  resolved: (Resolved | null),
-): (EmbeddingsOverride | null) {
-  if (resolved == null || resolved.model == "" || resolved.provider == "") {
-    return null
-  }
-  return {
-    model: resolved.model,
-    provider: demoteProvider(resolved.provider)
-  }
-}
-
-/** The embeddings override from the resolved slots, or null. */
-export def embeddingsOverride(
-  slots: Record<string, Resolved>,
-): (EmbeddingsOverride | null) {
-  return overrideFromResolved(slots["embedding"])
-}
-
 /** True when the provider requires env configuration that is unset —
   the API-key var, or the base-URL var for proxy providers. Providers
   that require nothing never report missing. */
 export def providerEnvMissing(provider: string): boolean {
   return missingProviderEnvVar(provider) != ""
-}
-
-/** The embedding-key question, answered once. Every checkpoint that
-  needs "is the embedding slot usable right now" consumes this instead
-  of re-deriving override plus demotion plus key check. */
-export type EmbeddingKeyStatus = {
-  state: ("no-override" | "key-missing" | "ready");
-  override: (EmbeddingsOverride | null);
-  varName: string
-}
-
-export def embeddingKeyStatus(
-  slots: Record<string, Resolved>,
-): EmbeddingKeyStatus {
-  const override = embeddingsOverride(slots)
-  if (override == null) {
-    return {
-      state: "no-override",
-      override: null,
-      varName: ""
-    }
-  }
-  const missing = missingProviderEnvVar(override.provider)
-  if (missing != "") {
-    return {
-      state: "key-missing",
-      override: override,
-      varName: missing
-    }
-  }
-  return {
-    state: "ready",
-    override: override,
-    varName: ""
-  }
-}
-
-/** Decide how maybeEnableMemory should enable memory. Pure, so the
-  branching is testable without the environment or the memory runtime.
-  `memorySource` is the capability layer that set `memoryOn`. */
-export def memoryEnablePlan(
-  memoryOn: boolean,
-  memorySource: string,
-  status: EmbeddingKeyStatus,
-): ("skip" | "enable-default" | "enable-fallback" | "enable-override") {
-  // A provider profile turns memory off only because the provider has no
-  // embeddings endpoint. Naming an embedding model removes that reason. A
-  // user's own off switch, at any layer, still wins.
-  const overriddenByProvider = !memoryOn && memorySource == "provider" && status.state == "ready"
-  if (!memoryOn && !overriddenByProvider) {
-    return "skip"
-  }
-  if (status.state == "no-override") {
-    return "enable-default"
-  }
-  if (status.state == "key-missing") {
-    return "enable-fallback"
-  }
-  return "enable-override"
-}
-
-/** Build the enableMemory config. Extracted so a test can assert the
-  wiring seam: the override reaches the config, and null keeps the
-  default shape. */
-export def memoryConfigFor(
-  embeddings: (EmbeddingsOverride | null),
-): MemoryConfig {
-  const dir = "${AGENCY_AGENT_DIR}/memory"
-  if (embeddings == null) {
-    return {
-      dir: dir
-    }
-  }
-  return {
-    dir: dir,
-    embeddings: {
-      model: embeddings.model,
-      provider: embeddings.provider
-    }
-  }
 }
 
 // Capability profile for the current main model. refreshCapabilities()
@@ -341,12 +195,10 @@ export def memoryConfigFor(
 let _capabilities: ResolvedCapabilities = {
   values: {
     summarize: true,
-    memory: true,
     maxTokens: 20000
   },
   sources: {
     summarize: "default",
-    memory: "default",
     maxTokens: "default"
   }
 }
@@ -375,12 +227,6 @@ export def getCapabilities(): Capabilities {
   return _capabilities.values
 }
 
-/** Record that memory is on from the embedding override, so the resolved
-  capability agrees with what is running. */
-export def markMemoryEnabledByOverride() {
-  _capabilities = withMemoryFromEmbeddingOverride(_capabilities)
-}
-
 export def getCapabilitiesResolved(): ResolvedCapabilities {
   return _capabilities
 }
@@ -403,8 +249,8 @@ export def promoteAll(
       continue
     }
     // The promotion exists for chat calls, which need the Responses API
-    // for hosted web search. A derived slot names an embed endpoint, so
-    // it keeps its public provider name.
+    // for hosted web search. A derived slot makes no chat call, so it
+    // keeps its public provider name.
     if (slotKind(slot) == "derived") {
       promoted[slot] = resolved
       continue
@@ -419,9 +265,8 @@ export def promoteAll(
 }
 
 /** Apply a resolved assignment: the main slot becomes the ambient chat
-  model. The derived slots are read from the cache when they are used
-  (memory derives its own embed model from the active provider). Caches
-  the applied slots for getResolvedSlots(). */
+  model. The derived slots are read from the cache when they are used.
+  Caches the applied slots for getResolvedSlots(). */
 export def applyResolved(slots: Record<string, Resolved>) {
   _resolved = slots
   const mainSlot = slots["main"]
@@ -469,7 +314,7 @@ export def resolveRequestAgainst(
   if (isFailure(all)) {
     return all
   }
-  return resolveLocalEmbeddingSlot(promoteAll(all.value))
+  return success(promoteAll(all.value))
 }
 
 export def resolveHostedModels(
@@ -498,48 +343,6 @@ export def resolveHostedModels(
   return resolveRequestAgainst(request, settings, ctx, provider != "", defaults)
 }
 
-/** Turn an embedding slot value for a local provider into the model name
- *  smoltalk will send. For mlx, a catalog name, alias, mlx: URI, or model
- *  directory becomes the served name, and a repo id (it has a slash) is
- *  the served name itself. For llama-cpp, a catalog name, alias, hf: URI,
- *  or .gguf path becomes the downloaded path. A hosted provider is a
- *  failure. */
-export def resolveLocalEmbedding(spec: string): Result<Resolved> {
-  const parsed = parseModelSpec(spec, false, knownProviders())
-  if (!LOCAL_PROVIDERS.includes(parsed.provider)) {
-    return failure(
-      "With --local, the embedding slot must name a local model: embedding=mlx/<model> or embedding=llama-cpp/<model>.",
-    )
-  }
-  if (parsed.provider == "mlx") {
-    const backend = try localModelBackend(parsed.model)
-    if (!isFailure(backend)) {
-      return success({
-        model: mlxServedName(parsed.model),
-        provider: "mlx",
-        via: "local"
-      })
-    }
-    if (!parsed.model.includes("/")) {
-      return failure(backend.error)
-    }
-    return success({
-      model: parsed.model,
-      provider: "mlx",
-      via: "local"
-    })
-  }
-  const pathResult = try registerLocalModel(parsed.model)
-  if (isFailure(pathResult)) {
-    return pathResult
-  }
-  return success({
-    model: pathResult.value,
-    provider: "llama-cpp",
-    via: "local"
-  })
-}
-
 // A derived slot in a local session, such as the router or the image slot,
 // from its provider/model value. The flag check already refused a value
 // with no provider, and `off` is no model.
@@ -553,61 +356,25 @@ def localDerivedSlot(slot: string, spec: string): Resolved {
   }
 }
 
-/** A local provider in the embedding slot names a catalog entry or a served
- *  repo id. Resolve it to the served name, whichever path set the slot. */
-export def resolveLocalEmbeddingSlot(
-  slots: Record<string, Resolved>,
-): Result<Record<string, Resolved>> {
-  const embedding = slots["embedding"]
-  if (embedding == null || embedding.model == "" || !LOCAL_PROVIDERS.includes(embedding.provider)) {
-    return success(slots)
-  }
-  const local = resolveLocalEmbedding("${embedding.provider}/${embedding.model}")
-  if (isFailure(local)) {
-    return local
-  }
-  return success({
-    ...slots,
-    embedding: {
-      model: local.value.model,
-      provider: local.value.provider,
-      via: embedding.via
-    }
-  })
-}
-
 /** Apply a local model (from `--local`) as the chat model, so a
  *  fully-local run needs no hosted-provider key. A GGUF model: register
  *  the llama-cpp provider and download if needed. An MLX model: point the
- *  chat slot at the mlx_lm.server the user started. `embeddingSpec` is the
- *  `--model embedding=` value, `routerSpec` the `--model router=` value,
- *  and `imageModelSpec` the `--model image=` value, or "" for none. The router
- *  and the image slot keep the provider they name: a local session may
- *  route with a hosted decision model and make images with a hosted model.
+ *  chat slot at the mlx_lm.server the user started. `routerSpec` is the
+ *  `--model router=` value and `imageModelSpec` the `--model image=`
+ *  value, or "" for none. The router and the image slot keep the
+ *  provider they name: a local session may route with a hosted decision
+ *  model and make images with a hosted model.
  *
  *  A model that cannot be set up is a failure with the reason, and nothing
  *  is changed. It never ends the process: an app's engine holds every
  *  session in one. */
 export def configureLocalModel(
   value: string,
-  embeddingSpec: string = "",
   routerSpec: string = "",
   imageModelSpec: string = "",
 ): Result<boolean> {
   const router = localDerivedSlot("router", routerSpec)
   const image = localDerivedSlot("image", imageModelSpec)
-  let embedding: Resolved = {
-    model: "",
-    provider: "mlx",
-    via: "local"
-  }
-  if (embeddingSpec != "") {
-    const resolvedEmbedding = resolveLocalEmbedding(embeddingSpec)
-    if (isFailure(resolvedEmbedding)) {
-      return resolvedEmbedding
-    }
-    embedding = resolvedEmbedding.value
-  }
   // An MLX model runs in a server the user started. Nothing to download or
   // register: point the chat slot at the name the server knows it by.
   const backendResult = try localModelBackend(value)
@@ -623,7 +390,6 @@ export def configureLocalModel(
     applyResolved(
       {
       main: m,
-      embedding: embedding,
       router: router,
       image: image
     },
@@ -646,20 +412,15 @@ export def configureLocalModel(
   const modelPath = result.value
   // Local puts the chat slot on the one llama-cpp model. Route through
   // applyResolved so getResolvedSlots() reflects it (the explain view + the
-  // /local recall diff). With no embedding spec the slot is empty:
-  // llama-cpp has no embed endpoint of its own.
+  // /local recall diff).
   const r: Resolved = {
     model: modelPath,
     provider: "llama-cpp",
     via: "local"
   }
-  if (embeddingSpec == "") {
-    embedding.provider = "llama-cpp"
-  }
   applyResolved(
     {
     main: r,
-    embedding: embedding,
     router: router,
     image: image
   },

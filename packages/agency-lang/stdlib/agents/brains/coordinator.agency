@@ -19,7 +19,6 @@ import { Route, pickRoute } from "std::agents/brains/coordinator/router"
 import { writingAgent } from "std::agents/brains/coordinator/writing"
 import { writableFileTools } from "std::agents/lib/toolkits"
 import { elapsedTime, now } from "std::date"
-import { setMemoryId } from "std::memory"
 import { agentPrompt } from "std::skills"
 import { emit } from "std::statelog"
 import { Attachment, ensureSystemMessage, systemMessage } from "std::thread"
@@ -153,7 +152,6 @@ export def coordinatorOptions(turnStart: any, settings: AgentSettings, extraTool
   """
   return {
     ...modelOptions(settings.model, settings.provider),
-    memory: true,
     tools: coordinatorToolList.partial(turnStart: turnStart, settings: settings, extraTools: extraTools)
   }
 }
@@ -196,7 +194,6 @@ export def coordinatorBrain(
   const turnStart = now()
   const builtIns = coordinatorTools(settings, turnStart)
   const routed = routeFor(prompt, settings, builtIns, extraTools)
-  setMemoryId("main")
   ensureSystemMessage(systemPrompt)
   if (settings.context != "") {
     // The routed subagents and the subagents called as tools run on this
@@ -217,7 +214,5 @@ export def coordinatorBrain(
     const reply: string = llm(prompt, coordinatorOptions(turnStart, settings, extraTools))
     result = success(reply)
   }
-  // The researcher sets its own memory id; the conversation keeps "main".
-  setMemoryId("main")
   return result
 }

@@ -83,7 +83,7 @@ def sameSession(request: ModelRequest, settings: ModelSettings = {}): string {
   if (after is failure(reason)) {
     return "after failed: ${reason}"
   }
-  for (slot in ["main", "embedding", "router", "image"]) {
+  for (slot in ["main", "router", "image"]) {
     const was: Resolved = before.value[slot]
     const now: Resolved = after.value[slot]
     if (was.model != now.model || was.provider != now.provider) {

@@ -246,8 +246,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "agencyDocTools",
     "agencyDocToolsBrief",
     "agencyDocs",
-    "agencyCodeTools",
-    "memoryTools"
+    "agencyCodeTools"
   ],
   "std::agents/oracle": [
     "buildTools",
@@ -574,17 +573,6 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "mcpNotInstalled",
     "logoutMcpServer",
     "reconnectMcpServer"
-  ],
-  "std::memory": [
-    "isMemoryActive",
-    "setMemoryId",
-    "getMemoryId",
-    "enableMemory",
-    "disableMemory",
-    "memory",
-    "remember",
-    "recall",
-    "forget"
   ],
   "std::messaging/email": [
     "sendWithResend",

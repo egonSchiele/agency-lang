@@ -58,7 +58,7 @@ class MyClient implements LLMClient {
     config?: Partial<EmbedConfig>,
   ): Promise<Result<EmbedResult>> {
     // Return a failure Result if you do not support embeddings; callers
-    // such as memory Tier 2 then skip rather than crash.
+    // such as `std::embedding` then report it rather than crash.
     return { success: false, error: "embeddings not supported" };
   }
 }

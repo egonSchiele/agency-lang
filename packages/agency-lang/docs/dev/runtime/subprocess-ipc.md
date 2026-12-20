@@ -213,7 +213,6 @@ What is not sent, and why:
 - `log` and `client.providerModules` have their own helpers, which make their paths absolute.
 - A trace file belongs to one process.
 - The parent's `budget` already counts a child's spend, and `run(maxCost:)` caps one child.
-- A memory store belongs to one process.
 - `maxToolCallRounds` is baked into each `llm()` call site by the code generator. A child uses `10`, or whatever `setLlmOptions({ maxToolCallRounds })` sets in its own source.
 - The top-level `logLevel`, for the runtime's own loggers, and `verbose` are debugging settings for one process. `client.logLevel`, smoltalk's, is a different setting, and it is sent.
 - A client set from TypeScript with `setLLMClient` is an object in the parent's process, so it cannot be sent.

@@ -285,18 +285,6 @@ export const BUILTIN_EFFECT_SETS: Record<string, EffectSetInfo> = {
     ],
     "composedOf": []
   },
-  "Memory": {
-    "name": "Memory",
-    "doc": "Agent long-term memory: recall, remember, forget, and enable/disable.",
-    "members": [
-      "std::memory::recall",
-      "std::memory::remember",
-      "std::memory::forget",
-      "std::memory::enableMemory",
-      "std::memory::disableMemory"
-    ],
-    "composedOf": []
-  },
   "NotesRead": {
     "name": "NotesRead",
     "doc": "Read-only Notes access: reading, searching, and listing.",

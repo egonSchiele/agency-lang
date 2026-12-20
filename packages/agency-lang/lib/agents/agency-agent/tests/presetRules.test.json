@@ -72,9 +72,19 @@
       ]
     },
     {
-      "nodeName": "embeddingWithoutProvider",
+      "nodeName": "removedEmbeddingSlot",
       "input": "",
-      "expectedOutput": "[\"slots.embedding: Embedding models need the provider/model form, e.g. openai/text-embedding-3-small.\"]",
+      "expectedOutput": "[\"has an unknown slot 'embedding': the embedding slot was removed; delete it.\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "imageWithoutProvider",
+      "input": "",
+      "expectedOutput": "[\"slots.image: Image models need the provider/model form, e.g. openai/gpt-image-1.\"]",
       "evaluationCriteria": [
         {
           "type": "exact"

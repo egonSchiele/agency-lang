@@ -7,7 +7,7 @@ Statelog is Agency's observability and tracing system. The `StatelogClient`
 with a span context, and fans them out to one or more sinks. The events cover
 graph topology, node and hook lifecycle, LLM and tool calls, embeddings, image
 generation, speech, interrupts, checkpoints, forks and races, threads,
-subprocesses, memory operations, saveDraft salvage, structured errors and
+subprocesses, saveDraft salvage, structured errors and
 warnings, and eval markers.
 
 The current wire format is **`STATELOG_FORMAT_VERSION = 1`**.
@@ -335,11 +335,10 @@ parent/child tree.
 
 `SpanType`: `agentRun`, `nodeExecution`, `llmCall`, `toolExecution`,
 `threadEndHooks`, `forkAll`, `race`, `handlerChain`, `abortUnwind`,
-`embedding`, `memoryRemember`, `memoryRecall`, `memoryForget`,
-`memoryCompaction`, `subprocessRun`.
+`embedding`, `subprocessRun`.
 
 > A span only becomes visible to a log viewer once an event is posted carrying
-> its `span_id`. Umbrella spans (memory ops, subprocess, abort unwind) therefore
+> its `span_id`. Umbrella spans (subprocess, abort unwind) therefore
 > post a small marker event right after `startSpan` so the span materializes in
 > the tree.
 
@@ -633,8 +632,6 @@ Local models: `localModelLoaded` — the pinned model plus where the llama-cpp
 provider package was resolved from (`entrySource`: override / local / global).
 Emitted at bootstrap when config names the provider, and from
 `registerLocalModel` inside a run.
-
-Memory: `memoryRemember`, `memoryRecall`, `memoryForget`, `memoryCompaction`.
 
 Interrupts: `interruptThrown`, `handlerDecision`, `interruptResolved`.
 `handlerDecision` carries the interrupt's `effect` and `message`, and

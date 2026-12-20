@@ -2,9 +2,8 @@
 
 A long session fills the model's context window. Compaction replaces the
 older messages of the conversation with a summary, so the session can go
-on. It is a feature of the agent harness. It does not use the memory
-layer's compaction (`lib/runtime/memory/`), which the agent has turned
-off, and it does not change the tool loop.
+on. It is a feature of the agent harness, and it does not change the
+tool loop.
 
 ## When it runs
 

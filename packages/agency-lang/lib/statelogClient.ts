@@ -688,9 +688,7 @@ export class StatelogClient {
   }: {
     /** First ~200 chars of the embedded text, for human-readable tracing. */
     inputPreview: string;
-    /** Number of input strings in the batch. Currently always 1 from
-     *  memory; left as a count so future batching changes don't
-     *  require a schema bump. */
+    /** Number of input strings in the batch. */
     inputCount: number;
     /** Embedding model name (e.g. "text-embedding-3-small"). */
     model?: string;
@@ -852,92 +850,6 @@ export class StatelogClient {
       model,
       entryPath,
       entrySource,
-    });
-  }
-
-  /**
-   * Memory umbrella-span marker events.
-   *
-   * Why these exist: the logs viewer infers span types from EVENT
-   * types (see `lib/logsViewer/tree.ts#inferSpanLabel`). A span that
-   * never has an event posted with its own `span_id` is invisible to
-   * the viewer — its children get re-parented to the trace root.
-   *
-   * Calling `startSpan("memoryRemember")` only sets up the AsyncLocal-
-   * Storage stack; on its own it produces no event. These methods
-   * post a tiny marker event right after `startSpan` so the span
-   * materializes in the tree with the right label, and the inner
-   * `llmCall` / `embedding` spans nest under it. The payload is also
-   * useful in its own right (content/query preview, memoryId).
-   */
-  async memoryRemember({
-    contentPreview,
-    memoryId,
-  }: {
-    /** First ~N chars of the content being remembered. */
-    contentPreview: string;
-    /** Active memory scope (from `setMemoryId`, defaults to "default"). */
-    memoryId: string;
-  }): Promise<void> {
-    await this.post({
-      type: "memoryRemember",
-      contentPreview,
-      memoryId,
-    });
-  }
-
-  async memoryRecall({
-    queryPreview,
-    memoryId,
-    phase,
-  }: {
-    /** First ~N chars of the recall query. */
-    queryPreview: string;
-    memoryId: string;
-    /** "recall" for the user-facing tier-3 call, "recallForInjection"
-     *  for the auto-injection variant. Lets the viewer distinguish
-     *  the two without inspecting the parent span tree. */
-    phase: "recall" | "recallForInjection";
-  }): Promise<void> {
-    await this.post({
-      type: "memoryRecall",
-      queryPreview,
-      memoryId,
-      phase,
-    });
-  }
-
-  async memoryForget({
-    queryPreview,
-    memoryId,
-  }: {
-    queryPreview: string;
-    memoryId: string;
-  }): Promise<void> {
-    await this.post({
-      type: "memoryForget",
-      queryPreview,
-      memoryId,
-    });
-  }
-
-  async memoryCompaction({
-    memoryId,
-    messageCount,
-    threshold,
-  }: {
-    memoryId: string;
-    /** Number of messages in the thread that triggered compaction. */
-    messageCount: number;
-    /** Threshold the count was checked against (so a viewer can show
-     *  how close to the trigger this run was). */
-    threshold: number;
-  }): Promise<void> {
-    await this.post({
-      type: "memoryCompaction",
-      memoryId,
-      messageCount,
-      threshold,
     });
   }
 

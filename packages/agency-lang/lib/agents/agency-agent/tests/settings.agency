@@ -143,8 +143,9 @@ node capabilitiesSanitizedOnLoad(): string {
   if (usingDefaultAgentHome()) {
     return "not sandboxed"
   }
-  // Raw JSON, not a typed literal: unknown field + wrong-typed maxTokens,
-  // exactly what a hand-edited settings.json can contain.
+  // Raw JSON, not a typed literal: two unknown fields (`memory` was a
+  // capability once) and a wrong-typed maxTokens, exactly what a
+  // hand-edited settings.json can contain. Only `summarize` survives.
   write(
     join(POLICY_DIR, SETTINGS_FILE),
     "{\"capabilities\":{\"global\":{\"memory\":\"gigantic\",\"summarize\":false,\"maxTokens\":\"2000\",\"frobnicate\":true}}}",
@@ -155,7 +156,7 @@ node capabilitiesSanitizedOnLoad(): string {
   if (globalPatch == null) {
     return "no-global"
   }
-  return "${globalPatch.memory}/${globalPatch.summarize}/${globalPatch.maxTokens}"
+  return JSON.stringify(globalPatch)
 }
 
 node missingCapabilitiesIsEmpty(): string {
@@ -200,11 +201,11 @@ node nullEntryAndReservedKeySurviveLoad(): string {
   return "${models["broken"]}/${okEntry.summarize}"
 }
 
-node dropsBareEmbeddingSlotValue(): string {
+node dropsBareImageSlotValue(): string {
   const cleaned = sanitizeModelSettings(
     {
     slots: {
-      embedding: "text-embedding-3-small",
+      image: "gpt-image-1",
       main: "opus"
     }
   },
@@ -213,14 +214,14 @@ node dropsBareEmbeddingSlotValue(): string {
   if (slots == null) {
     return "no-slots"
   }
-  return "${slots["embedding"]}/${slots["main"]}"
+  return "${slots["image"]}/${slots["main"]}"
 }
 
-node keepsPrefixedEmbeddingSlotValue(): string {
+node keepsPrefixedImageSlotValue(): string {
   const cleaned = sanitizeModelSettings(
     {
     slots: {
-      embedding: "openai/text-embedding-3-small"
+      image: "openai/gpt-image-1"
     }
   },
   )
@@ -228,7 +229,7 @@ node keepsPrefixedEmbeddingSlotValue(): string {
   if (slots == null) {
     return "no-slots"
   }
-  return "${slots["embedding"]}"
+  return "${slots["image"]}"
 }
 
 node roundTripsBrain(): string {

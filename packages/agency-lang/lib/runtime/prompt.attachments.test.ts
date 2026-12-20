@@ -1,23 +1,7 @@
 import { describe, it, expect } from "vitest";
 import * as smoltalk from "smoltalk";
-import { promptText } from "./prompt.js";
 import { redactMessagesForLog } from "./promptEvents.js";
 import { MessageThread } from "./state/messageThread.js";
-
-describe("promptText", () => {
-  it("returns a plain string unchanged", () => {
-    expect(promptText("hello")).toBe("hello");
-  });
-
-  it("joins text parts and bare strings, dropping attachments", () => {
-    const p = [
-      "describe this",
-      { type: "image", source: { kind: "path", path: "./cat.png" } },
-      { type: "text", text: "and this" },
-    ] as smoltalk.UserContentInput;
-    expect(promptText(p)).toBe("describe this and this");
-  });
-});
 
 describe("redactMessagesForLog", () => {
   it("redacts base64 attachment payloads but keeps structure", () => {

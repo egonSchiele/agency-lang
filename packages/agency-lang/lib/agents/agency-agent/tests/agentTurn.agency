@@ -5,8 +5,6 @@
  */
 import {
   switchModel,
-  reactToSlotChange,
-  markMemoryEmbeddingsPinned,
   modelChoiceItems,
   scopedPickerNotes,
   parseModelsFilters,
@@ -17,10 +15,8 @@ import {
   resolveAll,
   buildLayers,
   Ctx,
-  SlotChange,
  } from "../lib/resolution.agency"
 import { saveSettings } from "../lib/settings.agency"
-import { setEnv } from "std::system"
 import { applyResolved, demoteProvider, getResolvedSlots, promoteAll } from "../shared.agency"
 
 // The brain row moved behind --verbose; the default header renders
@@ -79,7 +75,7 @@ static const SWITCH_BEFORE: Record<string, Resolved> = {
     provider: "anthropic",
     via: "x"
   },
-  embedding: {
+  image: {
     // Derived slots never inherit the ctx provider under the resolution
     // rules, so the resolved shape carries an empty provider.
     model: "",
@@ -149,42 +145,6 @@ node switchRejectsUnknownSlot(): string {
   const out = switchModel(freshSession(), "resoning=opus", SWITCH_CTX, SWITCH_BEFORE)
   return "${slotModel(out.resolved, "main")}|${out.changes.length}"
 }
-
-// A main-slot provider change emits the recall notice (and pauses memory).
-node reactNotifiesOnMainProviderChange(): boolean {
-  const change: SlotChange = {
-    slot: "main",
-    before: {
-      model: "claude-sonnet-4-6",
-      provider: "anthropic",
-      via: "x"
-    },
-    after: {
-      model: "gpt-5.5",
-      provider: "openai-responses",
-      via: "y"
-    }
-  }
-  return reactToSlotChange(change)
-}
-// A same-provider change does not; recall is unaffected.
-node reactSilentOnSameProvider(): boolean {
-  const change: SlotChange = {
-    slot: "main",
-    before: {
-      model: "claude-sonnet-4-6",
-      provider: "anthropic",
-      via: "x"
-    },
-    after: {
-      model: "claude-opus-4-8",
-      provider: "anthropic",
-      via: "y"
-    }
-  }
-  return reactToSlotChange(change)
-}
-
 
 import { getHeader } from "../lib/header.agency"
 import test { headerModelLines } from "../lib/header.agency"
@@ -323,24 +283,24 @@ node parseModelsTrailingSpaceIsEmpty(): boolean {
   return filters.provider == null
 }
 
-// The embedding slot accepts the provider/model form and resolves both
-// parts. Promotion must not touch the embed provider: promoteAll exempts
+// The image slot accepts the provider/model form and resolves both
+// parts. Promotion must not touch its provider: promoteAll exempts
 // derived slots, so "openai" stays "openai".
-node switchAcceptsPrefixedEmbedding(): string {
+node switchAcceptsPrefixedImage(): string {
   saveSettings({}) with approve
-  const out = switchModel(freshSession(), "embedding=openai/text-embedding-3-small", SWITCH_CTX, SWITCH_BEFORE)
-  const resolved = out.resolved["embedding"]
+  const out = switchModel(freshSession(), "image=openai/gpt-image-1", SWITCH_CTX, SWITCH_BEFORE)
+  const resolved = out.resolved["image"]
   if (resolved == null) {
     return "unresolved"
   }
   return "${resolved.model}/${resolved.provider}"
 }
 
-// A bare embedding model is refused and nothing changes.
-node switchRejectsBareEmbedding(): string {
+// A bare image model is refused and nothing changes.
+node switchRejectsBareImage(): string {
   saveSettings({}) with approve
-  const out = switchModel(freshSession(), "embedding=text-embedding-3-small", SWITCH_CTX, SWITCH_BEFORE)
-  const resolved = out.resolved["embedding"]
+  const out = switchModel(freshSession(), "image=gpt-image-1", SWITCH_CTX, SWITCH_BEFORE)
+  const resolved = out.resolved["image"]
   let model = ""
   if (resolved != null) {
     model = resolved.model
@@ -348,104 +308,19 @@ node switchRejectsBareEmbedding(): string {
   return "${model}|${out.changes.length}"
 }
 
-// The chat model must not splash into the embedding slot.
-node chatModelDoesNotReachEmbedding(): string {
+// The chat model must not splash into a derived slot.
+node chatModelDoesNotReachImage(): string {
   saveSettings({}) with approve
   const out = switchModel(freshSession(), "claude-opus-4-8", SWITCH_CTX, SWITCH_BEFORE)
-  const resolved = out.resolved["embedding"]
+  const resolved = out.resolved["image"]
   if (resolved == null || resolved.model == "") {
     return "empty"
   }
   return "leaked: ${resolved.model}"
 }
 
-// A keyless embedding assignment warns; a healthy one prints the
-// next-start notice instead of staying silent. Both return true. The
-// openai-responses case pins the demotion: without it, the env-var
-// lookup gets the internal alias and neither message fires.
-node reactWarnsOnKeylessEmbeddingSlot(): string {
-  setEnv("OPENAI_API_KEY", "") with approve
-  const change: SlotChange = {
-    slot: "embedding",
-    before: {
-      model: "",
-      provider: "",
-      via: "x"
-    },
-    after: {
-      model: "text-embedding-3-small",
-      provider: "openai-responses",
-      via: "y"
-    }
-  }
-  const warned = reactToSlotChange(change)
-  setEnv("OPENAI_API_KEY", "test-key") with approve
-  const noticed = reactToSlotChange(change)
-  return "${warned}/${noticed}"
-}
-
-// Clearing the slot never warns, even when a key is missing.
-node reactStaysQuietOnClearedEmbeddingSlot(): boolean {
-  setEnv("OPENAI_API_KEY", "") with approve
-  const change: SlotChange = {
-    slot: "embedding",
-    before: {
-      model: "text-embedding-3-small",
-      provider: "openai",
-      via: "x"
-    },
-    after: {
-      model: "",
-      provider: "",
-      via: "y"
-    }
-  }
-  return reactToSlotChange(change)
-}
-
-static const MAIN_PROVIDER_CHANGE: SlotChange = {
-  slot: "main",
-  before: {
-    model: "claude-sonnet-4-6",
-    provider: "anthropic",
-    via: "x"
-  },
-  after: {
-    model: "gpt-5.5",
-    provider: "openai-responses",
-    via: "y"
-  }
-}
-
-// The pause is skipped only when startup actually enabled memory WITH
-// the override, recorded by the pinned flag.
-node mainProviderChangeSkipsPauseWithPinnedEmbedding(): boolean {
-  markMemoryEmbeddingsPinned(true)
-  return reactToSlotChange(MAIN_PROVIDER_CHANGE)
-}
-
-// The failure case the flag exists for: a set-but-keyless slot took the
-// fallback path at startup, so memory runs on DERIVED embeddings and the
-// provider change still shifts the embedding space. The pause must fire.
-node mainProviderChangeStillPausesWhenOverrideFellBack(): boolean {
-  markMemoryEmbeddingsPinned(false)
-  applyResolved({
-    "main": {
-      model: "claude-sonnet-4-6",
-      provider: "anthropic",
-      via: "test"
-    },
-    "embedding": {
-      model: "text-embedding-3-small",
-      provider: "openai",
-      via: "test"
-    }
-  })
-  return reactToSlotChange(MAIN_PROVIDER_CHANGE)
-}
-
 // Regression: a bare model on an openai session. currentProvider() hands
-// switchModel the PROMOTED name, the embedding slot is unset, and it
+// switchModel the PROMOTED name, the image slot is unset, and it
 // falls through to priceDefault, which used to fail with
 // "openai-responses has no built-in defaults" and revert the switch.
 node switchChatModelFromPromotedOpenaiSession(): string {
@@ -456,11 +331,11 @@ node switchChatModelFromPromotedOpenaiSession(): string {
   }
   const out = switchModel(freshSession(), "claude-sonnet-4-6", promotedCtx, SWITCH_BEFORE)
   const main = out.resolved["main"]
-  const embedding = out.resolved["embedding"]
-  if (main == null || embedding == null) {
+  const image = out.resolved["image"]
+  if (main == null || image == null) {
     return "unresolved"
   }
-  return "${main.model}/${embedding.model}|${embedding.via}"
+  return "${main.model}/${image.model}|${image.via}"
 }
 
 // Regression: a per-slot switch on an openai session lets the chat slot

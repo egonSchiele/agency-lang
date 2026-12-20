@@ -167,48 +167,42 @@ describe("transcript blocks", () => {
         .map((block) => block.text),
     ).toEqual(["seed", '{"errors":[],"warnings":[]}', "same"]);
   });
-  it.each([true, false])(
-    "keeps rewritten replacement history and a system summary (compaction %s)",
-    (compaction) => {
-      const events = [
-        event("promptCompletion", 100, "L", null, {
-          threadIdentity: "main",
-          messages: [system, user],
-          completion: { output: "same" },
-          usage: { inputTokens: 184000 },
-        }),
-      ];
-      if (compaction) {
-        events.push(event("memoryCompaction", 150, "L"));
-      }
-      events.push(
-        event("promptCompletion", 200, "L", null, {
-          threadIdentity: "main",
-          messages: [
-            system,
-            { role: "system", content: "summary of earlier work" },
-            { role: "assistant", content: "same" },
-          ],
-          completion: { output: "done" },
-          usage: { inputTokens: 31000 },
-        }),
-      );
-      const blocks = transcriptBlocks(buildForest(events)[0]);
-      expect(blocks.find((block) => block.kind === "rewrite")).toMatchObject({
-        label: compaction ? "CONTEXT COMPACTED" : "HISTORY CHANGED",
-        messagesBefore: 2,
-        messagesAfter: 3,
-        tokensBefore: 184000,
-        tokensAfter: 31000,
-      });
-      expect(blocks.filter((block) => block.kind === "system").map((block) => block.text)).toEqual([
-        "write code",
-        "summary of earlier work",
-      ]);
-      // The messages compaction kept were shown already and are not repeated.
-      expect(blocks.filter((block) => block.kind === "history")).toEqual([]);
-    },
-  );
+  it("keeps rewritten replacement history and a system summary", () => {
+    const events = [
+      event("promptCompletion", 100, "L", null, {
+        threadIdentity: "main",
+        messages: [system, user],
+        completion: { output: "same" },
+        usage: { inputTokens: 184000 },
+      }),
+    ];
+    events.push(
+      event("promptCompletion", 200, "L", null, {
+        threadIdentity: "main",
+        messages: [
+          system,
+          { role: "system", content: "summary of earlier work" },
+          { role: "assistant", content: "same" },
+        ],
+        completion: { output: "done" },
+        usage: { inputTokens: 31000 },
+      }),
+    );
+    const blocks = transcriptBlocks(buildForest(events)[0]);
+    expect(blocks.find((block) => block.kind === "rewrite")).toMatchObject({
+      label: "HISTORY CHANGED",
+      messagesBefore: 2,
+      messagesAfter: 3,
+      tokensBefore: 184000,
+      tokensAfter: 31000,
+    });
+    expect(blocks.filter((block) => block.kind === "system").map((block) => block.text)).toEqual([
+      "write code",
+      "summary of earlier work",
+    ]);
+    // The messages compaction kept were shown already and are not repeated.
+    expect(blocks.filter((block) => block.kind === "history")).toEqual([]);
+  });
   it("shows a message repeated after a compaction removed its earlier copy", () => {
     const go = { role: "user", content: "continue" };
     const blocks = transcriptBlocks(
@@ -218,7 +212,6 @@ describe("transcript blocks", () => {
           messages: [system, user, go],
           completion: { output: "first" },
         }),
-        event("memoryCompaction", 150, "L"),
         event("promptCompletion", 200, "L", null, {
           threadIdentity: "main",
           messages: [system, { role: "system", content: "summary" }, go],
@@ -244,7 +237,6 @@ describe("transcript blocks", () => {
           messages: [system, user, go],
           completion: { output: "first" },
         }),
-        event("memoryCompaction", 150, "L"),
         event("promptCompletion", 200, "L", null, {
           threadIdentity: "main",
           messages: [
@@ -465,37 +457,6 @@ it.each([null, undefined])("suppresses the successful void reply once: %j", (val
   expect(blocks.filter((block) => block.kind === "history")).toHaveLength(0);
   expect(blocks.find((block) => block.kind === "tool")).toMatchObject({
     output: "read ran successfully but did not return a value",
-  });
-});
-
-it.each([
-  { compactionSpan: "A", data: { threadIdentity: "a" }, expected: "HISTORY CHANGED" },
-  { compactionSpan: "A", data: {}, expected: "HISTORY CHANGED" },
-  { compactionSpan: "B", data: {}, expected: "CONTEXT COMPACTED" },
-  { compactionSpan: "B", data: { threadIdentity: "a" }, expected: "HISTORY CHANGED" },
-  { compactionSpan: "B", data: { threadId: "wrong" }, expected: "HISTORY CHANGED" },
-  { compactionSpan: "B", data: { threadId: "0" }, expected: "CONTEXT COMPACTED" },
-])("attributes compaction to its own thread: %j", ({ compactionSpan, data, expected }) => {
-  const trace = buildForest([
-    event("promptCompletion", 90, "A", null, {
-      threadIdentity: "a",
-      threadId: "0",
-      messages: [user],
-    }),
-    event("promptCompletion", 100, "B", null, {
-      threadIdentity: "b",
-      threadId: "0",
-      messages: [user],
-    }),
-    event("memoryCompaction", 150, "compact", compactionSpan, data),
-    event("promptCompletion", 200, "B", null, {
-      threadIdentity: "b",
-      threadId: "0",
-      messages: [system],
-    }),
-  ])[0];
-  expect(transcriptBlocks(trace).find((block) => block.kind === "rewrite")).toMatchObject({
-    label: expected,
   });
 });
 

@@ -15,16 +15,14 @@
  */
 import { coordinatorTools } from "std::agents/brains/coordinator"
 import test { agencyCodeExtras } from "std::agents/brains/coordinator/code"
-import test { researchTools } from "std::agents/brains/coordinator/research"
 import { buildTools as codeTools } from "std::agents/coding"
 // The oracle and the explorer live in the stdlib now, so their tool lists
 // come from there. The check is the same: the agency agent still offers them,
 // so a duplicate name in either list still breaks this agent.
 import { buildTools as oracleTools } from "std::agents/oracle"
 import { buildTools as explorerTools } from "std::agents/explorer"
-// The two research agents researchAgent routes to. researchTools is handed to
-// whichever one runs as extraTools, so the list that reaches the provider is
-// the agent's own tools plus researchTools.
+// The two research agents researchAgent routes to. It hands them no extra
+// tools, so each agent's own list is what reaches the provider.
 import { buildTools as agencyResearcherOwnTools } from "std::agents/agency/researcher"
 import { buildTools as researcherOwnTools } from "std::agents/researcher"
 import { filter, find, map } from "std::array"
@@ -92,19 +90,13 @@ node composedAgencyCodeToolsHaveUniqueNames() {
   return pingWith(agencyCodeAgentTools())
 }
 
-node researchToolsHaveUniqueNames() {
-  return pingWith(researchTools())
+// What each research agent sends.
+node agencyResearcherToolsHaveUniqueNames() {
+  return pingWith(agencyResearcherOwnTools())
 }
 
-// Pinging a list on its own is what let a real duplicate through: researchTools
-// and the agent receiving it once held the same tool, so neither list was wrong
-// by itself. These ping what each research agent actually sends.
-node composedAgencyResearchToolsHaveUniqueNames() {
-  return pingWith([...agencyResearcherOwnTools(), ...researchTools()])
-}
-
-node composedResearchToolsHaveUniqueNames() {
-  return pingWith([...researcherOwnTools(), ...researchTools()])
+node researcherToolsHaveUniqueNames() {
+  return pingWith(researcherOwnTools())
 }
 
 node oracleToolsHaveUniqueNames() {
@@ -123,7 +115,6 @@ node noBuiltinToolUsesTheLearnedPrefix() {
   const builtIn: any[] = [
     ...coordinatorTools(cliSettings(), now()),
     ...codeTools(),
-    ...researchTools(),
     ...oracleTools(),
     ...explorerTools(),
     ...agencyResearcherOwnTools(),
@@ -199,7 +190,7 @@ node subagentsOfferNoQuestion(): string {
   if (offersQuestion(writingReviewTools())) { offering.push("writing") }
   if (offersQuestion(oracleTools())) { offering.push("oracle") }
   if (offersQuestion(agencyReviewTools())) { offering.push("agency review") }
-  if (offersQuestion([...agencyResearcherOwnTools(), ...researchTools()])) { offering.push("agency research") }
+  if (offersQuestion(agencyResearcherOwnTools())) { offering.push("agency research") }
   if (offering.length > 0) {
     return "FAIL: a question tool for ${offering.join(", ")}"
   }

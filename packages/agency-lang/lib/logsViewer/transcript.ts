@@ -2,8 +2,6 @@ import {
   completionMessageOf,
   contentText,
   toolReplyContent,
-  threadIdOf,
-  threadIdentityOf,
   type ToolCallRequest,
 } from "../statelog/wireAccessors.js";
 import { ancestorsOf, buildTreeIndex, walkNodes, type TreeIndex } from "./forest.js";
@@ -99,7 +97,7 @@ export type TranscriptBlock = BlockBase &
     /** A tool the provider ran inside the round, such as its web search.
      *  The model read its result inside the call, so no message holds it. */
     | { kind: "hosted"; row: HostedStoryRow }
-    | ({ kind: "rewrite"; label: "CONTEXT COMPACTED" | "HISTORY CHANGED" } & HistoryRewrite)
+    | ({ kind: "rewrite"; label: "HISTORY CHANGED" } & HistoryRewrite)
   );
 type ToolBlock = Extract<TranscriptBlock, { kind: "tool" }>;
 /** What one thread's conversation has shown so far. `shown` is every
@@ -116,7 +114,6 @@ type ThreadHistory = {
   /** The last round on the thread, and the last at each tool path. */
   lastRound: Round | undefined;
   lastAtPath: Record<string, Round>;
-  previousEnd: number;
 };
 export function threadKey(thread: ThreadKey): string {
   return JSON.stringify([thread.kind, thread.id]);
@@ -128,7 +125,6 @@ function newHistory(): ThreadHistory {
     toolsByCallId: Object.create(null),
     lastRound: undefined,
     lastAtPath: Object.create(null),
-    previousEnd: -Infinity,
   };
 }
 /** Whether an input message is one already shown. Equal keys match. So
@@ -269,12 +265,6 @@ export function transcriptOf(trace: TreeNode): Transcript {
   const conversations: Record<string, ThreadHistory> = Object.create(null);
   const loose = looseBlocks(trace, rounds, index);
   const turnMessages = turnMessagesOf(trace);
-  const compactions = walkNodes(trace)
-    .filter((node) => node.event?.data.type === "memoryCompaction")
-    .map((node) => ({
-      at: Date.parse(node.event!.data.timestamp),
-      thread: compactionThread(node, rounds, index),
-    }));
   const roundBlocks = rounds.flatMap((round) => {
     const thread = threadKey(round.thread);
     const state = (conversations[thread] ??= newHistory());
@@ -290,18 +280,11 @@ export function transcriptOf(trace: TreeNode): Transcript {
     const now = messagesOf(round);
     const rewrite = rewriteOf(round, now, state);
     if (rewrite !== undefined) {
-      const compacted = compactions.some(
-        ({ at, thread: owner }) =>
-          owner !== undefined &&
-          threadKey(owner) === thread &&
-          state.previousEnd < at &&
-          at <= round.end,
-      );
       blocks.push({
         ...base,
         id: `${round.id}:rewrite`,
         kind: "rewrite",
-        label: compacted ? "CONTEXT COMPACTED" : "HISTORY CHANGED",
+        label: "HISTORY CHANGED",
         ...rewrite,
       });
     }
@@ -395,7 +378,6 @@ export function transcriptOf(trace: TreeNode): Transcript {
     );
     state.lastRound = round;
     state.lastAtPath[JSON.stringify(round.toolPath)] = round;
-    state.previousEnd = round.end;
     return blocks;
   });
   return {
@@ -618,32 +600,6 @@ function toolBlock(
     modelSaw: undefined,
   };
 }
-function compactionThread(
-  node: TreeNode,
-  rounds: Round[],
-  index: TreeIndex,
-): ThreadKey | undefined {
-  const identity = threadIdentityOf(node.event!);
-  if (identity !== null) {
-    return { kind: "recorded", id: identity };
-  }
-  const localId = threadIdOf(node.event!);
-  for (const ancestor of ancestorsOf(node, index)) {
-    const enclosing = rounds.filter((round) => round.spanId === ancestor.id);
-    if (enclosing.length === 0) {
-      continue;
-    }
-    const candidates = enclosing.filter(
-      (round) => localId === null || threadIdOf(round.node.event!) === localId,
-    );
-    const first = candidates[0]?.thread;
-    return first && candidates.every((round) => threadKey(round.thread) === threadKey(first))
-      ? first
-      : undefined;
-  }
-  return undefined;
-}
-
 /** The tool messages the round's tool blocks stand for. Each block is
  *  paired with one request (`requestFor`) and represents that request's
  *  reply whatever the tool returned: the block shows the recorded output

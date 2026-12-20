@@ -30,7 +30,6 @@ static const CHANGE_FIELDS = [
   "provider",
   "local",
   "slots.main",
-  "slots.embedding",
   "slots.router",
   "slots.judge",
   "slots.image",
@@ -93,7 +92,6 @@ def modelFields(
       provider: "",
       local: local.model,
       slots: {
-        embedding: local.embedding,
         router: local.router,
         image: local.image
       }

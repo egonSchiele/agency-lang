@@ -193,6 +193,18 @@
       "description": "Qwen's general MoE (3B active). 27B-class quality at 9B speed, needs ~32 GB RAM.",
       "sha256": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375"
     },
+    "mistral-5-nano": {
+      "backend": "llama-cpp",
+      "uri": "hf:ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf#48991d10ec5bf9742ac5f36964b3109b393728db",
+      "params": "95B (A7B)",
+      "sizeBytes": 53382640032,
+      "kind": "chat",
+      "tags": [],
+      "contextWindow": 1048576,
+      "license": "mistral-5-ecosystem-open-weight-license",
+      "description": "Mistral 5 Nano preview, 7B active, with the experts at the 4 bits they were trained at. Runs only under `agency local serve` with llama-server b13450 or later; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+      "sha256": "6df4f05d9a7baabed209a5b935de5c5fe4770665915a1c1b07f1fa04f617da7b"
+    },
     "deepseek-r1-distill-llama-8b": {
       "backend": "llama-cpp",
       "uri": "hf:unsloth/DeepSeek-R1-Distill-Llama-8B-GGUF:Q4_K_M",
@@ -385,6 +397,17 @@
       "contextWindow": 1048576,
       "license": "mit",
       "description": "glm-5.3-flash at 3 bits, for a machine the 4-bit build does not fit."
+    },
+    "mistral-5-flash-2bit": {
+      "backend": "llama-cpp",
+      "uri": "hf:ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF:Q2_K",
+      "params": "422B (A24B)",
+      "sizeBytes": 192123067488,
+      "kind": "chat",
+      "tags": [],
+      "contextWindow": 1048576,
+      "license": "mistral-5-ecosystem-open-weight-license",
+      "description": "Mistral 5 Flash preview, 24B active, with half its expert weights cut to 2 bits, at some cost in quality. A 192 GB download. Runs only under `agency local serve` with llama-server b13450 or later; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission."
     },
     "glm-5.3-flash": {
       "backend": "llama-cpp",

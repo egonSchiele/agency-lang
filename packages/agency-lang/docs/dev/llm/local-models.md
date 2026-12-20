@@ -307,13 +307,18 @@ the fresh `sha256` values, and prints the lines to paste into
 so treat the script as the source of truth and the committed hashes as a
 snapshot.
 
+For a single-file model whose repo keeps replacing the file, name the commit
+at the end of the URI: `hf:org/repo/file.gguf#<commit>`. The download and the
+script then both use that commit, so a new upload cannot break the pin.
+`mistral-5-nano` does this.
+
 ### Sharded models are NOT verified yet
 
 `node-llama-cpp` handles two multi-part layouts: GGUF-split keeps the parts as
 separate files; binary-split splices them into one combined file. Our pin is a
 single content sha256, which only applies to **single-file** models. The
 curated models of 100 GB or more (`glm-5.3-flash` and its 3-bit and 2-bit
-builds, `qwen3.8-flash-next`, `deepseek-v4-flash`) are split, so they carry no
+builds, `qwen3.8-flash-next`, `deepseek-v4-flash`, `mistral-5-flash-2bit`) are split, so they carry no
 pin and verification **skips** them. Extending coverage (per-part hashes for
 GGUF-split; compute-and-pin for binary-split) is tracked in
 [issue #348](https://github.com/egonSchiele/agency-lang/issues/348). The

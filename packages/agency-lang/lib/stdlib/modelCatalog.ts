@@ -45,17 +45,19 @@ export type ModelInfo = {
   /** Native context window in tokens. For an image model, the longest
    *  prompt its text encoder reads, in tokens; a longer one is cut off. */
   contextWindow: number;
-  /** License identifier (SPDX-ish). Curated entries are permissive only
-   *  (apache-2.0 / mit); restrictively-licensed models (older Gemma's custom
-   *  terms, llama) are intentionally excluded. Gemma 4 ships under apache-2.0,
-   *  so it qualifies; Gemma 1–3 did not.
+  /** The model's license, as a short lowercase name: an SPDX id such as
+   *  `apache-2.0` or `mit`, or the name the model card gives a custom
+   *  license, such as `qwen-community-1.0`. `agency local list` shows it.
+   *  Never `other` or `unknown`, which say nothing about the terms.
    *
-   *  One entry is a deliberate exception: `qwen3.8-flash-next` ships under
-   *  the Qwen Community License 1.0. A business that sells model hosting, or
-   *  an AI coding or office assistant, needs Qwen's permission to use it
-   *  commercially. Its description says so, and `agency local list` shows
-   *  the license. The catalog shape test names it, so a second exception
-   *  fails there until someone decides to allow it.
+   *  Any license may be listed, once it is added to `knownLicenses` in the
+   *  catalog shape test (`localModels.test.ts`), marked permissive or
+   *  restricted. A new license fails that test until someone adds it on
+   *  purpose. When it restricts who may use the model, the description
+   *  says who needs the maker's permission (the test checks for the word
+   *  "permission"). For example, `qwen3.8-flash-next`'s says a business
+   *  that sells model hosting, or an AI coding or office assistant, needs
+   *  Qwen's permission to use it commercially.
    *
    *  This must be the license the model itself DECLARES, never one inferred
    *  from its base model. Apache-2.0 is permissive, not copyleft — its §4 lets
@@ -86,10 +88,11 @@ export type Sampling = {
   topK?: number;
 };
 
-/** Curated short-name → ModelInfo catalog. Permissive licenses only
- *  (apache-2.0 / mit), with the one exception described on `license`.
+/** Curated short-name → ModelInfo catalog. Each entry names its license;
+ *  see `license` for what a restrictive one must say.
  *  Every repo comes from an uploader known to be legitimate: the lab
- *  that made the model, unsloth for GGUF, or mlx-community for MLX.
+ *  that made the model, unsloth or ggml-org (the llama.cpp project) for
+ *  GGUF, or mlx-community for MLX.
  *  One MLX entry, `glm-5.3-flash-mlx`, comes from Jundot, who wrote the
  *  oMLX server that runs it; mlx-community has no build of that model
  *  that runs well on a Mac.
@@ -376,7 +379,38 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     sha256: "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
     sampling: { temperature: 1.0, topP: 0.95, topK: 20 },
   },
-  // The next four entries are split across several files, so they carry no
+  // Mistral 5 Nano and Flash (Mistral names the repos NemoChonk). Mistral
+  // trained the experts, which hold most of the weights, at 4 bits
+  // (MXFP4). The Nano file keeps them as they are and stores the other
+  // weights at 8 bits.
+  //
+  // `agency local serve` can run them, because it starts the user's own
+  // llama-server (see `chooseLlamaServer` in `lib/cli/llamaServer.ts`).
+  // That has to be b13450 or later, which has llama.cpp #35028 and #35052.
+  // `agency run --local` and `agency agent --local` load a GGUF model in
+  // process with smoltalk-llama-cpp's bundled llama.cpp, which cannot load
+  // them yet. The repos also hold an image-input file (`mmproj-…`) and a
+  // draft model for faster decoding (`mtp-…`), which these entries do not
+  // download. The license is the same for both: see the description.
+  //
+  // `#48991d10…` pins Nano to one commit of the repo. ggml-org replaced
+  // this file three times in its first two days, and each new file fails
+  // the sha256 check of the one before it.
+  "mistral-5-nano": {
+    backend: "llama-cpp",
+    uri: "hf:ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf#48991d10ec5bf9742ac5f36964b3109b393728db",
+    params: "95B (A7B)",
+    sizeBytes: 53382640032,
+    kind: "chat",
+    tags: [],
+    contextWindow: 1048576,
+    license: "mistral-5-ecosystem-open-weight-license",
+    description:
+      "Mistral 5 Nano preview, 7B active, with the experts at the 4 bits they were trained at. Runs only under `agency local serve` with llama-server b13450 or later; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+    sha256: "6df4f05d9a7baabed209a5b935de5c5fe4770665915a1c1b07f1fa04f617da7b",
+    sampling: { temperature: 1.0, topP: 1.0 },
+  },
+  // The next five entries are split across several files, so they carry no
   // sha256 (see `sha256` above).
   "qwen3.8-flash-next": {
     backend: "llama-cpp",
@@ -412,6 +446,24 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     contextWindow: 1048576,
     license: "mit",
     description: "glm-5.3-flash at 3 bits, for a machine the 4-bit build does not fit.",
+  },
+  // The Q2_K build, because the native 4-bit one (233 GB) leaves a 256 GB
+  // Mac no room for anything else. Half of each expert's weights are cut to
+  // 2 bits and the other half stay at the 4 bits they were trained at. See
+  // the comment above `mistral-5-nano` for how to run it. It is not pinned
+  // to a commit: with no sha256, a replaced file does not fail the download.
+  "mistral-5-flash-2bit": {
+    backend: "llama-cpp",
+    uri: "hf:ggml-org/NemoChonk-Flash-422B-A24B-Preview-GGUF:Q2_K",
+    params: "422B (A24B)",
+    sizeBytes: 192123067488,
+    kind: "chat",
+    tags: [],
+    contextWindow: 1048576,
+    license: "mistral-5-ecosystem-open-weight-license",
+    description:
+      "Mistral 5 Flash preview, 24B active, with half its expert weights cut to 2 bits, at some cost in quality. A 192 GB download. Runs only under `agency local serve` with llama-server b13450 or later; `agency run --local` cannot load it yet. Not MIT: a company with over $1B a year in revenue, or one hosting it as a service, needs Mistral's permission.",
+    sampling: { temperature: 1.0, topP: 1.0 },
   },
   "glm-5.3-flash": {
     backend: "llama-cpp",

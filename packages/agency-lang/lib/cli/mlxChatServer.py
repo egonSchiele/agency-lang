@@ -1459,6 +1459,8 @@ def one_system_message(messages):
 
 # What the OpenAI-style `reasoning_effort` field means to a template that
 # knows three levels. Effort names outside the three are the nearest one.
+# `LOCAL_EFFORTS` in lib/runtime/localDefaults.ts is the same table for
+# calls made through Agency; change both together.
 EFFORT_LEVELS = {
     "none": "low", "minimal": "low", "low": "low",
     "medium": "medium",

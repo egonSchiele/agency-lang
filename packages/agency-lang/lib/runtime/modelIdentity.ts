@@ -1,4 +1,4 @@
-import type { SmolConfig } from "smoltalk";
+import { getModel, type SmolConfig } from "smoltalk";
 
 /** What a model call asked for, as every callback about one tells it.
  *  `model` is undefined when the call named none, and `provider` when it
@@ -9,6 +9,18 @@ export type LLMCallTarget = { model?: string; provider?: string };
  *  one from the model's name", as no provider does. */
 export function callTarget(config: Partial<Pick<SmolConfig, "model" | "provider">>): LLMCallTarget {
   return { model: config.model, provider: config.provider || undefined };
+}
+
+/** The provider that answers a call sent with `config`: the one it names,
+ *  else the one the model registry lists for its model. Undefined when
+ *  neither is known. */
+export function providerOf(
+  config: Partial<Pick<SmolConfig, "model" | "provider" | "modelData">>,
+): string | undefined {
+  if (config.provider) {
+    return config.provider;
+  }
+  return config.model ? getModel(config.model, config.modelData)?.provider : undefined;
 }
 
 // The billing aggregation key for a completion.

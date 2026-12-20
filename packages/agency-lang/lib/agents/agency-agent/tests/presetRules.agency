@@ -137,5 +137,5 @@ node presetWithEffort(): string[] {
 }
 
 node presetWithUnknownEffort(): string[] {
-  return presetProblems("glm", { slots: { main: "z-ai/glm-5.3-flash" }, effort: "max" }, true)
+  return presetProblems("glm", { slots: { main: "z-ai/glm-5.3-flash" }, effort: "extreme" }, true)
 }

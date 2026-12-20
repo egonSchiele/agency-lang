@@ -1,0 +1,10 @@
+{
+  "paused": true,
+  "result": {
+    "answer": "done",
+    "notes": []
+  },
+  "requests": 4,
+  "goodCallReplies": ["asked"],
+  "cutOffCallRefusedOnce": [true, true, true]
+}

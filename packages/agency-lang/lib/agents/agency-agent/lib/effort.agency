@@ -2,14 +2,22 @@
   preset's `effort` field may say, the level the agent picks when
   neither says anything, and the level a run sends to the provider. Pure
   functions, so each rule is testable without a run. */
-/** A level sent to the provider with every call. */
-export type EffortLevel = "low" | "medium" | "high"
+import { ReasoningEffort } from "std::llm"
 
 /** What a flag or a preset may ask for: a level, or "default" for the
   provider's own level, which sends nothing. */
-export type EffortChoice = EffortLevel | "default"
+export type EffortChoice = ReasoningEffort | "default"
 
-export static const EFFORT_CHOICES: string[] = ["low", "medium", "high", "default"]
+export static const EFFORT_CHOICES: string[] = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "default",
+]
 
 /** What a --effort value means: the choice, or null for an absent flag,
   and an error naming the choices when the value is not one, so a typo
@@ -28,7 +36,7 @@ export type EffortModel = {
 type EffortRule = {
   provider: string;
   modelPrefix: string;
-  level: EffortLevel
+  level: ReasoningEffort
 }
 
 // Models whose provider thinks at its top level, max, when no effort is
@@ -54,10 +62,10 @@ export def parseEffort(value: string | null): Effort {
   if (EFFORT_CHOICES.includes(choice)) {
     return { level: choice as EffortChoice, error: "" }
   }
-  return { level: null, error: "--effort must be low, medium, high, or default; got '${value}'." }
+  return { level: null, error: "--effort must be ${EFFORT_CHOICES.join(", ")}; got '${value}'." }
 }
 
-def ruleLevel(model: EffortModel): EffortLevel | null {
+def ruleLevel(model: EffortModel): ReasoningEffort | null {
   const rule = find(
     DEFAULT_EFFORT_RULES,
     \rule -> rule.provider == model.provider && model.model.startsWith(rule.modelPrefix),
@@ -70,7 +78,7 @@ def ruleLevel(model: EffortModel): EffortLevel | null {
 
 /** One level is sent with every call, so a session whose models do not
   all have the same rule gets no default. */
-export def defaultEffort(models: EffortModel[]): EffortLevel | null {
+export def defaultEffort(models: EffortModel[]): ReasoningEffort | null {
   """
   The level the agent picks when neither --effort nor the preset names
   one: the level every chat model's rule agrees on, or null.
@@ -115,7 +123,7 @@ export def noDefaultWarning(asked: EffortChoice | null, models: EffortModel[]): 
   return "No default effort: ${withRule.model} would use ${level}, but ${other.model} ${otherHas}. Pass --effort to set one."
 }
 
-export def effortToSend(asked: EffortChoice | null, models: EffortModel[]): EffortLevel | null {
+export def effortToSend(asked: EffortChoice | null, models: EffortModel[]): ReasoningEffort | null {
   """
   The level to send with every call, or null to send none and leave the
   provider at its own default.
@@ -129,5 +137,5 @@ export def effortToSend(asked: EffortChoice | null, models: EffortModel[]): Effo
   if (asked == "default") {
     return null
   }
-  return asked as EffortLevel
+  return asked as ReasoningEffort
 }

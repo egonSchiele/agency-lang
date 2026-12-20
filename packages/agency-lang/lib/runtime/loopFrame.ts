@@ -23,6 +23,9 @@ export function initLoopFrame(self: Record<string, any>, args: Record<string, an
   // `saveDraft` between two identical calls does not reset the count of the
   // others. Outside the block above for checkpoints from before it.
   self.intrinsicRepeatStreak ??= freshRepeatStreak();
+  // Rounds in a row whose calls were all refused for their arguments
+  // (`loopFailure` in toolLoopGuards.ts).
+  self.badArgumentRounds ??= 0;
   // Recorded so a debugger's edit can check a tool name against them; a
   // checkpoint from before the field has none, and any name is accepted.
   // For a function in `tools:`, the loop records the names of each list

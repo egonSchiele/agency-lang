@@ -14,7 +14,7 @@ node levels(): string {
 }
 // Anything else is an error that names the choices, and sends nothing.
 node unknown(): string {
-  const r = parseEffort("max")
+  const r = parseEffort("extreme")
   return "${r.level == null}|${r.error}"
 }
 // An empty value (`--effort=`) is an error too, not the provider's default.

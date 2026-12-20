@@ -100,6 +100,56 @@ describe("withLocalDefaults", () => {
     ).toEqual({ enable_thinking: false, reasoning_effort: "high" });
   });
 
+  it.each([
+    ["minimal", "low", 2048],
+    ["low", "low", 2048],
+    ["medium", "medium", 8192],
+    ["high", "high", 16384],
+    ["xhigh", "high", 16384],
+    ["max", "high", 16384],
+  ] as const)("treats the effort %s as %s on both backends", (asked, sent, budget) => {
+    const mlx = withLocalDefaults({ provider: "mlx", reasoningEffort: asked });
+    expect(mlx.reasoningEffort).toBe(sent);
+    expect(mlx.rawAttributes).toMatchObject({
+      chat_template_kwargs: { enable_thinking: true, reasoning_effort: sent },
+      reasoning_budget: budget,
+    });
+    const llamaCpp = withLocalDefaults({ provider: "llama-cpp", reasoningEffort: asked });
+    expect(llamaCpp.reasoningEffort).toBe(sent);
+    expect(llamaCpp.thinking).toBeUndefined();
+  });
+
+  it("turns thinking off for the effort none, and asks gpt-oss for its lowest", () => {
+    const mlx = withLocalDefaults({ provider: "mlx", reasoningEffort: "none" });
+    expect(mlx.rawAttributes?.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: "low",
+    });
+    expect(mlx.rawAttributes?.reasoning_budget).toBeUndefined();
+    const llamaCpp = withLocalDefaults({ provider: "llama-cpp", reasoningEffort: "none" });
+    expect(llamaCpp.thinking).toEqual({ enabled: false });
+    expect(llamaCpp.reasoningEffort).toBe("low");
+  });
+
+  it("keeps thinking on when the call turns it on itself beside the effort none", () => {
+    const both = { reasoningEffort: "none", thinking: { enabled: true } } as const;
+    const mlx = withLocalDefaults({ provider: "mlx", ...both });
+    expect(mlx.rawAttributes?.chat_template_kwargs).toEqual({ enable_thinking: true });
+    expect(mlx.rawAttributes?.reasoning_budget).toBeUndefined();
+    const llamaCpp = withLocalDefaults({ provider: "llama-cpp", ...both });
+    expect(llamaCpp.thinking).toEqual({ enabled: true });
+    expect(llamaCpp.reasoningEffort).toBeUndefined();
+  });
+
+  it("leaves a hosted model's effort alone", () => {
+    const hosted = {
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      reasoningEffort: "max",
+    } as const;
+    expect(withLocalDefaults(hosted)).toEqual(hosted);
+  });
+
   it("does not translate thinking for llama.cpp, which reads the option itself", () => {
     expect(
       withLocalDefaults({ provider: "llama-cpp", thinking: { enabled: false } }).rawAttributes,

@@ -701,7 +701,8 @@ span. The two terminal drops (`clearedAtFork`, `droppedAtNodeBoundary`) end
 that span; `droppedAtArgPosition` does not, because the abort travels on.
 
 Diagnostics: `error` (`errorType`: `toolError | llmError | runtimeError |
-validationError | limitExceeded | structuredOutput | finalizeError`), `warn`
+validationError | limitExceeded | structuredOutput | contentFilter |
+replyCutOff | droppedToolCall | finalizeError`), `warn`
 (`warnType`: `failurePropagation | toolSchemaSize`; its variable payload lives
 under `data` so redaction scopes it), `debug`, `diff`.
 

@@ -24,12 +24,6 @@ minimumReleaseAgeExclude:
   - smoltalk-llama-cpp
   - tarsec
   - typestache
-  # Temporary: smoltalk 0.22.0 needs these SDK releases from 2026-12-09/10.
-  # Exact versions only, so a newer release still waits its week. Remove
-  # after 2026-12-17, when all three are a week old.
-  - "@anthropic-ai/sdk@1.19.0"
-  - "openai@7.72.0"
-  - "@google/genai@3.9.0"
 # Transitive dependencies may not come from git repos or raw tarball URLs —
 # every subdep resolves from the registry, where the cooldown and integrity
 # hashes apply.

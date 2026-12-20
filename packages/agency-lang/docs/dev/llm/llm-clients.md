@@ -93,7 +93,7 @@ Your `text` and `textStream` methods receive a `PromptConfig` with these fields:
 | `temperature` | `number` | Sampling temperature (0-2) |
 | `responseFormat` | `ZodType` | Zod schema for structured output |
 | `thinking` | `{ enabled, budgetTokens? }` | Extended thinking configuration |
-| `reasoningEffort` | `"low" \| "medium" \| "high"` | Reasoning effort level |
+| `reasoningEffort` | `"none" \| "minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| "max"` | Reasoning effort level. Use the nearest one your model has. |
 | `logprobs` | `{ top?: number }` | Ask for per-token log probabilities; forwarded to smoltalk |
 | `provider` | `string` | Provider override |
 | `abortSignal` | `AbortSignal` | Cancellation signal |

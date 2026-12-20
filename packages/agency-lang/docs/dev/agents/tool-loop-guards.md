@@ -1,13 +1,14 @@
-# Tool-loop guards: the round cap, repeated calls, markup arguments, rejected calls, and handoffs beside other calls
+# Tool-loop guards: the round cap, repeated calls, bad arguments, rejected calls, and handoffs beside other calls
 
-Five refusals in `runPrompt`'s tool loop that stop a model from wasting
-rounds: a call past the round cap, a repeated call, a markup argument, a
+Six refusals in `runPrompt`'s tool loop that stop a model from wasting
+rounds: a call past the round cap, a repeated call, arguments that did
+not arrive, a markup argument, a
 RETRY of an already-rejected call (the first rejected call runs normally
 up to its interrupt; only the identical retry is refused), and a handoff
-call that shares a round with another call. The cap, repeat, and markup
+call that shares a round with another call. The cap, repeat, argument, and markup
 helpers live in `lib/runtime/toolLoopGuards.ts`; the rejection
 bookkeeping lives in `prompt.ts` itself; the handoff text lives in
-`lib/runtime/handoff.ts`. All five refusals happen before the tool's
+`lib/runtime/handoff.ts`. All six refusals happen before the tool's
 `onToolCallStart` hook, so a refused call never runs, never fires hooks,
 and never counts toward `MAX_TOOL_FAILURES`. The model sees the refusal
 as an ordinary tool message, which is where it reads results.
@@ -71,7 +72,7 @@ same thread starts its own count and offers tools again.
 Past the cap, an intrinsic call is refused like any other: no call is
 intrinsic there (`partitionIntrinsicCalls`), so every call goes to the
 gate. If the next request sends tool calls again, the loop refuses them
-too and then ends the `llm()` call with a failure (`pastRoundCap`):
+too and then ends the `llm()` call with a failure (`loopFailure`):
 
 > The model kept calling tools after its 30 tool rounds were used up.
 
@@ -178,6 +179,66 @@ Setting: `llm(..., { maxRepeatedToolCalls: n })` per call,
 The streak lives on the runPrompt frame as `self.repeatStreak`. `noteRepeat`
 runs inside the idempotent `invoke` step, so an interrupt and resume does
 not count one run twice.
+
+## Arguments that did not arrive
+
+The output limit can cut a reply off while the model writes a tool call.
+The call still reaches the loop, with part of its arguments gone. A tool
+whose parameters are all optional would then run as if the model had asked
+for the defaults.
+
+What arrives depends on the provider. These are real replies from
+2026-12-20 to a request for a long `write(path, content)` call with a small
+`maxTokens`. Every one had the stop reason `"length"`.
+
+| Provider | What arrives |
+|---|---|
+| OpenAI Responses | `{}`, with the text in `invalidArguments` |
+| Anthropic, streamed | `{}`, with or without `invalidArguments`, or no call |
+| Anthropic, not streamed | `{ "path": "story.txt" }`, and nothing says it is cut off |
+| Gemini | No call. Whole calls from the same reply are kept. |
+
+`argumentFault` reads two signals:
+
+| The call | Fault | What the model reads |
+|---|---|---|
+| has `invalidArguments`, and the reply stopped for `"length"` | `cutOff` | the reply reached the output limit, so write shorter arguments |
+| came from Anthropic, is the last one of a reply that stopped for `"length"`, and leaves out a parameter | `cutOff` | the same |
+| has `invalidArguments`, and the reply stopped for another reason | `unreadable` | the arguments were not a JSON object |
+
+The second signal is for the providers in `SENDS_PARTIAL_OBJECTS` only.
+Gemini drops the unfinished call and keeps the ones before it, so its last
+call is whole, and a whole call often leaves out an optional parameter:
+
+```
+read({ path: "a.txt" })        // whole, leaves out the optional `offset`
+write({ path: "b.txt", ... })  // cut off, so Gemini drops it
+```
+
+With that rule for every provider, `read` would be refused each round until
+the `llm()` call failed. Anthropic sometimes drops the unfinished call too.
+Then a whole call of its own can be refused in the same way.
+
+The parameters come from the function's own list, not from its schema,
+because an MCP tool's schema is plain JSON Schema. One bound with
+`.partial()` does not count, and one the model set to `null` counts as
+written.
+
+A call with a fault gets the `badArguments` verdict and does not run. That
+includes `saveDraft`, which the loop otherwise runs itself:
+`partitionIntrinsicCalls` sends a call with a fault to the gate. When every
+call of a round gets the verdict, the round counts towards a limit, and the
+third such round in a row ends the `llm()` call with a failure
+(`loopFailure`). For `cutOff` the failure names `maxTokens` and is logged as
+`replyCutOff`. For `unreadable` it is logged as `droppedToolCall`. Without
+the limit, a model that writes the same long file every round would pay for
+a whole reply each time until the round cap. The count,
+`self.badArgumentRounds`, changes only inside the round's `gateVerdicts`
+step, so a resume does not count a round twice.
+
+`invalidArguments` stays on the assistant message, so the text of a cut-off
+call is in checkpoints, traces and the statelog, as whole arguments are. It
+is not sent back to the model.
 
 ## Markup arguments
 
@@ -483,8 +544,13 @@ says why. Fixing a parser belongs in the server
 
 ## Tests
 
-- Pure helpers: `lib/runtime/toolLoopGuards.test.ts` (`markupArgument`,
-  `repeatKey`, `noteRepeat`).
+- Pure helpers: `lib/runtime/toolLoopGuards.test.ts` (`argumentFault`,
+  `loopFailure`, `markupArgument`, `repeatKey`, `noteRepeat`).
+- Arguments that did not arrive: `lib/runtime/prompt.badArguments.test.ts`
+  runs the loop with a cut-off call alone, beside a whole one, and three
+  rounds in a row, with an MCP-shaped tool, with `saveDraft`, and with a
+  whole call from another provider. `tests/agency-js/cut-off-arguments-resume` pauses a whole
+  call beside a cut-off one and resumes it.
 - The round cap: `lib/runtime/prompt.toolRounds.test.ts` runs the loop
   against a scripted client with a cap of 3 and checks the fourth round
   is refused with the message above, the request after it offers no

@@ -1,6 +1,7 @@
 import { isAbortError, readCause } from "./errors.js";
 import type { NormalizedLLMError } from "./llmClient.js";
 import { isSuccess, type ResultValue } from "./result.js";
+import type { StatelogErrorType } from "../statelog/wireTypes.js";
 import { truncate } from "./truncate.js";
 
 export type LLMRetryReason =
@@ -35,6 +36,9 @@ const TRANSPORT_PATTERNS: Array<[string, "connectionLost" | "streamInterrupted"]
   ["network request failed", "connectionLost"],
   ["fetch failed", "connectionLost"],
   ["failed to fetch", "connectionLost"],
+  // The OpenAI and Anthropic SDKs' word for any request that never
+  // connected, which hides the reasons above.
+  ["connection error", "connectionLost"],
 ];
 
 export function classifyLlmError(err: unknown, normalized: NormalizedLLMError): Classification {
@@ -285,7 +289,7 @@ export function enrichSchemaLimitationError(err: unknown): Error | null {
 
 export type ValidationDecision =
   | { kind: "accept"; value: unknown }
-  | { kind: "surfaceFailure"; message: string }
+  | { kind: "surfaceFailure"; errorType: StatelogErrorType; message: string }
   | { kind: "retry"; feedback: string; reason: LLMRetryReason; detail: string };
 
 /** The user message injected before a validation retry. The response format
@@ -320,6 +324,19 @@ function truncatedByTokenLimitHint(stopReason?: string): string {
   );
 }
 
+/** What to tell the caller about a reply that stopped with "content_filter":
+ *  the model's own words when it declined, or that a filter left none. */
+function refusalFailureMessage(rawContent: unknown): string {
+  const words = typeof rawContent === "string" ? rawContent.trim() : "";
+  if (words === "") {
+    return "The provider's content filter stopped the reply before it held any text.";
+  }
+  return `The model declined to answer: ${JSON.stringify(truncate(words, REFUSAL_CHARS))}`;
+}
+
+/** How much of a refusal its failure quotes. */
+const REFUSAL_CHARS = 500;
+
 /**
  * Pure decision for one drained response under a structured-output schema:
  * accept it, retry with feedback, or surface a failure. The validation
@@ -342,13 +359,21 @@ export function decideValidationRetry(
   if (isSuccess(extracted)) {
     return { kind: "accept", value: extracted.value };
   }
+  // Asking again for JSON does not change a refusal.
+  if (stopReason === "content_filter") {
+    return {
+      kind: "surfaceFailure",
+      errorType: "contentFilter",
+      message: refusalFailureMessage(rawContent),
+    };
+  }
   const error = extracted.error;
   if (attempt >= policy.validationRetries) {
     const message =
       `LLM structured output failed validation: ${error}. ` +
       `Raw output (first 200 chars): ${JSON.stringify(truncate(rawContent))}` +
       truncatedByTokenLimitHint(stopReason);
-    return { kind: "surfaceFailure", message };
+    return { kind: "surfaceFailure", errorType: "structuredOutput", message };
   }
   return {
     kind: "retry",

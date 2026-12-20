@@ -1,0 +1,21 @@
+// A round with one good call that pauses and one call the output limit cut
+// off. See "Arguments that did not arrive" in
+// docs/dev/agents/tool-loop-guards.md. test.js scripts each model reply.
+
+let notes: string[] = []
+
+def askFirst(): string {
+  interrupt("approve")
+  return "asked"
+}
+
+// Every parameter is optional, so nothing but the gate stops a cut-off call.
+def note(text: string = "empty"): string {
+  notes.push(text)
+  return "noted"
+}
+
+node pauseBesideCutOff() {
+  const answer: string = llm("go", { tools: [askFirst, note] })
+  return { answer: answer, notes: notes }
+}

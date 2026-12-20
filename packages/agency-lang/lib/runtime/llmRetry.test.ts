@@ -53,6 +53,15 @@ describe("classifyLlmError", () => {
     expect(classifyLlmError(err, { status: 401, message: "http" }).kind).toBe("terminal");
   });
 
+  it("retries the SDKs' word for a request that never connected", () => {
+    const err = new Error("Connection error.");
+    expect(classifyLlmError(err, { message: err.message })).toEqual({
+      kind: "retryable",
+      reason: "connectionLost",
+      detail: "Connection error.",
+    });
+  });
+
   it("typed terminal kinds classify as terminal", () => {
     expect(classifyLlmError(new Error("x"), { kind: "contentPolicy", message: "x" }).kind).toBe(
       "terminal",
@@ -254,6 +263,31 @@ describe("decideValidationRetry", () => {
       expect(d.message).toContain("expected object");
       expect(d.message).toContain("prose text here");
     }
+  });
+
+  it("surfaces a refusal at once, with the model's words", () => {
+    const refusal = "I'm sorry, I can't help with that.";
+    const failed = failure("expected object");
+    expect(decideValidationRetry(failed, refusal, 0, POLICY_2, "content_filter")).toEqual({
+      kind: "surfaceFailure",
+      errorType: "contentFilter",
+      message: `The model declined to answer: "${refusal}"`,
+    });
+  });
+
+  it("says so when a content filter left no text", () => {
+    for (const nothing of [null, undefined, "", "  "]) {
+      const failed = failure("expected object");
+      expect(decideValidationRetry(failed, nothing, 0, POLICY_2, "content_filter")).toMatchObject({
+        errorType: "contentFilter",
+        message: "The provider's content filter stopped the reply before it held any text.",
+      });
+    }
+  });
+
+  it("accepts a reply that fits the schema, whatever stopped it", () => {
+    const decision = decideValidationRetry(success({ n: 1 }), "", 0, POLICY_2, "content_filter");
+    expect(decision).toEqual({ kind: "accept", value: { n: 1 } });
   });
 
   it("blames the token limit when the model stopped on length", () => {

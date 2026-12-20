@@ -9,16 +9,6 @@ Use `withContext` to add optional material to a task and `llmOptions` to
 apply model overrides consistently. `docsOnlyHandler` lets an eval worker
 read packaged documentation while rejecting other interrupts.
 
-## Types
-
-### ReasoningEffort
-
-```ts
-export type ReasoningEffort = "low" | "medium" | "high"
-```
-
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L66))
-
 ## Constants
 
 ### AGENT_SPILL_OVER
@@ -34,7 +24,7 @@ for reading it back. A lower `maxToolResultChars` also triggers saving. */
 export static const AGENT_SPILL_OVER = 100000
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L20))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L22))
 
 ## Functions
 
@@ -58,7 +48,7 @@ Approves reads of the docs that ship in this package and rejects every
 |---|---|---|
 | intr |  |  |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L27))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L29))
 
 ### withContext
 
@@ -77,7 +67,7 @@ Append optional context to a task prompt, returning the task unchanged when cont
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L38))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L40))
 
 ### agentPath
 
@@ -98,7 +88,7 @@ file's folder too.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L47))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L49))
 
 ### withoutNamed
 
@@ -120,7 +110,7 @@ refused, so an agent leaves out any whose name it has already.
 
 **Returns:** `any[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L59))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agents/lib/shared.agency#L61))
 
 ### llmOptions
 

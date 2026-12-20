@@ -101,6 +101,18 @@ describe("a reply cut off by the output limit", () => {
     expect(warnings).toHaveLength(1);
   });
 
+  it("a refusal of a typed call is a failure after one request", async () => {
+    const refusal = { return: "I can't help with that.", stopReason: "content_filter" } as const;
+    const s = setup([refusal, refusal, refusal]);
+    const error = vi.spyOn(s.ctx.statelogClient, "error").mockResolvedValue();
+    const schema = z.object({ response: z.object({ n: z.number() }) });
+    const result = await call(s, new MessageThread(), schema, { validationRetries: 2 });
+    expect(isFailure(result)).toBe(true);
+    expect(result.error).toBe('The model declined to answer: "I can\'t help with that."');
+    expect(s.client.requests).toHaveLength(1);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ errorType: "contentFilter" }));
+  });
+
   it("an empty reply that stopped normally is returned without a retry", async () => {
     const s = setup([{ return: "", stopReason: "stop" }]);
     expect(await call(s, new MessageThread())).toBe("");

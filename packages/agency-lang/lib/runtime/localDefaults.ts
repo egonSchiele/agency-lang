@@ -1,4 +1,4 @@
-import type { SmolConfig } from "smoltalk";
+import type { ReasoningEffort, SmolConfig } from "smoltalk";
 import { localSamplingFor, type Sampling } from "../stdlib/modelCatalog.js";
 
 /** The providers that run a model on this machine rather than over the
@@ -20,7 +20,8 @@ export const DEFAULT_LOCAL_TEMPERATURE = 0.7;
 export const DEFAULT_LOCAL_TOP_P = 0.95;
 
 export type ThinkingOption = { enabled: boolean; budgetTokens?: number };
-export type ReasoningEffort = "low" | "medium" | "high";
+/** The efforts a local model has. */
+export type LocalEffort = "low" | "medium" | "high";
 
 /** A program's limits on a reply that goes in circles, for the MLX chat
  *  server's watcher: how many second thoughts and how many repeats of one
@@ -71,10 +72,25 @@ export function mlxReplyLimitAttributes(
   return { ...attributes, ...fields };
 }
 
-/** Tokens of thinking for each `reasoningEffort` on a local model: the
+/** What each `reasoningEffort` means on a local model. smoltalk picks the
+ *  same levels, but it turns "none" into "low" for a model it does not know,
+ *  so Agency turns thinking off itself. `EFFORT_LEVELS` in
+ *  lib/cli/mlxChatServer.py is the same table for a program that calls the
+ *  server directly; change both together. */
+const LOCAL_EFFORTS: Record<ReasoningEffort, LocalEffort | "off"> = {
+  none: "off",
+  minimal: "low",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "high",
+  max: "high",
+};
+
+/** Tokens of thinking for each effort on a local model: the
  *  budgets the Google client uses for the same efforts, so "low" means the
  *  same amount of thinking whichever provider answers. */
-export const EFFORT_BUDGETS: Record<ReasoningEffort, number> = {
+export const EFFORT_BUDGETS: Record<LocalEffort, number> = {
   low: 2048,
   medium: 8192,
   high: 16384,
@@ -103,7 +119,7 @@ export function localProviderOf(config: Partial<SmolConfig>): "mlx" | "llama-cpp
  *  effort's budget. Undefined when the call said nothing. */
 export function thinkingFor(
   thinking: ThinkingOption | undefined,
-  effort: ReasoningEffort | undefined,
+  effort: LocalEffort | undefined,
 ): ThinkingOption | undefined {
   if (thinking !== undefined) {
     if (thinking.enabled && thinking.budgetTokens === undefined && effort !== undefined) {
@@ -125,7 +141,7 @@ export function thinkingFor(
  *  before it is made to answer. */
 export function mlxThinkingAttributes(
   thinking: ThinkingOption,
-  effort: ReasoningEffort | undefined,
+  effort: LocalEffort | undefined,
   attributes: Record<string, unknown> = {},
 ): Record<string, unknown> {
   const templateArgs = attributes.chat_template_kwargs;
@@ -147,6 +163,29 @@ export function mlxThinkingAttributes(
  *  `replyLimits`, which is Agency's own and never reaches smoltalk. */
 export type LocalCallConfig = Partial<SmolConfig> & { replyLimits?: ReplyLimits | null };
 
+type WithLocalEffort<Config> = Omit<Config, "reasoningEffort"> & { reasoningEffort?: LocalEffort };
+
+/** The call with its effort as a local model has it. "none" turns thinking
+ *  off, and a call that also turns thinking on itself keeps it on with no
+ *  effort. gpt-oss has no switch, so with thinking off it is asked for its
+ *  lowest effort. */
+function withLocalEffort<Config extends Partial<SmolConfig>>(
+  call: Config,
+): WithLocalEffort<Config> {
+  const { reasoningEffort, ...rest } = call;
+  if (reasoningEffort === undefined) {
+    return rest;
+  }
+  const effort = LOCAL_EFFORTS[reasoningEffort];
+  if (effort !== "off") {
+    return { ...rest, reasoningEffort: effort };
+  }
+  if (call.thinking?.enabled) {
+    return rest;
+  }
+  return { ...rest, thinking: { enabled: false }, reasoningEffort: "low" };
+}
+
 /** A call's config with the choices a hosted provider makes on its own
  *  made explicit for a local one. A call to a hosted provider is returned
  *  as it is: sending those providers a temperature they did not ask for
@@ -157,9 +196,10 @@ export type LocalCallConfig = Partial<SmolConfig> & { replyLimits?: ReplyLimits 
  *  `reasoningEffort` from the config itself, with the same budgets, and
  *  the cut-offs from `rawAttributes` under node-llama-cpp's own names. The
  *  MLX server is reached through smoltalk's OpenAI-shaped client, which
- *  sends none of the sampling settings, so they go in `rawAttributes`,
+ *  has no option for `top_p` and `top_k`, so they go in `rawAttributes`,
  *  which that client copies into the request as they are, along with the
- *  thinking fields and the reply limits.
+ *  thinking fields and the reply limits. The temperature goes there too. The
+ *  client also sends it itself since smoltalk 0.24.0.
  *
  *  `defaultModel` is the model the run was started for. A draft model or a
  *  chat wrapper named for it in `metadata` is for that model only, so a
@@ -176,7 +216,8 @@ export function withLocalDefaults(
     const { replyLimits: _forTheMlxServer, ...hosted } = config;
     return hosted;
   }
-  const { replyLimits, ...call } = config;
+  const { replyLimits, ...asked } = config;
+  const call = withLocalEffort(asked);
   const card = localSamplingFor(call.model ?? "");
   if (provider === "llama-cpp") {
     const metadata = llamaCppScopedTo(call, defaultModel);

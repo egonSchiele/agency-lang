@@ -93,8 +93,9 @@ export static const CAPABILITY_DEFAULT: Capabilities = {
   maxTokens: 64000
 }
 
-// The Anthropic client refuses a non-streaming request whose maxTokens is
-// above 21333, and the agent does not stream.
+// A much longer reply could pass the 10-minute limit on one llm() call.
+// smoltalk 0.24.0 can send more than this without streaming, so raise it
+// together with that limit.
 static const ANTHROPIC_MAX_TOKENS = 20000
 
 /** Per-provider defaults. Any model without its own entry lands here.

@@ -3,6 +3,8 @@ import { parseArgs } from "std::args"
 
 import { agencyAgentBrains } from "std::agents/agency"
 
+import { EFFORT_CHOICES } from "./effort.agency"
+
 /** The --brain flag description: each name with its one-line description. */
 export def brainFlagHelp(): string {
   let lines: string[] = []
@@ -122,7 +124,7 @@ export def parseAgentArgs() {
         },
         effort: {
           type: "string",
-          description: "How hard a reasoning model thinks on every call: low, medium, high, or default. default sends no level, so the provider uses its own. Without the flag, the preset's effort applies, then the agent's default for the model."
+          description: "How hard a reasoning model thinks on every call: ${EFFORT_CHOICES.join(", ")}. none turns thinking off where the model allows it. default sends no level, so the provider uses its own. Without the flag, the preset's effort applies, then the agent's default for the model."
         },
         "max-time": {
           type: "string",

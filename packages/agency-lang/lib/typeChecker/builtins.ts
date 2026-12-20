@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from "smoltalk";
 import { VariableType } from "../types.js";
 import { BuiltinSignature } from "./types.js";
 import {
@@ -111,6 +112,19 @@ const openRouterObject: VariableType = {
   properties: [{ key: "provider", value: optional(openRouterProviderObject) }],
 };
 
+/** `llm()`'s `reasoningEffort` values. The record type makes this fail to
+ *  compile when smoltalk adds or removes a level. `ReasoningEffort` in
+ *  stdlib/llm.agency is the same list for Agency code. */
+const REASONING_EFFORTS: Record<ReasoningEffort, true> = {
+  none: true,
+  minimal: true,
+  low: true,
+  medium: true,
+  high: true,
+  xhigh: true,
+  max: true,
+};
+
 /**
  * Options accepted by `llm()`'s second argument. Mirrors the user-facing
  * fields of smoltalk's PromptConfig (lib/runtime/llmClient.ts) — the runtime
@@ -133,14 +147,7 @@ const llmOptionProperties: { key: string; value: VariableType }[] = [
   { key: "stream", value: optional(boolean) },
   {
     key: "reasoningEffort",
-    value: optional({
-      type: "unionType",
-      types: [
-        { type: "stringLiteralType", value: "low" },
-        { type: "stringLiteralType", value: "medium" },
-        { type: "stringLiteralType", value: "high" },
-      ],
-    }),
+    value: optional(stringLiterals(...Object.keys(REASONING_EFFORTS))),
   },
   {
     key: "thinking",

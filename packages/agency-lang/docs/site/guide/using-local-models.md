@@ -834,13 +834,16 @@ This asks the model's chat template to open no thinking block. On a classificati
 const answer: NumberAnswer = llm(problem, { thinking: { enabled: true, budgetTokens: 2048 } })
 ```
 
-After the budget, the thinking block is closed for the model and it has to answer. `reasoningEffort` works too, and means the same amount of thinking on a local model as it does on Gemini:
+After the budget, the thinking block is closed for the model and it has to answer. `reasoningEffort` works too. A local model has three levels, and the other names become the nearest one:
 
-| effort | tokens of thinking |
-| ------ | ------------------ |
-| low    | 2048               |
-| medium | 8192               |
-| high   | 16384              |
+| effort                 | tokens of thinking |
+| ---------------------- | ------------------ |
+| `none`                 | thinking is off    |
+| `minimal`, `low`       | 2048               |
+| `medium`               | 8192               |
+| `high`, `xhigh`, `max` | 16384              |
+
+gpt-oss has no way to turn thinking off, so `none` gives it its lowest effort. If a call sets both options, `thinking: { enabled: true }` wins over `reasoningEffort: "none"`.
 
 Both backends honour all of this. On the MLX server the switch goes to the chat template and the budget to the server's watcher. On llama.cpp the switch goes to the chat wrapper, for the models whose wrapper has one, and the budget to llama.cpp itself. node-llama-cpp picks that wrapper by reading the model's template, and for a model it gets wrong, such as a fine-tune with a changed template, the switch reaches nothing. Name the wrapper yourself in `agency.json` with `client.llamaCpp.chatWrapper`, using node-llama-cpp's name for it (`qwen`, `gemma4`, `harmony`, `chatML`). Which models the switch reaches depends on their template: Qwen and Gemma 4 have one, gpt-oss takes a `reasoning_effort` instead (which `reasoningEffort` sends), and DeepSeek has none, so on DeepSeek off means a budget of zero and the block closes as soon as it opens. The budget is always held under `maxTokens` by enough to answer in.
 

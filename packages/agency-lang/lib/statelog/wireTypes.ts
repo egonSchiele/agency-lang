@@ -18,6 +18,7 @@ export type StatelogErrorType =
   | "validationError"
   | "limitExceeded"
   | "structuredOutput"
+  | "contentFilter"
   | "replyCutOff"
   | "droppedToolCall"
   | "finalizeError";

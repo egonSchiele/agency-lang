@@ -18,6 +18,7 @@ import {
   mergeHostedTools,
   modelSupportsInputModality,
   type OpenRouterOptions,
+  type ReasoningEffort,
 } from "smoltalk";
 
 /**
@@ -35,7 +36,7 @@ export type LlmDefaults = RetryConfig & {
   model?: string;
   provider?: string;
   temperature?: number;
-  reasoningEffort?: "low" | "medium" | "high";
+  reasoningEffort?: ReasoningEffort;
   /** Thinking on or off, with an optional budget of tokens to think for.
    *  See `withLocalDefaults` for what a local MLX model does with it. */
   thinking?: { enabled: boolean; budgetTokens?: number };

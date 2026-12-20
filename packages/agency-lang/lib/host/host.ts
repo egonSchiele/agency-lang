@@ -7,7 +7,6 @@
 
 import type { Clock } from "../runtime/clock.js";
 import type { LogLevel } from "../logger.js";
-import type { InterruptSource } from "../runtime/interrupts.js";
 
 /** The seven things a host may lack or refuse. A function or node names
  *  the ones it needs with the `@capabilities(...)` tag, and the compiler
@@ -491,9 +490,6 @@ export type HostGate = {
 export type HostCall = {
   /** Aborted when the run is cancelled. */
   signal: AbortSignal;
-  /** Where the call came from, with the meaning `from` has on an
-   *  interrupt. Null when this host's own program made the call. */
-  from: InterruptSource | null;
 };
 
 /** A function the host provides to Agency code that declared it with

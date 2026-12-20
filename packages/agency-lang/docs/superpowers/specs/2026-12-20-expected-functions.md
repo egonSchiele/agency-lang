@@ -135,9 +135,6 @@ type HostGate = {
 type HostCall = {
   /** Aborted when the run is cancelled. */
   signal: AbortSignal;
-  /** Where the call came from, with the meaning `intr.from` has on an
-   *  interrupt. Null when the host's own program made the call. */
-  from: InterruptSource | null;
 };
 ```
 
@@ -147,7 +144,7 @@ type HostCall = {
 - A thrown error becomes a failure in the Agency code, as it does for any function.
 - When the declared return type is written as `Result<...>`, the runtime wraps the returned value in `success`. An alias of a `Result` type is not seen. So a host function returns a plain value and throws on an error. Any other return type gets the value as it is.
 - `nodeHost`, `browserHost`, and `memoryHost` all take `functions` and hand it to `makeHost`, which builds every host. A host given none has an empty table.
-- `InterruptSource` is the existing type behind `intr.from`. For a call from a child process it says the call came through a child. It does not name the tool pack.
+- A host function is not told who is calling. `intr.from`, the existing record of where an interrupt came from, is empty for a child process, because a child counts as part of the program. So it would be empty here too. Naming the tool pack needs a record that does not exist yet.
 
 ### An interrupt before the call
 
@@ -214,7 +211,6 @@ A resume is given the host again, as today. The check before the run repeats aga
 - **The call is a message pair.** The child sends `hostCall` with a request id, the name, and the arguments. The parent runs the function and answers `hostResult` with the value or an error. This is the shape of `lockAcquire` and `lockGranted`.
 - **Sandboxed code cannot make the call without the gate.** The call is reachable only through a runtime helper whose name starts with `__`, and Agency source may not use such a name. Someone who edits a checkpoint can skip the gate, as they can skip any interrupt. Checkpoint signing is the guard for that.
 - **A grandchild's call relays through the child,** as a lock request does.
-- **`call.from` holds only what the parent knows for itself.** A child's claims about itself are passed on for display only, as they are for an interrupt.
 - **A process started with `spawn` gets no host functions.** It outlives the run that started it.
 - **A connected agent gets no host functions.** The `hostCall` message is handled for child processes only.
 
@@ -265,7 +261,7 @@ The proposed design costs some duplication. The declaration and the host functio
 - Interrupt data derived from the arguments, such as a resolved folder for a path
 - A check per tool, where a pack loads the tools that can work
 - The parent checking a gate's approval a second time when a child makes the call
-- The name of the tool pack in `call.from`
+- Telling a host function who is calling, such as the tool pack
 - A way to give the CLI's host functions, so `agency debug` can step through a tool that needs one
 - "Always approve when" for a host's effect
 - A time limit on a host call

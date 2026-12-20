@@ -75,7 +75,7 @@ This PR is stacked on PR 1, because the owner asked for the series at once.
 - **The check covers the program that was started.** The list comes from the entry module's import closure, so two programs in one process do not mix. A check per tool would need a call graph at run time. A fallback body lets an author mark a function as optional.
 - **A host returns plain values and throws on error.** The runtime wraps the value in `success` when the declaration returns a `Result`.
 - **Arguments and results are copied through JSON in one process too.** A function then behaves the same in one process and across a child.
-- **`call.from` reuses `InterruptSource`.** It has the meaning `intr.from` has. It does not name a tool pack.
+- **A host function is not told who is calling.** `intr.from` is empty for a child process, so the same record would be empty here. Naming the tool pack is left out.
 - **A host's effect has no "always approve when" answer.** An effect with no `@always` tags gets an empty scope, and an empty scope turns that answer off. The answers that need only the effect's name are still offered.
 - **The parent does not check a gate's approval a second time.** Agency source cannot use a name that starts with `__`, so sandboxed code cannot reach the call without the gate.
 - **The `hostCall` handler lives with the child process code.** A connected agent uses the shared child session code, and it must not reach the host's functions.

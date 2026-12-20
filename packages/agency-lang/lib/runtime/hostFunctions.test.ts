@@ -148,7 +148,7 @@ describe("hostCall", () => {
         displayImage: {
           run: (_args, call) => {
             received = call.signal;
-            return call.from;
+            return null;
           },
         },
       },

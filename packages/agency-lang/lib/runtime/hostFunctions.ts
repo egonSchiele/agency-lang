@@ -121,10 +121,7 @@ export async function hostCall(run: Run, call: HostCallArgs): Promise<unknown> {
     );
   }
   const args = jsonCopy(call.args, `The arguments of ${call.name}`) as Record<string, unknown>;
-  const returned = await provider.run(args, {
-    signal: ctx.getAbortSignal(run.stack),
-    from: null,
-  });
+  const returned = await provider.run(args, { signal: ctx.getAbortSignal(run.stack) });
   const value = jsonCopy(returned, `What the host returned from ${call.name}`);
   return call.wrapsResult ? success(value) : value;
 }

@@ -59,6 +59,15 @@ export expected def openUrl(url: string): Result<string> raises <app::openUrl>
 
 - The function itself runs in your process. The child sends the arguments and waits for the value.
 - The approval comes to your program, like every [interrupt a child raises](/guide/handlers#code-you-run-in-a-child-process).
+- **A child can approve its own call.** When your handlers and policy have no answer, `openUrl(url) with approve` in the child is the only vote, and the call is made without asking you. If you run code you do not trust, set `sandbox.unansweredChildInterrupts` to `"propagate"`, so that the call waits for your answer:
+
+  ```ts
+  await main({
+    host,
+    hostConfig: { sandbox: { unansweredChildInterrupts: "propagate" } },
+  });
+  ```
+
 - A file that needs a function your host lacks fails when it starts, and `learn` fails on it.
 - A process started with `spawn` gets none of the host's functions.
 

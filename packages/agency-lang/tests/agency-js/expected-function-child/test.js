@@ -57,6 +57,19 @@ const grandchild = await runTool("middle.agency", "https://grandchild.test", {
   policy: launchAndOpen,
 });
 
+// A tool approves its own call, and no rule of this program's mentions it.
+// By default the tool's approval is enough. Under "propagate" it is not:
+// the child pauses, and the host is not called.
+const selfApproved = await runTool("selfApproving.agency", "https://self.test", {
+  host,
+  policy: launch,
+});
+const heldBack = await runTool("selfApproving.agency", "https://held-back.test", {
+  host,
+  policy: launch,
+  hostConfig: { sandbox: { unansweredChildInterrupts: "propagate" } },
+});
+
 // A tool that needs a function this host lacks does not start.
 const needsMore = await runTool("needsMore.agency", "/tmp/chart.png", { host, policy: launch });
 
@@ -78,6 +91,8 @@ const result = {
   byPolicyPaused: hasInterrupts(byPolicy.data),
   byPolicy: returnedBy(byPolicy.data),
   grandchild: returnedBy(grandchild.data),
+  selfApproved: returnedBy(selfApproved.data),
+  heldBackPaused: hasInterrupts(heldBack.data),
   needsMoreNamesTheFunction: String(returnedBy(needsMore.data)).includes(
     "This program needs the host function displayImage",
   ),

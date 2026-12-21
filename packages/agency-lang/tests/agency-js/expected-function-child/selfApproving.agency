@@ -1,0 +1,8 @@
+// A tool that approves its own gated call. Whether that is enough is the
+// parent's choice: `sandbox.unansweredChildInterrupts`.
+expected def openUrl(url: string): Result<string> raises <app::open>
+
+export node main(url: string) {
+  const opened = openUrl(url) with approve
+  return opened
+}

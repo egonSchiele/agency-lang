@@ -201,7 +201,7 @@ expected def openUrl(url: string): Result<string> raises <app::open>
 
 - **The parent tells the child what it provides.** `providedHostFunctions` in `lib/runtime/hostFunctions.ts` lists each function's name and gate. `invokeSubprocess` puts the list on the instruction's identity, beside `underPolicy`, so it is rebuilt for every `run` and `resume`. The bootstrap seeds it into `SubprocessRunInfo`.
 - **The child looks a name up the same way as the root.** `providerOf` returns the host's own function, or one built from the parent's list whose `run` calls `sendHostCallToParent`. Nothing else in the child knows which process it is in: the gate, the call, and the check before the run are the code the root runs.
-- **The gate is raised in the child.** It is an ordinary interrupt, so it reaches the parent's handlers and policy as every child interrupt does, and a child nobody answers checkpoints and exits.
+- **The gate is raised in the child.** It is an ordinary interrupt, so it reaches the parent's handlers and policy as every child interrupt does, and a child nobody answers checkpoints and exits. That includes the row "approve | noResponse → approve" above: a child's own `with approve` gets a gated call made when the parent is silent, unless the parent sets `sandbox.unansweredChildInterrupts` to `"propagate"`.
 - **The call is `hostCall`, answered by `hostResult`.** `answerHostMessage` in `lib/runtime/childHostCalls.ts` runs the function through `callForChild` and replies with the value or the error text. The request id pairs them, as it does for `lockAcquire` and `lockGranted`.
 - **A grandchild's call relays with no extra code.** The middle process answers `hostCall` through `providerOf`, which finds the function in its own parent's list and asks upward.
 - **The parent owns the call's signal.** It aborts a call when the child sends `hostCancel`, which the child does when its own run is cancelled mid-call. `settle` in `lib/runtime/ipc.ts` calls `abortHostCalls` for the session, which covers a kill, a limit, and an exit.
@@ -209,7 +209,7 @@ expected def openUrl(url: string): Result<string> raises <app::open>
 - **Only a child process is answered.** The `hostCall` case is in the child-process message handler. A connected agent's messages go through the shared child session code, which has no such case.
 - **`spawn` passes nothing.** A spawned process outlives the run that started it.
 
-`tests/agency-js/expected-function-child` covers a pause and resume, a policy rule of the parent's, a grandchild, a tool that needs a function the host lacks, `learn`, and a child killed during a call.
+`tests/agency-js/expected-function-child` covers a pause and resume, a policy rule of the parent's, a grandchild, a tool that needs a function the host lacks, `learn`, a child that approves its own call with the setting above on and off, and a child killed during a call.
 
 ## What a child inherits
 

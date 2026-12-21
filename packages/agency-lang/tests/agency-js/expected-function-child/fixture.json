@@ -21,6 +21,12 @@
     "success": true,
     "value": "opened https://grandchild.test"
   },
+  "selfApproved": {
+    "__type": "resultType",
+    "success": true,
+    "value": "opened https://self.test"
+  },
+  "heldBackPaused": true,
   "needsMoreNamesTheFunction": true,
   "learnNamesTheFunction": true,
   "learnedAToolTheHostCovers": "learned",
@@ -31,6 +37,7 @@
   "opened": [
     "https://example.com",
     "https://agency-lang.com",
-    "https://grandchild.test"
+    "https://grandchild.test",
+    "https://self.test"
   ]
 }

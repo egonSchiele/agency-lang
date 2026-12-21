@@ -1,5 +1,37 @@
+## Dec 20 2026 — v0.58.0
+
+### Breaking
+
+- **Memory is removed.** `std::memory` (`enableMemory`, `remember`, `recall`, `forget`, and the rest), the `memory` block in `agency.json`, the `memory` option of `llm()`, `agency.memory.*` in the TypeScript helpers, the `Memory` effect set, and `memoryTools` are all gone. `std::embedding` stays.
+- **The embedding slot in `agency agent` is also removed.** It was only used for memory.
+
+### LLM calls
+
+- When the output limit cuts a reply off partway through a tool call, the tool no longer runs with half its arguments. The model gets a message saying what happened, and if it happens thrice in a row, it ends the `llm()` call.
+- "Connection error." is now retried instead of failing the call.
+- `reasoningEffort` now also supports `none`, `minimal`, `xhigh`, and `max`. On a local model, `none` turns thinking off.
+- `temperature` now takes effect on OpenRouter, Gemini, Ollama, and Chat Completions.
+- The OpenAI client now reports costs for cache writes correctly.
+
+This is part of a big set of fixes and features added in smoltalk version 0.24.0.
+
+### MCP
+
+- MCP tools can take optional parameters. Calls that left one out used to fail with "Missing required argument".
+- `.partial()` on an MCP tool now hides the bound parameter from the model, instead of telling the model it is still required.
+
+### Local models
+
+- Mistral 5 Nano and Flash added to the local model catalog.
+
+### Other
+
+- smoltalk is updated to 0.24.0.
+
 ## Dec 17 2026 — v0.57.7
+
 Allow hosts to specify whether parents pass or propagate on their child processes' interrupts by default.
+
 ## Dec 17 2026 — v0.57.6
 
 ### Breaking

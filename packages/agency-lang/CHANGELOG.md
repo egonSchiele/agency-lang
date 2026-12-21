@@ -1,3 +1,8 @@
+## Dec 20 2026 — v0.59.1
+
+- Rename "gate" to "interrupt" for expected functions
+- Fix a bug in `llama-server` where tools that are taken away still show up as available.
+
 ## Dec 20 2026 — v0.59.0
 
 ### Expected functions

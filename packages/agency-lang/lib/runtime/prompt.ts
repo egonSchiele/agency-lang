@@ -1276,7 +1276,10 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         );
 
         const gateState = (): GateState => ({
-          offeredTools: tools.map((tool) => tool.name),
+          // What the round's request offered: nothing at the cap. A refusal
+          // that named tools there would send the model to a call the cap
+          // refuses, and a second refused round fails the llm() call.
+          offeredTools: toolsOffered(tools, atRoundCap()).map((tool) => tool.name),
           removedTools,
           rejectedCalls,
           repeatStreak,

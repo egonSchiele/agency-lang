@@ -384,7 +384,12 @@ names it offers and does not know that `codeAgent` is the one with
 tool.
 
 When the request offered no tools, the message ends "You have no tools
-right now. Write your answer from what you have."
+right now. Write your answer from what you have." That includes the
+request at the round cap, which offers none. The gate checks for a
+missing function before it checks the cap, so a call to `bash` there
+gets this message and not the `tooManyRounds` one. Naming the tools
+there would send the model to a call the cap refuses, and a second
+refused round fails the `llm()` call (`loopFailure`).
 
 A call to a tool that was removed after repeated failures gets the
 `removed` verdict and its own message, before this check.
@@ -588,6 +593,8 @@ says why. Fixing a parser belongs in the server
 - A tool not offered: `lib/runtime/toolLoopGuards.test.ts` checks the
   verdict and both messages, and `lib/runtime/prompt.hiddenTools.test.ts`
   runs the loop with a call to a tool that is only in the hidden catalog.
+  `lib/runtime/prompt.toolRounds.test.ts` runs the loop with such a call
+  at the cap.
 - Arguments that did not arrive: `lib/runtime/prompt.badArguments.test.ts`
   runs the loop with a cut-off call alone, beside a whole one, and three
   rounds in a row, with an MCP-shaped tool, with `saveDraft`, and with a

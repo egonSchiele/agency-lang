@@ -110,6 +110,11 @@ Steps 1 and 4 ship in the same PR. Step 1 alone would hand the model the
   call. When the tool lists none later, the call ends and loses the late
   argument. When it lists one, a model that goes on is made to write that
   one in place of the argument it wanted.
+- **Step 2 stops names the tool does not list.** That includes a parameter
+  alias, such as `dir` for `grep`'s `path`, which the tool loop would have
+  corrected. It also includes a misspelled name, which the tool loop would
+  have answered with the valid names. A model that starts such a name is
+  made to finish a listed one.
 - **Step 2 is untested on a model.** I read the rule in llama.cpp's source
   (`common/json-schema.cpp`, commit 8142a9c76). There, a missing
   `additionalProperties` already means `false`, and `true` is what lets the

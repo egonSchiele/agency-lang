@@ -763,6 +763,25 @@ has to change in `llama-server` before they can come out.
   is left alone: `llama-server` already reads it as `false` when the tool
   names arguments.
 
+  Closing the list has a second cost. A model can no longer write a name
+  the tool does not list. `grep` declares `path | dir`, so `dir` is a
+  parameter alias. Here are two calls, before and after the step:
+
+      grep {"pattern": "x", "dir": "src"}       before: accepted    after: stopped at the "r"
+      grep {"pattern": "x", "include": "*.ts"}  before: accepted    after: stopped at the "c"
+
+  Before, the tool loop corrected `dir` to `path`, and answered `include`
+  with "Unknown named argument" and the valid names. After, the model
+  cannot finish either name. Once it has written `"di`, the names left are
+  `disallowedDirs` and `disallowedFiles`, so a model that meant "search in
+  `src`" can be pushed towards excluding it. No model has been seen doing
+  this. It is what the grammar allows. So parameter aliases do not work
+  for a GGUF model behind `agency local serve`
+  (`docs/dev/language/parameter-aliases.md`). The same goes for an MCP
+  tool that names some arguments and accepts others: smoltalk sends `true`
+  for every tool, so the step cannot tell which tools meant it. The step
+  stays because a call that swallows the next one is worse.
+
 Neither step reaches someone who points Agency at their own
 `llama-server`, or an in-process GGUF model (`agency run --local`), which
 uses node-llama-cpp and has not been checked for the same limits.

@@ -128,17 +128,11 @@ function namesCalled(messages: unknown): string[] {
   if (!Array.isArray(messages)) {
     return [];
   }
-  const names: string[] = [];
-  for (const message of messages.filter(isPlainObject)) {
-    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
-    for (const call of calls) {
-      const name = functionName(call);
-      if (name !== null && !names.includes(name)) {
-        names.push(name);
-      }
-    }
-  }
-  return names;
+  const calls = messages
+    .filter(isPlainObject)
+    .flatMap((message) => (Array.isArray(message.tool_calls) ? message.tool_calls : []));
+  const names = calls.map(functionName).filter((name) => name !== null);
+  return names.filter((name, index) => names.indexOf(name) === index);
 }
 
 export const MISSING_TOOL_DESCRIPTION = "Not available right now. Do not call it.";
@@ -207,7 +201,12 @@ function withClosedArgumentList(tool: unknown): unknown {
  *  With `false`, only an argument listed after the last one written may
  *  follow. When there is none, the call ends there and loses the late
  *  argument. When there is one, the model may write it in place of the
- *  argument it wanted. Both are calls the caller can read. */
+ *  argument it wanted. Both are calls the caller can read.
+ *
+ *  The cost: a model can no longer write a name the tool does not list.
+ *  That stops a parameter alias, which the tool loop would have corrected,
+ *  and a misspelled name, which the tool loop would have answered with the
+ *  valid names. See "The request rule" in docs/dev/llm/mlx-local-models.md. */
 export function withClosedArgumentLists(body: Record<string, unknown>): Prepared {
   const tools = toolsOf(body);
   if (tools.length === 0) {

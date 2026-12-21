@@ -11,7 +11,7 @@ const waits = [];
 const host = nodeHost({
   functions: {
     openUrl: {
-      gate: { effect: "app::open", message: "Open this page?" },
+      interrupt: { effect: "app::open", message: "Open this page?" },
       run: async ({ url }) => {
         opened.push(url);
         return `opened ${url}`;
@@ -36,7 +36,7 @@ const launchAndOpen = { ...launch, "app::open": [{ action: "approve" }] };
 /** What the child's node returned, out of `runFile`'s Result. */
 const returnedBy = (data) => (data.success ? data.value.data : `run failed: ${data.error}`);
 
-// The child's gate reaches this program as an interrupt. Nothing in the
+// The child's interrupt reaches this program. Nothing in the
 // policy answers it, so the child pauses, and the host is not called.
 const paused = await runTool("tool.agency", "https://example.com", { host, policy: launch });
 const interrupt = hasInterrupts(paused.data) ? paused.data[0] : null;
@@ -45,7 +45,7 @@ const approved = await respondToInterrupts(paused.data, [approve()], {
   invocation: { host, policy: launch },
 });
 
-// A rule of this program's approves the child's gate with no pause.
+// A rule of this program's approves the child's interrupt with no pause.
 const byPolicy = await runTool("tool.agency", "https://agency-lang.com", {
   host,
   policy: launchAndOpen,

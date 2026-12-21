@@ -20,8 +20,8 @@ export type RequiredHostFunction = {
 };
 
 /** What the lowered body keeps about the host's function for one call: its
- *  gate, with nulls where the function has none. Saved with the frame, so a
- *  resume reads the gate the call paused at. */
+ *  interrupt, with nulls where the function has none. Saved with the frame, so a
+ *  resume reads the interrupt the call paused at. */
 export type HostEntry = {
   effect: string | null;
   message: string | null;
@@ -61,7 +61,7 @@ function providerOf(ctx: HostContext, name: string): HostFunction | undefined {
     return undefined;
   }
   return {
-    gate: provided.gate,
+    interrupt: provided.interrupt,
     run: (args, call) => sendHostCallToParent(name, args, call.signal),
   };
 }
@@ -76,7 +76,7 @@ function fromParent(ctx: HostContext): ProvidedHostFunction[] {
 export function providedHostFunctions(ctx: HostContext): ProvidedHostFunction[] {
   const own = Object.entries(ctx.host.functions).map(([name, provider]): ProvidedHostFunction => ({
     name,
-    gate: provider.gate,
+    interrupt: provider.interrupt,
   }));
   const ownNames = own.map((entry) => entry.name);
   const passedOn = fromParent(ctx).filter((entry) => !ownNames.includes(entry.name));
@@ -84,7 +84,7 @@ export function providedHostFunctions(ctx: HostContext): ProvidedHostFunction[] 
 }
 
 /** Run a host function for a child process that asked for it. The child's
- *  runtime raised the gate before it asked, so there is none here. */
+ *  runtime raised the interrupt before it asked, so there is none here. */
 export async function callForChild(
   ctx: HostContext,
   name: string,
@@ -116,14 +116,17 @@ export function requireHostFunctions(ctx: HostContext, required: RequiredHostFun
   }
 }
 
-/** `__hostEntry(name)`: the gate of the host's function, or null when the
+/** `__hostEntry(name)`: the interrupt of the host's function, or null when the
  *  host does not provide it. */
 export function hostEntry(ctx: HostContext, name: string): HostEntry | null {
   const provider = providerOf(ctx, name);
   if (provider === undefined) {
     return null;
   }
-  return { effect: provider.gate?.effect ?? null, message: provider.gate?.message ?? null };
+  return {
+    effect: provider.interrupt?.effect ?? null,
+    message: provider.interrupt?.message ?? null,
+  };
 }
 
 /** `__hostMissing(name)`: what a required function does when a call
@@ -140,7 +143,7 @@ export type HostCallArgs = {
   args: Record<string, unknown>;
   /** The effects the declaration's `raises` clause lists. */
   effects: string[];
-  /** The entry the lowered body read before its gate. */
+  /** The entry the lowered body read before its interrupt. */
   entry: HostEntry;
   /** Whether the declaration returns a `Result`, written directly or
    *  through a type alias. */
@@ -148,16 +151,16 @@ export type HostCallArgs = {
 };
 
 /** `__hostCall(...)`: call the host's function. The lowered body has
- *  already raised the gate, when the entry had one whose effect the
- *  declaration lists. Every other case is refused here, so a gated function
- *  never runs without its interrupt. */
+ *  already raised the interrupt, when the entry had one whose effect the
+ *  declaration lists. Every other case is refused here, so a function
+ *  with an interrupt never runs without it. */
 export async function hostCall(run: Run, call: HostCallArgs): Promise<unknown> {
   const { ctx } = run;
   const provider = providerOf(ctx, call.name);
   if (provider === undefined) {
     return hostMissing(ctx, call.name);
   }
-  const effect = provider.gate?.effect ?? null;
+  const effect = provider.interrupt?.effect ?? null;
   if (effect !== call.entry.effect) {
     throw new Error(
       `The ${ctx.host.name} host changed how it asks approval for ${call.name} while this call was paused, so the call was not made.`,

@@ -481,7 +481,7 @@ export type HostParts = {
 
 /** The interrupt the runtime raises before each call of a host function.
  *  Its data is the call's arguments by parameter name. */
-export type HostGate = {
+export type HostInterrupt = {
   effect: string;
   message: string;
 };
@@ -500,7 +500,7 @@ export type HostCall = {
 export type HostFunction = {
   run: (args: Record<string, unknown>, call: HostCall) => Promise<unknown> | unknown;
   /** Absent means the call needs no approval. */
-  gate?: HostGate;
+  interrupt?: HostInterrupt;
 };
 
 export type HostFunctions = Record<string, HostFunction>;
@@ -628,6 +628,7 @@ export function makeHost(args: MakeHostArgs): Host {
       throw new Error(`Unknown capability "${capability}" for the ${name} host.`);
     }
   }
+  checkHostFunctions(args.functions ?? {}, name);
   const given = parts as unknown as Record<string, Record<string, unknown> | undefined>;
   const built: Record<string, object> = {};
   for (const part of Object.keys(PART_CAPABILITY) as CapabilityPart[]) {
@@ -657,6 +658,31 @@ export function makeHost(args: MakeHostArgs): Host {
     random: parts.random,
     functions: { ...args.functions },
   };
+}
+
+const HOST_FUNCTION_FIELDS: string[] = ["run", "interrupt"] satisfies (keyof HostFunction)[];
+
+/** Refuse a host function whose interrupt would never be raised, because
+ *  its field is misspelled or its effect is missing. Ignoring the mistake
+ *  would run the function with no approval. */
+function checkHostFunctions(functions: HostFunctions, hostName: string): void {
+  for (const [functionName, provided] of Object.entries(functions)) {
+    const unknown = Object.keys(provided).find((field) => !HOST_FUNCTION_FIELDS.includes(field));
+    if (unknown !== undefined) {
+      throw new Error(
+        `Unknown field "${unknown}" on the function ${functionName} of the ${hostName} host. A host function has \`run\` and, to ask approval before each call, \`interrupt\`.`,
+      );
+    }
+    const { interrupt } = provided;
+    if (interrupt === undefined) {
+      continue;
+    }
+    if (typeof interrupt?.effect !== "string" || typeof interrupt.message !== "string") {
+      throw new Error(
+        `The \`interrupt\` of the function ${functionName} of the ${hostName} host needs an \`effect\` and a \`message\`, both strings.`,
+      );
+    }
+  }
 }
 
 /** A part whose every function throws, for a capability the host lacks.

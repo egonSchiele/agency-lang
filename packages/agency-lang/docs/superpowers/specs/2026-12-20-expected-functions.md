@@ -96,7 +96,7 @@ expected def displayImage(path: string): Result<null> {
 - When the host provides `displayImage`, the host's function runs and the body is ignored.
 - When the host does not, the body runs as an ordinary function body.
 - A declaration with no body, or with only a docstring, is required. A declaration whose body has a statement is optional.
-- The choice is made once per call and saved with the run. A call that paused inside the fallback body resumes inside the fallback body, even on a host that now provides the function. A call that paused at the host's gate resumes there, and fails with a message that names the function when the host no longer provides it.
+- The choice is made once per call and saved with the run. A call that paused inside the fallback body resumes inside the fallback body, even on a host that now provides the function. A call that paused at the host's interrupt resumes there, and fails with a message that names the function when the host no longer provides it.
 
 ### The check before the run
 
@@ -124,10 +124,10 @@ This program needs the host function openUrl, which the node host does not provi
 type HostFunction = {
   run: (args: Record<string, unknown>, call: HostCall) => Promise<unknown>;
   /** The interrupt to raise before each call. Absent means none. */
-  gate?: HostGate;
+  interrupt?: HostInterrupt;
 };
 
-type HostGate = {
+type HostInterrupt = {
   effect: string;
   message: string;
 };
@@ -152,7 +152,7 @@ The host decides which functions need approval:
 
 ```ts
 openUrl: {
-  gate: { effect: "perry::openUrl", message: "Open this page?" },
+  interrupt: { effect: "perry::openUrl", message: "Open this page?" },
   run: async ({ url }) => { ... },
 }
 ```
@@ -175,19 +175,19 @@ Before each call of `openUrl`, the runtime raises an interrupt with that effect 
 - A fallback body runs with no interrupt from the host, since the host has no entry for the function. The body can raise its own.
 - At an approval prompt, the answers that need only the effect's name are offered. "Always approve when" is not, because the effect has no `@always` tags to say which fields a rule would pin.
 
-**The declaration names the effects.** The compiler cannot see the host, so the declaration says which effects the host may gate the function with:
+**The declaration names the effects.** The compiler cannot see the host, so the declaration says which effects the host's interrupt may have:
 
 ```ts
 expected def openUrl(url: string): Result<null> raises <perry::openUrl>
 ```
 
 - Those effects are the function's effects, as if its body raised them. Everything that reads a function's effects works as it does for any function: `agency policy gen`, `agency doc`, the `raises` checks on callers, and the rest.
-- The host still decides whether there is a gate. When the host's gate names an effect the declaration does not list, the call is refused with a failure that names the effect. It never goes ahead without the interrupt.
-- A declaration with no `raises` clause allows no gate.
+- The host still decides whether there is an interrupt. When it names an effect the declaration does not list, the call is refused with a failure that names the effect. It never goes ahead without it.
+- A declaration with no `raises` clause allows no interrupt.
 - The clause lists effects by name. An effect set's name or `<*>` is refused on an expected function.
-- The cost: a tool author must know the effect's name, and a host that adds a gate to a function later breaks every tool that did not list the effect.
+- The cost: a tool author must know the effect's name, and a host that adds an interrupt to a function later breaks every tool that did not list the effect.
 
-**Resume.** The runtime treats a gated call as these two statements:
+**Resume.** The runtime treats a call with an interrupt as these two statements:
 
 ```ts
 interrupt perry::openUrl("Open this page?", { url: url })
@@ -205,12 +205,12 @@ A resume is given the host again, as today. The check before the run repeats aga
 `run`, `runFunction`, and `learn` start a program in a child process. Perry runs every third-party tool this way, so this is the main path for the feature.
 
 - **The child is told what the parent's host provides.** The `run` and `resume` instructions carry each function's name, and its effect and message when it has them. The parent rebuilds the list for every instruction, as it does the config overrides.
-- **The child sees the same table shape as the parent.** In a child, each entry's `run` sends the call to the parent. The code that raises the gate, makes the call, and checks before the run does not know which process it is in.
+- **The child sees the same table shape as the parent.** In a child, each entry's `run` sends the call to the parent. The code that raises the interrupt, makes the call, and checks before the run does not know which process it is in.
 - **The check before the run happens in the child,** against that list. `learn` runs a module's top-level code once in a child, so a pack that needs a missing function fails when it is learned.
-- **The gate is raised in the child.** It reaches the parent's handlers and policy the way every child interrupt does. A child that nobody answers checkpoints and exits, as today.
+- **The interrupt is raised in the child.** It reaches the parent's handlers and policy the way every child interrupt does. A child that nobody answers checkpoints and exits, as today.
 - **The call is a message pair.** The child sends `hostCall` with a request id, the name, and the arguments. The parent runs the function and answers `hostResult` with the value or an error. This is the shape of `lockAcquire` and `lockGranted`.
 - **A cancel in the child reaches the host's function.** The child sends `hostCancel` when its run is cancelled mid-call, and the parent aborts that call's signal.
-- **Sandboxed code cannot make the call without the gate.** The call is reachable only through a runtime helper whose name starts with `__`, and Agency source may not use such a name. Someone who edits a checkpoint can skip the gate, as they can skip any interrupt. Checkpoint signing is the guard for that.
+- **Sandboxed code cannot make the call without the interrupt.** The call is reachable only through a runtime helper whose name starts with `__`, and Agency source may not use such a name. Someone who edits a checkpoint can skip the interrupt, as they can skip any other. Checkpoint signing is the guard for that.
 - **A grandchild's call relays through the child,** as a lock request does.
 - **A process started with `spawn` gets no host functions.** It outlives the run that started it.
 - **A connected agent gets no host functions.** The `hostCall` message is handled for child processes only.
@@ -261,7 +261,7 @@ The proposed design costs some duplication. The declaration and the host functio
 - `hostFunctionMocks` in `.test.json`
 - Interrupt data derived from the arguments, such as a resolved folder for a path
 - A check per tool, where a pack loads the tools that can work
-- The parent checking a gate's approval a second time when a child makes the call
+- The parent checking an interrupt's approval a second time when a child makes the call
 - Telling a host function who is calling, such as the tool pack
 - A way to give the CLI's host functions, so `agency debug` can step through a tool that needs one
 - "Always approve when" for a host's effect
@@ -271,5 +271,5 @@ The proposed design costs some duplication. The declaration and the host functio
 ## Risks and unknowns
 
 1. **The list of required functions is built at compile time,** from the entry module's imports. A module added to a program without recompiling its entry module is not covered until the entry module is compiled again.
-2. **Adding a gate breaks old tools.** A tool that did not list the effect fails at the call.
+2. **Adding an interrupt breaks old tools.** A tool that did not list the effect fails at the call.
 3. **Signature drift.** A tool written for one host can send another host the wrong arguments under the same name. The host's own check is the only guard.

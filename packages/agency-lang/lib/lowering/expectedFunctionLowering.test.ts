@@ -29,7 +29,7 @@ function elseBranch(lowered: FunctionDefinition): AgencyNode[] {
   return branch.elseBody;
 }
 
-/** The then branch: the gates, then the call. */
+/** The then branch: the interrupts, then the call. */
 function hostBranch(lowered: FunctionDefinition): AgencyNode[] {
   const branch = lowered.body[1] as unknown as { thenBody: AgencyNode[] };
   return branch.thenBody;
@@ -148,15 +148,15 @@ describe("lowering an expected def", () => {
     expect(fallbackReturn.value.type).toBe("string");
   });
 
-  it("writes one gate for each listed effect, then the call", () => {
+  it("writes one interrupt for each listed effect, then the call", () => {
     const lowered = parsedFunction(
       "expected def openUrl(url: string): Result<null> raises <app::open, app::net>\n",
       true,
     );
     const branch = hostBranch(lowered);
     expect(branch.map((node) => node.type)).toEqual(["ifElse", "ifElse", "returnStatement"]);
-    const gate = branch[0] as unknown as { thenBody: { type: string; effect: string }[] };
-    expect(gate.thenBody[0]).toMatchObject({ type: "interruptStatement", effect: "app::open" });
+    const guarded = branch[0] as unknown as { thenBody: { type: string; effect: string }[] };
+    expect(guarded.thenBody[0]).toMatchObject({ type: "interruptStatement", effect: "app::open" });
     const call = branch[2] as unknown as {
       value: {
         functionName: string;

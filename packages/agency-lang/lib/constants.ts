@@ -163,8 +163,8 @@ export const OBJECT_REST_FN = "__objectRest";
  * docs/dev/language/expected-functions.md.
  */
 export const HOST_FUNCTION_CALLS = {
-  /** `__hostEntry(name)`: the host's gate for `name`, or null when the
-   *  host does not provide the function. */
+  /** `__hostEntry(name)`: the host's interrupt for `name`, or null
+   *  when the host does not provide the function. */
   entry: "__hostEntry",
   /** `__hostCall(name, args, effects, entry)`: calls the host. The builder
    *  adds a last argument, whether the declaration returns a `Result`. */
@@ -174,7 +174,7 @@ export const HOST_FUNCTION_CALLS = {
 } as const;
 
 /** The local the lowering keeps the host's entry in. */
-export const HOST_ENTRY_LOCAL = "__hostGate";
+export const HOST_ENTRY_LOCAL = "__hostInfo";
 
 /**
  * Hard cap on the bytes of a single AWS S3 object body, in both directions:

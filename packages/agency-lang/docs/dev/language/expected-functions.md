@@ -12,7 +12,7 @@ expected def openUrl(url: string): Result<null> raises <app::openUrl> {
 nodeHost({
   functions: {
     openUrl: {
-      gate: { effect: "app::openUrl", message: "Open this page?" },
+      interrupt: { effect: "app::openUrl", message: "Open this page?" },
       run: async ({ url }) => null,
     },
   },
@@ -25,12 +25,12 @@ nodeHost({
 
 ```ts
 def openUrl(url: string): Result<null> raises <app::openUrl> {
-  const __hostGate = __hostEntry("openUrl")
-  if (__hostGate != null) {
-    if (__hostGate.effect == "app::openUrl") {
-      interrupt app::openUrl(__hostGate.message, { url: url })
+  const __hostInfo = __hostEntry("openUrl")
+  if (__hostInfo != null) {
+    if (__hostInfo.effect == "app::openUrl") {
+      interrupt app::openUrl(__hostInfo.message, { url: url })
     }
-    return __hostCall("openUrl", { url: url }, ["app::openUrl"], __hostGate)
+    return __hostCall("openUrl", { url: url }, ["app::openUrl"], __hostInfo)
   } else {
     print("no browser here")
   }
@@ -41,8 +41,8 @@ It runs in `parseAgency`, after pattern lowering, so the symbol table and the ty
 
 Three things follow from lowering to statements:
 
-- **The gate is a real `interrupt` statement,** one for each effect the `raises` clause lists. Every reader of a function's effects sees them with no special case: `agency policy gen`, `agency doc`, the `raises` checks, and the rest of the list in `docs/dev/compiler/effect-propagation.md`. A pause and a resume are those of any interrupt.
-- **A resume goes back where it paused.** `__hostGate` is a local, saved with the frame, and an if/else returns to the branch it took (`docs/dev/runtime/interrupts.md`). A call that paused inside the fallback body resumes there, even on a host that now provides the function.
+- **The host's interrupt is a real `interrupt` statement,** one for each effect the `raises` clause lists. Every reader of a function's effects sees them with no special case: `agency policy gen`, `agency doc`, the `raises` checks, and the rest of the list in `docs/dev/compiler/effect-propagation.md`. A pause and a resume are those of any interrupt.
+- **A resume goes back where it paused.** `__hostInfo` is a local, saved with the frame, and an if/else returns to the branch it took (`docs/dev/runtime/interrupts.md`). A call that paused inside the fallback body resumes there, even on a host that now provides the function.
 - **The function is an ordinary `def`.** It has a tool schema, an export flag, and markers like any other.
 
 A declaration whose body has no statement gets `return __hostMissing("openUrl")` as its else branch, and `requiredFromHost` on the node. Comments do not count as statements.
@@ -60,12 +60,12 @@ The builder adds one more argument to `__hostCall`: `wrapsResult`, whether the d
 `__hostEntry`, `__hostCall`, and `__hostMissing` are in `HOST_FUNCTION_CALLS` in `lib/constants.ts`. No Agency declaration exists for them. The lowering marks each call `synthetic`, and `buildHostFunctionCall` in `lib/backends/typescriptBuilder.ts` compiles a marked call into a method call on the run's context:
 
 ```ts
-__stack.locals.__hostGate = __run.ctx.hostEntry(`openUrl`);
+__stack.locals.__hostInfo = __run.ctx.hostEntry(`openUrl`);
 ```
 
 The header imports nothing new, so a program with no expected function compiles to the same bytes as before and keeps its code fingerprint.
 
-**User code cannot make these calls.** The parser refuses a name that starts with `__` (`docs/dev/language/reserved-names.md`), and the builder compiles only a call marked `synthetic`. So a program cannot reach `__hostCall` without the gate in front of it. Someone who edits a checkpoint can skip the gate, as they can skip any interrupt.
+**User code cannot make these calls.** The parser refuses a name that starts with `__` (`docs/dev/language/reserved-names.md`), and the builder compiles only a call marked `synthetic`. So a program cannot reach `__hostCall` without the interrupt in front of it. Someone who edits a checkpoint can skip the interrupt, as they can skip any other.
 
 ## The runtime
 
@@ -76,8 +76,8 @@ The header imports nothing new, so a program with no expected function compiles 
 | Case | Why |
 | --- | --- |
 | The host has no such function | A resume went back into the host branch on a host that lost it |
-| The host's gate effect differs from the saved entry's | The gate changed while the call was paused |
-| The gate's effect is not in the declaration's list | The lowered body raised no interrupt for it |
+| The effect of the host's interrupt differs from the saved entry's | The interrupt changed while the call was paused |
+| The interrupt's effect is not in the declaration's list | The lowered body did not raise it |
 
 It copies the arguments and the returned value through JSON, so a function behaves the same in one process and across a child process. It wraps the value in `success` when `wrapsResult` is true.
 
@@ -107,6 +107,6 @@ A host's effect has no declaration in Agency, so it has no `@always` tags. `alwa
 - `lib/runtime/hostFunctions.test.ts`: the call, the refusals, and the check.
 - `lib/typeChecker/expectedFunctionEffects.test.ts`: the effects reach a caller.
 - `lib/typeChecker/expectedFunctionReturn.test.ts` and `lib/backends/expectedFunction.codegen.test.ts`: which return types are wrapped in a success, and which are refused.
-- `tests/agency-js/expected-function-gate`: a pause and resume, a policy that matches the data, a rejection, and an unlisted effect.
+- `tests/agency-js/expected-function-interrupt`: a pause and resume, a policy that matches the data, a rejection, and an unlisted effect.
 - `tests/agency-js/expected-function-missing`: a missing function on a fresh run and on a resume, the fallback body, and a host that lost an optional function during a pause.
 - `tests/agency-js/expected-function-child`: calls from a child process and from a grandchild.

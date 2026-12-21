@@ -11,12 +11,12 @@
 // becomes
 //
 //   def openUrl(url: string): Result<null> raises <perry::openUrl> {
-//     const __hostGate = __hostEntry("openUrl")
-//     if (__hostGate != null) {
-//       if (__hostGate.effect == "perry::openUrl") {
-//         interrupt perry::openUrl(__hostGate.message, { url: url })
+//     const __hostInfo = __hostEntry("openUrl")
+//     if (__hostInfo != null) {
+//       if (__hostInfo.effect == "perry::openUrl") {
+//         interrupt perry::openUrl(__hostInfo.message, { url: url })
 //       }
-//       return __hostCall("openUrl", { url: url }, ["perry::openUrl"], __hostGate)
+//       return __hostCall("openUrl", { url: url }, ["perry::openUrl"], __hostInfo)
 //     } else {
 //       print("no browser here")
 //     }
@@ -24,10 +24,10 @@
 //
 // Two things follow from writing it as Agency statements:
 //
-// - The gate is a real `interrupt` statement, one per effect the `raises`
+// - The host's interrupt is a real `interrupt` statement, one per effect the `raises`
 //   clause lists. So every analysis that reads a function's effects sees
 //   them, and a pause and resume work as for any interrupt.
-// - `__hostGate` is a local, saved with the frame, and an if/else goes back
+// - `__hostInfo` is a local, saved with the frame, and an if/else goes back
 //   to the branch it took. A resume continues in the branch the call paused
 //   in, whatever the host looks like by then.
 
@@ -74,7 +74,7 @@ function lowerExpectedFunction(node: FunctionDefinition): FunctionDefinition {
   const effects = listedEffects(name, node.raises, node.loc);
   const loc = node.loc;
   const hostBranch: AgencyNode[] = [
-    ...effects.map((effect) => gateFor(effect, node, loc)),
+    ...effects.map((effect) => interruptFor(effect, node, loc)),
     {
       type: "returnStatement",
       value: hostCall(
@@ -144,8 +144,8 @@ function listedEffects(
   });
 }
 
-/** `if (__hostGate.effect == "<effect>") { interrupt <effect>(__hostGate.message, { ...args }) }` */
-function gateFor(
+/** `if (__hostInfo.effect == "<effect>") { interrupt <effect>(__hostInfo.message, { ...args }) }` */
+function interruptFor(
   effect: string,
   node: FunctionDefinition,
   loc: SourceLocation | undefined,

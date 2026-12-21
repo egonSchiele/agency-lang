@@ -13,6 +13,7 @@ import {
   type Capability,
   type CapabilityPart,
   type Host,
+  type HostFunction,
 } from "./host.js";
 import { nodeHost } from "./node/nodeHost.js";
 import { memoryHost } from "./memoryHost.js";
@@ -140,6 +141,22 @@ describe("makeHost", () => {
     expect(() => nodeHost({ capabilities: ["clipboard" as Capability] })).toThrow(
       'Unknown capability "clipboard" for the node host.',
     );
+  });
+
+  // Ignoring either mistake would run the function with no approval.
+  it("rejects a host function whose interrupt would never be raised", () => {
+    const run = () => null;
+    const hostWith = (openUrl: object) => () =>
+      nodeHost({ functions: { openUrl: openUrl as HostFunction } });
+    const asked = { effect: "app::open", message: "Open this page?" };
+
+    expect(hostWith({ run, gate: asked })).toThrow('Unknown field "gate" on the function openUrl');
+    expect(hostWith({ run, interrupt: { efect: "app::open", message: "Open?" } })).toThrow(
+      "needs an `effect` and a `message`",
+    );
+    expect(hostWith({ run, interrupt: null })).toThrow("needs an `effect` and a `message`");
+    expect(hostWith({ run, interrupt: asked })).not.toThrow();
+    expect(hostWith({ run })).not.toThrow();
   });
 
   it("calls onUse with the function and its capability before the function runs", () => {

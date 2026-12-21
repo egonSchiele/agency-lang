@@ -29,21 +29,21 @@ function callOf(overrides: Partial<HostCallArgs>): HostCallArgs {
   };
 }
 
-const openGate = { effect: "app::open", message: "Open this page?" };
+const openInterrupt = { effect: "app::open", message: "Open this page?" };
 
 describe("hostEntry", () => {
   it("is null when the host does not provide the function", () => {
     expect(hostEntry(runOn({}).ctx, "displayImage")).toBeNull();
   });
 
-  it("has nulls for a function with no gate", () => {
+  it("has nulls for a function with no interrupt", () => {
     const run = runOn({ displayImage: { run: () => null } });
     expect(hostEntry(run.ctx, "displayImage")).toEqual({ effect: null, message: null });
   });
 
-  it("carries the gate", () => {
-    const run = runOn({ openUrl: { gate: openGate, run: () => null } });
-    expect(hostEntry(run.ctx, "openUrl")).toEqual(openGate);
+  it("carries the interrupt", () => {
+    const run = runOn({ openUrl: { interrupt: openInterrupt, run: () => null } });
+    expect(hostEntry(run.ctx, "openUrl")).toEqual(openInterrupt);
   });
 
   it("does not find a name on the prototype", () => {
@@ -158,41 +158,41 @@ describe("hostCall", () => {
     expect(received).toBe(controller.signal);
   });
 
-  it("makes a gated call whose effect the declaration lists", async () => {
-    const run = runOn({ openUrl: { gate: openGate, run: () => "opened" } });
-    const call = callOf({ name: "openUrl", effects: ["app::open"], entry: openGate });
+  it("makes a call with an interrupt whose effect the declaration lists", async () => {
+    const run = runOn({ openUrl: { interrupt: openInterrupt, run: () => "opened" } });
+    const call = callOf({ name: "openUrl", effects: ["app::open"], entry: openInterrupt });
     expect(await hostCall(run, call)).toBe("opened");
   });
 
-  it("refuses a gate whose effect the declaration does not list", async () => {
+  it("refuses an interrupt whose effect the declaration does not list", async () => {
     let ran = false;
     const run = runOn({
       openUrl: {
-        gate: openGate,
+        interrupt: openInterrupt,
         run: () => {
           ran = true;
           return null;
         },
       },
     });
-    const call = callOf({ name: "openUrl", effects: [], entry: openGate });
+    const call = callOf({ name: "openUrl", effects: [], entry: openInterrupt });
     await expect(hostCall(run, call)).rejects.toThrow("Add it: `raises <app::open>`.");
     expect(ran).toBe(false);
   });
 
-  it("refuses a call whose gate changed while it was paused", async () => {
+  it("refuses a call whose interrupt changed while it was paused", async () => {
     let ran = false;
     const run = runOn({
       openUrl: {
-        gate: openGate,
+        interrupt: openInterrupt,
         run: () => {
           ran = true;
           return null;
         },
       },
     });
-    const ungated = callOf({ name: "openUrl", effects: ["app::open"] });
-    await expect(hostCall(run, ungated)).rejects.toThrow("while this call was paused");
+    const pausedWithout = callOf({ name: "openUrl", effects: ["app::open"] });
+    await expect(hostCall(run, pausedWithout)).rejects.toThrow("while this call was paused");
     expect(ran).toBe(false);
   });
 

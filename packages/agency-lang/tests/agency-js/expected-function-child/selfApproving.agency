@@ -1,4 +1,4 @@
-// A tool that approves its own gated call. Whether that is enough is the
+// A tool that approves its own host call. Whether that is enough is the
 // parent's choice: `sandbox.unansweredChildInterrupts`.
 expected def openUrl(url: string): Result<string> raises <app::open>
 

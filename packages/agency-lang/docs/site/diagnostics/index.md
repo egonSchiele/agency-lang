@@ -78,6 +78,7 @@ or suppress a type-checker one on the next line with `// @tc-ignore AG####`.
 | [AG2022](checking.md#ag2022) | Parameter '&#123;param&#125;' of '&#123;fn&#125;' has alias '&#123;alias&#125;', which is already the name or an alias of parameter '&#123;other&#125;'. |
 | [AG2023](checking.md#ag2023) | `&#123;expr&#125;?` needs a `Result`, and `&#123;expr&#125;` is a `&#123;type&#125;`. Only a `Result` can be unwrapped with `?`. |
 | [AG2024](checking.md#ag2024) | `&#123;expr&#125;?` returns a failure from `&#123;name&#125;` when the Result fails, but `&#123;name&#125;` is declared to return `&#123;type&#125;`. Declare it as `Result&lt;&#123;type&#125;&gt;`, or unwrap with `match` or `catch` instead. |
+| [AG2025](checking.md#ag2025) | The expected function '&#123;name&#125;' returns a union with a `Result` in it, so Agency cannot tell whether to wrap what the host returns in a success. Put the union inside the `Result`. |
 
 ## Interrupts, effects, and handlers
 

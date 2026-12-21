@@ -1,6 +1,20 @@
+import { Found } from "./types.agency"
+
 // The host provides `openUrl`, and asks approval for it with `app::open`.
 expected def openUrl(url: string): Result<string> raises <app::open>
 
 node open(url: string) {
   return openUrl(url)
+}
+
+// Returns a `Result` through an alias from another file. The host's plain
+// value is still wrapped in a success.
+expected def find(name: string): Found
+
+node look(name: string) {
+  const found = find(name)
+  if (isSuccess(found)) {
+    return "found ${found.value}"
+  }
+  return "not a success"
 }

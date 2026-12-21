@@ -12,6 +12,7 @@
   "rejectedError": "not that one",
   "unlistedSucceeded": false,
   "unlistedSaysToListIt": true,
+  "looked": "found the key in the drawer",
   "opened": [
     "https://example.com",
     "https://github.com/egonSchiele"

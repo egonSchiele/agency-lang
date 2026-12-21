@@ -1,4 +1,4 @@
-import { open, hasInterrupts, approve, reject, respondToInterrupts } from "./agent.js";
+import { open, look, hasInterrupts, approve, reject, respondToInterrupts } from "./agent.js";
 import { nodeHost } from "agency-lang/runtime";
 import { writeFileSync } from "fs";
 
@@ -11,8 +11,9 @@ const openUrl = (gate) => ({
     return `opened ${url}`;
   },
 });
+const find = { run: async ({ name }) => `${name} in the drawer` };
 const host = nodeHost({
-  functions: { openUrl: openUrl({ effect: "app::open", message: "Open this page?" }) },
+  functions: { openUrl: openUrl({ effect: "app::open", message: "Open this page?" }), find },
 });
 const invocation = { host };
 
@@ -35,9 +36,11 @@ const rejected = await respondToInterrupts(second.data, [reject("not that one")]
 
 // A gate whose effect the declaration does not list refuses the call.
 const otherHost = nodeHost({
-  functions: { openUrl: openUrl({ effect: "app::other", message: "Open?" }) },
+  functions: { openUrl: openUrl({ effect: "app::other", message: "Open?" }), find },
 });
 const unlisted = await open("https://example.com", { host: otherHost });
+
+const looked = await look("the key", { host });
 
 const result = {
   interruptEffect: interrupt?.effect,
@@ -51,6 +54,7 @@ const result = {
   rejectedError: rejected.data.error,
   unlistedSucceeded: unlisted.data.success,
   unlistedSaysToListIt: String(unlisted.data.error).includes("Add it: `raises <app::other>`."),
+  looked: looked.data,
   opened,
 };
 

@@ -136,14 +136,14 @@ export type CompilationUnit = {
   graphNodes: GraphNodeDefinition[];
   importedNodes: ImportNodeStatement[];
   importStatements: ImportStatement[];
-  /** Local names (defs + imports + re-exports) marked `destructive`. Read
-   *  by codegen's `NameClassifier.isDestructiveCall` to track destructive
-   *  execution. */
   /** The expected functions this file's program cannot run without: its
    *  own and those of every file it imports, each with the module that
    *  declared it. Codegen bakes the list into the module's runtime
    *  context. See docs/dev/language/expected-functions.md. */
   requiredHostFunctions: RequiredHostFunction[];
+  /** Local names (defs + imports + re-exports) marked `destructive`. Read
+   *  by codegen's `NameClassifier.isDestructiveCall` to track destructive
+   *  execution. */
   destructiveFunctions: Record<string, boolean>;
   /** Local names marked `idempotent`. Populated for symmetry with
    *  `destructiveFunctions`, but idempotent has NO codegen role today: the

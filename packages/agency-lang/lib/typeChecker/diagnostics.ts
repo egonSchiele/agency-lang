@@ -1048,6 +1048,12 @@ export const DIAGNOSTICS = {
     message:
       "This `return` leaves the enclosing function. It does not set '{variable}', which holds the thread block's list of messages. To keep a value from the block, assign it to a variable declared before the block.",
   },
+  expectedReturnMixesResult: {
+    code: "AG2025",
+    severity: "error",
+    message:
+      "The expected function '{name}' returns a union with a `Result` in it, so Agency cannot tell whether to wrap what the host returns in a success. Put the union inside the `Result`.",
+  },
 } as const;
 
 export type DiagnosticName = keyof typeof DIAGNOSTICS;

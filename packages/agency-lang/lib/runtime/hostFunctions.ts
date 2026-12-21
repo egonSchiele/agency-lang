@@ -140,10 +140,11 @@ export type HostCallArgs = {
   args: Record<string, unknown>;
   /** The effects the declaration's `raises` clause lists. */
   effects: string[];
-  /** Whether the declaration returns a `Result`. */
-  wrapsResult: boolean;
   /** The entry the lowered body read before its gate. */
   entry: HostEntry;
+  /** Whether the declaration returns a `Result`, written directly or
+   *  through a type alias. */
+  wrapsResult: boolean;
 };
 
 /** `__hostCall(...)`: call the host's function. The lowered body has

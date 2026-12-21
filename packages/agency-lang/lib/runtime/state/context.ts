@@ -816,10 +816,10 @@ export class RuntimeContext<T> {
     name: string,
     args: Record<string, unknown>,
     effects: string[],
-    wrapsResult: boolean,
     entry: HostEntry,
+    wrapsResult: boolean,
   ): Promise<unknown> {
-    return hostCall(run, { name, args, effects, wrapsResult, entry });
+    return hostCall(run, { name, args, effects, entry, wrapsResult });
   }
 
   /** `__hostMissing(name)` in the body of an `expected def`. */

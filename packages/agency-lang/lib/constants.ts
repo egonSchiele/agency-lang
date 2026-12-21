@@ -166,7 +166,8 @@ export const HOST_FUNCTION_CALLS = {
   /** `__hostEntry(name)`: the host's gate for `name`, or null when the
    *  host does not provide the function. */
   entry: "__hostEntry",
-  /** `__hostCall(name, args, effects, wrapsResult, entry)`: calls the host. */
+  /** `__hostCall(name, args, effects, entry)`: calls the host. The builder
+   *  adds a last argument, whether the declaration returns a `Result`. */
   call: "__hostCall",
   /** `__hostMissing(name)`: fails, naming the function. */
   missing: "__hostMissing",

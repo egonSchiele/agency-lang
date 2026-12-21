@@ -16,7 +16,7 @@
 //       if (__hostGate.effect == "perry::openUrl") {
 //         interrupt perry::openUrl(__hostGate.message, { url: url })
 //       }
-//       return __hostCall("openUrl", { url: url }, ["perry::openUrl"], true, __hostGate)
+//       return __hostCall("openUrl", { url: url }, ["perry::openUrl"], __hostGate)
 //     } else {
 //       print("no browser here")
 //     }
@@ -83,7 +83,6 @@ function lowerExpectedFunction(node: FunctionDefinition): FunctionDefinition {
           text(name),
           argumentsObject(node),
           { type: "agencyArray", items: effects.map(text) },
-          { type: "boolean", value: node.returnType?.type === "resultType" },
           { type: "variableName", value: HOST_ENTRY_LOCAL },
         ],
         loc,

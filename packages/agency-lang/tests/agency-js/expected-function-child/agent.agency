@@ -1,0 +1,19 @@
+import { learn, runFile } from "std::agency"
+
+export node runTool(filename: string, url: string) {
+  return runFile(".", filename, "main", { url: url })
+}
+
+export node runWaiting() {
+  return runFile(".", "tool.agency", "waiting", {}, wallClock: 2s)
+}
+
+// Learning a tool file prepares it in a child process, so a file that
+// needs a function the host lacks fails here, before any tool is called.
+export node learnTool(filename: string) {
+  const learned = learn({ kind: "file", dir: ".", filename: filename })
+  if (learned is failure(err)) {
+    return "not learned: ${err}"
+  }
+  return "learned"
+}

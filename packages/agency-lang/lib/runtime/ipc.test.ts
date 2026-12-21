@@ -348,6 +348,7 @@ const makeBareSession = (overrides: Record<string, any> = {}): any => ({
   stdoutBytes: 0,
   stoppedForwarding: false,
   detachAbortListener: null,
+  hostCalls: {},
   ...overrides,
 });
 
@@ -990,6 +991,26 @@ describe("handleChildMessage oversize handling", () => {
     await handleChildMessage(session, { type: "result", value: { big: "x".repeat(50) } } as any);
 
     expect(session.settled).toBe(true); // settleWithLimitFailure fired
+  });
+
+  it("never runs a host function for an oversize hostCall", async () => {
+    const shown: unknown[] = [];
+    const host = memoryHost({
+      functions: { displayImage: { run: ({ path }) => shown.push(path) } },
+    });
+    const callWith = async (path: string) => {
+      const session = makeSession({
+        ctx: { lockReleasers: {}, host },
+        limits: { wallClock: 1000, memory: 1, ipcPayload: 200, stdout: 1 },
+      });
+      const msg = { type: "hostCall", requestId: "r1", name: "displayImage", args: { path } };
+      await handleChildMessage(session, msg);
+      return session;
+    };
+
+    expect((await callWith("small")).settled).toBe(false);
+    expect((await callWith("x".repeat(300))).settled).toBe(true); // settleWithLimitFailure fired
+    expect(shown).toEqual(["small"]);
   });
 
   it("does not throw on a malformed (undefined) child message; settles instead of hanging", async () => {

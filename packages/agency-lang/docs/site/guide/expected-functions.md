@@ -48,6 +48,29 @@ The two sides are matched by name. `run` gets the call's arguments by parameter 
   await respondToInterrupts(result.data, responses, { invocation: { host } });
   ```
 
+## Code you run in a child process
+
+`run`, `runFile`, `runFunction`, and `learn` from `std::agency` run a program in a child process. That program reaches the functions of the host that started yours:
+
+```ts
+// tool.agency, run with runFile() from a program whose host provides openUrl
+export expected def openUrl(url: string): Result<string> raises <app::openUrl>
+```
+
+- The function itself runs in your process. The child sends the arguments and waits for the value.
+- The approval comes to your program, like every [interrupt a child raises](/guide/handlers#code-you-run-in-a-child-process).
+- **A child can approve its own call.** When your handlers and policy have no answer, `openUrl(url) with approve` in the child is the only vote, and the call is made without asking you. If you run code you do not trust, set `sandbox.unansweredChildInterrupts` to `"propagate"`, so that the call waits for your answer:
+
+  ```ts
+  await main({
+    host,
+    hostConfig: { sandbox: { unansweredChildInterrupts: "propagate" } },
+  });
+  ```
+
+- A file that needs a function your host lacks fails when it starts, and `learn` fails on it.
+- A process started with `spawn` gets none of the host's functions.
+
 ## An expected function is an ordinary function
 
 Apart from its body, an expected function is a `def`. You can export it, mark it `destructive`, and pass it to a model as a tool. Its tool description comes from a docstring:

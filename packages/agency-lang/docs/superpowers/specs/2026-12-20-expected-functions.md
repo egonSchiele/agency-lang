@@ -209,6 +209,7 @@ A resume is given the host again, as today. The check before the run repeats aga
 - **The check before the run happens in the child,** against that list. `learn` runs a module's top-level code once in a child, so a pack that needs a missing function fails when it is learned.
 - **The gate is raised in the child.** It reaches the parent's handlers and policy the way every child interrupt does. A child that nobody answers checkpoints and exits, as today.
 - **The call is a message pair.** The child sends `hostCall` with a request id, the name, and the arguments. The parent runs the function and answers `hostResult` with the value or an error. This is the shape of `lockAcquire` and `lockGranted`.
+- **A cancel in the child reaches the host's function.** The child sends `hostCancel` when its run is cancelled mid-call, and the parent aborts that call's signal.
 - **Sandboxed code cannot make the call without the gate.** The call is reachable only through a runtime helper whose name starts with `__`, and Agency source may not use such a name. Someone who edits a checkpoint can skip the gate, as they can skip any interrupt. Checkpoint signing is the guard for that.
 - **A grandchild's call relays through the child,** as a lock request does.
 - **A process started with `spawn` gets no host functions.** It outlives the run that started it.

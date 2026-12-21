@@ -1,0 +1,11 @@
+// A child that runs the tool in a child of its own. The tool's call is
+// passed up through this process to the host.
+import { runFile } from "std::agency"
+
+export node main(url: string) {
+  const ran = runFile(".", "tool.agency", "main", { url: url })
+  if (ran is failure(err)) {
+    return "the tool failed: ${err}"
+  }
+  return ran.value.data
+}

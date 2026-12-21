@@ -1,0 +1,13 @@
+// A tool file, run in a child process. It reaches the host of the program
+// that started it.
+export expected def openUrl(url: string): Result<string> raises <app::open>
+
+expected def wait(seconds: number): string
+
+export node main(url: string) {
+  return openUrl(url)
+}
+
+export node waiting() {
+  return wait(60)
+}

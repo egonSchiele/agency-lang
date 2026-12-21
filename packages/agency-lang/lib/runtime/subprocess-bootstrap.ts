@@ -199,6 +199,7 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
     trustedModules: msg.trustedModules ?? [],
     underPolicy: msg.underPolicy ?? false,
     sendLog: msg.sendLog ?? false,
+    hostFunctions: msg.hostFunctions ?? [],
   });
 
   try {

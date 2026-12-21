@@ -151,7 +151,7 @@ console.log(`run id: ${ctx.runId}, cost so far: ${ctx.stateStack.localCost}`);
 console.log(`subprocess depth: ${ctx.subprocessDepth}`); // 0 = root process
 ```
 
-`ctx.subprocessDepth` is the current process's subprocess nesting depth (0 outside `std::agency run()` subprocesses). The `std::run` gate interrupt reports the prospective child depth as `depth` in its data, so handlers can reject by depth.
+`ctx.subprocessDepth` is the current process's subprocess nesting depth (0 outside `std::agency run()` subprocesses). The `std::run` interrupt reports the prospective child depth as `depth` in its data, so handlers can reject by depth.
 
 `agency.ctxMaybe()` and `agency.thread.storeMaybe()` do not throw when there is no run. They return `undefined`. That happens in code Agency did not call, and also after your function's first `await`, and the two look the same. So call them on the first line too.
 

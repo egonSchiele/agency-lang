@@ -11,7 +11,7 @@
  */
 
 import { defaultHost } from "#default-host";
-import type { Host, HostGate } from "../host/host.js";
+import type { Host, HostInterrupt } from "../host/host.js";
 import type { RootLog } from "../statelogClient.js";
 import type { TrustedModules } from "../compiler/trustedModules.js";
 
@@ -51,10 +51,10 @@ export type SubprocessRunInfo = {
 };
 
 /** A host function as a parent describes it to a child: the name, and the
- *  gate when it has one. The function itself stays in the parent. */
+ *  interrupt when it has one. The function itself stays in the parent. */
 export type ProvidedHostFunction = {
   name: string;
-  gate?: HostGate;
+  interrupt?: HostInterrupt;
 };
 
 /** Identity the child adopts, carried on both startup instructions: the

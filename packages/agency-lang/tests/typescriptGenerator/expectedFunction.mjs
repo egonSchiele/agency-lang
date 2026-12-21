@@ -232,26 +232,26 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hostGate = __run.ctx.hostEntry(`displayImage`);
-if (hasInterrupts(__stack.locals.__hostGate)) {
-          runner.halt(__stack.locals.__hostGate)
+__stack.locals.__hostInfo = __run.ctx.hostEntry(`displayImage`);
+if (hasInterrupts(__stack.locals.__hostInfo)) {
+          runner.halt(__stack.locals.__hostInfo)
           return;
         }
-if (isAborted(__stack.locals.__hostGate)) {
-          runner.halt(__stack.locals.__hostGate.carryThrough(__run.log, __stack, "displayImage"))
+if (isAborted(__stack.locals.__hostInfo)) {
+          runner.halt(__stack.locals.__hostInfo.carryThrough(__run.log, __stack, "displayImage"))
           return;
         }
       });
       await runner.ifElse(2, __run, [
 
   {
-    condition: async (__run) => !__eq(__stack.locals.__hostGate, null),
+    condition: async (__run) => !__eq(__stack.locals.__hostInfo, null),
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __functionCompleted = true;
 runner.halt(await __run.ctx.hostCall(__run, `displayImage`, {
                 "path": __stack.args.path
-              }, [], __stack.locals.__hostGate, true))
+              }, [], __stack.locals.__hostInfo, true))
 return;
             });
     },
@@ -391,25 +391,25 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hostGate = __run.ctx.hostEntry(`openUrl`);
-if (hasInterrupts(__stack.locals.__hostGate)) {
-          runner.halt(__stack.locals.__hostGate)
+__stack.locals.__hostInfo = __run.ctx.hostEntry(`openUrl`);
+if (hasInterrupts(__stack.locals.__hostInfo)) {
+          runner.halt(__stack.locals.__hostInfo)
           return;
         }
-if (isAborted(__stack.locals.__hostGate)) {
-          runner.halt(__stack.locals.__hostGate.carryThrough(__run.log, __stack, "openUrl"))
+if (isAborted(__stack.locals.__hostInfo)) {
+          runner.halt(__stack.locals.__hostInfo.carryThrough(__run.log, __stack, "openUrl"))
           return;
         }
       });
       await runner.ifElse(2, __run, [
 
   {
-    condition: async (__run) => !__eq(__stack.locals.__hostGate, null),
+    condition: async (__run) => !__eq(__stack.locals.__hostInfo, null),
     body: async (runner, __run) => {
 await runner.ifElse(0, __run, [
 
   {
-    condition: async (__run) => __eq(__stack.locals.__hostGate.effect, `app::open`),
+    condition: async (__run) => __eq(__stack.locals.__hostInfo.effect, `app::open`),
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 // Resume path: check for a response by interruptId
@@ -427,7 +427,7 @@ if (__response) {
   }
 } else {
   // First run: call handlers, then propagate if unhandled
-  const __handlerResult = await interruptWithHandlers(__run, "app::open", __stack.locals.__hostGate.message, {
+  const __handlerResult = await interruptWithHandlers(__run, "app::open", __stack.locals.__hostInfo.message, {
   "url": __stack.args.url
 }, "./expectedFunction.agency");
   if (isRejected(__handlerResult)) {
@@ -462,7 +462,7 @@ await runner.step(1, __run, async (runner, __run) => {
 __functionCompleted = true;
 runner.halt(await __run.ctx.hostCall(__run, `openUrl`, {
                 "url": __stack.args.url
-              }, [`app::open`], __stack.locals.__hostGate, true))
+              }, [`app::open`], __stack.locals.__hostInfo, true))
 return;
             });
     },
@@ -602,26 +602,26 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hostGate = __run.ctx.hostEntry(`note`);
-if (hasInterrupts(__stack.locals.__hostGate)) {
-          runner.halt(__stack.locals.__hostGate)
+__stack.locals.__hostInfo = __run.ctx.hostEntry(`note`);
+if (hasInterrupts(__stack.locals.__hostInfo)) {
+          runner.halt(__stack.locals.__hostInfo)
           return;
         }
-if (isAborted(__stack.locals.__hostGate)) {
-          runner.halt(__stack.locals.__hostGate.carryThrough(__run.log, __stack, "note"))
+if (isAborted(__stack.locals.__hostInfo)) {
+          runner.halt(__stack.locals.__hostInfo.carryThrough(__run.log, __stack, "note"))
           return;
         }
       });
       await runner.ifElse(2, __run, [
 
   {
-    condition: async (__run) => !__eq(__stack.locals.__hostGate, null),
+    condition: async (__run) => !__eq(__stack.locals.__hostInfo, null),
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __functionCompleted = true;
 runner.halt(await __run.ctx.hostCall(__run, `note`, {
                 "text": __stack.args.text
-              }, [], __stack.locals.__hostGate, false))
+              }, [], __stack.locals.__hostInfo, false))
 return;
             });
     },

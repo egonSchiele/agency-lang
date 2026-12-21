@@ -6,7 +6,7 @@ expected def note(text: string): string {
   return "kept ${text}"
 }
 
-// Optional, and gated when the host provides it.
+// Optional. The host asks approval for it when it provides it.
 expected def ask(question: string): string raises <app::ask> {
   return "nobody to ask"
 }

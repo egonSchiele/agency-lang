@@ -63,7 +63,7 @@ const host = nodeHost({
 });
 ```
 
-Agency code declares one with `expected def displayImage(path: string): Result<null>` and calls it like any function. A function can carry a `gate`, an effect and a message, and the runtime raises that interrupt before each call. `nodeHost`, `browserHost`, and `memoryHost` all take `functions` and hand it to `makeHost`. A host given none has an empty table. It is not a capability part: no capability names it, and a program that needs a function the host lacks is refused before it starts. `docs/dev/language/expected-functions.md` has the rest.
+Agency code declares one with `expected def displayImage(path: string): Result<null>` and calls it like any function. A function can carry an `interrupt`, an effect and a message, and the runtime raises it before each call. `makeHost` throws on a field it does not know and on an `interrupt` with no effect or message, because ignoring either would run the function with no approval. `nodeHost`, `browserHost`, and `memoryHost` all take `functions` and hand it to `makeHost`. A host given none has an empty table. It is not a capability part: no capability names it, and a program that needs a function the host lacks is refused before it starts. `docs/dev/language/expected-functions.md` has the rest.
 
 ## `makeHost` builds every host
 

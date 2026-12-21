@@ -5,7 +5,7 @@ import { writeFileSync } from "fs";
 const displayImage = { run: async ({ path }) => `shown ${path}` };
 const note = { run: async ({ text }) => `host kept ${text}` };
 const ask = {
-  gate: { effect: "app::ask", message: "Ask the person?" },
+  interrupt: { effect: "app::ask", message: "Ask the person?" },
   run: async ({ question }) => `asked ${question}`,
 };
 
@@ -34,14 +34,14 @@ const askedNobody = await question({ host: required });
 const all = nodeHost({ functions: { displayImage, note, ask } });
 const hostKept = await keep({ host: all });
 
-// Paused at the host's gate, then resumed on a host that lost the required
+// Paused at the host's interrupt, then resumed on a host that lost the required
 // function: the resume is refused before it starts.
 const pausedOne = await question({ host: all });
 const lostRequired = await refusal(() =>
   respondToInterrupts(pausedOne.data, [approve()], { invocation: { host: nodeHost() } }),
 );
 
-// Paused at the host's gate, then resumed on a host that lost the optional
+// Paused at the host's interrupt, then resumed on a host that lost the optional
 // function the call was paused in. The call goes back to the host branch
 // and fails there. It does not start the fallback body halfway.
 const pausedTwo = await question({ host: all });
@@ -56,7 +56,7 @@ const result = {
   fellBack: fellBack.data,
   askedNobody: askedNobody.data,
   hostKept: hostKept.data,
-  pausedAtTheGate: hasInterrupts(pausedOne.data),
+  pausedAtTheInterrupt: hasInterrupts(pausedOne.data),
   lostRequired,
   lostOptionalSucceeded: lostOptional.data.success,
   lostOptionalError: lostOptional.data.error,

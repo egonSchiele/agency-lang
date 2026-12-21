@@ -106,11 +106,11 @@ expected def displayImage(path: string): Result<null> {
 
 ## Asking for approval before a call
 
-The app decides which functions need approval. It gives the function a gate:
+The app decides which functions need approval. It gives the function an `interrupt`:
 
 ```ts
 openUrl: {
-  gate: { effect: "app::openUrl", message: "Open this page?" },
+  interrupt: { effect: "app::openUrl", message: "Open this page?" },
   run: async ({ url }) => { ... },
 }
 ```
@@ -132,5 +132,5 @@ expected def openUrl(url: string): Result<null> raises <app::openUrl>
 ```
 
 - The listed effects count as the function's own [effects](/guide/effects-and-raises), so a caller marked `raises <>` cannot call it.
-- A call is refused when the host's gate uses an effect the declaration does not list. It is never made without the interrupt.
+- A call is refused when the host's `interrupt` uses an effect the declaration does not list. It is never made without the interrupt.
 - List effects by name. An effect set's name or `<*>` is refused here.

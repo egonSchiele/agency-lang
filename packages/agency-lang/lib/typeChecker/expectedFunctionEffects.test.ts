@@ -10,7 +10,7 @@ const exceeds = (source: string): boolean => messages(source).some((m) => /excee
 const openUrl = "expected def openUrl(url: string): string raises <app::open>\n";
 
 describe("the effects of an expected function", () => {
-  it("a function that raises nothing cannot call a gated one", () => {
+  it("a function that raises nothing cannot call one with an interrupt", () => {
     const source = `${openUrl}def strict(): string raises <> {\n  return openUrl("x")\n}\n`;
     expect(exceeds(source)).toBe(true);
   });

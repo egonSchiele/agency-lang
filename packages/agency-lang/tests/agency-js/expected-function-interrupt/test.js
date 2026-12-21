@@ -4,8 +4,8 @@ import { writeFileSync } from "fs";
 
 // Every URL the host's function was really called with.
 const opened = [];
-const openUrl = (gate) => ({
-  gate,
+const openUrl = (interrupt) => ({
+  interrupt,
   run: async ({ url }) => {
     opened.push(url);
     return `opened ${url}`;
@@ -17,8 +17,8 @@ const host = nodeHost({
 });
 const invocation = { host };
 
-// A gated call with no handler and no policy reaches this program as an
-// interrupt whose data is the call's arguments.
+// With no handler and no policy, the interrupt reaches this program. Its
+// data is the call's arguments.
 const paused = await open("https://example.com", { host });
 const interrupt = hasInterrupts(paused.data) ? paused.data[0] : null;
 const calledBeforeApproval = opened.length;
@@ -34,7 +34,7 @@ const byPolicy = await open("https://github.com/egonSchiele", { host, policy });
 const second = await open("https://unwanted.test", { host });
 const rejected = await respondToInterrupts(second.data, [reject("not that one")], { invocation });
 
-// A gate whose effect the declaration does not list refuses the call.
+// An interrupt whose effect the declaration does not list refuses the call.
 const otherHost = nodeHost({
   functions: { openUrl: openUrl({ effect: "app::other", message: "Open?" }), find },
 });

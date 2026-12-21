@@ -1,3 +1,20 @@
+## Dec 20 2026 — v0.59.0
+
+### Expected functions
+
+Agency code can now declare a function it expects the host app to provide, and call it like any other function. See the [guide](https://agency-lang.com/guide/expected-functions.html).
+
+```ts
+expected def displayImage(path: string): Result<null>
+```
+
+- The app provides the function from TypeScript, by name: `nodeHost({ functions: { displayImage: { run: async ({ path }) => null } } })`. Unlike `emit`, the call returns a value, and an error thrown by the app becomes a failure.
+- A function with no body is required, and a run throws `MissingHostFunctionError` if the host doesn't provide it. Give it a body to make it optional: the body runs when the host has no such function.
+- The app can give a function a `gate`, an effect and a message, to ask for approval before each call. The declaration has to list the effect, as in `raises <app::openUrl>`, or the call is refused.
+- Code run in a child process, with `run`, `runFile`, `runFunction`, or `learn`, can call the functions of the host that started your program. Programs started with `spawn` can't.
+- A child process can approve its own call when your handlers and policy have no answer. If you run code you don't trust, set `sandbox.unansweredChildInterrupts` to `"propagate"`.
+- `agency run`, `debug`, `test`, and `serve` provide no functions, so they refuse a program with a required one.
+
 ## Dec 20 2026 — v0.58.0
 
 ### Breaking

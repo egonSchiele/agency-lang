@@ -161,20 +161,10 @@ describe("lowering an expected def", () => {
       value: {
         functionName: string;
         synthetic: boolean;
-        arguments: { type: string; value?: boolean }[];
       };
     };
     expect(call.value.functionName).toBe("__hostCall");
     expect(call.value.synthetic).toBe(true);
-    expect(call.value.arguments[3]).toMatchObject({ type: "boolean", value: true });
-  });
-
-  it("does not wrap a return type that is not a Result", () => {
-    const lowered = parsedFunction("expected def displayImage(path: string): string\n", true);
-    const call = hostBranch(lowered)[0] as unknown as {
-      value: { arguments: { value?: boolean }[] };
-    };
-    expect(call.value.arguments[3].value).toBe(false);
   });
 
   it("refuses a declaration with no body and no return type", () => {

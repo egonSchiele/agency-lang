@@ -251,7 +251,7 @@ await runner.step(0, __run, async (runner, __run) => {
 __functionCompleted = true;
 runner.halt(await __run.ctx.hostCall(__run, `displayImage`, {
                 "path": __stack.args.path
-              }, [], true, __stack.locals.__hostGate))
+              }, [], __stack.locals.__hostGate, true))
 return;
             });
     },
@@ -462,7 +462,7 @@ await runner.step(1, __run, async (runner, __run) => {
 __functionCompleted = true;
 runner.halt(await __run.ctx.hostCall(__run, `openUrl`, {
                 "url": __stack.args.url
-              }, [`app::open`], true, __stack.locals.__hostGate))
+              }, [`app::open`], __stack.locals.__hostGate, true))
 return;
             });
     },
@@ -621,7 +621,7 @@ await runner.step(0, __run, async (runner, __run) => {
 __functionCompleted = true;
 runner.halt(await __run.ctx.hostCall(__run, `note`, {
                 "text": __stack.args.text
-              }, [], false, __stack.locals.__hostGate))
+              }, [], __stack.locals.__hostGate, false))
 return;
             });
     },

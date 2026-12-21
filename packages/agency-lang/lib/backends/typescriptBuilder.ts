@@ -8,6 +8,7 @@ import { walkNodesArray } from "../utils/node.js";
 import { holeNames } from "../utils/holes.js";
 import { isLegalAtTopLevel } from "../utils/topLevel.js";
 import { DIAGNOSTICS, renderMessage } from "../typeChecker/diagnostics.js";
+import { hostReturnOf } from "../typeChecker/expectedFunctionReturn.js";
 import {
   AgencyComment,
   AgencyNode,
@@ -3097,9 +3098,25 @@ export class TypeScriptBuilder {
       return ts.call(ts.prop(context, "hostMissing"), args);
     }
     if (node.functionName === HOST_FUNCTION_CALLS.call) {
-      return ts.await(ts.call(ts.prop(context, "hostCall"), [ts.runtime.run, ...args]));
+      const wrapsResult = ts.bool(this.hostValueIsWrapped());
+      return ts.await(
+        ts.call(ts.prop(context, "hostCall"), [ts.runtime.run, ...args, wrapsResult]),
+      );
     }
     return null;
+  }
+
+  /** Whether the expected function being compiled returns a `Result`, so
+   *  the runtime wraps the host's value in `success`. Decided here and not
+   *  in the lowering, which runs in the parser and cannot resolve a type
+   *  alias. The type checker reports a `mixed` return type first (AG2025). */
+  private hostValueIsWrapped(): boolean {
+    const hostReturn = hostReturnOf(this.scopes.returnType(), this.scopes.visibleTypeAliasesFull());
+    if (hostReturn === "mixed") {
+      const { code, message } = DIAGNOSTICS.expectedReturnMixesResult;
+      throw new Error(`${code}: ${renderMessage(message, { name: this.scopes.currentName() })}`);
+    }
+    return hostReturn === "result";
   }
 
   private emitRuntimeDispatchCall(

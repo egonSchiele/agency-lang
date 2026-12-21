@@ -30,7 +30,7 @@ def openUrl(url: string): Result<null> raises <app::openUrl> {
     if (__hostGate.effect == "app::openUrl") {
       interrupt app::openUrl(__hostGate.message, { url: url })
     }
-    return __hostCall("openUrl", { url: url }, ["app::openUrl"], true, __hostGate)
+    return __hostCall("openUrl", { url: url }, ["app::openUrl"], __hostGate)
   } else {
     print("no browser here")
   }
@@ -53,7 +53,7 @@ The lowering refuses three things with a `LoweringError`:
 - A `raises` clause that is not a list of effect names. An effect set's name cannot be listed out in the parser, where no other declaration is in reach.
 - A name that is a template hole.
 
-`wrapsResult`, the fourth argument of `__hostCall`, is true when the return type is written as `Result<...>`. An alias of a `Result` type is not seen.
+The builder adds one more argument to `__hostCall`: `wrapsResult`, whether the declaration returns a `Result`. The lowering cannot decide that, because it runs in the parser, where a type alias cannot be resolved. `hostReturnOf` in `lib/typeChecker/expectedFunctionReturn.ts` resolves the alias, imported or not. The type checker refuses a union with a `Result` in it (AG2025), such as `Result<string> | null`, where a host's `null` could mean either.
 
 ## The three calls
 
@@ -87,6 +87,8 @@ It copies the arguments and the returned value through JSON, so a function behav
 
 `createExecutionContext` in `lib/runtime/state/context.ts` calls `requireHostFunctions` where it chooses the run's host. Every entry that starts or resumes a run goes through it, so the five callers need no check of their own. A missing function throws `MissingHostFunctionError`, which the TypeScript caller of the node or of `respondToInterrupts` catches.
 
+With no symbol table, the list holds only the file's own functions. A required function of an imported file is then refused at the call, by `__hostMissing`, and not before the run.
+
 A run started from module X checks X's closure. Two programs loaded in one process do not see each other's lists.
 
 The standard library may not declare an expected function. A stdlib module compiles with no closure, so its list would miss what it imports. `refuseExpectedFunctionInStdlib` in the builder throws.
@@ -100,5 +102,6 @@ A host's effect has no declaration in Agency, so it has no `@always` tags. `alwa
 - `lib/lowering/expectedFunctionLowering.test.ts`: parsing, formatting, and the lowered shape.
 - `lib/runtime/hostFunctions.test.ts`: the call, the refusals, and the check.
 - `lib/typeChecker/expectedFunctionEffects.test.ts`: the effects reach a caller.
+- `lib/typeChecker/expectedFunctionReturn.test.ts` and `lib/backends/expectedFunction.codegen.test.ts`: which return types are wrapped in a success, and which are refused.
 - `tests/agency-js/expected-function-gate`: a pause and resume, a policy that matches the data, a rejection, and an unlisted effect.
 - `tests/agency-js/expected-function-missing`: a missing function on a fresh run and on a resume, the fallback body, and a host that lost an optional function during a pause.

@@ -320,3 +320,17 @@ The `?` operator reads a `Result`: it gives the success value, and if the Result
 When the Result before a `?` is a failure, the operator returns that failure from the enclosing function. The function is declared to return a plain type, so a failure could never fit its declared type.
 
 **How to fix:** declare the function to return a `Result`, or keep the Result and unwrap it with `match` or `catch` so the function decides what to return.
+
+<a id="ag2025"></a>
+
+## AG2025 — The expected function '&#123;name&#125;' returns a union with a `Result` in it, so Agency cannot tell whether to wrap what the host returns in a success. Put the union inside the `Result`.
+
+*Default severity: error.*
+
+When an `expected def` returns a `Result`, the host returns a plain value and Agency wraps it in a success. For a return type such as `Result<string> | null`, a host's null could be the null or a success holding it.
+
+**How to fix:** put the union inside the `Result`:
+
+```ts
+expected def find(name: string): Result<string | null>
+```

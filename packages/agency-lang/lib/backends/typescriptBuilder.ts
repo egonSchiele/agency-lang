@@ -8,6 +8,7 @@ import { walkNodesArray } from "../utils/node.js";
 import { holeNames } from "../utils/holes.js";
 import { isLegalAtTopLevel } from "../utils/topLevel.js";
 import { DIAGNOSTICS, renderMessage } from "../typeChecker/diagnostics.js";
+import { hostReturnOf } from "../typeChecker/expectedFunctionReturn.js";
 import {
   AgencyComment,
   AgencyNode,
@@ -46,7 +47,7 @@ import { CoarseKind } from "@/runtime/typeTest.js";
 import { expressionToString } from "@/utils/node.js";
 import { trimDocStringSegments } from "@/utils/docStringText.js";
 import { liftParamSegments } from "@/utils/docStringParams.js";
-import { toCompiledImportPath } from "../importPaths.js";
+import { getStdlibDir, toCompiledImportPath } from "../importPaths.js";
 import * as renderImports from "../templates/backends/typescriptGenerator/imports.js";
 import * as renderInterruptAssignment from "../templates/backends/typescriptGenerator/interruptAssignment.js";
 import * as renderInterruptReturn from "../templates/backends/typescriptGenerator/interruptReturn.js";
@@ -112,7 +113,7 @@ import {
   paramAcceptsFailure,
 } from "../typeChecker/utils.js";
 import { rejectValueParamCycle } from "./valueParamCycle.js";
-import { OBJECT_REST_FN } from "../constants.js";
+import { HOST_FUNCTION_CALLS, OBJECT_REST_FN } from "../constants.js";
 
 import { $, ts } from "../ir/builders.js";
 
@@ -291,6 +292,27 @@ function invocationFromWrapperOptions(): TsNode {
   });
 }
 
+/** A stdlib module compiles with no import closure, so the list of
+ *  required host functions would miss what it imports. The stdlib declares
+ *  none. See docs/dev/language/expected-functions.md. */
+function refuseExpectedFunctionInStdlib(info: CompilationUnit): void {
+  if (info.fromFile === undefined) {
+    return;
+  }
+  const insideStdlib = !path.relative(getStdlibDir(), info.fromFile).startsWith("..");
+  if (!insideStdlib) {
+    return;
+  }
+  const declared = Object.values(info.functionDefinitions).find(
+    (definition) => definition.markers?.expected === true,
+  );
+  if (declared !== undefined) {
+    throw new Error(
+      `The standard library cannot declare an expected function, and ${info.fromFile} declares '${declaredName(declared.functionName)}'.`,
+    );
+  }
+}
+
 export class TypeScriptBuilder {
   // Output assembly
   private generatedStatements: TsNode[] = [];
@@ -417,6 +439,7 @@ export class TypeScriptBuilder {
   ) {
     this.agencyConfig = mergeConfig(this.configDefaults(), config || {});
     this.compilationUnit = info;
+    refuseExpectedFunctionInStdlib(info);
     this.scopes = new ScopeManager(info);
     this.names = new NameClassifier(info);
     this.tracking = new DestructiveTracking(this.names, info);
@@ -3027,6 +3050,11 @@ export class TypeScriptBuilder {
     context: "valueAccess" | "functionArg" | "topLevelStatement",
     options?: { stateStack?: TsNode },
   ): TsNode {
+    const hostFunctionCall = this.buildHostFunctionCall(node);
+    if (hostFunctionCall !== null) {
+      return hostFunctionCall;
+    }
+
     const functionName =
       context === "valueAccess" ? node.functionName : mapFunctionName(node.functionName);
 
@@ -3048,6 +3076,47 @@ export class TypeScriptBuilder {
 
     // Everything else goes through __call runtime dispatch
     return this.emitRuntimeDispatchCall(node, functionName, shouldAwait, options);
+  }
+
+  /**
+   * Compile a call the expected-function lowering wrote into the body of an
+   * `expected def` (`__hostEntry`, `__hostCall`, `__hostMissing`) into a
+   * call on the run's context, which has the host. Null for any other call.
+   * Only a call the lowering marked `synthetic` counts, so nothing a user
+   * wrote can reach the host this way.
+   */
+  private buildHostFunctionCall(node: FunctionCall): TsNode | null {
+    if (node.synthetic !== true) {
+      return null;
+    }
+    const context = ts.prop(ts.runtime.run, "ctx");
+    const args = node.arguments.map((argument) => this.processCallArg(argument));
+    if (node.functionName === HOST_FUNCTION_CALLS.entry) {
+      return ts.call(ts.prop(context, "hostEntry"), args);
+    }
+    if (node.functionName === HOST_FUNCTION_CALLS.missing) {
+      return ts.call(ts.prop(context, "hostMissing"), args);
+    }
+    if (node.functionName === HOST_FUNCTION_CALLS.call) {
+      const wrapsResult = ts.bool(this.hostValueIsWrapped());
+      return ts.await(
+        ts.call(ts.prop(context, "hostCall"), [ts.runtime.run, ...args, wrapsResult]),
+      );
+    }
+    return null;
+  }
+
+  /** Whether the expected function being compiled returns a `Result`, so
+   *  the runtime wraps the host's value in `success`. Decided here and not
+   *  in the lowering, which runs in the parser and cannot resolve a type
+   *  alias. The type checker reports a `mixed` return type first (AG2025). */
+  private hostValueIsWrapped(): boolean {
+    const hostReturn = hostReturnOf(this.scopes.returnType(), this.scopes.visibleTypeAliasesFull());
+    if (hostReturn === "mixed") {
+      const { code, message } = DIAGNOSTICS.expectedReturnMixesResult;
+      throw new Error(`${code}: ${renderMessage(message, { name: this.scopes.currentName() })}`);
+    }
+    return hostReturn === "result";
   }
 
   private emitRuntimeDispatchCall(
@@ -4703,6 +4772,16 @@ export class TypeScriptBuilder {
       runtimeCtxArgs.trustedModules = ts.arr(
         cfg.sandbox.trustedModules.map((entry) =>
           ts.obj({ source: ts.str(entry.source), compiled: ts.str(entry.compiled) }),
+        ),
+      );
+    }
+    // Emitted only when the program has one, so every other program
+    // compiles to the same bytes as before and keeps its code fingerprint.
+    const { requiredHostFunctions } = this.compilationUnit;
+    if (requiredHostFunctions.length > 0) {
+      runtimeCtxArgs.requiredHostFunctions = ts.arr(
+        requiredHostFunctions.map((entry) =>
+          ts.obj({ name: ts.str(entry.name), file: ts.str(entry.file) }),
         ),
       );
     }

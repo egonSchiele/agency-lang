@@ -28,6 +28,15 @@ import { getSubprocessRunInfo } from "../subprocessRunInfo.js";
 import type { AgencyCallbacks } from "../hooks.js";
 import { logReceivers } from "../logReceivers.js";
 import type { InterruptResponse } from "../interrupts.js";
+import type { Run } from "../asyncContext.js";
+import {
+  hostCall,
+  hostEntry,
+  hostMissing,
+  requireHostFunctions,
+  type HostEntry,
+  type RequiredHostFunction,
+} from "../hostFunctions.js";
 import { LLMClient, SmoltalkClient } from "../llmClient.js";
 import { DeterministicClient } from "../deterministicClient.js";
 import { mergeLlmConfig, type CallConfig } from "../llmConfig.js";
@@ -297,6 +306,11 @@ export class RuntimeContext<T> {
    *  them; a subprocess takes its list from `SubprocessRunInfo`. See
    *  `effectiveTrustedModules` in `lib/compiler/trustedModules.ts`. Defaults to `[]`. */
   trustedModules: TrustedModules[];
+  /** The expected functions this program cannot run without, from the
+   *  entry module and everything it imports, baked in at compile time.
+   *  `createExecutionContext` refuses a host that lacks one. See
+   *  docs/dev/language/expected-functions.md. Defaults to `[]`. */
+  requiredHostFunctions: RequiredHostFunction[];
   /** What this program tells a child process about an interrupt the child
    *  raised, when this program's own chain has no answer
    *  (`sandbox.unansweredChildInterrupts`). Baked in from `agency.json`,
@@ -391,6 +405,7 @@ export class RuntimeContext<T> {
     maxToolSchemaChars?: number;
     providerModules?: string[];
     trustedModules?: TrustedModules[];
+    requiredHostFunctions?: RequiredHostFunction[];
     unansweredChildInterrupts?: UnansweredChildInterrupts;
     dirname: string;
     maxRestores?: number;
@@ -493,6 +508,7 @@ export class RuntimeContext<T> {
     this.maxToolSchemaChars = args.maxToolSchemaChars;
     this.providerModules = args.providerModules ?? [];
     this.trustedModules = args.trustedModules ?? [];
+    this.requiredHostFunctions = args.requiredHostFunctions ?? [];
     this.unansweredChildInterrupts =
       args.unansweredChildInterrupts ?? DEFAULT_UNANSWERED_CHILD_INTERRUPTS;
     this._llmClient = new SmoltalkClient();
@@ -640,6 +656,10 @@ export class RuntimeContext<T> {
     // (_advanceTime) would never see the FakeClock the constructor installed.
     // A host given for this one invocation wins over the global one.
     execCtx.host = invocation.host ?? this.host;
+    // Every entry that starts or resumes a run comes through here, so this
+    // is the one check that the host provides what the program needs.
+    execCtx.requiredHostFunctions = this.requiredHostFunctions;
+    requireHostFunctions(execCtx, execCtx.requiredHostFunctions);
     if (invocation.inputOverride) execCtx.inputOverride = invocation.inputOverride;
     if (invocation.onJobStarted) execCtx.onJobStarted = invocation.onJobStarted;
     if (invocation.parent) execCtx.parent = invocation.parent;
@@ -783,6 +803,28 @@ export class RuntimeContext<T> {
   isCancelled(stack?: StateStack): boolean {
     if (this.abortController.signal.aborted) return true;
     return !!stack?.abortSignal?.aborted;
+  }
+
+  /** `__hostEntry(name)` in the body of an `expected def`. */
+  hostEntry(name: string): HostEntry | null {
+    return hostEntry(this, name);
+  }
+
+  /** `__hostCall(...)` in the body of an `expected def`. */
+  hostCall(
+    run: Run,
+    name: string,
+    args: Record<string, unknown>,
+    effects: string[],
+    entry: HostEntry,
+    wrapsResult: boolean,
+  ): Promise<unknown> {
+    return hostCall(run, { name, args, effects, entry, wrapsResult });
+  }
+
+  /** `__hostMissing(name)` in the body of an `expected def`. */
+  hostMissing(name: string): never {
+    return hostMissing(this, name);
   }
 
   /**

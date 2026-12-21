@@ -222,6 +222,7 @@ Other process docs:
 - `docs/dev/language/destructive-regions.md` — `destructive def` and `destructive { }` regions, and the flag that records whether a function's destructive work ran.
 - `docs/dev/language/effect-always-tag.md` — The `@always`, `@alwaysUnder`, and `@alwaysPrefix` tags on an effect, which pick the fields an always-approve rule pins.
 - `docs/dev/language/effect-patterns.md` — Naming an interrupt effect in a `match` arm and destructuring its payload, how it lowers, and its limits.
+- `docs/dev/language/expected-functions.md` — `expected def`: a function the host provides, how it lowers to statements, its gate, and the check before a run.
 - `docs/dev/language/handoff-functions.md` — `handoff def`, a function that continues its caller's conversation when called as a tool, plus `endTurn` and `handBack`.
 - `docs/dev/language/lambda-sketch.md` — A design sketch for lambdas. Nothing here is implemented.
 - `docs/dev/language/match-expression-positions.md` — Where a `match` may appear as a value, and why each such position has to be wired up by hand.

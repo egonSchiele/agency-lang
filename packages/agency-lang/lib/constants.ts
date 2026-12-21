@@ -156,6 +156,27 @@ export const EXIT_CODE_BUDGET_EXCEEDED = 3;
 export const OBJECT_REST_FN = "__objectRest";
 
 /**
+ * The three calls the expected-function lowering writes into the body of an
+ * `expected def`. The builder compiles each into a call on the run's
+ * context, so no Agency declaration exists for them. A user cannot write
+ * these names: the parser refuses any name that starts with `__`. See
+ * docs/dev/language/expected-functions.md.
+ */
+export const HOST_FUNCTION_CALLS = {
+  /** `__hostEntry(name)`: the host's gate for `name`, or null when the
+   *  host does not provide the function. */
+  entry: "__hostEntry",
+  /** `__hostCall(name, args, effects, entry)`: calls the host. The builder
+   *  adds a last argument, whether the declaration returns a `Result`. */
+  call: "__hostCall",
+  /** `__hostMissing(name)`: fails, naming the function. */
+  missing: "__hostMissing",
+} as const;
+
+/** The local the lowering keeps the host's entry in. */
+export const HOST_ENTRY_LOCAL = "__hostGate";
+
+/**
  * Hard cap on the bytes of a single AWS S3 object body, in both directions:
  * downloads are read up to this limit and uploads are checked against it before
  * signing. It bounds the in-memory payload, so it is a fixed safety limit, not a

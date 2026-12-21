@@ -32,9 +32,12 @@ import {
   type MakeHostArgs,
   type OperatingSystem,
   type ShellSandbox,
+  type HostFunctions,
 } from "../host.js";
 
 export type NodeHostOptions = {
+  /** The functions this host provides to `expected def` declarations. */
+  functions?: HostFunctions;
   /** Defaults to every capability Node has, `PLATFORM_CAPABILITIES.node`. */
   capabilities?: Capability[];
   /** Options for the file part; the symlink tests pass `seams`. */
@@ -76,6 +79,7 @@ export function nodeHost(options: NodeHostOptions = {}): Host {
     capabilities: options.capabilities ?? PLATFORM_CAPABILITIES.node,
     onUse: options.onUse,
     onCallable: options.onCallable,
+    functions: options.functions,
     parts: {
       files: nodeFilesPart(options.files, cwd),
       network: options.network ?? nodeNetwork,

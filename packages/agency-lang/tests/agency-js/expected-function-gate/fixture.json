@@ -1,0 +1,20 @@
+{
+  "interruptEffect": "app::open",
+  "interruptMessage": "Open this page?",
+  "interruptData": {
+    "url": "https://example.com"
+  },
+  "calledBeforeApproval": 0,
+  "approvedValue": "opened https://example.com",
+  "byPolicyPaused": false,
+  "byPolicyValue": "opened https://github.com/egonSchiele",
+  "rejectedSucceeded": false,
+  "rejectedError": "not that one",
+  "unlistedSucceeded": false,
+  "unlistedSaysToListIt": true,
+  "looked": "found the key in the drawer",
+  "opened": [
+    "https://example.com",
+    "https://github.com/egonSchiele"
+  ]
+}

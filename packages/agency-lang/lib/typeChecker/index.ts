@@ -76,6 +76,7 @@ import { checkParameterRedeclarations } from "./paramRedeclaration.js";
 import { checkValueArgReferences } from "./valueArgReferences.js";
 import { walkNodes } from "../utils/node.js";
 import { diagnostic } from "./diagnostics.js";
+import { hostReturnOf } from "./expectedFunctionReturn.js";
 import { ANY_T } from "./primitives.js";
 import { aliasIsItsOwnMember } from "./selfMemberAliases.js";
 
@@ -317,6 +318,7 @@ export class TypeChecker {
     }
 
     this.checkValidatedParamReturns();
+    this.checkExpectedFunctionReturns();
     this.checkParameterAliases();
     this.checkDocStringParams();
 
@@ -518,6 +520,16 @@ export class TypeChecker {
     }
     for (const [name, def] of Object.entries(this.nodeDefs)) {
       checkOne(name, def);
+    }
+  }
+
+  /** The host returns a plain value, which is wrapped when the declaration
+   *  returns a `Result`. A union with a `Result` in it leaves that open. */
+  private checkExpectedFunctionReturns(): void {
+    for (const [name, def] of Object.entries(this.functionDefs)) {
+      if (def.markers?.expected !== true) continue;
+      if (hostReturnOf(def.returnType, this.typeAliases) !== "mixed") continue;
+      this.errors.push(diagnostic("expectedReturnMixesResult", { name }, def.loc ?? null));
     }
   }
 

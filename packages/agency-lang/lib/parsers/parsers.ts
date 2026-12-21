@@ -7656,50 +7656,89 @@ export const raisesClauseParser: Parser<VariableType> = memo(
   ),
 );
 
+// Everything from `def` up to the return type.
+const functionSignatureParsers = [
+  set("type", "function"),
+  capture(oneOfStr(["def", "function"]), "keyword"),
+  many1(space),
+  capture(defNameParser, "functionName"),
+  char("("),
+  optionalSpacesOrNewline,
+  captureCaptures(
+    commaDelimitedListCaptures(
+      or(defVariadicParameterParser, defParameterParser),
+      CALL_ARGUMENT_LIST,
+      "parameters",
+      "parameterTrivia",
+    ),
+  ),
+  optionalSpacesOrNewline,
+  // Once we've consumed `def NAME (` plus parameters, we're committed
+  // to a function definition. Anything other than `,` (another param)
+  // or `)` (end of list) is a user mistake — most commonly using `;`
+  // to separate params. Surface a targeted error via `parseError`
+  // (which throws a TarsecError, bypassing `or(...)` backtracking and
+  // `label(...)` suppression) instead of falling through to the
+  // top-level alternatives list and dumping every possible statement
+  // form the user might have meant.
+  parseError("expected `,` between parameters or `)` to close the parameter list", char(")")),
+  optionalSpaces,
+  capture(optional(functionReturnTypeParser), "returnType"),
+  capture(optional(map(str("!"), () => true)), "returnTypeValidated"),
+] as const;
+
+// `{ """docstring""" statements }`, after the signature and `raises`.
+const functionBodyParsers = [
+  optionalSpacesOrNewline,
+  char("{"),
+  optionalSpacesOrNewline,
+  capture(or(docStringParser, succeed(undefined)), "docString"),
+  optionalSpacesOrNewline,
+  capture(bodyParser, "body"),
+  optionalSpacesOrNewline,
+  closeBlock,
+  optionalSemicolon,
+] as const;
+
 const _baseFunctionParser: Parser<any> = memo(
   "_baseFunctionParser",
   seqC(
-    set("type", "function"),
-    capture(oneOfStr(["def", "function"]), "keyword"),
-    many1(space),
-    capture(defNameParser, "functionName"),
-    char("("),
-    optionalSpacesOrNewline,
-    captureCaptures(
-      commaDelimitedListCaptures(
-        or(defVariadicParameterParser, defParameterParser),
-        CALL_ARGUMENT_LIST,
-        "parameters",
-        "parameterTrivia",
-      ),
-    ),
-    optionalSpacesOrNewline,
-    // Once we've consumed `def NAME (` plus parameters, we're committed
-    // to a function definition. Anything other than `,` (another param)
-    // or `)` (end of list) is a user mistake — most commonly using `;`
-    // to separate params. Surface a targeted error via `parseError`
-    // (which throws a TarsecError, bypassing `or(...)` backtracking and
-    // `label(...)` suppression) instead of falling through to the
-    // top-level alternatives list and dumping every possible statement
-    // form the user might have meant.
-    parseError("expected `,` between parameters or `)` to close the parameter list", char(")")),
-    optionalSpaces,
-    capture(optional(functionReturnTypeParser), "returnType"),
-    capture(optional(map(str("!"), () => true)), "returnTypeValidated"),
+    ...functionSignatureParsers,
     optionalSpacesOrNewline,
     capture(optional(raisesClauseParser), "raises"),
+    captureCaptures(parseError("Expected function body", ...functionBodyParsers)),
+  ),
+);
+
+// An `expected def` may stop after its signature: the host supplies the
+// body. The first alternative is the ordinary shape, tried first so a body
+// that is there is read. The second reads `raises` only when it follows,
+// and leaves the line break after the declaration for the statement
+// parser. See docs/dev/language/expected-functions.md.
+const _expectedFunctionParser: Parser<any> = memo(
+  "_expectedFunctionParser",
+  seqC(
+    ...functionSignatureParsers,
     captureCaptures(
-      parseError(
-        "Expected function body",
-        optionalSpacesOrNewline,
-        char("{"),
-        optionalSpacesOrNewline,
-        capture(or(docStringParser, succeed(undefined)), "docString"),
-        optionalSpacesOrNewline,
-        capture(bodyParser, "body"),
-        optionalSpacesOrNewline,
-        closeBlock,
-        optionalSemicolon,
+      or(
+        seqC(
+          optionalSpacesOrNewline,
+          capture(optional(raisesClauseParser), "raises"),
+          ...functionBodyParsers,
+        ),
+        seqC(
+          capture(
+            optional(
+              map(
+                seqC(optionalSpacesOrNewline, capture(raisesClauseParser, "clause")),
+                (parsed: any) => parsed.clause as VariableType,
+              ),
+            ),
+            "raises",
+          ),
+          set("body", []),
+          set("noBody", true),
+        ),
       ),
     ),
   ),
@@ -7773,7 +7812,8 @@ const _functionParserInner: Parser<FunctionDefinition> = (input: string) => {
   if (!mods.success) return failure("unexpected modifier", input);
   const { isExported, markers } = mods.modifiers;
 
-  const baseResult = _baseFunctionParser(mods.rest);
+  const baseParser = markers.expected ? _expectedFunctionParser : _baseFunctionParser;
+  const baseResult = baseParser(mods.rest);
   if (!baseResult.success) return baseResult;
 
   const {

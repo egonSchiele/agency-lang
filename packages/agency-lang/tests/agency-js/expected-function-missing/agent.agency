@@ -1,0 +1,24 @@
+// Required: no body, so the host must provide it.
+expected def displayImage(path: string): string
+
+// Optional: the body runs when the host does not provide `note`.
+expected def note(text: string): string {
+  return "kept ${text}"
+}
+
+// Optional, and gated when the host provides it.
+expected def ask(question: string): string raises <app::ask> {
+  return "nobody to ask"
+}
+
+node show() {
+  return displayImage("/tmp/chart.png")
+}
+
+node keep() {
+  return note("hello")
+}
+
+node question() {
+  return ask("ready?")
+}

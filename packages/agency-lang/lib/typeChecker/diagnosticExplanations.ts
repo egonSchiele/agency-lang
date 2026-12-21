@@ -1045,4 +1045,12 @@ An alias forgives a caller that guesses the name at runtime, usually a model cal
 A decorated function's effects are its decorators' effects plus its body's, because the decorator's code runs every time the function is called. A \`@budgeted\` decorator written over \`guard\` raises \`std::guard\`, so a function it decorates raises \`std::guard\` too.
 
 **How to fix:** add the effect to the clause.`,
+
+  expectedReturnMixesResult: `When an \`expected def\` returns a \`Result\`, the host returns a plain value and Agency wraps it in a success. For a return type such as \`Result<string> | null\`, a host's null could be the null or a success holding it.
+
+**How to fix:** put the union inside the \`Result\`:
+
+\`\`\`ts
+expected def find(name: string): Result<string | null>
+\`\`\``,
 };

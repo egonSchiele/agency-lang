@@ -29,6 +29,7 @@ import {
   type OperatingSystem,
   type WritableFile,
   type WriteOptions,
+  type HostFunctions,
 } from "./host.js";
 import { rootPath, type Root } from "./roots.js";
 
@@ -50,6 +51,8 @@ export type MemoryHostState = {
 };
 
 export type MemoryHostOptions = {
+  /** The functions this host provides to `expected def` declarations. */
+  functions?: HostFunctions;
   /** Defaults to every capability. */
   capabilities?: Capability[];
   /** Files to start with, by absolute path. Text is stored as UTF-8. */
@@ -101,6 +104,7 @@ export function memoryHost(options: MemoryHostOptions = {}): MemoryHost {
     capabilities: options.capabilities ?? [...CAPABILITIES],
     onUse: options.onUse,
     onCallable: options.onCallable,
+    functions: options.functions,
     parts: {
       files: memoryFiles(state, cwd),
       network: memoryNetwork(options),

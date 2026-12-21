@@ -23,6 +23,12 @@ import { serve, type LocalServer } from "../local/serve.js";
 // model that thinks, calls tools, and whose template refuses a late system
 // message, such as Qwen 3.8 Flash Next or Ternary Bonsai 2.5, so they are
 // skipped on the default smollm2-135m, where passing would prove nothing.
+//
+// Two more check the tool-call rules, and are skipped on the default model
+// for the same reason: a call to a tool the request no longer offers keeps
+// its name, and a call with its arguments out of order is still one
+// readable call. Both depend on the model doing as the prompt asks. They
+// were written against Mistral 5 Nano.
 const live = process.env.AGENCY_LLAMA_SERVER_LIVE === "1";
 const model = process.env.AGENCY_LLAMA_SERVER_MODEL ?? "smollm2-135m";
 const loadMs = Number(process.env.AGENCY_LLAMA_SERVER_LOAD_MS ?? 120_000);
@@ -54,6 +60,20 @@ const WEATHER_TOOL = {
     },
   },
 };
+
+type CalledTool = { function: { name: string; arguments: string } };
+
+/** A tool as smoltalk sends it, with `additionalProperties: true`. */
+function openTool(name: string, properties: Record<string, unknown>) {
+  return {
+    type: "function",
+    function: {
+      name,
+      description: `The ${name} tool.`,
+      parameters: { type: "object", properties, additionalProperties: true },
+    },
+  };
+}
 
 describe.skipIf(!live)("llama-server, live", () => {
   let server: LocalServer;
@@ -219,6 +239,71 @@ describe.skipIf(!live)("llama-server, live", () => {
       const body = (await res.json()) as Chat;
       const reasoning = body.choices[0].message.reasoning_content ?? "";
       expect(reasoning.length).toBeLessThan(SHORT_REASONING_CHARS);
+    },
+    THINKING_REQUEST_MS,
+  );
+
+  it.skipIf(smallDefault)(
+    "keeps the name of a call to a tool the request no longer offers",
+    async () => {
+      const res = await chat({
+        messages: [
+          { role: "user", content: "Run make build." },
+          {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: "call00001",
+                type: "function",
+                function: { name: "bash", arguments: '{"command":"make build"}' },
+              },
+            ],
+          },
+          { role: "tool", tool_call_id: "call00001", content: "build ok" },
+          { role: "user", content: "Now call bash again, this time with the command make test." },
+        ],
+        // Without the rule, llama-server makes the model write this name.
+        tools: [openTool("agencyAgent", { filename: { type: "string" } })],
+        max_tokens: 2000,
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Chat;
+      const calls = (body.choices[0].message.tool_calls ?? []) as CalledTool[];
+      expect(calls.map((call) => call.function.name)).toEqual(["bash"]);
+    },
+    THINKING_REQUEST_MS,
+  );
+
+  it.skipIf(smallDefault)(
+    "reads a call whose arguments are out of order as one call",
+    async () => {
+      const grep = openTool("grep", {
+        pattern: { type: "string" },
+        maxResults: { type: "number" },
+        filesOnly: { type: "boolean" },
+      });
+      const res = await chat({
+        messages: [
+          {
+            role: "user",
+            content:
+              "Call grep once. Write its arguments in exactly this order: pattern " +
+              '"x", then filesOnly true, then maxResults 20.',
+          },
+        ],
+        tools: [grep, openTool("bash", { command: { type: "string" } })],
+        max_tokens: 2000,
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Chat;
+      const calls = (body.choices[0].message.tool_calls ?? []) as CalledTool[];
+      expect(calls.map((call) => call.function.name)).toEqual(["grep"]);
+      // The late argument is lost. Every name left is one grep lists.
+      const names = Object.keys(JSON.parse(calls[0].function.arguments) as object);
+      expect(
+        names.filter((name) => !["pattern", "maxResults", "filesOnly"].includes(name)),
+      ).toEqual([]);
     },
     THINKING_REQUEST_MS,
   );

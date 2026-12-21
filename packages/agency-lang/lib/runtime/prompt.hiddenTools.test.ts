@@ -115,7 +115,11 @@ describe("hidden tools in the tool loop", () => {
     );
     const results = thread.getMessages().filter((m) => m.role === "tool");
     expect(results).toHaveLength(1);
-    expect(String(results[0].content)).toMatch(/No handler found for tool call startMachine/);
+    expect(String(results[0].content)).toBe(
+      "Error: startMachine is not one of your tools right now, so this call was not run. Your " +
+        "tools are: note, runOn. If one of them can do this work, call it. Otherwise continue " +
+        "without startMachine.",
+    );
   });
 
   it("switches the tools on again when the message that carried the switch is gone", async () => {

@@ -108,6 +108,114 @@ export function withoutSchemaWhenToolsAllowed(body: Record<string, unknown>): Pr
   return { body: rest };
 }
 
+/** The tools a request offers, or none when it has no list of them. */
+function toolsOf(body: Record<string, unknown>): unknown[] {
+  return Array.isArray(body.tools) ? body.tools : [];
+}
+
+/** The name of a tool definition or of a tool call: both keep it at
+ *  `function.name`. */
+function functionName(entry: unknown): string | null {
+  if (!isPlainObject(entry) || !isPlainObject(entry.function)) {
+    return null;
+  }
+  return typeof entry.function.name === "string" ? entry.function.name : null;
+}
+
+/** The names of the tools the conversation's replies called, each once, in
+ *  the order they were first called. */
+function namesCalled(messages: unknown): string[] {
+  if (!Array.isArray(messages)) {
+    return [];
+  }
+  const names: string[] = [];
+  for (const message of messages.filter(isPlainObject)) {
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    for (const call of calls) {
+      const name = functionName(call);
+      if (name !== null && !names.includes(name)) {
+        names.push(name);
+      }
+    }
+  }
+  return names;
+}
+
+export const MISSING_TOOL_DESCRIPTION = "Not available right now. Do not call it.";
+
+/** The request with a tool added for each name the conversation called
+ *  earlier that the request no longer offers. llama-server lets a model
+ *  write only the names in the request's tool list. A model that reaches
+ *  for a tool it used earlier is made to write another tool's name, with
+ *  arguments meant for the first. The caller runs that call and never
+ *  learns what the model wanted. With the name in the list the call
+ *  arrives as the model wrote it, and the caller refuses it by name.
+ *
+ *  The added tool takes no arguments, and its description says it is not
+ *  available. A request with no tools is left alone, because llama-server
+ *  does not limit the names there, and a tool added to it would let the
+ *  model call tools in a reply that was to be text. */
+export function withNamesOfMissingTools(body: Record<string, unknown>): Prepared {
+  const tools = toolsOf(body);
+  if (tools.length === 0) {
+    return { body };
+  }
+  const offered = tools.map(functionName);
+  const missing = namesCalled(body.messages).filter((name) => !offered.includes(name));
+  if (missing.length === 0) {
+    return { body };
+  }
+  const added = missing.map((name) => ({
+    type: "function",
+    function: {
+      name,
+      description: MISSING_TOOL_DESCRIPTION,
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  }));
+  return { body: { ...body, tools: [...tools, ...added] } };
+}
+
+/** `tool` with `additionalProperties: false` where it had `true`, when it
+ *  names at least one argument. A tool with no named arguments is left
+ *  alone: its `true` may be how it takes an object of any shape. */
+function withClosedArgumentList(tool: unknown): unknown {
+  if (!isPlainObject(tool) || !isPlainObject(tool.function)) {
+    return tool;
+  }
+  const parameters = tool.function.parameters;
+  if (!isPlainObject(parameters) || parameters.additionalProperties !== true) {
+    return tool;
+  }
+  const named = isPlainObject(parameters.properties) ? Object.keys(parameters.properties) : [];
+  if (named.length === 0) {
+    return tool;
+  }
+  const closed = { ...parameters, additionalProperties: false };
+  return { ...tool, function: { ...tool.function, parameters: closed } };
+}
+
+/** The request with each tool's arguments limited to the ones it names.
+ *  llama-server takes a tool's arguments only in the order the tool lists
+ *  them. smoltalk sends every tool with `additionalProperties: true`, which
+ *  llama-server reads as: any other name may follow, except a listed one.
+ *  A model that writes a listed argument late can start its name and never
+ *  finish it, so the name runs on into the rest of the reply:
+ *
+ *    grep {"pattern": "x", "filesOnly": true, "maxResults\": 20}[TOOL_CALLS]bash...
+ *
+ *  With `false`, only an argument listed after the last one written may
+ *  follow. When there is none, the call ends there and loses the late
+ *  argument. When there is one, the model may write it in place of the
+ *  argument it wanted. Both are calls the caller can read. */
+export function withClosedArgumentLists(body: Record<string, unknown>): Prepared {
+  const tools = toolsOf(body);
+  if (tools.length === 0) {
+    return { body };
+  }
+  return { body: { ...body, tools: tools.map(withClosedArgumentList) } };
+}
+
 /** What the front door does to a request before it reaches llama-server.
  *
  *  Apps reach a served GGUF model through the `mlx` provider, so
@@ -122,8 +230,10 @@ export function withoutSchemaWhenToolsAllowed(body: Record<string, unknown>): Pr
  *  llama-server read the same field. `reasoning_budget` becomes
  *  llama-server's `thinking_budget_tokens`. The steps then copy what the
  *  MLX chat server does to a request: a thinking budget, one system
- *  message, and no schema while a tool may be called. Text only: a GGUF
- *  model here has no image projector. */
+ *  message, and no schema while a tool may be called. The last two steps
+ *  are for llama-server alone, which limits the names and the argument
+ *  order a tool call may have. Text only: a GGUF model here has no image
+ *  projector. */
 export const LLAMA_SERVER_RULES: RequestRules = {
   routes: [{ method: "POST", path: "/v1/chat/completions" }],
   parts: { text: anyPart },
@@ -133,5 +243,11 @@ export const LLAMA_SERVER_RULES: RequestRules = {
   ],
   refused: [],
   dropped: ["hedge_limit", "repeat_limit", "limit_answers"],
-  reshape: [withThinkingBudget, withOneSystemMessage, withoutSchemaWhenToolsAllowed],
+  reshape: [
+    withThinkingBudget,
+    withOneSystemMessage,
+    withoutSchemaWhenToolsAllowed,
+    withNamesOfMissingTools,
+    withClosedArgumentLists,
+  ],
 };

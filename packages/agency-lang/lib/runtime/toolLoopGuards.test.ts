@@ -139,6 +139,7 @@ describe("computeGateVerdict", () => {
       markers: handoff ? { handoff: true } : {},
     });
   const state = (): GateState => ({
+    offeredTools: [],
     removedTools: [],
     rejectedCalls: [],
     repeatStreak: freshRepeatStreak(),
@@ -181,6 +182,43 @@ describe("computeGateVerdict", () => {
   });
 });
 
+describe("a call to a tool the request did not offer", () => {
+  const state = (offeredTools: string[]): GateState => ({
+    offeredTools,
+    removedTools: [],
+    rejectedCalls: [],
+    repeatStreak: freshRepeatStreak(),
+    toolCallRound: 0,
+    maxToolCallRounds: 10,
+    maxRepeatedToolCalls: DEFAULT_MAX_REPEATED_TOOL_CALLS,
+  });
+  const bash: GateCall = {
+    toolCall: { id: "c1", name: "bash", arguments: { command: "make test" } },
+    handler: null,
+    markupArg: null,
+    fault: null,
+    callKey: "",
+    runnableHandoffs: [],
+  };
+
+  it("is refused, and the refusal names the tools the model has", () => {
+    const offered = state(["codeAgent", "grep"]);
+    expect(computeGateVerdict(offered, bash)).toBe("unhandled");
+    expect(refusalMessage(offered, "unhandled", bash)).toBe(
+      "Error: bash is not one of your tools right now, so this call was not run. Your tools " +
+        "are: codeAgent, grep. If one of them can do this work, call it. Otherwise continue " +
+        "without bash.",
+    );
+  });
+
+  it("asks for the answer when the model has no tools", () => {
+    expect(refusalMessage(state([]), "unhandled", bash)).toBe(
+      "Error: bash is not one of your tools right now, so this call was not run. You have no " +
+        "tools right now. Write your answer from what you have.",
+    );
+  });
+});
+
 describe("runnableHandoffs", () => {
   const tool = (name: string, handoff: boolean) =>
     new AgencyFunction({
@@ -199,6 +237,7 @@ describe("runnableHandoffs", () => {
     callKey: repeatKey(handler.name, {}),
   });
   const state = (removedTools: string[]): GateState => ({
+    offeredTools: [],
     removedTools,
     rejectedCalls: [],
     repeatStreak: freshRepeatStreak(),
@@ -250,6 +289,7 @@ describe("parameter aliases in the gate", () => {
 
   it("treats a call rejected under one spelling as already rejected under the other", () => {
     const state: GateState = {
+      offeredTools: [],
       removedTools: [],
       rejectedCalls: [keyFor({ baseUrl: "https://a" })],
       repeatStreak: freshRepeatStreak(),
@@ -402,6 +442,7 @@ describe("the badArguments verdict", () => {
     toolDefinition: null,
   });
   const state = (overrides: Partial<GateState> = {}): GateState => ({
+    offeredTools: [],
     removedTools: [],
     rejectedCalls: [],
     repeatStreak: freshRepeatStreak(),

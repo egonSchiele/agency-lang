@@ -693,8 +693,9 @@ not fail, and in-process GGUF drops `replyLimits` too.
 Two renames, as in mlx-vlm's rules: `max_completion_tokens` to
 `max_tokens`, so the budget and `llama-server` read one length, and
 `reasoning_budget` to `thinking_budget_tokens`, `llama-server`'s name for
-it. Then three `reshape` steps (a field of `RequestRules` for changes to
-the body), each a copy of something `mlxChatServer.py` does:
+it. Then five `reshape` steps (a field of `RequestRules` for changes to
+the body). The first three are each a copy of something `mlxChatServer.py`
+does:
 
 - `withThinkingBudget` sets `thinking_budget_tokens` from the reply's
   length: its own budget, else half the reply, always leaving the answer
@@ -717,6 +718,54 @@ the body), each a copy of something `mlxChatServer.py` does:
   not call a tool. smoltalk's usual shape, tools first and then the schema
   with `tool_choice: "none"`, keeps its schema; only a streamed typed call
   with tools, or `separateFromTools: false`, sends both at once.
+
+The last two are for `llama-server` alone. It holds a tool call to a
+grammar built from the request's tool list, and the grammar changes some
+calls into different ones. Both steps change the tool list so the call the
+model meant gets through. `docs/dev/llm/upstream-workarounds.md` says what
+has to change in `llama-server` before they can come out.
+
+- `withNamesOfMissingTools` adds a tool for each name the conversation
+  called earlier that the request no longer offers. The grammar lets a
+  model write only the names in the list. Agency's coordinator shares a
+  conversation with its coding subagent, and only the subagent has `bash`.
+  Back in the coordinator, Mistral 5 Nano asked to run `make test` reached
+  for `bash` and was made to write this:
+
+      agencyAgent {"filename": "make test"}
+
+  Agency ran that call, and the model never heard that `bash` was gone. In
+  the evals Nano repeated one `grep` 40 times and gave up. With `bash` in
+  the list the call arrives under its own name, and the tool loop refuses
+  it with the names of the tools the model has ("A tool the request did
+  not offer" in `docs/dev/agents/tool-loop-guards.md`). The added tool
+  takes no arguments and its description is "Not available right now. Do
+  not call it." A request with no tools gets none added: the grammar is
+  not used there, and an added tool would let the model call tools in a
+  reply that was to be text.
+- `withClosedArgumentLists` replaces `additionalProperties: true` with
+  `false` on each tool that names at least one argument. smoltalk sends
+  `true` on every tool. The grammar takes a tool's arguments only in the
+  order the tool lists them, and reads `true` as: any other name may
+  follow, except a listed one. `grep` lists `maxResults` before
+  `filesOnly`. A model that wrote `filesOnly` first could start the name
+  `maxResults` and never finish it, so the name ran on into the next call:
+
+      grep {"pattern": "x", "filesOnly": true, "maxResults\": 20}[TOOL_CALLS]bash[ARGS]{": {}}
+
+  All 10 broken calls of this kind in the Nano logs had an argument out of
+  order. With `false`, only an argument listed after the last one written
+  may follow. When there is none, the call ends and loses the late
+  argument. When there is one, the model may write it in place of the
+  argument it wanted, so the call can carry an argument the model did not
+  mean. A tool with no named arguments keeps its `true`, because that may
+  be how it takes an object of any shape. A missing `additionalProperties`
+  is left alone: `llama-server` already reads it as `false` when the tool
+  names arguments.
+
+Neither step reaches someone who points Agency at their own
+`llama-server`, or an in-process GGUF model (`agency run --local`), which
+uses node-llama-cpp and has not been checked for the same limits.
 
 **Checked.** Against `llama-server` build 12359 (commit b1b770d90) with
 Qwen 3.8 Flash Next (`unsloth/Qwen3.8-Flash-Next-GGUF:UD-Q4_K_XL`), behind
@@ -745,6 +794,13 @@ same day:
 `AGENCY_LLAMA_SERVER_LIVE=1`) covers some of these; record the version
 and results here when it has run:
 
+- the two tool-call steps, with Mistral 5 Nano
+  (`AGENCY_LLAMA_SERVER_MODEL`): a call to `bash` keeps its name when the
+  request no longer offers `bash`, and a `grep` call with its arguments
+  out of order comes back as one call. The first step works in the
+  benchmark proxy. The second has only been read in llama.cpp's source
+  (`common/json-schema.cpp` and `common/json-schema-to-grammar.cpp`, at
+  commit 8142a9c76);
 - whether it stops generating when a streaming client leaves;
 - whether it accepts any `model` string when it runs one model;
 - whether more slots (with a shared cache) can run requests together

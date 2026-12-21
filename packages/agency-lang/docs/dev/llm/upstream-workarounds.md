@@ -66,6 +66,20 @@ but a release that adds them makes the copy here redundant:
   `llamaServerRules.ts`, for GGUF models on `llama-server`.
 - The reply limits (`Watcher`) and stopping a reply whose client has gone.
 
+## `llama-server` (not pinned), in `lib/cli/llamaServerRules.ts`
+
+Agency runs the `llama-server` the user installed, so there is no pin to
+move. Check these against a new llama.cpp release when a model needs one.
+`docs/dev/llm/mlx-local-models.md` has the details under "The request
+rule".
+
+| Workaround | The limit | Upstream | How to tell it can come out |
+|---|---|---|---|
+| `withNamesOfMissingTools` adds a tool for each name the conversation called that the request no longer offers | The tool-call grammar is a choice between the names in the request's tool list (`build_tool_parser_tag_json` in `common/chat-auto-parser-generator.cpp`). A model that reaches for any other name is made to write one of those, with arguments meant for the tool it wanted. | Not reported; facts in `packages/examples/benchmark/upstream-bug-reports.md` | With the step removed, the live test "keeps the name of a call to a tool the request no longer offers" passes, or `llama-server` returns the call under the name the model wrote |
+| `withClosedArgumentLists` replaces `additionalProperties: true` with `false` on a tool that names arguments | The grammar takes an object's properties only in the order the schema lists them (`_build_object_rule` in `common/json-schema-to-grammar.cpp`). With `additionalProperties: true` any other name may follow, except a listed one, so a listed argument written late can be started and never finished. | Not reported; facts in the same file | With the step removed, the live test "reads a call whose arguments are out of order as one call" passes with all three arguments in the call |
+
+The live tests are in `lib/cli/llamaServer.live.test.ts`.
+
 ## `mlx-audio` (pinned at 0.5.4), in `lib/cli/mlxSpeechServer.py`
 
 `patch_mlx_audio_for_orpheus` applies three patches before the Orpheus

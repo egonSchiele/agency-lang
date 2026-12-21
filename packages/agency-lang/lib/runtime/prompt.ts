@@ -1276,6 +1276,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
         );
 
         const gateState = (): GateState => ({
+          offeredTools: tools.map((tool) => tool.name),
           removedTools,
           rejectedCalls,
           repeatStreak,

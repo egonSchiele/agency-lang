@@ -101,6 +101,28 @@ describe("the round cap", () => {
     expect(s.client.hosted).toEqual([search, search, search, [], []]);
   });
 
+  it("tells a model that calls a tool it does not have at the cap that it has no tools", async () => {
+    const s = setup([
+      { toolCall: { name: "ping", args: {} } },
+      { toolCall: { name: "bash", args: { command: "make test" } } },
+      { return: "done" },
+    ]);
+    const thread = new MessageThread();
+    const result = await runInTestContext(s.ctx, s.ctx.stateStack, s.threads, (run) =>
+      call(run, s, thread, { perCall: 1, baked: 10 }),
+    );
+    expect(result).toBe("done");
+    // The request the model answered with `bash` offered nothing, so the
+    // refusal must not name `ping`: a call to it would be refused too, and
+    // a second refused round fails the llm() call.
+    expect(s.client.offered).toEqual([["ping"], [], []]);
+    const results = thread.getMessages().filter((m) => m.role === "tool");
+    expect(String(results[1].content)).toBe(
+      "Error: bash is not one of your tools right now, so this call was not run. You have no " +
+        "tools right now. Write your answer from what you have.",
+    );
+  });
+
   it("counts rounds per llm() call: a second call in the same frame gets its own cap", async () => {
     const s = setup([...pingMocks(4), ...pingMocks(4)]);
     const first = new MessageThread();

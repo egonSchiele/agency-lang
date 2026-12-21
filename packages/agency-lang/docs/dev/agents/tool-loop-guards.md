@@ -1,14 +1,15 @@
-# Tool-loop guards: the round cap, repeated calls, bad arguments, rejected calls, and handoffs beside other calls
+# Tool-loop guards: the round cap, repeated calls, bad arguments, rejected calls, tools not offered, and handoffs beside other calls
 
-Six refusals in `runPrompt`'s tool loop that stop a model from wasting
+Seven refusals in `runPrompt`'s tool loop that stop a model from wasting
 rounds: a call past the round cap, a repeated call, arguments that did
 not arrive, a markup argument, a
 RETRY of an already-rejected call (the first rejected call runs normally
-up to its interrupt; only the identical retry is refused), and a handoff
-call that shares a round with another call. The cap, repeat, argument, and markup
-helpers live in `lib/runtime/toolLoopGuards.ts`; the rejection
+up to its interrupt; only the identical retry is refused), a call to a
+tool the request did not offer, and a handoff
+call that shares a round with another call. The cap, repeat, argument, markup,
+and not-offered helpers live in `lib/runtime/toolLoopGuards.ts`; the rejection
 bookkeeping lives in `prompt.ts` itself; the handoff text lives in
-`lib/runtime/handoff.ts`. All six refusals happen before the tool's
+`lib/runtime/handoff.ts`. All seven refusals happen before the tool's
 `onToolCallStart` hook, so a refused call never runs, never fires hooks,
 and never counts toward `MAX_TOOL_FAILURES`. The model sees the refusal
 as an ordinary tool message, which is where it reads results.
@@ -356,6 +357,49 @@ own step, and persisted in `runnerState`. See "Resume re-runs the code
 between steps" in [`promptRunner.md`](promptRunner.md) for the rule and
 the incident behind it.
 
+## A tool the request did not offer
+
+A model can call a tool that is not in the request's tool list. The
+usual case is a coordinator that shares a conversation with a subagent.
+The subagent's calls to `bash` are in the thread, the coordinator has no
+`bash`, and after control returns the model tries `bash` again. The loop
+has no function for the name, so the gate gives the `unhandled` verdict
+and the call does not run. The model gets this message
+(`notOfferedMessage`):
+
+> Error: bash is not one of your tools right now, so this call was not
+> run. Your tools are: codeAgent, grep, read. If one of them can do this
+> work, call it. Otherwise continue without bash.
+
+The list is the names of the tools the round's request offered
+(`GateState.offeredTools`). It is there because a model told only that
+the call failed takes the tool to be broken. The message used to be
+"Error: No handler found for tool call bash". Qwen 3.8 Flash Next read
+that as its shell having broken, never handed the work to the coding
+subagent, and ended with a build it had not tested.
+
+The message does not say which tool can do the work. The loop knows the
+names it offers and does not know that `codeAgent` is the one with
+`bash`. Naming it would need a record of which handoff offered each
+tool.
+
+When the request offered no tools, the message ends "You have no tools
+right now. Write your answer from what you have." That includes the
+request at the round cap, which offers none. The gate checks for a
+missing function before it checks the cap, so a call to `bash` there
+gets this message and not the `tooManyRounds` one. Naming the tools
+there would send the model to a call the cap refuses, and a second
+refused round fails the `llm()` call (`loopFailure`).
+
+A call to a tool that was removed after repeated failures gets the
+`removed` verdict and its own message, before this check.
+
+`llama-server` does not let a model write a name outside the request's
+list, so on its own it would never deliver such a call. `agency local
+serve` adds the missing names to the request so the call arrives and
+gets this message (`withNamesOfMissingTools`, in
+`docs/dev/llm/mlx-local-models.md`).
+
 ## A handoff beside another call
 
 A `handoff def` continues the caller's conversation
@@ -543,6 +587,11 @@ says why. Fixing a parser belongs in the server
 
 - Pure helpers: `lib/runtime/toolLoopGuards.test.ts` (`argumentFault`,
   `loopFailure`, `markupArgument`, `repeatKey`, `noteRepeat`).
+- A tool not offered: `lib/runtime/toolLoopGuards.test.ts` checks the
+  verdict and both messages, and `lib/runtime/prompt.hiddenTools.test.ts`
+  runs the loop with a call to a tool that is only in the hidden catalog.
+  `lib/runtime/prompt.toolRounds.test.ts` runs the loop with such a call
+  at the cap.
 - Arguments that did not arrive: `lib/runtime/prompt.badArguments.test.ts`
   runs the loop with a cut-off call alone, beside a whole one, and three
   rounds in a row, with an MCP-shaped tool, with `saveDraft`, and with a

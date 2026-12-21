@@ -13,8 +13,10 @@ Checked against each project's issue tracker and contributing rules on
 | Gemma 4 wrapper spells the tool-result markers differently from the model's template | node-llama-cpp | Not reported. 3.21.1 | File a bug. Facts below |
 | JSON-schema grammar does not read `anyOf`, so a zod union becomes "any value" | node-llama-cpp | Not reported. 3.21.1 | File a bug or a PR. Facts below |
 | JSON-schema grammar's fixed indentation lets a long space token empty every array | node-llama-cpp | Not reported. 3.21.1 | File a bug. Facts below |
+| A tool call to a name outside the request's tool list is rewritten as a call to a listed tool | llama.cpp | Not reported. Commit 8142a9c76 | File a bug. Facts at the end |
+| A listed argument written out of order cannot be finished, and the call swallows the next one | llama.cpp | Not reported. Commit 8142a9c76 | File a bug. Facts at the end |
 
-smoltalk-llama-cpp 0.7.2 works around the last three, so the benchmark no
+smoltalk-llama-cpp 0.7.2 works around the three node-llama-cpp grammar and wrapper findings, so the benchmark no
 longer depends on them. See "Three more node-llama-cpp findings" at the end.
 
 ## mlx-lm: the two things you cannot file
@@ -343,3 +345,53 @@ In the trial, every tool call the agent made after its planning step hit one
 of these, the agent retried twice per call, and the task ended with nothing
 written. With a fallback that hands the text through unconverted, the same
 calls go through, since the agent's tools take strings and check them.
+
+## llama.cpp: two limits on tool calls (2026-12-20)
+
+Found with Mistral 5 Nano (`NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf`)
+behind `llama-server`, and read in llama.cpp's source at commit
+8142a9c76 (2026-12-17). Neither is reported. `agency local serve` works
+around both (`withNamesOfMissingTools` and `withClosedArgumentLists` in
+`packages/agency-lang/lib/cli/llamaServerRules.ts`). Check llama.cpp's
+contributing rules on AI-written reports before filing; these are the
+facts, not a draft.
+
+### A call to a tool that is not in the list becomes another tool
+
+- The tool-call grammar is a choice between the literal names in the
+  request's `tools` (`build_tool_parser_tag_json` in
+  `common/chat-auto-parser-generator.cpp`).
+- A conversation can hold calls to a tool that a later request no longer
+  offers. A model that writes that name again cannot. It is made to
+  write one of the offered names, and the arguments it writes are the
+  ones it meant for the other tool.
+- Seen: the conversation had calls to `bash`, the request offered
+  `agencyAgent` and not `bash`, and the user asked to run `make test`.
+  The reply was the call `agencyAgent {"filename": "make test"}`.
+- The caller cannot tell this from a call the model meant. A hosted API
+  returns the name the model wrote, and the caller answers with an
+  error the model can read.
+- What would fix it: let the name be any string and leave the caller to
+  refuse an unknown one, or offer a request option that does so.
+
+### Arguments out of order produce a call that never ends
+
+- The grammar takes an object's properties only in the order the schema
+  lists them (`_build_object_rule` in
+  `common/json-schema-to-grammar.cpp`).
+- With `additionalProperties: true`, the rule for an extra key is "any
+  string except a listed name" (`_not_strings`). A model that writes a
+  listed property after a later one starts that name as an extra key
+  and cannot close the string.
+- Seen: `grep` lists `pattern`, `maxResults`, `filesOnly`. The model
+  wrote `filesOnly` and then `maxResults`:
+
+      grep {"pattern": "x", "filesOnly": true, "maxResults\": 20}[TOOL_CALLS]bash[ARGS]{": {}}
+
+  The key is the whole run from `maxResults` to `{`, and the next call is
+  inside it. All 10 broken calls of this kind in the logs had an
+  argument out of order.
+- With `additionalProperties: false`, or with the field left out, the
+  call ends early and loses the late argument, or carries a later
+  listed argument in its place.
+- What would fix it: accept an object's listed properties in any order.

@@ -57,6 +57,8 @@ The `toolCallStart` and `toolCall` log events carry the corrected arguments and,
 
 A provider in strict mode refuses an argument key that is not in the schema before the runtime sees it, and aliases are dead. The zod schema Agency builds does carry `additionalProperties: false` (zod adds it to every object), but the feature does not depend on that field. smoltalk's tool converters rebuild the top level per provider, and with its `strict` default of `false`, OpenAI gets `additionalProperties: true`, Anthropic gets no field, and Google has it deleted. The constraint, recorded at the `tools` line of `toSmolConfig` in `lib/runtime/llmClient.ts` and pinned by a test, is that Agency never passes `strict: true`.
 
+One place does close the schema. `agency local serve` replaces `additionalProperties: true` with `false` on the tools it sends to `llama-server` (`withClosedArgumentLists` in `lib/cli/llamaServerRules.ts`). `llama-server` holds a tool call to a grammar built from the schema, so the model cannot write an alias at all, and aliases are dead for a GGUF model served that way. With `true`, the same grammar let a call with an argument out of order run on into the next call, which is worse. "The request rule" in `docs/dev/llm/mlx-local-models.md` has both cases.
+
 Two paths skip smoltalk. The plain OpenAI client sends the raw schema without `strict`, so OpenAI does not enforce it. The MCP server used to send the raw schema in `tools/list`, and an MCP client that validates arguments against it would have refused `url`. `schemaToJsonSchema` in `lib/serve/mcp/adapter.ts` now drops the top-level `additionalProperties` for every tool, the way smoltalk does for a non-strict OpenAI tool.
 
 ## Codegen

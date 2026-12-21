@@ -2,7 +2,10 @@ import { describe, it, expect } from "vitest";
 import { applyRequestRules } from "./requestRules.js";
 import {
   LLAMA_SERVER_RULES,
+  MISSING_TOOL_DESCRIPTION,
   thinkingBudgetWithin,
+  withClosedArgumentLists,
+  withNamesOfMissingTools,
   withOneSystemMessage,
   withoutSchemaWhenToolsAllowed,
 } from "./llamaServerRules.js";
@@ -236,5 +239,172 @@ describe("withoutSchemaWhenToolsAllowed", () => {
   it("keeps the schema when there are no tools", () => {
     expect(keepsSchema({})).toBe(true);
     expect(keepsSchema({ tools: [] })).toBe(true);
+  });
+});
+
+/** A tool as smoltalk sends it: named arguments, and any other allowed. */
+function tool(name: string, argumentNames: string[] = ["path"]) {
+  const properties = Object.fromEntries(argumentNames.map((arg) => [arg, { type: "string" }]));
+  return {
+    type: "function",
+    function: {
+      name,
+      description: `Runs ${name}.`,
+      parameters: { type: "object", properties, additionalProperties: true },
+    },
+  };
+}
+
+/** An assistant message that calls each of `names`. */
+function calling(...names: string[]) {
+  return {
+    role: "assistant",
+    content: null,
+    tool_calls: names.map((name, index) => ({
+      id: `call-${name}-${index}`,
+      type: "function",
+      function: { name, arguments: "{}" },
+    })),
+  };
+}
+
+/** The tools of the body a reshape step returns. */
+function toolsAfter(prepared: ReturnType<typeof withNamesOfMissingTools>): unknown[] {
+  if ("refusal" in prepared) {
+    throw new Error(`refused: ${prepared.refusal.message}`);
+  }
+  return prepared.body.tools as unknown[];
+}
+
+describe("withNamesOfMissingTools", () => {
+  const unavailable = (name: string) => ({
+    type: "function",
+    function: {
+      name,
+      description: MISSING_TOOL_DESCRIPTION,
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  });
+
+  it("adds a tool the conversation called that the request no longer offers", () => {
+    const tools = [tool("codeAgent"), tool("grep")];
+    const messages = [
+      { role: "user", content: "run the tests" },
+      calling("codeAgent"),
+      calling("bash"),
+      { role: "tool", tool_call_id: "call-bash-0", content: "ok" },
+    ];
+    expect(toolsAfter(withNamesOfMissingTools({ messages, tools }))).toEqual([
+      ...tools,
+      unavailable("bash"),
+    ]);
+  });
+
+  it("adds each missing name once, in the order first called", () => {
+    const messages = [calling("bash", "write"), calling("bash"), calling("read", "write")];
+    const names = toolsAfter(withNamesOfMissingTools({ messages, tools: [tool("grep")] })).map(
+      (entry) => (entry as ReturnType<typeof tool>).function.name,
+    );
+    expect(names).toEqual(["grep", "bash", "write", "read"]);
+  });
+
+  it("leaves a request alone when every called tool is still offered", () => {
+    const body = { messages: [calling("grep")], tools: [tool("grep")] };
+    expect(withNamesOfMissingTools(body)).toEqual({ body });
+  });
+
+  it("adds nothing to a request that offers no tools", () => {
+    const messages = [calling("bash")];
+    expect(withNamesOfMissingTools({ messages })).toEqual({ body: { messages } });
+    expect(withNamesOfMissingTools({ messages, tools: [] })).toEqual({
+      body: { messages, tools: [] },
+    });
+  });
+
+  it("skips a call with no readable name", () => {
+    const messages = [
+      { role: "assistant", tool_calls: [{ id: "x" }, { function: { name: 7 } }, "junk"] },
+      { role: "assistant", tool_calls: "junk" },
+      "junk",
+    ];
+    const body = { messages, tools: [tool("grep")] };
+    expect(withNamesOfMissingTools(body)).toEqual({ body });
+  });
+
+  it("does not change the request it was given", () => {
+    const tools = [tool("grep")];
+    withNamesOfMissingTools({ messages: [calling("bash")], tools });
+    expect(tools).toHaveLength(1);
+  });
+});
+
+describe("withClosedArgumentLists", () => {
+  const parametersAfter = (entry: unknown): Record<string, unknown> => {
+    const [closed] = toolsAfter(withClosedArgumentLists({ tools: [entry] }));
+    return (closed as ReturnType<typeof tool>).function.parameters;
+  };
+
+  it("closes the list of a tool that names arguments and allows others", () => {
+    const grep = tool("grep", ["pattern", "maxResults", "filesOnly"]);
+    expect(parametersAfter(grep)).toEqual({
+      ...grep.function.parameters,
+      additionalProperties: false,
+    });
+    // The caller's tool is not changed.
+    expect(grep.function.parameters.additionalProperties).toBe(true);
+  });
+
+  it("leaves a tool with no named arguments open, since it may take any object", () => {
+    expect(parametersAfter(tool("anything", [])).additionalProperties).toBe(true);
+    const bare = {
+      type: "function",
+      function: { name: "bare", parameters: { type: "object", additionalProperties: true } },
+    };
+    expect(parametersAfter(bare).additionalProperties).toBe(true);
+  });
+
+  it("leaves a list that is already closed, typed, or unset as it is", () => {
+    const withExtra = (additionalProperties: unknown) => {
+      const entry = tool("grep");
+      return {
+        ...entry,
+        function: {
+          ...entry.function,
+          parameters: { ...entry.function.parameters, additionalProperties },
+        },
+      };
+    };
+    expect(parametersAfter(withExtra(false)).additionalProperties).toBe(false);
+    expect(parametersAfter(withExtra({ type: "number" })).additionalProperties).toEqual({
+      type: "number",
+    });
+    const unset = {
+      type: "function",
+      function: { name: "u", parameters: { type: "object", properties: { a: {} } } },
+    };
+    expect(Object.hasOwn(parametersAfter(unset), "additionalProperties")).toBe(false);
+  });
+
+  it("passes through a tool it cannot read and a request with no tools", () => {
+    expect(toolsAfter(withClosedArgumentLists({ tools: ["junk", { type: "function" }] }))).toEqual([
+      "junk",
+      { type: "function" },
+    ]);
+    expect(withClosedArgumentLists({ model: "m" })).toEqual({ body: { model: "m" } });
+  });
+});
+
+describe("LLAMA_SERVER_RULES, tool calls", () => {
+  it("adds the missing names and closes the argument lists of the offered tools", () => {
+    const body = forwarded({
+      messages: [{ role: "user", content: "hi" }, calling("bash")],
+      tools: [tool("grep", ["pattern", "maxResults"])],
+    });
+    const tools = body.tools as ReturnType<typeof tool>[];
+    expect(tools.map((entry) => entry.function.name)).toEqual(["grep", "bash"]);
+    expect(tools.map((entry) => entry.function.parameters.additionalProperties)).toEqual([
+      false,
+      false,
+    ]);
   });
 });

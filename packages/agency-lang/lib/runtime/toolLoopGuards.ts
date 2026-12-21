@@ -247,6 +247,8 @@ export type GateVerdict =
  *  streak are the live records on the runPrompt frame, which change as
  *  sibling calls finish. */
 export type GateState = {
+  /** The names of the tools the round's request offered. */
+  offeredTools: string[];
   removedTools: string[];
   rejectedCalls: string[];
   repeatStreak: RepeatStreak;
@@ -346,6 +348,23 @@ function checkCall(state: GateState, input: GateInput): GateVerdict {
   return "proceed";
 }
 
+/** What the model is told when it calls a tool the request did not offer.
+ *  It names the tools the model has, because a model told only that the
+ *  call failed takes the tool to be broken and does not look for another
+ *  way. A coordinator that shares a conversation with a subagent sees the
+ *  subagent's calls to `bash` and tries `bash` itself; the list shows it
+ *  the tool that hands the work to that subagent. */
+export function notOfferedMessage(name: string, offeredTools: string[]): string {
+  const refused = `Error: ${name} is not one of your tools right now, so this call was not run.`;
+  if (offeredTools.length === 0) {
+    return `${refused} You have no tools right now. Write your answer from what you have.`;
+  }
+  return (
+    `${refused} Your tools are: ${offeredTools.join(", ")}. If one of them can do this ` +
+    `work, call it. Otherwise continue without ${name}.`
+  );
+}
+
 /** The model-facing text for a refusal verdict. */
 export function refusalMessage(
   state: GateState,
@@ -357,7 +376,7 @@ export function refusalMessage(
     case "removed":
       return `Error: Tool ${name} has been removed from this conversation after repeated failures or rejections, and will not be executed.`;
     case "unhandled":
-      return `Error: No handler found for tool call ${name}`;
+      return notOfferedMessage(name, state.offeredTools);
     case "tooManyHandoffs":
       return tooManyHandoffsMessage(name, call.runnableHandoffs);
     case "tooManyRounds":

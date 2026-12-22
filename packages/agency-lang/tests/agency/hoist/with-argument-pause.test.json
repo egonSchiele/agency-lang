@@ -1,0 +1,106 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "input": "",
+      "expectedOutput": "\"2, inc ran 1\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "A call in the argument of a call under `with` runs once when the call pauses and is approved."
+    },
+    {
+      "nodeName": "main",
+      "input": "",
+      "expectedOutput": "\"rejected, inc ran 1\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "reject"
+        }
+      ],
+      "description": "The same, when the pause is rejected."
+    },
+    {
+      "nodeName": "returnForm",
+      "input": "",
+      "expectedOutput": "\"2, inc ran 1\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "The return form."
+    },
+    {
+      "nodeName": "bareCall",
+      "input": "",
+      "expectedOutput": "\"done, inc ran 1\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "The bare call form."
+    },
+    {
+      "nodeName": "inLoop",
+      "input": "",
+      "expectedOutput": "\"5, inc ran 2\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        },
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "In a loop, with one pause per round."
+    },
+    {
+      "nodeName": "blockUnderWith",
+      "input": "",
+      "expectedOutput": "{\"r\":[2,3],\"incRuns\":2}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        },
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "A call in a block body under `with` runs once per item."
+    }
+  ]
+}

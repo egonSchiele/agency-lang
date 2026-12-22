@@ -185,528 +185,6 @@ async function __registerTopLevelCallbacks(__run) {
 }
 __registerCallbacksInit("tryArguments.agency", __registerTopLevelCallbacks);
 __functionRefReviver.registry = __toolRegistry;
-async function __titleFor_impl(__run: __Run, topic: string) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "titleFor", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __stack.args["topic"] = topic;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["topic"]);
-  if (__overridden !== undefined) {
-    topic = __stack.args["topic"];
-  }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "titleFor", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "titleFor",
-            args: {
-              topic: topic
-            },
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(`About ${__stack.args.topic}`)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "titleFor");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "titleFor" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "titleFor",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "titleFor",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "titleFor",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const titleFor = __AgencyFunction.create({
-  name: "titleFor",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __titleFor_impl,
-  params: [{
-    name: "topic",
-    hasDefault: false,
-    defaultValue: undefined,
-    variadic: false,
-    isFunctionTyped: false,
-    acceptsResult: false
-  }],
-  toolDefinition: {
-    name: "titleFor",
-    description: "No description provided.",
-    schema: z.object({"topic": z.string(), })
-  },
-  exported: false
-}, __toolRegistry);
-async function __toolsFor_impl(__run: __Run, topic: string) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "toolsFor", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __stack.args["topic"] = topic;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["topic"]);
-  if (__overridden !== undefined) {
-    topic = __stack.args["topic"];
-  }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "toolsFor", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "toolsFor",
-            args: {
-              topic: topic
-            },
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt([])
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "toolsFor");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "toolsFor" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "toolsFor",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "toolsFor",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "toolsFor",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const toolsFor = __AgencyFunction.create({
-  name: "toolsFor",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __toolsFor_impl,
-  params: [{
-    name: "topic",
-    hasDefault: false,
-    defaultValue: undefined,
-    variadic: false,
-    isFunctionTyped: false,
-    acceptsResult: false
-  }],
-  toolDefinition: {
-    name: "toolsFor",
-    description: "No description provided.",
-    schema: z.object({"topic": z.string(), })
-  },
-  exported: false
-}, __toolRegistry);
-async function __wrap_impl(__run: __Run, s: string) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "wrap", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __stack.args["s"] = s;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["s"]);
-  if (__overridden !== undefined) {
-    s = __stack.args["s"];
-  }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "wrap", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "wrap",
-            args: {
-              s: s
-            },
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(`[${__stack.args.s}]`)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "wrap");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "wrap" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "wrap",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "wrap",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "wrap",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const wrap = __AgencyFunction.create({
-  name: "wrap",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __wrap_impl,
-  params: [{
-    name: "s",
-    hasDefault: false,
-    defaultValue: undefined,
-    variadic: false,
-    isFunctionTyped: false,
-    acceptsResult: false
-  }],
-  toolDefinition: {
-    name: "wrap",
-    description: "No description provided.",
-    schema: z.object({"s": z.string(), })
-  },
-  exported: false
-}, __toolRegistry);
-async function __add_impl(__run: __Run, a: number, b: number) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "add", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __stack.args["a"] = a;
-  __stack.args["b"] = b;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["a", "b"]);
-  if (__overridden !== undefined) {
-    a = __stack.args["a"];
-    b = __stack.args["b"];
-  }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "add", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "add",
-            args: {
-              a: a,
-              b: b
-            },
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.args.a + __stack.args.b)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "add");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "add" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "add",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "add",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "add",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const add = __AgencyFunction.create({
-  name: "add",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __add_impl,
-  params: [{
-    name: "a",
-    hasDefault: false,
-    defaultValue: undefined,
-    variadic: false,
-    isFunctionTyped: false,
-    acceptsResult: false
-  }, {
-    name: "b",
-    hasDefault: false,
-    defaultValue: undefined,
-    variadic: false,
-    isFunctionTyped: false,
-    acceptsResult: false
-  }],
-  toolDefinition: {
-    name: "add",
-    description: "No description provided.",
-    schema: z.object({"a": z.number(), "b": z.number(), })
-  },
-  exported: false
-}, __toolRegistry);
 async function __one_impl(__run: __Run) {
   const __setupData = setupFunction(__run);
   const __stack = __setupData.stack;
@@ -822,122 +300,7 @@ export const one = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
-async function __two_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "two", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "two", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "two",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(2)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "two");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "two" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "two",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "two",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "two",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const two = __AgencyFunction.create({
-  name: "two",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __two_impl,
-  params: [],
-  toolDefinition: {
-    name: "two",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
-async function __wipe_impl(__run: __Run, name: string) {
+async function __wipe_impl(__run: __Run, n: number) {
   const __setupData = setupFunction(__run);
   const __stack = __setupData.stack;
 const __step = __setupData.step;
@@ -951,10 +314,10 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["name"] = name;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["name"]);
+  __stack.args["n"] = n;
+  const __overridden = __takeArgOverrides(__ctx, __stack, ["n"]);
   if (__overridden !== undefined) {
-    name = __stack.args["name"];
+    n = __stack.args["n"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "wipe", stack: __run.stack, threads: __setupData.threads });
   try {
@@ -970,7 +333,7 @@ await callHook(__run, {
           data: {
             functionName: "wipe",
             args: {
-              name: name
+              n: n
             },
             moduleId: "tryArguments.agency"
           }
@@ -978,7 +341,7 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 __functionCompleted = true;
-runner.halt(__stack.args.name)
+runner.halt(__stack.args.n)
 return;
       });
     })
@@ -1051,7 +414,7 @@ export const wipe = __AgencyFunction.create({
   sourceFile: __sourceFile,
   fn: __wipe_impl,
   params: [{
-    name: "name",
+    name: "n",
     hasDefault: false,
     defaultValue: undefined,
     variadic: false,
@@ -1061,13 +424,156 @@ export const wipe = __AgencyFunction.create({
   toolDefinition: {
     name: "wipe",
     description: "No description provided.",
-    schema: z.object({"name": z.string(), })
+    schema: z.object({"n": z.number(), })
   },
   exported: false,
   markers: {
     destructive: true
   }
 }, __toolRegistry);
+async function __wipeBoth_impl(__run: __Run, a: number, b: number) {
+  const __setupData = setupFunction(__run);
+  const __stack = __setupData.stack;
+const __step = __setupData.step;
+const __self = __setupData.self;
+const __activation = __self;
+const __ctx = __run.ctx;
+let __forked;
+let __functionCompleted = false;
+  claimFrameForScope(__stack, "wipeBoth", "tryArguments.agency", __run.log);
+  if (!__run.globals.isInitialized("tryArguments.agency")) {
+    await __initializeGlobals(__run)
+  }
+  let __funcStartTime: number = performance.now();
+  __stack.args["a"] = a;
+  __stack.args["b"] = b;
+  const __overridden = __takeArgOverrides(__ctx, __stack, ["a", "b"]);
+  if (__overridden !== undefined) {
+    a = __stack.args["a"];
+    b = __stack.args["b"];
+  }
+  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "wipeBoth", stack: __run.stack, threads: __setupData.threads });
+  try {
+    await __withChildRun(__run, {
+      ctx: __ctx,
+      stack: __setupData.stateStack,
+      threads: __setupData.threads
+    }, "its body", async (__run) => {
+      await runner.hook(0, __run, async (__run) => {
+__activation.__destructiveRan = true;
+await callHook(__run, {
+          name: "onFunctionStart",
+          data: {
+            functionName: "wipeBoth",
+            args: {
+              a: a,
+              b: b
+            },
+            moduleId: "tryArguments.agency"
+          }
+        })
+      });
+      await runner.step(1, __run, async (runner, __run) => {
+__functionCompleted = true;
+runner.halt(__stack.args.a + __stack.args.b)
+return;
+      });
+    })
+    if (runner.halted) {
+      if (isFailure(runner.haltResult)) {
+        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
+      }
+      return runner.haltResult;
+    }
+  } catch (__error) {
+    if (__error instanceof RunControlSignal) {
+  throw __error;
+}
+// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
+// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
+// guard's `try` converts its own guardTrip; every other abort unwinds. One
+// rung replaces the old GuardExceededError + isAbortError ladder. Converting
+// any abort to a Failure here would (a) hide a guard trip so the block appears
+// to succeed over budget, and (b) let a cancel limp onward / surface as a
+// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
+if (__error instanceof AgencyAbort) {
+  // An abort stopped this function. It does not throw past its own frame:
+  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
+  // if it saved one. The caller's post-call check spots the marker and
+  // stops too, so the abort travels up the stack as a plain value, the
+  // same way interrupts do. See lib/runtime/abortedResult.ts.
+  return AbortedResult.fromError(__run.log, __error, __stack, "wipeBoth");
+}
+// Surface the underlying exception via logger + statelog before
+// converting to a Failure. Without this, a caller that doesn't
+// inspect the result (the common case for void side-effect calls)
+// silently loses the error — a debugging nightmare. See the
+// recordAlwaysScoped bug debugged in
+// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
+{
+  const __errMsg = __error instanceof Error ? __error.message : String(__error);
+  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
+  const __log = __createLogger(__ctx.logLevel);
+  __log.error("Function " + "wipeBoth" + " threw an exception (converted to Failure): " + __errMsg);
+  if (__errStack) __log.error(__errStack);
+  __run.log?.error?.({
+    errorType: "runtimeError",
+    message: __errMsg,
+    functionName: "wipeBoth",
+  });
+}
+return runtimeFailure(__error, {
+  checkpoint: __run.ctx.getResultCheckpoint(),
+  destructiveRan: __activation.__destructiveRan,
+  functionName: "wipeBoth",
+  args: __stack.args,
+});
+
+  } finally {
+    __run.stack.release(__stack)
+    if (__functionCompleted) {
+      await callHook(__run, {
+        name: "onFunctionEnd",
+        data: {
+          functionName: "wipeBoth",
+          timeTaken: performance.now() - __funcStartTime
+        }
+      })
+    }
+  }
+}
+export const wipeBoth = __AgencyFunction.create({
+  name: "wipeBoth",
+  module: "tryArguments.agency",
+  sourceFile: __sourceFile,
+  fn: __wipeBoth_impl,
+  params: [{
+    name: "a",
+    hasDefault: false,
+    defaultValue: undefined,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
+  }, {
+    name: "b",
+    hasDefault: false,
+    defaultValue: undefined,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
+  }],
+  toolDefinition: {
+    name: "wipeBoth",
+    description: "No description provided.",
+    schema: z.object({"a": z.number(), "b": z.number(), })
+  },
+  exported: false,
+  markers: {
+    destructive: true
+  }
+}, __toolRegistry);
+//  Both the tried call and its second argument are destructive. Only the
+//  tried call's step carries the destructiveRan option.
 async function __twoArguments_impl(__run: __Run) {
   const __setupData = setupFunction(__run);
   const __stack = __setupData.stack;
@@ -1123,45 +629,62 @@ if (isAborted(__stack.locals.__hoist_0)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, two, {
-          type: "positional",
-          args: []
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "twoArguments",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0],
-          isArgument: true
-        });
+try {
+          __stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, wipe, {
+            type: "positional",
+            args: [2]
+          }), {
+            checkpoint: __run.ctx.getResultCheckpoint(),
+            functionName: "twoArguments",
+            args: __stack.args
+          }, {
+            earlier: [__stack.locals.__hoist_0],
+            isArgument: true
+          });
 if (hasInterrupts(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1)
-          return;
-        }
+            runner.halt(__stack.locals.__hoist_1)
+            return;
+          }
 if (isAborted(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1.carryThrough(__run.log, __stack, "twoArguments"))
-          return;
+            runner.halt(__stack.locals.__hoist_1.carryThrough(__run.log, __stack, "twoArguments"))
+            return;
+          }
+        } catch (__error) {
+          if (!(__error instanceof RunControlSignal)) {
+            __activation.__destructiveRan = true;
+          }
+          throw __error
         }
+__activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.__hoist_1) ? (__self.__hoist_1.destructiveRan) : (true));
       });
       await runner.step(3, __run, async (runner, __run) => {
-__stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, add, {
-          type: "positional",
-          args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "twoArguments",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
-        });
+try {
+          __stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wipeBoth, {
+            type: "positional",
+            args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
+          }), {
+            checkpoint: __run.ctx.getResultCheckpoint(),
+            functionName: "twoArguments",
+            args: __stack.args,
+            destructiveRan: true
+          }, {
+            earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
+          });
 if (hasInterrupts(__stack.locals.r)) {
-          runner.halt(__stack.locals.r)
-          return;
-        }
+            runner.halt(__stack.locals.r)
+            return;
+          }
 if (isAborted(__stack.locals.r)) {
-          runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "twoArguments"))
-          return;
+            runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "twoArguments"))
+            return;
+          }
+        } catch (__error) {
+          if (!(__error instanceof RunControlSignal)) {
+            __activation.__destructiveRan = true;
+          }
+          throw __error
         }
+__activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.r) ? (__self.r.destructiveRan) : (true));
       });
       await runner.step(4, __run, async (runner, __run) => {
 __functionCompleted = true;
@@ -1245,1343 +768,7 @@ export const twoArguments = __AgencyFunction.create({
   },
   exported: false
 }, __toolRegistry);
-async function __nested_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "nested", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "nested", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "nested",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, titleFor, {
-          type: "positional",
-          args: [`x`]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "nested",
-          args: __stack.args
-        }, {
-          earlier: [],
-          isArgument: true
-        });
-if (hasInterrupts(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0)
-          return;
-        }
-if (isAborted(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0.carryThrough(__run.log, __stack, "nested"))
-          return;
-        }
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, wrap, {
-          type: "positional",
-          args: [__stack.locals.__hoist_0.value]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "nested",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0],
-          isArgument: true
-        });
-if (hasInterrupts(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1)
-          return;
-        }
-if (isAborted(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1.carryThrough(__run.log, __stack, "nested"))
-          return;
-        }
-      });
-      await runner.step(3, __run, async (runner, __run) => {
-__stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wrap, {
-          type: "positional",
-          args: [__stack.locals.__hoist_1.value]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "nested",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
-        });
-if (hasInterrupts(__stack.locals.r)) {
-          runner.halt(__stack.locals.r)
-          return;
-        }
-if (isAborted(__stack.locals.r)) {
-          runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "nested"))
-          return;
-        }
-      });
-      await runner.step(4, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.r)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "nested");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "nested" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "nested",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "nested",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "nested",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const nested = __AgencyFunction.create({
-  name: "nested",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __nested_impl,
-  params: [],
-  toolDefinition: {
-    name: "nested",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
-async function __withFallback_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "withFallback", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "withFallback", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "withFallback",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, one, {
-          type: "positional",
-          args: []
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "withFallback",
-          args: __stack.args
-        }, {
-          earlier: [],
-          isArgument: true
-        });
-if (hasInterrupts(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0)
-          return;
-        }
-if (isAborted(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0.carryThrough(__run.log, __stack, "withFallback"))
-          return;
-        }
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, two, {
-          type: "positional",
-          args: []
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "withFallback",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0],
-          isArgument: true
-        });
-if (hasInterrupts(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1)
-          return;
-        }
-if (isAborted(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1.carryThrough(__run.log, __stack, "withFallback"))
-          return;
-        }
-      });
-      await runner.step(3, __run, async (runner, __run) => {
-__stack.locals.r = await __catchResult(await __tryCall(__run.log, async () => await __call(__run, add, {
-          type: "positional",
-          args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "withFallback",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
-        }), async () => {
-          return 0;
-        });
-if (hasInterrupts(__stack.locals.r)) {
-          runner.halt(__stack.locals.r)
-          return;
-        }
-if (isAborted(__stack.locals.r)) {
-          runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "withFallback"))
-          return;
-        }
-      });
-      await runner.step(4, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.r)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "withFallback");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "withFallback" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "withFallback",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "withFallback",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "withFallback",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const withFallback = __AgencyFunction.create({
-  name: "withFallback",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __withFallback_impl,
-  params: [],
-  toolDefinition: {
-    name: "withFallback",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
-async function __underWith_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "underWith", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "underWith", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "underWith",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.handle(1, __run, async (__run: __Run, __data: any) => approve(), async (runner, __run) => {
-await runner.step(0, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, one, {
-            type: "positional",
-            args: []
-          }), {
-            checkpoint: __run.ctx.getResultCheckpoint(),
-            functionName: "underWith",
-            args: __stack.args
-          }, {
-            earlier: [],
-            isArgument: true
-          });
-if (hasInterrupts(__stack.locals.__hoist_0)) {
-            runner.halt(__stack.locals.__hoist_0)
-            return;
-          }
-if (isAborted(__stack.locals.__hoist_0)) {
-            runner.halt(__stack.locals.__hoist_0.carryThrough(__run.log, __stack, "underWith"))
-            return;
-          }
-        });
-await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, two, {
-            type: "positional",
-            args: []
-          }), {
-            checkpoint: __run.ctx.getResultCheckpoint(),
-            functionName: "underWith",
-            args: __stack.args
-          }, {
-            earlier: [__stack.locals.__hoist_0],
-            isArgument: true
-          });
-if (hasInterrupts(__stack.locals.__hoist_1)) {
-            runner.halt(__stack.locals.__hoist_1)
-            return;
-          }
-if (isAborted(__stack.locals.__hoist_1)) {
-            runner.halt(__stack.locals.__hoist_1.carryThrough(__run.log, __stack, "underWith"))
-            return;
-          }
-        });
-await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, add, {
-            type: "positional",
-            args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
-          }), {
-            checkpoint: __run.ctx.getResultCheckpoint(),
-            functionName: "underWith",
-            args: __stack.args
-          }, {
-            earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
-          });
-if (hasInterrupts(__stack.locals.r)) {
-            runner.halt(__stack.locals.r)
-            return;
-          }
-if (isAborted(__stack.locals.r)) {
-            runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "underWith"))
-            return;
-          }
-        });
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.r)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "underWith");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "underWith" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "underWith",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "underWith",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "underWith",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const underWith = __AgencyFunction.create({
-  name: "underWith",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __underWith_impl,
-  params: [],
-  toolDefinition: {
-    name: "underWith",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
-async function __destructiveArgument_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "destructiveArgument", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "destructiveArgument", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "destructiveArgument",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-try {
-          __stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, wipe, {
-            type: "positional",
-            args: [`x`]
-          }), {
-            checkpoint: __run.ctx.getResultCheckpoint(),
-            functionName: "destructiveArgument",
-            args: __stack.args
-          }, {
-            earlier: [],
-            isArgument: true
-          });
-if (hasInterrupts(__stack.locals.__hoist_0)) {
-            runner.halt(__stack.locals.__hoist_0)
-            return;
-          }
-if (isAborted(__stack.locals.__hoist_0)) {
-            runner.halt(__stack.locals.__hoist_0.carryThrough(__run.log, __stack, "destructiveArgument"))
-            return;
-          }
-        } catch (__error) {
-          if (!(__error instanceof RunControlSignal)) {
-            __activation.__destructiveRan = true;
-          }
-          throw __error
-        }
-__activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.__hoist_0) ? (__self.__hoist_0.destructiveRan) : (true));
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wrap, {
-          type: "positional",
-          args: [__stack.locals.__hoist_0.value]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "destructiveArgument",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0]
-        });
-if (hasInterrupts(__stack.locals.r)) {
-          runner.halt(__stack.locals.r)
-          return;
-        }
-if (isAborted(__stack.locals.r)) {
-          runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "destructiveArgument"))
-          return;
-        }
-      });
-      await runner.step(3, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.r)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "destructiveArgument");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "destructiveArgument" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "destructiveArgument",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "destructiveArgument",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "destructiveArgument",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const destructiveArgument = __AgencyFunction.create({
-  name: "destructiveArgument",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __destructiveArgument_impl,
-  params: [],
-  toolDefinition: {
-    name: "destructiveArgument",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
-async function __destructiveCallee_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "destructiveCallee", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "destructiveCallee", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "destructiveCallee",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, wrap, {
-          type: "positional",
-          args: [`x`]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "destructiveCallee",
-          args: __stack.args
-        }, {
-          earlier: [],
-          isArgument: true
-        });
-if (hasInterrupts(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0)
-          return;
-        }
-if (isAborted(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0.carryThrough(__run.log, __stack, "destructiveCallee"))
-          return;
-        }
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-try {
-          __stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wipe, {
-            type: "positional",
-            args: [__stack.locals.__hoist_0.value]
-          }), {
-            checkpoint: __run.ctx.getResultCheckpoint(),
-            functionName: "destructiveCallee",
-            args: __stack.args,
-            destructiveRan: true
-          }, {
-            earlier: [__stack.locals.__hoist_0]
-          });
-if (hasInterrupts(__stack.locals.r)) {
-            runner.halt(__stack.locals.r)
-            return;
-          }
-if (isAborted(__stack.locals.r)) {
-            runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "destructiveCallee"))
-            return;
-          }
-        } catch (__error) {
-          if (!(__error instanceof RunControlSignal)) {
-            __activation.__destructiveRan = true;
-          }
-          throw __error
-        }
-__activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.r) ? (__self.r.destructiveRan) : (true));
-      });
-      await runner.step(3, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.r)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "destructiveCallee");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "destructiveCallee" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "destructiveCallee",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "destructiveCallee",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "destructiveCallee",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const destructiveCallee = __AgencyFunction.create({
-  name: "destructiveCallee",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __destructiveCallee_impl,
-  params: [],
-  toolDefinition: {
-    name: "destructiveCallee",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
-async function __triedLlm_impl(__run: __Run, topic: string) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "triedLlm", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __stack.args["topic"] = topic;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["topic"]);
-  if (__overridden !== undefined) {
-    topic = __stack.args["topic"];
-  }
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "triedLlm", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "triedLlm",
-            args: {
-              topic: topic
-            },
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, titleFor, {
-          type: "positional",
-          args: [__stack.args.topic]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "triedLlm",
-          args: __stack.args
-        }, {
-          earlier: [],
-          isArgument: true
-        });
-if (hasInterrupts(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0)
-          return;
-        }
-if (isAborted(__stack.locals.__hoist_0)) {
-          runner.halt(__stack.locals.__hoist_0.carryThrough(__run.log, __stack, "triedLlm"))
-          return;
-        }
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, toolsFor, {
-          type: "positional",
-          args: [__stack.args.topic]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "triedLlm",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0],
-          isArgument: true
-        });
-if (hasInterrupts(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1)
-          return;
-        }
-if (isAborted(__stack.locals.__hoist_1)) {
-          runner.halt(__stack.locals.__hoist_1.carryThrough(__run.log, __stack, "triedLlm"))
-          return;
-        }
-      });
-      await runner.step(3, __run, async (runner, __run) => {
-__stack.locals.reply = await __tryCall(__run.log, async () => {
-          __activation.__removedTools = __activation.__removedTools || [];
-__stack.locals.__promptVar = await runPrompt(__run, {
-            prompt: `Write about ${__stack.locals.__hoist_0.value}`,
-            messages: __run.threads.getOrCreateActive(),
-            clientConfig: {
-              "tools": __stack.locals.__hoist_1.value
-            },
-            draftSchema: z.union([z.object({ __type: z.literal("resultType"), success: z.literal(true), value: z.any() }), z.object({ __type: z.literal("resultType"), success: z.literal(false), error: z.string(), data: z.record(z.any()) })]),
-            maxToolCallRounds: 10,
-            removedTools: __activation.__removedTools,
-            destructiveSink: __activation,
-            checkpointInfo: runner.getCheckpointInfo()
-          });
-if (hasInterrupts(__stack.locals.__promptVar)) {
-            return __stack.locals.__promptVar;
-          }
-          return __stack.locals.__promptVar;
-        }, {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "triedLlm",
-          args: __stack.args
-        }, {
-          earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
-        });
-if (hasInterrupts(__stack.locals.reply)) {
-          runner.halt(__stack.locals.reply)
-          return;
-        }
-if (isAborted(__stack.locals.reply)) {
-          runner.halt(__stack.locals.reply.carryThrough(__run.log, __stack, "triedLlm"))
-          return;
-        }
-      });
-      await runner.step(4, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.reply)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "triedLlm");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "triedLlm" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "triedLlm",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "triedLlm",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "triedLlm",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const triedLlm = __AgencyFunction.create({
-  name: "triedLlm",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __triedLlm_impl,
-  params: [{
-    name: "topic",
-    hasDefault: false,
-    defaultValue: undefined,
-    variadic: false,
-    isFunctionTyped: false,
-    acceptsResult: false
-  }],
-  toolDefinition: {
-    name: "triedLlm",
-    description: "No description provided.",
-    schema: z.object({"topic": z.string(), })
-  },
-  exported: false
-}, __toolRegistry);
-async function __noArgumentCalls_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "noArgumentCalls", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "noArgumentCalls", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "noArgumentCalls",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, add, {
-          type: "positional",
-          args: [1, 2]
-        }), {
-          checkpoint: __run.ctx.getResultCheckpoint(),
-          functionName: "noArgumentCalls",
-          args: __stack.args
-        });
-if (hasInterrupts(__stack.locals.r)) {
-          runner.halt(__stack.locals.r)
-          return;
-        }
-if (isAborted(__stack.locals.r)) {
-          runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "noArgumentCalls"))
-          return;
-        }
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.r)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "noArgumentCalls");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "noArgumentCalls" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "noArgumentCalls",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "noArgumentCalls",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "noArgumentCalls",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const noArgumentCalls = __AgencyFunction.create({
-  name: "noArgumentCalls",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __noArgumentCalls_impl,
-  params: [],
-  toolDefinition: {
-    name: "noArgumentCalls",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
-async function __noArgumentCallsUnderWith_impl(__run: __Run) {
-  const __setupData = setupFunction(__run);
-  const __stack = __setupData.stack;
-const __step = __setupData.step;
-const __self = __setupData.self;
-const __activation = __self;
-const __ctx = __run.ctx;
-let __forked;
-let __functionCompleted = false;
-  claimFrameForScope(__stack, "noArgumentCallsUnderWith", "tryArguments.agency", __run.log);
-  if (!__run.globals.isInitialized("tryArguments.agency")) {
-    await __initializeGlobals(__run)
-  }
-  let __funcStartTime: number = performance.now();
-  __takeArgOverrides(__ctx, __stack, [])
-  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "tryArguments.agency", scopeName: "noArgumentCallsUnderWith", stack: __run.stack, threads: __setupData.threads });
-  try {
-    await __withChildRun(__run, {
-      ctx: __ctx,
-      stack: __setupData.stateStack,
-      threads: __setupData.threads
-    }, "its body", async (__run) => {
-      await runner.hook(0, __run, async (__run) => {
-__activation.__destructiveRan = __activation.__destructiveRan ?? false;
-await callHook(__run, {
-          name: "onFunctionStart",
-          data: {
-            functionName: "noArgumentCallsUnderWith",
-            args: {},
-            moduleId: "tryArguments.agency"
-          }
-        })
-      });
-      await runner.handle(1, __run, async (__run: __Run, __data: any) => approve(), async (runner, __run) => {
-await runner.step(0, __run, async (runner, __run) => {
-__stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, add, {
-            type: "positional",
-            args: [1, 2]
-          }), {
-            checkpoint: __run.ctx.getResultCheckpoint(),
-            functionName: "noArgumentCallsUnderWith",
-            args: __stack.args
-          });
-if (hasInterrupts(__stack.locals.r)) {
-            runner.halt(__stack.locals.r)
-            return;
-          }
-if (isAborted(__stack.locals.r)) {
-            runner.halt(__stack.locals.r.carryThrough(__run.log, __stack, "noArgumentCallsUnderWith"))
-            return;
-          }
-        });
-      });
-      await runner.step(2, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(__stack.locals.r)
-return;
-      });
-    })
-    if (runner.halted) {
-      if (isFailure(runner.haltResult)) {
-        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
-      }
-      return runner.haltResult;
-    }
-  } catch (__error) {
-    if (__error instanceof RunControlSignal) {
-  throw __error;
-}
-// All aborts — cancellations (Esc / abort) AND guard trips — are now a single
-// AgencyAbort carrying an AbortCause, and must propagate untouched. The owning
-// guard's `try` converts its own guardTrip; every other abort unwinds. One
-// rung replaces the old GuardExceededError + isAbortError ladder. Converting
-// any abort to a Failure here would (a) hide a guard trip so the block appears
-// to succeed over budget, and (b) let a cancel limp onward / surface as a
-// logged ERROR the REPL can't recognize. See lib/runtime/errors.ts (§5).
-if (__error instanceof AgencyAbort) {
-  // An abort stopped this function. It does not throw past its own frame:
-  // it RETURNS an AbortedResult — a marker plus this frame's saved draft,
-  // if it saved one. The caller's post-call check spots the marker and
-  // stops too, so the abort travels up the stack as a plain value, the
-  // same way interrupts do. See lib/runtime/abortedResult.ts.
-  return AbortedResult.fromError(__run.log, __error, __stack, "noArgumentCallsUnderWith");
-}
-// Surface the underlying exception via logger + statelog before
-// converting to a Failure. Without this, a caller that doesn't
-// inspect the result (the common case for void side-effect calls)
-// silently loses the error — a debugging nightmare. See the
-// recordAlwaysScoped bug debugged in
-// https://ampcode.com/threads/T-019e7a3a-edfa-74d6-917a-255c31bf8491.
-{
-  const __errMsg = __error instanceof Error ? __error.message : String(__error);
-  const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
-  const __log = __createLogger(__ctx.logLevel);
-  __log.error("Function " + "noArgumentCallsUnderWith" + " threw an exception (converted to Failure): " + __errMsg);
-  if (__errStack) __log.error(__errStack);
-  __run.log?.error?.({
-    errorType: "runtimeError",
-    message: __errMsg,
-    functionName: "noArgumentCallsUnderWith",
-  });
-}
-return runtimeFailure(__error, {
-  checkpoint: __run.ctx.getResultCheckpoint(),
-  destructiveRan: __activation.__destructiveRan,
-  functionName: "noArgumentCallsUnderWith",
-  args: __stack.args,
-});
-
-  } finally {
-    __run.stack.release(__stack)
-    if (__functionCompleted) {
-      await callHook(__run, {
-        name: "onFunctionEnd",
-        data: {
-          functionName: "noArgumentCallsUnderWith",
-          timeTaken: performance.now() - __funcStartTime
-        }
-      })
-    }
-  }
-}
-export const noArgumentCallsUnderWith = __AgencyFunction.create({
-  name: "noArgumentCallsUnderWith",
-  module: "tryArguments.agency",
-  sourceFile: __sourceFile,
-  fn: __noArgumentCallsUnderWith_impl,
-  params: [],
-  toolDefinition: {
-    name: "noArgumentCallsUnderWith",
-    description: "No description provided.",
-    schema: z.object({})
-  },
-  exported: false
-}, __toolRegistry);
+//  A node passes no failure options.
 graph.node("main", async (__state: GraphState) => {
   const __setupData = setupNode({
     state: __state
@@ -2631,41 +818,57 @@ if (isAborted(__stack.locals.__hoist_0)) {
           }
         });
         await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, two, {
-            type: "positional",
-            args: []
-          }), undefined, {
-            earlier: [__stack.locals.__hoist_0],
-            isArgument: true
-          });
+try {
+            __stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, wipe, {
+              type: "positional",
+              args: [2]
+            }), undefined, {
+              earlier: [__stack.locals.__hoist_0],
+              isArgument: true
+            });
 if (hasInterrupts(__stack.locals.__hoist_1)) {
-            runner.halt({
-              ...__state,
-              data: __stack.locals.__hoist_1
-            })
-            return;
-          }
+              runner.halt({
+                ...__state,
+                data: __stack.locals.__hoist_1
+              })
+              return;
+            }
 if (isAborted(__stack.locals.__hoist_1)) {
-            throw __stack.locals.__hoist_1.toError()
+              throw __stack.locals.__hoist_1.toError()
+            }
+          } catch (__error) {
+            if (!(__error instanceof RunControlSignal)) {
+              __activation.__destructiveRan = true;
+            }
+            throw __error
           }
+__activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.__hoist_1) ? (__self.__hoist_1.destructiveRan) : (true));
         });
         await runner.step(3, __run, async (runner, __run) => {
-__stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, add, {
-            type: "positional",
-            args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
-          }), undefined, {
-            earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
-          });
+try {
+            __stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wipeBoth, {
+              type: "positional",
+              args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
+            }), undefined, {
+              earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
+            });
 if (hasInterrupts(__stack.locals.r)) {
-            runner.halt({
-              ...__state,
-              data: __stack.locals.r
-            })
-            return;
-          }
+              runner.halt({
+                ...__state,
+                data: __stack.locals.r
+              })
+              return;
+            }
 if (isAborted(__stack.locals.r)) {
-            throw __stack.locals.r.toError()
+              throw __stack.locals.r.toError()
+            }
+          } catch (__error) {
+            if (!(__error instanceof RunControlSignal)) {
+              __activation.__destructiveRan = true;
+            }
+            throw __error
           }
+__activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.r) ? (__self.r.destructiveRan) : (true));
         });
         await runner.step(4, __run, async (runner, __run) => {
 runner.halt({
@@ -2772,4 +975,4 @@ Agent crashed: ${__error.message}`)
   }
 }
 export default graph
-export const __sourceMap = {"tryArguments.agency:titleFor":{"1":{"line":1,"col":2}},"tryArguments.agency:toolsFor":{"1":{"line":5,"col":2}},"tryArguments.agency:wrap":{"1":{"line":9,"col":2}},"tryArguments.agency:add":{"1":{"line":13,"col":2}},"tryArguments.agency:one":{"1":{"line":17,"col":2}},"tryArguments.agency:two":{"1":{"line":21,"col":2}},"tryArguments.agency:wipe":{"1":{"line":25,"col":2}},"tryArguments.agency:twoArguments":{"1":{"line":29,"col":20},"2":{"line":29,"col":27},"3":{"line":29,"col":2},"4":{"line":30,"col":2}},"tryArguments.agency:nested":{"1":{"line":34,"col":26},"2":{"line":34,"col":21},"3":{"line":34,"col":2},"4":{"line":35,"col":2}},"tryArguments.agency:withFallback":{"1":{"line":39,"col":20},"2":{"line":39,"col":27},"3":{"line":39,"col":2},"4":{"line":40,"col":2}},"tryArguments.agency:underWith":{"1":{"line":44,"col":2},"2":{"line":45,"col":2},"1.0":{"line":44,"col":20},"1.1":{"line":44,"col":27},"1.2":{"line":44,"col":2}},"tryArguments.agency:destructiveArgument":{"1":{"line":49,"col":21},"2":{"line":49,"col":2},"3":{"line":50,"col":2}},"tryArguments.agency:destructiveCallee":{"1":{"line":54,"col":21},"2":{"line":54,"col":2},"3":{"line":55,"col":2}},"tryArguments.agency:triedLlm":{"1":{"line":59,"col":39},"2":{"line":59,"col":67},"3":{"line":59,"col":2},"4":{"line":60,"col":2}},"tryArguments.agency:noArgumentCalls":{"1":{"line":64,"col":2},"2":{"line":65,"col":2}},"tryArguments.agency:noArgumentCallsUnderWith":{"1":{"line":69,"col":2},"2":{"line":70,"col":2},"1.0":{"line":69,"col":2}},"tryArguments.agency:main":{"1":{"line":74,"col":20},"2":{"line":74,"col":27},"3":{"line":74,"col":2},"4":{"line":75,"col":2}}};
+export const __sourceMap = {"tryArguments.agency:one":{"1":{"line":1,"col":2}},"tryArguments.agency:wipe":{"1":{"line":5,"col":2}},"tryArguments.agency:wipeBoth":{"1":{"line":9,"col":2}},"tryArguments.agency:twoArguments":{"1":{"line":15,"col":25},"2":{"line":15,"col":32},"3":{"line":15,"col":2},"4":{"line":16,"col":2}},"tryArguments.agency:main":{"1":{"line":21,"col":25},"2":{"line":21,"col":32},"3":{"line":21,"col":2},"4":{"line":22,"col":2}}};

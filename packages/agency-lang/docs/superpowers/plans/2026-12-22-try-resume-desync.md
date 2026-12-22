@@ -2017,6 +2017,8 @@ Where the build differs from the plan as first approved:
 - The behaviour test has five more nodes: `failureOptions`, `handleResumeKeepsHandler`, `forLoopPauseThrowPause`, `secondArgPauses` and `blockSameNamePause`. The unit test for a block argument was removed.
 - The fixture has two more functions, `destructiveArgument` and `destructiveCallee`.
 - `agency test js` has no `--check-capabilities` option, so the agency-js tests ran without it, as CI runs them. The agency tests ran with it.
+- `.gitignore` skips `*.js`, so the two `helpers.js` files of the new tests were added with `git add -f` in a commit of their own.
+- After the PR review the fixture was cut to one function and one node, 977 generated lines in place of 2,775. The function is `try wipeBoth(one(), wipe(2))`, where the tried call and its second argument are both destructive. What the cut functions pinned is covered elsewhere: nested calls, the `catch` form, a `try` with no argument calls, and the `with` rewrite by the unit tests in `hoistCalls.test.ts` and by rows of `try-argument-behaviour`, and a tried `llm` call by `tests/agency-js/try-argument-llm`.
 
 ## Not verified
 

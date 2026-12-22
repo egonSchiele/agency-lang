@@ -85,7 +85,7 @@ Rules:
 - The `tryExpression` slot in `expressionSlots.ts` stays `opaque`. Only `walkTry` reads a `try` operand, and it lifts calls only.
 - An operand that holds a nested interrupt, a checked cast, or another `try` is left whole.
 - A `try` on the left of `catch` gets the same treatment. A `try` on the right of `&&`, `||` or `??` does not.
-- Under `with approve`, `with reject` or `with propagate`, the statement is rewritten inside a `handle` block with the same handler, so every temp stays in the handler's region.
+- Under `with approve`, `with reject` or `with propagate`, the statement is rewritten inside a `handle` block with the same handler, so every temp stays in the handler's region. The rewritten statement is lowered like any other, so a call, a checked cast or a nested interrupt beside the tried call is lifted too, inside the block. The type checker reads the same condition, `rewritesWithStatement`, so it accepts a cast there exactly when the pass lifts it.
 - A lifted argument is handed the same checkpoint, function name and arguments as the tried call, so its failure names the same function. It is handed no `destructiveRan` option. The tried call adds that mark to an argument's failure when the tried call is destructive (`stampTriedCall`), which is the mark the failure had when the operand was one expression.
 - `walkNodes` visits `argumentTemps`, which is how the scope resolver finds those references.
 - `try async f()` is refused before the pass (AG1026).

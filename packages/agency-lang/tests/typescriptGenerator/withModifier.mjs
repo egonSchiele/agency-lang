@@ -383,7 +383,41 @@ if (isAborted(__stack.locals.result)) {
             }
           });
         });
-        await runner.step(2, __run, async (runner, __run) => {
+        await runner.handle(2, __run, async (__run: __Run, __data: any) => reject(), async (runner, __run) => {
+await runner.step(0, __run, async (runner, __run) => {
+__stack.locals.__hoist_0 = await __call(__run, foo, {
+              type: "positional",
+              args: []
+            });
+if (hasInterrupts(__stack.locals.__hoist_0)) {
+              runner.halt({
+                ...__state,
+                data: __stack.locals.__hoist_0
+              })
+              return;
+            }
+if (isAborted(__stack.locals.__hoist_0)) {
+              throw __stack.locals.__hoist_0.toError()
+            }
+          });
+await runner.step(1, __run, async (runner, __run) => {
+const __funcResult = await __call(__run, print, {
+              type: "positional",
+              args: [__stack.locals.__hoist_0]
+            });
+if (hasInterrupts(__funcResult)) {
+              runner.halt({
+                ...__state,
+                data: __funcResult
+              })
+              return;
+            }
+if (isAborted(__funcResult)) {
+              throw __funcResult.toError()
+            }
+          });
+        });
+        await runner.step(3, __run, async (runner, __run) => {
 runner.halt({
             messages: __run.threads,
             data: __stack.locals.result
@@ -392,7 +426,7 @@ return;
         });
       })
       if (runner.halted) return runner.haltResult;
-      await runner.hook(3, __run, async (__run) => {
+      await runner.hook(4, __run, async (__run) => {
 await callHook(__run, {
           name: "onNodeEnd",
           data: {
@@ -488,4 +522,4 @@ Agent crashed: ${__error.message}`)
   }
 }
 export default graph
-export const __sourceMap = {"withModifier.agency:foo":{"1":{"line":1,"col":2}},"withModifier.agency:main":{"1":{"line":5,"col":2},"2":{"line":6,"col":2},"1.0":{"line":5,"col":2}}};
+export const __sourceMap = {"withModifier.agency:foo":{"1":{"line":1,"col":2}},"withModifier.agency:main":{"1":{"line":5,"col":2},"2":{"line":6,"col":2},"3":{"line":7,"col":2},"1.0":{"line":5,"col":2},"2.0":{"line":6,"col":8}}};

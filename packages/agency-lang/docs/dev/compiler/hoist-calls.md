@@ -44,7 +44,8 @@ The full position analysis lives in the header comment of `lib/utils/expressionS
 | a `!` parameter check | not the pass's job: the check runs inside the function's step 0 | the check is emitted by codegen, not written in the source, so no statement exists to lift; step 0 runs once and a resume skips it. See the "step 0" section of `docs/dev/language/validation-annotations.md` |
 | pipe stages | opaque | already memoized per step and failure-gated |
 | pipe input | hoist | evaluated inline at statement level, outside the memoization |
-| `with`/`static` wrapped statements | opaque, except a `with` statement that holds the `?` operator or a tried call with a call in its arguments, which is rewritten inside a `handle` block with the same handler | hoisting out would cross the approval region; the slot holds exactly one statement. `rewritesWithStatement` in `hoistCalls.ts` decides, and `hoistPositions.ts` calls it |
+| a statement under `with approve`, `with reject` or `with propagate` | lowered like any other statement. One resulting statement keeps the `with`. More than one go in a `handle` block with the same handler | a `with` holds exactly one statement, and a temp outside it would run outside the handler the author wrote. See "A statement under `with`" below |
+| `static` wrapped statements | opaque | `static` belongs to init-topsort |
 | handler functions (`with (data) { }`) | never touched | a handler never pauses (the runtime refuses it), so no replay can re-run a call there; and handlers are safety infrastructure |
 | lifted block bodies (comprehensions, fork branches, `as x { }` blocks) | hoisted within, never across | they own their frame; a temp crossing out would change per-item evaluation to once |
 | module-level initializers | never touched | init-topsort owns them; they cannot pause |
@@ -85,14 +86,41 @@ Rules:
 - The `tryExpression` slot in `expressionSlots.ts` stays `opaque`. Only `walkTry` reads a `try` operand, and it lifts calls only.
 - An operand that holds a nested interrupt, a checked cast, or another `try` is left whole.
 - A `try` on the left of `catch` gets the same treatment. A `try` on the right of `&&`, `||` or `??` does not.
-- Under `with approve`, `with reject` or `with propagate`, the statement is rewritten inside a `handle` block with the same handler, so every temp stays in the handler's region. The rewritten statement is lowered like any other, so a call, a checked cast or a nested interrupt beside the tried call is lifted too, inside the block. The type checker reads the same condition, `rewritesWithStatement`, so it accepts a cast there exactly when the pass lifts it.
+- Under `with approve`, `with reject` or `with propagate`, the temps and the tried call go in a `handle` block with the same handler, as for any statement under `with`.
 - A lifted argument is handed the same checkpoint, function name and arguments as the tried call, so its failure names the same function. It is handed no `destructiveRan` option. The tried call adds that mark to an argument's failure when the tried call is destructive (`stampTriedCall`), which is the mark the failure had when the operand was one expression.
 - `walkNodes` visits `argumentTemps`, which is how the scope resolver finds those references.
 - `try async f()` is refused before the pass (AG1026).
 
+## A statement under `with`
+
+```agency
+const n = gatedN(inc(1), 2) with propagate
+```
+
+compiles as if this had been written:
+
+```agency
+handle {
+  const __hoist_0 = inc(1)
+  const n = gatedN(__hoist_0, 2)
+} with propagate
+```
+
+The `withModifier` case of `rewriteStatement` lowers the inner statement with the function it uses for every statement.
+
+Rules:
+
+- One resulting statement stays under the `with`. A statement with nothing to lift compiles to the same code as before, and a call in a block body is lifted inside the block.
+- More than one go in a `handle` block. The handler is registered before the first of them runs, and again on a resume that skips the finished ones (`Runner.handle`).
+- `hoistPositions.ts` has no rule for `with`: a position is liftable under `with` exactly when it is liftable without it. So a checked cast or a nested interrupt in an argument is lifted, inside the handler.
+- A `with` statement at the top level of a file is not touched. The pass enters only function and node bodies.
+- An `async` call under `with` is lowered before this pass, which puts the statements it moves in a `handle` block of its own. See `docs/dev/runtime/async.md`.
+
+`tests/agency/handlers/with-modifier-argument.agency` covers the three builtins with an interrupt from the argument and from the outer call.
+
 ## The tripwire
 
-Residual shapes the pass does not cover can still desync. There are four of them. Calls nested inside opaque positions, meaning short-circuit right sides, catch fallbacks, a `try` used as an argument of another call, a `try` operand that holds a nested interrupt, a checked cast or another `try`, and with-modified statements the pass does not rewrite. Block bodies nested inside opaque expressions. Mid-chain method calls inside a hoisted access chain: the chain BASE and every argument hoist, so what remains is a later chain segment re-running an earlier method call. Finally, one hole the expressionSlots refactor DISCOVERED in the original pass and preserved for behavior identity: bare expression statements, such as the parsed form of `print(...) + greet`. Closing it is a deliberate follow-up with its own fixtures, not a refactor side effect. Those now fail loudly instead of corrupting silently: every frame is stamped with its owner's scope name at CLAIM time, and a mismatched claim throws
+Residual shapes the pass does not cover can still desync. There are four of them. Calls nested inside opaque positions, meaning short-circuit right sides, catch fallbacks, a `try` used as an argument of another call, and a `try` operand that holds a nested interrupt, a checked cast or another `try`. Block bodies nested inside opaque expressions. Mid-chain method calls inside a hoisted access chain: the chain BASE and every argument hoist, so what remains is a later chain segment re-running an earlier method call. Finally, one hole the expressionSlots refactor DISCOVERED in the original pass and preserved for behavior identity: bare expression statements, such as the parsed form of `print(...) + greet`. Closing it is a deliberate follow-up with its own fixtures, not a refactor side effect. Those now fail loudly instead of corrupting silently: every frame is stamped with its owner's scope name at CLAIM time, and a mismatched claim throws
 
 ```
 Resume desync: function "X" tried to claim the saved state of "Y".

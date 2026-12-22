@@ -18,6 +18,11 @@ const PROGRAMS: [string, string][] = [
   ["a pipe stage", "const r = a |> use(target())"],
   ["a statement under with", "use(target()) with approve"],
   ["an unwrap under with", "const r = use(target())? with approve"],
+  [
+    "a call beside a tried call under with",
+    "const r = pair(target(), try use(other(a))) with approve",
+  ],
+  ["an argument of a tried call under with", "const r = try use(target()) with approve"],
   ["a bare unwrap statement", "use(target())?"],
   ["an if statement body", "if (a) {\n    const r = use(target())\n  }"],
   ["a block body the pass reaches", "const r = map(a) as x {\n    return use(target())\n  }"],

@@ -1,0 +1,39 @@
+import { note } from "./helpers.js"
+
+effect test::gate {}
+
+def gatedTool(): string {
+  """
+  A tool that asks before it answers.
+  """
+  raise test::gate("ok?", {})
+  return "tool result"
+}
+
+def topic(): string {
+  note("topic ran")
+  return "the tool"
+}
+
+def toolList(): any[] {
+  note("toolList ran")
+  return [gatedTool]
+}
+
+def wrap(s: string): string {
+  return "[${s}]"
+}
+
+// An llm call that is itself the argument of a tried call. The lifted
+// argument must still compile as an llm call and hand back its text.
+export node llmAsArgument() {
+  const r = try wrap(llm("Say hi."))
+  return r
+}
+
+// A tried llm call whose prompt and tools both come from calls. The model
+// calls gatedTool, which pauses the run inside the tool loop.
+export node triedLlm() {
+  const reply = try llm("Call ${topic()}.", { tools: toolList() })
+  return reply
+}

@@ -438,6 +438,8 @@ export function* walkNodes(
       // which exists because free-name analysis (template hygiene) is
       // only as complete as this descent.
       yield* walkNodes([node.call as AgencyNode], [...ancestors, node], scopes);
+      // The temps the hoist pass lifted this try's arguments into.
+      yield* walkNodes(node.argumentTemps ?? [], [...ancestors, node], scopes);
     } else if (node.type === "splice") {
       // `$( gen(...) )` — the generator call is HOST code, unlike a code
       // literal's quoted body. Splice eligibility reads the callee and the

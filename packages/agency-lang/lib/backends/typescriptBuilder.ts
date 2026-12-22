@@ -1532,8 +1532,10 @@ export class TypeScriptBuilder {
       // (a JS extern that raises rather than returning a failure), the
       // failure __tryCall constructs must carry destructiveRan. A callee
       // that RETURNS a failure is passed through unchanged and stamped by
-      // the caller-side outcome flip instead.
+      // the caller-side outcome flip instead. A lifted argument sets no
+      // mark of its own: the tried call's __tryCall adds this one.
       if (
+        !node.isArgument &&
         node.call.type === "functionCall" &&
         this.compilationUnit.destructiveFunctions[node.call.functionName]
       ) {
@@ -1541,7 +1543,33 @@ export class TypeScriptBuilder {
       }
       args.push(ts.obj(opts));
     }
+    const lifted = this.liftedTryArguments(node);
+    if (lifted) {
+      if (scope.type !== "function") {
+        // Only a function passes failure options. Hold their position.
+        args.push(ts.id("undefined"));
+      }
+      args.push(lifted);
+    }
     return ts.await(ts.call(ts.id("__tryCall"), args));
+  }
+
+  /** The fourth argument of `__tryCall`, for a `try` the hoist pass marked
+   *  (`walkTry` in lib/preprocessors/hoistCalls.ts): the temps of the
+   *  argument calls before this one, and whether this call is itself a
+   *  lifted argument. Null for every other `try`. */
+  private liftedTryArguments(node: TryExpression): TsNode | null {
+    const temps = node.argumentTemps ?? [];
+    if (!node.isArgument && temps.length === 0) {
+      return null;
+    }
+    const lifted: Record<string, TsNode> = {
+      earlier: ts.arr(temps.map((temp) => this.processNode(temp))),
+    };
+    if (node.isArgument) {
+      lifted.isArgument = ts.bool(true);
+    }
+    return ts.obj(lifted);
   }
 
   // ------- Class compilation -------

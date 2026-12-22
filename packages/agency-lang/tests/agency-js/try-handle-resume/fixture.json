@@ -1,0 +1,14 @@
+{
+  "triedInHandle": {
+    "reply": {
+      "__type": "resultType",
+      "success": true,
+      "value": 4
+    },
+    "recorded": 7
+  },
+  "plainInHandle": {
+    "reply": 4,
+    "recorded": 7
+  }
+}

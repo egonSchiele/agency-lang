@@ -1,0 +1,47 @@
+effect repro::approval {}
+effect repro::input {}
+
+def inner(text: string): string {
+  raise repro::approval("Allow?", {})
+  return "inner done: ${text}"
+}
+
+def outer(text: string): string {
+  let reply = ""
+  handle {
+    reply = inner(text)
+  } with (intr) {
+    return pass()
+  }
+  return reply
+}
+
+def same(text: string): string {
+  return text
+}
+
+// The argument is a plain value. This resumed correctly before the fix.
+export node loopTry() {
+  while (true) {
+    const text: string = raise repro::input("Next?", {})
+    const r = try outer(text)
+    if (r is success(v)) {
+      return "success: ${v}"
+    } else if (r is failure(e)) {
+      return "failure: ${e}"
+    }
+  }
+}
+
+// The same, with a call in the argument (issue #1506).
+export node loopTryNestedArg() {
+  while (true) {
+    const text: string = raise repro::input("Next?", {})
+    const r = try outer(same(text))
+    if (r is success(v)) {
+      return "success: ${v}"
+    } else if (r is failure(e)) {
+      return "failure: ${e}"
+    }
+  }
+}

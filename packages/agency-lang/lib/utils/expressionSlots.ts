@@ -344,8 +344,10 @@ export function expressionSlots(node: AgencyNode): ExpressionSlot[] {
       return out;
     }
     case "tryExpression":
-      // The whole operand compiles into the __tryCall thunk; moving
-      // anything out moves the error boundary.
+      // Opaque to every generic rewriter: the operand compiles into the
+      // __tryCall thunk, the error boundary of the try. The hoist pass has
+      // a rule of its own for the calls in its arguments (walkTry in
+      // hoistCalls.ts), which keeps each lifted call inside the boundary.
       return [slot(n.call, "opaque", (o, e) => ({ ...o, call: e }) as AgencyNode)];
     case "splice":
       // A splice is NOT a leaf, unlike codeLiteral below. Its expression is

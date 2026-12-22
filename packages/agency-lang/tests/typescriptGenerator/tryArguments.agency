@@ -1,0 +1,24 @@
+def one(): number {
+  return 1
+}
+
+destructive def wipe(n: number): number {
+  return n
+}
+
+destructive def wipeBoth(a: number, b: number): number {
+  return a + b
+}
+
+// Both the tried call and its second argument are destructive. Only the
+// tried call's step carries the destructiveRan option.
+def twoArguments(): Result {
+  const r = try wipeBoth(one(), wipe(2))
+  return r
+}
+
+// A node passes no failure options.
+node main() {
+  const r = try wipeBoth(one(), wipe(2))
+  return r
+}

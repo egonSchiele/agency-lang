@@ -1,0 +1,47 @@
+effect test::gate { n: number }
+
+def deep(n: number): number {
+  raise test::gate("ok?", { n: n })
+  return n + 1
+}
+
+def middle(n: number): number {
+  const v = deep(n)
+  return v * 2
+}
+
+def one(): number {
+  return 1
+}
+
+def costs(): number {
+  return 7
+}
+
+def record(n: number): number {
+  return n
+}
+
+// Issue #1629's shape: a tried call in a handle block pauses, and the node
+// calls two more functions after the block.
+export node triedInHandle() {
+  let reply: Result = success(0)
+  handle {
+    reply = try middle(one())
+  } with (intr) {
+    return pass()
+  }
+  const recorded = record(costs())
+  return { reply: reply, recorded: recorded }
+}
+
+export node plainInHandle() {
+  let reply = 0
+  handle {
+    reply = middle(one())
+  } with (intr) {
+    return pass()
+  }
+  const recorded = record(costs())
+  return { reply: reply, recorded: recorded }
+}

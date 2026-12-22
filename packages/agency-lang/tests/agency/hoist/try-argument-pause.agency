@@ -1,0 +1,25 @@
+// try f(g(x)) where f pauses on an interrupt. The argument call g(x) is its
+// own step, so the resume does not run it again, and f gets its saved frame
+// back. Before issue #1506 was fixed, the resume ran g again and g took f's
+// frame.
+effect mytest::gone { x: number }
+
+def gatekeeper(x: number): number {
+  const ok = interrupt mytest::gone("Let it through?", { x: x })
+  return x + 1
+}
+
+def double(a: number): number {
+  return a * 2
+}
+
+node main() {
+  const r = try gatekeeper(double(2))
+  if (r is success(v)) {
+    return "success: ${v}"
+  }
+  if (r is failure(e)) {
+    return "failure: ${e}"
+  }
+  return "neither"
+}

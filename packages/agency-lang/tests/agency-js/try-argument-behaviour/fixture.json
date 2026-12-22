@@ -1,0 +1,601 @@
+{
+  "thrownInArgumentNode": {
+    "result": {
+      "failure": "thrown in argument",
+      "functionName": "thrownInArgument",
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "boom:thrown in argument"
+    ]
+  },
+  "thrownInArgumentOfNode": {
+    "result": {
+      "failure": "thrown in node",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "boom:thrown in node"
+    ]
+  },
+  "returnedFailureToResultParam": {
+    "result": {
+      "success": "got a failure: returned, not thrown"
+    },
+    "notes": []
+  },
+  "returnedFailureToStringParam": {
+    "result": {
+      "failure": "returned, not thrown",
+      "functionName": "returnsFailureUntyped",
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": false,
+      "skipped": [
+        "takesString"
+      ]
+    },
+    "notes": []
+  },
+  "returnedSuccessToResultParam": {
+    "result": {
+      "success": "got a success"
+    },
+    "notes": []
+  },
+  "firstOfTwoThrows": {
+    "result": {
+      "failure": "first threw",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "boom:first threw"
+    ]
+  },
+  "secondOfTwoThrows": {
+    "result": {
+      "failure": "second threw",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "first ran",
+      "boom:second threw"
+    ]
+  },
+  "twoArguments": {
+    "result": {
+      "success": 3
+    },
+    "notes": [
+      "first ran",
+      "second ran"
+    ]
+  },
+  "nestedThrow": {
+    "result": {
+      "failure": "thrown two deep",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "boom:thrown two deep"
+    ]
+  },
+  "nestedValue": {
+    "result": {
+      "success": "ran: [deep]"
+    },
+    "notes": [
+      "deep",
+      "takesString ran"
+    ]
+  },
+  "insideHandleBlock": {
+    "result": {
+      "success": 11
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "insideRejectingHandleBlock": {
+    "result": {
+      "failure": "interrupt rejected",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": [
+        "add"
+      ]
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "withApprove": {
+    "result": {
+      "success": 11
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "withReject": {
+    "result": {
+      "failure": "interrupt rejected",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": [
+        "add"
+      ]
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "destructiveCalleeArgumentThrowsNode": {
+    "result": {
+      "failure": "argument of a destructive call threw",
+      "functionName": "destructiveCalleeArgumentThrows",
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": true,
+      "skipped": []
+    },
+    "notes": [
+      "boom:argument of a destructive call threw"
+    ]
+  },
+  "insideBlock": {
+    "result": {
+      "success": "ran: [a]"
+    },
+    "notes": [
+      "a",
+      "takesString ran"
+    ]
+  },
+  "lookAlikeArgument": {
+    "result": {
+      "success": "ran"
+    },
+    "notes": [
+      "takesAny ran"
+    ]
+  },
+  "destructiveArgumentNode": {
+    "result": {
+      "failure": "after the wipe",
+      "functionName": "destructiveArgument",
+      "hasCheckpoint": false,
+      "rejected": false,
+      "destructiveRan": true,
+      "skipped": []
+    },
+    "notes": [
+      "wipe ran",
+      "takesString ran"
+    ]
+  },
+  "withApproveCalleeRaises": {
+    "result": {
+      "success": "gatedText: argument ran"
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "withRejectCalleeRaises": {
+    "result": {
+      "failure": "interrupt rejected",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "catchFallback": {
+    "result": 99,
+    "notes": [
+      "boom:caught"
+    ]
+  },
+  "inCondition": {
+    "result": "failure",
+    "notes": [
+      "boom:in condition"
+    ]
+  },
+  "inReturn": {
+    "result": {
+      "success": "ran: [returned]"
+    },
+    "notes": [
+      "returned",
+      "takesString ran"
+    ]
+  },
+  "interruptInArgumentApproved": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "success": 11
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "interruptInArgumentRejected": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "failure": "no",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": [
+        "add"
+      ]
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "interruptInCalleeApproved": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "success": "gatedText: argument ran"
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "interruptInCalleeRejected": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "failure": "no",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "withPropagateArgumentRaisesApproved": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "success": 11
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "withPropagateArgumentRaisesRejected": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "failure": "no",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": [
+        "add"
+      ]
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "withPropagateCalleeRaisesApproved": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "success": "gatedText: argument ran"
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "withPropagateCalleeRaisesRejected": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "failure": "no",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "withPropagateInsideApproveApproved": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "success": "gatedText: argument ran"
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "withPropagateInsideApproveRejected": {
+    "pausedOn": [
+      "test::gate"
+    ],
+    "result": {
+      "failure": "no",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "argument ran"
+    ]
+  },
+  "handleResumeKeepsHandler": {
+    "pauses": [
+      [
+        {
+          "n": 1
+        }
+      ]
+    ],
+    "result": {
+      "failure": "interrupt rejected",
+      "functionName": null,
+      "hasCheckpoint": false,
+      "rejected": true,
+      "destructiveRan": false,
+      "skipped": []
+    },
+    "notes": [
+      "gated ran"
+    ]
+  },
+  "forLoopPauseThrowPause": {
+    "pauses": [
+      [
+        {
+          "n": 0
+        }
+      ],
+      [
+        {
+          "n": 2
+        }
+      ]
+    ],
+    "result": [
+      "ok:10",
+      "fail:boom arg1",
+      "ok:12"
+    ],
+    "notes": [
+      "arg0",
+      "arg1",
+      "arg2"
+    ]
+  },
+  "secondArgPauses": {
+    "pauses": [
+      [
+        {
+          "n": 2
+        }
+      ]
+    ],
+    "result": {
+      "success": 3
+    },
+    "notes": [
+      "first ran",
+      "gated ran"
+    ]
+  },
+  "blockSameNamePause": {
+    "pauses": [
+      [
+        {
+          "n": 1
+        }
+      ],
+      [
+        {
+          "n": 2
+        }
+      ]
+    ],
+    "result": {
+      "success": [
+        1,
+        2
+      ]
+    },
+    "notes": [
+      "outer",
+      "inner 1",
+      "inner 2"
+    ]
+  },
+  "failureOptions": {
+    "plainCalleeDestructiveImportThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "destructive import threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": false,
+      "rejected": false,
+      "functionName": "plainCalleeDestructiveImportThrows",
+      "args": {},
+      "skippedFunctions": [],
+      "hasCheckpoint": false
+    },
+    "plainCalleePlainImportThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "plain import threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": false,
+      "rejected": false,
+      "functionName": "plainCalleePlainImportThrows",
+      "args": {},
+      "skippedFunctions": [],
+      "hasCheckpoint": false
+    },
+    "destructiveCalleePlainImportThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "plain import threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": true,
+      "rejected": false,
+      "functionName": "destructiveCalleePlainImportThrows",
+      "args": {},
+      "skippedFunctions": [],
+      "hasCheckpoint": false
+    },
+    "destructiveCalleeDestructiveImportThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "destructive import threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": true,
+      "rejected": false,
+      "functionName": "destructiveCalleeDestructiveImportThrows",
+      "args": {},
+      "skippedFunctions": [],
+      "hasCheckpoint": false
+    },
+    "plainCalleePlainDefThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "plain def threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": false,
+      "rejected": false,
+      "functionName": "throwsInside",
+      "args": {
+        "message": "plain def threw"
+      },
+      "skippedFunctions": [
+        {
+          "name": "wrap",
+          "param": "s"
+        }
+      ],
+      "hasCheckpoint": false
+    },
+    "plainCalleeDestructiveDefThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "destructive def threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": true,
+      "rejected": false,
+      "functionName": "throwsInsideDestructive",
+      "args": {
+        "message": "destructive def threw"
+      },
+      "skippedFunctions": [
+        {
+          "name": "wrap",
+          "param": "s"
+        }
+      ],
+      "hasCheckpoint": false
+    },
+    "destructiveCalleePlainDefThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "plain def threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": false,
+      "rejected": false,
+      "functionName": "throwsInside",
+      "args": {
+        "message": "plain def threw"
+      },
+      "skippedFunctions": [
+        {
+          "name": "wipe",
+          "param": "name"
+        }
+      ],
+      "hasCheckpoint": false
+    },
+    "destructiveCalleeDestructiveDefThrows": {
+      "__type": "resultType",
+      "success": false,
+      "error": "destructive def threw",
+      "data": {},
+      "neverStarted": false,
+      "destructiveRan": true,
+      "rejected": false,
+      "functionName": "throwsInsideDestructive",
+      "args": {
+        "message": "destructive def threw"
+      },
+      "skippedFunctions": [
+        {
+          "name": "wipe",
+          "param": "name"
+        }
+      ],
+      "hasCheckpoint": false
+    }
+  }
+}

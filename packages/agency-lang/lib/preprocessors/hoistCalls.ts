@@ -58,6 +58,7 @@
 import type { AgencyNode, AgencyProgram } from "../types.js";
 import { bodySlots } from "../utils/bodySlots.js";
 import { createKeyword } from "../types/keyword.js";
+import { handleBlockFor } from "../types/withModifier.js";
 import { chainPieces, hasUnwrap } from "../types/access.js";
 import { resultCheckCall } from "../lowering/patternLowering.js";
 import {
@@ -271,14 +272,7 @@ function rewriteStatement(stmt: any, counter: Counter): AgencyNode[] {
       if (lowered.length === 1) {
         return [{ ...stmt, statement: lowered[0] }];
       }
-      return [
-        {
-          type: "handleBlock",
-          body: lowered,
-          handler: { kind: "functionRef", functionName: stmt.handlerName },
-          loc: stmt.loc,
-        } as unknown as AgencyNode,
-      ];
+      return [handleBlockFor(stmt, lowered)];
     }
     case "staticStatement":
       // Fully opaque; `static` belongs to init-topsort.

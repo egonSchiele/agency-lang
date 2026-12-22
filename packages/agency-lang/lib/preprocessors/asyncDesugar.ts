@@ -19,14 +19,14 @@
  *   }
  *   print(name)
  *
- * Under `with approve`, `with reject` or `with propagate`, the
- * `__async_arg_N` statements go in a `handle` block with the same handler,
- * and the call keeps its `with` inside the arm.
- *
  * which `parallelDesugar` then turns into a `fork`. Because the block is
  * marked `origin: "async"`, that pass also gives the `seq` arm the parent's
  * conversation thread, marks the arm's normal completion, and writes the
  * join check that returns an early `return` from the enclosing function.
+ *
+ * Under `with approve`, `with reject` or `with propagate`, the
+ * `__async_arg_N` statements go in a `handle` block with the same handler,
+ * and the call keeps its `with` inside its arm.
  *
  * Where the join is:
  *   - `let x = async f()`: just before the first later statement that
@@ -54,9 +54,8 @@
  */
 import type { AgencyNode, AgencyProgram, Assignment, Expression, FunctionCall } from "@/types.js";
 import type { ValueAccess } from "@/types/access.js";
-import type { HandleBlock } from "@/types/handleBlock.js";
 import type { ParallelBlock } from "@/types/parallelBlock.js";
-import type { WithModifier } from "@/types/withModifier.js";
+import { handleBlockFor, type WithModifier } from "@/types/withModifier.js";
 import { mapBodies } from "@/utils/mapBodies.js";
 import { expressionSlots } from "@/utils/expressionSlots.js";
 import { walkNodes } from "@/utils/node.js";
@@ -149,13 +148,7 @@ function underTheHandler(stmt: AgencyNode, temps: AgencyNode[]): AgencyNode[] {
   if (stmt.type !== "withModifier" || temps.length === 0) {
     return temps;
   }
-  const block: HandleBlock = {
-    type: "handleBlock",
-    body: temps,
-    handler: { kind: "functionRef", functionName: stmt.handlerName },
-    loc: stmt.loc,
-  };
-  return [block];
+  return [handleBlockFor(stmt, temps)];
 }
 
 /** Lower every `async` statement nested inside `stmt`: in its statement

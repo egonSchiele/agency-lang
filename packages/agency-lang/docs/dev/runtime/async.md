@@ -244,7 +244,7 @@ parallel(shared: true) {
 }
 ```
 
-`underTheHandler` in `asyncDesugar.ts` builds the `handle` block. The author
+`underTheHandler` in `asyncDesugar.ts` builds the `handle` block with `handleBlockFor` (`lib/types/withModifier.ts`), which the hoist pass also uses. The author
 wrote the whole call under the handler, and the snapshot temporaries are part
 of the call, so they run under it. The call keeps its `with` inside arm 0,
 where the handler is on that arm's stack and answers nothing in arm 1.

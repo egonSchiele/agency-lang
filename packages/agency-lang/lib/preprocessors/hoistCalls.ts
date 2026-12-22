@@ -50,9 +50,10 @@
  *
  * Known residuals (tripwire territory, not silent corruption): calls
  * nested inside opaque positions (short-circuit right sides, catch
- * expressions, try operands, `with`/`static` wrappers, mid-chain method
- * calls inside a hoisted chain), and block bodies nested inside opaque
- * expressions.
+ * fallbacks, a `try` operand that holds a nested interrupt, a checked
+ * cast or another `try`, a `with` wrapper the pass does not rewrite,
+ * `static` wrappers, mid-chain method calls inside a hoisted chain), and
+ * block bodies nested inside opaque expressions.
  */
 import type { AgencyNode, AgencyProgram } from "../types.js";
 import { bodySlots } from "../utils/bodySlots.js";
@@ -262,12 +263,13 @@ function rewriteStatement(stmt: any, counter: Counter): AgencyNode[] {
       return [...walked.temps, walked.expr];
     }
     case "withModifier": {
-      // A `with` statement holding the `?` operator is rewritten INSIDE its
-      // handler region: the expansion becomes a `handle` block with the
-      // same builtin handler, so every temp and the guard stay covered by
-      // the approval the author wrote. In a runner scope `with approve`
-      // already compiles to the same runner.handle a block does.
-      if (containsUnwrap(stmt.statement)) {
+      // A `with` statement that holds the `?` operator, or a tried call with
+      // a call in its arguments, is rewritten INSIDE its handler region: the
+      // expansion becomes a `handle` block with the same builtin handler, so
+      // every temp stays covered by the handler the author wrote. In a
+      // runner scope `with approve` already compiles to the same
+      // runner.handle a block does.
+      if (rewritesWithStatement(stmt)) {
         return [
           {
             type: "handleBlock",
@@ -411,6 +413,21 @@ function walk(node: any, counter: Counter, hoistSelf: boolean): Extraction {
     return walkChain(node, counter, hoistSelf);
   }
 
+  if (node.type === "tryExpression") {
+    return walkTry(node, counter);
+  }
+
+  if (
+    node.type === "binOpExpression" &&
+    node.operator === "catch" &&
+    node.left?.type === "tryExpression"
+  ) {
+    // The left side of `catch` is opaque, but a try keeps its own lifted
+    // arguments inside its error boundary, so they may still be lifted.
+    const tried = walkTry(node.left, counter);
+    return { temps: tried.temps, expr: { ...node, left: tried.expr } };
+  }
+
   if (node.type === "castExpression" && node.checked) {
     // A checked cast can run validators that pause, so it is lifted like a call.
     const inner = walkSlots(node, counter, () => true);
@@ -464,6 +481,98 @@ function walk(node: any, counter: Counter, hoistSelf: boolean): Extraction {
     if (inner.expr !== slot.expr) expr = slot.write(expr, inner.expr);
   }
   return { temps, expr };
+}
+
+/** A `try` operand. The tried call stays where it is, and the calls in its
+ *  arguments become temps, each one a `try` of its own that is marked as an
+ *  argument:
+ *
+ *    const r = try outer(same(text))
+ *
+ *    const __hoist_0 = try same(text)        // isArgument
+ *    const r = try outer(__hoist_0.value)    // argumentTemps: [__hoist_0]
+ *
+ *  The runtime wraps what an argument temp holds: `{ thrown: false, value }`,
+ *  or `{ thrown: true, failure }` when the call threw. The tried call, and
+ *  every later argument, is handed the earlier temps and does not run when
+ *  one of them threw, so the failure is the one the original `try` would
+ *  have produced. See docs/dev/compiler/hoist-calls.md.
+ *
+ *  Only calls are lifted. An operand that holds a nested interrupt, a
+ *  checked cast, or another `try` is left whole. */
+function walkTry(node: any, counter: Counter): Extraction {
+  // Number the temps on a copy of the counter, and keep the numbers only
+  // when the operand is rewritten.
+  const trial: Counter = { n: counter.n };
+  const operand = walk(node.call, trial, false);
+  if (operand.temps.length === 0 || !operand.temps.every(isLiftedCall)) {
+    return { temps: [], expr: node };
+  }
+  counter.n = trial.n;
+  const names = operand.temps.map((temp: any) => temp.variableName as string);
+  const temps = operand.temps.map((temp: any, index: number) => {
+    return {
+      ...temp,
+      value: {
+        type: "tryExpression",
+        call: readArgumentValues(temp.value, names),
+        isArgument: true,
+        argumentTemps: argumentRefs(operand.temps.slice(0, index)),
+        loc: temp.loc,
+      },
+    } as AgencyNode;
+  });
+  const tried = {
+    ...node,
+    call: readArgumentValues(operand.expr, names),
+    argumentTemps: argumentRefs(operand.temps),
+  };
+  return { temps, expr: tried };
+}
+
+/** True for `const __hoist_N = <call>`, the one kind of temp walkTry lifts. */
+function isLiftedCall(temp: any): boolean {
+  return temp.type === "assignment" && ["functionCall", "valueAccess"].includes(temp.value?.type);
+}
+
+function argumentRefs(temps: any[]): AgencyNode[] {
+  return temps.map((temp) => {
+    return { type: "variableName", value: temp.variableName, loc: temp.loc } as AgencyNode;
+  });
+}
+
+/** Replace each reference to one of the temps in `names` with a read of
+ *  its `.value`, because the runtime wraps what an argument temp holds.
+ *  The recursion follows expressionSlots, so it never enters a block body,
+ *  where a temp of the same name belongs to the block's own frame. */
+function readArgumentValues(node: any, names: string[]): any {
+  if (!node || typeof node !== "object") {
+    return node;
+  }
+  if (node.type === "variableName" && names.includes(node.value)) {
+    return {
+      type: "valueAccess",
+      base: node,
+      chain: [{ kind: "property", name: "value" }],
+      loc: node.loc,
+    };
+  }
+  return expressionSlots(node).reduce(
+    (owner, slot) => slot.write(owner, readArgumentValues(slot.expr, names)),
+    node,
+  );
+}
+
+/** True when the pass rewrites a `with` statement into a `handle` block:
+ *  it holds the `?` operator, or a tried call with a call in its arguments.
+ *  Read by hoistPositions.ts, which must agree with the pass. */
+export function rewritesWithStatement(stmt: any): boolean {
+  if (containsUnwrap(stmt.statement)) {
+    return true;
+  }
+  return rewriteStatement(stmt.statement, { n: 0 }).some(
+    (node: any) => node.type === "assignment" && node.value?.isArgument === true,
+  );
 }
 
 /** The chain rule: the base and every argument/index/bound hoist; chain

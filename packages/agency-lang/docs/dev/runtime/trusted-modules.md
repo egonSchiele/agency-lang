@@ -35,7 +35,9 @@ trustedModules: [
 
 So the folders a program trusts are worked out from where its compiled file
 is. The working directory is never read, and compiled output holds no folder
-names from the build machine. An entry that is not absolute at run time comes
+names from the build machine. The one exception is a config file outside the
+project, as with `-c`: the path from the compiled file to its folder climbs
+out of the project and names the folders on the way. An entry that is not absolute at run time comes
 from a file an older Agency compiled, and `effectiveTrustedModules` refuses
 it with a message that says to compile again.
 
@@ -45,8 +47,11 @@ config is written to the build manifest. The commands that load a config and
 build a host program pass it: `compile`, `run`, `resume`, `debug`, `test`,
 `serve`, `pack` and `workflow`. A compile that gets a config with a list and
 no folder is refused with one line (`trustedModulesRefusal`). The build
-manifest's config key includes the folder, as a path from the manifest's
-folder, when the config has a list.
+manifest's config key includes a hash of the folder, taken as a path from the
+manifest's folder, when the config has a list (`configKeyInFolder`). The test
+runner's check for one module compiled under two configs uses the same key.
+A splice generator's runner is compiled with the list removed, since a
+generator cannot use a trusted module.
 
 A compile with no output file bakes no list, so its program trusts no
 folders. That is the in-memory compile, which `--agency-only` and `run` in

@@ -139,19 +139,22 @@ export function loadConfig(
  * for on the command line, so the CLI intent is applied again after the merge.
  */
 export function mergeFixtureConfig(base: AgencyConfig, dir: string): AgencyConfig {
-  const fixture = loadConfig(projectTarget(dir));
-  return applyCliFlags({ ...base, ...fixture }, { refuseSplices: base.refuseSplices });
+  return mergeFixture(base, undefined, dir).config;
 }
 
-/** The folder the `sandbox` block of `mergeFixtureConfig(base, dir)` came
- *  from: the fixture's when its own config has the block, and the base
- *  config's otherwise. */
-export function fixtureConfigDir(
+/** `mergeFixtureConfig`, with the folder the merged `sandbox` block came
+ *  from: the fixture's when its own config has the block, and
+ *  `baseConfigDir` otherwise. */
+export function mergeFixture(
+  base: AgencyConfig,
   baseConfigDir: string | undefined,
   dir: string,
-): string | undefined {
+): { config: AgencyConfig; configDir: string | undefined } {
   const fixture = loadConfig(projectTarget(dir));
-  return fixture.sandbox === undefined ? baseConfigDir : path.resolve(dir);
+  return {
+    config: applyCliFlags({ ...base, ...fixture }, { refuseSplices: base.refuseSplices }),
+    configDir: fixture.sandbox === undefined ? baseConfigDir : path.resolve(dir),
+  };
 }
 
 export function readStdin(): Promise<string> {

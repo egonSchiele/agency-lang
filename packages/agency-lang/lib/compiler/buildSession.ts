@@ -49,7 +49,7 @@ import {
   type Freshness,
   type ManifestTracker,
 } from "./manifestTracker.js";
-import { deriveConfigKey, writeFileAtomic } from "./buildManifest.js";
+import { configKeyInFolder, writeFileAtomic } from "./buildManifest.js";
 import { trustedModulesRefusal } from "./trustedModules.js";
 import { moduleIdFor } from "@/config/moduleId.js";
 import { dependencyFingerprint } from "./depFingerprint.js";
@@ -227,7 +227,7 @@ export class BuildSession {
   ): void {
     const withClosures = groups.map((group) => ({
       group,
-      configKey: deriveConfigKey(group.config),
+      configKey: configKeyInFolder(group.config, group.configDir),
       closure: buildCompiledClosure(group.files, group.config),
     }));
 
@@ -254,7 +254,12 @@ export class BuildSession {
       // Each group gets its own tracker (per-group config identity); the
       // test runner passes allowTestImports, which resolves to "always"
       // and the NOOP tracker — no manifest IO, structurally.
-      this.tracker = createManifestTracker(group.config, group.files[0], resolveFreshness(options));
+      this.tracker = createManifestTracker(
+        group.config,
+        group.files[0],
+        resolveFreshness(options),
+        group.configDir,
+      );
       try {
         this.compileManyImpl(group.config, group.files, {
           closure,

@@ -685,7 +685,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
   function addAgencyOnlyOption(cmd: Command) {
     return cmd.option(
       "--agency-only",
-      "Treat the program as untrusted: refuse anything in its imports that is not Agency source (TypeScript/JavaScript, Node built-ins, pkg:: packages, splices, symlinks), so every effect it can perform is an interrupt, and send you every effect your policy does not decide. Add --interactive to be asked",
+      "Treat the program as untrusted: refuse anything in its imports that is not Agency source (TypeScript/JavaScript, Node built-ins, pkg:: packages, splices, symlinks), so every effect it can perform is an interrupt, and send you every effect your policy does not decide. With `agency run`, add --interactive to be asked",
     );
   }
 
@@ -1872,7 +1872,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
         output.document(report);
         if (opts.coverage && !opts.collectOnly) {
           const reportTargets = testFile.length > 0 ? testFile : ["."];
-          await generateReport(config, reportTargets);
+          await generateReport(config, reportTargets, { configDir: getConfigDir() });
         }
         if (report.filesFailed > 0) {
           process.exit(1);
@@ -1919,7 +1919,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
         await testTs(config, testFile, parallel, shard, getConfigDir());
         if (opts.coverage && !opts.collectOnly) {
           const reportTargets = testFile.length > 0 ? testFile : ["."];
-          await generateReport(config, reportTargets);
+          await generateReport(config, reportTargets, { configDir: getConfigDir() });
         }
       },
     );
@@ -1965,6 +1965,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
           html: opts.html,
           threshold: opts.threshold,
           perFileThreshold: opts.perFileThreshold,
+          configDir: getConfigDir(),
         });
         if (!result.passed) process.exit(1);
       },

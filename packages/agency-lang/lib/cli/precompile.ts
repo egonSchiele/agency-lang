@@ -19,7 +19,7 @@ import fs from "fs";
 import path from "path";
 import { AgencyConfig } from "../config/config.js";
 import { hasProjectConfig } from "../config/target.js";
-import { fixtureConfigDir, mergeFixtureConfig } from "./commands.js";
+import { mergeFixture } from "./commands.js";
 import { createBuildSession, type CompileGroup } from "../compiler/buildSession.js";
 import { parseTestFileFull, resolveSourceFile, type FullTestFile } from "../testFormat/schema.js";
 
@@ -100,12 +100,9 @@ export function groupTestSources(
     // lib/cli/test.ts), and the compiled JS must come from that same config.
     const dir = path.dirname(path.resolve(testJsonFile));
     const label = hasProjectConfig(dir) ? dir : BASE_GROUP_LABEL;
-    const config = mergeFixtureConfig(baseConfig, dir);
-
     const group = (groups[label] ??= {
       label,
-      config,
-      configDir: fixtureConfigDir(baseConfigDir, dir),
+      ...mergeFixture(baseConfig, baseConfigDir, dir),
       files: [],
     });
     if (!group.files.includes(sourceFile)) group.files.push(sourceFile);

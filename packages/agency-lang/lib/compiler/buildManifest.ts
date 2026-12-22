@@ -177,6 +177,22 @@ export function deriveConfigKey(config: unknown): string {
   return JSON.stringify(config);
 }
 
+/** A config's identity with the folder its `sandbox.trustedModules` paths
+ *  are read against, which compiled output also depends on. `folder` goes
+ *  in as a hash, so the key never spells a folder name. A config with no
+ *  list, or no folder, keeps `deriveConfigKey`. */
+export function configKeyInFolder(
+  config: { sandbox?: { trustedModules?: unknown[] } },
+  folder: string | undefined,
+): string {
+  const key = deriveConfigKey(config);
+  const hasTrustedModules = (config.sandbox?.trustedModules ?? []).length > 0;
+  if (!hasTrustedModules || folder === undefined) {
+    return key;
+  }
+  return `${key}\n${hashBytes(folder)}`;
+}
+
 // Deliberate near-duplicate of lib/cli/util.ts findRecursively — see the
 // module doc comment (leaf-ness beats reuse here).
 function walkFiles(dir: string, extension: string, skipDirs: string[] = []): string[] {

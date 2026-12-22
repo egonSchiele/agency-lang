@@ -16,7 +16,7 @@ import {
   computeDepsHash,
   computeStdlibHash,
   computeStdlibNamesHash,
-  deriveConfigKey,
+  configKeyInFolder,
   hashFile,
   computeModuleIdsHash,
   isEntryFresh,
@@ -196,18 +196,13 @@ export function createManifestTracker(
   );
 }
 
-/** The config's identity in the manifest. Compiled output also depends on
- *  the folder a `sandbox.trustedModules` path is read against, so a config
- *  with that list adds the folder, as a path from the manifest's folder. */
+/** The config's identity in the manifest. The folder is taken as a path
+ *  from the manifest's folder, so a project that moves keeps its key. */
 function manifestConfigKey(
   config: AgencyConfig,
   manifestDir: string,
   configDir: string | undefined,
 ): string {
-  const key = deriveConfigKey(config);
-  const hasTrustedModules = (config.sandbox?.trustedModules ?? []).length > 0;
-  if (!hasTrustedModules || configDir === undefined) {
-    return key;
-  }
-  return `${key}\n${path.relative(manifestDir, configDir)}`;
+  const fromManifest = configDir === undefined ? undefined : path.relative(manifestDir, configDir);
+  return configKeyInFolder(config, fromManifest);
 }

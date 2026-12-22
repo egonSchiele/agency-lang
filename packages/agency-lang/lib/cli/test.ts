@@ -26,7 +26,7 @@ import {
 import { safeDeleteFile } from "@/utils.js";
 import { AgencyConfig } from "@/config/config.js";
 import path from "path";
-import { fixtureConfigDir, mergeFixtureConfig } from "./commands.js";
+import { mergeFixture, mergeFixtureConfig } from "./commands.js";
 import { compile } from "@/compiler/defaultSession.js";
 import { precompileTestSources } from "./precompile.js";
 import { CompileClosureError } from "../compiler/compileClosure.js";
@@ -1332,11 +1332,11 @@ async function runTsTestDir(
     }
 
     const agencyPath = path.join(dir, agencyFile);
-    const mergedConfig = mergeFixtureConfig(config, dir);
+    const merged = mergeFixture(config, configDir, dir);
     try {
-      compile(mergedConfig, agencyPath, undefined, {
+      compile(merged.config, agencyPath, undefined, {
         allowTestImports: true,
-        configDir: fixtureConfigDir(configDir, dir),
+        configDir: merged.configDir,
       });
     } catch (e) {
       log(color.red(`  ✗ Compilation failed: ${e}`));

@@ -77,6 +77,13 @@ describe("runGenerator", () => {
     expect((result.value.nodes[0] as { functionName?: string }).functionName).toBe("greet");
   }, 60_000);
 
+  it("runs under a config that has a trusted modules list", () => {
+    const { splice, generator } = generatorReturning(`  return [| 1 + 2 |]`);
+    const config = { sandbox: { trustedModules: [{ source: "src", compiled: "dist" }] } };
+    const result = runGenerator(splice, generator, dir, { config });
+    expect(result.ok).toBe(true);
+  }, 60_000);
+
   it("brings back an expression fragment", () => {
     const { splice, generator } = generatorReturning(`  return [| 1 + 2 |]`);
     const result = runGenerator(splice, generator, dir);

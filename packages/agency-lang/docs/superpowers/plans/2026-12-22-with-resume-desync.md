@@ -345,19 +345,40 @@ No shipped module and no fixture has an `async` call with an argument under `wit
 
 ## Appendix: for a separate issue
 
-Found while testing. Not caused or changed by this PR, and independent of `with` and `async`.
+Found while testing. Not caused by this PR, and independent of `with` and `async`.
 
-**A checked cast whose validator pauses, followed by a `fork`, fails on resume.** With `isPositive` raising an interrupt before it checks, and `@validate(isPositive) type Positive = number`:
+**An assignment whose whole right side is a checked cast does not stop when its validator raises an interrupt that no handler settles.**
 
 ```
-export node main() {
-  const a: any = 5
-  const t = a as Positive!
-  const r = fork([1]) as x {
-    return plain(t)
+effect test::gate { n: number }
+
+let notes: string[] = []
+
+def isPositive(value: number): Result<number> {
+  raise test::gate("validate?", { n: value })
+  if (value > 0) {
+    return success(value)
   }
-  return r
+  return failure("must be positive")
+}
+
+@validate(isPositive)
+type Positive = number
+
+def note(text: string) {
+  notes.push(text)
+}
+
+export node castOwnLine() {
+  const a: any = 5
+  const v = a as Positive!
+  note("after the cast")
+  return { notes: notes, v: v }
 }
 ```
 
-The checker accepts it. The run pauses on the validator's interrupt, and after an approval returns `Resume desync: function "__block_0" tried to claim the saved state of "main"`. The same statement with no `fork` after it resumes and returns `success(5)`. `let n = async plain(a as Positive!)` fails the same way, with or without `with propagate`, because it lowers to this shape.
+On main (`660d5193d`) and on this branch, called from JavaScript: the node returns with no pause, `notes` is `["after the cast"]`, and `v` is a list of one `test::gate` interrupt. The interrupt reaches a person only if `v` is later passed to a call.
+
+`const r = a as Positive! with propagate` in place of the cast line gives the same result. Main refuses that statement with AG1017, and this PR accepts it, as it accepts the same statement in `handle { } with propagate` or with no handler. A refusal under `with` alone would protect no one, so the general rule stays. `with approve` and `with reject` settle the interrupt at once and are not affected.
+
+One consequence is a resume desync when a `fork` follows the cast: `const t = a as Positive!` and then `const r = fork([1]) as x { return plain(t) }` pauses, and after an approval returns `Resume desync: function "__block_0" tried to claim the saved state of "main"`. `let n = async plain(a as Positive!)` lowers to that shape and fails the same way, with or without `with propagate`.

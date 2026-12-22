@@ -1,0 +1,42 @@
+import { runWorkflow, Workflow } from "std::workflow"
+import { Json } from "std::validation"
+import { shoutReal } from "./tools/tools.agency"
+import { shoutLookalike } from "./elsewhere/tools/tools.agency"
+
+// agency.json trusts tools/, compiled into dist/tools by test.js.
+// elsewhere/tools is a folder with the same relative path under another
+// working directory. It is not trusted.
+
+/** A one-step workflow that calls `tool` from `module` on the input text. */
+def oneStep(module: string, tool: string): Workflow {
+  return {
+    format: 1,
+    name: "shout",
+    description: "Shout the text.",
+    inputs: "{ text: string }",
+    steps: [{ id: "loud", kind: "tool", module: module, tool: tool, args: { text: { "$ref": "inputs.text" } } }],
+    result: { "$ref": "steps.loud" }
+  }
+}
+
+def outcome(result: Result<Json>): Json {
+  if (result is failure) {
+    return { ok: false, error: result.error }
+  }
+  return { ok: true, value: result.value }
+}
+
+/** A workflow over the trusted tool. `dir` is this folder, whatever the
+  working directory is. */
+export node realTool(dir: string): Json {
+  handle {
+    return outcome(runWorkflow(oneStep("./tools/tools.agency", "shoutReal"), { text: "hi" }, [shoutReal], dir))
+  } with approve
+}
+
+/** The same workflow over the look-alike tool. */
+export node lookalikeTool(dir: string): Json {
+  handle {
+    return outcome(runWorkflow(oneStep("./elsewhere/tools/tools.agency", "shoutLookalike"), { text: "hi" }, [shoutLookalike], dir))
+  } with approve
+}

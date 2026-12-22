@@ -48,15 +48,15 @@ function makeContext(trustedModules: { source: string; compiled: string }[] = []
 describe("effectiveTrustedModules", () => {
   afterEach(() => setSubprocessRunInfo({ depth: 0 }));
 
-  it("at the root, resolves the config list against the working directory", () => {
+  it("at the root, takes the baked absolute paths as they are", () => {
     const base = realpathSync(mkdtempSync(join(process.cwd(), ".etm-")));
     try {
       mkdirSync(join(base, "src"));
       mkdirSync(join(base, "dist"));
       const ctx = makeContext([
         {
-          source: relative(process.cwd(), join(base, "src")),
-          compiled: relative(process.cwd(), join(base, "dist")),
+          source: join(base, "src"),
+          compiled: join(base, "dist"),
         },
       ]);
       expect(effectiveTrustedModules(ctx)).toEqual([
@@ -68,8 +68,29 @@ describe("effectiveTrustedModules", () => {
   });
 
   it("at the root, throws naming an entry that does not resolve", () => {
-    const ctx = makeContext([{ source: "no-such-dir-src", compiled: "no-such-dir-dist" }]);
-    expect(() => effectiveTrustedModules(ctx)).toThrow(/no-such-dir-src/);
+    const ctx = makeContext([
+      {
+        source: join(process.cwd(), "no-such-dir-src"),
+        compiled: join(process.cwd(), "no-such-dir-dist"),
+      },
+    ]);
+    expect(() => effectiveTrustedModules(ctx)).toThrow(/no-such-dir-src.*does not exist/);
+  });
+
+  it("at the root, refuses a relative entry instead of reading the working directory", () => {
+    const base = realpathSync(mkdtempSync(join(process.cwd(), ".etm-")));
+    try {
+      mkdirSync(join(base, "src"));
+      const ctx = makeContext([
+        {
+          source: relative(process.cwd(), join(base, "src")),
+          compiled: relative(process.cwd(), join(base, "dist")),
+        },
+      ]);
+      expect(() => effectiveTrustedModules(ctx)).toThrow(/Compile it again/);
+    } finally {
+      safeDeleteDirectoryWithin(process.cwd(), base);
+    }
   });
 
   it("in a subprocess, returns the seeded list and ignores the config", () => {

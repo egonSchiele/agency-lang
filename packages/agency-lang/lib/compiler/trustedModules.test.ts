@@ -6,6 +6,7 @@ import {
   resolveTrustedModules,
   sourcePathFor,
   trustedEntryFor,
+  trustedModulesRefusal,
 } from "./trustedModules.js";
 import { safeDeleteDirectoryWithin } from "../utils.js";
 
@@ -76,6 +77,20 @@ describe("resolveTrustedModules", () => {
     } finally {
       cleanup(base);
     }
+  });
+});
+
+describe("trustedModulesRefusal", () => {
+  const config = { sandbox: { trustedModules: [{ source: "src", compiled: "dist" }] } };
+
+  test("refuses a list when the compile was not given the config's folder", () => {
+    expect(trustedModulesRefusal(config, undefined)).toContain("sandbox.trustedModules");
+  });
+
+  test("allows a list with a folder, and any config with no list", () => {
+    expect(trustedModulesRefusal(config, "/p")).toBeNull();
+    expect(trustedModulesRefusal({}, undefined)).toBeNull();
+    expect(trustedModulesRefusal({ sandbox: { trustedModules: [] } }, undefined)).toBeNull();
   });
 });
 

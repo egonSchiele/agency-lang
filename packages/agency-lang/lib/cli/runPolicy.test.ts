@@ -5,7 +5,8 @@ import { tmpdir } from "os";
 import path from "path";
 import { resolveRunPolicy } from "./runPolicy.js";
 import { readScopeRules } from "../runtime/builtinPolicies.js";
-import { checkPolicy } from "../runtime/policy.js";
+import { checkPolicy, checkPolicyExplicit } from "../runtime/policy.js";
+import { builtinPolicy } from "../runtime/builtinPolicies.js";
 import { agentHomeDir } from "../runtime/agentHome.js";
 import { resolvePolicyDirs } from "../runtime/policyDirs.js";
 
@@ -154,5 +155,65 @@ describe("resolveRunPolicy", () => {
     // Same object the JSON was serialized from — built once, not re-parsed.
     expect(result!.policy).toEqual(JSON.parse(result!.policyJson));
     expect(result!.policy["std::read"]).toEqual([{ action: "approve" }]);
+  });
+});
+
+describe("resolveRunPolicy under --agency-only", () => {
+  const TO_THE_PERSON = [
+    { action: "propagate" },
+    { match: { "from.connection": "*" }, action: "propagate" },
+  ];
+  const dirs = resolvePolicyDirs(nodeHost());
+  const raised = (effect: string) => ({ effect, message: "m", data: {}, origin: "test" });
+  const fromAnAgent = (effect: string) => ({
+    ...raised(effect),
+    from: { name: "other", connection: "c1", address: "http://x", groups: [], via: [] },
+  });
+
+  it("with no policy flag, sends every interrupt to the person", () => {
+    const resolved = resolveRunPolicy({ agencyOnly: true, cwd: "/x" });
+    expect(resolved!.policy).toEqual({ "*": TO_THE_PERSON });
+    expect(checkPolicyExplicit(resolved!.policy, raised("std::write"), dirs)).toEqual({
+      type: "propagate",
+    });
+    expect(checkPolicyExplicit(resolved!.policy, fromAnAgent("std::bash"), dirs)).toEqual({
+      type: "propagate",
+    });
+  });
+
+  it("puts the two rules after the person's own, so --reject '*' still rejects", () => {
+    const resolved = resolveRunPolicy({ agencyOnly: true, reject: "*", cwd: "/x" });
+    expect(resolved!.policy["*"]).toEqual([{ action: "reject" }, ...TO_THE_PERSON]);
+    expect(checkPolicyExplicit(resolved!.policy, raised("std::write"), dirs)).toEqual({
+      type: "reject",
+    });
+    expect(checkPolicyExplicit(resolved!.policy, fromAnAgent("std::write"), dirs)).toEqual({
+      type: "propagate",
+    });
+  });
+
+  it("keeps an approve rule, and sends what it does not cover to the person", () => {
+    const resolved = resolveRunPolicy({ agencyOnly: true, approve: "std::read", cwd: "/x" });
+    expect(resolved!.policy["std::read"]).toEqual([{ action: "approve" }]);
+    expect(checkPolicyExplicit(resolved!.policy, raised("std::read"), dirs)).toEqual({
+      type: "approve",
+    });
+    expect(checkPolicyExplicit(resolved!.policy, raised("std::write"), dirs)).toEqual({
+      type: "propagate",
+    });
+  });
+
+  it("leaves every rule of a named policy as it is", () => {
+    const base = builtinPolicy("recommended", "/x")!;
+    const resolved = resolveRunPolicy({ agencyOnly: true, policy: "recommended", cwd: "/x" });
+    const { "*": catchAll, ...named } = resolved!.policy;
+    const { "*": baseCatchAll, ...baseNamed } = base;
+    expect(named).toEqual(baseNamed);
+    expect(catchAll).toEqual([...(baseCatchAll ?? []), ...TO_THE_PERSON]);
+  });
+
+  it("adds nothing without the flag", () => {
+    expect(resolveRunPolicy({ agencyOnly: false, cwd: "/x" })).toBeNull();
+    expect(resolveRunPolicy({ approve: "std::read", cwd: "/x" })!.policy["*"]).toBeUndefined();
   });
 });

@@ -71,10 +71,15 @@ function loadCoverageData(outDir: string): CoverageData {
   return merged;
 }
 
-async function getSourceMap(config: AgencyConfig, agencyFile: string): Promise<SourceMap | null> {
+async function getSourceMap(
+  config: AgencyConfig,
+  agencyFile: string,
+  configDir: string | undefined,
+): Promise<SourceMap | null> {
   try {
     const compiled = compile(config, agencyFile, undefined, {
       importStrategy: new RunStrategy(),
+      configDir,
     });
     if (!compiled) return null;
     const absPath = path.resolve(compiled);
@@ -156,6 +161,8 @@ export type GenerateReportOptions = {
    * value causes generateReport to return `passed: false`.
    */
   perFileThreshold?: number;
+  /** The folder `config` was loaded from, for the compiles. */
+  configDir?: string;
 };
 
 export type GenerateReportResult = {
@@ -189,7 +196,7 @@ export async function generateReport(
 
   const results: FileCoverage[] = [];
   for (const file of agencyFiles) {
-    const sourceMap = await getSourceMap(config, file);
+    const sourceMap = await getSourceMap(config, file, opts?.configDir);
     if (!sourceMap) {
       console.warn(`Warning: could not compile ${file}, skipping`);
       continue;

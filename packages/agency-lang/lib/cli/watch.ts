@@ -24,7 +24,7 @@ function getGitIgnorePatterns(): string[] {
 export async function watchAndCompile(
   config: AgencyConfig,
   inputs: string[],
-  options: { ts?: boolean },
+  options: { ts?: boolean; configDir?: string },
 ): Promise<() => Promise<void>> {
   // Set up watcher
   const debounceTimers: Record<string, ReturnType<typeof setTimeout>> = {};
@@ -62,7 +62,7 @@ export async function watchAndCompile(
       throw new Error(`Compilation failed (exit code ${code ?? 1})`);
     }) as never;
     try {
-      compile(config, target, undefined, { ts: options.ts });
+      compile(config, target, undefined, { ts: options.ts, configDir: options.configDir });
     } finally {
       process.exit = originalExit;
     }

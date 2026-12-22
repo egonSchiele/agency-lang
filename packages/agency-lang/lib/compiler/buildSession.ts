@@ -49,7 +49,8 @@ import {
   type Freshness,
   type ManifestTracker,
 } from "./manifestTracker.js";
-import { deriveConfigKey, writeFileAtomic } from "./buildManifest.js";
+import { configKeyInFolder, writeFileAtomic } from "./buildManifest.js";
+import { trustedModulesRefusal } from "./trustedModules.js";
 import { moduleIdFor } from "@/config/moduleId.js";
 import { dependencyFingerprint } from "./depFingerprint.js";
 import { transformSync } from "esbuild";
@@ -82,6 +83,11 @@ export type CompileOptions = {
    *  "always" is internal (allowTestImports / --ts / caller-supplied
    *  importStrategy) and touches nothing. */
   freshness?: Freshness;
+  /** The folder the config was loaded from, as an absolute path. A
+   *  `sandbox.trustedModules` entry is relative to it. It travels beside
+   *  the config, never inside it: the config is written to the build
+   *  manifest. A config with that list and no folder is refused. */
+  configDir?: string;
 };
 
 /** Options for the private per-file compile. A table passed as `symbolTable`
@@ -110,6 +116,8 @@ export type CompileGroup = {
   /** Base-config marker or the local-`agency.json` dir, for error messages. */
   label: string;
   config: AgencyConfig;
+  /** See `CompileOptions.configDir`. */
+  configDir?: string;
   /** Absolute `.agency` entry paths. */
   files: string[];
 };
@@ -168,7 +176,12 @@ export class BuildSession {
     if (entries.length === 0) {
       return null;
     }
-    this.tracker = createManifestTracker(config, entries[0], resolveFreshness(request));
+    this.tracker = createManifestTracker(
+      config,
+      entries[0],
+      resolveFreshness(request),
+      options.configDir,
+    );
     try {
       // Fully-clean fast path: every requested module fresh per the
       // manifest alone — no closure walk, no parsing. Directories expand
@@ -214,7 +227,7 @@ export class BuildSession {
   ): void {
     const withClosures = groups.map((group) => ({
       group,
-      configKey: deriveConfigKey(group.config),
+      configKey: configKeyInFolder(group.config, group.configDir),
       closure: buildCompiledClosure(group.files, group.config),
     }));
 
@@ -241,12 +254,18 @@ export class BuildSession {
       // Each group gets its own tracker (per-group config identity); the
       // test runner passes allowTestImports, which resolves to "always"
       // and the NOOP tracker — no manifest IO, structurally.
-      this.tracker = createManifestTracker(group.config, group.files[0], resolveFreshness(options));
+      this.tracker = createManifestTracker(
+        group.config,
+        group.files[0],
+        resolveFreshness(options),
+        group.configDir,
+      );
       try {
         this.compileManyImpl(group.config, group.files, {
           closure,
           quiet: options?.quiet,
           allowTestImports: options?.allowTestImports,
+          configDir: group.configDir,
         });
       } finally {
         this.tracker.flush();
@@ -433,6 +452,11 @@ export class BuildSession {
       console.error(`Error: Input file '${inputFile}' not found`);
       process.exit(1);
     }
+    const refusal = trustedModulesRefusal(config, options?.configDir);
+    if (refusal !== null) {
+      console.error(refusal);
+      process.exit(1);
+    }
     const stats = fs.statSync(inputFile);
     const verbose = config.verbose ?? false;
     if (stats.isDirectory()) {
@@ -547,7 +571,16 @@ export class BuildSession {
       ? initPlanForModule(this.currentClosure, absoluteInputFile)
       : undefined;
     const generatedCode = timed(`Generated code for ${absoluteInputFile}`, verbose, () =>
-      generateTypeScript(liftedProgram, config, info, moduleId, absoluteOutputFile, initPlan, true),
+      generateTypeScript(
+        liftedProgram,
+        config,
+        info,
+        moduleId,
+        absoluteOutputFile,
+        initPlan,
+        true,
+        options?.configDir,
+      ),
     );
     if (options?.ts) {
       writeFileAtomic(outputFile, "// @ts-nocheck\n" + generatedCode);

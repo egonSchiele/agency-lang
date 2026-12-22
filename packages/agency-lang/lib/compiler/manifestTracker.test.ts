@@ -78,6 +78,31 @@ describe("createManifestTracker policy resolution", () => {
     expect(other.isFresh(entry)).toBe(false);
   });
 
+  test("a config with trusted modules is stale when its folder differs", () => {
+    const dir = tmp();
+    const entry = path.join(dir, "main.agency");
+    const config = { sandbox: { trustedModules: [{ source: "src", compiled: "dist" }] } };
+    // Both config folders are outside the manifest's folder, where a path
+    // from one to the other would spell the machine's folders.
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "agency-config-one-"));
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "agency-config-two-"));
+    const writer = createManifestTracker(config, entry, "incremental", outside);
+    writer.record(entry, path.join(dir, "main.js"), {
+      deps: [],
+      hasPkgImports: false,
+      cacheable: true,
+    });
+    writer.flush();
+    expect(createManifestTracker(config, entry, "incremental", outside).isFresh(entry)).toBe(true);
+    expect(createManifestTracker(config, entry, "incremental", elsewhere).isFresh(entry)).toBe(
+      false,
+    );
+    const stored = fs.readFileSync(path.join(dir, MANIFEST_DIR_NAME, "manifest.json"), "utf-8");
+    expect(stored).not.toContain(outside);
+    expect(stored).not.toContain(path.basename(outside));
+    expect(stored).not.toContain(path.basename(dir));
+  });
+
   test("hasPkgImports recorded true → never fresh", () => {
     const dir = tmp();
     const entry = path.join(dir, "main.agency");

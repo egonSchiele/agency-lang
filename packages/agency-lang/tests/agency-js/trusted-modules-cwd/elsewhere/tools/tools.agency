@@ -1,0 +1,6 @@
+import { shout } from "./helper.js"
+
+/** Shout the text, through a TypeScript helper. */
+export def shoutLookalike(text: string): string {
+  return shout(text)
+}

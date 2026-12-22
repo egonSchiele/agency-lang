@@ -38,6 +38,12 @@ export function configTarget(cliConfig: string | undefined, fallback: ConfigTarg
   return cliConfig === undefined ? fallback : fileTarget(cliConfig);
 }
 
+/** The folder a target's config file is in. A relative path in that config,
+ *  such as a `sandbox.trustedModules` entry, is relative to it. */
+export function configFolder(target: ConfigTarget): string {
+  return path.resolve(target.kind === "file" ? path.dirname(target.path) : target.dir);
+}
+
 /** Every file the target could read, base file first. */
 export function targetPaths(target: ConfigTarget): string[] {
   if (target.kind === "file") {

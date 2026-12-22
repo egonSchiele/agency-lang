@@ -19,7 +19,7 @@ import fs from "fs";
 import path from "path";
 import { AgencyConfig } from "../config/config.js";
 import { hasProjectConfig } from "../config/target.js";
-import { mergeFixtureConfig } from "./commands.js";
+import { mergeFixture } from "./commands.js";
 import { createBuildSession, type CompileGroup } from "../compiler/buildSession.js";
 import { parseTestFileFull, resolveSourceFile, type FullTestFile } from "../testFormat/schema.js";
 
@@ -80,6 +80,7 @@ function isExcludedFromPrecompile(testJsonFile: string, tests: FullTestFile | nu
 export function groupTestSources(
   baseConfig: AgencyConfig,
   testJsonFiles: string[],
+  baseConfigDir?: string,
 ): CompileGroup[] {
   // Null-prototype: keyed by dir paths (see lib/optimize/registry.ts for the
   // house pattern on string-keyed registries).
@@ -99,11 +100,9 @@ export function groupTestSources(
     // lib/cli/test.ts), and the compiled JS must come from that same config.
     const dir = path.dirname(path.resolve(testJsonFile));
     const label = hasProjectConfig(dir) ? dir : BASE_GROUP_LABEL;
-    const config = mergeFixtureConfig(baseConfig, dir);
-
     const group = (groups[label] ??= {
       label,
-      config,
+      ...mergeFixture(baseConfig, baseConfigDir, dir),
       files: [],
     });
     if (!group.files.includes(sourceFile)) group.files.push(sourceFile);
@@ -114,9 +113,9 @@ export function groupTestSources(
 export function precompileTestSources(
   baseConfig: AgencyConfig,
   testJsonFiles: string[],
-  options?: { quiet?: boolean },
+  options?: { quiet?: boolean; configDir?: string },
 ): void {
-  const groups = groupTestSources(baseConfig, testJsonFiles);
+  const groups = groupTestSources(baseConfig, testJsonFiles, options?.configDir);
   // Fresh session per precompile — a declared delta from the old shared
   // module globals: the default session no longer inherits precompile's
   // last-group closure/dedupe state. Safe because test cases run with

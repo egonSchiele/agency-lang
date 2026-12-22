@@ -269,6 +269,25 @@ describe("precompileTestSources", () => {
     ).toThrow(/helper\.agency/);
   });
 
+  test("throws when two folders with the same trusted list share a module", () => {
+    // The configs have the same text, and each list is read against its
+    // own folder, so the shared module would bake two different lists.
+    const trusting = JSON.stringify({
+      sandbox: { trustedModules: [{ source: "src", compiled: "dist" }] },
+    });
+    const root = writeTree({
+      shared: { "helper.agency": HELPER },
+      one: { "main.agency": IMPORTS_HELPER, "main.test.json": TEST_JSON, "agency.json": trusting },
+      two: { "main.agency": IMPORTS_HELPER, "main.test.json": TEST_JSON, "agency.json": trusting },
+    });
+    expect(() =>
+      precompileTestSources({}, [
+        path.join(root, "one/main.test.json"),
+        path.join(root, "two/main.test.json"),
+      ]),
+    ).toThrow(/helper\.agency/);
+  });
+
   test("compiles test-only imports (allowTestImports)", () => {
     const root = writeTree({
       mod: { "lib.agency": 'def secret(): string {\n  return "s"\n}\n' },

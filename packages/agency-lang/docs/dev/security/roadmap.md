@@ -218,12 +218,14 @@ has the hole.
 
 ### B3. The sandbox flags do not imply a policy (#970)
 
-<https://github.com/egonSchiele/agency-lang/issues/970>. `--agency-only`
-and `--refuse-splices` make effects visible as interrupts; neither blocks
-one. With no `--policy`/`--reject`, the author's own `with approve` is the
-only handler. Decide one of: `--agency-only` implies a propagate-everything
-root handler unless a policy is given; a single `--untrusted` flag that
-bundles the right set; or at least a warning and accurate help text.
+<https://github.com/egonSchiele/agency-lang/issues/970>. Fixed. Under
+`--agency-only`, anything the person's policy does not decide goes to the
+person, and a scripted approval in a test file does not count
+(`docs/dev/cli/test-cli-sandbox.md`, "What `--agency-only` does to the
+policy").
+Residual: top-level code cannot be asked, a spawned program does not inherit
+the flag, and an interrupt another agent raised and a child process relayed
+matches no rule.
 
 ## C. Nothing reaches the process by accident
 
@@ -445,7 +447,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | B1 top-level `with approve` before policy | #966 | fixed |
 | B2 raise-time host policy / checkpoint integrity | spec | policy shipped; integrity open |
 | B2a child process approves itself under a run policy | none | fixed, behind `sandbox.unansweredChildInterrupts` |
-| B3 sandbox flags imply no policy | #970 | open |
+| B3 sandbox flags imply no policy | #970 | fixed |
 | C1 `node_modules` shadowing | #967 | open |
 | C2 provider modules from tree config | #968 | open |
 | `registerProviderModule` at runtime, gated by `std::llm::registerProvider` | #1021 | done |

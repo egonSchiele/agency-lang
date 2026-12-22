@@ -257,15 +257,21 @@ function compileRunner(
   splice: Splice,
   generator: { modulePath: string; exportedName: string },
 ): SpliceResult<string> {
+  // A generator cannot use a trusted module: it may import only `std::`
+  // and `.agency` files, and every path that reads the list raises an
+  // interrupt, which a generator may not. So the runner compiles with no
+  // list, and needs no config folder.
+  const runnerConfig: AgencyConfig = {
+    ...config,
+    typechecker: { enabled: false },
+    sandbox: { ...config.sandbox, trustedModules: undefined },
+  };
   try {
-    const outputFile = createBuildSession().compile(
-      { ...config, typechecker: { enabled: false } },
-      {
-        entries: [runnerPath],
-        importStrategy: new RunStrategy(),
-        quiet: true,
-      },
-    );
+    const outputFile = createBuildSession().compile(runnerConfig, {
+      entries: [runnerPath],
+      importStrategy: new RunStrategy(),
+      quiet: true,
+    });
     if (outputFile === null) {
       return {
         ok: false,

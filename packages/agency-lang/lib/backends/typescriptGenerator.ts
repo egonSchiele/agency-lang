@@ -63,6 +63,7 @@ export function generateTypeScript(
   outputFile?: string,
   initPlan?: InitPlanForModule,
   fingerprint?: boolean,
+  configDir?: string,
 ): string {
   if (!moduleId) {
     throw new Error("moduleId is required for generateTypeScript");
@@ -71,7 +72,14 @@ export function generateTypeScript(
   const preprocessor = new TypescriptPreprocessor(program, config, compilationUnit);
   const preprocessedProgram = preprocessor.preprocess();
   const build = (moduleFingerprint?: { moduleId: string; hash: string }): string => {
-    const builder = new TypeScriptBuilder(config, compilationUnit, moduleId, outputFile, initPlan);
+    const builder = new TypeScriptBuilder(
+      config,
+      compilationUnit,
+      moduleId,
+      outputFile,
+      initPlan,
+      configDir,
+    );
     return printTs(builder.build(preprocessedProgram, moduleFingerprint));
   };
   const code = build();

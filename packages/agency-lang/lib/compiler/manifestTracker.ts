@@ -16,7 +16,7 @@ import {
   computeDepsHash,
   computeStdlibHash,
   computeStdlibNamesHash,
-  deriveConfigKey,
+  configKeyInFolder,
   hashFile,
   computeModuleIdsHash,
   isEntryFresh,
@@ -183,13 +183,26 @@ export function createManifestTracker(
   config: AgencyConfig,
   entryFile: string,
   freshness: Freshness,
+  configDir?: string,
 ): ManifestTracker {
   if (freshness === "always") {
     return NOOP_TRACKER;
   }
+  const manifestDir = manifestDirFor(entryFile);
   return new RealManifestTracker(
-    manifestDirFor(entryFile),
+    manifestDir,
     freshness === "incremental",
-    deriveConfigKey(config),
+    manifestConfigKey(config, manifestDir, configDir),
   );
+}
+
+/** The config's identity in the manifest. The folder is taken as a path
+ *  from the manifest's folder, so a project that moves keeps its key. */
+function manifestConfigKey(
+  config: AgencyConfig,
+  manifestDir: string,
+  configDir: string | undefined,
+): string {
+  const fromManifest = configDir === undefined ? undefined : path.relative(manifestDir, configDir);
+  return configKeyInFolder(config, fromManifest);
 }

@@ -7,6 +7,7 @@ import {
   CONFIG_FILE,
   LOCAL_CONFIG_FILE,
   configFiles,
+  configFolder,
   configTarget,
   fileTarget,
   findProjectRoot,
@@ -120,6 +121,13 @@ describe("readConfig", () => {
     expect(Object.keys(config)).toEqual(["outDir"]);
     expect(Object.getPrototypeOf(config)).toBe(Object.prototype);
     expect(({} as any).polluted).toBeUndefined();
+  });
+});
+
+describe("configFolder", () => {
+  it("is the project's folder, or the folder of the one named file", () => {
+    expect(configFolder(projectTarget(dir))).toBe(dir);
+    expect(configFolder(fileTarget(path.join(dir, "ci", "agency.json")))).toBe(inDir("ci"));
   });
 });
 

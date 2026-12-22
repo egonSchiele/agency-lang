@@ -302,8 +302,9 @@ export class RuntimeContext<T> {
    *  Defaults to `[]`. */
   providerModules: string[];
   /** The `sandbox.trustedModules` entries from `agency.json`, baked in at
-   *  compile time as written (paths may be relative). Only the root reads
-   *  them; a subprocess takes its list from `SubprocessRunInfo`. See
+   *  compile time as paths from the compiled file, so they are absolute
+   *  once the module has loaded. Only the root reads them; a subprocess
+   *  takes its list from `SubprocessRunInfo`. See
    *  `effectiveTrustedModules` in `lib/compiler/trustedModules.ts`. Defaults to `[]`. */
   trustedModules: TrustedModules[];
   /** The expected functions this program cannot run without, from the

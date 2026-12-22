@@ -8,12 +8,74 @@ harness run code it does not trust: an agent's solution in an eval, or any
 |---|---|---|
 | `--policy <name\|path>`, `--approve <effects>`, `--reject <effects>` | A root interrupt handler the caller chose, installed before the entry node's body runs. A reject from it wins over the tested code's own `with approve`. | `lib/cli/childEnv.ts` for every CLI spawner. `installRunPolicyHandler` in `lib/runtime/runPolicyHandler.ts` reads `AGENCY_RUN_POLICY`, and `lib/runtime/node.ts` calls it at the root. |
 | `--max-cost <dollars>`, `--max-time <duration>` | The root budget, per process (so per test case). `llm()` is not an interrupt; this is what bounds it. | same files. `installRootBudget` in `lib/runtime/rootBudget.ts` reads `AGENCY_MAX_COST` and `AGENCY_MAX_TIME`. |
-| `--agency-only` | The import closure is Agency source plus `std::` and nothing else: no TypeScript/JavaScript, Node built-ins, `pkg::` packages, compile-time splices, absolute imports, or symlinks. Compiled from a private mirror of the validated bytes and written beside the sources as `<name>.js`, like a normal compile. | `compileAgencyOnly` in `lib/compiler/compileSandboxed.ts`, over `validateClosure` in `lib/compiler/closureValidator.ts` |
+| `--agency-only` | The import closure is Agency source plus `std::` and nothing else: no TypeScript/JavaScript, Node built-ins, `pkg::` packages, compile-time splices, absolute imports, or symlinks. Compiled from a private mirror of the validated bytes and written beside the sources as `<name>.js`, like a normal compile. Anything the person's policy does not decide goes to the person. | `compileAgencyOnly` in `lib/compiler/compileSandboxed.ts`, over `validateClosure` in `lib/compiler/closureValidator.ts`. The policy rules are added by `resolveRunPolicy` in `lib/cli/runPolicy.ts`. |
 | `--json` (test only) | Exactly one JSON document on stdout (`lib/cli/testReport.ts`, version 1); every human line on stderr (`lib/cli/testOutput.ts`). | `lib/cli/test.ts` |
 
 `--reject '*'` is a reject-everything policy: the policy's catch-all key is
 the literal `"*"` (`lib/runtime/policy.ts`), and `--reject` writes a rule
 under each name it is given.
+
+## What `--agency-only` does to the policy
+
+Under `--agency-only`, anything the person's policy does not decide goes to
+the person. `resolveRunPolicy` lays the policy from `--policy`, `--approve`
+and `--reject` over a base with two rules:
+
+```json
+{
+  "*": [
+    { "action": "propagate" },
+    { "match": { "from.connection": "*" }, "action": "propagate" }
+  ]
+}
+```
+
+The matcher tries the rules under an interrupt's own effect, then the rules
+under `"*"`, each in order (`checkPolicyExplicit` in
+`lib/runtime/policy.ts`). The two rules are last under `"*"`, so they are
+reached only when no rule of the person's matched. A propagate from the root
+handler outranks an approve from any other handler, so a `with approve` in
+the program settles nothing the person's policy left open. The second rule is
+for interrupts another agent sent back, which a rule with no `from.` key
+never matches.
+
+`run`, `resume`, `debug` and `test run` take the flag, and each passes it to
+`resolveRunPolicy`.
+
+With no `--interactive` and no `--wait-for-response`, an interrupt sent to
+the person is rejected and the program carries on. So `agency run
+--agency-only prog.agency` with no policy flag exits with the program's own
+code, where a run with no policy at all prints "was not handled" and exits 1.
+
+In `agency test run --agency-only`, a scripted `approve` or `resolve` in the
+`.test.json` is used up, its `expectedMessage` is checked, and the interrupt
+is rejected (`ignoreScriptedApprovals` in `lib/cli/util.ts`, applied in
+`lib/templates/cli/evaluate.mustache`). Whoever wrote the test file could be
+the code under test. `test()` in `std::agency` has the same rule under
+`sandbox.unansweredChildInterrupts`. A scripted `reject` still rejects. To
+let a tested file perform an effect, approve it with `--approve` or
+`--policy`.
+
+Limits:
+
+- Code at the top level of a file cannot pause. An effect there that the
+  policy does not decide fails with "Cannot create checkpoint: no current
+  node id".
+- A program started with `spawn` runs without `--agency-only` and with the
+  policy its caller gave it. The `std::spawn` interrupt itself goes to the
+  person.
+- An interrupt another agent raised, relayed through a child process, has no
+  connection id, so no policy rule matches it.
+
+## The note when a run cannot ask
+
+A run with a policy, no `--interactive` and no `--wait-for-response` rejects
+every interrupt that reaches the person. The first time, it prints one line
+on stderr that names the effect and the two flags (`notingTheFirst` in
+`lib/runtime/cliInterruptResolution.ts`). This holds for every policy run,
+with or without `--agency-only`. A rule that rejects or approves settles
+inside the handler chain and prints nothing, so `--reject '*'` prints no
+note. A run with no policy at all keeps "was not handled" and exit 1.
 
 ## Why the two flags together are the safety argument
 
@@ -33,6 +95,8 @@ under each name it is given.
   gets through it, so the backstop for code-from-strings is layer 2 in
   `docs/dev/security/roadmap.md` (A1). There is no other way to touch the
   world from pure Agency once those hold.
+- With `--agency-only` alone, each of those interrupts goes to the person,
+  as the section above describes.
 - With `--reject '*'`, the root handler rejects each of those interrupts.
   The handler chain resolves reject over approve (`lib/runtime/interrupts.ts`,
   "reject > propagate > approve > noResponse"; pinned by

@@ -23,6 +23,8 @@ export type DriverCall = {
   node: string;
   args: unknown[];
   config: AgencyConfig;
+  /** The folder `config` was loaded from. */
+  configDir?: string;
   carriers?: RootCarriers;
 };
 
@@ -65,6 +67,7 @@ export async function runDriver(
       // The driver is never precompiled, so a project's distDir must not
       // send runAgencyNode looking for it.
       config: { ...applyCliFlags(call.config, { refuseSplices: true }), distDir: undefined },
+      configDir: call.configDir,
       agencyFile: driverFile,
       nodeName: call.node,
       hasArgs: call.args.length > 0,

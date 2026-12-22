@@ -90,6 +90,7 @@ import {
 } from "@/config/config.js";
 import {
   configFiles,
+  configFolder,
   configTarget,
   projectTarget,
   writeTarget,
@@ -332,6 +333,12 @@ export function createProgram(deps: CliDependencies = {}): Command {
     return configTarget(program.opts().config, defaultAliasTarget());
   }
 
+  /** The folder `getConfig()` loads from. Passed to a compile beside the
+   *  config, which never holds it. */
+  function getConfigDir(): string {
+    return configFolder(getConfigTarget());
+  }
+
   function getConfig(): AgencyConfig {
     const verbose = program.opts().verbose === true;
     const config = loadConfig(getConfigTarget(), verbose);
@@ -393,6 +400,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
           reject: options.reject,
           interactive: options.interactive,
           waitForResponse: options.waitForResponse,
+          agencyOnly: options.agencyOnly,
           cwd: process.cwd(),
         }) ?? undefined;
     } catch (e) {
@@ -435,7 +443,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
       budget,
       nodeArgs,
       options.captureWorkdir === undefined ? undefined : { runDir: options.captureWorkdir },
-      { agencyOnly: options.agencyOnly ?? false },
+      { agencyOnly: options.agencyOnly ?? false, configDir: getConfigDir() },
       entryNode,
       launch,
     );
@@ -490,7 +498,10 @@ export function createProgram(deps: CliDependencies = {}): Command {
           if (warning) console.error(warning);
         }
         if (opts.watch) {
-          const close = await watchAndCompile(config, inputs, { ts: opts.ts });
+          const close = await watchAndCompile(config, inputs, {
+            ts: opts.ts,
+            configDir: getConfigDir(),
+          });
           process.once("SIGINT", async () => {
             await close();
             process.exit(0);
@@ -506,6 +517,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
               ts: opts.ts,
               freshness: opts.force ? "force" : undefined,
               allowTestImports,
+              configDir: getConfigDir(),
             });
           }
           // If installed globally, the user will hit ERR_MODULE_NOT_FOUND
@@ -673,7 +685,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
   function addAgencyOnlyOption(cmd: Command) {
     return cmd.option(
       "--agency-only",
-      "Refuse anything in the import closure that is not Agency source (TypeScript/JavaScript, Node built-ins, pkg:: packages, splices, symlinks), so every effect the program can perform is an interrupt",
+      "Treat the program as untrusted: refuse anything in its imports that is not Agency source (TypeScript/JavaScript, Node built-ins, pkg:: packages, splices, symlinks), so every effect it can perform is an interrupt, and send you every effect your policy does not decide. With `agency run`, add --interactive to be asked",
     );
   }
 
@@ -806,6 +818,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
       const config = getConfig();
       await pack({
         config,
+        configDir: getConfigDir(),
         inputFile: input,
         outputFile: opts.output,
         target: "node",
@@ -1551,7 +1564,8 @@ export function createProgram(deps: CliDependencies = {}): Command {
     out: (text) => console.log(text),
     err: (text) => console.error(text),
     config: getConfig(),
-    runDriver: (call) => runDriver(call),
+    configDir: getConfigDir(),
+    runDriver: (call) => runDriver({ ...call, configDir: getConfigDir() }),
     // The question goes to stderr, so `run --json` keeps stdout for the result.
     confirm: process.stdin.isTTY
       ? (question: string) => confirmQuestion(question, process.stderr)
@@ -1743,7 +1757,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
     )
     .option(
       "--agency-only",
-      "Compile each tested file through the closure validator: anything in its imports that is not Agency source is refused and the file fails",
+      "Treat each tested file as untrusted: anything in its imports that is not Agency source is refused and the file fails, and an approval in the tested code or in the test file does not count. Approve effects with --approve or --policy",
     )
     .option(
       "--check-capabilities",
@@ -1802,10 +1816,12 @@ export function createProgram(deps: CliDependencies = {}): Command {
                 policy: opts.policy,
                 approve: opts.approve,
                 reject: opts.reject,
+                agencyOnly: opts.agencyOnly,
                 cwd: process.cwd(),
               }) ?? undefined,
             budget: resolveBudget({ maxCost: opts.maxCost, maxTime: opts.maxTime }),
             agencyOnly: opts.agencyOnly ?? false,
+            configDir: getConfigDir(),
             checkCapabilities: opts.checkCapabilities ?? false,
             output,
           };
@@ -1856,7 +1872,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
         output.document(report);
         if (opts.coverage && !opts.collectOnly) {
           const reportTargets = testFile.length > 0 ? testFile : ["."];
-          await generateReport(config, reportTargets);
+          await generateReport(config, reportTargets, { configDir: getConfigDir() });
         }
         if (report.filesFailed > 0) {
           process.exit(1);
@@ -1900,10 +1916,10 @@ export function createProgram(deps: CliDependencies = {}): Command {
         }
         const shard = opts.shard ? parseShardSpec(opts.shard) : undefined;
         const parallel = opts.parallel ?? config.test?.parallel ?? 1;
-        await testTs(config, testFile, parallel, shard);
+        await testTs(config, testFile, parallel, shard, getConfigDir());
         if (opts.coverage && !opts.collectOnly) {
           const reportTargets = testFile.length > 0 ? testFile : ["."];
-          await generateReport(config, reportTargets);
+          await generateReport(config, reportTargets, { configDir: getConfigDir() });
         }
       },
     );
@@ -1949,6 +1965,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
           html: opts.html,
           threshold: opts.threshold,
           perFileThreshold: opts.perFileThreshold,
+          configDir: getConfigDir(),
         });
         if (!result.passed) process.exit(1);
       },
@@ -2376,6 +2393,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
         distDir,
         agencyOnly: flags.agencyOnly ?? false,
         invocation,
+        configDir: getConfigDir(),
       });
     },
   );

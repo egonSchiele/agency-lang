@@ -9,7 +9,7 @@
 // neither imports it — keeping the runtime graph one-way and cycle-free.
 
 import { resolveInterrupts, resolveInterruptBatches, buildDecider } from "./interruptResolution.js";
-import type { ResumeFn } from "./interruptResolution.js";
+import type { DecideFn, ResumeFn } from "./interruptResolution.js";
 import { hasInterrupts, reportUnhandledInterrupts } from "./interrupts.js";
 import type { Interrupt } from "./interrupts.js";
 import type { InterruptResponse } from "./interruptResponse.js";
@@ -89,11 +89,36 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** What a run prints the first time it rejects an interrupt that was sent
+ *  to the person, because it cannot ask anyone. */
+function nobodyToAskNote(effect: string): string {
+  return (
+    `[agency] Rejected "${effect}": it was sent to you, and this run cannot ask you. ` +
+    "Add --interactive to be asked, or --wait-for-response to answer with `agency attach`. " +
+    "Later effects are rejected the same way, with no further note."
+  );
+}
+
+/** `decide`, printing the note on its first call. For a run with a policy
+ *  that neither prompts nor waits, where every interrupt that reaches the
+ *  decider is rejected because nobody can answer it. */
+function notingTheFirst(decide: DecideFn): DecideFn {
+  let noted = false;
+  return async (interrupt) => {
+    if (!noted) {
+      noted = true;
+      console.error(nobodyToAskNote(interrupt.effect));
+    }
+    return decide(interrupt);
+  };
+}
+
 /**
  * Decisions: `--interactive` prompts on the terminal ("always" answers are
  * remembered for the rest of the run); `--wait-for-response` holds each batch
  * until `agency attach` answers it; without either every surfaced interrupt
- * is rejected (the documented default). Value-expecting interrupts get the
+ * is rejected (the documented default), with one line on stderr the first
+ * time, naming the two flags. Value-expecting interrupts get the
  * answer prompt instead. Without any policy flag at all (or in an IPC
  * subprocess, which never owns the terminal), this reports the unhandled
  * interrupt and exits non-zero — the historical no-flag behavior.
@@ -123,5 +148,6 @@ export async function resolveCliInterrupts(
     prompt: options?.prompt,
     valuePrompt: options?.valuePrompt,
   });
-  return resolveInterrupts(result, respond, decide);
+  const cannotAsk = mode === "reject";
+  return resolveInterrupts(result, respond, cannotAsk ? notingTheFirst(decide) : decide);
 }

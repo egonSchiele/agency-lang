@@ -36,6 +36,8 @@ import { resolveTrustedModules, type TrustedModules } from "../../compiler/trust
 
 export type WorkflowIo = {
   cwd: string;
+  /** The folder `config` was loaded from. Unset means `cwd`. */
+  configDir?: string;
   out: (text: string) => void;
   err: (text: string) => void;
   config: AgencyConfig;
@@ -82,7 +84,10 @@ export function prepareWorkflow(
     io.err(formatProblems(label, parsed.problems));
     return { exitCode: 1 };
   }
-  const trusted = resolveTrustedModules(io.config.sandbox?.trustedModules ?? [], io.cwd);
+  const trusted = resolveTrustedModules(
+    io.config.sandbox?.trustedModules ?? [],
+    io.configDir ?? io.cwd,
+  );
   if (!trusted.ok) {
     io.err(stripControlCharacters(trusted.error));
     return { exitCode: 2 };
@@ -242,7 +247,10 @@ export async function workflowTools(
   io: WorkflowIo,
 ): Promise<number> {
   const dir = path.resolve(io.cwd, options.dir ?? ".");
-  const trusted = resolveTrustedModules(io.config.sandbox?.trustedModules ?? [], io.cwd);
+  const trusted = resolveTrustedModules(
+    io.config.sandbox?.trustedModules ?? [],
+    io.configDir ?? io.cwd,
+  );
   if (!trusted.ok) {
     io.err(stripControlCharacters(trusted.error));
     return 2;

@@ -7,6 +7,7 @@ export const template = `import { {{{nodeName:string}}}, hasInterrupts, approve,
 import { writeFileSync } from "fs";
 
 export async function runEvaluation() {
+  const ignoreScriptedApprovals = {{#ignoreScriptedApprovals}}true{{/ignoreScriptedApprovals}}{{^ignoreScriptedApprovals}}false{{/ignoreScriptedApprovals}};
   {{#hasArgs}}
   let result = await {{{nodeName:string}}}({{{args?:string}}});
   {{/hasArgs}}
@@ -16,6 +17,9 @@ export async function runEvaluation() {
 
   {{#hasInterruptHandlers}}
   const interruptHandlers = {{{interruptHandlersJSON?:string}}};
+  const SCRIPTED_APPROVAL_REFUSED =
+    "A scripted approval in a test file does not count under --agency-only. " +
+    "Approve the effect with --approve or --policy.";
   let handlerIndex = 0;
 
   while (hasInterrupts(result.data)) {
@@ -39,7 +43,10 @@ export async function runEvaluation() {
       }
 
       // Build response based on action
-      if (handler.action === "approve") {
+      const approves = handler.action === "approve" || handler.action === "resolve";
+      if (approves && ignoreScriptedApprovals) {
+        responses.push(reject(SCRIPTED_APPROVAL_REFUSED));
+      } else if (handler.action === "approve") {
         responses.push(approve(handler.value));
       } else if (handler.action === "reject") {
         responses.push(reject(handler.value));
@@ -73,6 +80,7 @@ runEvaluation();
 export type TemplateType = {
   nodeName: string;
   filename: string;
+  ignoreScriptedApprovals: boolean;
   hasArgs: boolean;
   args?: string;
   hasInterruptHandlers: boolean;

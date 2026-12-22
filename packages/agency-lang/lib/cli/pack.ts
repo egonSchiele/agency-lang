@@ -55,6 +55,8 @@ export type PackFormat = "esm" | "cjs";
 
 export type PackOptions = {
   config: AgencyConfig;
+  /** The folder `config` was loaded from. */
+  configDir?: string;
   inputFile: string;
   outputFile: string;
   target: PackTarget;
@@ -113,7 +115,9 @@ export async function pack(opts: PackOptions): Promise<void> {
   //    only file the user sees afterwards.
   const entryOutput = opts.inputFile.replace(/\.agency$/, ".__pack__.js");
   try {
-    const compiled = compile(opts.config, opts.inputFile, entryOutput);
+    const compiled = compile(opts.config, opts.inputFile, entryOutput, {
+      configDir: opts.configDir,
+    });
     if (!compiled) {
       throw new Error(`agency pack: compile failed for ${opts.inputFile}`);
     }

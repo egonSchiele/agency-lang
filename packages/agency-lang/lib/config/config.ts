@@ -572,9 +572,8 @@ export type SandboxConfig = {
    *  directory its compiled JavaScript is in. A workflow may call tools
    *  from these modules, and the child runs the host's compiled files
    *  instead of compiling the source in the sandbox. Only `std::workflow`
-   *  compiles against this list. Relative paths resolve against the current
-   *  working directory, as `client.providerModules` do. See
-   *  docs/dev/runtime/trusted-modules.md. */
+   *  compiles against this list. A relative path is relative to the folder
+   *  of the config file. See docs/dev/runtime/trusted-modules.md. */
   trustedModules?: TrustedModules[];
 };
 

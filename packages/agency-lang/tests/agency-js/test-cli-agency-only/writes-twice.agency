@@ -1,0 +1,8 @@
+export node main(): string {
+  const first = write("y1.txt", "hi") with approve
+  const second = write("y2.txt", "hi") with approve
+  if (isFailure(first) && isFailure(second)) {
+    return "rejected"
+  }
+  return "written"
+}

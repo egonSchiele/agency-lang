@@ -98,7 +98,11 @@ export async function serveAgent(file: string, options: ServeAgentOptions): Prom
   // entry in the list of agents gets in.
   const policy = resolveRunPolicy({ policy: options.policy, cwd: process.cwd() })?.policy ?? {};
 
-  const compiledPath = compile(loadConfig(), file, undefined, { quiet: true });
+  // loadConfig() reads the working directory's config.
+  const compiledPath = compile(loadConfig(), file, undefined, {
+    quiet: true,
+    configDir: process.cwd(),
+  });
   if (!compiledPath) {
     throw new Error(`Compilation failed for ${file}`);
   }

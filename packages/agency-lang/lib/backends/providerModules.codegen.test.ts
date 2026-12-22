@@ -6,13 +6,22 @@ import { buildCompilationUnit } from "@/compilationUnit.js";
 import { printTs } from "../ir/prettyPrint.js";
 import type { AgencyConfig } from "@/config/config.js";
 
-function generate(source: string, config?: Partial<AgencyConfig>): string {
+type Files = { outputFile: string; configDir: string };
+
+function generate(source: string, config?: Partial<AgencyConfig>, files?: Files): string {
   const parseResult = parseAgency(source, {}, false);
   if (!parseResult.success) throw new Error(`Failed to parse: ${parseResult.message}`);
   const info = buildCompilationUnit(parseResult.result);
   const preprocessor = new TypescriptPreprocessor(parseResult.result, {}, info);
   const pre = preprocessor.preprocess();
-  const builder = new TypeScriptBuilder(config as AgencyConfig, info, "test.agency");
+  const builder = new TypeScriptBuilder(
+    config as AgencyConfig,
+    info,
+    "test.agency",
+    files?.outputFile,
+    undefined,
+    files?.configDir,
+  );
   return printTs(builder.build(pre));
 }
 
@@ -35,13 +44,26 @@ describe("providerModules codegen", () => {
 });
 
 describe("sandbox.trustedModules codegen", () => {
-  it("bakes the trusted modules into the RuntimeContext args as written", () => {
-    const out = generate(PROGRAM, {
-      sandbox: { trustedModules: [{ source: "src/agent", compiled: "dist/agent" }] },
+  const config = {
+    sandbox: { trustedModules: [{ source: "src/agent", compiled: "dist/agent" }] },
+  };
+
+  it("bakes each path from the compiled file, read against the config's folder", () => {
+    const out = generate(PROGRAM, config, { outputFile: "/p/dist/main.js", configDir: "/p" });
+    expect(out).toContain('source: path.join(__dirname, "../src/agent")');
+    expect(out).toContain('compiled: path.join(__dirname, "agent")');
+  });
+
+  it("reads the entries against the config's folder for a file in a nested folder", () => {
+    const out = generate(PROGRAM, config, {
+      outputFile: "/p/examples/demo/main.js",
+      configDir: "/p",
     });
-    expect(out).toContain("trustedModules");
-    expect(out).toContain('"src/agent"');
-    expect(out).toContain('"dist/agent"');
+    expect(out).toContain('source: path.join(__dirname, "../../src/agent")');
+  });
+
+  it("bakes none for code with no output file", () => {
+    expect(generate(PROGRAM, config)).not.toContain("trustedModules");
   });
 
   it("omits trustedModules when not configured", () => {

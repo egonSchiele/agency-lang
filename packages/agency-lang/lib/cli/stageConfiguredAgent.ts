@@ -76,6 +76,7 @@ export function stageConfiguredAgent(
     const runFile = compile(config, path.join(staged, "agent.agency"), undefined, {
       freshness: "always",
       quiet: true,
+      configDir: path.dirname(path.resolve(configPath)),
     });
     if (runFile === null) {
       throw new Error(`Failed to compile agent with config ${configPath}`);

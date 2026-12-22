@@ -78,6 +78,27 @@ describe("createManifestTracker policy resolution", () => {
     expect(other.isFresh(entry)).toBe(false);
   });
 
+  test("a config with trusted modules is stale when its folder differs", () => {
+    const dir = tmp();
+    const entry = path.join(dir, "main.agency");
+    const config = { sandbox: { trustedModules: [{ source: "src", compiled: "dist" }] } };
+    const writer = createManifestTracker(config, entry, "incremental", dir);
+    writer.record(entry, path.join(dir, "main.js"), {
+      deps: [],
+      hasPkgImports: false,
+      cacheable: true,
+    });
+    writer.flush();
+    expect(createManifestTracker(config, entry, "incremental", dir).isFresh(entry)).toBe(true);
+    const elsewhere = path.join(dir, "other");
+    expect(createManifestTracker(config, entry, "incremental", elsewhere).isFresh(entry)).toBe(
+      false,
+    );
+    // The folder is stored as a path from the manifest's folder.
+    const stored = fs.readFileSync(path.join(dir, MANIFEST_DIR_NAME, "manifest.json"), "utf-8");
+    expect(stored).not.toContain(dir);
+  });
+
   test("hasPkgImports recorded true → never fresh", () => {
     const dir = tmp();
     const entry = path.join(dir, "main.agency");

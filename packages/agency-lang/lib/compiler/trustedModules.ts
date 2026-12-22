@@ -18,11 +18,31 @@ import type { RuntimeContext } from "@/runtime/state/context.js";
 
 /** A directory of `.agency` modules the host vouches for, and the directory
  *  their compiled JavaScript is in. As written in config they may be
- *  relative; once resolved they are absolute real paths. */
+ *  relative, to the folder of the config file; once resolved they are
+ *  absolute real paths. */
 export type TrustedModules = { source: string; compiled: string };
 
 export type ResolvedTrustedModules =
   { ok: true; value: TrustedModules[] } | { ok: false; error: string };
+
+/** Why a compile cannot bake `config`'s trusted modules, or null when it
+ *  can: the list's paths are relative to the folder the config was loaded
+ *  from, and a compile that was not given that folder must not guess it. */
+export function trustedModulesRefusal(
+  config: { sandbox?: { trustedModules?: TrustedModules[] } },
+  configDir: string | undefined,
+): string | null {
+  const entries = config.sandbox?.trustedModules ?? [];
+  if (entries.length === 0 || configDir !== undefined) {
+    return null;
+  }
+  return (
+    "Error: the config sets sandbox.trustedModules, and this command cannot compile such a " +
+    "program: it does not tell the compiler which folder the config was loaded from, and the " +
+    "setting's paths are relative to that folder. Use `agency compile`, `agency run`, " +
+    "`agency test`, `agency debug`, `agency serve`, `agency pack` or `agency workflow`."
+  );
+}
 
 /** Resolve each entry's paths against `baseDir` to real paths. A directory
  *  that does not exist, or is reached through a symlink, fails with the
@@ -40,25 +60,40 @@ export function resolveTrustedModules(
       error: `trusted modules: '${baseDir}' cannot be resolved: ${messageOf(error)}`,
     };
   }
+  const absolute = entries.map((entry) => ({
+    source: path.resolve(realBase, entry.source),
+    compiled: path.resolve(realBase, entry.compiled),
+  }));
+  return checkedTrustedModules(absolute, entries);
+}
+
+/** Check each entry, whose paths are absolute, and return them as real
+ *  paths. A failure names the entry as `written` has it. */
+function checkedTrustedModules(
+  entries: TrustedModules[],
+  written: TrustedModules[] = entries,
+): ResolvedTrustedModules {
   const resolved: TrustedModules[] = [];
-  for (const entry of entries) {
-    const source = resolveDirectory(entry.source, realBase, entry, "source");
-    if (!source.ok) return source;
-    const compiled = resolveDirectory(entry.compiled, realBase, entry, "compiled");
-    if (!compiled.ok) return compiled;
+  for (const [index, entry] of entries.entries()) {
+    const source = resolveDirectory(entry.source, written[index], "source");
+    if (!source.ok) {
+      return source;
+    }
+    const compiled = resolveDirectory(entry.compiled, written[index], "compiled");
+    if (!compiled.ok) {
+      return compiled;
+    }
     resolved.push({ source: source.value, compiled: compiled.value });
   }
   return { ok: true, value: resolved };
 }
 
 function resolveDirectory(
-  written: string,
-  realBase: string,
+  absolute: string,
   entry: TrustedModules,
   field: "source" | "compiled",
 ): { ok: true; value: string } | { ok: false; error: string } {
   const label = `trusted modules entry { source: '${entry.source}', compiled: '${entry.compiled}' }`;
-  const absolute = path.resolve(realBase, written);
   let real: string;
   try {
     real = fs.realpathSync(absolute);
@@ -97,9 +132,10 @@ export function compiledPathFor(file: string, entry: TrustedModules): string {
 }
 
 /** The list this process may hand to the sandbox: in a subprocess, what
- *  the bootstrap seeded from the parent; at the root, the context's config
- *  list resolved against the working directory. A config entry that does
- *  not resolve throws, naming the entry. See docs/dev/runtime/trusted-modules.md.
+ *  the bootstrap seeded from the parent; at the root, the context's baked
+ *  list, whose paths the compiled module worked out from its own location.
+ *  The working directory is never read. An entry that does not resolve
+ *  throws, naming the entry. See docs/dev/runtime/trusted-modules.md.
  *  Nothing reads `sandbox.trustedModules` any other way. */
 export function effectiveTrustedModules(ctx: RuntimeContext<any>): TrustedModules[] {
   if ((ctx.subprocessDepth ?? 0) > 0) {
@@ -108,7 +144,17 @@ export function effectiveTrustedModules(ctx: RuntimeContext<any>): TrustedModule
   if (ctx.trustedModules.length === 0) {
     return [];
   }
-  const resolved = resolveTrustedModules(ctx.trustedModules, ctx.host.system.cwd());
+  const relative = ctx.trustedModules.find(
+    (entry) => !path.isAbsolute(entry.source) || !path.isAbsolute(entry.compiled),
+  );
+  if (relative !== undefined) {
+    throw new Error(
+      `trusted modules entry { source: '${relative.source}', compiled: '${relative.compiled}' } ` +
+        "is not an absolute path. This program was compiled by an older Agency, which " +
+        "resolved the entry against the working directory. Compile it again.",
+    );
+  }
+  const resolved = checkedTrustedModules(ctx.trustedModules);
   if (!resolved.ok) {
     throw new Error(resolved.error);
   }

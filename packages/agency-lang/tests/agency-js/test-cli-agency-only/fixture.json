@@ -20,7 +20,40 @@
   },
   "writeRestricted": {
     "exitCode": 0,
+    "fileWritten": false,
+    "noted": false
+  },
+  "writeDefault": {
+    "exitCode": 0,
+    "fileWritten": false,
+    "noted": true
+  },
+  "writeApproveOther": {
     "fileWritten": false
+  },
+  "writeApproved": {
+    "exitCode": 0,
+    "fileWritten": true,
+    "noted": false
+  },
+  "noteOnce": {
+    "fileWritten": false,
+    "notesOnStderr": 1,
+    "notesOnStdout": 0
+  },
+  "testDefault": {
+    "exitCode": 1,
+    "fileWritten": false
+  },
+  "testScriptedApprove": {
+    "control": {
+      "exitCode": 0,
+      "fileWritten": true
+    },
+    "agencyOnly": {
+      "exitCode": 1,
+      "fileWritten": false
+    }
   },
   "boundRefused": [
     {

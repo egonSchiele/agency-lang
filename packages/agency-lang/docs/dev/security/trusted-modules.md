@@ -209,6 +209,16 @@ loads whatever it likes. So the prompt's
 list is truthful for a program that came from `compile` unmodified, and
 "no trusted files" means no host code is reachable only for such programs.
 
+### 6. The list does not depend on the working directory
+
+The list names the host code sandboxed work can reach, so a program must
+trust the same folders wherever its process starts. Each entry is baked as a
+path from the compiled file and joined to the module's own folder when it
+loads (`docs/dev/runtime/trusted-modules.md`, "The config"). Resolved against
+the working directory, a process started in another folder that has its own
+`src/agent` would trust that folder. An entry that is not absolute at run
+time is refused, never resolved against the working directory.
+
 ### Where the threat model's edge is
 
 Writing a TypeScript file into a trusted directory and rebuilding needs

@@ -26,7 +26,7 @@ import {
 import { safeDeleteFile } from "@/utils.js";
 import { AgencyConfig } from "@/config/config.js";
 import path from "path";
-import { mergeFixtureConfig } from "./commands.js";
+import { fixtureConfigDir, mergeFixtureConfig } from "./commands.js";
 import { compile } from "@/compiler/defaultSession.js";
 import { precompileTestSources } from "./precompile.js";
 import { CompileClosureError } from "../compiler/compileClosure.js";
@@ -422,6 +422,8 @@ export type TestRunOptions = {
   budget?: { maxCost?: string; maxTime?: string };
   /** Compile each tested file through the closure validator. */
   agencyOnly?: boolean;
+  /** The folder the command's config was loaded from. */
+  configDir?: string;
   /** Fail a case that asked the host for a capability no running
    *  function's tag names. See lib/cli/capabilityCheck.ts. */
   checkCapabilities?: boolean;
@@ -575,6 +577,7 @@ async function runSingleTest(
         argv: testCase.argv,
         fetchMocks,
         rootCarriers: { policy: options.policy, budget: options.budget },
+        ignoreScriptedApprovals: options.agencyOnly ?? false,
       });
       if (result.stdout) log(result.stdout.trimEnd());
       if (result.stderr) log(result.stderr.trimEnd(), "stderr");
@@ -1198,7 +1201,10 @@ export async function test(
   try {
     // --agency-only compiles each file itself, through the validator.
     if (!options.agencyOnly) {
-      precompileTestSources(config, testFiles, { quiet: output.kind === "json" });
+      precompileTestSources(config, testFiles, {
+        quiet: output.kind === "json",
+        configDir: options.configDir,
+      });
     }
   } catch (e) {
     if (e instanceof CompileClosureError) {
@@ -1304,6 +1310,7 @@ function findAgencyFile(dir: string): string | null {
 async function runTsTestDir(
   config: AgencyConfig,
   dir: string,
+  configDir?: string,
 ): Promise<{ success: boolean; dir: string }> {
   const logger = createBufferedLogger(humanOutput());
   const log = logger.log;
@@ -1327,7 +1334,10 @@ async function runTsTestDir(
     const agencyPath = path.join(dir, agencyFile);
     const mergedConfig = mergeFixtureConfig(config, dir);
     try {
-      compile(mergedConfig, agencyPath, undefined, { allowTestImports: true });
+      compile(mergedConfig, agencyPath, undefined, {
+        allowTestImports: true,
+        configDir: fixtureConfigDir(configDir, dir),
+      });
     } catch (e) {
       log(color.red(`  ✗ Compilation failed: ${e}`));
       return { success: false, dir };
@@ -1449,6 +1459,8 @@ export async function testTs(
   inputPaths: string[],
   parallel: number = 1,
   shard?: Shard,
+  /** The folder `config` was loaded from. */
+  configDir?: string,
 ) {
   const collectedDirs: string[] = [];
   for (const inputPath of inputPaths) {
@@ -1473,7 +1485,7 @@ export async function testTs(
   const rawResults = await runWithConcurrency(
     allDirs,
     sanitizeParallel(parallel),
-    (dir) => runTsTestDir(config, dir),
+    (dir) => runTsTestDir(config, dir, configDir),
     (dir, error) => {
       console.error(color.red(`  ✗ JS test error: ${dir}: ${error}`));
       return { success: false, dir };

@@ -143,6 +143,17 @@ export function mergeFixtureConfig(base: AgencyConfig, dir: string): AgencyConfi
   return applyCliFlags({ ...base, ...fixture }, { refuseSplices: base.refuseSplices });
 }
 
+/** The folder the `sandbox` block of `mergeFixtureConfig(base, dir)` came
+ *  from: the fixture's when its own config has the block, and the base
+ *  config's otherwise. */
+export function fixtureConfigDir(
+  baseConfigDir: string | undefined,
+  dir: string,
+): string | undefined {
+  const fixture = loadConfig(projectTarget(dir));
+  return fixture.sandbox === undefined ? baseConfigDir : path.resolve(dir);
+}
+
 export function readStdin(): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = "";
@@ -306,7 +317,8 @@ export function run(
   /** `--capture-workdir <dir>`: after the run, write its statelog, code and a
    *  snapshot of the working directory as the run directory `<dir>/<traceId>/`. */
   capture?: { runDir: string },
-  compileMode: { agencyOnly: boolean } = { agencyOnly: false },
+  /** `configDir` is the folder `config` was loaded from. */
+  compileMode: { agencyOnly: boolean; configDir?: string } = { agencyOnly: false },
   /** The node to start, from `agency run file.agency:node`. Unset means `main`. */
   entryNode?: string,
   /** The run's title, its seed messages, and whether it starts detached. */
@@ -324,6 +336,7 @@ export function run(
   } else {
     const compiledOutput = compile(config, inputFile, outputFile, {
       importStrategy: new RunStrategy(),
+      configDir: compileMode.configDir,
     });
     if (compiledOutput === null) {
       console.error("Error: No output file generated.");

@@ -39,7 +39,11 @@ type CompileResult = {
 
 function compileForServe(file: string, options: { quiet?: boolean } = {}): CompileResult {
   const config = loadConfig();
-  const outputPath = compile(config, file, undefined, { quiet: options.quiet });
+  // loadConfig() read the working directory's config.
+  const outputPath = compile(config, file, undefined, {
+    quiet: options.quiet,
+    configDir: process.cwd(),
+  });
   if (!outputPath) {
     throw new Error(`Compilation failed for ${file}`);
   }

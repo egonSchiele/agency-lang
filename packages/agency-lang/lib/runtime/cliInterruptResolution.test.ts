@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi, type MockInstance } from "vitest";
 import { resolveCliInterrupts } from "./cliInterruptResolution.js";
 import type { Interrupt, InterruptResponse } from "./interrupts.js";
 import type { PromptFn, ValuePromptFn } from "./interruptPrompts.js";
@@ -66,6 +66,60 @@ describe("resolveCliInterrupts", () => {
     [AGENCY_RUN_POLICY_INTERACTIVE]: AGENCY_RUN_POLICY_INTERACTIVE_ON,
     AGENCY_IPC: undefined,
   };
+
+  // A run that rejects because it cannot ask prints a note. Kept out of
+  // the test output, and read by the cases about the note.
+  const NOTE = "this run cannot ask you";
+  let errors: MockInstance<typeof console.error>;
+  beforeEach(() => {
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    errors.mockRestore();
+  });
+  const notes = (): string[] =>
+    errors.mock.calls.map((call) => String(call[0])).filter((text) => text.includes(NOTE));
+
+  it("notes the first interrupt it rejects because nobody can be asked", async () => {
+    await withEnv(
+      {
+        [AGENCY_RUN_POLICY]: READ_OK,
+        [AGENCY_RUN_POLICY_INTERACTIVE]: undefined,
+        [AGENCY_RUN_POLICY_WAIT]: undefined,
+        AGENCY_IPC: undefined,
+      },
+      async () => {
+        const respond = vi.fn(async () => done);
+        await resolveCliInterrupts(withInterrupts("myapp::foo", "myapp::bar"), respond);
+        expect(notes()).toHaveLength(1);
+        expect(notes()[0]).toContain('"myapp::foo"');
+        expect(notes()[0]).toContain("--interactive");
+        expect(notes()[0]).toContain("--wait-for-response");
+      },
+    );
+  });
+
+  it("prints no note when the person is asked", async () => {
+    await withEnv(INTERACTIVE_ENV, async () => {
+      const respond = vi.fn(async () => done);
+      await resolveCliInterrupts(withInterrupts("myapp::foo"), respond, {
+        prompt: promptWith(["reject"]),
+      });
+      expect(notes()).toHaveLength(0);
+    });
+  });
+
+  it("prints no note in a run with no policy", async () => {
+    await withEnv({ [AGENCY_RUN_POLICY]: undefined, AGENCY_IPC: undefined }, async () => {
+      const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as any);
+      try {
+        await resolveCliInterrupts(withInterrupts("std::write"), vi.fn());
+        expect(notes()).toHaveLength(0);
+      } finally {
+        exit.mockRestore();
+      }
+    });
+  });
 
   it("returns the result untouched when there are no interrupts", async () => {
     const respond = vi.fn();

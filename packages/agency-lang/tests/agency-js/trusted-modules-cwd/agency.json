@@ -1,0 +1,10 @@
+{
+  "sandbox": {
+    "trustedModules": [
+      {
+        "source": "tools",
+        "compiled": "dist/tools"
+      }
+    ]
+  }
+}

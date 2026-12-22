@@ -1,0 +1,1 @@
+{ "tests": [{ "nodeName": "main", "expectedOutput": "\"written\"", "evaluationCriteria": [{ "type": "exact" }] }] }

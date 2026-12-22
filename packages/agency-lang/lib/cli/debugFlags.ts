@@ -92,6 +92,7 @@ export function invocationFromRunFlags(flags: DebugRunFlags, cwd: string): Invoc
     policy: flags.policy,
     approve: flags.approve,
     reject: flags.reject,
+    agencyOnly: flags.agencyOnly,
     cwd,
   });
   if (runPolicy) {

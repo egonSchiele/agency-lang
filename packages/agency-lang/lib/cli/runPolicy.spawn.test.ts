@@ -196,6 +196,21 @@ describe.skipIf(!existsSync(CLI))("agency run --policy flags (end-to-end)", () =
     // slower on CI runners — well past vitest's 5s default.
   }, 90_000);
 
+  it("--agency-only sends the person a write the program approved for itself", async () => {
+    // With --interactive and no terminal the prompt rejects, so the file is
+    // not written. The person was asked, so the run prints no note.
+    const dir = makeDir(HANDLED_FIXTURE);
+    try {
+      const { stdout, stderr, code } = await runCli(dir, ["--agency-only", "--interactive"]);
+      expect(code, stderr).toBe(0);
+      expect(stdout).toContain("WRITE_REJECTED");
+      expect(existsSync(path.join(dir, "policy-spawn-out.txt"))).toBe(false);
+      expect(stderr).not.toContain("this run cannot ask you");
+    } finally {
+      rmTemp(dir);
+    }
+  }, 60_000);
+
   it("without any policy flag, an uncovered interrupt still reports unhandled", async () => {
     // No handler is installed when no flag is set (resolveRunPolicy returns null),
     // so the write propagates unhandled: reportUnhandledInterrupts prints the

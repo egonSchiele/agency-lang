@@ -218,6 +218,8 @@ type ExecuteNodeArgs = {
   /** Extra env merged over process.env for the spawned subprocess. */
   env?: Record<string, string>;
   rootCarriers?: RootCarriers;
+  /** See RunAgencyNodeArgs.ignoreScriptedApprovals. */
+  ignoreScriptedApprovals?: boolean;
 };
 
 export type RunAgencyNodeArgs = {
@@ -247,6 +249,12 @@ export type RunAgencyNodeArgs = {
   /** Test-harness only: honor `import test { … }` when compiling. Inert on
    *  the distDir/preferCompiled branches (nothing is compiled there). */
   allowTestImports?: boolean;
+  /** The folder `config` was loaded from, for the compile. */
+  configDir?: string;
+  /** `agency test run --agency-only`: a scripted `approve` or `resolve`
+   *  answer is used up and rejects, since whoever wrote the test file
+   *  could be the code under test. */
+  ignoreScriptedApprovals?: boolean;
 };
 
 /**
@@ -272,6 +280,8 @@ export async function runAgencyNode({
   rootCarriers,
   preferCompiled,
   allowTestImports,
+  configDir,
+  ignoreScriptedApprovals,
 }: RunAgencyNodeArgs): Promise<{ data: any; stdout: string; stderr: string; costUsd?: number }> {
   let evaluateFile = "";
   let resultsFile = "";
@@ -291,6 +301,7 @@ export async function runAgencyNode({
         importStrategy: new RunStrategy(),
         quiet: quietCompile,
         allowTestImports,
+        configDir,
       })!;
     }
 
@@ -313,6 +324,7 @@ export async function runAgencyNode({
       args: argsString,
       hasInterruptHandlers: !!interruptHandlers,
       interruptHandlersJSON: interruptHandlers ? JSON.stringify(interruptHandlers) : undefined,
+      ignoreScriptedApprovals: ignoreScriptedApprovals ?? false,
       resultsFilename: resultsFile,
     });
     fs.writeFileSync(evaluateFile, evaluateScript);
@@ -460,6 +472,7 @@ export function executeNode(args: ExecuteNodeArgs): {
     interruptHandlersJSON: args.interruptHandlers
       ? JSON.stringify(args.interruptHandlers)
       : undefined,
+    ignoreScriptedApprovals: false,
     resultsFilename: "__evaluate.json",
   });
   fs.writeFileSync(evaluateFile, evaluateScript);

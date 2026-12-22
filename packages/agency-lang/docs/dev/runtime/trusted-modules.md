@@ -20,10 +20,38 @@ reasoning is in `docs/dev/security/trusted-modules.md`.
 }
 ```
 
-Both paths are relative to the working directory, as `client.providerModules`
-are, so a host starts from its project directory; issue #1367 is about
-baking them against the config file's directory instead. A project whose
+A relative path is relative to the folder of the config file. A project whose
 compiled files sit beside the sources names the same directory twice.
+
+The compiler bakes each path as a path from the compiled file, and the module
+joins it to its own folder when it loads, as it does for its source file
+(`trustedModulesCode` in `lib/backends/typescriptBuilder.ts`):
+
+```js
+trustedModules: [
+  { source: path.join(__dirname, "../src/agent"), compiled: path.join(__dirname, "agent") },
+],
+```
+
+So the folders a program trusts are worked out from where its compiled file
+is. The working directory is never read, and compiled output holds no folder
+names from the build machine. An entry that is not absolute at run time comes
+from a file an older Agency compiled, and `effectiveTrustedModules` refuses
+it with a message that says to compile again.
+
+The folder of the config file reaches the builder as the `configDir` compile
+option, beside the config. It is never stored in the config, because the
+config is written to the build manifest. The commands that load a config and
+build a host program pass it: `compile`, `run`, `resume`, `debug`, `test`,
+`serve`, `pack` and `workflow`. A compile that gets a config with a list and
+no folder is refused with one line (`trustedModulesRefusal`). The build
+manifest's config key includes the folder, as a path from the manifest's
+folder, when the config has a list.
+
+A compile with no output file bakes no list, so its program trusts no
+folders. That is the in-memory compile, which `--agency-only` and `run` in
+`std::agency` use.
+
 `resolveTrustedModules` (`lib/compiler/trustedModules.ts`) turns each entry
 into real paths when the list is used. A `source` directory that does not
 exist, or either directory reached through a symlink, is an error that names
@@ -49,7 +77,7 @@ cannot import the tool's module to get the function value. So a trusted module
 is reachable only through a tool list the host passed to `std::workflow`.
 
 The `agency workflow` commands call describe from TypeScript with no run. They
-resolve `io.config.sandbox.trustedModules` themselves (`lib/cli/workflow/commands.ts`)
+resolve `io.config.sandbox.trustedModules` themselves, against the config's folder (`lib/cli/workflow/commands.ts`),
 and pass the list to `describeModule`. Their driver (`lib/cli/workflow/driver.ts`)
 imports a tool module under a trusted `source` directory from its compiled
 file, as the sandbox does. Compiled from source, the module's TypeScript
@@ -58,7 +86,7 @@ imports would point into the source tree, where nothing is built.
 Nothing takes a list as an argument from Agency code. `effectiveTrustedModules`
 is the one function that says which list a process may use:
 
-- at the root, the context's config list, resolved against the working directory
+- at the root, the context's baked list, whose paths are already absolute
 - in a subprocess, the list the bootstrap seeded from the parent
 
 ## What the validator does at a trusted module
@@ -174,6 +202,9 @@ over a tool loaded from `dist/` names `src/agent/lists.agency`.
 ## What it does not cover
 
 - `agency run --agency-only` passes no list and refuses a trusted module.
+- A file made by `agency pack` works out the folders from the bundle's
+  location, which is right only when the bundle sits beside the entry's
+  source.
 - A stale build is the host's problem. The typecheck reads the source and the
   child runs the compiled file. The `agency workflow` commands load the
   compiled file too, so build before you run them.

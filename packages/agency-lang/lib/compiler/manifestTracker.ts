@@ -183,13 +183,31 @@ export function createManifestTracker(
   config: AgencyConfig,
   entryFile: string,
   freshness: Freshness,
+  configDir?: string,
 ): ManifestTracker {
   if (freshness === "always") {
     return NOOP_TRACKER;
   }
+  const manifestDir = manifestDirFor(entryFile);
   return new RealManifestTracker(
-    manifestDirFor(entryFile),
+    manifestDir,
     freshness === "incremental",
-    deriveConfigKey(config),
+    manifestConfigKey(config, manifestDir, configDir),
   );
+}
+
+/** The config's identity in the manifest. Compiled output also depends on
+ *  the folder a `sandbox.trustedModules` path is read against, so a config
+ *  with that list adds the folder, as a path from the manifest's folder. */
+function manifestConfigKey(
+  config: AgencyConfig,
+  manifestDir: string,
+  configDir: string | undefined,
+): string {
+  const key = deriveConfigKey(config);
+  const hasTrustedModules = (config.sandbox?.trustedModules ?? []).length > 0;
+  if (!hasTrustedModules || configDir === undefined) {
+    return key;
+  }
+  return `${key}\n${path.relative(manifestDir, configDir)}`;
 }

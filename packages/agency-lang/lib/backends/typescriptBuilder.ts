@@ -388,6 +388,7 @@ export class TypeScriptBuilder {
   private compilationUnit: CompilationUnit;
   private moduleId: string;
   private outputFile: string | undefined;
+  private configDir: string | undefined;
   /**
    * Optional per-module init plan + cross-module alias resolver produced
    * by `compileClosure`. When present, drives:
@@ -429,6 +430,8 @@ export class TypeScriptBuilder {
    *   the unit has no `fromFile`.
    * @param initPlan - Optional per-module init plan + resolver from
    *   `compileClosure`. See the field docstring above.
+   * @param configDir - Absolute path of the folder the config was loaded
+   *   from. A `sandbox.trustedModules` entry is relative to it.
    */
   constructor(
     config: AgencyConfig | undefined,
@@ -436,6 +439,7 @@ export class TypeScriptBuilder {
     moduleId: string,
     outputFile?: string,
     initPlan?: TypeScriptBuilder["initPlan"],
+    configDir?: string,
   ) {
     this.agencyConfig = mergeConfig(this.configDefaults(), config || {});
     this.compilationUnit = info;
@@ -464,6 +468,7 @@ export class TypeScriptBuilder {
     );
     this.moduleId = moduleId;
     this.outputFile = outputFile;
+    this.configDir = configDir;
     this.initPlan = initPlan;
   }
 
@@ -4766,14 +4771,9 @@ export class TypeScriptBuilder {
     if (cfg.client?.providerModules && cfg.client.providerModules.length > 0) {
       runtimeCtxArgs.providerModules = ts.arr(cfg.client.providerModules.map((p) => ts.str(p)));
     }
-    // Baked as written: the root resolves the paths against its working
-    // directory when it hands them to the sandbox (effectiveTrustedModules).
-    if (cfg.sandbox?.trustedModules && cfg.sandbox.trustedModules.length > 0) {
-      runtimeCtxArgs.trustedModules = ts.arr(
-        cfg.sandbox.trustedModules.map((entry) =>
-          ts.obj({ source: ts.str(entry.source), compiled: ts.str(entry.compiled) }),
-        ),
-      );
+    const trustedModules = this.trustedModulesCode();
+    if (trustedModules !== null) {
+      runtimeCtxArgs.trustedModules = trustedModules;
     }
     // Emitted only when the program has one, so every other program
     // compiles to the same bytes as before and keeps its code fingerprint.
@@ -4851,14 +4851,42 @@ export class TypeScriptBuilder {
     if (this.outputFile === undefined || sourceFile === undefined) {
       return "null";
     }
-    const fromOutput = path.relative(path.dirname(this.outputFile), sourceFile);
-    // join, not resolve: in a browser __dirname is a URL, and the portable
-    // path module's resolve then reads process.cwd(), which throws.
-    return printTs(
-      $.id("path")
-        .prop("join")
-        .call([ts.id("__dirname"), ts.str(fromOutput)])
-        .done(),
+    return printTs(this.fromModuleDir(this.outputFile, sourceFile));
+  }
+
+  /** Code for the absolute path of `target` when the module loads: the
+   *  path from the compiled file's folder to `target`, joined to
+   *  `__dirname`. join, not resolve: in a browser __dirname is a URL, and
+   *  the portable path module's resolve then reads process.cwd(), which
+   *  throws. */
+  private fromModuleDir(outputFile: string, target: string): TsNode {
+    const fromOutput = path.relative(path.dirname(outputFile), target);
+    return $.id("path")
+      .prop("join")
+      .call([ts.id("__dirname"), ts.str(fromOutput)])
+      .done();
+  }
+
+  /** The `sandbox.trustedModules` entries as code, or null when there is
+   *  nothing to bake. Each path is written from this compiled file, so the
+   *  folders a program trusts do not depend on where its process starts,
+   *  and the output holds no folder names from the build machine. With no
+   *  output file the code loads from somewhere this compile does not know,
+   *  so it bakes none and the program trusts no folders. BuildSession
+   *  refuses a list with no config folder before the builder runs. */
+  private trustedModulesCode(): TsNode | null {
+    const entries = this.agencyConfig.sandbox?.trustedModules ?? [];
+    const outputFile = this.outputFile;
+    const configDir = this.configDir;
+    if (entries.length === 0 || outputFile === undefined || configDir === undefined) {
+      return null;
+    }
+    const fromHere = (written: string): TsNode =>
+      this.fromModuleDir(outputFile, path.resolve(configDir, written));
+    return ts.arr(
+      entries.map((entry) =>
+        ts.obj({ source: fromHere(entry.source), compiled: fromHere(entry.compiled) }),
+      ),
     );
   }
 

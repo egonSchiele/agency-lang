@@ -1,0 +1,8 @@
+// No handler of its own: the write goes to whoever answers for the person.
+export node main(): string {
+  const r = write("z.txt", "hi")
+  if (isFailure(r)) {
+    return "rejected"
+  }
+  return "written"
+}

@@ -38,6 +38,8 @@ export async function debug(
      *  and on every resume and rewind the driver makes, since a resume
      *  installs the root policy and budget again. */
     invocation?: InvocationOptions;
+    /** The folder `config` was loaded from. */
+    configDir?: string;
   } = {},
 ): Promise<void> {
   let inputFile = _inputFile;
@@ -165,6 +167,7 @@ export async function debug(
     // on, whatever the project's agency.json says.
     const outputFile = compile({ ...config, instrument: true }, inputFile, undefined, {
       importStrategy: new RunStrategy(),
+      configDir: options.configDir,
     });
     if (outputFile === null) {
       console.error("Error: No output file generated.");

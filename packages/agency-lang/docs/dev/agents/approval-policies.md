@@ -35,6 +35,13 @@ surprised us more than once.
   is parsed from `stdlib/effectSets.agency`
   (`lib/runtime/effectSets.ts`).
 
+- `--agency-only` (`agency run`, `resume`, `debug`, `test run`) adds two
+  propagate rules after the person's own `"*"` rules, so an effect no rule
+  of theirs decides goes to them, whatever the program's handlers approved
+  (`docs/dev/cli/test-cli-sandbox.md`).
+- An `agency run` with a policy and nobody to ask rejects an interrupt that
+  reaches the person, and prints one line on stderr the first time.
+
 In a non-interactive run (`-p`), an effect no rule decides is
 auto-rejected with an explanatory message (`stdlib/policy.agency`) — there
 is no one to ask.

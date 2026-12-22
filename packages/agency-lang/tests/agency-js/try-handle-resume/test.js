@@ -11,6 +11,6 @@ async function run(name) {
 }
 const out = {};
 for (const name of ["triedInHandle", "plainInHandle"]) {
-  try { out[name] = await run(name); } catch (error) { out[name] = { threw: String(error.message) }; }
+  out[name] = await run(name);
 }
 writeFileSync("__result.json", JSON.stringify(out, null, 2));

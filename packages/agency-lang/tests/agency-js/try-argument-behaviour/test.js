@@ -90,6 +90,16 @@ async function failureOptions() {
   return rows;
 }
 
+// A node that throws is recorded, so one bad row does not hide the others.
+const MAX_MESSAGE_LENGTH = 300;
+async function recorded(run) {
+  try {
+    return await run();
+  } catch (error) {
+    return { threw: String(error.message).slice(0, MAX_MESSAGE_LENGTH) };
+  }
+}
+
 const out = {};
 for (const name of [
   "thrownInArgumentNode",
@@ -116,7 +126,7 @@ for (const name of [
   "inCondition",
   "inReturn",
 ]) {
-  try { out[name] = await plain(name); } catch (error) { out[name] = { threw: String(error.message).slice(0, 300) }; }
+  out[name] = await recorded(() => plain(name));
 }
 for (const name of [
   "interruptInArgument",
@@ -125,8 +135,8 @@ for (const name of [
   "withPropagateCalleeRaises",
   "withPropagateInsideApprove",
 ]) {
-  try { out[name + "Approved"] = await answered(name, () => agent.approve()); } catch (error) { out[name + "Approved"] = { threw: String(error.message).slice(0, 300) }; }
-  try { out[name + "Rejected"] = await answered(name, () => agent.reject("no")); } catch (error) { out[name + "Rejected"] = { threw: String(error.message).slice(0, 300) }; }
+  out[name + "Approved"] = await recorded(() => answered(name, () => agent.approve()));
+  out[name + "Rejected"] = await recorded(() => answered(name, () => agent.reject("no")));
 }
 
 for (const name of [
@@ -135,8 +145,8 @@ for (const name of [
   "secondArgPauses",
   "blockSameNamePause",
 ]) {
-  try { out[name] = await approvedThroughout(name); } catch (error) { out[name] = { threw: String(error.message).slice(0, 300) }; }
+  out[name] = await recorded(() => approvedThroughout(name));
 }
-try { out.failureOptions = await failureOptions(); } catch (error) { out.failureOptions = { threw: String(error.message).slice(0, 300) }; }
+out.failureOptions = await recorded(failureOptions);
 
 writeFileSync("__result.json", JSON.stringify(out, null, 2));

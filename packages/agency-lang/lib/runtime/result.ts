@@ -275,6 +275,57 @@ export function isFailure(result: unknown): result is ResultFailure {
   );
 }
 
+/** What the temp of a lifted `try` argument holds. The runtime builds one
+ *  for every argument, so a value an argument returns is never read as a
+ *  throw, whatever its shape. Plain objects, because the temp is a frame
+ *  local and is saved in checkpoints. */
+type ArgumentValue = { thrown: false; value: unknown };
+type ArgumentThrow = { thrown: true; failure: ResultFailure };
+type TriedArgument = ArgumentValue | ArgumentThrow;
+
+/** The lifted arguments of one `try`, as the hoist pass arranged them
+ *  (`walkTry` in lib/preprocessors/hoistCalls.ts). `earlier` holds the
+ *  temps of the argument calls that come before this call in evaluation
+ *  order. `isArgument` is set when this call is itself one of those
+ *  arguments, and not the tried call. */
+export type LiftedTryArguments = { earlier: TriedArgument[]; isArgument?: boolean };
+
+function firstThrownArgument(earlier: TriedArgument[]): ArgumentThrow | undefined {
+  return earlier.find((argument): argument is ArgumentThrow => argument.thrown);
+}
+
+/** The failure of a `try` whose argument threw. A `try` of a destructive
+ *  function marks every failure it builds from a throw with
+ *  `destructiveRan`. A throw in an argument was such a failure when the
+ *  operand was one expression, so the mark is kept. */
+function stampTriedCall(thrown: ResultFailure, opts?: FailureOpts): ResultFailure {
+  if (opts?.destructiveRan && !thrown.destructiveRan) {
+    return { ...thrown, destructiveRan: true };
+  }
+  return thrown;
+}
+
+/** Run one lifted argument of a tried call: for `try f(g(x))`, this runs
+ *  `g(x)`. Wraps the argument's value, a returned Result included. When
+ *  the argument throws something `try` turns into a failure, wraps that
+ *  failure. Interrupts and aborted results are not wrapped: the statement
+ *  that holds the temp stops on them, as it does after any call. */
+async function tryArgument(log: AbortLog, fn: () => any, opts?: FailureOpts): Promise<unknown> {
+  // Wrapping the value in a success keeps __tryCall from reading it: it
+  // hands a Result back as it is, and builds a failure only from a throw.
+  const outcome = await __tryCall(log, async () => success(await fn()), opts);
+  if (isFailure(outcome)) {
+    const thrown: ArgumentThrow = { thrown: true, failure: outcome };
+    return thrown;
+  }
+  const value = outcome.value;
+  if (hasInterrupts(value) || isAborted(value)) {
+    return value;
+  }
+  const returned: ArgumentValue = { thrown: false, value };
+  return returned;
+}
+
 /** Wrap a function call in try-catch, returning a Result.
  * If the function already returns a Result, pass it through (no double-wrapping).
  * `log` is the logger of the run the `try` is in: a guard trip delivered
@@ -283,7 +334,20 @@ export async function __tryCall(
   log: AbortLog,
   fn: () => any,
   opts?: FailureOpts,
+  lifted?: LiftedTryArguments,
 ): Promise<ResultValue> {
+  if (lifted) {
+    // An earlier argument threw. Nothing after it runs, as nothing after it
+    // ran when the operand was one expression, and its failure is the
+    // failure of the whole `try`.
+    const thrown = firstThrownArgument(lifted.earlier);
+    if (thrown) {
+      return (lifted.isArgument ? thrown : stampTriedCall(thrown.failure, opts)) as ResultValue;
+    }
+    if (lifted.isArgument) {
+      return (await tryArgument(log, fn, opts)) as ResultValue;
+    }
+  }
   try {
     const value = await fn();
     // Interrupts are control flow, not values: a callee that paused on an

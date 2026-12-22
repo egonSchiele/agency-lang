@@ -221,15 +221,158 @@ def f(): number {
 });
 
 describe("hoistCallsInScope: boundaries", () => {
-  it("does not descend into a try operand at all", () => {
-    const body = hoistCallsInScope(
-      bodyOf(`
+  it("lifts a call in a try operand's argument into a try marked as an argument", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
 def f(url: string): any {
   const t = try parse(fetchBody(url))
   return t
 }`),
+      ),
+    ) as any[];
+    expect(temps(body)).toHaveLength(1);
+    expect(body[0]).toMatchObject({
+      type: "assignment",
+      variableName: "__hoist_0",
+      value: {
+        type: "tryExpression",
+        isArgument: true,
+        argumentTemps: [],
+        call: { type: "functionCall", functionName: "fetchBody" },
+      },
+    });
+    expect(body[1].value).toMatchObject({
+      type: "tryExpression",
+      argumentTemps: [{ type: "variableName", value: "__hoist_0" }],
+      call: {
+        functionName: "parse",
+        arguments: [
+          {
+            type: "valueAccess",
+            base: { type: "variableName", value: "__hoist_0" },
+            chain: [{ kind: "property", name: "value" }],
+          },
+        ],
+      },
+    });
+    expect(body[1].value.isArgument).toBeUndefined();
+  });
+
+  it("hands each lifted argument the temps before it", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
+def f(): any {
+  const t = try add(one(), two())
+  return t
+}`),
+      ),
+    ) as any[];
+    expect(body[0].value.argumentTemps).toEqual([]);
+    expect(body[1].value.argumentTemps).toMatchObject([{ value: "__hoist_0" }]);
+    expect(body[2].value.argumentTemps).toMatchObject([
+      { value: "__hoist_0" },
+      { value: "__hoist_1" },
+    ]);
+  });
+
+  it("reads an earlier temp through .value inside a later lifted argument", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
+def f(url: string): any {
+  const t = try parse(clean(fetchBody(url)))
+  return t
+}`),
+      ),
+    ) as any[];
+    expect(body[1].value.call).toMatchObject({
+      functionName: "clean",
+      arguments: [{ type: "valueAccess", base: { value: "__hoist_0" } }],
+    });
+  });
+
+  it("leaves a try with no call in its arguments exactly as it was", () => {
+    const original = bodyOf(`
+def f(url: string): any {
+  const t = try parse(url)
+  return t
+}`);
+    expect(hoistCallsInScope(original)).toEqual(original);
+  });
+
+  it("lifts the arguments of a try on the left of catch", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
+def f(url: string): any {
+  const t = try parse(fetchBody(url)) catch 0
+  return t
+}`),
+      ),
+    ) as any[];
+    expect(temps(body)).toHaveLength(1);
+    expect(body[1].value.left.argumentTemps).toMatchObject([{ value: "__hoist_0" }]);
+  });
+
+  it("does not lift from a try on the right of a short-circuit", () => {
+    const body = hoistCallsInScope(
+      bodyOf(`
+def f(url: string, ready: boolean): any {
+  const t = ready && try parse(fetchBody(url))
+  return t
+}`),
     );
     expect(temps(body)).toHaveLength(0);
+  });
+
+  it("leaves a try operand whole when it holds another try, and uses no temp number", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
+def f(url: string): any {
+  const t = try parse(try fetchBody(clean(url)))
+  const u = wrap(clean(url))
+  return t
+}`),
+      ),
+    ) as any[];
+    expect(body[0].value.argumentTemps).toBeUndefined();
+    expect(temps(body).map((temp: any) => temp.variableName)).toEqual(["__hoist_0"]);
+  });
+
+  it.each(["approve", "reject", "propagate"])(
+    "rewrites a tried call with a call argument under with %s into a handle block",
+    (handlerName) => {
+      const body = stmts(
+        hoistCallsInScope(
+          bodyOf(`
+def f(url: string): any {
+  const t = try parse(fetchBody(url)) with ${handlerName}
+  return t
+}`),
+        ),
+      ) as any[];
+      expect(body.map((statement) => statement.type)).toEqual(["handleBlock", "returnStatement"]);
+      expect(body[0].handler).toEqual({ kind: "functionRef", functionName: handlerName });
+      const inner = stmts(body[0].body) as any[];
+      expect(inner.map((statement) => statement.variableName)).toEqual(["__hoist_0", "t"]);
+      expect(inner[0].value).toMatchObject({ type: "tryExpression", isArgument: true });
+      expect(inner[1].value).toMatchObject({
+        type: "tryExpression",
+        call: { functionName: "parse" },
+      });
+    },
+  );
+
+  it("leaves a tried call with no call argument under with approve untouched", () => {
+    const original = bodyOf(`
+def f(url: string): any {
+  const t = try parse(url) with approve
+  return t
+}`);
+    expect(hoistCallsInScope(original)).toEqual(original);
   });
 
   it("hoists the left of a short-circuit but not the right", () => {

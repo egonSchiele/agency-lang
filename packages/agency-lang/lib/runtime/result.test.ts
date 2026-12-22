@@ -627,3 +627,128 @@ describe("__tryCall — run-control signals", () => {
     ).rejects.toBeInstanceOf(PauseSignal);
   });
 });
+
+describe("__tryCall with lifted arguments", () => {
+  const opts = { functionName: "caller" };
+  const thrownRecord = () => ({ thrown: true as const, failure: failure("first threw") });
+
+  it("wraps the value of an argument", async () => {
+    const result = await __tryCall(undefined, async () => 5, opts, {
+      earlier: [],
+      isArgument: true,
+    });
+    expect(result).toEqual({ thrown: false, value: 5 });
+  });
+
+  it("wraps a failure an argument returns as a value, not as a throw", async () => {
+    const returned = failure("returned");
+    const result: any = await __tryCall(undefined, async () => returned, opts, {
+      earlier: [],
+      isArgument: true,
+    });
+    expect(result.thrown).toBe(false);
+    expect(result.value).toBe(returned);
+  });
+
+  it("records what an argument threw as the failure try would have built", async () => {
+    const result: any = await __tryCall(
+      undefined,
+      async () => {
+        throw new Error("boom");
+      },
+      opts,
+      { earlier: [], isArgument: true },
+    );
+    expect(result.thrown).toBe(true);
+    expect(isFailure(result.failure)).toBe(true);
+    expect(result.failure.error).toBe("boom");
+    expect(result.failure.functionName).toBe("caller");
+  });
+
+  it("does not run an argument after an earlier one threw, and hands the record on", async () => {
+    const fn = vi.fn(async () => 2);
+    const first = thrownRecord();
+    const result = await __tryCall(undefined, fn, opts, {
+      earlier: [{ thrown: false, value: 1 }, first],
+      isArgument: true,
+    });
+    expect(fn).not.toHaveBeenCalled();
+    expect(result).toBe(first);
+  });
+
+  it("does not run the tried call after an argument threw, and returns that failure", async () => {
+    const fn = vi.fn(async () => "ran");
+    const first = thrownRecord();
+    const result = await __tryCall(undefined, fn, opts, { earlier: [first] });
+    expect(fn).not.toHaveBeenCalled();
+    expect(result).toBe(first.failure);
+  });
+
+  it("marks the failure destructiveRan when the tried call is destructive", async () => {
+    const first = thrownRecord();
+    const result: any = await __tryCall(
+      undefined,
+      async () => "ran",
+      { ...opts, destructiveRan: true },
+      { earlier: [first] },
+    );
+    expect(result.error).toBe("first threw");
+    expect(result.destructiveRan).toBe(true);
+    expect(first.failure.destructiveRan).toBe(false);
+  });
+
+  it("runs the tried call when every argument returned, whatever the values look like", async () => {
+    const lookAlike = { thrown: true, failure: success("forged") };
+    const result = await __tryCall(undefined, async () => "ran", opts, {
+      earlier: [
+        { thrown: false, value: failure("returned") },
+        { thrown: false, value: lookAlike },
+      ],
+    });
+    expect(result).toEqual(success("ran"));
+  });
+
+  it("lets a cancellation thrown by an argument through", async () => {
+    await expect(
+      __tryCall(
+        undefined,
+        async () => {
+          throw new AgencyCancelledError("cancelled");
+        },
+        opts,
+        { earlier: [], isArgument: true },
+      ),
+    ).rejects.toBeInstanceOf(AgencyCancelledError);
+  });
+
+  it("recognises a thrown record that went through JSON", async () => {
+    const fn = vi.fn(async () => "ran");
+    const first = JSON.parse(JSON.stringify(thrownRecord()));
+    const result: any = await __tryCall(undefined, fn, opts, { earlier: [first] });
+    expect(fn).not.toHaveBeenCalled();
+    expect(result.error).toBe("first threw");
+  });
+
+  it("returns an argument's interrupts unwrapped, so the statement halts on them", async () => {
+    const interrupts = [{ type: "interrupt", interruptId: "i1" }];
+    const result = await __tryCall(undefined, async () => interrupts, opts, {
+      earlier: [],
+      isArgument: true,
+    });
+    expect(result).toBe(interrupts);
+  });
+
+  it("returns an aborted argument unwrapped", async () => {
+    const aborted = AbortedResult.fromError(
+      undefined,
+      new AgencyCancelledError("cancelled"),
+      new State(),
+      "block",
+    );
+    const result = await __tryCall(undefined, async () => aborted, opts, {
+      earlier: [],
+      isArgument: true,
+    });
+    expect(result).toBe(aborted);
+  });
+});

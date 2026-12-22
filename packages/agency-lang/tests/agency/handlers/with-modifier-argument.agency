@@ -197,3 +197,63 @@ node castReject() {
     text(castHandleReject(-1)),
   ]
 }
+
+// An async call under with (issue #1687). Its arguments are copied before
+// the fork, and the copies must run under the same handler.
+node asyncArgReject() {
+  let n = async plain(gatedArg(1)) with reject
+  return text(n)
+}
+
+node asyncArgApprove() {
+  let n = async plain(gatedArg(1)) with approve
+  return text(n)
+}
+
+// The outer handler approves, so only the with handler can send the
+// argument's interrupt to the person.
+node asyncArgPropagate() {
+  let out = "unset"
+  handle {
+    let n = async plain(gatedArg(1)) with propagate
+    out = text(n)
+  } with approve
+  return out
+}
+
+node asyncOwnReject() {
+  let n = async gatedOuter(1, 2) with reject
+  return text(n)
+}
+
+node asyncOwnApprove() {
+  let n = async gatedOuter(1, 2) with approve
+  return text(n)
+}
+
+node asyncOwnPropagate() {
+  let n = async gatedOuter(1, 2) with propagate
+  return text(n)
+}
+
+// After the argument's pause is answered, the call's own interrupt is
+// approved by the with handler inside the arm.
+node asyncApprovedAfterResume() {
+  let out = "unset"
+  handle {
+    let n = async gatedOuter(gatedArg(1), 2) with approve
+    out = text(n)
+  } with (intr) {
+    if (intr.effect == "test::arg") {
+      return propagate()
+    }
+    return pass()
+  }
+  return out
+}
+
+node asyncCastReject() {
+  const a: any = 5
+  let n = async plain(a as Positive!) with reject
+  return text(n)
+}

@@ -82,8 +82,6 @@ describe("AG1017: a checked cast that can pause, where it cannot be lifted out",
     ["a pipe stage", "const r = a |> use(b as Positive!)"],
     ["a try operand", "const r = try use(a as Positive!)"],
     ["the right of && under with", "const r = a && use(b as Positive!) with approve"],
-    // asyncDesugar moves the argument to a statement before the handler.
-    ["an async call under with", "let r = async use(a as Positive!) with reject"],
   ])("refuses a tagged cast in %s", (_name, line) => {
     expect(count(`  ${line}`, "AG1017")).toBe(1);
   });
@@ -92,6 +90,7 @@ describe("AG1017: a checked cast that can pause, where it cannot be lifted out",
   it.each([
     ["an argument", "use(a as Positive!) with approve"],
     ["the value", "const r = a as Positive! with reject"],
+    ["an argument of an async call", "let r = async use(a as Positive!) with reject"],
   ])("allows a tagged cast under with: %s", (_name, line) => {
     expect(count(`  ${line}`, "AG1017")).toBe(0);
   });

@@ -1,8 +1,6 @@
 import type { AgencyNode } from "../types.js";
 import { bodySlots, type BodySlot } from "../utils/bodySlots.js";
 import { expressionSlots } from "../utils/expressionSlots.js";
-import { containsUnwrap } from "../utils/node.js";
-import { asAsyncStatement } from "./asyncDesugar.js";
 import { EXTRACTING_STATEMENT_KINDS } from "./hoistCalls.js";
 
 /** - "liftable": the pass lifts a call or checked cast out of here.
@@ -106,13 +104,6 @@ function bodies(node: AgencyNode, status: HoistStatus): HoistPosition[] {
   );
 }
 
-/** asyncDesugar moves an async call's arguments to statements before the
- *  `with` handler (issue #1687), so nothing in them is lifted under it. A
- *  `?` is lowered where it lands. Remove this when that issue is fixed. */
-function argumentsLeaveTheHandler(owner: AgencyNode): boolean {
-  return asAsyncStatement(owner) !== null && !containsUnwrap(owner);
-}
-
 function bodyStatus(owner: AgencyNode, slot: BodySlot, status: HoistStatus): HoistStatus {
   // The pass's own condition, copied exactly (recurseSlots in hoistCalls.ts).
   // `retargetsReturn` alone is also set on every block argument.
@@ -120,7 +111,7 @@ function bodyStatus(owner: AgencyNode, slot: BodySlot, status: HoistStatus): Hoi
     return "handlerBody";
   }
   // The pass lowers the statement under `with` like any other statement.
-  if (owner.type === "withModifier" && !argumentsLeaveTheHandler(owner)) {
+  if (owner.type === "withModifier") {
     return status;
   }
   // `static` is fully opaque, including the statement it wraps.

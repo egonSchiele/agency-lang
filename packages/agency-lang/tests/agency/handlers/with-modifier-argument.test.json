@@ -151,6 +151,109 @@
         }
       ],
       "description": "A checked cast under with reject has its validator's interrupt rejected."
+    },
+    {
+      "nodeName": "asyncArgReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "with reject rejects an interrupt raised by the argument of an async call."
+    },
+    {
+      "nodeName": "asyncArgApprove",
+      "input": "",
+      "expectedOutput": "\"2\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "with approve approves an interrupt raised by the argument of an async call."
+    },
+    {
+      "nodeName": "asyncArgPropagate",
+      "input": "",
+      "expectedOutput": "\"2\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "with propagate sends the argument's interrupt to the person, past an outer approval."
+    },
+    {
+      "nodeName": "asyncOwnReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "with reject rejects the async call's own interrupt."
+    },
+    {
+      "nodeName": "asyncOwnApprove",
+      "input": "",
+      "expectedOutput": "\"3\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "with approve approves the async call's own interrupt."
+    },
+    {
+      "nodeName": "asyncOwnPropagate",
+      "input": "",
+      "expectedOutput": "\"3\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "with propagate sends the async call's own interrupt to the person."
+    },
+    {
+      "nodeName": "asyncApprovedAfterResume",
+      "input": "",
+      "expectedOutput": "\"4\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "description": "After the argument's pause, with approve still approves the async call. One pause, not two."
+    },
+    {
+      "nodeName": "asyncCastReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "A checked cast in the argument of an async call under with reject has its validator's interrupt rejected."
     }
   ]
 }

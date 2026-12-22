@@ -110,7 +110,9 @@ region. The `withModifier` case of `rewriteStatement` lowers the inner
 statement as it would anywhere else and wraps the result in a `handleBlock`
 whose handler is the same builtin, so every temp and the guard stay covered
 by the approval the author wrote. A `with` statement with no `?` is left as
-it was. `foo()? with approve` with no assignment does not parse, because the
+it was, unless it holds a tried call with a call in its arguments, which
+gets the same rewrite (`docs/dev/compiler/hoist-calls.md`).
+`foo()? with approve` with no assignment does not parse, because the
 shorthand accepts only an assignment, a `return`, or a plain call before
 `with`.
 

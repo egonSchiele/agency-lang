@@ -1,0 +1,77 @@
+def titleFor(topic: string): string {
+  return "About ${topic}"
+}
+
+def toolsFor(topic: string): any[] {
+  return []
+}
+
+def wrap(s: string): string {
+  return "[${s}]"
+}
+
+def add(a: number, b: number): number {
+  return a + b
+}
+
+def one(): number {
+  return 1
+}
+
+def two(): number {
+  return 2
+}
+
+destructive def wipe(name: string): string {
+  return name
+}
+
+def twoArguments(): Result {
+  const r = try add(one(), two())
+  return r
+}
+
+def nested(): Result {
+  const r = try wrap(wrap(titleFor("x")))
+  return r
+}
+
+def withFallback(): number {
+  const r = try add(one(), two()) catch 0
+  return r
+}
+
+def underWith(): Result {
+  const r = try add(one(), two()) with approve
+  return r
+}
+
+def destructiveArgument(): Result {
+  const r = try wrap(wipe("x"))
+  return r
+}
+
+def destructiveCallee(): Result {
+  const r = try wipe(wrap("x"))
+  return r
+}
+
+def triedLlm(topic: string): Result {
+  const reply = try llm("Write about ${titleFor(topic)}", { tools: toolsFor(topic) })
+  return reply
+}
+
+def noArgumentCalls(): Result {
+  const r = try add(1, 2)
+  return r
+}
+
+def noArgumentCallsUnderWith(): Result {
+  const r = try add(1, 2) with approve
+  return r
+}
+
+node main() {
+  const r = try add(one(), two())
+  return r
+}

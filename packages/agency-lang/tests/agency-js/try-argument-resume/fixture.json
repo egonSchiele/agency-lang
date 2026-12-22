@@ -1,0 +1,10 @@
+{
+  "loopTry": {
+    "pausedOn": "repro::approval",
+    "result": "success: inner done: hi"
+  },
+  "loopTryNestedArg": {
+    "pausedOn": "repro::approval",
+    "result": "success: inner done: hi"
+  }
+}

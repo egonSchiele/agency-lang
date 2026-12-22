@@ -1,0 +1,14 @@
+[
+  {
+    "toolCall": {
+      "name": "gatedTool",
+      "args": {}
+    }
+  },
+  {
+    "return": "done"
+  },
+  {
+    "return": "hi"
+  }
+]

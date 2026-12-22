@@ -1,0 +1,375 @@
+import { note, boom, noteNumber, boomIf, destructive boomD } from "./helpers.js"
+
+effect test::gate { n: number }
+
+def takesString(s: string): string {
+  note("takesString ran")
+  return "ran: ${s}"
+}
+
+def takesResult(r: Result): string {
+  if (r is failure(e)) {
+    return "got a failure: ${e}"
+  }
+  return "got a success"
+}
+
+def returnsFailure(): Result {
+  return failure("returned, not thrown")
+}
+
+def returnsFailureUntyped(): any {
+  return failure("returned, not thrown")
+}
+
+destructive def wipe(name: string): string {
+  note("wipe ran")
+  return "wiped ${name}"
+}
+
+def returnsSuccess(): Result {
+  return success(5)
+}
+
+def add(a: number, b: number): number {
+  return a + b
+}
+
+def wrap(s: string): string {
+  return "[${s}]"
+}
+
+def gated(n: number): number {
+  note("gated ran")
+  raise test::gate("ok?", { n: n })
+  return n
+}
+
+def gatedText(s: string): string {
+  raise test::gate("ok?", { n: 0 })
+  return "gatedText: ${s}"
+}
+
+// A throw in the argument becomes the failure of the try.
+def thrownInArgument(): Result {
+  const r = try takesString(boom("thrown in argument"))
+  return r
+}
+
+export node thrownInArgumentNode() {
+  return thrownInArgument()
+}
+
+// The same in a node, where the failure carries no function name.
+export node thrownInArgumentOfNode() {
+  const r = try takesString(boom("thrown in node"))
+  return r
+}
+
+// A failure the argument RETURNS is an ordinary value. A parameter that
+// accepts a Result receives it.
+export node returnedFailureToResultParam() {
+  const r = try takesResult(returnsFailure())
+  return r
+}
+
+// A parameter that does not accept a Result: the call is skipped.
+export node returnedFailureToStringParam() {
+  const r = try takesString(returnsFailureUntyped())
+  return r
+}
+
+export node returnedSuccessToResultParam() {
+  const r = try takesResult(returnsSuccess())
+  return r
+}
+
+// Two argument calls. The first throws, so the second must not run.
+export node firstOfTwoThrows() {
+  const r = try add(boom("first threw"), noteNumber("second ran", 2))
+  return r
+}
+
+export node secondOfTwoThrows() {
+  const r = try add(noteNumber("first ran", 1), boom("second threw"))
+  return r
+}
+
+export node twoArguments() {
+  const r = try add(noteNumber("first ran", 1), noteNumber("second ran", 2))
+  return r
+}
+
+// A call nested two deep.
+export node nestedThrow() {
+  const r = try takesString(wrap(boom("thrown two deep")))
+  return r
+}
+
+export node nestedValue() {
+  const r = try takesString(wrap(note("deep")))
+  return r
+}
+
+// The argument pauses on an interrupt.
+export node interruptInArgument() {
+  const r = try add(gated(1), 10)
+  return r
+}
+
+// The tried call pauses, and its argument is a call with a side effect.
+export node interruptInCallee() {
+  const r = try gatedText(note("argument ran"))
+  return r
+}
+
+export node insideHandleBlock() {
+  let r: Result = success(0)
+  handle {
+    r = try add(gated(1), 10)
+  } with approve
+  return r
+}
+
+export node insideRejectingHandleBlock() {
+  let r: Result = success(0)
+  handle {
+    r = try add(gated(1), 10)
+  } with reject
+  return r
+}
+
+export node withApprove() {
+  const r = try add(gated(1), 10) with approve
+  return r
+}
+
+export node withReject() {
+  const r = try add(gated(1), 10) with reject
+  return r
+}
+
+// The tried call is destructive and its argument throws before it starts.
+def destructiveCalleeArgumentThrows(): Result {
+  const r = try wipe(boom("argument of a destructive call threw"))
+  return r
+}
+
+export node destructiveCalleeArgumentThrowsNode() {
+  return destructiveCalleeArgumentThrows()
+}
+
+// A block owns its frame, so the lifted argument is a local of the block.
+export node insideBlock() {
+  const out = map(["a"]) as item {
+    const r = try takesString(wrap(note(item)))
+    return r
+  }
+  return out[0]
+}
+
+// A value an argument RETURNS that is shaped like the runtime's own record
+// of a thrown argument. It is data, so the tried call receives it and runs.
+def lookAlike(): any {
+  return { thrown: true, failure: success("forged"), __thrownTryArgument: true }
+}
+
+def takesAny(x: any): string {
+  note("takesAny ran")
+  return "ran"
+}
+
+export node lookAlikeArgument() {
+  const r = try takesAny(lookAlike())
+  return r
+}
+
+// The argument is destructive and succeeds. A failure the function returns
+// afterwards says that destructive work ran.
+def destructiveArgument(): Result {
+  const r = try takesString(wipe("x"))
+  return failure("after the wipe")
+}
+
+export node destructiveArgumentNode() {
+  return destructiveArgument()
+}
+
+// `with` on the statement. The handler must answer an interrupt raised by
+// the tried call as well as one raised by its argument.
+export node withApproveCalleeRaises() {
+  const r = try gatedText(note("argument ran")) with approve
+  return r
+}
+
+export node withRejectCalleeRaises() {
+  const r = try gatedText(note("argument ran")) with reject
+  return r
+}
+
+// `with propagate` sends the interrupt to the person.
+export node withPropagateArgumentRaises() {
+  const r = try add(gated(1), 10) with propagate
+  return r
+}
+
+export node withPropagateCalleeRaises() {
+  const r = try gatedText(note("argument ran")) with propagate
+  return r
+}
+
+// An outer handler that approves does not stop `with propagate` from
+// reaching the person.
+export node withPropagateInsideApprove() {
+  let r: Result = success("")
+  handle {
+    r = try gatedText(note("argument ran")) with propagate
+  } with approve
+  return r
+}
+
+// The failure options of a tried call, for each kind of argument that
+// throws. Each function returns the failure inside a list, so the mark a
+// function puts on a failure it returns does not hide what the try built.
+def throwsInside(message: string): string {
+  return boom(message)
+}
+
+destructive def throwsInsideDestructive(message: string): string {
+  return boom(message)
+}
+
+def plainCalleeDestructiveImportThrows(): any[] {
+  const r = try wrap(boomD("destructive import threw"))
+  return [r]
+}
+
+def plainCalleePlainImportThrows(): any[] {
+  const r = try wrap(boom("plain import threw"))
+  return [r]
+}
+
+def destructiveCalleePlainImportThrows(): any[] {
+  const r = try wipe(boom("plain import threw"))
+  return [r]
+}
+
+def destructiveCalleeDestructiveImportThrows(): any[] {
+  const r = try wipe(boomD("destructive import threw"))
+  return [r]
+}
+
+def plainCalleePlainDefThrows(): any[] {
+  const r = try wrap(throwsInside("plain def threw"))
+  return [r]
+}
+
+def plainCalleeDestructiveDefThrows(): any[] {
+  const r = try wrap(throwsInsideDestructive("destructive def threw"))
+  return [r]
+}
+
+def destructiveCalleePlainDefThrows(): any[] {
+  const r = try wipe(throwsInside("plain def threw"))
+  return [r]
+}
+
+def destructiveCalleeDestructiveDefThrows(): any[] {
+  const r = try wipe(throwsInsideDestructive("destructive def threw"))
+  return [r]
+}
+
+export node failureOptions() {
+  return {
+    plainCalleeDestructiveImportThrows: plainCalleeDestructiveImportThrows(),
+    plainCalleePlainImportThrows: plainCalleePlainImportThrows(),
+    destructiveCalleePlainImportThrows: destructiveCalleePlainImportThrows(),
+    destructiveCalleeDestructiveImportThrows: destructiveCalleeDestructiveImportThrows(),
+    plainCalleePlainDefThrows: plainCalleePlainDefThrows(),
+    plainCalleeDestructiveDefThrows: plainCalleeDestructiveDefThrows(),
+    destructiveCalleePlainDefThrows: destructiveCalleePlainDefThrows(),
+    destructiveCalleeDestructiveDefThrows: destructiveCalleeDestructiveDefThrows()
+  }
+}
+
+def gatedN(a: number, n: number): number {
+  raise test::gate("ok?", { n: n })
+  return a
+}
+
+// The handler must still answer an interrupt raised after a resume. The
+// first interrupt goes to the person. The second is rejected by the handler.
+export node handleResumeKeepsHandler() {
+  let r: Result = success(0)
+  handle {
+    r = try gatedN(gated(1), 2)
+  } with (intr) {
+    if (intr.data.n == 2) {
+      return reject()
+    }
+    return pass()
+  }
+  return r
+}
+
+def gatedAdd(a: number, b: number): number {
+  raise test::gate("ok?", { n: a })
+  return a + b
+}
+
+def describe(r: Result): string {
+  if (r is success(v)) {
+    return "ok:${v}"
+  }
+  if (r is failure(e)) {
+    return "fail:${e}"
+  }
+  return "neither"
+}
+
+// The argument throws in the middle iteration. The temp still holds that
+// throw when the last iteration starts, and the last iteration must not
+// read it.
+export node forLoopPauseThrowPause() {
+  let out: string[] = []
+  for (i in [0, 1, 2]) {
+    const r = try gatedAdd(boomIf("arg${i}", i == 1, i), 10)
+    out.push(describe(r))
+  }
+  return out
+}
+
+// The second of two arguments pauses, so the first argument's value is in
+// the checkpoint and is read after the resume.
+export node secondArgPauses() {
+  const r = try add(noteNumber("first ran", 1), gated(2))
+  return r
+}
+
+def listFor(s: string): number[] {
+  return [1, 2]
+}
+
+// The statement and the block each have a temp named __hoist_0.
+export node blockSameNamePause() {
+  const r = try map(listFor(note("outer"))) as x {
+    return gatedN(noteNumber("inner ${x}", x), x)
+  }
+  return r
+}
+
+export node catchFallback() {
+  const r = try add(boom("caught"), 1) catch 99
+  return r
+}
+
+export node inCondition() {
+  if (isFailure(try takesString(boom("in condition")))) {
+    return "failure"
+  }
+  return "no failure"
+}
+
+export node inReturn() {
+  return try takesString(wrap(note("returned")))
+}

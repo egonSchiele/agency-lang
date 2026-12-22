@@ -1,0 +1,19 @@
+{
+  "pausedOn": [
+    "test::gate"
+  ],
+  "result": {
+    "__type": "resultType",
+    "success": true,
+    "value": "done"
+  },
+  "notes": [
+    "topic ran",
+    "toolList ran"
+  ],
+  "llmAsArgument": {
+    "__type": "resultType",
+    "success": true,
+    "value": "[hi]"
+  }
+}

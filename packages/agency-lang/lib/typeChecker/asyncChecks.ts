@@ -73,8 +73,7 @@ export function asyncRefusals(programNodes: AgencyNode[]): TypeCheckError[] {
   // `hoistPositions` already sorts every node into module-level code and
   // handler bodies. Its third refused status, "stuck", means "an expression
   // the hoist pass leaves inline", which says nothing about a call that is
-  // already a statement (a `with` statement's inner call is stuck, and
-  // fine), so only the two statuses below are read.
+  // already a statement, so only the two statuses below are read.
   for (const position of hoistPositions(programNodes)) {
     if (!callableNodes.includes(position.node)) {
       continue;

@@ -1,0 +1,53 @@
+effect test::gate { a: number }
+
+let incRuns = 0
+
+def inc(n: number): number {
+  incRuns += 1
+  return n + 1
+}
+
+def gatedN(a: number, b: number): number {
+  raise test::gate("ok?", { a: a })
+  return a
+}
+
+def returned(): number {
+  return gatedN(inc(1), 2) with propagate
+}
+
+// Issue #1686: inc(1) ran again on resume and took gatedN's saved frame.
+node main() {
+  const n = gatedN(inc(1), 2) with propagate
+  if (n is failure) {
+    return "rejected, inc ran ${incRuns}"
+  }
+  return "${n}, inc ran ${incRuns}"
+}
+
+node returnForm() {
+  const n = returned()
+  return "${n}, inc ran ${incRuns}"
+}
+
+node bareCall() {
+  gatedN(inc(1), 2) with propagate
+  return "done, inc ran ${incRuns}"
+}
+
+node inLoop() {
+  let total = 0
+  for (i in [1, 2]) {
+    const n = gatedN(inc(i), 0) with propagate
+    total = total + n
+  }
+  return "${total}, inc ran ${incRuns}"
+}
+
+// The temp for inc(x) belongs inside the block, so the with statement stays.
+node blockUnderWith() {
+  const r = map([1, 2]) as x {
+    return gatedN(inc(x), x)
+  } with propagate
+  return { r: r, incRuns: incRuns }
+}

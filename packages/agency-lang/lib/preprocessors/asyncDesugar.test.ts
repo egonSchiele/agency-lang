@@ -179,6 +179,42 @@ node main() {
   });
 });
 
+describe("an async call under with", () => {
+  it("copies what the call reads inside a handle block with the same handler", () => {
+    expect(
+      lowered(`node main() {
+  let x = async f(g(1)) with reject
+  print(x)
+}
+`),
+    ).toBe(`node main() {
+  handle {
+    const __async_arg_0 = g(1)
+  } with reject
+  parallel(shared: true) {
+    seq {
+      let x = f(__async_arg_0) with reject
+    }
+    seq {
+
+    }
+  }
+  print(x)
+}
+`);
+  });
+
+  it("adds no handle block when there is nothing to copy", () => {
+    expect(
+      lowered(`node main() {
+  let x = async f(1) with approve
+  print(x)
+}
+`),
+    ).not.toContain("handle {");
+  });
+});
+
 describe("the block", () => {
   it("is marked as coming from async and shares globals", () => {
     const { main } = lower(`node main() {

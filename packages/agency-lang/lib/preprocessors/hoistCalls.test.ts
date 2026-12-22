@@ -449,18 +449,18 @@ node main() {
     expect(handlerFlat).not.toContain("__hoist_");
   });
 
-  it("with-modified statements are opaque", () => {
-    // `<stmt> with approve` wraps one statement; hoisting a temp out of
-    // it would move the call outside the modifier's approval region,
-    // and the single-statement slot cannot hold two statements anyway.
-    const body = hoistCallsInScope(
-      bodyOf(`
+  it("never lifts a temp out of a with statement", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
 def f(x: any): any {
   const text = dangerous(prep(x)) with approve
   return text
 }`),
-    );
+      ),
+    ) as any[];
     expect(temps(body)).toHaveLength(0);
+    expect(body.map((statement) => statement.type)).toEqual(["handleBlock", "returnStatement"]);
   });
 
   it("thread blocks in value position keep their statements inside", () => {
@@ -975,6 +975,56 @@ def f(): Result {
   });
 });
 
+describe("hoistCallsInScope: a call in an argument under with", () => {
+  const lowered = (src: string) => stmts(hoistCallsInScope(bodyOf(src))) as any[];
+
+  it.each([
+    ["an assignment", "const r = use(target())", "assignment"],
+    ["a return", "return use(target())", "returnStatement"],
+    ["a bare call", "use(target())", "functionCall"],
+  ])("puts the temp and %s in one handle block", (_name, statement, kind) => {
+    const body = lowered(`def f(): any {\n  ${statement} with reject\n  return 1\n}`);
+    expect(body[0]).toMatchObject({
+      type: "handleBlock",
+      handler: { kind: "functionRef", functionName: "reject" },
+    });
+    const inner = stmts(body[0].body) as any[];
+    expect(inner.map((node) => node.type)).toEqual(["assignment", kind]);
+    expect(inner[0]).toMatchObject({
+      variableName: "__hoist_0",
+      value: { functionName: "target" },
+    });
+  });
+
+  it.each(["approve", "reject", "propagate"])("keeps the handler: %s", (handlerName) => {
+    const body = lowered(`def f(): any {\n  use(target()) with ${handlerName}\n  return 1\n}`);
+    expect(body[0].handler).toEqual({ kind: "functionRef", functionName: handlerName });
+  });
+
+  it("leaves a call on the right of && inline", () => {
+    const original = bodyOf(
+      `def f(a: any): any {\n  const r = a && use(target()) with approve\n  return r\n}`,
+    );
+    expect(hoistCallsInScope(original)).toEqual(original);
+  });
+
+  it("lowers a block body and keeps the with statement", () => {
+    const body = lowered(`
+def f(xs: any): any {
+  const r = map(xs) as x {
+    return use(target())
+  } with approve
+  return r
+}`);
+    expect(body[0].type).toBe("withModifier");
+    const block = stmts(body[0].statement.value.block.body) as any[];
+    expect(block[0]).toMatchObject({
+      variableName: "__hoist_0",
+      value: { functionName: "target" },
+    });
+  });
+});
+
 describe("hoistCallsInScope: the ? operator under with", () => {
   const lowered = (src: string) => stmts(hoistCallsInScope(bodyOf(src))) as any[];
 
@@ -1006,13 +1056,14 @@ def f(): Result {
     expect(inner[1]).toMatchObject({ variableName: "__hoist_1", value: { functionName: "foo" } });
   });
 
-  it("leaves a with statement with no unwrap untouched", () => {
-    const body = lowered(`
-def f(): Result {
-  use(target()) with approve
-  return success(1)
+  it("leaves a with statement that lowers to itself as it was", () => {
+    const original = bodyOf(`
+def f(a: any): Result {
+  use(a) with approve
+  const r = use(a) with reject
+  return use(r) with propagate
 }`);
-    expect(body[0].type).toBe("withModifier");
+    expect(hoistCallsInScope(original)).toEqual(original);
   });
 
   it.each(["reject", "propagate"])("preserves %s", (handlerName) => {

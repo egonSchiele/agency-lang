@@ -3,6 +3,7 @@ import { parseAgency } from "../parser.js";
 import { hoistCallsInProgram } from "./hoistCalls.js";
 import { desugarGuardsInBody } from "./guardDesugar.js";
 import { desugarParallelInBody, resetParallelCounter } from "./parallelDesugar.js";
+import { desugarAsyncInProgram } from "./asyncDesugar.js";
 import { hoistPositions } from "./hoistPositions.js";
 import type { AgencyNode, AgencyProgram } from "../types.js";
 
@@ -18,11 +19,18 @@ const PROGRAMS: [string, string][] = [
   ["a pipe stage", "const r = a |> use(target())"],
   ["a statement under with", "use(target()) with approve"],
   ["an unwrap under with", "const r = use(target())? with approve"],
+  ["a return under with", "return use(target()) with approve"],
+  ["the right of && under with", "const r = a && use(target()) with approve"],
+  [
+    "a block body under with",
+    "const r = map(a) as x {\n    return use(target())\n  } with approve",
+  ],
   [
     "a call beside a tried call under with",
     "const r = pair(target(), try use(other(a))) with approve",
   ],
   ["an argument of a tried call under with", "const r = try use(target()) with approve"],
+  ["an argument of an async call under with", "async use(wrap(target())) with reject\n  step()"],
   ["a bare unwrap statement", "use(target())?"],
   ["an if statement body", "if (a) {\n    const r = use(target())\n  }"],
   ["a block body the pass reaches", "const r = map(a) as x {\n    return use(target())\n  }"],
@@ -95,10 +103,13 @@ const asTheCheckerSeesIt = (program: AgencyProgram): AgencyNode[] =>
   desugarGuardsInBody(program.nodes) as AgencyNode[];
 
 /** The program as the pass meets it in TypescriptPreprocessor.preprocess():
- *  guards desugared, then parallel blocks, in function and node bodies. */
+ *  guards desugared, then async calls, then parallel blocks, in function and
+ *  node bodies. */
 function asThePassSeesIt(program: AgencyProgram): AgencyProgram {
   resetParallelCounter();
-  const nodes = (desugarGuardsInBody(program.nodes) as AgencyNode[]).map((node) => {
+  const guarded = { ...program, nodes: desugarGuardsInBody(program.nodes) } as AgencyProgram;
+  desugarAsyncInProgram(guarded, []);
+  const nodes = (guarded.nodes as AgencyNode[]).map((node) => {
     if (node.type !== "function" && node.type !== "graphNode") {
       return node;
     }

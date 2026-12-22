@@ -97,7 +97,8 @@ The pieces, in the order they appear:
    place. Objects stay aliased, as for any call. A block argument stays on
    the call. A call is never copied, only what it reads: in
    `async client(tag).fetch()`, `client(tag)` runs in arm 0 and `tag` is the
-   value copied.
+   value copied. An argument that is itself a call names something, so it is
+   copied too, and it runs before the fork.
 2. **`shared: true`.** Globals stay shared, as they are between a plain call
    and the code after it.
 3. **`mainThread: 1` on the fork.** A field on the synthesized `fork` call
@@ -221,6 +222,45 @@ to be accepted and dropped.
 
 The builder throws if a flagged call reaches codegen. That is a tripwire for
 a toolchain bug; a user can never see it.
+
+## An async call under `with`
+
+```agency
+let n = async plain(gatedArg(1)) with reject
+```
+
+lowers to
+
+```agency
+handle {
+  const __async_arg_0 = gatedArg(1)
+} with reject
+parallel(shared: true) {
+  seq {
+    let n = plain(__async_arg_0) with reject
+  }
+  seq {
+  }
+}
+```
+
+`underTheHandler` in `asyncDesugar.ts` builds the `handle` block with `handleBlockFor` (`lib/types/withModifier.ts`), which the hoist pass also uses. The author
+wrote the whole call under the handler, and the snapshot temporaries are part
+of the call, so they run under it. The call keeps its `with` inside arm 0,
+where the handler is on that arm's stack and answers nothing in arm 1.
+
+Rules:
+
+- The `handle` block holds only the temporaries. It must never hold the
+  `parallel` block: a handler around the block is on the parent stack and
+  would answer the interrupts of the statements that run beside the call,
+  which the author did not put under `with`.
+- A call with nothing to copy gets no `handle` block.
+- The join is where it is for any async call.
+
+`tests/agency/handlers/with-modifier-argument.agency` has the rows: the
+argument's interrupt and the call's own interrupt under each builtin, and a
+resume.
 
 ## Handlers in the two arms
 

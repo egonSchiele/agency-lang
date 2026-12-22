@@ -24,6 +24,10 @@
  * conversation thread, marks the arm's normal completion, and writes the
  * join check that returns an early `return` from the enclosing function.
  *
+ * Under `with approve`, `with reject` or `with propagate`, the
+ * `__async_arg_N` statements go in a `handle` block with the same handler,
+ * and the call keeps its `with` inside its arm.
+ *
  * Where the join is:
  *   - `let x = async f()`: just before the first later statement that
  *     mentions `x`, or the end of the block.
@@ -51,7 +55,7 @@
 import type { AgencyNode, AgencyProgram, Assignment, Expression, FunctionCall } from "@/types.js";
 import type { ValueAccess } from "@/types/access.js";
 import type { ParallelBlock } from "@/types/parallelBlock.js";
-import type { WithModifier } from "@/types/withModifier.js";
+import { handleBlockFor, type WithModifier } from "@/types/withModifier.js";
 import { mapBodies } from "@/utils/mapBodies.js";
 import { expressionSlots } from "@/utils/expressionSlots.js";
 import { walkNodes } from "@/utils/node.js";
@@ -134,7 +138,17 @@ function lowerList(list: AgencyNode[], ctx: LowerContext): AgencyNode[] {
     body: [sideArm, { type: "seqBlock", body: lowerList(arm, ctx) } as AgencyNode],
     loc: list[index].loc,
   };
-  return [...before, ...snapshot.temps, block, ...after];
+  return [...before, ...underTheHandler(list[index], snapshot.temps), block, ...after];
+}
+
+/** The temporaries of an async call written under `with`, in a `handle`
+ *  block with the same builtin handler. A call among them is an argument of
+ *  the async call, so the handler the author wrote must answer it. */
+function underTheHandler(stmt: AgencyNode, temps: AgencyNode[]): AgencyNode[] {
+  if (stmt.type !== "withModifier" || temps.length === 0) {
+    return temps;
+  }
+  return [handleBlockFor(stmt, temps)];
 }
 
 /** Lower every `async` statement nested inside `stmt`: in its statement

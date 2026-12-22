@@ -109,9 +109,8 @@ pass never extracts from, so AG1021 refuses the `?` there.
 region. The `withModifier` case of `rewriteStatement` lowers the inner
 statement as it would anywhere else and wraps the result in a `handleBlock`
 whose handler is the same builtin, so every temp and the guard stay covered
-by the approval the author wrote. A `with` statement with no `?` is left as
-it was, unless it holds a tried call with a call in its arguments, which
-gets the same rewrite (`docs/dev/compiler/hoist-calls.md`).
+by the approval the author wrote. Every statement under `with` is lowered
+this way (`docs/dev/compiler/hoist-calls.md`).
 `foo()? with approve` with no assignment does not parse, because the
 shorthand accepts only an assignment, a `return`, or a plain call before
 `with`.
@@ -141,10 +140,9 @@ mean what it says (`lib/typeChecker/unwrapChecks.ts`, run beside
 AG1021 to AG1023 come from `positionRefusals`
 (`lib/typeChecker/positionRefusals.ts`), the one loop that turns
 `hoistPositions` statuses into diagnostics. The checked cast uses the same
-loop with its own table. `hoistPositions` has two rules for `?`: a bare
-access-chain statement that holds one extracts from its own expressions, and
-a `with` statement that holds one keeps its positions liftable. The agreement
-test in `hoistPositions.test.ts` runs the real pass over both programs.
+loop with its own table. `hoistPositions` has one rule for `?`: a bare
+access-chain statement that holds one extracts from its own expressions. The
+agreement test in `hoistPositions.test.ts` runs the real pass over it.
 
 AG1021 to AG1025 need no types, only the tree, so `unwrapRefusals` reports
 them and the compile path runs it before codegen whether or not the type
@@ -203,7 +201,6 @@ that throw; it marks a toolchain bug.
 - `lib/parsers/unwrap.test.ts`, `lib/parsers/access.test.ts`.
 - `lib/backends/agencyGenerator.ts`, `lib/utils/node.ts`,
   `lib/backends/typescriptGenerator/typeToString.ts`: print `?`.
-- `lib/utils/node.ts`: `containsUnwrap`.
 - `lib/utils/expressionSlots.ts`: an unwrap has no slots.
 - `lib/typeChecker/pathSegments.ts`: an unwrap ends a narrowing path.
 - `lib/typeChecker/synthesizer.ts`: `unwrapOperandType`, AG2023.

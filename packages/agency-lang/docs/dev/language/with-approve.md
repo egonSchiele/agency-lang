@@ -34,7 +34,9 @@ The `with` modifier has two separate code generation paths:
 
 **In runner scopes (nodes and functions):** It compiles to `runner.handle()`, identical to `handle { } with approve`. No difference in behavior.
 
-A `with` statement can compile to more than one step inside that `runner.handle()` call. The hoist pass rewrites a `with` statement that holds the `?` operator, or a tried call with a call in its arguments, into a `handle` block with the same builtin handler, and lowers the statement inside it. Every statement the lowering makes is in the block's body. See `docs/dev/compiler/hoist-calls.md`.
+A `with` statement can compile to more than one step inside that `runner.handle()` call. The hoist pass lowers the statement under `with` like any other, so a call in an argument, a `?`, or a checked cast becomes a statement of its own. When there is more than one statement, the pass puts them in a `handle` block with the same builtin handler. See "A statement under `with`" in `docs/dev/compiler/hoist-calls.md`.
+
+The arguments of an `async` call under `with` are evaluated before the fork. `asyncDesugar` puts those statements in a `handle` block with the same handler, and the call keeps its `with` inside its arm. See `docs/dev/runtime/async.md`.
 
 **In global scope:** `partitionProgram` (`lib/backends/typescriptBuilder/sectionAssembler.ts`) wraps the statement in a `ts.withHandler` IR node instead. That prints a push/pop pair around a try/finally (`lib/templates/backends/typescriptGenerator/withHandlerWrapper.mustache`):
 

@@ -1,0 +1,151 @@
+{
+  "tests": [
+    {
+      "nodeName": "argApprove",
+      "input": "",
+      "expectedOutput": "\"2\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with approve approves an interrupt the lifted argument raises."
+    },
+    {
+      "nodeName": "argReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with reject rejects an interrupt the lifted argument raises."
+    },
+    {
+      "nodeName": "argPropagate",
+      "input": "",
+      "expectedOutput": "\"2\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve" }],
+      "description": "with propagate sends the argument's interrupt to the person."
+    },
+    {
+      "nodeName": "outerApprove",
+      "input": "",
+      "expectedOutput": "\"4\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with approve approves the outer call's interrupt."
+    },
+    {
+      "nodeName": "outerReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with reject rejects the outer call's interrupt."
+    },
+    {
+      "nodeName": "outerPropagate",
+      "input": "",
+      "expectedOutput": "\"4\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve" }],
+      "description": "The outer call pauses, and the lifted argument does not run again on resume."
+    },
+    {
+      "nodeName": "underOuterReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "An outer rejecting handler still decides."
+    },
+    {
+      "nodeName": "approvedAfterResume",
+      "input": "",
+      "expectedOutput": "\"4\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve" }],
+      "description": "After a resume that skips the argument's step, with approve still approves the outer call. One pause, not two."
+    },
+    {
+      "nodeName": "afterReturn",
+      "input": "",
+      "expectedOutput": "[3,5]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve" }],
+      "description": "A return under with removes the handler: the interrupt after the call pauses."
+    },
+    {
+      "nodeName": "nestedInterrupt",
+      "input": "",
+      "expectedOutput": "[\"ran\",\"ran\",\"failure: interrupt rejected\",\"failure: interrupt rejected\"]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "A nested interrupt under with is approved or rejected as in a handle block."
+    },
+    {
+      "nodeName": "castApprove",
+      "input": "",
+      "expectedOutput": "[\"success: 5\",\"success: 5\",\"failure: must be positive\",\"failure: must be positive\"]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "A checked cast under with approve behaves as in a handle block."
+    },
+    {
+      "nodeName": "castReject",
+      "input": "",
+      "expectedOutput": "[\"failure: interrupt rejected\",\"failure: interrupt rejected\",\"failure: interrupt rejected\",\"failure: interrupt rejected\"]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "A checked cast under with reject has its validator's interrupt rejected."
+    },
+    {
+      "nodeName": "asyncArgReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with reject rejects an interrupt raised by the argument of an async call."
+    },
+    {
+      "nodeName": "asyncArgApprove",
+      "input": "",
+      "expectedOutput": "\"2\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with approve approves an interrupt raised by the argument of an async call."
+    },
+    {
+      "nodeName": "asyncArgPropagate",
+      "input": "",
+      "expectedOutput": "\"2\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve" }],
+      "description": "with propagate sends the argument's interrupt to the person, past an outer approval."
+    },
+    {
+      "nodeName": "asyncOwnReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with reject rejects the async call's own interrupt."
+    },
+    {
+      "nodeName": "asyncOwnApprove",
+      "input": "",
+      "expectedOutput": "\"3\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "with approve approves the async call's own interrupt."
+    },
+    {
+      "nodeName": "asyncOwnPropagate",
+      "input": "",
+      "expectedOutput": "\"3\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve" }],
+      "description": "with propagate sends the async call's own interrupt to the person."
+    },
+    {
+      "nodeName": "asyncApprovedAfterResume",
+      "input": "",
+      "expectedOutput": "\"4\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve" }],
+      "description": "After the argument's pause, with approve still approves the async call. One pause, not two."
+    },
+    {
+      "nodeName": "asyncCastReject",
+      "input": "",
+      "expectedOutput": "\"failure: interrupt rejected\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "A checked cast in the argument of an async call under with reject has its validator's interrupt rejected."
+    }
+  ]
+}

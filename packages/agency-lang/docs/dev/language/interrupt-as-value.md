@@ -77,17 +77,18 @@ flow, so the lines after it are still checked as reachable code.
 The hoist pass leaves some positions alone, and a nested interrupt there still
 compiles to broken JavaScript. The build fails in esbuild with
 `Unexpected "const"`, so nothing runs. The positions are the ones
-`docs/dev/compiler/hoist-calls.md` lists as opaque or conditional. The two a
+`docs/dev/compiler/hoist-calls.md` lists as opaque or conditional. The one a
 person is most likely to write:
 
 ```ts
 const answer = ready && interrupt feel("q")
-const labelled = label(interrupt feel("q")) with approve
 ```
 
 The right side of `&&`, `||`, or `??` may never run, so it cannot move to the
-line above. A statement under `with approve` cannot have part of it moved
-outside the approval. In both cases, assign the interrupt to a variable first.
+line above. Assign the interrupt to a variable first.
+
+A nested interrupt under `with approve`, `with reject` or `with propagate` is
+moved to its own statement inside the handler, so the handler answers it.
 
 A handler function is the third such place. The hoist pass never rewrites
 one (a handler never pauses, so there is nothing for a lifted temporary to

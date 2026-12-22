@@ -1,7 +1,7 @@
 import type { AgencyNode } from "../types.js";
 import { bodySlots, type BodySlot } from "../utils/bodySlots.js";
 import { expressionSlots } from "../utils/expressionSlots.js";
-import { EXTRACTING_STATEMENT_KINDS, rewritesWithStatement } from "./hoistCalls.js";
+import { EXTRACTING_STATEMENT_KINDS } from "./hoistCalls.js";
 
 /** - "liftable": the pass lifts a call or checked cast out of here.
  *  - "stuck": inside a body the pass rewrites, in a position it leaves
@@ -86,8 +86,8 @@ function expressionPositions(expression: AgencyNode, status: HoistStatus): Hoist
 }
 
 function ownExpressions(node: AgencyNode, status: HoistStatus): HoistPosition[] {
-  // `with` and `static` expose their one statement both as an opaque
-  // expression slot and as a body slot. It is visited once, as a body.
+  // `with` and `static` expose their one statement both as an expression
+  // slot and as a body slot. It is visited once, as a body.
   const bodyStatements = bodySlots(node).flatMap((slot) => slot.body);
   return expressionSlots(node)
     .filter((slot) => !bodyStatements.includes(slot.expr))
@@ -110,12 +110,11 @@ function bodyStatus(owner: AgencyNode, slot: BodySlot, status: HoistStatus): Hoi
   if (owner.type === "handleBlock" && slot.retargetsReturn) {
     return "handlerBody";
   }
-  // `with` and `static`: fully opaque, including the statement they wrap.
-  // Except a `with` statement the pass rewrites inside a `handle` block,
-  // whose positions stay liftable.
-  if (owner.type === "withModifier" && rewritesWithStatement(owner)) {
+  // The pass lowers the statement under `with` like any other statement.
+  if (owner.type === "withModifier") {
     return status;
   }
+  // `static` is fully opaque, including the statement it wraps.
   if (slot.single && status === "liftable") {
     return "stuck";
   }

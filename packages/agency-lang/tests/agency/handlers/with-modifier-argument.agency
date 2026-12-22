@@ -1,0 +1,259 @@
+effect test::arg { n: number }
+effect test::outer { a: number }
+effect test::check { value: number }
+
+def gatedArg(n: number): number {
+  raise test::arg("arg?", { n: n })
+  return n + 1
+}
+
+def gatedOuter(a: number, b: number): number {
+  raise test::outer("outer?", { a: a })
+  return a + b
+}
+
+def inc(n: number): number {
+  return n + 1
+}
+
+def plain(a: any): any {
+  return a
+}
+
+def text(value: any): string {
+  if (value is failure(reason)) {
+    return "failure: ${reason}"
+  }
+  if (value is success(inner)) {
+    return "success: ${inner}"
+  }
+  return "${value}"
+}
+
+// The interrupt is raised by the argument, which is now its own step.
+node argApprove() {
+  const n = plain(gatedArg(1)) with approve
+  return text(n)
+}
+
+node argReject() {
+  const n = plain(gatedArg(1)) with reject
+  return text(n)
+}
+
+node argPropagate() {
+  const n = plain(gatedArg(1)) with propagate
+  return text(n)
+}
+
+// The interrupt is raised by the outer call, after a lifted argument.
+node outerApprove() {
+  const n = gatedOuter(inc(1), 2) with approve
+  return text(n)
+}
+
+node outerReject() {
+  const n = gatedOuter(inc(1), 2) with reject
+  return text(n)
+}
+
+node outerPropagate() {
+  const n = gatedOuter(inc(1), 2) with propagate
+  return text(n)
+}
+
+// An outer handler is still asked, and its rejection wins.
+node underOuterReject() {
+  let out = "unset"
+  handle {
+    const n = plain(gatedArg(1)) with approve
+    out = text(n)
+  } with reject
+  return out
+}
+
+// The outer handler sends only the argument's interrupt to the person. After
+// that pause is answered, the with handler must be registered again to
+// approve the outer call's interrupt.
+node approvedAfterResume() {
+  let out = "unset"
+  handle {
+    const n = gatedOuter(gatedArg(1), 2) with approve
+    out = text(n)
+  } with (intr) {
+    if (intr.effect == "test::arg") {
+      return propagate()
+    }
+    return pass()
+  }
+  return out
+}
+
+// A return under with leaves the function, and the handler with it.
+def returnsInLoop(): any {
+  for (i in [1, 2, 3]) {
+    if (i == 2) {
+      return gatedOuter(gatedArg(i), 0) with approve
+    }
+  }
+  return "fell through"
+}
+
+node afterReturn() {
+  const a = returnsInLoop()
+  const b = gatedOuter(5, 0)
+  return [a, b]
+}
+
+// A nested interrupt under with, beside the same statement in a handle block.
+def interruptWithApprove(): any {
+  const n = plain(interrupt test::arg("arg?", { n: 1 })) with approve
+  return "ran"
+}
+
+def interruptHandleApprove(): any {
+  handle {
+    const n = plain(interrupt test::arg("arg?", { n: 1 }))
+  } with approve
+  return "ran"
+}
+
+def interruptWithReject(): any {
+  const n = plain(interrupt test::arg("arg?", { n: 1 })) with reject
+  return "ran"
+}
+
+def interruptHandleReject(): any {
+  handle {
+    const n = plain(interrupt test::arg("arg?", { n: 1 }))
+  } with reject
+  return "ran"
+}
+
+node nestedInterrupt() {
+  return [
+    text(interruptWithApprove()),
+    text(interruptHandleApprove()),
+    text(interruptWithReject()),
+    text(interruptHandleReject()),
+  ]
+}
+
+// A checked cast under with, beside the same statement in a handle block.
+// The validator raises an interrupt before it checks the value.
+def isPositive(value: number): Result<number> {
+  raise test::check("validate?", { value: value })
+  if (value > 0) {
+    return success(value)
+  }
+  return failure("must be positive")
+}
+
+@validate(isPositive)
+type Positive = number
+
+def castWithApprove(a: any): any {
+  const n = plain(a as Positive!) with approve
+  return n
+}
+
+def castHandleApprove(a: any): any {
+  let out: any = "unset"
+  handle {
+    const n = plain(a as Positive!)
+    out = n
+  } with approve
+  return out
+}
+
+def castWithReject(a: any): any {
+  const n = plain(a as Positive!) with reject
+  return n
+}
+
+def castHandleReject(a: any): any {
+  let out: any = "unset"
+  handle {
+    const n = plain(a as Positive!)
+    out = n
+  } with reject
+  return out
+}
+
+node castApprove() {
+  return [
+    text(castWithApprove(5)),
+    text(castHandleApprove(5)),
+    text(castWithApprove(-1)),
+    text(castHandleApprove(-1)),
+  ]
+}
+
+node castReject() {
+  return [
+    text(castWithReject(5)),
+    text(castHandleReject(5)),
+    text(castWithReject(-1)),
+    text(castHandleReject(-1)),
+  ]
+}
+
+// An async call under with (issue #1687). Its arguments are copied before
+// the fork, and the copies must run under the same handler.
+node asyncArgReject() {
+  let n = async plain(gatedArg(1)) with reject
+  return text(n)
+}
+
+node asyncArgApprove() {
+  let n = async plain(gatedArg(1)) with approve
+  return text(n)
+}
+
+// The outer handler approves, so only the with handler can send the
+// argument's interrupt to the person.
+node asyncArgPropagate() {
+  let out = "unset"
+  handle {
+    let n = async plain(gatedArg(1)) with propagate
+    out = text(n)
+  } with approve
+  return out
+}
+
+node asyncOwnReject() {
+  let n = async gatedOuter(1, 2) with reject
+  return text(n)
+}
+
+node asyncOwnApprove() {
+  let n = async gatedOuter(1, 2) with approve
+  return text(n)
+}
+
+node asyncOwnPropagate() {
+  let n = async gatedOuter(1, 2) with propagate
+  return text(n)
+}
+
+// After the argument's pause is answered, the call's own interrupt is
+// approved by the with handler inside the arm.
+node asyncApprovedAfterResume() {
+  let out = "unset"
+  handle {
+    let n = async gatedOuter(gatedArg(1), 2) with approve
+    out = text(n)
+  } with (intr) {
+    if (intr.effect == "test::arg") {
+      return propagate()
+    }
+    return pass()
+  }
+  return out
+}
+
+node asyncCastReject() {
+  const a: any = 5
+  let n = async plain(a as Positive!) with reject
+  return text(n)
+}

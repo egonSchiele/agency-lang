@@ -51,8 +51,8 @@
  * Known residuals (tripwire territory, not silent corruption): calls
  * nested inside opaque positions (short-circuit right sides, catch
  * fallbacks, a `try` operand that holds a nested interrupt, a checked
- * cast or another `try`, a `with` wrapper the pass does not rewrite,
- * `static` wrappers, mid-chain method calls inside a hoisted chain), and
+ * cast or another `try`, `static` wrappers, mid-chain method calls
+ * inside a hoisted chain), and
  * block bodies nested inside opaque expressions.
  */
 import type { AgencyNode, AgencyProgram } from "../types.js";
@@ -60,7 +60,6 @@ import { bodySlots } from "../utils/bodySlots.js";
 import { createKeyword } from "../types/keyword.js";
 import { chainPieces, hasUnwrap } from "../types/access.js";
 import { resultCheckCall } from "../lowering/patternLowering.js";
-import { containsUnwrap } from "../utils/node.js";
 import {
   expressionSlots,
   isRegisteredExpressionKind,
@@ -263,27 +262,23 @@ function rewriteStatement(stmt: any, counter: Counter): AgencyNode[] {
       return [...walked.temps, walked.expr];
     }
     case "withModifier": {
-      // A `with` statement that holds the `?` operator, or a tried call with
-      // a call in its arguments, is rewritten INSIDE its handler region: the
-      // expansion becomes a `handle` block with the same builtin handler, so
-      // every temp stays covered by the handler the author wrote. In a
-      // runner scope `with approve` already compiles to the same
-      // runner.handle a block does.
-      if (rewritesWithStatement(stmt)) {
-        return [
-          {
-            type: "handleBlock",
-            body: rewriteStatement(stmt.statement, counter),
-            handler: { kind: "functionRef", functionName: stmt.handlerName },
-            loc: stmt.loc,
-          } as unknown as AgencyNode,
-        ];
+      // The statement under `with` is lowered like any other. A `with`
+      // holds one statement, so more than one become a `handle` block with
+      // the same builtin handler: every temp stays covered by the handler
+      // the author wrote. In a runner scope `with approve` already compiles
+      // to the same runner.handle a block does.
+      const lowered = rewriteStatement(stmt.statement, counter);
+      if (lowered.length === 1) {
+        return [{ ...stmt, statement: lowered[0] }];
       }
-      // Otherwise fully opaque, including the statement body bodySlots
-      // exposes: rewriting inside a `with` region would move work across
-      // the modifier boundary, and its single-statement slot could not
-      // hold temps anyway.
-      return [stmt];
+      return [
+        {
+          type: "handleBlock",
+          body: lowered,
+          handler: { kind: "functionRef", functionName: stmt.handlerName },
+          loc: stmt.loc,
+        } as unknown as AgencyNode,
+      ];
     }
     case "staticStatement":
       // Fully opaque; `static` belongs to init-topsort.
@@ -560,18 +555,6 @@ function readArgumentValues(node: any, names: string[]): any {
   return expressionSlots(node).reduce(
     (owner, slot) => slot.write(owner, readArgumentValues(slot.expr, names)),
     node,
-  );
-}
-
-/** True when the pass rewrites a `with` statement into a `handle` block:
- *  it holds the `?` operator, or a tried call with a call in its arguments.
- *  Read by hoistPositions.ts, which must agree with the pass. */
-export function rewritesWithStatement(stmt: any): boolean {
-  if (containsUnwrap(stmt.statement)) {
-    return true;
-  }
-  return rewriteStatement(stmt.statement, { n: 0 }).some(
-    (node: any) => node.type === "assignment" && node.value?.isArgument === true,
   );
 }
 

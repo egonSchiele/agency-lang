@@ -328,9 +328,10 @@ export function expressionSlots(node: AgencyNode): ExpressionSlot[] {
     }
     case "withModifier":
     case "staticStatement":
-      // Opaque: rewriting inside would cross the approval region /
-      // init-topsort territory, and the slot holds exactly one
-      // statement. Readers still see it (expressionChildren parity).
+      // Opaque to a generic walk: the slot holds exactly one statement.
+      // The hoist pass has its own case for `with`, which lowers the
+      // statement inside the handler region. `static` belongs to
+      // init-topsort. Readers still see it (expressionChildren parity).
       return [slot(n.statement, "opaque", (o, e) => ({ ...o, statement: e }) as AgencyNode)];
     case "binOpExpression": {
       const modes = OPERATOR_MODES[n.operator] ?? { left: "once" as const, right: "once" as const };

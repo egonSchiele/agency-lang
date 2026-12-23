@@ -286,7 +286,7 @@ termination.
 
 ## Stopping a child
 
-A parent stops a child for a limit, an abort of the run's signal (a time guard, a cancel, a lost `race`), a cost guard that trips on the child's spend, or a parent callback that aborts. All of them call `stopChild` in `lib/runtime/stopChild.ts`, and then settle the call in the same step. `run()` returns at that moment, with the same failure whatever the child does next.
+A parent stops a child for a limit, an abort of the run's signal (a cancel, a lost `race`), a cost guard that trips on the child's spend, or a parent callback that aborts. A limit includes one the child reports itself: a child that refuses its own oversized interrupt sends a `limit_exceeded` error and goes on running, so `handleErrorMessage` stops it. All of them call `stopChild` in `lib/runtime/stopChild.ts`, and then settle the call in the same step. `run()` returns at that moment, with the same failure whatever the child does next.
 
 1. The parent sends `{ type: "shutdown" }`.
 2. The child's listener in `subprocess-bootstrap.ts` calls `exitProcessNow(1)`. The exit event kills the process group of every shell command the child is running (`killTrackedChildren`, "Stopping a command" in `host.md`). Pending log uploads are not sent, so a child never outlives its limit to upload.
@@ -294,7 +294,9 @@ A parent stops a child for a limit, an abort of the run's signal (a time guard, 
 
 - **The parent signals only the child it forked.** `stopChild` calls `kill` on the child object and never on a pid. The child kills its own commands' groups.
 - **A child that cannot answer keeps today's gap.** The child reads the message when its event loop turns. One held in synchronous code for the whole wait is killed, and a command it started earlier lives on.
-- **A child may live up to 2 seconds past its limit**, and only when it cannot answer. The parent's exit kills every child still in its wait (`killStoppingChildren`), so none outlives the process that limits it.
+- **A child may live up to 2 seconds past its limit**, and only when it cannot answer.
+- **A process that exits on purpose waits for the children it is stopping.** An exit inside the wait would kill a child before it has read the request, and its command would live on. So each exit of the bootstrap after a node has run goes through `exitAfterStops`, which awaits `stoppingChildrenGone` first. That resolves at once when no child is stopping, and within the same 2 seconds otherwise. The result has been sent by then, so the caller does not wait.
+- **An exit that cannot wait kills them.** The bootstrap's exits on `shutdown` and on a lost parent, and any other `process.exit`, run the exit hook (`killStoppingChildren`), which kills every child still in its wait. So none outlives the process that limits it. A program run from the command line ends when its event loop empties, and a child's handle holds the loop open until the child is gone.
 - **Nested children need no relay.** A middle process that exits closes its channel to its own child, whose `disconnect` listener exits it the same way.
 - **A decision sent after `shutdown` is never acted on.** The channel delivers in order, and the child exits on `shutdown` before it reads anything behind it.
 - **The eval runner's file-target child** is forked from the same bootstrap, and its cost cap stops it with `stopChild` (`lib/eval/run/subprocess.ts`).
@@ -474,7 +476,7 @@ Execution tests live in `tests/agency/subprocess/`, and in `tests/agency/subproc
 | `pause-then-child-handler` / `pause-then-parent-handler` | handler re-registration after resume (safety-critical) |
 | `limit-ipc-payload-interrupted` | oversized pause fails loudly |
 | `limit-*` | resource limits |
-| `limit-stops-child-command` | a stopped child, and a stopped middle program's child, leave no shell command running |
+| `limit-stops-child-command` | a stopped child, a stopped middle program's child, and the busy child of a middle program that stops it and returns, leave no shell command running |
 | `nested-basic` | 3-level nesting; per-level depth in gate data |
 | `nested-depth-boundary` | at-cap allowed, above-cap structured failure; ancestor caps win |
 | `nested-pause-resume` | grandchild interrupt surfaces through both hops; one respond resumes the tree |

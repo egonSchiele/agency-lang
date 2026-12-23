@@ -36,6 +36,7 @@ export const NODE_ONLY = {
   "lib/runtime/platform.node.ts":
     "the Node side of #platform: provider modules from disk, the coverage collector, local models, and registering a program for attach",
   "lib/runtime/providerModules.ts": "loads provider modules from disk",
+  "lib/runtime/stopChild.ts": "stops a forked child process",
   "lib/runtime/subprocess-bootstrap.ts": "the child end of ipc.ts",
   "lib/runtime/template/**":
     "filling a template runs the compiler (the parser, the symbol table, and the import resolver read files); lib/types/function.ts names only its types",

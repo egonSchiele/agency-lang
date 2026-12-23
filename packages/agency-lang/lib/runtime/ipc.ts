@@ -978,6 +978,8 @@ function handleErrorMessage(s: RunSession, msg: any): void {
     /* not JSON */
   }
   if (parsed?.reason === "limit_exceeded") {
+    // A child that refused its own oversized interrupt goes on running.
+    stopChild(s.child);
     settle(s, s.resolvePromise, {
       type: "result",
       value: makeLimitFailure(

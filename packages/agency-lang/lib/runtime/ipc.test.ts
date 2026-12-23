@@ -524,7 +524,7 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
     const stack = new StateStack();
     const ctx = { lockReleasers: {}, callbacks: {}, invocationUsage: new InvocationUsageMeter() };
     const rejections: any[] = [];
-    const { child, sent } = makeStoppableChild();
+    const { child, sent, kills } = makeStoppableChild();
     const session = makeSession({
       ctx,
       stateStack: stack,
@@ -533,7 +533,7 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
         rejections.push(err);
       },
     });
-    return { session, ctx, stack, rejections, sent };
+    return { session, ctx, stack, rejections, sent, kills };
   };
 
   it("merges a recovered delta into the parent meter, bills the stack, and buckets the entry", () => {
@@ -680,7 +680,7 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
   });
 
   it("a guard trip from a usage message stops the child and rejects the session", () => {
-    const { session, stack, rejections, sent } = makeUsageSession();
+    const { session, stack, rejections, sent, kills } = makeUsageSession();
     stack.guards.push(new CostGuard(0.1));
     handleInvocationUsageMessage(session, {
       type: "invocationUsage",
@@ -689,6 +689,7 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
       unpricedCallCount: 0,
     });
     expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
     expect(rejections).toHaveLength(1);
     expect(isGuardExceededError(rejections[0])).toBe(true);
     expect(session.settled).toBe(true);
@@ -825,7 +826,7 @@ describe("handleCallbackMessage", () => {
   });
 
   it("reconstructs onAgentStart.cancel to stop the child and settle cancelled", async () => {
-    const { child, sent } = makeStoppableChild();
+    const { child, sent, kills } = makeStoppableChild();
     const rejections: any[] = [];
     const stack = new StateStack();
     const ctx: any = {
@@ -850,6 +851,7 @@ describe("handleCallbackMessage", () => {
     await flush();
 
     expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
     expect(rejections).toHaveLength(1);
     expect(rejections[0]).toBeInstanceOf(AgencyCancelledError);
     expect(session.settled).toBe(true);
@@ -859,7 +861,7 @@ describe("handleCallbackMessage", () => {
     // fireWithGuard re-throws AgencyAbort, so invokeCallbacks can reject. The
     // fire-and-forget `.catch` must route it to the session (not orphan it as an
     // unhandledRejection and lose the trip), mirroring handleTelemetryMessage.
-    const { child, sent } = makeStoppableChild();
+    const { child, sent, kills } = makeStoppableChild();
     const rejections: any[] = [];
     const stack = new StateStack();
     const abort = new AgencyCancelledError("callback tripped a guard"); // an AgencyAbort
@@ -890,6 +892,7 @@ describe("handleCallbackMessage", () => {
     await flush();
 
     expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
     expect(rejections).toEqual([abort]);
     expect(rejections[0]).toBeInstanceOf(AgencyAbort);
     expect(session.settled).toBe(true);
@@ -992,6 +995,30 @@ describe("handleChildMessage oversize handling", () => {
     await handleChildMessage(session, { type: "result", value: { big: "x".repeat(50) } } as any);
 
     expect(session.settled).toBe(true); // settleWithLimitFailure fired
+  });
+
+  it("stops a child that reports its own ipc_payload overflow, and settles with the limit", async () => {
+    const { child, sent, kills } = makeStoppableChild();
+    const outcomes: any[] = [];
+    const session = makeSession({
+      child,
+      limits: { wallClock: 1000, memory: 1, ipcPayload: 1e9, stdout: 1 },
+      resolvePromise: (outcome: any) => outcomes.push(outcome),
+    });
+    const error = JSON.stringify({
+      reason: "limit_exceeded",
+      limit: "ipc_payload",
+      threshold: 10,
+      value: 20,
+    });
+    await handleChildMessage(session, { type: "error", error });
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].value.data).toMatchObject({
+      reason: "limit_exceeded",
+      limit: "ipc_payload",
+    });
   });
 
   it("never runs a host function for an oversize hostCall", async () => {

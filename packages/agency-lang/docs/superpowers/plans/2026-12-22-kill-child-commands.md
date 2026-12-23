@@ -53,7 +53,7 @@ All in `lib/runtime/ipc.ts`. Each caller settles the session in the same synchro
 | --- | --- | --- |
 | 734 | `settleWithLimitFailure` | A limit. Its callers: `wall_clock` (1342), `stdout` (808), `ipc_payload` (1280), and `memory` (1313), where the child has already died of the limit. |
 | 777 | `childSessionOf(...).abort` | A cost guard tripped on the child's spend (1046), a parent callback threw an abort (1169), or a parent `onAgentStart` callback called `cancel()` (1129). |
-| 1403 | `onAbort` in `runSubprocessSession` | The run's abort signal fired: a time guard, a cancel, or a lost `race`. |
+| 1403 | `onAbort` in `runSubprocessSession` | The run's abort signal fired: a cancel or a lost `race`. A time guard around `run` does not reach it today. See "After the pull request review". |
 
 There is no other kill of a `run()` child. The eval runner has its own, covered under "The eval runner" below.
 
@@ -235,6 +235,17 @@ The new Agency test with `--check-capabilities`, `limit-wall-clock`, `cost-guard
 - **A second copy of the runtime in one process** would have a second `stopping` list. Each copy registers its own exit hook for its own list, so no child is missed.
 - **Windows.** The child's exit hook runs `taskkill` from an `exit` handler (`processGroups.ts:72-76`), which is existing code I did not run. I have no Windows machine here.
 - **Linux.** I ran everything on macOS. CI runs the new test on Linux.
+
+## After the pull request review
+
+The reviewer ran the branch and asked for these changes. All are in the same pull request.
+
+1. **A process that exits on purpose waits for the children it is stopping.** A middle program that stopped its own child and returned called `exitProcess` 2 ms after the request. The exit hook then killed a child that was about to answer, and its command lived on. `stoppingChildrenGone` in `stopChild.ts` resolves when the stopping list is empty: at once when it already is, and within `TERM_GRACE_MS` otherwise. The bootstrap's four exits after a node has run go through `exitAfterStops`, which awaits it. Its exits on `shutdown` and on a lost parent cannot wait and rely on the hook. The test node `middleStopsBusyChildAndReturns` failed before this with `command alive`.
+2. **A child that reports its own `ipc_payload` overflow is stopped.** A child that refuses its own oversized interrupt sends a `limit_exceeded` error and goes on running (`sendInterruptOn` in `ipcChild.ts`). `handleErrorMessage` settled the call and left the child alive with no timer. It now calls `stopChild` in that branch. The other sender of that error, the bootstrap's check on a result, exits by itself.
+3. **A time guard does not stop a `run()` child today**, on main or here. `guard(time: 2s) { return run(..., wallClock: 10s) }` returned after 10 seconds. This plan and the dev doc no longer claim it. It is not changed here.
+4. **Smaller items.** `IpcShutdownMessage` is in the `ParentToSubprocess` union in `ipcChild.ts`. `stopChild.ts` is on the `NODE_ONLY` list, because it stops a forked process and imports `processGroups.ts`. The three changed tests in `ipc.test.ts` also assert that nothing was killed.
+
+Not changed: a child whose interrupt cannot be serialized sends a plain error (`ipcChild.ts`, in `sendInterruptOn`) and also goes on running after its call has failed. Stopping every child that sends an error would cut short the log upload of a child that crashed, so that needs its own decision.
 
 ## Decisions from the review
 

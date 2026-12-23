@@ -1,4 +1,4 @@
-import { FROM_KEYS } from "./policy.js";
+import { FROM_KEYS, rulesFor } from "./policy.js";
 import type { MatchPattern, Policy, PolicyRule } from "./policy.js";
 
 // A saved policy file is a copy of a built-in policy from the day it was
@@ -49,10 +49,10 @@ function decidesEverything(rules: PolicyRule[]): boolean {
  *  the wildcard, so adding one would overturn the wildcard's decision.
  *  Such a policy is missing nothing. */
 export function missingPolicyRules(saved: Policy, base: Policy): Policy {
-  if (decidesEverything(saved["*"] ?? [])) return {};
+  if (decidesEverything(rulesFor(saved, "*"))) return {};
   const missing: Policy = {};
   for (const effect of Object.keys(base)) {
-    const have = saved[effect] ?? [];
+    const have = rulesFor(saved, effect);
     if (decidesEverything(have)) continue;
     const lacking = base[effect].filter((rule) => !have.some((mine) => sameRule(mine, rule)));
     if (lacking.length > 0) missing[effect] = lacking;
@@ -66,7 +66,7 @@ export function missingPolicyRules(saved: Policy, base: Policy): Policy {
 export function appendPolicyRules(saved: Policy, additions: Policy): Policy {
   const merged: Policy = { ...saved };
   for (const effect of Object.keys(additions)) {
-    merged[effect] = [...(saved[effect] ?? []), ...additions[effect]];
+    merged[effect] = [...rulesFor(saved, effect), ...additions[effect]];
   }
   return merged;
 }
@@ -124,12 +124,12 @@ function insertionIndex(rules: PolicyRule[], hidesRule: (one: PolicyRule) => boo
  */
 export function insertApproveRule(policy: Policy, effects: string[], rule: PolicyRule): Policy {
   const hidesRule = catchAllFor(rule);
-  const wildcardRejects = (policy["*"] ?? []).filter(
+  const wildcardRejects = rulesFor(policy, "*").filter(
     (one) => one.action === "reject" && !isCatchAll(one) && !hidesRule(one),
   );
   const next: Policy = { ...policy };
   for (const effect of effects) {
-    const existing = policy[effect] ?? [];
+    const existing = rulesFor(policy, effect);
     if (existing.some((one) => sameRule(one, rule))) {
       continue;
     }
@@ -155,7 +155,7 @@ export function insertApproveRule(policy: Policy, effects: string[], rule: Polic
 export function insertRejectRule(policy: Policy, effects: string[], rule: PolicyRule): Policy {
   const next: Policy = { ...policy };
   for (const effect of effects) {
-    const existing = policy[effect] ?? [];
+    const existing = rulesFor(policy, effect);
     const catchAll = existing.findIndex(catchAllFor(rule));
     if (existing.some((one) => sameRule(one, rule)) || existing[catchAll]?.action === "reject") {
       continue;

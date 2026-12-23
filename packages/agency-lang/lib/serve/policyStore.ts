@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs";
 import path from "path";
 import os from "os";
-import { validatePolicy, PolicyRuleSchema } from "../runtime/policy.js";
+import { validatePolicy, PolicyRuleSchema, rulesFor } from "../runtime/policy.js";
 import type { Policy, PolicyRule } from "../runtime/policy.js";
 
 export type { Policy, PolicyRule } from "../runtime/policy.js";
@@ -51,8 +51,7 @@ export class PolicyStore {
     // rejectMessage-only-on-reject invariant.
     const parsed = PolicyRuleSchema.safeParse(rule);
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "invalid rule");
-    if (!this.policy[kind]) this.policy[kind] = [];
-    this.policy[kind].push(parsed.data);
+    this.policy[kind] = [...rulesFor(this.policy, kind), parsed.data];
     this.save();
   }
 
@@ -61,8 +60,8 @@ export class PolicyStore {
     if (!Number.isFinite(index) || !Number.isInteger(index) || index < 0) {
       throw new Error(`Invalid index: ${index}. Must be a non-negative integer.`);
     }
-    const rules = this.policy[kind];
-    if (!rules || index >= rules.length) {
+    const rules = rulesFor(this.policy, kind);
+    if (index >= rules.length) {
       throw new Error(`No rule at index ${index} for kind '${kind}'`);
     }
     const updated = rules.filter((_, i) => i !== index);

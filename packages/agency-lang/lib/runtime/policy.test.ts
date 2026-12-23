@@ -33,6 +33,25 @@ import os, { tmpdir } from "os";
 import picomatch from "picomatch";
 
 describe("checkPolicy", () => {
+  // Names every object inherits. An effect may have any of them.
+  const INHERITED_NAMES = ["constructor", "toString", "hasOwnProperty", "__proto__"];
+
+  it.each(INHERITED_NAMES)(
+    "propagates an effect named %s that the policy has no rules for",
+    (effect) => {
+      const interrupt = { effect, message: "", data: {}, origin: "" };
+      expect(checkPolicy({}, interrupt)).toEqual({ type: "propagate" });
+      const withOtherRules: Policy = { "std::read": [{ action: "approve" }] };
+      expect(checkPolicy(withOtherRules, interrupt)).toEqual({ type: "propagate" });
+    },
+  );
+
+  it("reads the rules a policy holds under its own key named constructor", () => {
+    const policy: Policy = JSON.parse('{ "constructor": [{ "action": "approve" }] }');
+    const interrupt = { effect: "constructor", message: "", data: {}, origin: "" };
+    expect(checkPolicy(policy, interrupt)).toEqual({ type: "approve" });
+  });
+
   it("returns propagate when no rules exist for the kind", () => {
     const policy = {};
     const interrupt = {

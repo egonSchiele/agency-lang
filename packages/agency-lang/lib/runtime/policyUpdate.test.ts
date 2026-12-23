@@ -104,6 +104,24 @@ describe("appendPolicyRules", () => {
   });
 });
 
+describe("an effect named like an inherited property", () => {
+  const rule = { match: { dir: "/p" }, action: "approve" as const };
+
+  it("gets its approve rule under its own key", () => {
+    const next = insertApproveRule({}, ["constructor"], rule);
+    expect(Object.hasOwn(next, "constructor")).toBe(true);
+    expect(next["constructor"]).toEqual([rule]);
+  });
+
+  it("gets its reject rule, and is reported as missing from a saved policy", () => {
+    const reject = { action: "reject" as const };
+    expect(insertRejectRule({}, ["toString"], reject)["toString"]).toEqual([reject]);
+    const base: Policy = JSON.parse('{ "constructor": [{ "action": "approve" }] }');
+    expect(missingPolicyRules({}, base)).toEqual(base);
+    expect(appendPolicyRules({}, base)).toEqual(base);
+  });
+});
+
 describe("insertApproveRule", () => {
   const rule = { match: { dir: "/a" }, action: "approve" as const };
   const reject = { match: { dir: "/a/secret" }, action: "reject" as const };

@@ -1,4 +1,4 @@
-import { recordRule } from "std::policy"
+import { recordRule, checkPolicy } from "std::policy"
 
 node main() {
   const p1 = recordRule({}, "std::read", "approve")
@@ -15,6 +15,12 @@ node main() {
   const p3 = recordRule(p2, "std::write", "approve")
   if (p3["std::read"].length != 2) { return "FAIL: clobbered other kind" }
   if (p3["std::write"].length != 1) { return "FAIL: new kind missing" }
+
+  // An effect may be named like a property every object inherits.
+  const p4 = recordRule(p3, "constructor", "approve")
+  const d4 = checkPolicy(p4, { effect: "constructor", data: {} })
+  if (d4.type != "approve") { return "FAIL: constructor rule should approve" }
+  if (p4["std::read"].length != 2) { return "FAIL: constructor rule clobbered another kind" }
 
   return "pass"
 }

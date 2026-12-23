@@ -12,7 +12,7 @@
  * its own "*" rule, none of this is added: they meant it to decide
  * everything.
  */
-import { escapeGlob, type Policy, type PolicyRule } from "../../runtime/policy.js";
+import { escapeGlob, rulesFor, type Policy, type PolicyRule } from "../../runtime/policy.js";
 import type { StepEffects } from "../../stdlib/workflow/effects.js";
 import { effectSteps, type EffectSteps } from "./output.js";
 
@@ -84,8 +84,8 @@ export function runPolicy(person: Policy, start: Policy, accepted: string[]): Po
   const policy: Policy = Object.create(null);
   for (const effect of effects) {
     policy[effect] = [
-      ...(person[effect] ?? []),
-      ...(start[effect] ?? []),
+      ...rulesFor(person, effect),
+      ...rulesFor(start, effect),
       ...(accepted.includes(effect) ? [{ action: "approve" as const }] : []),
     ];
   }

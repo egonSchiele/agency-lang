@@ -9,7 +9,7 @@ import { fileURLToPath } from "url";
 import type { Host } from "../../host/host.js";
 import { nodeHost } from "../../host/node/nodeHost.js";
 import { createLogger, type Logger } from "../../logger.js";
-import type { Policy, PolicyRule } from "../../runtime/policy.js";
+import { rulesFor, type Policy, type PolicyRule } from "../../runtime/policy.js";
 import type { AgentHandle } from "./agentHandler.js";
 import { startListener } from "./agentServer.js";
 import { createAgentHandlerWith } from "./createAgentHandler.js";
@@ -84,7 +84,7 @@ const LIST_RULE: PolicyRule = { match: { sameUser: "true" }, action: "approve" }
 export function withListRule(policy: Policy = {}): Policy {
   return {
     ...policy,
-    "std::incomingConnection": [...(policy["std::incomingConnection"] ?? []), LIST_RULE],
+    "std::incomingConnection": [...rulesFor(policy, "std::incomingConnection"), LIST_RULE],
   };
 }
 

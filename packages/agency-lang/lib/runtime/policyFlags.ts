@@ -1,4 +1,4 @@
-import type { Policy, PolicyRule } from "./policy.js";
+import { rulesFor, type Policy, type PolicyRule } from "./policy.js";
 import { builtinEffectSets, expandEffectNames } from "./effectSets.js";
 
 /** Split a flag's effect list on commas and/or whitespace, so
@@ -125,7 +125,7 @@ export function layerPolicy(args: { top: Policy; base: Policy }): Policy {
   const { top, base } = args;
   const policy: Policy = Object.assign(Object.create(null), base);
   for (const effect of Object.keys(top)) {
-    policy[effect] = [...top[effect], ...(policy[effect] ?? [])];
+    policy[effect] = [...top[effect], ...rulesFor(policy, effect)];
   }
   return policy;
 }

@@ -47,6 +47,16 @@ process.on("disconnect", () => {
   exitProcessNow(1);
 });
 
+// The parent is stopping this process: a limit, an abort, or a guard trip.
+// Leave now, with no log upload, as a kill would. The exit event kills the
+// commands still running. Registered before the startup listener, which
+// answers a first message it does not know with an error.
+process.on("message", (message: { type?: unknown } | null) => {
+  if (message?.type === "shutdown") {
+    exitProcessNow(1);
+  }
+});
+
 /**
  * Send an IPC message and wait for the channel to flush before resolving.
  * Callers that follow with an exit MUST `await` this — otherwise

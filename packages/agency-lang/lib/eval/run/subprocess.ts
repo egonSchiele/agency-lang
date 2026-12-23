@@ -10,6 +10,7 @@ import {
   subprocessBootstrapPath,
   type RunLimits,
 } from "@/runtime/ipc.js";
+import { stopChild } from "@/runtime/stopChild.js";
 import { supervise } from "./childSupervisor.js";
 
 /** One run's execution job, mirroring the EvalTarget kinds: a compiled file
@@ -208,7 +209,7 @@ async function runCompiledAgentInSubprocess(args: {
         child.send(evalInterruptDecision(msg.interruptId));
       } else if (msg?.type === "telemetry") {
         if (costCap.add(msg.costUsd)) {
-          child.kill("SIGKILL");
+          stopChild(child);
           settle({ ok: false, errorMessage: costCap.exceededMessage() });
         }
       }

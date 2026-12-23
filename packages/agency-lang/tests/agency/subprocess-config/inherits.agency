@@ -4,6 +4,7 @@
 // parent reads the child's log file to see it. The mock answers the one
 // model call; no node here calls a model itself.
 import { compile, run } from "std::agency"
+import { setLlmOptions } from "std::llm"
 import { mkdir, remove } from "std::fs"
 import { join } from "std::path"
 
@@ -52,6 +53,23 @@ node main(): string {
   }
   const log = got.value[1]
   return [got.value[0], log =~ re/gpt-4o-mini/, log =~ OTHER_MODEL]
+}
+
+/** `setLlmOptions` in the parent names gpt-4o, over the gpt-4o-mini in
+  agency.json. The child must use gpt-4o. */
+node childUsesSetLlmOptionsModel() {
+  setLlmOptions({ model: "gpt-4o" })
+  const source = """
+node main(): string {
+  return llm("Say hi.")
+}
+"""
+  const got = runLogged(source, "child-set-options.jsonl")
+  if (got is failure(err)) {
+    return "${err}"
+  }
+  const log = got.value[1]
+  return [got.value[0], log =~ re/gpt-4o\\"/, log =~ re/gpt-4o-mini/]
 }
 
 /** The child compiles and runs a grandchild. The child was itself compiled

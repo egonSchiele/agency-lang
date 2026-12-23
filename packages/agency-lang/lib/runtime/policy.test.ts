@@ -33,6 +33,35 @@ import os, { tmpdir } from "os";
 import picomatch from "picomatch";
 
 describe("checkPolicy", () => {
+  // Names every object inherits. An effect may have any of them.
+  const INHERITED_NAMES = ["constructor", "toString", "hasOwnProperty", "__proto__"];
+
+  it.each(INHERITED_NAMES)(
+    "propagates an effect named %s that the policy has no rules for",
+    (effect) => {
+      const interrupt = { effect, message: "", data: {}, origin: "" };
+      expect(checkPolicy({}, interrupt)).toEqual({ type: "propagate" });
+      const withOtherRules: Policy = { "std::read": [{ action: "approve" }] };
+      expect(checkPolicy(withOtherRules, interrupt)).toEqual({ type: "propagate" });
+    },
+  );
+
+  it("reads the rules a policy holds under its own key named constructor", () => {
+    const policy: Policy = JSON.parse('{ "constructor": [{ "action": "approve" }] }');
+    const interrupt = { effect: "constructor", message: "", data: {}, origin: "" };
+    expect(checkPolicy(policy, interrupt)).toEqual({ type: "approve" });
+  });
+
+  // A policy built by hand can hold a key with no list. It reads as no rules.
+  it.each([null, undefined])("reads an own key holding %s as no rules", (held) => {
+    const policy = { "std::read": held, "*": [{ action: "approve" }] } as unknown as Policy;
+    const interrupt = { effect: "std::read", message: "", data: {}, origin: "" };
+    expect(checkPolicy(policy, interrupt)).toEqual({ type: "approve" });
+    expect(checkPolicy({ "std::read": held } as unknown as Policy, interrupt)).toEqual({
+      type: "propagate",
+    });
+  });
+
   it("returns propagate when no rules exist for the kind", () => {
     const policy = {};
     const interrupt = {

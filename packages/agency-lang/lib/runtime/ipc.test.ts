@@ -24,9 +24,7 @@ import {
   handleCallbackMessage,
   handleChildMessage,
   withParentStatelog,
-  parentConfigOverrides,
   withParentConfig,
-  type ParentSettings,
   resolveNodeCallArgs,
   DEFAULT_MAX_SUBPROCESS_DEPTH,
   SUBPROCESS_DEPTH_CEILING,
@@ -35,6 +33,11 @@ import {
   trustedModulesForChild,
 } from "./ipc.js";
 import { outcomeForChildProcess, replyToChild } from "./childReply.js";
+import {
+  parentConfigOverrides,
+  withBranchDefaults,
+  type ParentSettings,
+} from "./parentSettings.js";
 import type { HandlerChainOutcome, InterruptSource } from "./interrupts.js";
 import { State, StateStack } from "./state/stateStack.js";
 import { InvocationUsageMeter } from "./invocationUsage.js";
@@ -1350,6 +1353,24 @@ describe("parentConfigOverrides", () => {
       maxCallDepth: 64,
       failurePropagation: "warn",
       checkpoints: { maxRestores: 7 },
+    });
+  });
+
+  it("puts the calling branch's setLlmOptions defaults over the parent's", () => {
+    const branch = { model: "gpt-4o", maxToolResultChars: 9, temperature: 0.2 };
+    const sent = parentConfigOverrides(withBranchDefaults(parentSettings(), branch));
+    expect(sent.client?.defaultModel).toBe("gpt-4o");
+    expect(sent.client?.maxToolResultChars).toBe(9);
+    // No config slot carries a temperature, so it is not sent.
+    expect(JSON.stringify(sent)).not.toContain("temperature");
+  });
+
+  it("merges a branch base URL into the parent's, per provider", () => {
+    const branch = { baseUrl: { liteLlm: "http://l/v1" } };
+    const sent = parentConfigOverrides(withBranchDefaults(parentSettings(), branch));
+    expect(sent.client?.baseUrl).toEqual({
+      openAiCompat: "http://local/v1",
+      liteLlm: "http://l/v1",
     });
   });
 

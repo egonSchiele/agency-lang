@@ -1,9 +1,15 @@
 import { bskySearch } from "std::data/social/bluesky"
 
-node liveSearch(): number {
+node liveSearch(): string {
   handle {
-    const posts = bskySearch("news", limit: 3) catch []
-    return posts.length
+    const posts = bskySearch("news", limit: 3)
+    if (posts is failure(err)) {
+      return err
+    }
+    if (posts.value.length < 1) {
+      return "returned no items"
+    }
+    return "ok"
   } with (data) {
     if (data.effect == "std::bluesky") {
       return approve()

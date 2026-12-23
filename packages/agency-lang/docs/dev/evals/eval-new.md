@@ -92,6 +92,7 @@ graders
      count            tool calls
      which tool       fetchMarkdown
      only repeats     yes
+     at least         no lower limit (optional)
      at most          0
      name             no-repeated-fetches
      must pass        yes
@@ -129,10 +130,12 @@ A choice row is picked with Left and Right. Letters type nothing there:
 the reducer's `withEdit` returns the state unchanged for a choice row, so
 `s` on "must pass" cannot change it. The form's key table still binds no
 letter. `AUTO_FILL` is a table of defaults applied after a pick: it fills
-`passingScore` with `0.5` when a goal grader becomes must-pass, and `max`
-with `0` when a count grader is picked, since the parser requires that
-limit and a row with no value would otherwise read as optional. A number
-row holding only spaces counts as empty.
+`passingScore` with `0.5` when a goal grader becomes must-pass, since the
+parser requires it there and a row with no value would otherwise read as
+optional. A count grader's two limits are not filled: either one is
+enough, so a default in "at most" would have to be cleared before "at
+least" alone could be saved. Saving with neither gives the parser's
+message. A number row holding only spaces counts as empty.
 
 Ctrl+X on a grader's first row asks `remove this grader?  y / n`, a third
 question mode beside save and quit. It is Ctrl+X and not Ctrl+D because

@@ -31,7 +31,7 @@ import {
   _effectRisk,
   _riskColored,
   _buildScopedMatch,
-  _recordRule,
+  _recordRule, _rulesFor,
   _stripControlChars,
   _folderField,
   _picksWithoutAsking,
@@ -434,7 +434,7 @@ export def recordScopedRule(
   if (keys(match).length == 0) {
     return policy
   }
-  const existing = policy[intr.effect] || []
+  const existing = _rulesFor(policy, intr.effect)
   const next: Policy = {
     ...policy,
     [intr.effect]: [{

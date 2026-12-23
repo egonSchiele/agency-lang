@@ -16,7 +16,11 @@ import {
   type FolderChoice,
 } from "@/runtime/alwaysChoices.js";
 import { effectRisk, RISK_COLOR, type EffectRisk } from "@/runtime/effectRisk.js";
-export { validatePolicy as _validatePolicy, escapeGlob as _escapeGlob } from "@/runtime/policy.js";
+export {
+  validatePolicy as _validatePolicy,
+  escapeGlob as _escapeGlob,
+  rulesFor as _rulesFor,
+} from "@/runtime/policy.js";
 
 /** `checkPolicy` from Agency: the `dir` patterns stand for the directories
  *  the run resolved when its context was built. */

@@ -76,6 +76,10 @@ The spawn runner sets two env vars:
   The eval FORK runner deletes this var from file-target child env
   (`evalForkOptions`) and passes the minted id as `identity.runId` on the
   run instruction instead, so a stray value cannot merge unrelated runs.
+  A command that passes its own `traceId` writes its trace under that id.
+  The fold refuses it, and `placeOrRecordRefusal` (`runSuite.ts`) records
+  the test as an error run, keeps its staging folder, and lets the suite go
+  on.
 
 Two sharp edges, both mitigated: `runBundledAgent` merges flag-derived
 config overrides ONTO the inherited env value ("env first, flags on top"),

@@ -1,6 +1,6 @@
 # Weekly live checks against the third-party APIs the stdlib wraps. These
-# deliberately do NOT run on pushes: they spend real quota (BrowserUse, Tavily,
-# Brave, Resend, Twilio) and they test other people's uptime and wire formats,
+# deliberately do NOT run on pushes: they spend real quota (Tavily, Brave,
+# Resend) and they test other people's uptime and wire formats,
 # not our code — so a failure files/updates a tracking issue instead of
 # blocking anyone's merge. Every API step is continue-on-error so one broken
 # API never hides another's result.
@@ -26,10 +26,6 @@ jobs:
     environment: ci-credentials
     env:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-      TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
-      TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
-      TWILIO_FROM_NUMBER: ${{ secrets.TWILIO_FROM_NUMBER }}
-      BROWSER_USE_API_KEY: ${{ secrets.BROWSER_USE_API_KEY }}
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
       BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
     steps:
@@ -50,6 +46,9 @@ jobs:
       # Tier 1: keyless connector shape checks. Free — no credits. Each
       # data-*-live suite makes one real call; the connectors' own reshaping
       # (and, for Bluesky, wire-type validation) does the asserting.
+      # GDELT's suite is skipped: its server takes longer than the 10-second
+      # connect limit of Node's fetch to finish its TLS handshake, so the
+      # check fails on a slow server and not on our code. Run it by hand.
       - name: Connector shape checks (keyless)
         id: connectors
         continue-on-error: true
@@ -59,6 +58,10 @@ jobs:
         run: |
           failed=""
           for d in tests/agency-js/data-*-live; do
+            if [ "${d##*/}" = "data-news-gdelt-live" ]; then
+              echo "== $d (skipped)"
+              continue
+            fi
             echo "== $d"
             node ./dist/scripts/agency.js test js "$d" || failed="$failed ${d##*/}"
           done
@@ -90,18 +93,6 @@ jobs:
         working-directory: packages/agency-lang
         run: node ./dist/scripts/agency.js test tests/integration/stdlib-sandbox/credential/email.agency
 
-      - name: SMS (Twilio)
-        id: sms
-        continue-on-error: true
-        working-directory: packages/agency-lang
-        run: node ./dist/scripts/agency.js test tests/integration/stdlib-sandbox/credential/sms.agency
-
-      - name: Browser (BrowserUse)
-        id: browser
-        continue-on-error: true
-        working-directory: packages/agency-lang
-        run: node ./dist/scripts/agency.js test tests/integration/stdlib-sandbox/credential/browser.agency
-
       # A red cron nobody sees is worthless: collect the outcomes into one
       # tracking issue (created when something fails, commented on repeat
       # failures, closed when everything is green again). Issue creation by
@@ -117,8 +108,6 @@ jobs:
           TAVILY_OUTCOME: ${{ steps.tavily.outcome }}
           BRAVE_OUTCOME: ${{ steps.brave.outcome }}
           EMAIL_OUTCOME: ${{ steps.email.outcome }}
-          SMS_OUTCOME: ${{ steps.sms.outcome }}
-          BROWSER_OUTCOME: ${{ steps.browser.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # If a prerequisite (checkout/install/make) failed, the API steps
@@ -126,7 +115,7 @@ jobs:
           # as green, or an open tracking issue would be closed by a build
           # break. Leave the issue untouched and let the workflow's own
           # failure stand.
-          for o in "$CONNECTORS_OUTCOME" "$TAVILY_OUTCOME" "$BRAVE_OUTCOME" "$EMAIL_OUTCOME" "$SMS_OUTCOME" "$BROWSER_OUTCOME"; do
+          for o in "$CONNECTORS_OUTCOME" "$TAVILY_OUTCOME" "$BRAVE_OUTCOME" "$EMAIL_OUTCOME"; do
             if [ "$o" != "success" ] && [ "$o" != "failure" ]; then
               echo "::warning::API steps did not run (outcome: $o); leaving the tracking issue untouched"
               exit 0
@@ -139,8 +128,6 @@ jobs:
           [ "$TAVILY_OUTCOME" = "failure" ] && fails="$fails- Tavily search"$'\n'
           [ "$BRAVE_OUTCOME" = "failure" ] && fails="$fails- Brave search"$'\n'
           [ "$EMAIL_OUTCOME" = "failure" ] && fails="$fails- email (Resend)"$'\n'
-          [ "$SMS_OUTCOME" = "failure" ] && fails="$fails- SMS (Twilio)"$'\n'
-          [ "$BROWSER_OUTCOME" = "failure" ] && fails="$fails- browser (BrowserUse)"$'\n'
 
           existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
 

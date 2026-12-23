@@ -7,7 +7,7 @@ import {
  } from "std::policy"
 import { join } from "std::path"
 import { highlight } from "std::syntax"
-import { _writePolicyFile } from "agency-lang/stdlib-lib/policy.js"
+import { _writePolicyFile, _rulesFor } from "agency-lang/stdlib-lib/policy.js"
 import { args } from "std::system"
 import { systemMessage, userMessage, assistantMessage } from "std::thread"
 
@@ -50,13 +50,14 @@ def addToPolicy(
   const match = {
     [matchArgName]: matchArgValue
   }
-  if (!currentPolicy[interruptEffect]) {
-    currentPolicy[interruptEffect] = []
+  const existing = _rulesFor(currentPolicy, interruptEffect)
+  currentPolicy = {
+    ...currentPolicy,
+    [interruptEffect]: [...existing, {
+      match: match,
+      action: action
+    }]
   }
-  currentPolicy[interruptEffect].push({
-    match: match,
-    action: action
-  })
 
   return success(currentPolicy)
 }
@@ -83,8 +84,8 @@ def deleteFromPolicy(interruptEffect: InterruptEffect, index: number): boolean {
   Delete the rule at the specified index for the given interrupt effect from the current policy.
   Returns true if the rule was successfully deleted, or false if the index was out of bounds.
   """
-  const rules = currentPolicy[interruptEffect]
-  if (rules != null && index < rules.length) {
+  const rules = _rulesFor(currentPolicy, interruptEffect)
+  if (index < rules.length) {
     rules.splice(index, 1)
     return true
   }

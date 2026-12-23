@@ -4,7 +4,7 @@
 // nothing. Whatever this policy does not approve is declined, and nobody
 // is asked (`served.agency`). See docs/dev/agents/agent-listening.md.
 import { recommendedAutoApprovePolicy } from "../../runtime/builtinPolicies.js";
-import type { Policy } from "../../runtime/policy.js";
+import { rulesFor, type Policy } from "../../runtime/policy.js";
 
 /** The effects `recommended` approves that an answering run keeps, with
  *  `recommended`'s own rules. Each one reads, or launches something whose
@@ -87,8 +87,8 @@ export const NOT_FOR_ANSWERING = [
 export function _answeringPolicy(): Policy {
   const policy: Policy = {};
   for (const effect of ANSWERING_EFFECTS) {
-    const rules = recommendedAutoApprovePolicy[effect];
-    if (rules !== undefined) {
+    const rules = rulesFor(recommendedAutoApprovePolicy, effect);
+    if (rules.length > 0) {
       policy[effect] = rules;
     }
   }

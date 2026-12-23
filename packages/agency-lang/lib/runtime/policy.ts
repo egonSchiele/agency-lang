@@ -86,6 +86,13 @@ export function isForOtherAgents(rule: PolicyRule): boolean {
   return Object.keys(rule.match ?? {}).some(isFromKey);
 }
 
+/** The rules a policy holds for one effect. Own keys only: an effect name
+ *  comes from a program or a flag, and a name such as "constructor" would
+ *  otherwise read a function every object inherits. */
+export function rulesFor(policy: Policy, effect: string): PolicyRule[] {
+  return Object.hasOwn(policy, effect) ? (policy[effect] ?? []) : [];
+}
+
 export function checkPolicy(
   policy: Policy,
   interrupt: PolicyInterrupt,
@@ -105,12 +112,9 @@ export function checkPolicyExplicit(
   dirs: PolicyDirs,
 ): PolicyResult | null {
   // Effect-specific rules take precedence over the wildcard.
-  const rules = policy[interrupt.effect];
-  if (rules) {
-    for (const rule of rules) {
-      if (matchesRule(rule, interrupt, dirs)) {
-        return ruleResult(rule);
-      }
+  for (const rule of rulesFor(policy, interrupt.effect)) {
+    if (matchesRule(rule, interrupt, dirs)) {
+      return ruleResult(rule);
     }
   }
 
@@ -118,12 +122,9 @@ export function checkPolicyExplicit(
   // own effect had no matching rule. This is how an "approve-all" policy
   // covers effects it doesn't enumerate (a plain per-effect map would
   // `propagate` — i.e. surface to the user — on anything unlisted).
-  const wildcard = policy["*"];
-  if (wildcard) {
-    for (const rule of wildcard) {
-      if (matchesRule(rule, interrupt, dirs)) {
-        return ruleResult(rule);
-      }
+  for (const rule of rulesFor(policy, "*")) {
+    if (matchesRule(rule, interrupt, dirs)) {
+      return ruleResult(rule);
     }
   }
 

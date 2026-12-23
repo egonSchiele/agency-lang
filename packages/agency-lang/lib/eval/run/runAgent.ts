@@ -93,8 +93,9 @@ export type AgentRun =
   /** Anything else: crashed, failed to seed/compile, the run left no
    *  statelog behind (a completed run always writes one, so its absence is a
    *  failure too), or the entry node returned a failure value other than a
-   *  rejected interrupt. */
-  | ({ status: "error"; errorMessage: string } & AgentRunArtifacts);
+   *  rejected interrupt. `setupFailed` marks a run whose setup command failed,
+   *  so its agent never started. */
+  | ({ status: "error"; errorMessage: string; setupFailed?: true } & AgentRunArtifacts);
 
 const MAX_LISTED_SEEDED_FILES = 50;
 
@@ -142,7 +143,7 @@ class AgentRunner {
 
     const setupProblem = await this.runSetup();
     if (setupProblem !== undefined) {
-      return this.fail(setupProblem);
+      return this.failedSetup(setupProblem);
     }
 
     const result = await this.execute(compiledPath);
@@ -327,6 +328,10 @@ class AgentRunner {
       fs.copyFileSync(fallbackPath, expected);
     }
     return expected;
+  }
+
+  private failedSetup(errorMessage: string): AgentRun {
+    return { status: "error", errorMessage, setupFailed: true, ...this.artifacts() };
   }
 
   private fail(errorMessage: string): AgentRun {

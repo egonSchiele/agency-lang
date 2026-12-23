@@ -30,5 +30,19 @@ node main() {
   const d3 = checkPolicy(policy, subIntr)
   if (d3.type != "approve") { return "FAIL: subpath should match" }
 
+  // An effect may be named like a property every object inherits.
+  const odd: ScopedRuleFields = {
+    "constructor": [{ field: "dir", matchSubpaths: true }],
+  }
+  const oddIntr = {
+    effect: "constructor",
+    data: { dir: "/Users/x/project" }
+  }
+  const oddPolicy = recordScopedRule(policy, oddIntr, odd)
+  const d4 = checkPolicy(oddPolicy, oddIntr)
+  if (d4.type != "approve") { return "FAIL: scoped constructor rule should approve" }
+  const d5 = checkPolicy(oddPolicy, intr)
+  if (d5.type != "approve") { return "FAIL: constructor rule clobbered std::read" }
+
   return "pass"
 }

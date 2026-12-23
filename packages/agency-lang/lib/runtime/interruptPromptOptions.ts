@@ -25,7 +25,7 @@ import type { Intr } from "./interruptPrompts.js";
 import { approve, reject } from "./interruptResponse.js";
 import type { InterruptResponse } from "./interruptResponse.js";
 import { canSaveRuleFor } from "./interruptSource.js";
-import { checkPolicy, escapeGlob, MAX_PATTERN_LENGTH, tooBroad } from "./policy.js";
+import { checkPolicy, escapeGlob, MAX_PATTERN_LENGTH, rulesFor, tooBroad } from "./policy.js";
 import type { MatchPattern, Policy, PolicyDirs, PolicyRule } from "./policy.js";
 import { insertApproveRule, insertRejectRule } from "./policyUpdate.js";
 import { failure, success } from "./result.js";
@@ -449,7 +449,7 @@ export function decisionForOfferedKey(key: string, offeredKeys: string[]): Promp
  *  `recordRule`. The prompt's "always" options do not use it: see
  *  `policyAfterDecision`. */
 export function recordRule(policy: Policy, effect: string, action: "approve" | "reject"): Policy {
-  return { ...policy, [effect]: [...(policy[effect] ?? []), { action }] };
+  return { ...policy, [effect]: [...rulesFor(policy, effect), { action }] };
 }
 
 /** The effects among `effects` a set-wide rule is saved under: those the

@@ -13,6 +13,22 @@ account and a live token.
 - a 406 from `ghPrDiff` on a pull request over the diff size limit
 - `gh auth token` resolution on a machine logged in through the keyring
 
+## SMS (`std::messaging/sms`, `sendSms`)
+
+`sendSms` needs a paid Twilio account, so no CI job runs it. Run
+`tests/integration/stdlib-sandbox/credential/sms.agency` by hand with the
+three `TWILIO_*` variables set.
+
+- `sendSms` to a number on its `allowList` returns success
+
+## Browser (`std::web/browser`, `browserUse`)
+
+`browserUse` needs a paid BrowserUse account, so no CI job runs it. Run
+`tests/integration/stdlib-sandbox/credential/browser.agency` by hand with
+`BROWSER_USE_API_KEY` set.
+
+- `browserUse` finishes a one-page task inside its `allowedDomains`, cost cap and timeout
+
 ## Clipboard (`std::clipboard`)
 
 - `copy` + `paste` round-trip: copy text, paste it back, verify match

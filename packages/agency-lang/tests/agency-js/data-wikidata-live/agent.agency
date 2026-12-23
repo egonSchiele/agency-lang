@@ -1,9 +1,15 @@
 import { wikidataSearch } from "std::data/wikidata"
 
-node liveSearch(): number {
+node liveSearch(): string {
   handle {
-    const hits = wikidataSearch("Ada Lovelace") catch []
-    return hits.length
+    const hits = wikidataSearch("Ada Lovelace")
+    if (hits is failure(err)) {
+      return err
+    }
+    if (hits.value.length < 1) {
+      return "returned no items"
+    }
+    return "ok"
   } with (data) {
     if (data.effect == "std::wikidata") {
       return approve()

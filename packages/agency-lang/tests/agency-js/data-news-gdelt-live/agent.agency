@@ -1,9 +1,15 @@
 import { gdeltNews } from "std::data/news/gdelt"
 
-node liveGdelt(): number {
+node liveGdelt(): string {
   handle {
-    const articles = gdeltNews("technology", 3, "1w") catch []
-    return articles.length
+    const articles = gdeltNews("technology", 3, "1w")
+    if (articles is failure(err)) {
+      return err
+    }
+    if (articles.value.length < 1) {
+      return "returned no items"
+    }
+    return "ok"
   } with (data) {
     if (data.effect == "std::gdelt") {
       return approve()

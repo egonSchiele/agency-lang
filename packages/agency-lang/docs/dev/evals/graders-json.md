@@ -46,8 +46,10 @@ Each kind answers one question about a run.
   when the value is at most `max`. One or the other, never both.
 - **count**: how many rows of a kind are in the trace, with no LLM. `count`
   is `toolCalls`, `errors`, or `llmCalls`. `tool` and `repeated` narrow tool
-  calls; `messageStartsWith` narrows errors. Passes when the count is at most
-  `max`.
+  calls; `messageStartsWith` narrows errors. Passes when the count is at least
+  `min` and at most `max`. A grader has one of them or both, so
+  `"min": 1` checks that a tool was called at all. The feedback names the
+  bound that failed.
 - **command**: a shell command run in the agent's working directory. Exit 0
   passes. What it printed is the feedback. The test's grader-only files are
   stored apart from the workdir, so the command reaches them through
@@ -83,6 +85,7 @@ are the `RULES` table in the same file:
   needs `max`.
 - A number grader has `full` and `zero`, or `max`, never a mix. `full` and
   `zero` differ, since the line between them would divide by zero.
+- A count grader has `min`, `max`, or both, and `min` is at most `max`.
 - `tool` and `repeated` only apply to `count: "toolCalls"`;
   `messageStartsWith` only to `count: "errors"`.
 - A checklist `context` is relative and never climbs out with `..`.

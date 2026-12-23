@@ -286,7 +286,7 @@ termination.
 
 **A root time budget** (`--max-time`, `budget.maxTime`) stops a child when it runs out. `runBatch` gives the branch that `run()` runs on a copy of each time guard and arms it. `rootBudgetWatches` in `lib/runtime/rootBudget.ts` lists the copies that are root budgets, and `stopOnAbort` in `lib/runtime/ipc.ts` listens to their signals beside the run's own signal. When one fires, the session stops the child and rejects with the budget's overrun, which carries the trip. So the run ends as an overrun of the budget, with exit code 3 from the command line. A root budget is never granted more, so a stopped child never has to be continued.
 
-A copy is given the time that was left when `run()` started, so its own trip names that figure. The overrun names the limit the run was given and the run's whole time: `--max-time 2s` prints `Exceeded time limit of 2000ms`, as it does for work that is not in a child.
+A copy is given the time that was left when `run()` started, so its own trip names that figure. The overrun names the limit the run was given and the run's whole time: `--max-time 2s` prints `Exceeded time limit of 2000ms`, as it does for the program's own work outside a `fork`. A `fork` arm with no child reports its copy's own figure.
 
 The copy of an ordinary `guard(time:)` is not listened to. Its trip can be approved, and a stopped child cannot carry on. Such a guard is charged the child's time when the child ends, and trips then. When a root budget stops a child that such a guard is also around, the guard is charged the child's time at that moment, so its trip can be raised before the run ends on the budget.
 

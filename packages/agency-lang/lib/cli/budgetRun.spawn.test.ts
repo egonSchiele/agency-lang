@@ -116,8 +116,7 @@ function isRunning(pid: number): boolean {
   }
 }
 
-/** Whether the process ends within 10 seconds. One still running after that
- *  is killed, and only when its command line is this test's command. */
+/** Whether the process ends within 10 seconds. */
 async function endsSoon(pid: number): Promise<boolean> {
   for (let attempt = 0; attempt < 100; attempt++) {
     if (!isRunning(pid)) {
@@ -125,13 +124,38 @@ async function endsSoon(pid: number): Promise<boolean> {
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const commandLine = execFileSync("ps", ["-p", String(pid), "-o", "command="], {
-    encoding: "utf-8",
-  }).trim();
+  return false;
+}
+
+/** The pid the child wrote, or null when the file is missing or not a pid. */
+function writtenPid(pidFile: string): number | null {
+  if (!existsSync(pidFile)) {
+    return null;
+  }
+  const pid = Number(readFileSync(pidFile, "utf-8").trim());
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/** Kill the child's command if it is still running, however the test went.
+ *  Only a process whose command line is exactly this test's command is
+ *  signalled. */
+function stopLeftoverCommand(pidFile: string): void {
+  const pid = writtenPid(pidFile);
+  if (pid === null || !isRunning(pid)) {
+    return;
+  }
+  let commandLine = "";
+  try {
+    commandLine = execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+      encoding: "utf-8",
+    }).trim();
+  } catch {
+    // The process ended between the two checks.
+    return;
+  }
   if (commandLine === CHILD_COMMAND) {
     process.kill(pid);
   }
-  return false;
 }
 
 // A callback calls an Agency function just before each model request, as
@@ -223,11 +247,11 @@ describe.skipIf(!cliIsBuilt)("root budget (end-to-end)", () => {
       expect(r.stdout).not.toMatch(/COMPILE_FAILED|CHILD_ENDED/);
       expect(r.code).toBe(3);
       // The child had started its command before the limit ended the run.
-      expect(existsSync(pidFile)).toBe(true);
-      const pid = Number(readFileSync(pidFile, "utf-8").trim());
-      expect(Number.isInteger(pid) && pid > 0).toBe(true);
-      expect(await endsSoon(pid)).toBe(true);
+      const pid = writtenPid(pidFile);
+      expect(pid).not.toBeNull();
+      expect(await endsSoon(pid as number)).toBe(true);
     } finally {
+      stopLeftoverCommand(pidFile);
       removeTempDir(dir);
     }
   }, 90_000);

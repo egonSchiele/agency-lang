@@ -301,6 +301,8 @@ describe("evalNew", () => {
       { when: shown("message starts with"), key: "U" },
       ...typing("nknown named argument"),
       { when: shown("argument█"), key: "enter" },
+      // The "at least" row is left empty.
+      { when: shown("no lower limit (optional)"), key: "enter" },
       // The limit was filled with 0 when count was picked.
       { when: shown("0█"), key: "enter" },
       ...typing("no-bad-arguments"),

@@ -386,6 +386,12 @@ instead of throwing. The pieces, and where they live:
   replays of one trip, necessarily fresh for the next (an approve
   strictly raises the limit; disarm ends the dimension). Never count
   events for such keys: replay skips completed work.
+- **Guard ids after a resume:** ids are counted per process (`nextGuardId`,
+  `lib/runtime/guard.ts`), and a restored guard keeps its saved id. Both
+  `fromJSON` methods call `reserveGuardId`, which moves the counter past
+  the restored id, so a guard opened after a resume in a new process never
+  shares an id with a restored one. Trips, scopes and answers are all
+  routed by id.
 - **Fork dedupe (cost only, by construction):** the shared `CostGuard`
   object carries a live `pendingTrip` record. A sibling branch that
   detects the same guard over budget parks on it, then re-detects.

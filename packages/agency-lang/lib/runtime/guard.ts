@@ -13,6 +13,18 @@ import { Clock, realClock, TimerHandle } from "./clock.js";
  *  the id into `__tryCall` — a codegen change deferred to Increment 2.
  *  The id is emitted now so the cause shape is stable for that work. */
 let __guardIdCounter = 0;
+/** Move the counter past a restored guard's id, so no guard made later in
+ *  this process is given the same one. A resume in a new process starts the
+ *  counter again while restored guards keep their saved ids. An id the
+ *  counter could not have made is left alone. */
+function reserveGuardId(id: string): void {
+  const made = /^g(\d+)$/.exec(id);
+  const number = made ? Number(made[1]) : NaN;
+  if (Number.isSafeInteger(number) && number > __guardIdCounter) {
+    __guardIdCounter = number;
+  }
+}
+
 export function nextGuardId(): string {
   __guardIdCounter += 1;
   return `g${__guardIdCounter}`;
@@ -451,7 +463,10 @@ export class CostGuard implements Guard {
     // Restore the serialized id so ownedGuardIds matching survives resume.
     // (Absent only in pre-Increment-2 checkpoints; keep the freshly-minted
     // id in that case.)
-    if (j.guardId !== undefined) g.guardId = j.guardId;
+    if (j.guardId !== undefined) {
+      g.guardId = j.guardId;
+      reserveGuardId(j.guardId);
+    }
     readSharedGuardJSON(j, g);
     return g;
   }
@@ -857,7 +872,10 @@ export class TimeGuard implements Guard {
     // correct reading of them.
     g.grantedMs = j.grantedMs ?? 0;
     // Restore the serialized id so ownedGuardIds matching survives resume.
-    if (j.guardId !== undefined) g.guardId = j.guardId;
+    if (j.guardId !== undefined) {
+      g.guardId = j.guardId;
+      reserveGuardId(j.guardId);
+    }
     readSharedGuardJSON(j, g);
     // state stays "paused"; resume() at first runner step re-arms.
     return g;

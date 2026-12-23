@@ -35,6 +35,11 @@ export async function resolveLocalEmbeddingModel(provider: string, model: string
  *  program in a page is not attachable. */
 export function registerAttach(_args: RegisterAttachArgs): void {}
 
+/** A page starts no child process, so there is none to wait for. */
+export function stoppedChildrenGone(): Promise<void> {
+  return Promise.resolve();
+}
+
 /** A page is not started from a command line, so it has no seed. */
 export function takeSeedMessages(): unknown | null {
   return null;

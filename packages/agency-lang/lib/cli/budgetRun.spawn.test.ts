@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, writeFileSync } from "fs";
+import { execFileSync } from "child_process";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
 import {
   ROUTE_TO_COORDINATOR,
@@ -40,6 +41,122 @@ node main() {
   return inner.value
 }
 `;
+
+// The time is spent in a child process that run() started. The child sleeps
+// for 12 seconds and then returns, so a broken limit makes the run finish
+// late with CHILD_ENDED instead of hanging the test.
+const SLEEPING_CHILD = `
+import { compile, run } from "std::agency"
+
+node main() {
+  const compiled = compile("node main() {\\n  sleep(12s)\\n  return 1\\n}")
+  if (isFailure(compiled)) {
+    print("COMPILE_FAILED")
+    return "compile failed"
+  }
+  const result = run(compiled: compiled.value, node: "main", args: {}, wallClock: 30s) with approve
+  print("CHILD_ENDED")
+  return "done"
+}
+`;
+
+// The child runs a shell command in one arm and writes the command's pid to
+// a file. Its other arm waits for that file and then holds the event loop
+// for 200 ms at a time, so the child reads a message from its parent only
+// between stretches. The sleep lasts under three minutes, so one that is
+// never signalled still ends.
+const CHILD_COMMAND = "sleep 174.5";
+const CHILD_COMMAND_PID_FILE = "budget-child-command.pid";
+const BUSY_CHILD_WITH_COMMAND = `
+import { compile, run } from "std::agency"
+
+const CHILD = """
+import { bash } from "std::shell"
+import { now } from "std::date"
+node main() {
+  const arms = fork(["command", "busy"]) as arm {
+    if (arm == "command") {
+      const ran = bash("${CHILD_COMMAND} & echo $! > ${CHILD_COMMAND_PID_FILE}; wait")
+      return "command ended"
+    }
+    const waited = bash("for i in $(seq 1 200); do [ -s ${CHILD_COMMAND_PID_FILE} ] && exit 0; sleep 0.1; done; exit 1")
+    while (true) {
+      const started = now()
+      while (now() - started < 200) {}
+      sleep(1)
+    }
+    return "busy ended"
+  }
+  return arms
+}
+"""
+
+node main() {
+  const compiled = compile(CHILD)
+  if (isFailure(compiled)) {
+    print("COMPILE_FAILED")
+    return "compile failed"
+  }
+  handle {
+    const result = run(compiled: compiled.value, node: "main", args: {}, wallClock: 50s)
+    print("CHILD_ENDED")
+    return "done"
+  } with (e) {
+    return approve()
+  }
+}
+`;
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the process ends within 10 seconds. */
+async function endsSoon(pid: number): Promise<boolean> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (!isRunning(pid)) {
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
+/** The pid the child wrote, or null when the file is missing or not a pid. */
+function writtenPid(pidFile: string): number | null {
+  if (!existsSync(pidFile)) {
+    return null;
+  }
+  const pid = Number(readFileSync(pidFile, "utf-8").trim());
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/** Kill the child's command if it is still running, however the test went.
+ *  Only a process whose command line is exactly this test's command is
+ *  signalled. */
+function stopLeftoverCommand(pidFile: string): void {
+  const pid = writtenPid(pidFile);
+  if (pid === null || !isRunning(pid)) {
+    return;
+  }
+  let commandLine = "";
+  try {
+    commandLine = execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+      encoding: "utf-8",
+    }).trim();
+  } catch {
+    // The process ended between the two checks.
+    return;
+  }
+  if (commandLine === CHILD_COMMAND) {
+    process.kill(pid);
+  }
+}
 
 // A callback calls an Agency function just before each model request, as
 // the agent's trace callbacks do. Time spent waiting on the model must still
@@ -105,6 +222,36 @@ describe.skipIf(!cliIsBuilt)("root budget (end-to-end)", () => {
       expect(r.stderr).toMatch(/Exceeded time limit/);
       expect(r.code).toBe(3);
     } finally {
+      removeTempDir(dir);
+    }
+  }, 90_000);
+
+  it("--max-time stops a run() child: exit 3, and the child does not run on", async () => {
+    const dir = makeDir(SLEEPING_CHILD);
+    try {
+      const r = await runCli(dir, ["--max-time", "2s"]);
+      expect(r.stdout).not.toMatch(/COMPILE_FAILED|CHILD_ENDED/);
+      // The limit the flag named, as for work that is not in a child.
+      expect(r.stderr).toMatch(/Exceeded time limit of 2000ms \(ran \d+ms\)/);
+      expect(r.code).toBe(3);
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 90_000);
+
+  it("--max-time leaves no shell command of a busy run() child running", async () => {
+    const dir = makeDir(BUSY_CHILD_WITH_COMMAND);
+    const pidFile = path.join(dir, CHILD_COMMAND_PID_FILE);
+    try {
+      const r = await runCli(dir, ["--max-time", "8s"]);
+      expect(r.stdout).not.toMatch(/COMPILE_FAILED|CHILD_ENDED/);
+      expect(r.code).toBe(3);
+      // The child had started its command before the limit ended the run.
+      const pid = writtenPid(pidFile);
+      expect(pid).not.toBeNull();
+      expect(await endsSoon(pid as number)).toBe(true);
+    } finally {
+      stopLeftoverCommand(pidFile);
       removeTempDir(dir);
     }
   }, 90_000);

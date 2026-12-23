@@ -152,7 +152,7 @@ until open requests finish. `process.exit()` kills them. Code in
 `lib/runtime/exitProcess.ts`, and a lint rule in `eslint.config.js` refuses a
 bare `process.exit()` in those directories. The module has two functions:
 
-- `exitProcess(code)` waits for the pending requests, then exits. The
+- `exitProcess(code)` waits for the pending requests, and for any child process being stopped (`docs/dev/runtime/subprocess-ipc.md`, "Stopping a child"), then exits. The
   per-request timeout bounds the wait. Print any message for the user before
   calling it, so the message does not wait on the uploads.
 - `exitProcessNow(code)` exits at once and loses the pending requests. Each

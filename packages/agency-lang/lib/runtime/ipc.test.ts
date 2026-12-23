@@ -19,6 +19,7 @@ import {
   getSubprocessRunInfo,
   resolveDepthCap,
   attachSessionHandlers,
+  stopOnAbort,
   handleInvocationUsageMessage,
   handleInvocationUsageIncompleteMessage,
   handleCallbackMessage,
@@ -368,6 +369,87 @@ const makeBareSession = (overrides: Record<string, any> = {}): any => ({
   detachAbortListener: null,
   hostCalls: {},
   ...overrides,
+});
+
+describe("stopOnAbort", () => {
+  const budgetTrip = () =>
+    new AgencyCancelledError("guard exceeded: time limit 100", {
+      kind: "guardTrip",
+      dimension: "time",
+      limit: 100,
+      spent: 101,
+      guardId: "g1",
+    } as any);
+
+  const watched = () => {
+    const { child, sent } = makeStoppableChild();
+    const rejections: unknown[] = [];
+    const session = makeSession({
+      child,
+      rejectPromise: (error: unknown) => rejections.push(error),
+    });
+    return { session, sent, rejections };
+  };
+
+  /** A budget to watch, whose overrun is the value a test can recognise. */
+  const watch = (overrun: unknown = budgetTrip()) => {
+    const controller = new AbortController();
+    return { controller, overrun, budget: { signal: controller.signal, overrun: () => overrun } };
+  };
+
+  it("a root budget that runs out stops the child and rejects with the budget's overrun", () => {
+    const { session, sent, rejections } = watched();
+    const cancel = new AbortController();
+    const { controller, overrun, budget } = watch();
+    expect(stopOnAbort(session, cancel.signal, [budget])).toBe(false);
+
+    controller.abort(new Error("the copy's own reason"));
+
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(rejections).toEqual([overrun]);
+    expect(session.settled).toBe(true);
+  });
+
+  it("a cancel stops the child and rejects with a bare cancel", () => {
+    const { session, sent, rejections } = watched();
+    const cancel = new AbortController();
+    stopOnAbort(session, cancel.signal, [watch().budget]);
+
+    cancel.abort(budgetTrip());
+
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(rejections).toHaveLength(1);
+    expect(rejections[0]).toBeInstanceOf(AgencyCancelledError);
+    expect((rejections[0] as AgencyCancelledError).message).not.toContain("guard exceeded");
+  });
+
+  it("a budget that had already run out stops the child before it is started", () => {
+    const { session, sent, rejections } = watched();
+    const { controller, overrun, budget } = watch();
+    controller.abort(new Error("the copy's own reason"));
+
+    expect(stopOnAbort(session, undefined, [budget])).toBe(true);
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(rejections).toEqual([overrun]);
+  });
+
+  it("does nothing with no signal to watch", () => {
+    const { session, sent } = watched();
+    expect(stopOnAbort(session, undefined, [])).toBe(false);
+    expect(sent).toEqual([]);
+    expect(session.detachAbortListener).toBeNull();
+  });
+
+  it("stops listening when the session settles", () => {
+    const { session, sent } = watched();
+    const { controller, budget } = watch();
+    stopOnAbort(session, undefined, [budget]);
+    session.detachAbortListener();
+
+    controller.abort(budgetTrip());
+
+    expect(sent).toEqual([]);
+  });
 });
 
 describe("wall-clock timer is per execution segment", () => {

@@ -1,5 +1,6 @@
 import { AGENCY_MAX_COST, AGENCY_MAX_TIME } from "../constants.js";
 import { CostGuard, TimeGuard } from "./guard.js";
+import { AgencyCancelledError, makeAbortCause, readCause } from "./errors.js";
 import type { Host, HostSettings } from "../host/host.js";
 import { isIpcMode } from "./subprocessRunInfo.js";
 import type { StateStack } from "./state/stateStack.js";
@@ -80,12 +81,51 @@ function pushRootGuard(stack: StateStack, guard: CostGuard | TimeGuard): void {
   stack.pushGuard(guard);
 }
 
+/** A root time budget that a branch holds an armed copy of: the copy's
+ *  signal, which fires when the time is up, and the overrun to report then. */
+export type RootBudgetWatch = { signal: AbortSignal; overrun: () => unknown };
+
+/** The root time budgets `branchStack` holds armed copies of. A root budget
+ *  is never granted more, so whatever a listener stops need not be
+ *  continued. `rootStack` is the run's own stack, whose budgets hold the
+ *  limits the run was given. */
+export function rootBudgetWatches(
+  branchStack: StateStack,
+  rootStack: StateStack,
+): RootBudgetWatch[] {
+  const watches: RootBudgetWatch[] = [];
+  for (const copy of branchStack.guards.filter((guard) => guard.isRootBudget)) {
+    const signal = copy.armedSignal();
+    if (signal === undefined) {
+      continue;
+    }
+    const budget = rootStack.guards.find((g) => g.isRootBudget && g.guardId === copy.guardId);
+    watches.push({ signal, overrun: () => wholeRunOverrun(signal.reason, budget?.currentLimit()) });
+  }
+  return watches;
+}
+
+/** A copy's trip, restated for the whole run. A copy is given the time that
+ *  was left when its branch started, so its own trip names that figure. The
+ *  run has used its whole limit plus whatever the copy ran over by. */
+function wholeRunOverrun(reason: unknown, limit: number | undefined): unknown {
+  const cause = readCause(reason);
+  if (cause?.kind !== "guardTrip" || limit === undefined) {
+    return reason;
+  }
+  return new AgencyCancelledError(
+    `guard exceeded: time limit ${limit}`,
+    makeAbortCause({ ...cause, limit, spent: limit + Math.max(0, cause.spent - cause.limit) }),
+  );
+}
+
 /** Install a root cost/time budget. Applies the disable rule: cost < 0 installs
  *  nothing; time <= 0 installs nothing (cost 0 IS a real limit — no paid spend,
  *  local-models-only). Called once at the root, next to installRunPolicyHandler,
  *  before the node body runs, so the budget is outermost and cannot be bypassed.
- *  No-op in IPC subprocesses — a child's budget is owned by the parent's guard,
- *  which meters the subprocess through the branch clone.
+ *  No-op in IPC subprocesses: the parent's budget covers a child. The parent
+ *  counts the child's spend and time, and stops the child when its time
+ *  budget runs out (`rootBudgetWatches`).
  *
  *  pushGuard() installs immediately, so a time budget's clock starts at run
  *  start — the intended whole-run semantics. input() waits and interrupt

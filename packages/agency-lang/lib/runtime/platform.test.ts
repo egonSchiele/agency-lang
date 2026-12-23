@@ -29,6 +29,10 @@ describe("#platform", () => {
     ).rejects.toThrow("llama-cpp");
   });
 
+  it("the browser side has no child process to wait for", async () => {
+    await expect(browserPlatform.stoppedChildrenGone()).resolves.toBeUndefined();
+  });
+
   it("the browser side refuses a local model", async () => {
     await expect(browserPlatform.resolveLocalEmbeddingModel("mlx", "bge")).rejects.toThrow(
       "cannot run in a browser",

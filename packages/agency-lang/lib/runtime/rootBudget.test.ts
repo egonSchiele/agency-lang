@@ -1,5 +1,6 @@
 import { describe, test, expect, afterEach } from "vitest";
-import { installRootBudget, reinstallRootBudget } from "@/runtime/rootBudget.js";
+import { installRootBudget, reinstallRootBudget, rootBudgetWatches } from "@/runtime/rootBudget.js";
+import { readCause } from "@/runtime/errors.js";
 import { StateStack } from "@/runtime/state/stateStack.js";
 import { CostGuard, TimeGuard } from "@/runtime/guard.js";
 import { nodeHost } from "@/host/node/nodeHost.js";
@@ -14,6 +15,70 @@ afterEach(() => {
   // installRootBudget no-ops under AGENCY_IPC=1; clear it so a leak from
   // an IPC-mode test elsewhere can't turn these assertions flaky.
   delete process.env.AGENCY_IPC;
+});
+
+describe("rootBudgetWatches", () => {
+  const signals = (branch: StateStack, root: StateStack) =>
+    rootBudgetWatches(branch, root).map((watch) => watch.signal);
+
+  test("a copy that runs out reports the run's limit and its whole time", async () => {
+    // The run has used all but 1 ms of 2000, so the copy is given 1 ms.
+    const root = new StateStack();
+    const budget = new TimeGuard(2000);
+    budget.isRootBudget = true;
+    root.pushGuard(budget);
+    budget.pause();
+    budget.addElapsed(1999 - budget.spentAmount());
+    const branch = new StateStack();
+    branch.rehydrateInheritedGuardsFrom(root);
+    branch.guards.forEach((g) => g.resume(branch));
+
+    const [watch] = rootBudgetWatches(branch, root);
+    await new Promise((resolve) => watch.signal.addEventListener("abort", resolve));
+
+    expect(readCause(watch.signal.reason)).toMatchObject({ kind: "guardTrip", limit: 1 });
+    const cause = readCause(watch.overrun());
+    expect(cause).toMatchObject({ kind: "guardTrip", dimension: "time", limit: 2000 });
+    expect(cause?.kind === "guardTrip" && cause.spent >= 2000).toBe(true);
+    branch.guards.forEach((g) => g.pause());
+    root.popGuard();
+  });
+
+  test("lists a root time budget, and no other guard", () => {
+    process.env[AGENCY_MAX_COST] = "0.5";
+    process.env[AGENCY_MAX_TIME] = "60000";
+    const stack = new StateStack();
+    installRootBudget(stack, host);
+    const ordinary = new TimeGuard(60000);
+    stack.pushGuard(ordinary);
+    const root = stack.guards.find((g) => g instanceof TimeGuard && g.isRootBudget);
+
+    expect(signals(stack, stack)).toEqual([root?.armedSignal()]);
+    expect(ordinary.armedSignal()).toBeDefined();
+    while (stack.guards.length > 0) {
+      stack.popGuard();
+    }
+  });
+
+  test("a branch's copy of a root time budget is listed", () => {
+    process.env[AGENCY_MAX_TIME] = "60000";
+    const parent = new StateStack();
+    installRootBudget(parent, host);
+    const branch = new StateStack();
+    branch.rehydrateInheritedGuardsFrom(parent);
+    branch.guards.forEach((g) => g.resume(branch));
+
+    expect(signals(branch, parent)).toHaveLength(1);
+    branch.guards.forEach((g) => g.pause());
+    parent.popGuard();
+  });
+
+  test("is empty with no root budget", () => {
+    const stack = new StateStack();
+    stack.pushGuard(new TimeGuard(60000));
+    expect(signals(stack, stack)).toEqual([]);
+    stack.popGuard();
+  });
 });
 
 describe("installRootBudget", () => {

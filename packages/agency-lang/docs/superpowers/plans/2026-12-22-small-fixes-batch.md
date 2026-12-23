@@ -59,7 +59,7 @@ Add one exported function to `lib/runtime/policy.ts`:
  *  comes from a program or a flag, and a name such as "constructor" would
  *  otherwise read a function every object inherits. */
 export function rulesFor(policy: Policy, effect: string): PolicyRule[] {
-  return Object.hasOwn(policy, effect) ? policy[effect] : [];
+  return Object.hasOwn(policy, effect) ? (policy[effect] ?? []) : [];
 }
 ```
 
@@ -87,7 +87,7 @@ Three notes on the table:
 
 ### No decision changes for an ordinary effect name
 
-A policy's own key always holds a list (`PolicySchema`, `lib/runtime/policy.ts:38`). So for a name that is not an inherited property, `Object.hasOwn(policy, name)` is true exactly when `policy[name]` is defined, and `rulesFor` returns what `policy[name] ?? []` returns today. In `checkPolicyExplicit` an empty list and a missing list behave the same: the loop runs zero times and the wildcard is tried next. No test in `lib/runtime/policy.test.ts`, `policyUpdate.test.ts`, or `interruptPromptOptions.test.ts` is edited, and all of them must still pass.
+For a name that is not an inherited property, `rulesFor` returns what `policy[name] ?? []` returns today: the list under an own key, and an empty list for a missing key or an own key that holds `null` or `undefined`. In `checkPolicyExplicit` an empty list and a missing list behave the same: the loop runs zero times and the wildcard is tried next. No test in `lib/runtime/policy.test.ts`, `policyUpdate.test.ts`, or `interruptPromptOptions.test.ts` is edited, and all of them must still pass.
 
 For the four inherited names the decision changes from a thrown `TypeError` to `propagate`, which sends the interrupt to the person.
 
@@ -196,7 +196,7 @@ In `lib/eval/run/runSuite.test.ts`:
 
 - `schema.ts`: `max` becomes optional, and `min: z.number().int().nonnegative().optional()` goes beside it. Two rows join `RULES` (line 93): "a count grader needs max or min", and "a count grader needs min to be at most max".
 - `lib/eval/gradersJson/build.ts`, `countGrader` (lines 139-152): the grader passes when the count is within the bounds. The feedback names the bound that failed, such as `0 matching rows, min 1` or `3 matching rows, max 2`. When it passes, the feedback lists the bounds the spec has.
-- `lib/eval/newTest/graders.ts`: add an `at least` text row beside `at most` (line 226). The auto-fill rule at line 455 fills `max` with `0` only when both `min` and `max` are empty. Without these two edits, `agency eval edit` on a test with `"min": 1` would drop `min`, because the form writes only the rows it has (`draftFromSpec`, line 433), and would then fill in `"max": 0`.
+- `lib/eval/newTest/graders.ts`: add an `at least` text row beside `at most` (line 226). The auto-fill rule at line 455 goes: either limit is enough, so a default in "at most" would have to be cleared before "at least" alone could be saved. Without these two edits, `agency eval edit` on a test with `"min": 1` would drop `min`, because the form writes only the rows it has (`draftFromSpec`, line 433), and would then fill in `"max": 0`.
 - `docs/dev/evals/graders-json.md`: the count paragraph (lines 47-50) and the rules list (lines 86-87) name `min`.
 
 ### Tests

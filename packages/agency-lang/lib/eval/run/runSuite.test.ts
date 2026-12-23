@@ -16,7 +16,7 @@ import { runSuite } from "./runSuite.js";
 import { loadInputs } from "@/eval/loadInputs.js";
 import { safeDeleteDirectoryWithin } from "@/utils.js";
 import type { HarnessRecord } from "@/runDirectory/annotations.js";
-import type { EvalRunnerJob } from "./subprocess.js";
+import { makeCostCapTracker, type EvalRunnerJob } from "./subprocess.js";
 
 /** A fake runner that behaves like a real child: writes a finished trace under
  *  the harness-minted trace id, with `output` as the return value, and marks
@@ -462,6 +462,30 @@ describe("runSuite", () => {
     const snapshot = readRunDirectory(result.tests[0].runDir, quiet);
     const run = snapshot.effectiveAnnotations[result.tests[0].traceId].run;
     expect(run).toMatchObject({ kind: "run", ended: "error" });
+  });
+
+  it("a run stopped at the cost cap is recorded as cost-cap", async () => {
+    const costCap = makeCostCapTracker(1);
+    costCap.add(2);
+    const result = await runSuite(
+      {
+        agent: path.join(proj, "agent.agency"),
+        inputs: [{ id: "a", goal: "g", input: "t" }],
+        out: path.join(path.join(proj, "runs"), "r-cost-cap"),
+        config: {},
+        perRun: { pipeOutput: false },
+      },
+      {
+        runner: vi.fn(async () => ({
+          ok: false as const,
+          errorMessage: costCap.exceededMessage(),
+        })),
+      },
+    );
+
+    const snapshot = readRunDirectory(result.tests[0].runDir, quiet);
+    const run = snapshot.effectiveAnnotations[result.tests[0].traceId].run;
+    expect(run).toMatchObject({ kind: "run", ended: "cost-cap" });
   });
 
   it("a failed test still gets a run row saying how it ended, and no workdir", async () => {

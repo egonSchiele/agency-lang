@@ -23,6 +23,7 @@ import { providedHostFunctions } from "./hostFunctions.js";
 import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
+import { parentConfigOverrides, withBranchDefaults } from "./parentSettings.js";
 import type { RuntimeContext } from "./state/context.js";
 import { detachedRun, currentRun, withRun, type Run } from "./asyncContext.js";
 import type { SpanContext } from "../statelogClient.js";
@@ -1668,7 +1669,10 @@ export async function _runFor(
   // overrides win over all of them; `run(logFile:)` is one. (The
   // `AGENCY_PROVIDER_MODULES` env var reaches the child through
   // buildForkOptions, with the rest of the parent's environment.)
-  const inherited = withParentConfig(configOverrides, parentConfigOverrides(ctx));
+  const inherited = withParentConfig(
+    configOverrides,
+    parentConfigOverrides(withBranchDefaults(ctx, stateStack.other.llmDefaults)),
+  );
   const withModules = withParentProviderModules(inherited, ctx.providerModules);
   const mergedConfigOverrides = withParentStatelog(withModules, ctx.getStatelogSink());
 
@@ -1785,74 +1789,6 @@ export function withParentStatelog(
     ...overrides,
     observability: true,
     ...(Object.keys(mergedLog).length > 0 ? { log: mergedLog } : {}),
-  };
-}
-
-/** The parent context fields a child's settings come from. */
-export type ParentSettings = Pick<
-  RuntimeContext<any>,
-  | "smoltalkDefaults"
-  | "maxToolResultChars"
-  | "maxToolSchemaChars"
-  | "maxCallDepth"
-  | "failurePropagation"
-  | "maxRestores"
->;
-
-/** The entries of a per-provider record that hold a value. A baked key or
- *  base URL slot whose environment variable was unset is `""`, and a child
- *  reads the same environment itself. */
-function nonEmptyEntries<T extends Record<string, string | undefined>>(record: T): T | undefined {
-  const kept = Object.entries(record).filter(([, value]) => value !== undefined && value !== "");
-  return kept.length === 0 ? undefined : (Object.fromEntries(kept) as T);
-}
-
-/**
- * The parent's settings as the config a child starts with. A child compiled
- * in the sandbox baked the built-in model and provider, so it is handed the
- * parent's smoltalk defaults, tool caps, and limits. They are read from the
- * parent context's fields, which hold the baked config with the environment,
- * IPC, and per-invocation overrides merged in, so a grandchild gets the
- * root's values through a child compiled the same way. A parent with no
- * `provider` sends none, and the child's merge then clears its own. Only the
- * API keys and base URLs the parent has a value for are sent. `log`,
- * `trace*`, `budget`, `memory`, and `client.providerModules` are not sent;
- * see "What a child inherits" in docs/dev/runtime/subprocess-ipc.md.
- */
-export function parentConfigOverrides(parent: ParentSettings): Partial<AgencyConfig> {
-  const defaults = parent.smoltalkDefaults;
-  const client: NonNullable<AgencyConfig["client"]> = {};
-  if (defaults.model !== undefined) {
-    client.defaultModel = defaults.model;
-  }
-  if (defaults.provider !== undefined) {
-    client.defaultProvider = defaults.provider;
-  }
-  const apiKey = defaults.apiKey === undefined ? undefined : nonEmptyEntries(defaults.apiKey);
-  if (apiKey !== undefined) {
-    client.apiKey = apiKey;
-  }
-  const baseUrl = defaults.baseUrl === undefined ? undefined : nonEmptyEntries(defaults.baseUrl);
-  if (baseUrl !== undefined) {
-    client.baseUrl = baseUrl;
-  }
-  if (defaults.logLevel !== undefined) {
-    client.logLevel = defaults.logLevel;
-  }
-  if (defaults.openRouter !== undefined) {
-    client.openRouter = defaults.openRouter;
-  }
-  if (parent.maxToolResultChars !== undefined) {
-    client.maxToolResultChars = parent.maxToolResultChars;
-  }
-  if (parent.maxToolSchemaChars !== undefined) {
-    client.maxToolSchemaChars = parent.maxToolSchemaChars;
-  }
-  return {
-    client,
-    maxCallDepth: parent.maxCallDepth,
-    failurePropagation: parent.failurePropagation,
-    checkpoints: { maxRestores: parent.maxRestores },
   };
 }
 

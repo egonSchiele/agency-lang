@@ -232,6 +232,8 @@ What is sent:
 - the two tool caps, `client.maxToolResultChars` and `client.maxToolSchemaChars`;
 - `maxCallDepth`, `failurePropagation`, and `checkpoints.maxRestores`.
 
+The calling branch's `setLlmOptions` defaults go over these, in the order `runPrompt` uses: `_runFor` lays `stack.other.llmDefaults` over the parent's settings with `withBranchDefaults` (`lib/runtime/parentSettings.ts`). Only the fields a config has a place for are carried, which are `model`, `provider`, `baseUrl`, `openRouter` and `maxToolResultChars`. A default such as `temperature` or `maxTokens` stays in the parent.
+
 What is not sent, and why:
 
 - `log` and `client.providerModules` have their own helpers, which make their paths absolute.
@@ -469,6 +471,7 @@ Execution tests live in `tests/agency/subprocess/`, and in `tests/agency/subproc
 | `callback-forwarding-relay-both-fire` | mid-tier's own callback AND the root's both fire for the same grandchild event, filters respected |
 | `nested-gate-unapproved` | the gate exists on every hop |
 | `subprocess-config/inherits` `childUsesParentModel` | a child uses the model the parent's `agency.json` names, not the sandbox default |
+| `subprocess-config/inherits` `childUsesSetLlmOptionsModel` | a child uses the model the parent set with `setLlmOptions` |
 | `subprocess-config/inherits` `grandchildUsesParentModel` | a grandchild gets the root's model through a child compiled in the sandbox |
 | `subprocess-no-handler` (js) | std::run gate surfaces without a handler |
 | `subprocess-pause-basic` (js) | end-to-end pause → respond → resume |

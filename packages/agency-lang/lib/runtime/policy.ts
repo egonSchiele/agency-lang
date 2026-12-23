@@ -90,7 +90,7 @@ export function isForOtherAgents(rule: PolicyRule): boolean {
  *  comes from a program or a flag, and a name such as "constructor" would
  *  otherwise read a function every object inherits. */
 export function rulesFor(policy: Policy, effect: string): PolicyRule[] {
-  return Object.hasOwn(policy, effect) ? policy[effect] : [];
+  return Object.hasOwn(policy, effect) ? (policy[effect] ?? []) : [];
 }
 
 export function checkPolicy(

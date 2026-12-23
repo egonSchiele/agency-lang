@@ -89,7 +89,7 @@ function smoltalkPartOf(branchDefaults: Partial<LlmDefaults>): CallConfig {
  */
 export function withBranchDefaults(
   parent: ParentSettings,
-  branchDefaults: Partial<LlmDefaults> = {},
+  branchDefaults: Partial<LlmDefaults>,
 ): ParentSettings {
   return {
     smoltalkDefaults: mergeLlmConfig(parent.smoltalkDefaults, smoltalkPartOf(branchDefaults)),

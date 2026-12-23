@@ -301,10 +301,10 @@ describe("evalNew", () => {
       { when: shown("message starts with"), key: "U" },
       ...typing("nknown named argument"),
       { when: shown("argument█"), key: "enter" },
-      // The "at least" row is left empty.
-      { when: shown("no lower limit (optional)"), key: "enter" },
-      // The limit was filled with 0 when count was picked.
-      { when: shown("0█"), key: "enter" },
+      // At least one such error, with no upper limit.
+      { when: shown("no lower limit (optional)"), key: "1" },
+      { when: shown("1█"), key: "enter" },
+      { when: shown("no upper limit (optional)"), key: "enter" },
       ...typing("no-bad-arguments"),
       { when: shown("no-bad-arguments█"), key: "enter" },
       { when: shown("Enter next"), key: "enter" },
@@ -318,7 +318,7 @@ describe("evalNew", () => {
         name: "no-bad-arguments",
         count: "errors",
         messageStartsWith: "Unknown named argument",
-        max: 0,
+        min: 1,
       },
     ]);
   });

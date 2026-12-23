@@ -52,6 +52,16 @@ describe("checkPolicy", () => {
     expect(checkPolicy(policy, interrupt)).toEqual({ type: "approve" });
   });
 
+  // A policy built by hand can hold a key with no list. It reads as no rules.
+  it.each([null, undefined])("reads an own key holding %s as no rules", (held) => {
+    const policy = { "std::read": held, "*": [{ action: "approve" }] } as unknown as Policy;
+    const interrupt = { effect: "std::read", message: "", data: {}, origin: "" };
+    expect(checkPolicy(policy, interrupt)).toEqual({ type: "approve" });
+    expect(checkPolicy({ "std::read": held } as unknown as Policy, interrupt)).toEqual({
+      type: "propagate",
+    });
+  });
+
   it("returns propagate when no rules exist for the kind", () => {
     const policy = {};
     const interrupt = {

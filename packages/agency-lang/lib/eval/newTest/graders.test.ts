@@ -246,10 +246,8 @@ describe("autoFill", () => {
     expect(autoFill({ kind: "count", mustPass: "yes" }).passingScore).toBeUndefined();
   });
 
-  it("fills 0 for a count grader's limit, which the parser requires, and leaves a typed one", () => {
-    expect(autoFill({ kind: "count" }).max).toBe("0");
-    expect(autoFill({ kind: "count", max: "3" }).max).toBe("3");
-    expect(autoFill({ kind: "count", min: "1" }).max).toBeUndefined();
+  it("fills no limit for a count or a number grader", () => {
+    expect(autoFill({ kind: "count" }).max).toBeUndefined();
     expect(autoFill({ kind: "number" }).max).toBeUndefined();
   });
 });

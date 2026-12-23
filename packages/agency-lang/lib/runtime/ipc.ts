@@ -1671,7 +1671,7 @@ export async function _runFor(
   // buildForkOptions, with the rest of the parent's environment.)
   const inherited = withParentConfig(
     configOverrides,
-    parentConfigOverrides(withBranchDefaults(ctx, stateStack.other.llmDefaults)),
+    parentConfigOverrides(withBranchDefaults(ctx, stateStack.other.llmDefaults ?? {})),
   );
   const withModules = withParentProviderModules(inherited, ctx.providerModules);
   const mergedConfigOverrides = withParentStatelog(withModules, ctx.getStatelogSink());

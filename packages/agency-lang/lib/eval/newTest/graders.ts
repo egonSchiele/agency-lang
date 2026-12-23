@@ -224,7 +224,7 @@ export const KIND_QUESTIONS: Record<GraderSpec["kind"], QuestionSpec[]> = {
       when: isCount("errors"),
     }),
     text({ name: "min", label: "at least", help: "no lower limit (optional)", output: "number" }),
-    text({ name: "max", label: "at most", help: "", output: "number" }),
+    text({ name: "max", label: "at most", help: "no upper limit (optional)", output: "number" }),
   ],
   command: [
     text({
@@ -451,12 +451,6 @@ const AUTO_FILL: AutoFillRule[] = [
       answers.kind === "goal" && answers.mustPass === "yes" && (answers.passingScore ?? "") === "",
     name: "passingScore",
     value: "0.5",
-  },
-  {
-    when: (answers) =>
-      answers.kind === "count" && (answers.max ?? "") === "" && (answers.min ?? "") === "",
-    name: "max",
-    value: "0",
   },
 ];
 

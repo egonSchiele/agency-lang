@@ -248,6 +248,9 @@ export async function runSuite(
         trial,
         storeWorkdir: opts.workdirSnapshot ?? true,
       };
+      // Kept unless the agent's own run is placed: a throw from here must not
+      // delete what the agent wrote.
+      keepStaging = true;
       const recorded = placeOrRecordRefusal(stagingDir, runDir, fold);
       keepStaging = recorded !== run;
       const result: SuiteTestResult = {
@@ -388,12 +391,25 @@ function placeOrRecordRefusal(stagingDir: string, runDir: string, fold: Fold): A
   }
 }
 
+/** The trace ids a statelog holds, or none when it cannot be read: the
+ *  refusal is reported either way, without the hint. */
+function traceIdsIn(statelogPath: string | null): string[] {
+  if (statelogPath === null) {
+    return [];
+  }
+  try {
+    return readTraces(statelogPath).traces.map((trace) => trace.traceId);
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    console.warn(`[runSuite] could not read ${statelogPath}: ${why}`);
+    return [];
+  }
+}
+
 /** What to add to a refusal when the statelog holds no trace under the id
  *  the harness set, or "" when it holds one. */
 function foreignTraceHint(fold: Fold): string {
-  const statelogPath = fold.run.statelogPath;
-  const held = statelogPath === null ? [] : readTraces(statelogPath).traces;
-  const ids = held.map((trace) => trace.traceId);
+  const ids = traceIdsIn(fold.run.statelogPath);
   if (ids.length === 0 || ids.includes(fold.traceId)) {
     return "";
   }

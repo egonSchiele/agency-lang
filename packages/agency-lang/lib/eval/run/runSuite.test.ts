@@ -137,6 +137,37 @@ describe("runSuite", () => {
     expect(fs.existsSync(path.join(staging, "agent", "statelog.jsonl"))).toBe(true);
   });
 
+  it("keeps the staging directory when recording the refusal fails too", async () => {
+    const out = path.join(proj, "runs", "r-blocked");
+    const runner = vi.fn(async (job: EvalRunnerJob) => {
+      const lines = [
+        ...traceFor(job, "done"),
+        ...finishedTraceLines("other-trace", { output: "x" }),
+      ];
+      fs.writeFileSync(job.statelogPath, lines.join("\n") + "\n");
+      // Something lands where the run directory goes, so no fold can be placed.
+      fs.mkdirSync(path.join(out, "a"), { recursive: true });
+      fs.writeFileSync(path.join(out, "a", "in-the-way.txt"), "x");
+      return { ok: true as const };
+    });
+
+    await expect(
+      runSuite(
+        {
+          agent: path.join(proj, "agent.agency"),
+          inputs: [{ id: "a", goal: "g", input: "first" }],
+          out,
+          config: {},
+          perRun: { pipeOutput: false },
+        },
+        { runner },
+      ),
+    ).rejects.toThrow();
+
+    const staging = path.join(out, ".staging", "a");
+    expect(fs.existsSync(path.join(staging, "agent", "statelog.jsonl"))).toBe(true);
+  });
+
   it("a trace under an id the harness did not mint is one error run, and the next test runs", async () => {
     const runsDir = path.join(proj, "runs");
     const runner = vi.fn(async (job: EvalRunnerJob) => {

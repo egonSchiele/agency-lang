@@ -393,7 +393,7 @@ I ran both live tests here with `AGENCY_LIVE_TESTS=1`. Both fail on this machine
 3. **`__proto__` writes** in `policyUpdate.ts` are left as they are.
 4. **Void runs in `eval grade`** stay as documented, with the reworded sentence.
 5. **`docs/site/cli/eval.md`** is not edited here. Its form example (lines 221-229) may want an `at least` line from the owner.
-6. **GDELT.** The connect phase should obey the 30-second limit in `docs/dev/stdlib/http-timeout.md`, and it does not: the Node host calls the global `fetch` (`lib/host/node/nodeHost.ts:100`), whose built-in client gives up connecting after 10 seconds. Changing that limit needs the client's `Agent` class, which Node does not export, so it needs the `undici` package as a new dependency. The owner's rule for this item was no new dependency, so the fix is left out and GDELT gets only the message from Part B.
+6. **GDELT.** The connect phase should obey the 30-second limit in `docs/dev/stdlib/http-timeout.md`, and it does not: the Node host calls the global `fetch` (`lib/host/node/nodeHost.ts:100`), whose built-in client gives up connecting after 10 seconds. Changing that limit needs the client's `Agent` class, which Node does not export, so it needs the `undici` package as a new dependency. The owner's rule for this item was no new dependency, so the fix is left out. The weekly job skips `data-news-gdelt-live`, and the test folder stays so the check can be run by hand.
 
 ## Files, largest diff first
 

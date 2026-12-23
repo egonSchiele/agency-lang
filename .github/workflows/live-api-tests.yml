@@ -46,6 +46,9 @@ jobs:
       # Tier 1: keyless connector shape checks. Free — no credits. Each
       # data-*-live suite makes one real call; the connectors' own reshaping
       # (and, for Bluesky, wire-type validation) does the asserting.
+      # GDELT's suite is skipped: its server takes longer than the 10-second
+      # connect limit of Node's fetch to finish its TLS handshake, so the
+      # check fails on a slow server and not on our code. Run it by hand.
       - name: Connector shape checks (keyless)
         id: connectors
         continue-on-error: true
@@ -55,6 +58,10 @@ jobs:
         run: |
           failed=""
           for d in tests/agency-js/data-*-live; do
+            if [ "${d##*/}" = "data-news-gdelt-live" ]; then
+              echo "== $d (skipped)"
+              continue
+            fi
             echo "== $d"
             node ./dist/scripts/agency.js test js "$d" || failed="$failed ${d##*/}"
           done

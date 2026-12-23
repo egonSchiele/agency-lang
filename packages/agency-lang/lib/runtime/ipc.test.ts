@@ -330,12 +330,27 @@ const makeSession = (overrides: Record<string, any> = {}): any => {
   return { parentStore: parentRunOf(session), ...session };
 };
 
+/** A connected fake child that records what stopping it sends and kills. */
+const makeStoppableChild = () => {
+  const sent: any[] = [];
+  const kills: string[] = [];
+  const child = {
+    connected: true,
+    send: (message: any) => sent.push(message) > 0,
+    once: () => {},
+    kill: (sig: string) => kills.push(sig) > 0,
+  };
+  return { child, sent, kills };
+};
+const ASKED_TO_EXIT = [{ type: "shutdown" }];
+
 const makeBareSession = (overrides: Record<string, any> = {}): any => ({
   sessionId: "test-session",
   child: {
     stdout: null,
     stderr: null,
     on: () => {},
+    once: () => {},
     send: () => true,
     connected: true,
     kill: () => true,
@@ -371,6 +386,7 @@ describe("wall-clock timer is per execution segment", () => {
         on: (evt: string, cb: (arg: any) => void) => {
           listeners[evt] = cb;
         },
+        once: () => {},
         send: () => true,
         connected: true,
         kill: () => true,
@@ -508,22 +524,16 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
     const stack = new StateStack();
     const ctx = { lockReleasers: {}, callbacks: {}, invocationUsage: new InvocationUsageMeter() };
     const rejections: any[] = [];
-    const kills: string[] = [];
+    const { child, sent, kills } = makeStoppableChild();
     const session = makeSession({
       ctx,
       stateStack: stack,
-      child: {
-        kill: (sig: string) => {
-          kills.push(sig);
-          return true;
-        },
-        connected: true,
-      },
+      child,
       rejectPromise: (err: any) => {
         rejections.push(err);
       },
     });
-    return { session, ctx, stack, rejections, kills };
+    return { session, ctx, stack, rejections, sent, kills };
   };
 
   it("merges a recovered delta into the parent meter, bills the stack, and buckets the entry", () => {
@@ -669,8 +679,8 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
     expect(s.unpricedCallCount).toBe(1);
   });
 
-  it("a guard trip from a usage message kills+rejects the session", () => {
-    const { session, stack, rejections, kills } = makeUsageSession();
+  it("a guard trip from a usage message stops the child and rejects the session", () => {
+    const { session, stack, rejections, sent, kills } = makeUsageSession();
     stack.guards.push(new CostGuard(0.1));
     handleInvocationUsageMessage(session, {
       type: "invocationUsage",
@@ -678,7 +688,8 @@ describe("handleInvocationUsageMessage (untrusted recovery + relay)", () => {
       tokens: fullTokens,
       unpricedCallCount: 0,
     });
-    expect(kills).toEqual(["SIGKILL"]);
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
     expect(rejections).toHaveLength(1);
     expect(isGuardExceededError(rejections[0])).toBe(true);
     expect(session.settled).toBe(true);
@@ -814,8 +825,8 @@ describe("handleCallbackMessage", () => {
     expect(fired).toEqual([]);
   });
 
-  it("reconstructs onAgentStart.cancel to kill the child and settle cancelled", async () => {
-    const kills: string[] = [];
+  it("reconstructs onAgentStart.cancel to stop the child and settle cancelled", async () => {
+    const { child, sent, kills } = makeStoppableChild();
     const rejections: any[] = [];
     const stack = new StateStack();
     const ctx: any = {
@@ -826,13 +837,7 @@ describe("handleCallbackMessage", () => {
     const session = makeSession({
       ctx,
       stateStack: stack,
-      child: {
-        kill: (sig: string) => {
-          kills.push(sig);
-          return true;
-        },
-        connected: true,
-      },
+      child,
       rejectPromise: (err: any) => {
         rejections.push(err);
       },
@@ -845,17 +850,18 @@ describe("handleCallbackMessage", () => {
     });
     await flush();
 
-    expect(kills).toEqual(["SIGKILL"]);
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
     expect(rejections).toHaveLength(1);
     expect(rejections[0]).toBeInstanceOf(AgencyCancelledError);
     expect(session.settled).toBe(true);
   });
 
-  it("routes an AgencyAbort thrown by a parent callback to kill + settle (guard trip / cancel)", async () => {
+  it("routes an AgencyAbort thrown by a parent callback to stop + settle (guard trip / cancel)", async () => {
     // fireWithGuard re-throws AgencyAbort, so invokeCallbacks can reject. The
     // fire-and-forget `.catch` must route it to the session (not orphan it as an
     // unhandledRejection and lose the trip), mirroring handleTelemetryMessage.
-    const kills: string[] = [];
+    const { child, sent, kills } = makeStoppableChild();
     const rejections: any[] = [];
     const stack = new StateStack();
     const abort = new AgencyCancelledError("callback tripped a guard"); // an AgencyAbort
@@ -871,13 +877,7 @@ describe("handleCallbackMessage", () => {
     const session = makeSession({
       ctx,
       stateStack: stack,
-      child: {
-        kill: (sig: string) => {
-          kills.push(sig);
-          return true;
-        },
-        connected: true,
-      },
+      child,
       rejectPromise: (e: any) => {
         rejections.push(e);
       },
@@ -891,7 +891,8 @@ describe("handleCallbackMessage", () => {
     });
     await flush();
 
-    expect(kills).toEqual(["SIGKILL"]);
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
     expect(rejections).toEqual([abort]);
     expect(rejections[0]).toBeInstanceOf(AgencyAbort);
     expect(session.settled).toBe(true);
@@ -994,6 +995,30 @@ describe("handleChildMessage oversize handling", () => {
     await handleChildMessage(session, { type: "result", value: { big: "x".repeat(50) } } as any);
 
     expect(session.settled).toBe(true); // settleWithLimitFailure fired
+  });
+
+  it("stops a child that reports its own ipc_payload overflow, and settles with the limit", async () => {
+    const { child, sent, kills } = makeStoppableChild();
+    const outcomes: any[] = [];
+    const session = makeSession({
+      child,
+      limits: { wallClock: 1000, memory: 1, ipcPayload: 1e9, stdout: 1 },
+      resolvePromise: (outcome: any) => outcomes.push(outcome),
+    });
+    const error = JSON.stringify({
+      reason: "limit_exceeded",
+      limit: "ipc_payload",
+      threshold: 10,
+      value: 20,
+    });
+    await handleChildMessage(session, { type: "error", error });
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(kills).toEqual([]);
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].value.data).toMatchObject({
+      reason: "limit_exceeded",
+      limit: "ipc_payload",
+    });
   });
 
   it("never runs a host function for an oversize hostCall", async () => {

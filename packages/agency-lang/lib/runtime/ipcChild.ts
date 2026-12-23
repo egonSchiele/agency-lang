@@ -169,7 +169,12 @@ export type SubprocessToParent =
   | IpcInvocationUsageMessage
   | { type: "invocationUsageIncomplete" }
   | IpcCallbackMessage;
-export type ParentToSubprocess = IpcDecisionMessage | IpcLockGrantedMessage | IpcHostResultMessage;
+/** The parent's request that a child exit now. See "Stopping a child" in
+ *  docs/dev/runtime/subprocess-ipc.md. */
+export type IpcShutdownMessage = { type: "shutdown" };
+
+export type ParentToSubprocess =
+  IpcDecisionMessage | IpcLockGrantedMessage | IpcHostResultMessage | IpcShutdownMessage;
 
 let subprocessIpcPayloadLimit = Infinity;
 

@@ -1,0 +1,37 @@
+{
+  "tests": [
+    {
+      "nodeName": "stoppedChild",
+      "description": "a stopped child leaves no shell command running",
+      "input": "",
+      "expectedOutput": "\"limit_exceeded/stdout, command gone\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "stoppedGrandchild",
+      "description": "stopping a middle program stops the command its own child was running",
+      "input": "",
+      "expectedOutput": "\"limit_exceeded/stdout, command gone\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "middleStopsBusyChildAndReturns",
+      "description": "a middle program that stops a busy child and returns leaves no command running",
+      "input": "",
+      "expectedOutput": "\"inner limit_exceeded/stdout, command gone\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

@@ -21,6 +21,7 @@ import { logReceivers } from "./logReceivers.js";
 import { isUnderPolicy } from "./underPolicy.js";
 import { providedHostFunctions } from "./hostFunctions.js";
 import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
+import { stopChild } from "./stopChild.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
 import { parentConfigOverrides, withBranchDefaults } from "./parentSettings.js";
@@ -684,20 +685,6 @@ function clearTimer(s: RunSession): void {
   }
 }
 
-/** Hard-kill a session's child, logging (never throwing) on failure. The
- * one teardown used by every kill path — limit violations, aborts, and
- * guard trips — so termination mechanics can't drift between them. */
-function killChildSafely(s: RunSession): void {
-  try {
-    s.child.kill("SIGKILL");
-  } catch (err) {
-    ipcLog("send", {
-      type: "kill_failed",
-      detail: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
-
 function settle(s: RunSession, fn: (v: any) => void, value: any): void {
   if (s.settled) return;
   // A reject settle is an abnormal termination (error, unexpected close,
@@ -718,7 +705,7 @@ function settle(s: RunSession, fn: (v: any) => void, value: any): void {
 }
 
 /**
- * Hard-kill path used when a limit violation is detected: kill child, then
+ * The path for a limit violation: stop the child (stopChild.ts), then
  * settle by resolving with the structured limit failure. Skips the kill if
  * we've already settled so we don't signal a process the parent has lost
  * track of.
@@ -731,7 +718,7 @@ function settleWithLimitFailure(
   extras: Record<string, any> = {},
 ): void {
   if (s.settled) return;
-  killChildSafely(s);
+  stopChild(s.child);
   // A limit kill resolves with a structured failure (not a reject), so mark the
   // usage incomplete here explicitly — the killed child may not have flushed all
   // of its telemetry.
@@ -774,7 +761,7 @@ function childSessionOf(s: RunSession): ChildSession {
     sendDecision: (interruptId, outcome) =>
       trySendDecision(s, { type: "decision", interruptId, outcome } satisfies IpcDecisionMessage),
     abort: (error) => {
-      killChildSafely(s);
+      stopChild(s.child);
       settle(s, s.rejectPromise, error);
     },
   };
@@ -991,6 +978,8 @@ function handleErrorMessage(s: RunSession, msg: any): void {
     /* not JSON */
   }
   if (parsed?.reason === "limit_exceeded") {
+    // A child that refused its own oversized interrupt goes on running.
+    stopChild(s.child);
     settle(s, s.resolvePromise, {
       type: "result",
       value: makeLimitFailure(
@@ -1108,7 +1097,7 @@ export function forwardableCallbackNames(): CallbackName[] {
  *
  * The child's own cancel function was stripped by JSON. The parent owns the
  * child session, so a parent onAgentStart callback that calls cancel() aborts
- * it: for a subprocess, that kills the child (SIGKILL) and settles run() as
+ * it: for a subprocess, that stops the child (stopChild.ts) and settles run() as
  * cancelled.
  *
  * BEST-EFFORT and ASYNC — NOT the in-process semantic. In-process, cancel()
@@ -1400,7 +1389,7 @@ async function runSubprocessSession(opts: {
     if (opts.abortSignal) {
       const signal = opts.abortSignal;
       const onAbort = () => {
-        killChildSafely(session);
+        stopChild(session.child);
         settle(session, rejectPromise, new AgencyCancelledError());
       };
       if (signal.aborted) {

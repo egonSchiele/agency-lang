@@ -1,0 +1,119 @@
+import { compile, run } from "std::agency"
+import { bash } from "std::shell"
+
+// A child that is stopped must not leave its shell command running. The
+// child starts a sleep in one arm and writes its pid to a file. Its other
+// arm waits for that file and then prints past a stdout limit, so the child
+// is stopped while the command runs. Nothing here depends on how fast the
+// child starts.
+
+// Polls for up to 10 seconds (100 times, 0.1 seconds apart) for the process
+// in the pid file to end, and prints "gone", "alive", or "nopid". It signals
+// a pid only when that pid's command line is exactly this test's sleep. The
+// sleep lasts under three minutes, so one that is never signalled still ends.
+def commandState(): string {
+  const checked = bash("""
+pid=$(cat stops-child-command.pid 2>/dev/null); rm -f stops-child-command.pid
+case "$pid" in ""|*[!0-9]*) printf nopid; exit 0;; esac
+for i in $(seq 1 100); do
+  if ! kill -0 "$pid" 2>/dev/null; then printf gone; exit 0; fi
+  sleep 0.1
+done
+if [ "$(ps -p "$pid" -o command=)" = "sleep 173.5" ]; then kill "$pid"; fi
+printf alive
+""")
+  return checked.stdout
+}
+
+// With `busy`, the flooding arm then holds the event loop for 200 ms at a
+// time, so the child reads a message from its parent only between stretches.
+const CHILD = """
+import { bash } from "std::shell"
+import { now } from "std::date"
+node main(busy: boolean) {
+  const arms = fork(["command", "flood"]) as arm {
+    if (arm == "command") {
+      const ran = bash("sleep 173.5 & echo $! > stops-child-command.pid; wait")
+      return "command ended"
+    }
+    const waited = bash("for i in $(seq 1 200); do [ -s stops-child-command.pid ] && exit 0; sleep 0.1; done; exit 1")
+    let printed = 0
+    while (printed < 50) {
+      print("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+      printed = printed + 1
+    }
+    while (busy) {
+      const started = now()
+      while (now() - started < 200) {}
+      sleep(1)
+    }
+    return "flooded"
+  }
+  return arms
+}
+"""
+
+// Runs the child one level down, under its own stdout limit, and returns
+// how that run ended.
+const MIDDLE = """
+import { compile, run } from "std::agency"
+node main(inner: string, innerStdout: number, busy: boolean) {
+  const compiled = compile(inner)
+  if (isFailure(compiled)) {
+    return "inner compile failed: " + compiled.error
+  }
+  handle {
+    const result = run(compiled: compiled.value, node: "main", args: { busy: busy }, stdout: innerStdout, wallClock: 30s)
+    if (isFailure(result)) {
+      return "inner " + result.data.reason + "/" + result.data.limit
+    }
+    return "inner returned"
+  } with (e) {
+    return approve()
+  }
+}
+"""
+
+// Runs `source` under a stdout limit, then reports how the run ended and
+// what became of the command. The command is checked, and stopped if it is
+// still there, however the run ended.
+def runAndCheck(source: string, args: object, stdout: number): string {
+  const compiled = compile(source)
+  if (isFailure(compiled)) {
+    return "compile failed: " + compiled.error
+  }
+  const result = run(compiled: compiled.value, node: "main", args: args, stdout: stdout, wallClock: 30s)
+  const state = commandState()
+  if (isFailure(result)) {
+    return result.data.reason + "/" + result.data.limit + ", command " + state
+  }
+  return result.value.data + ", command " + state
+}
+
+node stoppedChild() {
+  handle {
+    return runAndCheck(CHILD, { busy: false }, 1000)
+  } with (e) {
+    return approve()
+  }
+}
+
+// One level further down: the parent stops a middle program whose own
+// child is running the command.
+node stoppedGrandchild() {
+  handle {
+    return runAndCheck(MIDDLE, { inner: CHILD, innerStdout: 1000000, busy: false }, 1000)
+  } with (e) {
+    return approve()
+  }
+}
+
+// The middle program stops its own child and returns at once. It must not
+// exit before that child, which is busy, has read the request.
+node middleStopsBusyChildAndReturns() {
+  handle {
+    return runAndCheck(MIDDLE, { inner: CHILD, innerStdout: 1000, busy: true }, 1000000)
+  } with (e) {
+    return approve()
+  }
+}

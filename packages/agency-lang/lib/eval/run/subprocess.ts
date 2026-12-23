@@ -3,7 +3,8 @@ import { fork } from "child_process";
 
 import type { AgencyConfig } from "@/config/config.js";
 import { TRACE_ID_ENV } from "@/config/config.js";
-import type { IpcDecisionMessage } from "@/runtime/ipc.js";
+import { normalizeIpcUsageDelta } from "@/runtime/invocationUsage.js";
+import type { IpcDecisionMessage, SubprocessToParent } from "@/runtime/ipc.js";
 import {
   buildForkOptions,
   buildRunInstruction,
@@ -195,20 +196,19 @@ async function runCompiledAgentInSubprocess(args: {
       child.stderr?.pipe(process.stderr);
     }
 
-    // The child streams per-charge cost telemetry unprompted (StateStack.
-    // billCharge → sendCostTelemetryToParent, every IPC child); billing it
-    // against the cap here is the guard-around-the-subprocess std::agency.run
-    // runs, minus the guard stack.
+    // A child sends one `invocationUsage` message after each paid call,
+    // carrying that call's spend (sendInvocationUsageToParent). The message
+    // is typed, so a branch for a type no child sends does not compile.
     const costCap = makeCostCapTracker(args.maxCostUsd);
-    child.on("message", (msg: any) => {
+    child.on("message", (msg: SubprocessToParent) => {
       if (msg?.type === "result") {
         settle({ ok: true });
       } else if (msg?.type === "error") {
         settle({ ok: false, errorMessage: String(msg.error) });
       } else if (msg?.type === "interrupt") {
         child.send(evalInterruptDecision(msg.interruptId));
-      } else if (msg?.type === "telemetry") {
-        if (costCap.add(msg.costUsd)) {
+      } else if (msg?.type === "invocationUsage") {
+        if (costCap.add(normalizeIpcUsageDelta(msg)?.cost.totalCost)) {
           stopChild(child);
           settle({ ok: false, errorMessage: costCap.exceededMessage() });
         }

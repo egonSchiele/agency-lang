@@ -134,8 +134,9 @@ a benchmark must not zero a chatty-but-correct agent.
 ## Cost
 
 The cost cap (`eval.limits.maxCostUsd`, default $50) has two feeds sharing
-`makeCostCapTracker` (`subprocess.ts`): the fork runner bills the IPC cost
-telemetry every child streams (`handleTelemetryMessage`'s pattern), and
+`makeCostCapTracker` (`subprocess.ts`): the fork runner adds up the `invocationUsage`
+messages its child sends, one after each paid call with that call's spend
+(`docs/dev/hosting/invocation-usage-accounting.md`), and
 the spawn runner tails the statelog (`makeStatelogCostTailer`,
 `lib/eval/run/costTail.ts` — promptCompletion events carry per-call cost).
 The same tailer feeds the parallel status board's live cost column.

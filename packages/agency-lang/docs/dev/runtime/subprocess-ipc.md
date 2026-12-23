@@ -284,9 +284,13 @@ but can be invisible to `getCost()` if the owning fork branch already
 joined. Budgets never undercount. `getCost()` may, and only on abnormal
 termination.
 
+**A root time budget** (`--max-time`, `budget.maxTime`) stops a child when it runs out. `runBatch` gives the branch that `run()` runs on a copy of each time guard and arms it. `rootBudgetSignals` in `lib/runtime/rootBudget.ts` lists the signals of the copies that are root budgets, and `stopOnAbort` in `lib/runtime/ipc.ts` listens to them beside the run's own signal. When one fires, the session stops the child and rejects with the signal's reason, which carries the trip. So the run ends as an overrun of the budget, with exit code 3 from the command line, and not as a cancelled run. A root budget is never granted more, so a stopped child never has to be continued.
+
+The copy of an ordinary `guard(time:)` is not listened to. Its trip can be approved, and a stopped child cannot carry on. Such a guard is charged the child's time when the child ends, and trips then.
+
 ## Stopping a child
 
-A parent stops a child for a limit, an abort of the run's signal (a cancel, a lost `race`), a cost guard that trips on the child's spend, or a parent callback that aborts. A limit includes one the child reports itself: a child that refuses its own oversized interrupt sends a `limit_exceeded` error and goes on running, so `handleErrorMessage` stops it. All of them call `stopChild` in `lib/runtime/stopChild.ts`, and then settle the call in the same step. `run()` returns at that moment, with the same failure whatever the child does next.
+A parent stops a child for a limit, an abort of the run's signal (a cancel, a lost `race`), a root time budget that runs out, a cost guard that trips on the child's spend, or a parent callback that aborts. A limit includes one the child reports itself: a child that refuses its own oversized interrupt sends a `limit_exceeded` error and goes on running, so `handleErrorMessage` stops it. All of them call `stopChild` in `lib/runtime/stopChild.ts`, and then settle the call in the same step. `run()` returns at that moment, with the same failure whatever the child does next.
 
 1. The parent sends `{ type: "shutdown" }`.
 2. The child's listener in `subprocess-bootstrap.ts` calls `exitProcessNow(1)`. The exit event kills the process group of every shell command the child is running (`killTrackedChildren`, "Stopping a command" in `host.md`). Pending log uploads are not sent, so a child never outlives its limit to upload.

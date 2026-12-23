@@ -1,5 +1,5 @@
 import { describe, test, expect, afterEach } from "vitest";
-import { installRootBudget, reinstallRootBudget } from "@/runtime/rootBudget.js";
+import { installRootBudget, reinstallRootBudget, rootBudgetSignals } from "@/runtime/rootBudget.js";
 import { StateStack } from "@/runtime/state/stateStack.js";
 import { CostGuard, TimeGuard } from "@/runtime/guard.js";
 import { nodeHost } from "@/host/node/nodeHost.js";
@@ -14,6 +14,44 @@ afterEach(() => {
   // installRootBudget no-ops under AGENCY_IPC=1; clear it so a leak from
   // an IPC-mode test elsewhere can't turn these assertions flaky.
   delete process.env.AGENCY_IPC;
+});
+
+describe("rootBudgetSignals", () => {
+  test("lists a root time budget, and no other guard", () => {
+    process.env[AGENCY_MAX_COST] = "0.5";
+    process.env[AGENCY_MAX_TIME] = "60000";
+    const stack = new StateStack();
+    installRootBudget(stack, host);
+    const ordinary = new TimeGuard(60000);
+    stack.pushGuard(ordinary);
+    const root = stack.guards.find((g) => g instanceof TimeGuard && g.isRootBudget);
+
+    expect(rootBudgetSignals(stack)).toEqual([root?.armedSignal()]);
+    expect(ordinary.armedSignal()).toBeDefined();
+    while (stack.guards.length > 0) {
+      stack.popGuard();
+    }
+  });
+
+  test("a branch's copy of a root time budget is listed", () => {
+    process.env[AGENCY_MAX_TIME] = "60000";
+    const parent = new StateStack();
+    installRootBudget(parent, host);
+    const branch = new StateStack();
+    branch.rehydrateInheritedGuardsFrom(parent);
+    branch.guards.forEach((g) => g.resume(branch));
+
+    expect(rootBudgetSignals(branch)).toHaveLength(1);
+    branch.guards.forEach((g) => g.pause());
+    parent.popGuard();
+  });
+
+  test("is empty with no root budget", () => {
+    const stack = new StateStack();
+    stack.pushGuard(new TimeGuard(60000));
+    expect(rootBudgetSignals(stack)).toEqual([]);
+    stack.popGuard();
+  });
 });
 
 describe("installRootBudget", () => {

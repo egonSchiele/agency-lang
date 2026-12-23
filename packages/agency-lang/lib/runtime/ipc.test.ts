@@ -19,6 +19,7 @@ import {
   getSubprocessRunInfo,
   resolveDepthCap,
   attachSessionHandlers,
+  stopOnAbort,
   handleInvocationUsageMessage,
   handleInvocationUsageIncompleteMessage,
   handleCallbackMessage,
@@ -368,6 +369,84 @@ const makeBareSession = (overrides: Record<string, any> = {}): any => ({
   detachAbortListener: null,
   hostCalls: {},
   ...overrides,
+});
+
+describe("stopOnAbort", () => {
+  const budgetTrip = () =>
+    new AgencyCancelledError("guard exceeded: time limit 100", {
+      kind: "guardTrip",
+      dimension: "time",
+      limit: 100,
+      spent: 101,
+      guardId: "g1",
+    } as any);
+
+  const watched = () => {
+    const { child, sent } = makeStoppableChild();
+    const rejections: unknown[] = [];
+    const session = makeSession({
+      child,
+      rejectPromise: (error: unknown) => rejections.push(error),
+    });
+    return { session, sent, rejections };
+  };
+
+  it("a root budget that runs out stops the child and rejects with the budget's reason", () => {
+    const { session, sent, rejections } = watched();
+    const cancel = new AbortController();
+    const budget = new AbortController();
+    expect(stopOnAbort(session, cancel.signal, [budget.signal])).toBe(false);
+
+    const reason = budgetTrip();
+    budget.abort(reason);
+
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(rejections).toEqual([reason]);
+    expect(session.settled).toBe(true);
+  });
+
+  it("a cancel stops the child and rejects with a bare cancel", () => {
+    const { session, sent, rejections } = watched();
+    const cancel = new AbortController();
+    const budget = new AbortController();
+    stopOnAbort(session, cancel.signal, [budget.signal]);
+
+    cancel.abort(budgetTrip());
+
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(rejections).toHaveLength(1);
+    expect(rejections[0]).toBeInstanceOf(AgencyCancelledError);
+    expect((rejections[0] as AgencyCancelledError).message).not.toContain("guard exceeded");
+  });
+
+  it("a budget that had already run out stops the child before it is started", () => {
+    const { session, sent, rejections } = watched();
+    const budget = new AbortController();
+    const reason = budgetTrip();
+    budget.abort(reason);
+
+    expect(stopOnAbort(session, undefined, [budget.signal])).toBe(true);
+    expect(sent).toEqual(ASKED_TO_EXIT);
+    expect(rejections).toEqual([reason]);
+  });
+
+  it("does nothing with no signal to watch", () => {
+    const { session, sent } = watched();
+    expect(stopOnAbort(session, undefined, [])).toBe(false);
+    expect(sent).toEqual([]);
+    expect(session.detachAbortListener).toBeNull();
+  });
+
+  it("stops listening when the session settles", () => {
+    const { session, sent } = watched();
+    const budget = new AbortController();
+    stopOnAbort(session, undefined, [budget.signal]);
+    session.detachAbortListener();
+
+    budget.abort(budgetTrip());
+
+    expect(sent).toEqual([]);
+  });
 });
 
 describe("wall-clock timer is per execution segment", () => {

@@ -11,7 +11,9 @@ not guard the turn.
   (`installRootBudget`, `lib/runtime/node.ts`), and a root budget cannot
   be granted more. No code pops a root budget, so `RuntimeContext.cleanup`
   pops it when the run ends. Its time guard's timer would otherwise keep
-  the process alive until the limit, after the run had finished.
+  the process alive until the limit, after the run had finished. A root
+  time budget also stops a `run()` child that is running when it runs out
+  (`docs/dev/runtime/subprocess-ipc.md`, "Limits").
 - `researchAgent`, `explorerAgent`, `oracleAgent`, `codeAgent`, and
   `agencyCodeAgent` take
   `maxSeconds` and `maxDollars`. The coordinator fills them in from the user's words.

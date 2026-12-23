@@ -22,6 +22,7 @@ import { isUnderPolicy } from "./underPolicy.js";
 import { providedHostFunctions } from "./hostFunctions.js";
 import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
 import { stopChild } from "./stopChild.js";
+import { rootBudgetSignals } from "./rootBudget.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
 import { parentConfigOverrides, withBranchDefaults } from "./parentSettings.js";
@@ -1343,11 +1344,39 @@ export function attachSessionHandlers(
   s.child.send(instruction);
 }
 
+/** Stop the child when `cancel` fires or a root budget's time is up. A
+ *  cancel settles the session with a bare cancel. A budget settles it with
+ *  the budget's own reason, which carries the trip, so the run ends as an
+ *  overrun of the budget. True when one had already fired. */
+export function stopOnAbort(
+  session: RunSession,
+  cancel: AbortSignal | undefined,
+  budgets: AbortSignal[],
+): boolean {
+  const sources = cancel ? [cancel, ...budgets] : budgets;
+  if (sources.length === 0) {
+    return false;
+  }
+  const signal = AbortSignal.any(sources);
+  const onAbort = () => {
+    const spent = budgets.find((budget) => budget.aborted);
+    stopChild(session.child);
+    settle(session, session.rejectPromise, spent ? spent.reason : new AgencyCancelledError());
+  };
+  if (signal.aborted) {
+    onAbort();
+    return true;
+  }
+  signal.addEventListener("abort", onAbort, { once: true });
+  session.detachAbortListener = () => signal.removeEventListener("abort", onAbort);
+  return false;
+}
+
 /** Fork the bootstrap and run one subprocess execution segment to its
  * terminal message. Owns the whole session lifecycle the old `_run`
  * promise owned: limits, stdout forwarding, lock brokering, the
  * per-interrupt chain bridge, and teardown. An aborted `abortSignal`
- * (parent cancellation, race loss, time guard) kills the child. */
+ * (parent cancellation, race loss) or root time budget stops the child. */
 async function runSubprocessSession(opts: {
   ctx: any;
   stateStack: any;
@@ -1357,6 +1386,7 @@ async function runSubprocessSession(opts: {
   limits: RunLimits;
   cwd?: string;
   abortSignal?: AbortSignal;
+  budgetSignals: AbortSignal[];
 }): Promise<SessionOutcome> {
   // stdio fds 1/2 piped (not inherit) so we can byte-count and truncate
   // when the stdout limit is exceeded; bytes still forward through to the
@@ -1386,18 +1416,8 @@ async function runSubprocessSession(opts: {
       detachAbortListener: null,
       hostCalls: {},
     };
-    if (opts.abortSignal) {
-      const signal = opts.abortSignal;
-      const onAbort = () => {
-        stopChild(session.child);
-        settle(session, rejectPromise, new AgencyCancelledError());
-      };
-      if (signal.aborted) {
-        onAbort();
-        return;
-      }
-      signal.addEventListener("abort", onAbort, { once: true });
-      session.detachAbortListener = () => signal.removeEventListener("abort", onAbort);
+    if (stopOnAbort(session, opts.abortSignal, opts.budgetSignals)) {
+      return;
     }
     attachSessionHandlers(session, opts.instruction);
   });
@@ -1462,6 +1482,7 @@ async function invokeSubprocess(args: {
   childDepth?: number;
   cappedMaxDepth?: number;
   trustedModules: TrustedModules[];
+  budgetSignals: AbortSignal[];
 }): Promise<any> {
   const tempRoot = await openRunTempRoot(args.ctx.host);
   const scriptPath = materializeCompiledScript(args.compiled, {
@@ -1515,6 +1536,7 @@ async function invokeSubprocess(args: {
       limits: args.limits,
       cwd: args.cwd,
       abortSignal: args.abortSignal,
+      budgetSignals: args.budgetSignals,
     });
     const endEvent = (outcomeLabel: "success" | "interrupted" | "failure") =>
       args.branchRun.log.subprocessEnd({
@@ -1689,7 +1711,7 @@ export async function _runFor(
       children: [
         {
           key: "subprocess_0",
-          invoke: (branchRun: Run, _childStack: StateStack, abortSignal: AbortSignal) =>
+          invoke: (branchRun: Run, childStack: StateStack, abortSignal: AbortSignal) =>
             invokeSubprocess({
               ctx,
               stateStack,
@@ -1709,6 +1731,9 @@ export async function _runFor(
               // a folder. No folder arrives as "" or as nothing.
               cwd: path.resolve(ctx.host.system.cwd(), cwd ?? ""),
               abortSignal,
+              // The branch's copies of the run's root time budgets, which
+              // runBatch armed before this call.
+              budgetSignals: rootBudgetSignals(childStack),
               spanId,
               childDepth,
               cappedMaxDepth,

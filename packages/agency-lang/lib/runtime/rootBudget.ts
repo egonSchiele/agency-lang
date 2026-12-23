@@ -80,12 +80,23 @@ function pushRootGuard(stack: StateStack, guard: CostGuard | TimeGuard): void {
   stack.pushGuard(guard);
 }
 
+/** The signals of the armed root time budgets on `stack`, each of which
+ *  fires when its time is up. A root budget is never granted more, so
+ *  whatever a listener stops need not be continued. */
+export function rootBudgetSignals(stack: StateStack): AbortSignal[] {
+  return stack.guards
+    .filter((guard) => guard.isRootBudget)
+    .map((guard) => guard.armedSignal())
+    .filter((signal): signal is AbortSignal => signal !== undefined);
+}
+
 /** Install a root cost/time budget. Applies the disable rule: cost < 0 installs
  *  nothing; time <= 0 installs nothing (cost 0 IS a real limit — no paid spend,
  *  local-models-only). Called once at the root, next to installRunPolicyHandler,
  *  before the node body runs, so the budget is outermost and cannot be bypassed.
- *  No-op in IPC subprocesses — a child's budget is owned by the parent's guard,
- *  which meters the subprocess through the branch clone.
+ *  No-op in IPC subprocesses: the parent's budget covers a child. The parent
+ *  counts the child's spend and time, and stops the child when its time
+ *  budget runs out (`rootBudgetSignals`).
  *
  *  pushGuard() installs immediately, so a time budget's clock starts at run
  *  start — the intended whole-run semantics. input() waits and interrupt

@@ -41,6 +41,24 @@ node main() {
 }
 `;
 
+// The time is spent in a child process that run() started. The child sleeps
+// for 12 seconds and then returns, so a broken limit makes the run finish
+// late with CHILD_ENDED instead of hanging the test.
+const SLEEPING_CHILD = `
+import { compile, run } from "std::agency"
+
+node main() {
+  const compiled = compile("node main() {\\n  sleep(12s)\\n  return 1\\n}")
+  if (isFailure(compiled)) {
+    print("COMPILE_FAILED")
+    return "compile failed"
+  }
+  const result = run(compiled: compiled.value, node: "main", args: {}, wallClock: 30s) with approve
+  print("CHILD_ENDED")
+  return "done"
+}
+`;
+
 // A callback calls an Agency function just before each model request, as
 // the agent's trace callbacks do. Time spent waiting on the model must still
 // count against --max-time.
@@ -102,6 +120,18 @@ describe.skipIf(!cliIsBuilt)("root budget (end-to-end)", () => {
     try {
       const r = await runCli(dir, ["--max-time", "100ms"]);
       expect(r.stdout).not.toMatch(/GUARD_ABSORBED/);
+      expect(r.stderr).toMatch(/Exceeded time limit/);
+      expect(r.code).toBe(3);
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 90_000);
+
+  it("--max-time stops a run() child: exit 3, and the child does not run on", async () => {
+    const dir = makeDir(SLEEPING_CHILD);
+    try {
+      const r = await runCli(dir, ["--max-time", "2s"]);
+      expect(r.stdout).not.toMatch(/COMPILE_FAILED|CHILD_ENDED/);
       expect(r.stderr).toMatch(/Exceeded time limit/);
       expect(r.code).toBe(3);
     } finally {

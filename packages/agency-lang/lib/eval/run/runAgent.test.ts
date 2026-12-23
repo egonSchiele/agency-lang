@@ -366,6 +366,7 @@ describe("runAgent", () => {
       expect(run.status).toBe("error");
       const message = run.status === "error" ? run.errorMessage : "";
       expect(message).toMatch(/^setup failed \(exit 3\):\n…/);
+      expect(run).toMatchObject({ setupFailed: true });
       expect(message.trimEnd().endsWith("broke")).toBe(true);
       expect(runnerCalls).toBe(0);
     });
@@ -391,6 +392,7 @@ describe("runAgent", () => {
       expect(run.status === "error" ? run.errorMessage : "").toBe(
         "setup failed: did not finish within 1s",
       );
+      expect(run).toMatchObject({ setupFailed: true });
       expect(runnerCalls).toBe(0);
     });
   });

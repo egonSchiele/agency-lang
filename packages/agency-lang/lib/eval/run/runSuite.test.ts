@@ -393,6 +393,46 @@ describe("runSuite", () => {
     expect(sawFixture).toBe(true);
   });
 
+  it("a test whose setup fails is a void run, and its agent never starts", async () => {
+    const runner = traceWritingRunner("done");
+    const result = await runSuite(
+      {
+        agent: path.join(proj, "agent.agency"),
+        inputs: [{ id: "a", goal: "g", input: "t", setup: "echo no fixture >&2; exit 3" }],
+        out: path.join(path.join(proj, "runs"), "r-setup"),
+        config: {},
+        perRun: { pipeOutput: false },
+      },
+      { runner },
+    );
+
+    expect(runner).not.toHaveBeenCalled();
+    expect(result.tests[0].status).toBe("error");
+    const snapshot = readRunDirectory(result.tests[0].runDir, quiet);
+    const run = snapshot.effectiveAnnotations[result.tests[0].traceId].run;
+    expect(run).toMatchObject({ kind: "run", ended: "void" });
+    expect((run as { error: string }).error).toMatch(/^setup failed \(exit 3\)/);
+  });
+
+  it("an agent error that mentions a setup is still an error run", async () => {
+    const result = await runSuite(
+      {
+        agent: path.join(proj, "agent.agency"),
+        inputs: [{ id: "a", goal: "g", input: "t" }],
+        out: path.join(path.join(proj, "runs"), "r-not-setup"),
+        config: {},
+        perRun: { pipeOutput: false },
+      },
+      {
+        runner: vi.fn(async () => ({ ok: false as const, errorMessage: "setup failed (exit 1)" })),
+      },
+    );
+
+    const snapshot = readRunDirectory(result.tests[0].runDir, quiet);
+    const run = snapshot.effectiveAnnotations[result.tests[0].traceId].run;
+    expect(run).toMatchObject({ kind: "run", ended: "error" });
+  });
+
   it("a failed test still gets a run row saying how it ended, and no workdir", async () => {
     const result = await runSuite(
       {

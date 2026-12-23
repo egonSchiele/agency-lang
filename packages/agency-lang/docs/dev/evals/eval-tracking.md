@@ -106,10 +106,10 @@ annotations. The rules:
   row for a run that did not finish, so without this field a batch mean
   would quietly skip its crashes.
 - `agency eval grade` doesn't follow this rule for `void` runs: it
-  counts every run it can't grade as 0. On an imported Harbor batch with one
-  pass, one fail and one void run, `runs list` gives 0.5 and
-  `eval grade` gives 0.33. Imported batches aren't graded today, so the two
-  are left to differ.
+  counts every run it can't grade as 0. On a batch with one pass, one fail
+  and one void run, `runs list` gives 0.5 and `eval grade` gives 0.33. A
+  void run comes from a Harbor import, or from `eval run` when a test's
+  `setup` command fails.
 
 `summarizeEvalRun` takes canonical rows (`traceId`, the trace's events in
 order, its annotation rows) and checks every row belongs to that trace.

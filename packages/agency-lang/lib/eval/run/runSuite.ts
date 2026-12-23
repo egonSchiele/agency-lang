@@ -601,9 +601,12 @@ function foldIntoRunDirectory(args: {
 }
 
 /** How the harness saw the run end. Only the harness knows it killed a run
- *  at the wall clock or the cost cap; the runner's message says which. */
+ *  at the wall clock or the cost cap; the runner's message says which. A
+ *  failed setup is void: the agent never started, so the run says nothing
+ *  about it. */
 function endedFrom(run: AgentRun): RunOutcome {
   if (run.status === "success") return "ok";
+  if (run.setupFailed) return "void";
   const message = run.errorMessage;
   if (/wall clock/i.test(message)) return "timeout";
   if (/cost cap/i.test(message)) return "cost-cap";

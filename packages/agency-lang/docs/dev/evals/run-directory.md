@@ -85,7 +85,7 @@ is `notes.md`):
 |---|---|---|
 | `checklist` | human | one sign-off: `checklist`, `version`, `hash`, `answers`, `note` |
 | `score` | grader / judge | one grader's verdict in one pass: `passId`, `passSize`, `name`, `score`, `weight`, `mustPass` |
-| `run` | harness | which `test`, which `suite`, how it `ended` (`ok`, `error`, `timeout`, `cost-cap`, `killed`, or `void`: the run failed for reasons outside the agent, such as a sandbox that never started), `flags` |
+| `run` | harness | which `test`, which `suite`, how it `ended` (`ok`, `error`, `timeout`, `cost-cap`, `killed`, or `void`: the run failed for reasons outside the agent, such as a sandbox that never started or a test's `setup` command that failed), `flags` |
 
 Rules:
 

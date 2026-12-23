@@ -27,6 +27,7 @@ import { loadProviderModules } from "./providerModules.js";
 import { expandPath } from "../stdlib/expandPath.js";
 import { _resolveLocalEmbeddingModel } from "../stdlib/localModels.js";
 import { isIpcMode } from "./subprocessRunInfo.js";
+import { stoppingChildrenGone } from "./stopChild.js";
 import { onHeldChange } from "./heldQuestions.js";
 import { launchSettings, takeSeedSource } from "./launchSettings.js";
 import { SEED_FROM_STDIN } from "../constants.js";
@@ -40,6 +41,12 @@ import {
   handleChildSessionMessage,
   sourceOfChildInterrupt,
 } from "./ipc.js";
+
+/** Resolves when no child process this one asked to stop is still in its
+ *  wait: at once when none is, and within the wait's bound otherwise. */
+export function stoppedChildrenGone(): Promise<void> {
+  return stoppingChildrenGone();
+}
 
 /** The functions that act on a child's messages, for a child that is a
  *  connected agent's run. Built when asked for, so loading this file does

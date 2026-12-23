@@ -59,6 +59,9 @@ declare module "#platform" {
   /** The parsed seed messages of `agency run --messages`, the first time
    *  it is asked for in a process, and null after; in a browser, null. */
   export function takeSeedMessages(): unknown | null;
+  /** Resolves when no child process this one asked to stop is still in
+   *  its wait: at once when none is; in a browser, always at once. */
+  export function stoppedChildrenGone(): Promise<void>;
   /** The functions that act on the messages of a child that is a
    *  connected agent's run: on Node the ones `run()` uses for a child
    *  process; in a browser, null. */

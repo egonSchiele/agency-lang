@@ -391,25 +391,29 @@ describe("stopOnAbort", () => {
     return { session, sent, rejections };
   };
 
-  it("a root budget that runs out stops the child and rejects with the budget's reason", () => {
+  /** A budget to watch, whose overrun is the value a test can recognise. */
+  const watch = (overrun: unknown = budgetTrip()) => {
+    const controller = new AbortController();
+    return { controller, overrun, budget: { signal: controller.signal, overrun: () => overrun } };
+  };
+
+  it("a root budget that runs out stops the child and rejects with the budget's overrun", () => {
     const { session, sent, rejections } = watched();
     const cancel = new AbortController();
-    const budget = new AbortController();
-    expect(stopOnAbort(session, cancel.signal, [budget.signal])).toBe(false);
+    const { controller, overrun, budget } = watch();
+    expect(stopOnAbort(session, cancel.signal, [budget])).toBe(false);
 
-    const reason = budgetTrip();
-    budget.abort(reason);
+    controller.abort(new Error("the copy's own reason"));
 
     expect(sent).toEqual(ASKED_TO_EXIT);
-    expect(rejections).toEqual([reason]);
+    expect(rejections).toEqual([overrun]);
     expect(session.settled).toBe(true);
   });
 
   it("a cancel stops the child and rejects with a bare cancel", () => {
     const { session, sent, rejections } = watched();
     const cancel = new AbortController();
-    const budget = new AbortController();
-    stopOnAbort(session, cancel.signal, [budget.signal]);
+    stopOnAbort(session, cancel.signal, [watch().budget]);
 
     cancel.abort(budgetTrip());
 
@@ -421,13 +425,12 @@ describe("stopOnAbort", () => {
 
   it("a budget that had already run out stops the child before it is started", () => {
     const { session, sent, rejections } = watched();
-    const budget = new AbortController();
-    const reason = budgetTrip();
-    budget.abort(reason);
+    const { controller, overrun, budget } = watch();
+    controller.abort(new Error("the copy's own reason"));
 
-    expect(stopOnAbort(session, undefined, [budget.signal])).toBe(true);
+    expect(stopOnAbort(session, undefined, [budget])).toBe(true);
     expect(sent).toEqual(ASKED_TO_EXIT);
-    expect(rejections).toEqual([reason]);
+    expect(rejections).toEqual([overrun]);
   });
 
   it("does nothing with no signal to watch", () => {
@@ -439,11 +442,11 @@ describe("stopOnAbort", () => {
 
   it("stops listening when the session settles", () => {
     const { session, sent } = watched();
-    const budget = new AbortController();
-    stopOnAbort(session, undefined, [budget.signal]);
+    const { controller, budget } = watch();
+    stopOnAbort(session, undefined, [budget]);
     session.detachAbortListener();
 
-    budget.abort(budgetTrip());
+    controller.abort(budgetTrip());
 
     expect(sent).toEqual([]);
   });

@@ -22,7 +22,7 @@ import { isUnderPolicy } from "./underPolicy.js";
 import { providedHostFunctions } from "./hostFunctions.js";
 import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
 import { stopChild } from "./stopChild.js";
-import { rootBudgetSignals } from "./rootBudget.js";
+import { rootBudgetWatches, type RootBudgetWatch } from "./rootBudget.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
 import { parentConfigOverrides, withBranchDefaults } from "./parentSettings.js";
@@ -1346,22 +1346,23 @@ export function attachSessionHandlers(
 
 /** Stop the child when `cancel` fires or a root budget's time is up. A
  *  cancel settles the session with a bare cancel. A budget settles it with
- *  the budget's own reason, which carries the trip, so the run ends as an
+ *  the budget's overrun, which carries the trip, so the run ends as an
  *  overrun of the budget. True when one had already fired. */
 export function stopOnAbort(
   session: RunSession,
   cancel: AbortSignal | undefined,
-  budgets: AbortSignal[],
+  budgets: RootBudgetWatch[],
 ): boolean {
-  const sources = cancel ? [cancel, ...budgets] : budgets;
+  const signals = budgets.map((budget) => budget.signal);
+  const sources = cancel ? [cancel, ...signals] : signals;
   if (sources.length === 0) {
     return false;
   }
   const signal = AbortSignal.any(sources);
   const onAbort = () => {
-    const spent = budgets.find((budget) => budget.aborted);
+    const spent = budgets.find((budget) => budget.signal.aborted);
     stopChild(session.child);
-    settle(session, session.rejectPromise, spent ? spent.reason : new AgencyCancelledError());
+    settle(session, session.rejectPromise, spent ? spent.overrun() : new AgencyCancelledError());
   };
   if (signal.aborted) {
     onAbort();
@@ -1386,7 +1387,7 @@ async function runSubprocessSession(opts: {
   limits: RunLimits;
   cwd?: string;
   abortSignal?: AbortSignal;
-  budgetSignals: AbortSignal[];
+  budgets: RootBudgetWatch[];
 }): Promise<SessionOutcome> {
   // stdio fds 1/2 piped (not inherit) so we can byte-count and truncate
   // when the stdout limit is exceeded; bytes still forward through to the
@@ -1416,7 +1417,7 @@ async function runSubprocessSession(opts: {
       detachAbortListener: null,
       hostCalls: {},
     };
-    if (stopOnAbort(session, opts.abortSignal, opts.budgetSignals)) {
+    if (stopOnAbort(session, opts.abortSignal, opts.budgets)) {
       return;
     }
     attachSessionHandlers(session, opts.instruction);
@@ -1482,7 +1483,7 @@ async function invokeSubprocess(args: {
   childDepth?: number;
   cappedMaxDepth?: number;
   trustedModules: TrustedModules[];
-  budgetSignals: AbortSignal[];
+  budgets: RootBudgetWatch[];
 }): Promise<any> {
   const tempRoot = await openRunTempRoot(args.ctx.host);
   const scriptPath = materializeCompiledScript(args.compiled, {
@@ -1536,7 +1537,7 @@ async function invokeSubprocess(args: {
       limits: args.limits,
       cwd: args.cwd,
       abortSignal: args.abortSignal,
-      budgetSignals: args.budgetSignals,
+      budgets: args.budgets,
     });
     const endEvent = (outcomeLabel: "success" | "interrupted" | "failure") =>
       args.branchRun.log.subprocessEnd({
@@ -1733,7 +1734,7 @@ export async function _runFor(
               abortSignal,
               // The branch's copies of the run's root time budgets, which
               // runBatch armed before this call.
-              budgetSignals: rootBudgetSignals(childStack),
+              budgets: rootBudgetWatches(childStack, ctx.stateStack),
               spanId,
               childDepth,
               cappedMaxDepth,

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { exitProcess, exitProcessNow } from "./exitProcess.js";
 import { sendStatelogPost } from "../statelogSender.js";
+import { stopChild } from "./stopChild.js";
 
 const POST = {
   url: "https://example.invalid/api/logs",
@@ -28,6 +29,25 @@ describe("exitProcess", () => {
     expect(exitSpy).not.toHaveBeenCalled();
 
     resolveFetch(new Response("", { status: 200 }));
+    await exiting;
+    expect(exitSpy).toHaveBeenCalledWith(3);
+  });
+
+  it("waits for a child it asked to stop, then exits with the code", async () => {
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+    let childExits: () => void = () => {};
+    stopChild({
+      connected: true,
+      send: () => true,
+      kill: () => true,
+      once: (_event, listener) => (childExits = listener),
+    });
+
+    const exiting = exitProcess(3);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(exitSpy).not.toHaveBeenCalled();
+
+    childExits();
     await exiting;
     expect(exitSpy).toHaveBeenCalledWith(3);
   });

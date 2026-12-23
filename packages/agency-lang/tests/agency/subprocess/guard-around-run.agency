@@ -1,0 +1,59 @@
+import { compile, run } from "std::agency"
+
+// An ordinary guard(time:) around run(). The parent does not stop the child
+// when such a guard's time is up, because the trip can be approved and a
+// stopped child cannot carry on. The guard is charged the child's time when
+// the child ends, and its trip is raised then. The child counts for far
+// longer than the guard allows, and nothing here measures a duration.
+
+const CHILD = """
+node main() {
+  let i = 0
+  while (i < 400000) {
+    i = i + 1
+  }
+  return "counted"
+}
+"""
+
+def runUnderGuard(): string {
+  const compiled = compile(CHILD)
+  if (isFailure(compiled)) {
+    return "compile failed"
+  }
+  const guarded = guard(time: 100ms, label: "around-run") {
+    const result = run(compiled: compiled.value, node: "main", args: {}, wallClock: 60s)
+    if (isFailure(result)) {
+      return "run failed: ${result.error}"
+    }
+    return "child returned ${result.value.data}"
+  }
+  if (isFailure(guarded)) {
+    return "guard failed: ${guarded.data.type}"
+  }
+  return guarded.value
+}
+
+// The handler grants more time, so the block's value is the child's value.
+node approved() {
+  handle {
+    return runUnderGuard()
+  } with (e) {
+    if (e.effect == "std::guard") {
+      return approve({ maxTime: 600000 })
+    }
+    return approve()
+  }
+}
+
+// The handler rejects, so the block's value is the guard's failure.
+node rejected() {
+  handle {
+    return runUnderGuard()
+  } with (e) {
+    if (e.effect == "std::guard") {
+      return reject()
+    }
+    return approve()
+  }
+}

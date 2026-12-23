@@ -1,0 +1,18 @@
+{
+  "tests": [
+    {
+      "nodeName": "approved",
+      "description": "A time guard around run() trips, the handler grants more time, and the block's value is the child's value",
+      "input": "",
+      "expectedOutput": "\"child returned counted\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "rejected",
+      "description": "A time guard around run() trips, the handler rejects, and the block's value is the guard's failure",
+      "input": "",
+      "expectedOutput": "\"guard failed: timeoutFailure\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

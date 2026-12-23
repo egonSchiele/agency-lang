@@ -1,16 +1,20 @@
 import { defaultHost } from "#default-host";
+import { stoppedChildrenGone } from "#platform";
 import { flushPendingStatelogPosts } from "../statelogSender.js";
 
 /**
- * End the process once the log requests still on their way have been sent.
- * `process.exit()` kills them, so every deliberate exit in the runtime, the
- * servers, and the standard library goes through this function. The lint
- * rule in eslint.config.js refuses a bare `process.exit()` in those
- * directories. Print any message for the user before calling this, so the
- * message does not wait on the uploads.
+ * End the process once the log requests still on their way have been sent,
+ * and once every child process it asked to stop is gone. `process.exit()`
+ * kills both: a log request is lost, and a child killed before it has read
+ * the request leaves its shell commands running. The wait for children ends
+ * at once when none is stopping, and within `TERM_GRACE_MS` otherwise. So
+ * every deliberate exit in the runtime, the servers, and the standard
+ * library goes through this function. The lint rule in eslint.config.js
+ * refuses a bare `process.exit()` in those directories. Print any message
+ * for the user before calling this, so the message does not wait.
  */
 export async function exitProcess(code: number): Promise<never> {
-  await flushPendingStatelogPosts();
+  await Promise.all([stoppedChildrenGone(), flushPendingStatelogPosts()]);
   return defaultHost().system.exit(code);
 }
 

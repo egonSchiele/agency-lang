@@ -30,6 +30,7 @@ import { hasInterrupts } from "./interrupts.js";
 import { exitProcess, exitProcessNow } from "./exitProcess.js";
 import { setRuntimeConfigOverrides } from "./configOverrides.js";
 import { setSubprocessRunInfo } from "./subprocessRunInfo.js";
+import { stoppingChildrenGone } from "./stopChild.js";
 
 let ipcPayloadLimit = Infinity;
 
@@ -56,6 +57,13 @@ process.on("message", (message: { type?: unknown } | null) => {
     exitProcessNow(1);
   }
 });
+
+/** A deliberate exit. It first waits for the children this process is
+ *  stopping, so the exit does not kill one that was about to answer. */
+async function exitAfterStops(code: number): Promise<never> {
+  await stoppingChildrenGone();
+  return exitProcess(code);
+}
 
 /**
  * Send an IPC message and wait for the channel to flush before resolving.
@@ -103,7 +111,7 @@ async function sendResultOrLimitError(
         samplePrefix,
       }),
     });
-    await exitProcess(1);
+    await exitAfterStops(1);
   }
   await sendOrDie(msg);
 }
@@ -230,7 +238,7 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
       // applies to BOTH modes — a resumed child that pauses again
       // re-enters the same cycle (multi-cycle).
       await sendResultOrLimitError(serializeInterruptsForIpc(result.data));
-      await exitProcess(0);
+      await exitAfterStops(0);
     }
 
     await sendResultOrLimitError({
@@ -241,13 +249,13 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
         messages: result.messages?.toJSON?.() ?? result.messages,
       },
     });
-    await exitProcess(0);
+    await exitAfterStops(0);
   } catch (err: any) {
     await sendOrDie({
       type: "error",
       error: err instanceof Error ? err.message : String(err),
     });
-    await exitProcess(1);
+    await exitAfterStops(1);
   }
 };
 process.on("message", bootstrapHandler);

@@ -3,10 +3,7 @@
 
 import { defaultHost } from "#default-host";
 import { TERM_GRACE_MS } from "../host/node/processGroups.js";
-import { ipcLog } from "./ipcChild.js";
-
-/** The parent's request that a child exit now. */
-export type IpcShutdownMessage = { type: "shutdown" };
+import { ipcLog, type IpcShutdownMessage } from "./ipcChild.js";
 
 /** The part of a forked child that stopping it uses. */
 export type StoppableChild = {
@@ -19,6 +16,8 @@ export type StoppableChild = {
 /** The children asked to exit and not yet gone. One list for the process
  *  and not one per run, because its reader is the process's exit. */
 const stopping: StoppableChild[] = [];
+/** What `stoppingChildrenGone` is waiting to call. */
+const waiters: (() => void)[] = [];
 let exitHooked = false;
 
 function killNow(child: StoppableChild): void {
@@ -36,7 +35,31 @@ function forget(child: StoppableChild): boolean {
     return false;
   }
   stopping.splice(index, 1);
+  releaseWaitersIfNoneStopping();
   return true;
+}
+
+function releaseWaitersIfNoneStopping(): void {
+  if (stopping.length > 0) {
+    return;
+  }
+  for (const release of waiters.splice(0)) {
+    release();
+  }
+}
+
+/** Resolves when no child is still in its wait: at once when none is, and
+ *  within `TERM_GRACE_MS` otherwise, because each child leaves the list when
+ *  it exits or when its timer kills it. A process that is about to exit on
+ *  purpose awaits this, so its exit does not kill a child that was about
+ *  to answer. */
+export function stoppingChildrenGone(): Promise<void> {
+  if (stopping.length === 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    waiters.push(resolve);
+  });
 }
 
 function killIfStopping(child: StoppableChild): void {
@@ -45,12 +68,14 @@ function killIfStopping(child: StoppableChild): void {
   }
 }
 
-/** Kill every child still in its wait. The process's exit runs this, so a
- *  child that cannot answer does not outlive the process that limits it. */
+/** Kill every child still in its wait. The process's exit runs this, for an
+ *  exit that could not wait for `stoppingChildrenGone`, so a child that
+ *  cannot answer does not outlive the process that limits it. */
 export function killStoppingChildren(): void {
   for (const child of stopping.splice(0)) {
     killNow(child);
   }
+  releaseWaitersIfNoneStopping();
 }
 
 /** Ask a child to exit, so its exit hook kills the commands it is running.

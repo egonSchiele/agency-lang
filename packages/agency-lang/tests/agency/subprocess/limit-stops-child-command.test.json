@@ -21,6 +21,17 @@
           "type": "exact"
         }
       ]
+    },
+    {
+      "nodeName": "middleStopsBusyChildAndReturns",
+      "description": "a middle program that stops a busy child and returns leaves no command running",
+      "input": "",
+      "expectedOutput": "\"inner limit_exceeded/stdout, command gone\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     }
   ]
 }

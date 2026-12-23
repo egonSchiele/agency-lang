@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { TERM_GRACE_MS } from "../host/node/processGroups.js";
-import { killStoppingChildren, stopChild } from "./stopChild.js";
+import { killStoppingChildren, stopChild, stoppingChildrenGone } from "./stopChild.js";
 
 /** A fake forked child that records what stopChild does to it. */
 function makeChild(options: { connected?: boolean; sendError?: Error; sendThrows?: boolean } = {}) {
@@ -94,6 +94,45 @@ describe("stopChild", () => {
     stopChild(makeChild().child);
     const timer = setTimer.mock.results[0].value as NodeJS.Timeout;
     expect(timer.hasRef()).toBe(false);
+  });
+
+  describe("stoppingChildrenGone", () => {
+    /** Whether the promise has resolved, once pending microtasks have run. */
+    async function settled(wait: Promise<void>): Promise<boolean> {
+      let done = false;
+      void wait.then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      return done;
+    }
+
+    it("resolves at once when no child is stopping", async () => {
+      expect(await settled(stoppingChildrenGone())).toBe(true);
+    });
+
+    it("resolves when the last stopping child exits", async () => {
+      const first = makeChild();
+      const last = makeChild();
+      stopChild(first.child);
+      stopChild(last.child);
+      const wait = stoppingChildrenGone();
+      first.exit();
+      expect(await settled(wait)).toBe(false);
+      last.exit();
+      expect(await settled(wait)).toBe(true);
+    });
+
+    it("resolves at the bound, after the kill, for a child that never exits", async () => {
+      const { child, kills } = makeChild();
+      stopChild(child);
+      const wait = stoppingChildrenGone();
+      await vi.advanceTimersByTimeAsync(TERM_GRACE_MS - 1);
+      expect(await settled(wait)).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await settled(wait)).toBe(true);
+      expect(kills).toEqual(["SIGKILL"]);
+    });
   });
 
   it("the exit hook kills each waiting child once, and none that exited", () => {

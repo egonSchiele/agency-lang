@@ -143,8 +143,7 @@ class AgentRunner {
 
     const setupProblem = await this.runSetup();
     if (setupProblem !== undefined) {
-      const errorMessage = setupProblem;
-      return { status: "error", errorMessage, setupFailed: true, ...this.artifacts() };
+      return this.failedSetup(setupProblem);
     }
 
     const result = await this.execute(compiledPath);
@@ -329,6 +328,10 @@ class AgentRunner {
       fs.copyFileSync(fallbackPath, expected);
     }
     return expected;
+  }
+
+  private failedSetup(errorMessage: string): AgentRun {
+    return { status: "error", errorMessage, setupFailed: true, ...this.artifacts() };
   }
 
   private fail(errorMessage: string): AgentRun {

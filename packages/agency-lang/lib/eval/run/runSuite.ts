@@ -606,7 +606,9 @@ function foldIntoRunDirectory(args: {
  *  about it. */
 function endedFrom(run: AgentRun): RunOutcome {
   if (run.status === "success") return "ok";
-  if (run.setupFailed) return "void";
+  if (run.setupFailed) {
+    return "void";
+  }
   const message = run.errorMessage;
   if (/wall clock/i.test(message)) return "timeout";
   if (/cost cap/i.test(message)) return "cost-cap";

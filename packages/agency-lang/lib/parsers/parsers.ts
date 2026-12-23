@@ -6972,8 +6972,8 @@ export const withModifierParser: Parser<WithModifier> = withLoc((input: string) 
 
   // Only an assignment or a return has a value; a call's node has none.
   const value = "value" in stmtResult.result ? stmtResult.result.value : undefined;
-  const refused = typeof value === "object" ? VALUES_REFUSED_UNDER_WITH[value.type] : undefined;
-  if (refused !== undefined) {
+  if (typeof value === "object" && Object.hasOwn(VALUES_REFUSED_UNDER_WITH, value.type)) {
+    const refused = VALUES_REFUSED_UNDER_WITH[value.type];
     const atWith = optionalSpaces(stmtResult.rest).rest;
     const declined = committedFailure(WITH_AFTER_VALUE_MESSAGE(handlerName, refused), atWith);
     // See bodyDeclarationParser for why the parse state is set by hand.

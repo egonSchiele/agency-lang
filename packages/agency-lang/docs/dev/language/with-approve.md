@@ -67,6 +67,7 @@ Call sites themselves need no special handling any more. Every call goes through
 
 ## Limitations
 
+- The statement under `with` cannot have a `match` or an `if ... then ... else` expression as its value. Such a value runs statements of its own, and one handler over all of them hides which ones it covers. `withModifierParser` refuses it with a message that points at a `handle` block (`VALUES_REFUSED_UNDER_WITH`, `lib/parsers/messages.ts`).
 - Only builtin handlers (`approve`, `reject`, `propagate`) are supported. For custom handler logic, use a full `handle` block inside a node or function.
 - A bare top-level `foo() with approve` needs its own branch in `partitionProgram`. Without it the node falls through to `processWithModifier`, which asks the step-path tracker for a current id against an empty stack and throws an internal invariant error (issue #229).
 - In global scope, `with propagate` will propagate the interrupt to the TypeScript caller. Whether this is useful depends on whether the caller handles interrupts.

@@ -153,6 +153,31 @@ export const WITH_NOT_ALLOWED_HERE_MESSAGE = `\`with\` cannot go here. After a c
     read("./notes.md")
   } with myHandler`;
 
+/** A value a statement under `with` cannot have, keyed by its node type:
+ *  how the message names it, why, and what to write instead. */
+type ValueRefusedUnderWith = { name: string; why: string; advice: (withHandler: string) => string };
+
+export const VALUES_REFUSED_UNDER_WITH: Record<string, ValueRefusedUnderWith> = {
+  matchBlock: {
+    name: "a `match`",
+    why: "A match can run any number of statements",
+    advice: (withHandler) =>
+      `wrap the match in a \`handle\` block, or use a block arm and put \`${withHandler}\` on the call inside it`,
+  },
+  ifElse: {
+    name: "an `if ... then ... else`",
+    why: "Each branch can run statements of its own",
+    advice: () => "wrap the statement in a `handle` block",
+  },
+};
+
+/** `return match(y) { ... } with approve`: one handler would cover every
+ *  statement the value runs, so the program must say which ones it means. */
+export const WITH_AFTER_VALUE_MESSAGE = (handlerName: string, refused: ValueRefusedUnderWith) => {
+  const withHandler = `with ${handlerName}`;
+  return `\`${withHandler}\` cannot follow ${refused.name}. ${refused.why}, so say which ones it covers: ${refused.advice(withHandler)}.`;
+};
+
 export const DECLARATION_WITHOUT_VALUE_MESSAGE = `a \`let\` or \`const\` needs a value. Agency has no declaration without one:
 
   let subject: string = ""

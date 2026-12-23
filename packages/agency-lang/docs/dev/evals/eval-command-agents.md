@@ -140,6 +140,9 @@ the spawn runner tails the statelog (`makeStatelogCostTailer`,
 `lib/eval/run/costTail.ts` — promptCompletion events carry per-call cost).
 The same tailer feeds the parallel status board's live cost column.
 Enforcement lags by one LLM call; it is an accident stopper, not a budget.
+The fork runner stops its child with `stopChild`, so the child exits by
+its own code and kills the commands it is running ("Stopping a child" in
+`docs/dev/runtime/subprocess-ipc.md`).
 
 ## Provenance
 

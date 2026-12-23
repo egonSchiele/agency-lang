@@ -144,6 +144,20 @@ describe("parseGradersJson", () => {
     ).not.toThrow();
   });
 
+  it("takes min, max, or both on a count grader", () => {
+    const count = { kind: "count", name: "c", count: "toolCalls" };
+    const accepted = [{ min: 1 }, { max: 2 }, { min: 1, max: 2 }, { min: 2, max: 2 }];
+    for (const bounds of accepted) {
+      expect(parse([{ ...count, ...bounds }])).toEqual([{ ...count, ...bounds }]);
+    }
+    expect(() => parse([count])).toThrow("grader 0 (c): a count grader needs max or min");
+    expect(() => parse([{ ...count, min: 3, max: 2 }])).toThrow(
+      "grader 0 (c): a count grader needs min to be at most max",
+    );
+    expect(graderProblem({ ...count, min: -1 })?.field).toBe("min");
+    expect(graderProblem({ ...count, min: 1.5 })?.field).toBe("min");
+  });
+
   it("refuses a count narrowing field that does not fit the count", () => {
     expect(() =>
       parse([{ kind: "count", name: "c", count: "errors", tool: "fetch", max: 0 }]),

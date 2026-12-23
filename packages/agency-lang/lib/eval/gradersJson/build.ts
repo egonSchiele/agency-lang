@@ -133,9 +133,25 @@ const COUNTS: Record<CountSpec["count"], (record: EvalRecord) => CountRow[]> = {
   llmCalls: (record) => record.events.flatMap((event) => (event.kind === "llm" ? [{}] : [])),
 };
 
+/** One end of the range a count must fall in. */
+type CountBound = { label: string; holds: boolean };
+
+/** The bounds a spec sets, each with whether `count` is inside it. */
+function countBounds(spec: CountSpec, count: number): CountBound[] {
+  const bounds: CountBound[] = [];
+  if (spec.min !== undefined) {
+    bounds.push({ label: `min ${spec.min}`, holds: count >= spec.min });
+  }
+  if (spec.max !== undefined) {
+    bounds.push({ label: `max ${spec.max}`, holds: count <= spec.max });
+  }
+  return bounds;
+}
+
 /** Select the rows, keep the ones the narrowings allow, and compare the
- *  count with `max`. `repeated` keeps a row only when an earlier kept row
- *  had the same tool and arguments. */
+ *  count with `min` and `max`. The feedback names the bound that failed,
+ *  or every bound when none did. `repeated` keeps a row only when an
+ *  earlier kept row had the same tool and arguments. */
 function countGrader(spec: CountSpec): BaseGrader {
   const select = COUNTS[spec.count];
   return grader(({ record }) => {
@@ -147,7 +163,11 @@ function countGrader(spec: CountSpec): BaseGrader {
     );
     const rows = spec.repeated === true ? repeats(kept) : kept;
     const n = rows.length;
-    return binary(n <= spec.max, `${n} matching row${n === 1 ? "" : "s"}, max ${spec.max}`);
+    const bounds = countBounds(spec, n);
+    const failed = bounds.filter((bound) => !bound.holds);
+    const named = failed.length > 0 ? failed : bounds;
+    const labels = named.map((bound) => bound.label).join(", ");
+    return binary(failed.length === 0, `${n} matching row${n === 1 ? "" : "s"}, ${labels}`);
   }, optionsOf(spec));
 }
 

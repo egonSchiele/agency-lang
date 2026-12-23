@@ -148,6 +148,25 @@ describe("count graders", () => {
     expect(grade.feedback).toBe("3 matching rows, max 3");
   });
 
+  it("min fails a run with too few rows and names the bound that failed", async () => {
+    const called = { kind: "count", name: "m", count: "toolCalls", tool: "runWorkflow" } as const;
+    const none = await gradeWith({ ...called, min: 1 }, fetches);
+    expect(none.score).toEqual({ kind: "binary", pass: false });
+    expect(none.feedback).toBe("0 matching rows, min 1");
+
+    const fetched = { ...called, tool: "fetchMarkdown" };
+    const enough = await gradeWith({ ...fetched, min: 1 }, fetches);
+    expect(enough.score).toEqual({ kind: "binary", pass: true });
+    expect(enough.feedback).toBe("3 matching rows, min 1");
+
+    const tooMany = await gradeWith({ ...fetched, min: 1, max: 2 }, fetches);
+    expect(tooMany.score).toEqual({ kind: "binary", pass: false });
+    expect(tooMany.feedback).toBe("3 matching rows, max 2");
+
+    const within = await gradeWith({ ...fetched, min: 1, max: 3 }, fetches);
+    expect(within.feedback).toBe("3 matching rows, min 1, max 3");
+  });
+
   it("two calls that differ only after the 200-character preview count as repeated", async () => {
     const preview = "x".repeat(200);
     const grade = await gradeWith(

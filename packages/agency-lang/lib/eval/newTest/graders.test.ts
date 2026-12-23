@@ -64,6 +64,7 @@ describe("questionsFor", () => {
       "count",
       "tool",
       "repeated",
+      "min",
       "max",
       "name",
       "mustPass",
@@ -76,6 +77,7 @@ describe("questionsFor", () => {
       "kind",
       "count",
       "messageStartsWith",
+      "min",
       "max",
       "name",
       "mustPass",
@@ -176,6 +178,11 @@ describe("specObjectFor", () => {
     });
   });
 
+  it("keeps a count grader that has only min", () => {
+    const spec = { kind: "count", name: "ran", count: "toolCalls", tool: "run", min: 1 } as const;
+    expect(specObjectFor(draftFromSpec(spec))).toEqual(spec);
+  });
+
   it("drops a hidden answer: a tool name typed before switching to errors", () => {
     const answers = { kind: "count", count: "errors", tool: "fetchMarkdown", max: "1", name: "n" };
     expect(specObjectFor(draft(answers))).toEqual({
@@ -242,6 +249,7 @@ describe("autoFill", () => {
   it("fills 0 for a count grader's limit, which the parser requires, and leaves a typed one", () => {
     expect(autoFill({ kind: "count" }).max).toBe("0");
     expect(autoFill({ kind: "count", max: "3" }).max).toBe("3");
+    expect(autoFill({ kind: "count", min: "1" }).max).toBeUndefined();
     expect(autoFill({ kind: "number" }).max).toBeUndefined();
   });
 });

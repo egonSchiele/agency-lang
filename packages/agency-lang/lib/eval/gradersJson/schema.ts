@@ -53,7 +53,8 @@ const CountSchema = z
     tool: z.string().min(1).optional(),
     repeated: z.boolean().optional(),
     messageStartsWith: z.string().min(1).optional(),
-    max: z.number().int().nonnegative(),
+    min: z.number().int().nonnegative().optional(),
+    max: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -118,6 +119,18 @@ const RULES: Rule[] = [
       spec.kind === "checklist" && spec.context !== undefined && !insideGraderFiles(spec.context),
     problem: (spec) =>
       `context must be a path inside graderFiles/, not ${spec.kind === "checklist" ? spec.context : ""}`,
+  },
+  {
+    applies: (spec) => spec.kind === "count" && spec.min === undefined && spec.max === undefined,
+    problem: "a count grader needs max or min",
+  },
+  {
+    applies: (spec) =>
+      spec.kind === "count" &&
+      spec.min !== undefined &&
+      spec.max !== undefined &&
+      spec.min > spec.max,
+    problem: "a count grader needs min to be at most max",
   },
   {
     applies: (spec) =>

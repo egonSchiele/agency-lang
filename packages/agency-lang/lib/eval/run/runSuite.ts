@@ -248,26 +248,22 @@ export async function runSuite(
         trial,
         storeWorkdir: opts.workdirSnapshot ?? true,
       };
-      try {
-        placeRunDirectory(stagingDir, runDir, fold);
-      } catch (err) {
-        keepStaging = err instanceof FoldRefused;
-        throw err;
-      }
+      const recorded = placeOrRecordRefusal(stagingDir, runDir, fold);
+      keepStaging = recorded !== run;
       const result: SuiteTestResult = {
         testId,
         trial,
         traceId,
         runDir,
-        status: run.status,
-        errorMessage: run.status === "error" ? run.errorMessage : undefined,
+        status: recorded.status,
+        errorMessage: recorded.status === "error" ? recorded.errorMessage : undefined,
       };
       // Before the `finally` below removes the staging workdir. Not after
       // an interrupt: a build grader can run for most of an hour, and
       // whoever interrupted is waiting.
       const graded =
         opts.gradeInPlace === true && !stopping()
-          ? await gradeInPlace(runDir, run, config)
+          ? await gradeInPlace(runDir, recorded, config)
           : undefined;
       return graded === undefined ? result : { ...result, ...graded };
     } finally {
@@ -364,23 +360,59 @@ function setupOf(test: Test): RunAgentOptions["setup"] {
 }
 
 /** A fold that refused the agent's output (say, a statelog holding two
- *  traces). The staging directory is kept when this is thrown. */
+ *  traces). */
 class FoldRefused extends Error {}
+
+type Fold = Omit<Parameters<typeof foldIntoRunDirectory>[0], "runDir">;
+
+/** Place the run's directory and return the run it records. When the fold
+ *  refuses what the agent wrote, that is an error run with no statelog, so
+ *  the test is recorded and the suite goes on. The caller keeps the staging
+ *  directory, which holds what the agent wrote. */
+function placeOrRecordRefusal(stagingDir: string, runDir: string, fold: Fold): AgentRun {
+  try {
+    placeRunDirectory(stagingDir, runDir, fold);
+    return fold.run;
+  } catch (err) {
+    if (!(err instanceof FoldRefused)) {
+      throw err;
+    }
+    const refused: AgentRun = {
+      ...fold.run,
+      status: "error",
+      errorMessage: err.message,
+      statelogPath: null,
+    };
+    placeRunDirectory(stagingDir, runDir, { ...fold, run: refused });
+    return refused;
+  }
+}
+
+/** What to add to a refusal when the statelog holds no trace under the id
+ *  the harness set, or "" when it holds one. */
+function foreignTraceHint(fold: Fold): string {
+  const statelogPath = fold.run.statelogPath;
+  const held = statelogPath === null ? [] : readTraces(statelogPath).traces;
+  const ids = held.map((trace) => trace.traceId);
+  if (ids.length === 0 || ids.includes(fold.traceId)) {
+    return "";
+  }
+  return (
+    ` The harness set trace id ${fold.traceId}, and the statelog holds ${ids.join(", ")}. ` +
+    "The usual cause is an agent that passes its own trace id instead of inheriting AGENCY_TRACE_ID."
+  );
+}
 
 /** Assemble a finished run's directory beside its staging directory, then
  *  rename it into place, so a run directory appears whole or not at all. */
-function placeRunDirectory(
-  stagingDir: string,
-  runDir: string,
-  fold: Omit<Parameters<typeof foldIntoRunDirectory>[0], "runDir">,
-): void {
+function placeRunDirectory(stagingDir: string, runDir: string, fold: Fold): void {
   const assembled = `${stagingDir}.rundir`;
   fs.rmSync(assembled, { recursive: true, force: true });
   try {
     foldIntoRunDirectory({ ...fold, runDir: assembled });
   } catch (err) {
     throw new FoldRefused(
-      `${err instanceof Error ? err.message : String(err)} The agent's files are kept at ${stagingDir} for diagnosis.`,
+      `${err instanceof Error ? err.message : String(err)}${foreignTraceHint(fold)} The agent's files are kept at ${stagingDir} for diagnosis.`,
     );
   }
   // With trials, the test's directory is the parent of its runs.

@@ -108,7 +108,7 @@ describe("runSuite", () => {
     expect(fs.readdirSync(result.runDir).sort()).toEqual(["a", "b"]);
   });
 
-  it("a statelog holding two traces fails the fold and keeps the staging directory", async () => {
+  it("a statelog holding two traces is one error run, and its staging directory is kept", async () => {
     const runsDir = path.join(proj, "runs");
     const runner = vi.fn(async (job: EvalRunnerJob) => {
       const lines = [
@@ -119,21 +119,61 @@ describe("runSuite", () => {
       return { ok: true as const };
     });
 
-    await expect(
-      runSuite(
-        {
-          agent: path.join(proj, "agent.agency"),
-          inputs: [{ id: "a", goal: "g", input: "first" }],
-          out: path.join(runsDir, "r-two-traces"),
-          config: {},
-          suite: { source: "inputs.json" },
-          perRun: { pipeOutput: false },
-        },
-        { runner },
-      ),
-    ).rejects.toThrow(/two traces|2 traces.*kept at/s);
+    const result = await runSuite(
+      {
+        agent: path.join(proj, "agent.agency"),
+        inputs: [{ id: "a", goal: "g", input: "first" }],
+        out: path.join(runsDir, "r-two-traces"),
+        config: {},
+        suite: { source: "inputs.json" },
+        perRun: { pipeOutput: false },
+      },
+      { runner },
+    );
 
+    expect(result.tests[0].status).toBe("error");
+    expect(result.tests[0].errorMessage).toMatch(/2 traces.*kept at/s);
     const staging = path.join(runsDir, "r-two-traces", ".staging", "a");
+    expect(fs.existsSync(path.join(staging, "agent", "statelog.jsonl"))).toBe(true);
+  });
+
+  it("a trace under an id the harness did not mint is one error run, and the next test runs", async () => {
+    const runsDir = path.join(proj, "runs");
+    const runner = vi.fn(async (job: EvalRunnerJob) => {
+      const lines =
+        job.kind === "file" && job.input === "first"
+          ? finishedTraceLines("other-trace", { output: "x" })
+          : traceFor(job, "done");
+      fs.writeFileSync(job.statelogPath, lines.join("\n") + "\n");
+      return { ok: true as const };
+    });
+
+    const result = await runSuite(
+      {
+        agent: path.join(proj, "agent.agency"),
+        inputs: [
+          { id: "a", goal: "g", input: "first" },
+          { id: "b", goal: "g", input: "second" },
+        ],
+        out: path.join(runsDir, "r-other-id"),
+        config: {},
+        perRun: { pipeOutput: false },
+      },
+      { runner },
+    );
+
+    const [first, second] = result.tests;
+    expect(second.status).toBe("success");
+    expect(first.status).toBe("error");
+    expect(first.errorMessage).toContain("other-trace");
+    expect(first.errorMessage).toContain(first.traceId);
+    expect(first.errorMessage).toContain("AGENCY_TRACE_ID");
+    const snapshot = readRunDirectory(first.runDir, quiet);
+    expect(snapshot.effectiveAnnotations[first.traceId].run).toMatchObject({
+      kind: "run",
+      ended: "error",
+    });
+    const staging = path.join(runsDir, "r-other-id", ".staging", "a");
     expect(fs.existsSync(path.join(staging, "agent", "statelog.jsonl"))).toBe(true);
   });
 

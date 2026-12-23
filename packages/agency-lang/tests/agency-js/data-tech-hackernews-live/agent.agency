@@ -1,9 +1,15 @@
 import { hnStories } from "std::data/tech/hackernews"
 
-node liveTop(): number {
+node liveTop(): string {
   handle {
-    const stories = hnStories("top", 3) catch []
-    return stories.length
+    const stories = hnStories("top", 3)
+    if (stories is failure(err)) {
+      return err
+    }
+    if (stories.value.length < 1) {
+      return "returned no items"
+    }
+    return "ok"
   } with (data) {
     if (data.effect == "std::hackernews") {
       return approve()

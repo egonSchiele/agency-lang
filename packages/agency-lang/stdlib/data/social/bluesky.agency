@@ -44,8 +44,8 @@ import { format } from "std::date"
 
 effect std::bluesky { op: string, query: string, since: number, limit: number }
 
-static const BSKY_BASE = "https://public.api.bsky.app/xrpc"
-static const BSKY_DOMAINS = ["public.api.bsky.app"]
+static const BSKY_BASE = "https://api.bsky.app/xrpc"
+static const BSKY_DOMAINS = ["api.bsky.app"]
 
 /** Result ordering for `bskySearch`. */
 export type BskySort = "latest" | "top"

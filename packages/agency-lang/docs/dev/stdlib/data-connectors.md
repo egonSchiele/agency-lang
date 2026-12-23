@@ -66,8 +66,8 @@ order:
 3. **Constants** pinning the base URL and allowed domains:
 
    ```
-   static const BSKY_BASE = "https://public.api.bsky.app/xrpc"
-   static const BSKY_DOMAINS = ["public.api.bsky.app"]
+   static const BSKY_BASE = "https://api.bsky.app/xrpc"
+   static const BSKY_DOMAINS = ["api.bsky.app"]
    ```
 
    The domains list goes to `fetchJSON`'s `allowedDomains`, which enforces it
@@ -243,7 +243,10 @@ direct testing. Two patterns to know:
   `AGENCY_LIVE_TESTS` (a vacuous pass by default, so ordinary CI never hits
   the network). The weekly `live-api-tests.yml` workflow runs them all with
   the gate set and files a tracking issue on failure — every connector
-  should ship one so shape drift gets noticed within a week.
+  should ship one so shape drift gets noticed within a week. The node
+  returns `"ok"`, or the connector's failure message, and
+  `tests/agency-js/liveResult.mjs` writes that message into the result, so
+  the fixture diff in the CI log names the cause.
 
 ## Updating an existing connector
 

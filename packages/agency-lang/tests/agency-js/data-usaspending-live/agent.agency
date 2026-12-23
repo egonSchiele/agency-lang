@@ -1,21 +1,24 @@
 import { usaspendingAwards, usaspendingAward } from "std::data/usaspending"
 
-// Real drift check: search, then drill into the first result's detail — returns awards.length only if
+// Real drift check: search, then drill into the first result's detail. Returns "ok" only if
 // BOTH the search returned awards AND the detail parsed a recipient, so drift in either shape shows.
-node liveCheck(): number {
+node liveCheck(): string {
   handle {
-    const awards = usaspendingAwards(recipient: "Lockheed Martin", limit: 3) catch []
-    if (awards.length == 0) {
-      return 0
+    const awards = usaspendingAwards(recipient: "Lockheed Martin", limit: 3)
+    if (awards is failure(err)) {
+      return err
     }
-    const detailR = usaspendingAward(awards[0].generatedId)
+    if (awards.value.length < 1) {
+      return "returned no items"
+    }
+    const detailR = usaspendingAward(awards.value[0].generatedId)
     if (detailR is failure(e)) {
-      return 0
+      return e
     }
     if (detailR.value.recipient == "") {
-      return 0
+      return "the award detail has no recipient"
     }
-    return awards.length
+    return "ok"
   } with (data) {
     if (data.effect == "std::usaspending") {
       return approve()

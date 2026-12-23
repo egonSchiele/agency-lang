@@ -23,7 +23,7 @@
       ],
       "fetchMocks": [
         {
-          "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
+          "url": "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
           "return": {
             "posts": [
               {
@@ -84,7 +84,7 @@
           "return": { "posts": [{ "uri": "at://did:plc:x/app.bsky.feed.post/1", "author": { "did": "did:plc:x", "handle": "h.bsky.social" }, "record": { "text": "with-since" } }] }
         },
         {
-          "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
+          "url": "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
           "return": { "posts": [{ "uri": "at://did:plc:x/app.bsky.feed.post/2", "author": { "did": "did:plc:x", "handle": "h.bsky.social" }, "record": { "text": "no-since" } }] }
         }
       ]
@@ -104,7 +104,7 @@
           "return": { "posts": [{ "uri": "at://did:plc:x/app.bsky.feed.post/1", "author": { "did": "did:plc:x", "handle": "h.bsky.social" }, "record": { "text": "with-since" } }] }
         },
         {
-          "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
+          "url": "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
           "return": { "posts": [{ "uri": "at://did:plc:x/app.bsky.feed.post/2", "author": { "did": "did:plc:x", "handle": "h.bsky.social" }, "record": { "text": "no-since" } }] }
         }
       ]
@@ -120,7 +120,7 @@
       ],
       "fetchMocks": [
         {
-          "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
+          "url": "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts*",
           "return": { "records": [] }
         }
       ]
@@ -136,7 +136,7 @@
       ],
       "fetchMocks": [
         {
-          "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed*",
+          "url": "https://api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed*",
           "return": {
             "feed": [
               {
@@ -169,7 +169,7 @@
       ],
       "fetchMocks": [
         {
-          "url": "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile*",
+          "url": "https://api.bsky.app/xrpc/app.bsky.actor.getProfile*",
           "return": {
             "did": "did:plc:aaa",
             "handle": "alice.bsky.social",

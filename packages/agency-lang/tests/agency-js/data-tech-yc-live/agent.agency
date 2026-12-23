@@ -1,9 +1,15 @@
 import { ycBatch } from "std::data/tech/yc"
 
-node liveBatch(): number {
+node liveBatch(): string {
   handle {
-    const companies = ycBatch("Winter 2012") catch []
-    return companies.length
+    const companies = ycBatch("Winter 2012")
+    if (companies is failure(err)) {
+      return err
+    }
+    if (companies.value.length < 1) {
+      return "returned no items"
+    }
+    return "ok"
   } with (data) {
     if (data.effect == "std::yc") {
       return approve()

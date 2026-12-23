@@ -1,9 +1,15 @@
 import { littlesisSearch } from "std::data/people/littlesis"
 
-node liveSearch(): number {
+node liveSearch(): string {
   handle {
-    const hits = littlesisSearch("Andreessen Horowitz") catch []
-    return hits.length
+    const hits = littlesisSearch("Andreessen Horowitz")
+    if (hits is failure(err)) {
+      return err
+    }
+    if (hits.value.length < 1) {
+      return "returned no items"
+    }
+    return "ok"
   } with (data) {
     // Approve BOTH effects. std::littlesis is the connector's own gate; std::http::fetchJSON still
     // reaches this outer handler (the connector's internal approve only suppresses the prompt for

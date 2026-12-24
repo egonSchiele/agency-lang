@@ -2,16 +2,14 @@
 // parent's servers, with its parent's keys, and carry only what it holds. See
 // "Holding a child's model calls" in docs/dev/runtime/subprocess-ipc.md.
 //
-// Both servers are made here, on 127.0.0.1, and every key is a fake one for
-// the openai-compat provider. No real key is ever used.
+// Both servers are made here, on 127.0.0.1, and every key is a fake one, set
+// here or in environment.js. No real key is ever used.
+import "./environment.js";
 import { runChild, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
 import { createServer } from "http";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-
-// smoltalk posts its log only when this is set.
-process.env.STATELOG_SMOLTALK_API_KEY = "fake-log-key";
 
 const PICTURE = "the-private-picture";
 const PICTURE_SENT = Buffer.from(PICTURE).toString("base64");
@@ -111,6 +109,9 @@ const ways = [
   "server",
   "serverForLater",
   "serverAfterAPause",
+  "serverBySetEnv",
+  "sdkServerBySetEnv",
+  "keyBySetEnv",
   "key",
   "log",
   "embed",

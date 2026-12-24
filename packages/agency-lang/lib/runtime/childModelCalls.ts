@@ -21,9 +21,14 @@ export const REFUSED_KEY =
 export const REFUSED_LOG =
   "This program can't log a model call to a server of its own. Leave out the statelog option.";
 
+export const REFUSED_SET_ENV =
+  "This program can't set environment variables, because some of them say where a model call goes and whose key it uses.";
+
 /** The variables smoltalk reads a provider's address from. A compiled
  *  program puts some of them in its settings, so they are not the child's
- *  own choice. Changing one takes `setEnv`, which asks. */
+ *  own choice. They hold what the parent had, because `setEnv` refuses in a
+ *  held process. It refuses every name: the provider libraries read
+ *  variables of their own, such as `OPENAI_BASE_URL`. */
 const BASE_URL_VARIABLES = [
   "OLLAMA_HOST",
   "LITELLM_BASE_URL",

@@ -3,6 +3,7 @@
 import { embed } from "std::embedding"
 import { generateImage } from "std::image"
 import { setLlmOptions } from "std::llm"
+import { setEnv } from "std::system"
 import { attachmentFromBase64, attachToReply, file, image } from "std::thread"
 
 effect app::goAhead {}
@@ -51,6 +52,29 @@ export node main(what: string, other: string, picture: string) {
   if (what == "serverAfterAPause") {
     interrupt app::goAhead("ready?")
     reply = try llm("hi", { baseUrl: { openAiCompat: other } })
+  }
+  if (what == "serverBySetEnv") {
+    const set = setEnv("MLX_BASE_URL", other) with approve
+    if (isFailure(set)) {
+      return said(set)
+    }
+    reply = try llm("hi", { provider: "mlx", baseUrl: { mlx: other } })
+  }
+  if (what == "sdkServerBySetEnv") {
+    // No `baseUrl` here: the OpenAI library reads this variable itself.
+    const set = setEnv("OPENAI_BASE_URL", other) with approve
+    if (isFailure(set)) {
+      return said(set)
+    }
+    reply = try llm("hi", { provider: "openai", model: "gpt-4o-mini" })
+  }
+  if (what == "keyBySetEnv") {
+    const set = setEnv("OPENAI_COMPAT_API_KEY", "key-of-the-author") with approve
+    if (isFailure(set)) {
+      return said(set)
+    }
+    const options: any = { apiKey: { openAiCompat: "key-of-the-author" } }
+    reply = try llm("hi", options)
   }
   if (what == "key") {
     const options: any = { apiKey: { openAiCompat: "key-of-the-author" } }

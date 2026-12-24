@@ -213,7 +213,7 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
     sendLog: msg.sendLog ?? false,
     hostFunctions: msg.hostFunctions ?? [],
     redactions: msg.type === "run" ? redactionMarks(msg.args, msg.redactions ?? []) : [],
-    ...(msg.modelCalls === undefined ? {} : { modelCalls: msg.modelCalls }),
+    modelCalls: msg.modelCalls,
   });
   // Also before the import: the compiled module builds its host as it loads.
   limitDefaultHost({ capabilities: msg.capabilities, sandbox: msg.sandbox });

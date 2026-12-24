@@ -1532,7 +1532,7 @@ async function invokeSubprocess(args: {
         capabilities: args.ctx.host.capabilities,
         sandbox: shellSandboxOf(args.ctx.host),
         redactions: argRedactions(args.nodeArgs, args.branchRun.globals),
-        ...(args.modelCalls === undefined ? {} : { modelCalls: args.modelCalls }),
+        modelCalls: args.modelCalls,
       },
     });
     const outcome = await runSubprocessSession({

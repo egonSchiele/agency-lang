@@ -275,6 +275,8 @@ The bootstrap hands the first two to `limitDefaultHost` (`lib/host/node/default.
 
 The check is `restrictModelCalls` in `lib/runtime/childModelCalls.ts`. It wraps the client that `ctx.llmClient` returns, so it covers `llm`, `embed`, `generateImage`, `transcribe`, `speak`, decision calls, and a client set with `setLLMClient`. `attachToReply` reads a path before any model call, so it checks for itself. `file()`, `image()`, `embed(baseUrl:)` and `generateImage(baseUrl:)` refuse before they ask, so nobody approves a call that then fails.
 
+`setEnv` fails in a held child, for every name and before it asks. The check compares a call's `baseUrl` and `apiKey` with the environment, so a child that could change a variable could allow its own server. The provider libraries also read variables that never pass through a call's settings, such as `OPENAI_BASE_URL`, and a list of those would go out of date.
+
 The parent sends its servers and keys on the instruction's identity (`modelCalls`), rebuilt for every `run` and `resume`. A held child hands on the limits it was given, and not its own settings, so a grandchild never has more. The checkpoint of the parent carries the setting, as it does for `unansweredChildInterrupts`, so a resume can turn it on and never off.
 
 It limits where a call goes, not what the provider does with it. A provider's own tools still run: `hostedTools`, or a remote MCP server named in `rawAttributes`, can contact other servers from the provider's side.

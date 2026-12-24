@@ -263,6 +263,10 @@ Set `restrictChildModelCalls` as well when you run code you do not trust:
 
 A child's model calls then use only your servers and your API keys. They can carry only data the child already holds, so `file("./report.pdf")` and `image("https://…")` fail. The child reads the file with `readBinary`, which asks, and attaches the result with `attachmentFromBase64`. A call that breaks these rules fails, and nobody is asked. A child's own children are held to them too.
 
+`setEnv` always fails in such a child. Some environment variables say where a model call goes. For example, the OpenAI library reads `OPENAI_BASE_URL`.
+
+Set both options, as above. `restrictChildModelCalls` covers model calls only, and with `"pass"` a child can still approve its own `fetch`.
+
 This limits where a call goes. It does not limit what a model provider does with it, such as a web search the provider runs.
 
 `unansweredChildInterrupts` and `restrictChildModelCalls` cover child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.

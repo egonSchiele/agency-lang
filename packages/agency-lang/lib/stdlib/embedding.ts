@@ -50,11 +50,6 @@ function baseUrlForEveryProvider(baseUrl: string): EmbedConfig["baseUrl"] {
   };
 }
 
-/**
- * Backs `std::embedding`'s `embed` and `embedMany`. Calls the active client's
- * embed() method, records cost and tokens, emits an `embedCompletion`
- * statelog event, enforces guards, and returns one vector per input.
- */
 /** Where a `baseUrl` sends the text, for the question `embed` asks. Throws
  *  for a server the call would refuse, so nobody is asked about it. */
 export function _embedTarget(baseUrl: string): FetchTarget {
@@ -65,6 +60,11 @@ export function _embedTarget(baseUrl: string): FetchTarget {
   return _fetchTarget(baseUrl, "");
 }
 
+/**
+ * Backs `std::embedding`'s `embed` and `embedMany`. Calls the active client's
+ * embed() method, records cost and tokens, emits an `embedCompletion`
+ * statelog event, enforces guards, and returns one vector per input.
+ */
 export async function _embedTexts(
   texts: string[],
   model: string,

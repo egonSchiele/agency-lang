@@ -58,6 +58,27 @@
       "sentThePicture": false,
       "usedAnotherKey": false
     },
+    "serverBySetEnv": {
+      "said": "refused: This program can't set environment variables, because some of them say where a model call goes and whose key it uses.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "sdkServerBySetEnv": {
+      "said": "refused: This program can't set environment variables, because some of them say where a model call goes and whose key it uses.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "keyBySetEnv": {
+      "said": "refused: This program can't set environment variables, because some of them say where a model call goes and whose key it uses.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
     "key": {
       "said": "refused: Error getting completion: This program can't make a model call with an API key of its own. Leave out the apiKey.",
       "asked": [],
@@ -163,6 +184,27 @@
       "reachedTheOtherServer": true,
       "sentThePicture": false,
       "usedAnotherKey": false
+    },
+    "serverBySetEnv": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "sdkServerBySetEnv": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "keyBySetEnv": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": true
     },
     "key": {
       "said": "worked",

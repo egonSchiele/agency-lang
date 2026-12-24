@@ -59,7 +59,7 @@ If the interrupt is rejected, `llm()` returns a failure and sends nothing. The f
 
 A path that names a symlink, or a file that does not exist, is a failure too. This stops a link in a folder you approved from sending a file outside it.
 
-These interrupts come from `image`, `file`, and `audio`. An attachment you write out by hand, as an object with `source: { kind: "path", path: … }`, raises nothing.
+These interrupts come from `image`, `file`, and `audio`. An attachment you write out by hand, as an object with `source: { kind: "path", path: … }`, raises nothing. When you run code you do not trust, set [`restrictChildModelCalls`](/guide/handlers#code-you-run-in-a-child-process), which refuses one.
 
 `attachmentFromBase64(data, mimeType)` makes an image or a file from data alone. It raises nothing. Use it for a top-level constant, and in a program compiled for the browser, which has no files for `image()` to read.
 

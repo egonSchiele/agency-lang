@@ -35,7 +35,7 @@
     "prepublishOnly": "tsc"
   },
   "peerDependencies": {
-    "agency-lang": ">=0.52.0"
+    "agency-lang": ">=0.52.1"
   },
   "dependencies": {
     "cmake-js": "^7.3.0",

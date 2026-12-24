@@ -11,6 +11,12 @@ import type { ModelName } from "./lockfile.js";
 import { modelStatus } from "./modelStore.js";
 import { encodeWav } from "./wav.js";
 
+export type { DownloadEvent } from "agency-lang/stdlib-lib/hubDownload.js";
+export type { ModelName } from "./lockfile.js";
+export { downloadModel, modelStatus } from "./modelStore.js";
+export type { DownloadModelOptions, ModelStatus } from "./modelStore.js";
+export { ModelDownloadError, type DownloadProblem } from "./pinnedDownload.js";
+
 export type SpeakRequest = {
   text: string;
   outputFile: string;

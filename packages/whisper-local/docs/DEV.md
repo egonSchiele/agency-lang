@@ -15,8 +15,8 @@ changes to the package.
              ▼
 ╭──────────────────────────╮     ╭──────────────────────────╮
 │      index.agency        │────▶│    transcribe.ts (TS)    │
-│  (one-line passthrough)  │     │ - decodeToPcm (ffmpeg.ts)│
-╰──────────────────────────╯     │ - ensureModel (modelMgr) │
+│  (asks, then calls TS)   │     │ - decodeToPcm (ffmpeg.ts)│
+╰──────────────────────────╯     │ - missingFiles (modelMgr)│
                                   │ - per-path handle cache  │
                                   ╰────────────┬─────────────╯
                                                │
@@ -37,11 +37,11 @@ changes to the package.
 Three layers, each with a clear single responsibility:
 
 1. **Agency wrapper (`index.agency`).** Public surface for Agency callers.
-   Intentionally a one-line passthrough so the type signature, defaults, and
-   docstring live in one place.
+   It raises `whisper::download` when a file is missing, and calls the
+   functions in `src/agency.ts`. See §8.
 
 2. **TypeScript orchestrator (`src/`).** Resolves model paths, downloads
-   missing models with SHA verification, decodes audio to 16 kHz mono float
+   models and checks their hashes, decodes audio to 16 kHz mono float
    PCM, and calls into the addon. A WAV file already in that format is read
    directly; `ffmpeg` decodes the rest. Caches addon
    handles by model path so subsequent calls don't re-load weights.
@@ -72,20 +72,23 @@ agency-whisper build`. Rationale:
   - Build failures (missing cmake / ffmpeg / Xcode CLT) shouldn't break
     unrelated `pnpm install` runs in the monorepo and CI.
 
-**Models are downloaded over HTTPS only.** The `downloadModel` function
-refuses non-HTTPS URLs (with a localhost exception for tests). This is
-defense in depth on top of SHA-256 verification.
+**Nothing is downloaded without a yes.** `index.agency` raises
+`whisper::download` first. The TypeScript `transcribe` has no way to ask, so
+it never downloads. A TypeScript caller calls `downloadModel` itself.
+
+**Models are downloaded over HTTPS only.** agency-lang's downloader refuses
+a plain HTTP address, except when a test passes `allowHttp`. This is defense
+in depth on top of SHA-256 verification.
 
 **Models are SHA-256 verified against a committed lockfile.**
 `models.lock.json` contains `{ url, sha256, sizeBytes }` per model, with URLs
 pinned to a specific HuggingFace commit SHA so the bytes can never change
-under us. Downloads stream into `<dest>.partial`, hash as we go, and
-atomically `rename` only after the SHA matches. Mismatches delete the partial
-and throw with a clear message.
+under us. A download goes into a working folder, and is moved into place only
+after its hash matches. A file with the wrong hash is deleted. See §4.
 
 **Manually-placed models are trusted.** If `~/.agency/models/whisper/ggml-X.bin`
-exists, we use it as-is — no re-hashing on every load (which would add
-seconds to every cold start for large models). Users who pre-stage models
+exists at its pinned size, we use it as-is — no re-hashing on every load (which
+would add seconds to every cold start for large models). Users who pre-stage models
 from a non-HuggingFace source can run `agency-whisper verify <name>` to
 confirm against the lockfile. This is a deliberate convenience tradeoff:
 the alternative (hash-on-every-load) is too slow.
@@ -142,11 +145,42 @@ prevents each one.
   happen given the Persistent ref) — leaking the ctx is preferable to a
   use-after-free.
 
-- **`std::mutex mu_` on `WhisperModel`.** `TranscribeWorker::Execute()`
-  takes a `std::lock_guard` on this mutex before calling `whisper_full`.
-  Two concurrent transcribe calls serialize cleanly. Callers who want
+- **`std::timed_mutex mu_` on `WhisperModel`.** `TranscribeWorker::Execute()`
+  locks this mutex before calling `whisper_full`.
+  Two concurrent transcribe calls serialize cleanly. It is a timed mutex so
+  that a call waiting for its turn can check for a stop every 20 ms. Callers who want
   concurrency should create separate `WhisperModel` instances (one per
   thread of work).
+
+### Stopping a transcription
+
+`transcribe(pcm, opts)` takes an `onStart` option. The addon calls it once,
+before the work is queued, with a function that stops this transcription:
+
+```ts
+const done = model.transcribe(pcm, { onStart: (stop) => { stopWhisper = stop; } });
+stopWhisper();
+await done; // rejects with "transcription stopped"
+```
+
+- The stop function only sets a flag, a `std::atomic<bool>`. It never touches
+  the context. The worker ends on its own thread, drops its lock and its
+  `inflight_` count as usual, and then the promise settles.
+- The worker and the stop function share the flag through a
+  `std::shared_ptr`. Calling `stop` after the transcription has ended, or
+  after `model.free()`, is harmless.
+- whisper.cpp reads the flag through `params.abort_callback`, after each run
+  of the encoder and each run of the decoder. The context keeps no pointer to
+  the flag once `whisper_full` returns.
+- A stop therefore waits for the run in progress. One encoder run covers 30
+  seconds of sound. On an Apple Silicon GPU, `large-v3` was never slower to
+  stop than 0.7 seconds. On a CPU it can take several seconds.
+- Voice detection inside `whisper_full` doesn't check the flag. It takes a
+  small part of the whole run.
+
+`transcribe.ts` waits for the promise before it frees a model that isn't in
+the cache. Don't race the promise against the signal: the caller would then
+free a context that Whisper is still using, or be told "busy".
 
 ### PCM ownership
 
@@ -200,6 +234,15 @@ A threshold of 0.3 lets a loud mains hum through as speech, and Whisper then
 writes words for it. Try a change on noise as well as on speech.
 `integration.test.ts` checks a soft first word and a short word.
 
+### Ending a worker thread
+
+Node waits for a running transcription when its worker thread is ended, and
+then tells the addon that the work is done. JavaScript can't run any more at
+that point, so the promise can't settle. By default node-addon-api ends the
+whole program there. `NODE_API_SWALLOW_UNTHROWABLE_EXCEPTIONS` in
+`CMakeLists.txt` turns that off. Errors that JavaScript can still receive are
+not affected.
+
 ### Errors in `Execute()`
 
 `Napi::AsyncWorker::Execute()` runs off the JS thread. C++ `throw` there is
@@ -240,22 +283,61 @@ URLs are pinned to a HuggingFace commit SHA, not `main`, so the byte
 contents can never change under us. The current commit at vendoring time
 was `5359861c739e955e79d9a303bcbc70fb988958b1` (Oct 2024).
 
-`downloadModel(entry, dest)`:
-1. Refuses non-HTTPS URLs (localhost exception for tests).
-2. Streams `fetch(entry.url)` into `<dest>.partial` while computing SHA-256
-   incrementally.
-3. After the stream completes, compares the SHA. On mismatch: delete the
-   partial and throw.
-4. On success: atomically `rename(<dest>.partial, <dest>)`.
+`modelStatus` and `downloadModel` are the public API. Both work on the list
+from `neededFiles`: the voice-detection file, then the Whisper model. A file
+is installed when it has its pinned size. Nothing hashes a file that is
+already there, except `agency-whisper verify`.
 
-This ordering means if the process dies mid-download, the next run sees no
-stale `.bin` file and just re-downloads. The `.partial` cleanup at the
-start of `downloadModel` handles leftovers from a prior crashed attempt.
+### How a download works
 
-`ensureModel(name)` and `ensureVadModel()` are the public API. Both go
-through `ensureFile`, which checks if the file is already on disk and skips
-the download if so. Files that are present are trusted
-without re-hashing — if you want to verify, run `agency-whisper verify`.
+`downloadPinned` in `src/pinnedDownload.ts` does it, on top of agency-lang's
+`downloadHubSnapshot`. This is what the models folder holds on the way:
+
+```
+ggml-base.en.bin.download.my-mac.4242-0.<uuid>/   a download running on my-mac, in process 4242, thread 0
+ggml-base.en.bin.download/                        one that stopped, waiting to be carried on
+ggml-base.en.bin                                  the finished model
+```
+
+1. Each call makes a working folder of its own. When a stopped download is
+   there, the call renames that folder to its own name and carries on in it.
+   A rename succeeds for one caller only, so two downloads never share a
+   folder.
+2. `downloadHubSnapshot` fetches the file in chunks of 4 MB, eight at a time,
+   and checks its hash.
+3. `rename` moves the finished file into place.
+4. A cancelled or failed download goes back to `<file>.download`. After a full
+   disk or a wrong hash, the folder is deleted.
+
+**Don't let two downloads share a folder.** `downloadHubSnapshot` can't
+handle it. Two that start close together damage each other's file, and one of
+them can still report success.
+
+**A folder can keep its working name**, when a process is killed or something
+else is already called `<file>.download`. The next download takes it over when
+nothing can still be using it:
+
+- The process in its name has ended, on this host. The name of the host is
+  there because a process ID means nothing on another one.
+- Or nothing in the folder has changed for an hour. That covers another host,
+  and a process ID that a new process has been given. A running download is
+  never quiet for that long.
+
+Two containers that share a models folder and have the same host name can
+still take each other's download. The one that loses its folder fails, and
+nothing with a wrong hash is ever installed.
+
+**Everything else beside the model belongs to someone else.** A browser keeps
+its own half of a file in `<file>.download`, for one. The code claims or
+deletes a working folder only when its name has the whole form above, and
+`<file>.download` only when it is a folder with `.agency-model.json` in it.
+
+**The chunk size and the `.download` suffix go together.** The downloader
+records which chunks it has by number, and not how big they are. Change
+`PARTIAL_SUFFIX` whenever you change `CHUNK_BYTES`.
+
+**Kokoro has a copy of `pinnedDownload.ts`.** Neither package can depend on
+the other. A test in each package fails when the two differ.
 
 ### Populating the lockfile
 
@@ -286,12 +368,6 @@ release (e.g. a hypothetical `large-v4`):
    guards against a compromised mirror).
 4. Add the model name to `KNOWN_MODELS` in `src/types.ts`.
 5. Add a row to the Models table in `README.md`.
-
-`ensureModel` retains a defensive guard: any lockfile entry with
-`sha256: "0".repeat(64)` is rejected with a clear "lockfile not populated
-yet" message. This is unreachable in shipped code today (every
-`KNOWN_MODELS` entry has a real hash) but stays as belt-and-suspenders
-against a future regression.
 
 ## 5. Vendoring procedure
 
@@ -456,15 +532,22 @@ input.
 
 ## 8. The Agency wrapper conventions
 
-`index.agency` is a one-line passthrough wrapper around `transcribeImpl`
-from `dist/src/transcribe.js`. The Agency-side type signature, default
-values, and docstring all live in `index.agency`; the actual logic lives
-in TypeScript.
+`index.agency` holds the Agency-side type signatures, default values and
+docstrings. The logic lives in TypeScript, in `src/agency.ts`.
 
-**No `interrupt`** in the wrapper. Transcription is purely local and
-fast (typically a few seconds, even for large files), so we don't need a
-human-in-the-loop gate. If a user wants cancellation, they can wrap the
-call themselves with their own interrupt logic.
+**One interrupt, `whisper::download`.** `transcribe` and `download` raise it
+when a file is missing, and call `_download` on the next line. Approval
+resumes on that line, so nothing is fetched before a yes. Its fields are the
+same as those of `kokoro::download`. It carries `dir` because a model can set
+the `modelsDir` argument, and a handler may want to keep downloads in one
+folder. Transcribing itself raises nothing, because it is local and writes no
+file.
+
+`_checkFilepath` runs before the question, so nobody approves a download for
+a call that can't work. It also checks that the file is there.
+
+**Cancelling.** `_download` and `_transcribe` read the abort signal from the
+run, so cancelling a run stops either one.
 
 **The `pkg::` import** (`import { transcribe } from
 "pkg::@agency-lang/whisper-local"`) is resolved by agency-lang's
@@ -475,20 +558,24 @@ call themselves with their own interrupt logic.
 
 | Test file | Layer | What it covers |
 |-----------|-------|----------------|
-| `tests/modelManager.test.ts` | Pure JS | Path resolution, lockfile parsing, SHA computation, download with hash verification, atomic rename, HTTPS-only enforcement, partial cleanup |
-| `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn` and `whisperWav.ts`. |
+| `tests/modelManager.test.ts` | Pure JS | Path resolution, lockfile parsing, SHA computation, and which files count as installed |
+| `tests/download.test.ts` | Real downloader, local server | Progress, cancelling, resuming, a lost connection, a wrong hash, a full disk, two downloads at once, and leaving other people's files alone. `tests/fakeHub.ts` is the server. |
+| `tests/ask.test.ts` | Agency | Runs `tests/agency/ask.agency` with the agency CLI, and checks what `whisper::download` asks. Needs `make` first. |
+| `tests/addon-memory.test.ts` | Native addon | Freeing, garbage collection, option checks, stopping, and ending a worker thread. Skipped unless the addon is built and `tiny.en` is on disk. |
+| `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, cancelling, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn` and `whisperWav.ts`. |
 | `tests/whisperWav.test.ts` | Pure JS, real files | WAV files read directly give the same samples as ffmpeg, cut-off ones included, and need no ffmpeg on PATH. Other formats and unreadable headers go to ffmpeg. |
-| `tests/transcribe.test.ts` | Orchestration | Joins segments, forwards arguments, caches handles, rejects empty filepath. Mocks the addon, modelManager, and ffmpeg. |
-| `tests/integration.test.ts` | End-to-end | Real model download, real ffmpeg decode, real native addon transcription. Also a soft word and a short word next to a silence, and the style of an example. Gated `AGENCY_RUN_SLOW=1`. Uses `tests/fixtures/hello.wav`. |
+| `tests/transcribe.test.ts` | Orchestration | Joins segments, forwards arguments, caches handles, rejects an empty filepath or a missing model, stops when aborted. Mocks the addon and ffmpeg. |
+| `tests/integration.test.ts` | End-to-end | Real model, real ffmpeg decode, real native addon transcription. Also a soft word and a short word next to a silence, and the style of an example. Gated `AGENCY_RUN_SLOW=1`. Uses `tests/fixtures/hello.wav`. |
 
 **What is intentionally NOT tested:**
-- The C++ addon directly (no C++ test harness; covered by integration
-  test instead).
-- The agency-js wrapper via a stub-injection harness — the project doesn't
-  have one, and the wrapper is a one-line passthrough. See
-  `tests/agency-js/README.md`.
-- Concurrent transcribe calls on the same model — would need a stress
-  test, and the mutex behavior is correct by construction.
+- The C++ code on its own. There is no C++ test harness, so the tests reach
+  it through the addon.
+- A disk that is really full. `download.test.ts` makes the write fail with
+  `ENOSPC` instead.
+
+**Before you commit, run `pnpm run build:ts`.** `ask.test.ts` compiles
+`index.agency` from a temp folder and leaves a path from your machine in
+`index.js`.
 
 ## 10. The CI workflow
 
@@ -547,11 +634,6 @@ Surfaced during initial implementation:
 
 - **Brace expansion (`rm -rf foo/{a,b,c}`) is not POSIX.** The cleanup
   steps in CI and Task 16 use three explicit `rm` commands instead.
-
-- **The agency-lang test harness for `tests/agency-js/` compiles and runs
-  `.agency` files via the agency CLI; there is no `runAgency`-style mock
-  injection harness.** The plan's sketch was hypothetical. The wrapper is
-  a one-liner so the existing JS tests fully cover its behavior.
 
 - **`pnpm install` succeeds quickly even on systems without cmake/ffmpeg**
   because we have no install hook. This is the security feature of "no

@@ -49,3 +49,7 @@ execute_process(
 string(REGEX REPLACE "\"" "" NODE_ADDON_API_DIR ${NODE_ADDON_API_DIR})
 target_include_directories(${PROJECT_NAME} PRIVATE ${NODE_ADDON_API_DIR})
 add_definitions(-DNAPI_VERSION=8)
+# Without this, ending a worker thread during a transcription ends the whole
+# program: the result has nowhere to go, and node-addon-api makes that fatal.
+# It changes nothing for errors that JavaScript can still receive.
+add_definitions(-DNODE_API_SWALLOW_UNTHROWABLE_EXCEPTIONS)

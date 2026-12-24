@@ -12,9 +12,10 @@ The code map, and the things that are easy to break.
 | `src/audioFormat.ts` | The three formats, and `resolveFormat`, which picks one from the argument or the extension |
 | `src/ffmpeg.ts` | `encodeWithFfmpeg`, which turns WAV bytes into mp3 or m4a through an `ffmpeg` process, and `assertFfmpegAvailable` |
 | `src/kokoroModel.ts` | Loading the model, keeping one loaded, running calls one at a time, synthesizing a sentence at a time |
-| `src/textChunks.ts` | `sentenceWindows` and `splitToFit`, which cut text into pieces that kokoro-js and the model can handle |
+| `src/textChunks.ts` | `sentenceWindows` and `splitToFit`, which cut text into pieces that kokoro-js and the model can handle. `joinClosers`, `blankWordlessLines` and `hasWords`, which fix what kokoro-js's splitter gets wrong |
 | `src/wav.ts` | `toPcm16` and `encodeWav`, 16-bit PCM |
 | `src/modelStore.ts` | `resolveModelsDir`, whether a model is installed, and downloading one |
+| `src/pinnedDownload.ts` | The working folder of a download, and `ModelDownloadError`. whisper-local has the same file |
 | `src/lockfile.ts` | The pinned lockfile, and the download snapshot for a model |
 | `src/argumentChecks.ts` | The checks that run before any interrupt |
 | `src/voices.ts` | The voice table |
@@ -41,7 +42,7 @@ wav is written by `encodeWav`. mp3 and m4a go through `encodeWithFfmpeg`: the WA
 
 `resolveModelsDir(override)` decides: the `modelsDir` argument when it is a non-empty string, then `AGENCY_KOKORO_MODELS_DIR`, then `~/.agency/models/kokoro`. Every function below it takes the resolved directory as a parameter, so nothing reads the environment except `resolveModelsDir`. The CLI passes `resolveModelsDir(null)`.
 
-## Five problems in kokoro-js 1.2.1
+## Six problems in kokoro-js 1.2.1
 
 `kokoro-js` is pinned exactly, because the code below depends on how 1.2.1 behaves.
 
@@ -50,6 +51,9 @@ wav is written by `encodeWav`. mp3 and m4a go through `encodeWithFfmpeg`: the WA
 3. **`RawAudio.save()` writes float samples.** `encodeWav` writes 16-bit PCM instead.
 4. **Importing kokoro-js adds process listeners.** phonemizer's WebAssembly build adds `uncaughtException` and `unhandledRejection` listeners that rethrow. They crash a host program that handles those events itself. `kokoroModel.ts` imports `listenersBefore.js`, then kokoro-js, then `listenersAfter.js`, which removes whatever was added. Keep that order, and keep `kokoroModel.ts` the only module that imports kokoro-js. `tests/kokoroModel.test.ts` fails if a listener survives.
 5. **`TextSplitterStream` is slow on long text.** Its work grows with the square of the text it holds. `sentenceWindows` cuts text between sentences into windows of at most 1,000 characters, and `textPieces` gives each window its own splitter. `tests/kokoroModel.test.ts` fails if splitting a long run of punctuation takes more than a few seconds.
+6. **`TextSplitterStream` cuts before some closing marks.** It doesn't know curly quotes, so it splits `“What?!” she said.` into `“What?!` and `” she said.` `joinClosers` puts a piece that starts with a closing mark back on the piece before it. A curly quote or a bracket counts as closing unless a letter or digit follows it, as in `’Twas late.` A straight quote may also open a sentence, as in `"...what?" he said.` So it counts only when a space, the end of the text, a comma, a colon, a semicolon or a full stop follows it.
+
+The model makes a noise for text with no letters or digits. `blankWordlessLines` empties a line such as `* * *` before the splitter can put it at the start of the next sentence. `textPieces` then drops any piece that has no words, and `synthesize` returns silence when none are left.
 
 ## Memory
 
@@ -61,6 +65,16 @@ Each model has its own directory: `<modelsDir>/<model>/onnx-community/Kokoro-82M
 
 `downloadHubSnapshot` from agency-lang does the download, from a snapshot built from `models.lock.json`. It never asks the Hub for the file list. Every lockfile entry has a `sha256`, so the downloader hashes every file, including the small JSON files.
 
+`downloadPinned` in `src/pinnedDownload.ts` gives each download a working folder of its own, beside the model's folder:
+
+```
+Kokoro-82M-v1.0-ONNX.download.my-mac.4242-0.<uuid>/   a download running on my-mac, in process 4242, thread 0
+Kokoro-82M-v1.0-ONNX.download/                        one that stopped, waiting to be carried on
+Kokoro-82M-v1.0-ONNX/                                 the finished model
+```
+
+`downloadSnapshot` first hashes the files that are in the model's folder already, and fetches only the ones that are missing or wrong. When every new file has passed its check, it moves them into place one at a time and writes the record last. Without the record, the model doesn't count as installed. It never replaces the folder itself, because people keep files of their own in there. When another download finished first, its copy stays. whisper-local's `docs/DEV.md` says how the working folders work, under "How a download works". A test in each package fails when the two copies of `pinnedDownload.ts` differ.
+
 `modelStatus` checks the record and the size of each file on disk. It does not hash the files. `agency-kokoro verify` does.
 
 The package imports `env` from `@huggingface/transformers` directly, because kokoro-js's own `env` export only wraps `wasmPaths`. Keep `@huggingface/transformers` pinned to the version kokoro-js resolves, so both load the same copy.
@@ -70,6 +84,7 @@ The package imports `env` from `@huggingface/transformers` directly, because kok
 | File | Needs |
 |---|---|
 | `wav`, `textChunks`, `argumentChecks`, `audioFormat`, `lockfile`, `modelStore` | Nothing |
+| `downloadSnapshot` | A small server on this machine, `tests/fakeHub.ts` in whisper-local. No internet |
 | `ffmpeg`, and the format cases in `speak` | ffmpeg on the PATH. They are skipped without it |
 | `kokoroModel` | kokoro-js installed. No model |
 | `speak` | A fake `KokoroTTS`. No model |
@@ -82,6 +97,6 @@ The `reject` and `download` tests run Agency programs that import `../../index.a
 
 ## Updating kokoro-js
 
-1. Check whether problems 2, 4, and 5 above still exist. The tests catch problems 4 and 5.
+1. Check whether problems 2, 4, 5, and 6 above still exist. The tests catch problems 4 and 5. For problem 6, take out `joinClosers` and run `tests/kokoroModel.test.ts`.
 2. Compare the voice table. The integration test compares `VOICES` with the loaded model's table.
 3. Pin `@huggingface/transformers` to the version the new kokoro-js resolves.

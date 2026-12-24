@@ -15,20 +15,42 @@ your files are 16 kHz mono WAV files with 16-bit samples.
 import { transcribe } from "pkg::@agency-lang/whisper-local"
 
 node main() {
-  const text = transcribe("interview.m4a", "en", "base.en")
-  print(text)
+  handle {
+    const text = transcribe("interview.m4a", "en", "base.en")
+    print(text)
+  } with (intr) {
+    if (intr.effect == "whisper::download") {
+      return approve()
+    }
+    return pass()
+  }
 }
 ```
 
-The first call downloads the requested model (~150 MB for "base.en", less
-for "tiny" / "tiny.en") into `~/.agency/models/whisper/`. Subsequent calls
-reuse the local file with no network access.
+The first call asks to download the model (148 MB for "base.en", less for
+"tiny" / "tiny.en") and a small voice-detection file, and checks both against
+the hashes in `models.lock.json`. Later calls read the local files with no
+network access. `download` fetches a model ahead of time.
+
+Models are kept in the first of these that is set: the `modelsDir` argument,
+the `AGENCY_WHISPER_MODELS_DIR` environment variable, or
+`~/.agency/models/whisper/`.
 */
 
-import { transcribe as transcribeImpl } from "./dist/src/transcribe.js"
+import { _checkFilepath, _download, _downloadQuestion, _transcribe } from "./dist/src/agency.js"
 
-/// Transcribe an audio file locally using whisper.cpp. No network at runtime.
-export def transcribe(filepath: string, language: string = "", model: string = "base.en", vad: boolean = true, beamSize: number = 5, example: string = ""): string {
+effect whisper::download { model: string, sizeBytes: number, source: string, dir: string }
+
+/// Transcribe an audio file locally using whisper.cpp. No network, except to download a missing model once you approve it.
+export def transcribe(
+  filepath: string,
+  language: string = "",
+  model: string = "base.en",
+  vad: boolean = true,
+  beamSize: number = 5,
+  example: string = "",
+  modelsDir: string | null = null,
+): string raises <whisper::download> {
   """
   Transcribe an audio file locally with Whisper. Nothing is uploaded.
 
@@ -38,6 +60,43 @@ export def transcribe(filepath: string, language: string = "", model: string = "
   @param vad - Cut out silence before transcribing, so Whisper does not make up text for pauses
   @param beamSize - 1 for greedy decoding, or 2 to 8 for beam search with that many beams
   @param example - A few made-up sentences whose punctuation and capitals Whisper should copy. Leave empty for none. With little or no speech in the file, or with vad off, this text can end up in the transcript.
+  @param modelsDir - Where models are kept. Leave null for the default.
   """
-  return transcribeImpl(filepath, language, model, { vad: vad, beamSize: beamSize, example: example })
+  _checkFilepath(filepath)
+  const question = _downloadQuestion(model, vad, modelsDir)
+  if (question.needed) {
+    return interrupt whisper::download("Download the Whisper speech model?", {
+      model: model,
+      sizeBytes: question.sizeBytes,
+      source: question.source,
+      dir: question.dir,
+    })
+    _download(model, vad, modelsDir)
+  }
+  return _transcribe(filepath, language, model, vad, beamSize, example, modelsDir)
+}
+
+/**
+Fetches a model and the voice-detection file before the first `transcribe`
+call needs them. Calling this is optional: `transcribe` asks to download what
+is missing. The folder is chosen the same way `transcribe` chooses it.
+*/
+export def download(model: string = "base.en", modelsDir: string | null = null): string raises <whisper::download> {
+  """
+  Download a Whisper speech model. Returns the folder it is in. Does nothing when it is already there.
+
+  @param model - Whisper model name, such as "base.en" (148 MB) or "large-v3" (3.1 GB)
+  @param modelsDir - Where models are kept. Leave null for the default.
+  """
+  const question = _downloadQuestion(model, true, modelsDir)
+  if (question.needed) {
+    return interrupt whisper::download("Download the Whisper speech model?", {
+      model: model,
+      sizeBytes: question.sizeBytes,
+      source: question.source,
+      dir: question.dir,
+    })
+    _download(model, true, modelsDir)
+  }
+  return question.dir
 }

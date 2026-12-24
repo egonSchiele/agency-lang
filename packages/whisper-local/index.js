@@ -1,5 +1,5 @@
 import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
-import { transcribe as transcribeImpl } from "./dist/src/transcribe.js";
+import { _checkFilepath, _download, _downloadQuestion, _transcribe } from "./dist/src/agency.js";
 import { z } from "agency-lang/zod";
 import {
   RuntimeContext,
@@ -15,6 +15,9 @@ import {
   isInterrupt,
   hasInterrupts,
   isDebugger,
+  isRejected,
+  isApproved,
+  interruptWithHandlers,
   isPaused,
   respondToInterrupts as _respondToInterrupts,
   respondToInterruptsForServe as _respondToInterruptsForServe,
@@ -28,6 +31,7 @@ import {
   RunControlSignal,
   AgencyAbort,
   AbortedResult,
+  isAborted,
   __registerGlobalsInit,
   __registerCallbacksInit,
   registerModuleFingerprint as __registerModuleFingerprint,
@@ -136,7 +140,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "bbca7dacb9c89566a1a9337fe713e256f1baa78698b80245efbf9f6c0dc49987");
+__registerModuleFingerprint("index.agency", "9912863b9c78d47de50ab612999ce7c250aff1161ac59256150be91f8a78bf0e");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -185,7 +189,7 @@ async function __registerTopLevelCallbacks(__run) {
 }
 __registerCallbacksInit("index.agency", __registerTopLevelCallbacks);
 __functionRefReviver.registry = __toolRegistry;
-async function __transcribe_impl(__run, filepath, language = __UNSET, model = __UNSET, vad = __UNSET, beamSize = __UNSET, example = __UNSET) {
+async function __transcribe_impl(__run, filepath, language = __UNSET, model = __UNSET, vad = __UNSET, beamSize = __UNSET, example = __UNSET, modelsDir = __UNSET) {
   const __setupData = setupFunction(__run);
   const __stack = __setupData.stack;
   const __step = __setupData.step;
@@ -205,7 +209,8 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
   __stack.args["vad"] = vad === __UNSET ? true : vad;
   __stack.args["beamSize"] = beamSize === __UNSET ? 5 : beamSize;
   __stack.args["example"] = example === __UNSET ? `` : example;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["filepath", "language", "model", "vad", "beamSize", "example"]);
+  __stack.args["modelsDir"] = modelsDir === __UNSET ? null : modelsDir;
+  const __overridden = __takeArgOverrides(__ctx, __stack, ["filepath", "language", "model", "vad", "beamSize", "example", "modelsDir"]);
   if (__overridden !== void 0) {
     filepath = __stack.args["filepath"];
     language = __stack.args["language"];
@@ -213,6 +218,7 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
     vad = __stack.args["vad"];
     beamSize = __stack.args["beamSize"];
     example = __stack.args["example"];
+    modelsDir = __stack.args["modelsDir"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "transcribe", stack: __run.stack, threads: __setupData.threads });
   try {
@@ -233,21 +239,96 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
               model,
               vad,
               beamSize,
-              example
+              example,
+              modelsDir
             },
             moduleId: "index.agency"
           }
         });
       });
       await runner.step(1, __run2, async (runner2, __run3) => {
-        __functionCompleted = true;
-        runner2.halt(await __call(__run3, transcribeImpl, {
+        const __funcResult = await __call(__run3, _checkFilepath, {
           type: "positional",
-          args: [__stack.args.filepath, __stack.args.language, __stack.args.model, {
-            "vad": __stack.args.vad,
-            "beamSize": __stack.args.beamSize,
-            "example": __stack.args.example
-          }]
+          args: [__stack.args.filepath]
+        });
+        if (hasInterrupts(__funcResult)) {
+          runner2.halt(__funcResult);
+          return;
+        }
+        if (isAborted(__funcResult)) {
+          runner2.halt(__funcResult.carryThrough(__run3.log, __stack, "transcribe"));
+          return;
+        }
+      });
+      await runner.step(2, __run2, async (runner2, __run3) => {
+        __stack.locals.question = await __call(__run3, _downloadQuestion, {
+          type: "positional",
+          args: [__stack.args.model, __stack.args.vad, __stack.args.modelsDir]
+        });
+        if (hasInterrupts(__stack.locals.question)) {
+          runner2.halt(__stack.locals.question);
+          return;
+        }
+        if (isAborted(__stack.locals.question)) {
+          runner2.halt(__stack.locals.question.carryThrough(__run3.log, __stack, "transcribe"));
+          return;
+        }
+      });
+      await runner.ifElse(3, __run2, [
+        {
+          condition: async (__run3) => __stack.locals.question.needed,
+          body: async (runner2, __run3) => {
+            await runner2.step(0, __run3, async (runner3, __run4) => {
+              const __response = __run4.ctx.getInterruptResponse(__self.__interruptId_3_0);
+              if (__response) {
+                if (__response.type === "approve") {
+                } else if (__response.type === "reject") {
+                  runner3.halt(runtimeFailure(__response.value ?? "interrupt rejected", { rejected: true, checkpoint: __run4.ctx.getResultCheckpoint() }));
+                  return;
+                }
+              } else {
+                const __handlerResult = await interruptWithHandlers(__run4, "whisper::download", `Download the Whisper speech model?`, {
+                  "model": __stack.args.model,
+                  "sizeBytes": __stack.locals.question.sizeBytes,
+                  "source": __stack.locals.question.source,
+                  "dir": __stack.locals.question.dir
+                }, "./index.agency");
+                if (isRejected(__handlerResult)) {
+                  runner3.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run4.ctx.getResultCheckpoint() }));
+                  return;
+                }
+                if (!isApproved(__handlerResult)) {
+                  __self.__interruptId_3_0 = __handlerResult[0].interruptId;
+                  const __checkpointId = __run4.ctx.checkpoints.create(__run4.stack, __ctx, { moduleId: "index.agency", scopeName: "transcribe", stepPath: "3.0" });
+                  __handlerResult[0].checkpointId = __checkpointId;
+                  __handlerResult[0].checkpoint = __run4.ctx.checkpoints.get(__checkpointId);
+                  runner3.halt(__handlerResult);
+                  return;
+                }
+              }
+            });
+            await runner2.step(1, __run3, async (runner3, __run4) => {
+              const __funcResult = await __call(__run4, _download, {
+                type: "positional",
+                args: [__stack.args.model, __stack.args.vad, __stack.args.modelsDir]
+              });
+              if (hasInterrupts(__funcResult)) {
+                runner3.halt(__funcResult);
+                return;
+              }
+              if (isAborted(__funcResult)) {
+                runner3.halt(__funcResult.carryThrough(__run4.log, __stack, "transcribe"));
+                return;
+              }
+            });
+          }
+        }
+      ]);
+      await runner.step(4, __run2, async (runner2, __run3) => {
+        __functionCompleted = true;
+        runner2.halt(await __call(__run3, _transcribe, {
+          type: "positional",
+          args: [__stack.args.filepath, __stack.args.language, __stack.args.model, __stack.args.vad, __stack.args.beamSize, __stack.args.example, __stack.args.modelsDir]
         }));
         return;
       });
@@ -343,18 +424,209 @@ const transcribe = __AgencyFunction.create({
     variadic: false,
     isFunctionTyped: false,
     acceptsResult: false
+  }, {
+    name: "modelsDir",
+    hasDefault: true,
+    defaultValue: void 0,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
   }],
   toolDefinition: {
     name: "transcribe",
     description: `Transcribe an audio file locally with Whisper. Nothing is uploaded.`,
-    schema: z.object({ "filepath": __paramSchema(z.string(), "Path to an audio file ffmpeg can read, such as mp3, m4a, wav, or webm", null, false), "language": __paramSchema(z.string(), 'ISO 639-1 code such as "en". Leave empty to detect the language.', '""', true), "model": __paramSchema(z.string(), 'Whisper model name, such as "base.en" or "large-v3"', '"base.en"', true), "vad": __paramSchema(z.boolean(), "Cut out silence before transcribing, so Whisper does not make up text for pauses", "true", true), "beamSize": __paramSchema(z.number(), "1 for greedy decoding, or 2 to 8 for beam search with that many beams", "5", true), "example": __paramSchema(z.string(), "A few made-up sentences whose punctuation and capitals Whisper should copy. Leave empty for none. With little or no speech in the file, or with vad off, this text can end up in the transcript.", '""', true) })
+    schema: z.object({ "filepath": __paramSchema(z.string(), "Path to an audio file ffmpeg can read, such as mp3, m4a, wav, or webm", null, false), "language": __paramSchema(z.string(), 'ISO 639-1 code such as "en". Leave empty to detect the language.', '""', true), "model": __paramSchema(z.string(), 'Whisper model name, such as "base.en" or "large-v3"', '"base.en"', true), "vad": __paramSchema(z.boolean(), "Cut out silence before transcribing, so Whisper does not make up text for pauses", "true", true), "beamSize": __paramSchema(z.number(), "1 for greedy decoding, or 2 to 8 for beam search with that many beams", "5", true), "example": __paramSchema(z.string(), "A few made-up sentences whose punctuation and capitals Whisper should copy. Leave empty for none. With little or no speech in the file, or with vad off, this text can end up in the transcript.", '""', true), "modelsDir": __paramSchema(z.union([z.string(), z.null()]), "Where models are kept. Leave null for the default.", "null", false) })
+  },
+  exported: true,
+  returnSchema: () => z.string()
+}, __toolRegistry);
+async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
+  const __setupData = setupFunction(__run);
+  const __stack = __setupData.stack;
+  const __step = __setupData.step;
+  const __self = __setupData.self;
+  const __activation = __self;
+  const __ctx = __run.ctx;
+  let __forked;
+  let __functionCompleted = false;
+  claimFrameForScope(__stack, "download", "index.agency", __run.log);
+  if (!__run.globals.isInitialized("index.agency")) {
+    await __initializeGlobals(__run);
+  }
+  let __funcStartTime = performance.now();
+  __stack.args["model"] = model === __UNSET ? `base.en` : model;
+  __stack.args["modelsDir"] = modelsDir === __UNSET ? null : modelsDir;
+  const __overridden = __takeArgOverrides(__ctx, __stack, ["model", "modelsDir"]);
+  if (__overridden !== void 0) {
+    model = __stack.args["model"];
+    modelsDir = __stack.args["modelsDir"];
+  }
+  const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "download", stack: __run.stack, threads: __setupData.threads });
+  try {
+    await __withChildRun(__run, {
+      ctx: __ctx,
+      stack: __setupData.stateStack,
+      threads: __setupData.threads
+    }, "its body", async (__run2) => {
+      await runner.hook(0, __run2, async (__run3) => {
+        __activation.__destructiveRan = __activation.__destructiveRan ?? false;
+        await callHook(__run3, {
+          name: "onFunctionStart",
+          data: {
+            functionName: "download",
+            args: {
+              model,
+              modelsDir
+            },
+            moduleId: "index.agency"
+          }
+        });
+      });
+      await runner.step(1, __run2, async (runner2, __run3) => {
+        __stack.locals.question = await __call(__run3, _downloadQuestion, {
+          type: "positional",
+          args: [__stack.args.model, true, __stack.args.modelsDir]
+        });
+        if (hasInterrupts(__stack.locals.question)) {
+          runner2.halt(__stack.locals.question);
+          return;
+        }
+        if (isAborted(__stack.locals.question)) {
+          runner2.halt(__stack.locals.question.carryThrough(__run3.log, __stack, "download"));
+          return;
+        }
+      });
+      await runner.ifElse(2, __run2, [
+        {
+          condition: async (__run3) => __stack.locals.question.needed,
+          body: async (runner2, __run3) => {
+            await runner2.step(0, __run3, async (runner3, __run4) => {
+              const __response = __run4.ctx.getInterruptResponse(__self.__interruptId_2_0);
+              if (__response) {
+                if (__response.type === "approve") {
+                } else if (__response.type === "reject") {
+                  runner3.halt(runtimeFailure(__response.value ?? "interrupt rejected", { rejected: true, checkpoint: __run4.ctx.getResultCheckpoint() }));
+                  return;
+                }
+              } else {
+                const __handlerResult = await interruptWithHandlers(__run4, "whisper::download", `Download the Whisper speech model?`, {
+                  "model": __stack.args.model,
+                  "sizeBytes": __stack.locals.question.sizeBytes,
+                  "source": __stack.locals.question.source,
+                  "dir": __stack.locals.question.dir
+                }, "./index.agency");
+                if (isRejected(__handlerResult)) {
+                  runner3.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run4.ctx.getResultCheckpoint() }));
+                  return;
+                }
+                if (!isApproved(__handlerResult)) {
+                  __self.__interruptId_2_0 = __handlerResult[0].interruptId;
+                  const __checkpointId = __run4.ctx.checkpoints.create(__run4.stack, __ctx, { moduleId: "index.agency", scopeName: "download", stepPath: "2.0" });
+                  __handlerResult[0].checkpointId = __checkpointId;
+                  __handlerResult[0].checkpoint = __run4.ctx.checkpoints.get(__checkpointId);
+                  runner3.halt(__handlerResult);
+                  return;
+                }
+              }
+            });
+            await runner2.step(1, __run3, async (runner3, __run4) => {
+              const __funcResult = await __call(__run4, _download, {
+                type: "positional",
+                args: [__stack.args.model, true, __stack.args.modelsDir]
+              });
+              if (hasInterrupts(__funcResult)) {
+                runner3.halt(__funcResult);
+                return;
+              }
+              if (isAborted(__funcResult)) {
+                runner3.halt(__funcResult.carryThrough(__run4.log, __stack, "download"));
+                return;
+              }
+            });
+          }
+        }
+      ]);
+      await runner.step(3, __run2, async (runner2, __run3) => {
+        __functionCompleted = true;
+        runner2.halt(__stack.locals.question.dir);
+        return;
+      });
+    });
+    if (runner.halted) {
+      if (isFailure(runner.haltResult)) {
+        stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false);
+      }
+      return runner.haltResult;
+    }
+  } catch (__error) {
+    if (__error instanceof RunControlSignal) {
+      throw __error;
+    }
+    if (__error instanceof AgencyAbort) {
+      return AbortedResult.fromError(__run.log, __error, __stack, "download");
+    }
+    {
+      const __errMsg = __error instanceof Error ? __error.message : String(__error);
+      const __errStack = __error instanceof Error && __error.stack ? __error.stack : "";
+      const __log = __createLogger(__ctx.logLevel);
+      __log.error("Function download threw an exception (converted to Failure): " + __errMsg);
+      if (__errStack) __log.error(__errStack);
+      __run.log?.error?.({
+        errorType: "runtimeError",
+        message: __errMsg,
+        functionName: "download"
+      });
+    }
+    return runtimeFailure(__error, {
+      checkpoint: __run.ctx.getResultCheckpoint(),
+      destructiveRan: __activation.__destructiveRan,
+      functionName: "download",
+      args: __stack.args
+    });
+  } finally {
+    __run.stack.release(__stack);
+    if (__functionCompleted) {
+      await callHook(__run, {
+        name: "onFunctionEnd",
+        data: {
+          functionName: "download",
+          timeTaken: performance.now() - __funcStartTime
+        }
+      });
+    }
+  }
+}
+const download = __AgencyFunction.create({
+  name: "download",
+  module: "index.agency",
+  sourceFile: __sourceFile,
+  fn: __download_impl,
+  params: [{
+    name: "model",
+    hasDefault: true,
+    defaultValue: void 0,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
+  }, {
+    name: "modelsDir",
+    hasDefault: true,
+    defaultValue: void 0,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
+  }],
+  toolDefinition: {
+    name: "download",
+    description: `Download a Whisper speech model. Returns the folder it is in. Does nothing when it is already there.`,
+    schema: z.object({ "model": __paramSchema(z.string(), 'Whisper model name, such as "base.en" (148 MB) or "large-v3" (3.1 GB)', '"base.en"', true), "modelsDir": __paramSchema(z.union([z.string(), z.null()]), "Where models are kept. Leave null for the default.", "null", false) })
   },
   exported: true,
   returnSchema: () => z.string()
 }, __toolRegistry);
 const __publicNodes = [];
 var stdin_default = graph;
-const __sourceMap = { "index.agency:transcribe": { "1": { "line": 41, "col": 2 } } };
+const __sourceMap = { "index.agency:transcribe": { "1": { "line": 64, "col": 2 }, "2": { "line": 65, "col": 2 }, "3": { "line": 66, "col": 2 }, "4": { "line": 75, "col": 2 }, "3.0": { "line": 67, "col": 4 }, "3.1": { "line": 73, "col": 4 } }, "index.agency:download": { "1": { "line": 90, "col": 2 }, "2": { "line": 91, "col": 2 }, "3": { "line": 100, "col": 2 }, "2.0": { "line": 92, "col": 4 }, "2.1": { "line": 98, "col": 4 } } };
 export {
   __getCheckpoints,
   __getDebugger,
@@ -370,6 +642,7 @@ export {
   __toolRegistry,
   approve,
   stdin_default as default,
+  download,
   hasInterrupts,
   interrupt,
   isDebugger,

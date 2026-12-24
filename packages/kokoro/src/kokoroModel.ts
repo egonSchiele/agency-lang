@@ -8,10 +8,19 @@ import * as path from "node:path";
 import { throwAbortReason } from "agency-lang/stdlib-lib/speech.js";
 import { LOCKFILE, type ModelName } from "./lockfile.js";
 import { modelDir } from "./modelStore.js";
-import { sentenceWindows, splitToFit } from "./textChunks.js";
+import {
+  blankWordlessLines,
+  hasWords,
+  joinClosers,
+  sentenceWindows,
+  splitToFit,
+} from "./textChunks.js";
 import { toPcm16 } from "./wav.js";
 
 export const SAMPLE_RATE = 24000;
+
+/** What text with nothing to say sounds like: half a second of silence. */
+const SILENCE = new Int16Array(SAMPLE_RATE / 2);
 
 export type SynthesisRequest = {
   text: string;
@@ -33,10 +42,14 @@ let previousCall: Promise<unknown> = Promise.resolve();
  *  reaches the length at which the model truncates. Calls run one at a
  *  time. `signal` is checked before each sentence. */
 export function synthesize(request: SynthesisRequest, signal: AbortSignal): Promise<Int16Array[]> {
+  const pieces = textPieces(request.text);
+  if (pieces.length === 0) {
+    return Promise.resolve([SILENCE]);
+  }
   return oneAtATime(async () => {
     const tts = await loadModel(request.model, request.modelsDir);
     const chunks: Int16Array[] = [];
-    for (const piece of textPieces(request.text)) {
+    for (const piece of pieces) {
       if (signal.aborted) {
         throwAbortReason(signal);
       }
@@ -51,15 +64,17 @@ export function synthesize(request: SynthesisRequest, signal: AbortSignal): Prom
 }
 
 /** Sentences from kokoro-js's own splitter, with any sentence too long
- *  for the model split further. */
+ *  for the model split further. A piece with no words is left out, because
+ *  the model makes a noise for it. */
 export function textPieces(text: string): string[] {
-  return sentenceWindows(text)
-    .flatMap((window) => {
-      const splitter = new TextSplitterStream();
-      splitter.push(window);
-      return [...splitter];
-    })
-    .flatMap((sentence) => splitToFit(sentence));
+  const sentences = sentenceWindows(blankWordlessLines(text)).flatMap((window) => {
+    const splitter = new TextSplitterStream();
+    splitter.push(window);
+    return [...splitter];
+  });
+  return joinClosers(sentences)
+    .flatMap((sentence) => splitToFit(sentence))
+    .filter(hasWords);
 }
 
 /** Keeps one model loaded. A different model or models directory replaces

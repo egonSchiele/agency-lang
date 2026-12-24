@@ -188,6 +188,16 @@ describe("decodeToPcm", () => {
     );
   });
 
+  it("kills ffmpeg and rejects when cancelled", async () => {
+    // This process ends only when it is killed.
+    mockSpawn({ exitCode: 0, neverClose: true });
+    const cancel = new AbortController();
+    const decoding = decodeToPcm("/in.wav", { signal: cancel.signal });
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    cancel.abort();
+    await expect(decoding).rejects.toThrow(/cancelled/);
+  });
+
   it("kills ffmpeg and rejects when decoded output exceeds the cap", async () => {
     // Each chunk is 8 bytes (= 2 floats). Cap at 4 bytes so the first chunk
     // already trips the threshold; production code calls kill() which fires a

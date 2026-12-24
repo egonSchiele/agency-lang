@@ -1,7 +1,6 @@
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remove, root } from "agency-lang/host-lib/node/nodeFiles.js";
-import { downloadHubSnapshot } from "agency-lang/stdlib-lib/hubDownload.js";
 import { snapshotFor } from "../src/lockfile.js";
 import {
   downloadModel,
@@ -11,8 +10,6 @@ import {
 } from "../src/modelStore.js";
 import { recordInstalledModel } from "./installedModel.js";
 import { makeTempDir, removeTempDir } from "./tempDir.js";
-
-vi.mock("agency-lang/stdlib-lib/hubDownload.js", () => ({ downloadHubSnapshot: vi.fn() }));
 
 describe("modelStore", () => {
   let modelsDir: string;
@@ -72,9 +69,23 @@ describe("modelStore", () => {
     expect(modelStatus("q8", modelsDir).installed).toBe(false);
   });
 
-  it("downloads the pinned snapshot into the model's own directory", async () => {
-    await downloadModel("q8", modelsDir);
-    expect(downloadHubSnapshot).toHaveBeenCalledWith(snapshotFor("q8"), modelRepoDir("q8", modelsDir), {});
-    expect(modelRepoDir("q8", modelsDir).startsWith(modelsDir)).toBe(true);
+  it("names the choices for a model it does not know", async () => {
+    const unknown = "fp16" as ModelName;
+    const message = 'kokoro: unknown model "fp16". Choices: fp32, q8';
+    expect(() => modelStatus(unknown, modelsDir)).toThrow(message);
+    await expect(downloadModel(unknown, modelsDir)).rejects.toThrow(message);
+  });
+
+  it("uses no network for an installed model", async () => {
+    recordInstalledModel("fp32", modelsDir);
+    const fetched = vi.fn(() => Promise.reject(new Error("network used")));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      expect(modelStatus("fp32", modelsDir).installed).toBe(true);
+      await downloadModel("fp32", modelsDir);
+      expect(fetched).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

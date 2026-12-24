@@ -1,0 +1,32 @@
+import { parseArgs } from "std::args"
+import { download, transcribe } from "../../index.agency"
+
+// Calls one function of the package with --models-dir, and prints every
+// interrupt it raises. The handler rejects, so nothing is ever fetched.
+node main() {
+  const args = parseArgs({
+    programName: "ask",
+    flags: {
+      "models-dir": { type: "string", default: "" },
+      call: { type: "string", default: "" },
+      file: { type: "string", default: "" },
+    },
+  })
+  const modelsDir = args.flags["models-dir"]
+  handle {
+    const result = match (args.flags.call) {
+      "download" => download("base.en", modelsDir)
+      "transcribe" => transcribe(args.flags.file, "en", "base.en", modelsDir: modelsDir)
+      "transcribe-without-vad" => transcribe(args.flags.file, "en", "base.en", vad: false, modelsDir: modelsDir)
+    }
+    if (result is failure(why)) {
+      print("failed: " + why)
+    } else {
+      print("returned " + result)
+    }
+  } with (intr) {
+    print("asked ${intr.effect} for ${intr.data.model}, ${intr.data.sizeBytes} bytes into ${intr.data.dir}")
+    print("source ${intr.data.source}")
+    return reject()
+  }
+}

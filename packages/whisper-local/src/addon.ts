@@ -14,20 +14,22 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const require = createRequire(import.meta.url);
 
+export type AddonOptions = {
+  language?: string;
+  translate?: boolean;
+  // Turns on voice detection with this Silero model.
+  vadModelPath?: string;
+  // 1 for greedy decoding, 2 to 8 for beam search.
+  beamSize?: number;
+  // Text whose style Whisper copies. Empty for none.
+  initialPrompt?: string;
+  // Called once, before the transcription starts, with a function that stops
+  // it. The promise then rejects. Calling it later does nothing.
+  onStart?: (stop: () => void) => void;
+};
+
 export type WhisperModelInstance = {
-  transcribe(
-    pcm: Float32Array,
-    opts?: {
-      language?: string;
-      translate?: boolean;
-      // Turns on voice detection with this Silero model.
-      vadModelPath?: string;
-      // 1 for greedy decoding, 2 to 8 for beam search.
-      beamSize?: number;
-      // Text whose style Whisper copies. Empty for none.
-      initialPrompt?: string;
-    },
-  ): Promise<string[]>;
+  transcribe(pcm: Float32Array, opts?: AddonOptions): Promise<string[]>;
   free(): void;
 };
 

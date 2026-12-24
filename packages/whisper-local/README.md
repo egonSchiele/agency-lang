@@ -1,6 +1,6 @@
 # @agency-lang/whisper-local
 
-Local Whisper transcription for Agency. No network at runtime, no API key, no data leaves your machine.
+Local Whisper transcription for Agency. You don't need an API key, and your recordings never leave your machine. The only thing that uses the network is downloading a model, and `transcribe` asks you first.
 
 ## Installation
 
@@ -40,19 +40,26 @@ If `agency-whisper build` fails because of missing build tools, the rest of your
 import { transcribe } from "pkg::@agency-lang/whisper-local"
 
 node main() {
-  const text = transcribe("interview.m4a", "en", "base.en")
-  print(text)
+  handle {
+    const text = transcribe("interview.m4a", "en", "base.en")
+    print(text)
+  } with (intr) {
+    if (intr.effect == "whisper::download") {
+      return approve()
+    }
+    return pass()
+  }
 }
 ```
 
-The first call downloads `ggml-base.en.bin` (~150 MB) into `~/.agency/models/whisper/`. Subsequent calls reuse the cached file.
+The first call asks to download the model, which is 148 MB for `base.en`. It goes into `~/.agency/models/whisper/`. Later calls use the file on disk and ask nothing.
 
 ## API
 
 ```
 transcribe(filepath: string, language: string = "", model: string = "base.en",
            vad: boolean = true, beamSize: number = 5,
-           example: string = ""): string
+           example: string = "", modelsDir: string | null = null): string
 ```
 
 - `filepath` — any audio file ffmpeg can read (mp3, m4a, wav, flac, ogg, webm, mp4, …). A 16 kHz mono WAV file with 16-bit samples works without ffmpeg. Must be a regular file on the local filesystem; URLs and ffmpeg pseudo-protocols (`http://`, `concat:`, `subfile:`, …) are explicitly rejected. See [Operational notes](#operational-notes).
@@ -61,6 +68,7 @@ transcribe(filepath: string, language: string = "", model: string = "base.en",
 - `vad` — cut out silence with [Silero](https://github.com/snakers4/silero-vad) voice detection before transcribing. On by default.
 - `beamSize` — `1` for greedy decoding, `2` to `8` for beam search with that many beams. Default `5`.
 - `example` — a few made-up sentences that show Whisper how the transcript should look. Off by default. See [Punctuation](#punctuation).
+- `modelsDir` — the folder models are kept in. See [Where models are kept](#where-models-are-kept).
 
 The defaults for `vad` and `beamSize` are there to stop Whisper from inventing text during pauses. Given a recording with long silences, `large-v3` with greedy decoding and no voice detection can repeat an earlier sentence, or add lines like "Thanks for watching!", where nobody spoke. To get the old behavior back:
 
@@ -87,7 +95,105 @@ End the example with a whole sentence. When it stops in the middle of one, Whisp
 
 ### Return value
 
-Returns the joined transcript text. Throws on missing ffmpeg (when the file needs it), unknown model, corrupted audio, or SHA-256 mismatch on model download.
+Returns the joined transcript text. Throws on missing ffmpeg (when the file needs it), unknown model, corrupted audio, or a model download that failed.
+
+## Interrupts
+
+| Effect | When | Payload |
+|---|---|---|
+| `whisper::download` | A call that needs a file this machine does not have | `model`, `sizeBytes`, `source`, `dir` |
+
+`sizeBytes` counts only the files that are missing. To approve every download from a policy file, add this:
+
+```json
+{
+  "whisper::download": [{ "action": "approve" }]
+}
+```
+
+## Downloading ahead of time
+
+`transcribe` asks to download a missing model on its first call. To fetch it earlier, call `download`. It raises the same `whisper::download` interrupt and returns the folder the model is in. It does nothing when the model is already there.
+
+```ts
+import { download } from "pkg::@agency-lang/whisper-local"
+
+node main() {
+  const dir = download("base.en") with approve
+  print("Model in ${dir}")
+}
+```
+
+From a shell:
+
+```sh
+npx -p @agency-lang/whisper-local agency-whisper pull base.en
+npx -p @agency-lang/whisper-local agency-whisper list
+npx -p @agency-lang/whisper-local agency-whisper verify base.en
+```
+
+`list` ticks the models that are on disk. `verify` checks a model against its hash.
+
+## From TypeScript
+
+The package also exports plain TypeScript functions. These raise no interrupts, so your program decides when to ask. `transcribe` never downloads here. It rejects when the model is missing.
+
+```ts
+import {
+  downloadModel,
+  ModelDownloadError,
+  modelStatus,
+  transcribe,
+} from "@agency-lang/whisper-local";
+
+const cancel = new AbortController();
+
+if (!modelStatus("base.en").installed) {
+  try {
+    await downloadModel("base.en", null, {
+      signal: cancel.signal,
+      onEvent: (event) => {
+        if (event.kind === "bytes") {
+          console.log(`${event.done} of ${event.total} bytes`);
+        }
+      },
+    });
+  } catch (err) {
+    if (err instanceof ModelDownloadError && err.problem === "disk-full") {
+      console.log("Free some space and try again.");
+    }
+    throw err;
+  }
+}
+
+const text = await transcribe("interview.m4a", "en", "base.en", { signal: cancel.signal });
+```
+
+The second argument of `modelStatus` and `downloadModel` is the models folder. `null` means the default.
+
+**`modelStatus(model, modelsDir?)`** returns `{ installed, sizeBytes, source, dir }`. A model is installed when its file and the voice-detection file are both there and both have the exact size they should. A file that was cut short does not count. It doesn't read the model files or use the network. Each call takes about a twentieth of a millisecond, so you can call it as often as you like.
+
+**`downloadModel(model, modelsDir?, options?)`** fetches the files that are missing and checks them against their pinned hashes.
+
+- For a progress bar, use the `bytes` events. `done` and `total` count all the files together. The last one comes before the file is checked, so wait for `downloadModel` to finish before you say it worked.
+- When you abort `signal`, it rejects with the signal's reason.
+- When a download is cancelled or the connection is lost, call `downloadModel` again to carry on from where it stopped.
+- When your `onEvent` throws, the download stops and rejects with your own error.
+- An unknown model name throws an ordinary `Error` that lists the choices. `modelStatus` does the same.
+- A download that fails rejects with a `ModelDownloadError`. Its `message` is ready to show to a person, and its `problem` is one of these:
+
+| `problem` | What happened | What is kept |
+|---|---|---|
+| `connection` | The server couldn't be reached, or the connection was lost | What had arrived |
+| `disk-full` | There was no room for the file | Nothing, so the space is free again |
+| `wrong-hash` | The file arrived whole but isn't the pinned one | Nothing |
+| `other` | Anything else, such as a folder that can't be written to | What had arrived |
+
+A lost connection is tried again for about 15 seconds before `downloadModel` rejects. Aborting during one of those waits can take up to 8 seconds. A server that stops sending part way is given up on after about 5 minutes. One that never answers at all takes about 25, so give people a way to cancel.
+
+A cancelled download leaves what had arrived in `ggml-<name>.bin.download`, in the models folder. Delete that folder if you don't want to carry on. When the program was killed part way, the folder's name has more after `.download`.
+
+**`transcribe(filepath, language?, model?, options?)`** takes `vad`, `beamSize`, `example`, `modelsDir` and `signal` in `options`. Aborting `signal` stops Whisper and rejects with the signal's reason. The model stays loaded and works as before. See [Stopping](#operational-notes) for how long it takes.
 
 ## Models
 
@@ -106,29 +212,29 @@ All ten upstream whisper.cpp models are pinned in `models.lock.json` against Hug
 | `large-v3`       | 2.9 GB | no  | Best accuracy. Use only with adequate RAM (~5 GB peak). |
 | `large-v3-turbo` | 1.6 GB | no  | Approaches `large-v3` quality at ~half the size. |
 
-Voice detection uses one more file, `ggml-silero-v5.1.2.bin` (885 KB), pinned and hashed the same way and kept beside the Whisper models. `agency-whisper pull` fetches it along with the model you ask for; otherwise the first call with `vad` on downloads it.
+Voice detection uses one more file, `ggml-silero-v5.1.2.bin` (885 KB), pinned and hashed the same way and kept beside the Whisper models. It is downloaded along with the first model you ask for.
 
 `.en` variants are slightly more accurate on English-only audio. To add a model from a newer upstream release, see [`docs/DEV.md`](./docs/DEV.md#adding-a-model).
 
-## Pre-downloading models
-
-```sh
-npx -p @agency-lang/whisper-local agency-whisper pull base.en
-npx -p @agency-lang/whisper-local agency-whisper list
-npx -p @agency-lang/whisper-local agency-whisper verify base.en
-```
-
 ## Manual model placement
 
-If you can't reach HuggingFace (network-restricted environment, etc.), download `ggml-<name>.bin` yourself and place it at `~/.agency/models/whisper/ggml-<name>.bin`. The package will use it as-is, without re-hashing on every load. To verify a manually-placed file:
+If you can't reach HuggingFace (network-restricted environment, etc.), download `ggml-<name>.bin` yourself and place it at `~/.agency/models/whisper/ggml-<name>.bin`. Do the same with `ggml-silero-v5.1.2.bin`, unless you turn `vad` off. `models.lock.json` has the address of each file.
+
+The package checks only that the file has the right size. A file of another size counts as missing, and `transcribe` asks to replace it. To check the contents too:
 
 ```sh
 npx -p @agency-lang/whisper-local agency-whisper verify <name>
 ```
 
-## Custom model directory
+## Where models are kept
 
-Set `AGENCY_WHISPER_MODELS_DIR` to use a directory other than `~/.agency/models/whisper/`.
+The package uses the first of these that is set:
+
+1. The `modelsDir` argument, for example `transcribe("interview.m4a", modelsDir: "/data/models")`.
+2. The `AGENCY_WHISPER_MODELS_DIR` environment variable.
+3. `~/.agency/models/whisper/`.
+
+The `whisper::download` interrupt names the folder in its `dir` field, so a handler can see where the files will go.
 
 ## Operational notes
 
@@ -144,7 +250,9 @@ Set `AGENCY_WHISPER_MODELS_DIR` to use a directory other than `~/.agency/models/
 
 **Timeout.** Each ffmpeg invocation has a 10-minute wall-clock cap (configurable via `decodeToPcm({ timeoutMs })`). On expiry the ffmpeg process is `SIGKILL`-ed and the call rejects, so a stuck or pathological input cannot hold the worker forever.
 
-**Input restriction.** `transcribe(filepath)` validates that `filepath` is a regular file before reading it or spawning ffmpeg, and the spawn is restricted to ffmpeg's `file` protocol. Inputs starting with `-` or specifying any other protocol (`http://`, `tcp://`, `concat:`, `subfile:`, …) are rejected up front. This matters because Agency programs often pass LLM-driven tool arguments straight into `transcribe()`; without this guard, a crafted "filepath" could turn a transcription into an outbound HTTP fetch or a read of an arbitrary local file.
+**Stopping.** Cancelling an Agency run, or aborting the `signal` in TypeScript, stops ffmpeg and Whisper. The call ends once Whisper has finished the step it is on. That takes less than a second on an Apple Silicon Mac, and can take several seconds for a large model on a CPU. A call that is waiting for its turn on the same model usually ends within a moment, and doesn't disturb the one that is running. When every libuv thread is busy, it ends once one of them is free.
+
+**Input restriction.** `transcribe(filepath)` validates that `filepath` is a regular file before reading it or spawning ffmpeg, and the spawn is restricted to ffmpeg's `file` protocol. Inputs starting with `-` or specifying any other protocol (`http://`, `tcp://`, `concat:`, `subfile:`, …) are rejected up front, before `transcribe` asks to download a model. This matters because Agency programs often pass LLM-driven tool arguments straight into `transcribe()`; without this guard, a crafted "filepath" could turn a transcription into an outbound HTTP fetch or a read of an arbitrary local file.
 
 ## Troubleshooting
 
@@ -154,7 +262,9 @@ Set `AGENCY_WHISPER_MODELS_DIR` to use a directory other than `~/.agency/models/
 
 **`whisper_init_from_file_with_params failed`** — the `.bin` file is corrupted or not a whisper.cpp ggml format. Re-download with `agency-whisper pull <name>` or run `agency-whisper verify <name>` to check.
 
-**`SHA-256 mismatch`** — the downloaded model's hash doesn't match the lockfile. The partial file has been deleted. Re-running usually succeeds; if it persists, file an issue.
+**`the base.en model is not installed`** — TypeScript's `transcribe` doesn't download models. Call `downloadModel` first, or run the `agency-whisper pull` command in the message.
+
+**`did not match its pinned SHA-256 hash`** — the file that arrived isn't the one the lockfile names. It has been deleted. Trying again usually works; if it doesn't, file an issue.
 
 **`whisper-local native addon not found`** — you skipped step 2 of installation, or upgraded this package or Node since building. Run `npx -p @agency-lang/whisper-local agency-whisper build`.
 

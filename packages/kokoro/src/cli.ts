@@ -22,6 +22,9 @@ async function pull(model: ModelName): Promise<boolean> {
       if (event.kind === "verify") {
         console.log(`${event.ok ? "OK" : "BAD"}  ${event.path}`);
       }
+      if (event.kind === "adopt") {
+        console.log(`OK  ${event.path}, already here`);
+      }
     },
   });
   return true;

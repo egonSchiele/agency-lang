@@ -85,6 +85,60 @@ From a shell:
 npx -p @agency-lang/kokoro agency-kokoro pull fp32
 ```
 
+## Downloading from TypeScript
+
+The package also exports two TypeScript functions. These raise no interrupts, so your program decides when to ask.
+
+```ts
+import { downloadModel, ModelDownloadError, modelStatus } from "@agency-lang/kokoro";
+
+const cancel = new AbortController();
+
+if (!modelStatus("fp32").installed) {
+  try {
+    await downloadModel("fp32", null, {
+      signal: cancel.signal,
+      onEvent: (event) => {
+        if (event.kind === "bytes") {
+          console.log(`${event.done} of ${event.total} bytes`);
+        }
+      },
+    });
+  } catch (err) {
+    if (err instanceof ModelDownloadError && err.problem === "disk-full") {
+      console.log("Free some space and try again.");
+    }
+    throw err;
+  }
+}
+```
+
+The second argument of both functions is the models directory. `null` means the default.
+
+**`modelStatus(model, modelsDir?)`** returns `{ installed, sizeBytes, source, dir }`. A model is installed when the download finished and every file still has the size it should. It doesn't read the model files or use the network. Each call after the first takes about a tenth of a millisecond, so you can call it as often as you like.
+
+**`downloadModel(model, modelsDir?, options?)`** fetches a missing model and checks every file against its pinned hash.
+
+- For a progress bar, use the `bytes` events. `done` and `total` count all the files together. The last one comes before the files are checked, so wait for `downloadModel` to finish before you say it worked.
+- When you abort `signal`, it rejects with the signal's reason.
+- When a download is cancelled or the connection is lost, call `downloadModel` again to carry on from where it stopped.
+- When your `onEvent` throws, the download stops and rejects with your own error.
+- An unknown model name throws an ordinary `Error` that lists the choices. `modelStatus` does the same.
+- A download that fails rejects with a `ModelDownloadError`. Its `message` is ready to show to a person, and its `problem` is one of these:
+
+| `problem` | What happened | What is kept |
+|---|---|---|
+| `connection` | The server couldn't be reached, or the connection was lost | What had arrived |
+| `disk-full` | There was no room for the files | Nothing, so the space is free again |
+| `wrong-hash` | A file arrived whole but isn't the pinned one | Nothing |
+| `other` | Anything else, such as a directory that can't be written to | What had arrived |
+
+A lost connection is tried again for about 15 seconds before `downloadModel` rejects. Aborting during one of those waits can take up to 8 seconds. A server that stops sending part way is given up on after about 5 minutes. One that never answers at all takes about 25, so give people a way to cancel.
+
+A cancelled download leaves what had arrived in `<model>/onnx-community/Kokoro-82M-v1.0-ONNX.download`, in the models directory. Delete that folder if you don't want to carry on. When the program was killed part way, the folder's name has more after `.download`.
+
+Importing the package loads ONNX Runtime, which takes about a quarter of a second.
+
 ## Models
 
 | Model | Download | Speed on an Apple Silicon CPU |
@@ -101,6 +155,8 @@ Models are saved under a models directory, one subdirectory per model. `speak` a
 3. `~/.agency/models/kokoro/`.
 
 The `kokoro::download` interrupt names the directory in its `dir` field, so a handler can see where the files will go.
+
+You can also copy a model's files into place yourself, for example into `fp32/onnx-community/Kokoro-82M-v1.0-ONNX/` in the models directory. Then run `agency-kokoro pull`, or approve the download that `speak` asks for. Files whose hashes match are kept, and only the others are downloaded. Other files in that directory are left alone.
 
 To check the files on disk against their hashes again, run:
 
@@ -124,6 +180,7 @@ These four voices have the best grades:
 ## Limits
 
 - `text` can be at most 50,000 characters. For longer text, call `speak` several times.
+- Lines with no letters or digits, such as `* * *`, are not spoken. Text with nothing else in it gives half a second of silence.
 - Speed ranges from 0.5 to 2.
 - Output is 16-bit mono WAV at 24,000 Hz.
 - This package changes two transformers.js settings for the whole process. It turns off downloading models from the network, and it sets the directory that local models load from. Other code in the same process that uses transformers.js gets these settings too.

@@ -30,6 +30,8 @@ the old file is simply ignored.
 | Fedora   | `sudo dnf install cmake gcc-c++` | `sudo dnf install ffmpeg` |
 | Windows  | Not yet supported in source-build v0; wait for prebuilts. | — |
 
+You don't need ffmpeg for WAV files that hold 16 kHz mono sound with 16-bit samples. The package reads those itself. It uses ffmpeg to decode every other file.
+
 If `agency-whisper build` fails because of missing build tools, the rest of your `node_modules/` is unaffected.
 
 ## Quick start
@@ -49,22 +51,43 @@ The first call downloads `ggml-base.en.bin` (~150 MB) into `~/.agency/models/whi
 
 ```
 transcribe(filepath: string, language: string = "", model: string = "base.en",
-           vad: boolean = true, beamSize: number = 5): string
+           vad: boolean = true, beamSize: number = 5,
+           example: string = ""): string
 ```
 
-- `filepath` — any audio file ffmpeg can read (mp3, m4a, wav, flac, ogg, webm, mp4, …). Must be a regular file on the local filesystem; URLs and ffmpeg pseudo-protocols (`http://`, `concat:`, `subfile:`, …) are explicitly rejected. See [Operational notes](#operational-notes).
+- `filepath` — any audio file ffmpeg can read (mp3, m4a, wav, flac, ogg, webm, mp4, …). A 16 kHz mono WAV file with 16-bit samples works without ffmpeg. Must be a regular file on the local filesystem; URLs and ffmpeg pseudo-protocols (`http://`, `concat:`, `subfile:`, …) are explicitly rejected. See [Operational notes](#operational-notes).
 - `language` — ISO 639-1 code (e.g. `"en"`, `"fr"`, `"de"`). Empty string → whisper.cpp auto-detects.
 - `model` — model name. See the table below.
 - `vad` — cut out silence with [Silero](https://github.com/snakers4/silero-vad) voice detection before transcribing. On by default.
 - `beamSize` — `1` for greedy decoding, `2` to `8` for beam search with that many beams. Default `5`.
+- `example` — a few made-up sentences that show Whisper how the transcript should look. Off by default. See [Punctuation](#punctuation).
 
-Both defaults are there to stop Whisper from inventing text during pauses. Given a recording with long silences, `large-v3` with greedy decoding and no voice detection can repeat an earlier sentence, or add lines like "Thanks for watching!", where nobody spoke. To get the old behavior back:
+The defaults for `vad` and `beamSize` are there to stop Whisper from inventing text during pauses. Given a recording with long silences, `large-v3` with greedy decoding and no voice detection can repeat an earlier sentence, or add lines like "Thanks for watching!", where nobody spoke. To get the old behavior back:
 
 ```ts
 const text = transcribe("interview.m4a", "en", "base.en", vad: false, beamSize: 1)
 ```
 
-Returns the joined transcript text. Throws on missing ffmpeg, unknown model, corrupted audio, or SHA-256 mismatch on model download.
+### Punctuation
+
+Whisper sometimes returns a whole recording with no full stops or capital letters. `large-v3` does this most, and more often in short files. To prevent that, give it a few sentences in the style you want:
+
+```ts
+const text = transcribe(
+  "interview.m4a", "en", "large-v3",
+  example: "It rained all morning. Would the ferry run? Nobody knew, so we waited."
+)
+```
+
+Whisper copies the style of the example. In a generated recording of 554 words, `large-v3` found 2 of the 44 sentence ends without an example, and 42 with one.
+
+Whisper can also copy the words. When a file has little speech in it, the example itself can come back as the transcript. With `large-v3`, that happened in 10 of 40 clips of half a second, 3 of 40 clips of 2 seconds, and 1 of 40 clips of 8 seconds. It is also more likely with `vad` off. In one longer recording, an example made Whisper skip a sentence.
+
+End the example with a whole sentence. When it stops in the middle of one, Whisper can finish that sentence in the transcript. Use made-up text that you would recognize, and compare the results on your own recordings.
+
+### Return value
+
+Returns the joined transcript text. Throws on missing ffmpeg (when the file needs it), unknown model, corrupted audio, or SHA-256 mismatch on model download.
 
 ## Models
 
@@ -121,13 +144,13 @@ Set `AGENCY_WHISPER_MODELS_DIR` to use a directory other than `~/.agency/models/
 
 **Timeout.** Each ffmpeg invocation has a 10-minute wall-clock cap (configurable via `decodeToPcm({ timeoutMs })`). On expiry the ffmpeg process is `SIGKILL`-ed and the call rejects, so a stuck or pathological input cannot hold the worker forever.
 
-**Input restriction.** `transcribe(filepath)` validates that `filepath` is a regular file before spawning ffmpeg, and the spawn is restricted to ffmpeg's `file` protocol. Inputs starting with `-` or specifying any other protocol (`http://`, `tcp://`, `concat:`, `subfile:`, …) are rejected up front. This matters because Agency programs often pass LLM-driven tool arguments straight into `transcribe()`; without this guard, a crafted "filepath" could turn a transcription into an outbound HTTP fetch or a read of an arbitrary local file.
+**Input restriction.** `transcribe(filepath)` validates that `filepath` is a regular file before reading it or spawning ffmpeg, and the spawn is restricted to ffmpeg's `file` protocol. Inputs starting with `-` or specifying any other protocol (`http://`, `tcp://`, `concat:`, `subfile:`, …) are rejected up front. This matters because Agency programs often pass LLM-driven tool arguments straight into `transcribe()`; without this guard, a crafted "filepath" could turn a transcription into an outbound HTTP fetch or a read of an arbitrary local file.
 
 ## Troubleshooting
 
 **`cmake: command not found`** — install cmake (see the install table).
 
-**`ffmpeg not found on PATH`** — install ffmpeg (see the install table).
+**`ffmpeg not found on PATH`** — install ffmpeg (see the install table), or pass a 16 kHz mono WAV file with 16-bit samples.
 
 **`whisper_init_from_file_with_params failed`** — the `.bin` file is corrupted or not a whisper.cpp ggml format. Re-download with `agency-whisper pull <name>` or run `agency-whisper verify <name>` to check.
 
@@ -156,7 +179,7 @@ This package vendors and depends on:
 - **[node-addon-api](https://github.com/nodejs/node-addon-api)** by the Node.js project — MIT License.
 - **[cmake-js](https://github.com/cmake-js/cmake-js)** — MIT License.
 
-Audio decoding shells out to your system's **[ffmpeg](https://ffmpeg.org)**, which is not bundled or distributed with this package.
+To decode any audio other than a 16 kHz mono WAV file with 16-bit samples, the package runs your system's **[ffmpeg](https://ffmpeg.org)**, which is not bundled or distributed with this package.
 
 ## License
 

@@ -46,6 +46,7 @@ type WhisperModelInstance = {
       translate?: boolean;
       vadModelPath?: string;
       beamSize?: number;
+      initialPrompt?: string;
     },
   ): Promise<string[]>;
   free(): void;
@@ -245,6 +246,14 @@ describe.skipIf(!READY)("addon: options", () => {
         }),
       ).toThrow(/vadModelPath must be a non-empty string/);
     }
+  });
+
+  it("rejects an initialPrompt that is not a string", () => {
+    expect(() =>
+      m.transcribe(ONE_SECOND_SILENCE, {
+        initialPrompt: 42 as unknown as string,
+      }),
+    ).toThrow(/initialPrompt must be a string/);
   });
 
   it("rejects the promise when the VAD model cannot be loaded", async () => {

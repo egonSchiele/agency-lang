@@ -24,6 +24,8 @@ export type WhisperModelInstance = {
       vadModelPath?: string;
       // 1 for greedy decoding, 2 to 8 for beam search.
       beamSize?: number;
+      // Text whose style Whisper copies. Empty for none.
+      initialPrompt?: string;
     },
   ): Promise<string[]>;
   free(): void;

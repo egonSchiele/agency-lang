@@ -1,12 +1,7 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
-
-export class FfmpegError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "FfmpegError";
-  }
-}
+import { FfmpegError, overCapMessage } from "./ffmpegError.js";
+import { readWhisperWav } from "./whisperWav.js";
 
 // Default 10-minute wall clock per ffmpeg invocation. Overridable per-call so
 // callers transcribing very long files can opt in to a higher cap.
@@ -85,6 +80,9 @@ async function validateInputPath(filepath: string): Promise<void> {
   }
 }
 
+/** The sound in a file, as the 16 kHz mono floats Whisper takes. A WAV file
+ *  that already holds 16 kHz mono sound is read here. ffmpeg decodes
+ *  everything else. */
 export async function decodeToPcm(
   filepath: string,
   opts: DecodeOptions = {},
@@ -94,6 +92,19 @@ export async function decodeToPcm(
   const timeoutMs = opts.timeoutMs ?? DEFAULT_FFMPEG_TIMEOUT_MS;
   const maxPcmBytes = opts.maxPcmBytes ?? DEFAULT_MAX_PCM_BYTES;
 
+  const samples = await readWhisperWav(filepath, maxPcmBytes);
+  if (samples !== null) {
+    return samples;
+  }
+  return decodeWithFfmpeg(filepath, { timeoutMs, maxPcmBytes });
+}
+
+/** Exported for the tests, which compare its samples with the ones read
+ *  directly. */
+export async function decodeWithFfmpeg(
+  filepath: string,
+  { timeoutMs, maxPcmBytes }: Required<DecodeOptions>,
+): Promise<Float32Array> {
   const args = buildFfmpegArgs(filepath);
   const proc = spawn("ffmpeg", args);
 
@@ -120,10 +131,7 @@ export async function decodeToPcm(
     stdoutBytes += c.byteLength;
     if (stdoutBytes > maxPcmBytes && !oversizeRejected) {
       oversizeRejected = true;
-      kill(
-        `decoded output exceeded cap of ${maxPcmBytes} bytes ` +
-          `(~${Math.round(maxPcmBytes / (16000 * 4))} seconds of audio at 16 kHz mono f32)`,
-      );
+      kill(overCapMessage(maxPcmBytes));
       return;
     }
     stdoutChunks.push(c);

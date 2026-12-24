@@ -41,8 +41,9 @@ Three layers, each with a clear single responsibility:
    docstring live in one place.
 
 2. **TypeScript orchestrator (`src/`).** Resolves model paths, downloads
-   missing models with SHA verification, shells out to `ffmpeg` to decode
-   audio to 16 kHz mono float PCM, and calls into the addon. Caches addon
+   missing models with SHA verification, decodes audio to 16 kHz mono float
+   PCM, and calls into the addon. A WAV file already in that format is read
+   directly; `ffmpeg` decodes the rest. Caches addon
    handles by model path so subsequent calls don't re-load weights.
 
 3. **C++ N-API addon (`src/addon.cc`).** Wraps four whisper.cpp functions
@@ -161,8 +162,9 @@ into adjacent memory.
 
 ### Decoding options
 
-`transcribe(pcm, opts)` reads `language`, `translate`, `vadModelPath`, and
-`beamSize` from `opts` on the JS thread and copies them into the worker:
+`transcribe(pcm, opts)` reads `language`, `translate`, `vadModelPath`,
+`beamSize`, and `initialPrompt` from `opts` on the JS thread and copies them
+into the worker:
 
 - `vadModelPath` turns on `params.vad`. The worker owns the `std::string`,
   so the `c_str()` handed to `whisper_full` stays valid for the whole call.
@@ -177,10 +179,26 @@ into adjacent memory.
   header). Out-of-range values throw a `TypeError` before the worker is
   queued. The range is checked before the value is converted to `int`,
   because converting NaN or a huge double is undefined behavior.
+- `initialPrompt` is text that Whisper reads as if it came just before the
+  recording, so it copies the style. Callers of `transcribe` know it as
+  `example`. An empty string means none.
 
 The defaults (VAD on, 5 beams) live in `transcribe.ts`, not here: with no
 options the addon still decodes greedily without VAD, which keeps the
 lifecycle tests in `addon-memory.test.ts` independent of the VAD model.
+
+The numbers that tell speech from silence are the `VAD_` constants in
+`addon.cc`. They differ from whisper.cpp's own:
+
+| | whisper.cpp | Here | Why |
+| --- | --- | --- | --- |
+| Threshold | 0.5 | 0.35 | Keeps a softly spoken first word |
+| Padding | 30 ms | 300 ms | Keeps the start and end of a word next to a pause |
+| Shortest speech | 250 ms | 100 ms | Keeps a short word on its own |
+
+A threshold of 0.3 lets a loud mains hum through as speech, and Whisper then
+writes words for it. Try a change on noise as well as on speech.
+`integration.test.ts` checks a soft first word and a short word.
 
 ### Errors in `Execute()`
 
@@ -292,7 +310,18 @@ and `LICENSE` into `vendor/whisper.cpp/`, and writes `VERSION` +
    our addon.
 5. Re-run `AGENCY_RUN_SLOW=1 pnpm test:run tests/integration.test.ts` to
    confirm transcription still works.
-6. Commit `vendor/whisper.cpp/`, `VERSION`, and `UPSTREAM_SHA256`.
+6. Check that the change listed below is still there. If the new release
+   doesn't have it, make it again. If it does, remove it from the list.
+7. Commit `vendor/whisper.cpp/`, `VERSION`, and `UPSTREAM_SHA256`.
+
+**What differs from the release.** The vendored copy is 1.7.6 with one line
+changed, in `whisper_vad` in `src/whisper.cpp`. The loop that copies speech
+into a buffer now stops at `n_samples - 1`, as the loop that sizes the buffer
+does. Without it, speech that runs close to the end of the file makes the copy
+write 4 bytes past the end of the buffer. Our 300 ms of padding makes that
+common. The change is upstream's own fix,
+[a88b93f85](https://github.com/ggml-org/whisper.cpp/commit/a88b93f85).
+`UPSTREAM_SHA256` is the hash of the release, before this change.
 
 **Why we copy source instead of using a git submodule:** vendoring keeps
 the repo self-contained — `git clone && pnpm install && agency-whisper
@@ -369,11 +398,31 @@ for "switch from base.en to large-v3 mid-program" without thrashing.
 - The cache uses `Record` (not `Map`) per the project convention from
   `AGENTS.md` ("Use objects instead of maps").
 
-## 7a. ffmpeg pipeline hardening (`ffmpeg.ts`)
+## 7a. Reading WAV files without ffmpeg (`whisperWav.ts`)
 
-The decode step shells out to ffmpeg. Several hardening guards exist
-because `transcribe(filepath)` is commonly called with an LLM-driven tool
-argument in Agency programs — i.e. attacker-influenceable input.
+`decodeToPcm` first checks for a WAV file with 16 kHz mono sound and 16-bit
+samples. Whisper takes the same sound with each sample as a float, so
+`readWhisperWav` reads the samples and divides them by 32768. It returns
+`null` for any other file, or when the header makes no sense. ffmpeg then
+decodes the file or reports what is wrong with it.
+
+The samples have to match what ffmpeg gives for the same file, bit for bit.
+`tests/whisperWav.test.ts` compares the two. That is why the reader follows
+ffmpeg in these cases:
+
+- A length of 0 or 0xFFFFFFFF means the sound runs to the end of the file. A
+  program that is stopped while recording leaves one of these in the header.
+- A length past the end of the file is cut to what is there.
+- Half a sample at the end is dropped.
+
+The path checks and the decoded-output cap below apply to these files too.
+
+## 7b. ffmpeg pipeline hardening (`ffmpeg.ts`)
+
+For every other file, the decode step shells out to ffmpeg. Several hardening
+guards exist because `transcribe(filepath)` is commonly called with an
+LLM-driven tool argument in Agency programs — i.e. attacker-influenceable
+input.
 
 - **Protocol whitelist.** `buildFfmpegArgs` includes
   `-protocol_whitelist file` so ffmpeg refuses any non-`file:` URL. Without
@@ -427,9 +476,10 @@ call themselves with their own interrupt logic.
 | Test file | Layer | What it covers |
 |-----------|-------|----------------|
 | `tests/modelManager.test.ts` | Pure JS | Path resolution, lockfile parsing, SHA computation, download with hash verification, atomic rename, HTTPS-only enforcement, partial cleanup |
-| `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn`. |
+| `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn` and `whisperWav.ts`. |
+| `tests/whisperWav.test.ts` | Pure JS, real files | WAV files read directly give the same samples as ffmpeg, cut-off ones included, and need no ffmpeg on PATH. Other formats and unreadable headers go to ffmpeg. |
 | `tests/transcribe.test.ts` | Orchestration | Joins segments, forwards arguments, caches handles, rejects empty filepath. Mocks the addon, modelManager, and ffmpeg. |
-| `tests/integration.test.ts` | End-to-end | Real model download, real ffmpeg decode, real native addon transcription. Gated `AGENCY_RUN_SLOW=1`. Uses `tests/fixtures/hello.wav`. |
+| `tests/integration.test.ts` | End-to-end | Real model download, real ffmpeg decode, real native addon transcription. Also a soft word and a short word next to a silence, and the style of an example. Gated `AGENCY_RUN_SLOW=1`. Uses `tests/fixtures/hello.wav`. |
 
 **What is intentionally NOT tested:**
 - The C++ addon directly (no C++ test harness; covered by integration

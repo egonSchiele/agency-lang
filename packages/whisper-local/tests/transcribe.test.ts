@@ -75,6 +75,7 @@ describe("transcribe", () => {
         translate: false,
         vadModelPath: "/path/to/ggml-silero.bin",
         beamSize: 5,
+        initialPrompt: "",
       },
     );
   });
@@ -84,7 +85,22 @@ describe("transcribe", () => {
     expect(modelManager.ensureVadModel).not.toHaveBeenCalled();
     expect(mockInstance.transcribe).toHaveBeenLastCalledWith(
       expect.any(Float32Array),
-      { language: "en", translate: false, vadModelPath: undefined, beamSize: 1 },
+      {
+        language: "en",
+        translate: false,
+        vadModelPath: undefined,
+        beamSize: 1,
+        initialPrompt: "",
+      },
+    );
+  });
+
+  it("hands the example text to Whisper as its prompt", async () => {
+    const example = "It rained. Would the ferry run?";
+    await transcribe("audio.m4a", "en", "base.en", { example });
+    expect(mockInstance.transcribe).toHaveBeenLastCalledWith(
+      expect.any(Float32Array),
+      expect.objectContaining({ initialPrompt: example }),
     );
   });
 

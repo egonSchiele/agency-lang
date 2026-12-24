@@ -1,0 +1,20 @@
+{
+  "everything": "worked",
+  "withoutEnv": "refused: setEnv needs the env capability, which the node host does not have. Calling setEnv again will fail the same way.",
+  "withoutEnvAfterAPause": "refused: setEnv needs the env capability, which the node host does not have. Calling setEnv again will fail the same way.",
+  "everythingAfterAPause": "worked",
+  "withoutLlm": "refused: llm needs the llm capability, which the node host does not have.",
+  "grandchildWithoutEnv": "refused: setEnv needs the env capability, which the node host does not have. Calling setEnv again will fail the same way.",
+  "withTheFewest": "refused: setEnv needs the env capability, which the node host does not have. Calling setEnv again will fail the same way.",
+  "parentAndChildLogged": true,
+  "noSandboxWritesOutside": true,
+  "sandboxWritesOutside": false,
+  "sandboxGrandchildWritesOutside": false,
+  "childGotTheSecrets": "got the secrets: true",
+  "logHolds": {
+    "token": false,
+    "account": false,
+    "accountLabel": true,
+    "plain": true
+  }
+}

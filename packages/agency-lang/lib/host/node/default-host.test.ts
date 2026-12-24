@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import { existsSync } from "fs";
 import path from "path";
 import { build } from "esbuild";
 import * as nodeDefault from "./default.node.js";
 import * as browserDefault from "../default.browser.js";
+import { PLATFORM_CAPABILITIES, shellSandboxOf, type ShellSandbox } from "../host.js";
 
 // `#default-host` is resolved by the "imports" field of package.json. The
 // unit tests see it through a vitest alias, so they cannot tell whether that
@@ -55,5 +56,36 @@ describe("#default-host resolution", () => {
     expect(node.defaultHost().name).toBe("node");
     const browser: typeof import("#default-host") = browserDefault;
     expect(browser.defaultHost().name).toBe("browser");
+  });
+});
+
+describe("limitDefaultHost", () => {
+  afterEach(() => nodeDefault.limitDefaultHost({}));
+
+  const sandbox: ShellSandbox = {
+    writable: ["/work"],
+    protected: [],
+    pinned: [],
+    unreadable: [],
+    readable: [],
+    hidden: [],
+    environment: {},
+  };
+
+  it("holds the default host to the list and the sandbox", () => {
+    nodeDefault.limitDefaultHost({ capabilities: ["fileRead", "subprocess"], sandbox });
+    const host = nodeDefault.defaultHost();
+    expect(host.capabilities).toEqual(["fileRead", "subprocess"]);
+    // Kept on every platform: where it can't be applied, a command fails
+    // instead of running outside it.
+    expect(shellSandboxOf(host)).toEqual(sandbox);
+    expect(() => host.env.get("HOME")).toThrow("env capability");
+  });
+
+  it("changes nothing when there are no limits", () => {
+    nodeDefault.limitDefaultHost({ capabilities: undefined, sandbox: null });
+    const host = nodeDefault.defaultHost();
+    expect(host.capabilities).toEqual(PLATFORM_CAPABILITIES.node);
+    expect(shellSandboxOf(host)).toBeNull();
   });
 });

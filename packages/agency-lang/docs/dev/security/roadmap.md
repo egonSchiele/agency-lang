@@ -305,6 +305,17 @@ namespace) so only brokered network effects reach out, and/or route
 the egress allowlist regardless); full child-network denial depends on
 brokering (layer 4).
 
+### C7. A child process ignored its parent's host limits — FIXED
+
+A `run()` child built a default host with every capability and no shell
+sandbox. So a program on `nodeHost({ capabilities })` without `llm`, or with a
+`sandbox`, could start a child with neither limit. `std::run` was the only
+question in the way.
+Fixed: the parent sends its capabilities and its sandbox, and the child's host
+is built with them. See "The host's limits" in
+`docs/dev/runtime/subprocess-ipc.md`. Still open: a host's own `network`
+function can't be sent, so a child uses plain `fetch`.
+
 ## D. Hosted execution (statelog)
 
 Statelog compiles uploads with plain `compileSource` and imports the result
@@ -466,6 +477,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | C4 child env allowlist | #990 | open |
 | C5 deny child OS capabilities (`--permission`) | #989 | open |
 | C6 network egress control for the child | #997 | open |
+| C7 a child ignores its parent's capabilities and shell sandbox | none | fixed; a custom `network` is open |
 | D statelog hosted execution | statelog #11 (containment only) | open |
 | F1 refuse `eval`/`Function` everywhere | #991 | done |
 | F2 bind-check default-on (warning first) | #992 | open |

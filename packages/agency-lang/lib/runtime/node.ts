@@ -154,6 +154,10 @@ async function initFreshExecCtx(
 ): Promise<void> {
   const { initializeGlobals } = opts;
 
+  // First, so no log line of a child's holds an argument its parent redacted.
+  for (const mark of getSubprocessRunInfo().redactions ?? []) {
+    execCtx.globals.markRedacted(mark.value, mark.label);
+  }
   mintDebugRun(execCtx);
   // Installed before any user code runs — see the function comment (#966).
   installRunPolicyHandler(execCtx, opts.policy);

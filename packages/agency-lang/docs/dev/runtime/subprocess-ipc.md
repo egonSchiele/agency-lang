@@ -252,6 +252,20 @@ The overrides are rebuilt for every `run` and `resume` instruction and never che
 
 The trusted-modules list does not ride in `configOverrides`. It rides on the instruction's identity, beside `maxDepth`, and the bootstrap seeds it into `SubprocessRunInfo`. A child gets its parent's whole list when every file its program is marked as loading sits under a trusted compiled directory, and an empty list otherwise. See `docs/dev/runtime/trusted-modules.md`.
 
+### The host's limits, and `redact()` marks
+
+A child builds a host of its own, so the parent sends what its own host allows. These ride on the instruction's identity (`SubprocessIdentity`), are rebuilt from the parent for every `run` and `resume`, and are never read from a checkpoint.
+
+- **Capabilities.** On a parent built with `nodeHost({ capabilities: [...] })`, a child has the same list. A program refused `llm` can't start a child that calls a model. `run` itself needs `fileRead`, `fileWrite` and `subprocess`, so a child always has those three, and can start, log and report back.
+- **The shell sandbox.** A command a child runs with `exec` or `bash` goes in the parent's sandbox. The child doesn't check again that this computer can apply it, since a "no" for a passing reason would run the commands outside it. `onSandboxBlocked` is a function in the parent and is not called for a child's commands.
+- **`redact()` marks on the arguments.** The parent finds the marked parts of the arguments (`argRedactions` in `lib/runtime/childRedactions.ts`), and the child marks its copies again before it logs anything. Marks a child makes are not sent back to the parent.
+
+The bootstrap hands the first two to `limitDefaultHost` (`lib/host/node/default.node.ts`) before it imports the program. Every default host the process builds from then on is held to them. It has to come before the import: a compiled module builds its host as it loads and passes it to `RuntimeContext`, so a limit applied where `RuntimeContext` falls back to a default host would never run in a child.
+
+**Not sent: a `network` part of the host's own.** `nodeHost({ network })` takes a function, which can't go to another process. A child uses the plain `fetch`, so a limit written in that function doesn't hold for it. Leaving `network` out of the parent's `capabilities` does.
+
+Two other ways to start a process are different. A background job runs one shell command, in the sandbox its record carries, so there are no capabilities to pass on. `spawn` starts a program that shares nothing with its caller, like a command typed in a terminal, and neither limit reaches it.
+
 ## Limits
 
 Wall-clock, memory, ipcPayload, and stdout limits clamp each subprocess, with ceilings in `LIMIT_CEILINGS` (`lib/runtime/ipc.ts`). All budgets are **per execution segment**. Each fork gets a fresh timer and fresh counters, and paused time never counts, because the process does not exist while paused. This property is pinned by fake-timer unit tests in `ipc.test.ts` (an end-to-end assertion would require segment-time-vs-cap arithmetic, which is unreliable on loaded CI runners). Accepted quirk: a child that pauses N times gets N stdout budgets.

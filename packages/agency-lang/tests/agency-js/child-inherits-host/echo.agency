@@ -1,0 +1,4 @@
+export node main(token: string, account: Record<string, any>, note: string, plain: string) {
+  const got = account.number == "account-456" && token == "token-abc-123"
+  return "got the secrets: ${got}"
+}

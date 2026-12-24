@@ -1,0 +1,31 @@
+// A child that uses the environment, a model, and the shell. Which of them
+// work is up to the host of the program that started it.
+import { setEnv } from "std::system"
+import { exec } from "std::shell"
+
+effect app::goAhead {}
+
+def said(result: any): string {
+  if (isFailure(result)) {
+    return "refused: ${result.error}"
+  }
+  return "worked"
+}
+
+export node main(what: string, path: string) {
+  if (what == "env") {
+    const got: any = setEnv("CHILD_INHERITS_HOST", "1") with approve
+    return said(got)
+  }
+  if (what == "afterPause") {
+    interrupt app::goAhead("ready?")
+    const later: any = setEnv("CHILD_INHERITS_HOST", "1") with approve
+    return said(later)
+  }
+  if (what == "llm") {
+    const reply: any = try llm("hi")
+    return said(reply)
+  }
+  const ran: any = exec("/usr/bin/touch", [path]) with approve
+  return said(ran)
+}

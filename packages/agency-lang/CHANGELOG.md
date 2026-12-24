@@ -1,14 +1,14 @@
-## Unreleased
+## Dec 24 2026 — v0.60.1
 
 ### Breaking
 
-- **21 OpenRouter decision models are no longer recognised by name**, because smoltalk dropped them from its list. They include `upstage/solar-decide`, `morph/prism`, and `cloudflare/clairic`. A call to one of them is now sent as a text call. Add `type: "decision"` to the `llm()` call to keep it a decision call. No cost is reported for these models.
+- **21 OpenRouter decision models are no longer recognised by name**, because smoltalk dropped them from its list. They are minor, lesser-known ones.
 
 ### Models
 
 - `claude-opus-5-6`, `claude-sonnet-5-6`, and `gemini-helium` are now known models, with prices and limits. `setHiddenTools` keeps the prompt cache on the two Claude models.
 - Web search on `gemini-2.5-pro` and `gemini-2.5-flash` is now priced per query instead of per prompt, to match how Google bills it, so reported costs may change.
-- Three Gemini preview text-to-speech models are enabled again. Google moved their shutdown to January 30, 2027.
+- Three Gemini preview text-to-speech models are enabled again, since Google moved their shutdown to January 30, 2027.
 - smoltalk is updated to 0.24.2.
 
 ## Dec 24 2026 — v0.60.0

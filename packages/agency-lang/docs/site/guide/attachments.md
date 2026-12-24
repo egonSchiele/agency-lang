@@ -57,6 +57,10 @@ const answer = llm(["Summarize this report", file("./report.pdf")]) with approve
 
 If the interrupt is rejected, `llm()` returns a failure and sends nothing. The file is read when the message is sent, not when it is approved, so a file that changes in between is sent with its new contents. To send exactly what you read, use `readBinary` and attach the result.
 
+A path that names a symlink, or a file that does not exist, is a failure too. This stops a link in a folder you approved from sending a file outside it.
+
+These interrupts come from `image`, `file`, and `audio`. An attachment you write out by hand, as an object with `source: { kind: "path", path: … }`, raises nothing.
+
 `attachmentFromBase64(data, mimeType)` makes an image or a file from data alone. It raises nothing. Use it for a top-level constant, and in a program compiled for the browser, which has no files for `image()` to read.
 
 The `file` function also takes an optional `filename` argument, which is the filename shown to the model. It defaults to the source's basename.

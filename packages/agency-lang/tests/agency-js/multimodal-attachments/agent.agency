@@ -2,7 +2,8 @@
 // from std::thread produce attachment parts that land on the active thread
 // as real message content — both when seeded via userMessage() and when
 // passed as the array first-arg to llm(). Runs under the deterministic LLM
-// provider (no real API call, no file I/O), so path-based sources are safe.
+// provider (no real API call), so the files are never read. test.js creates
+// them, because an approved path has to name a file.
 // An approved path is the absolute one the person was shown; test.js puts
 // "." back in front of it.
 import { image, file, userMessage } from "std::thread"

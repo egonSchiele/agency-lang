@@ -12,13 +12,20 @@ export type TranscribeOptions = {
   // 1 for greedy decoding, 2 to 8 for beam search with that many beams.
   // Beam search is slower and repeats itself less.
   beamSize?: number;
+  // A few made-up sentences written the way the transcript should look.
+  // Whisper copies their punctuation and capitals. Off when empty.
+  //
+  // Whisper can put this text in the transcript when the audio has little
+  // speech in it, or with `vad` off. It is most likely in clips under a
+  // second, and has happened in clips of 8 seconds.
+  example?: string;
 };
 
 export async function transcribe(
   filepath: string,
   language: string = "",
   model: ModelName = "base.en",
-  { vad = true, beamSize = 5 }: TranscribeOptions = {},
+  { vad = true, beamSize = 5, example = "" }: TranscribeOptions = {},
 ): Promise<string> {
   if (!filepath) {
     throw new Error("transcribe: filepath is required");
@@ -40,6 +47,7 @@ export async function transcribe(
       translate: false,
       vadModelPath,
       beamSize,
+      initialPrompt: example,
     });
     return segments.join("").trim();
   } finally {

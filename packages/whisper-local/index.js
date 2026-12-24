@@ -136,7 +136,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "b43a76024424294fa17ebe97d2b1d6b6d30e7eeb595d1e99644fe3aa66d06e30");
+__registerModuleFingerprint("index.agency", "bbca7dacb9c89566a1a9337fe713e256f1baa78698b80245efbf9f6c0dc49987");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -185,7 +185,7 @@ async function __registerTopLevelCallbacks(__run) {
 }
 __registerCallbacksInit("index.agency", __registerTopLevelCallbacks);
 __functionRefReviver.registry = __toolRegistry;
-async function __transcribe_impl(__run, filepath, language = __UNSET, model = __UNSET, vad = __UNSET, beamSize = __UNSET) {
+async function __transcribe_impl(__run, filepath, language = __UNSET, model = __UNSET, vad = __UNSET, beamSize = __UNSET, example = __UNSET) {
   const __setupData = setupFunction(__run);
   const __stack = __setupData.stack;
   const __step = __setupData.step;
@@ -204,13 +204,15 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
   __stack.args["model"] = model === __UNSET ? `base.en` : model;
   __stack.args["vad"] = vad === __UNSET ? true : vad;
   __stack.args["beamSize"] = beamSize === __UNSET ? 5 : beamSize;
-  const __overridden = __takeArgOverrides(__ctx, __stack, ["filepath", "language", "model", "vad", "beamSize"]);
+  __stack.args["example"] = example === __UNSET ? `` : example;
+  const __overridden = __takeArgOverrides(__ctx, __stack, ["filepath", "language", "model", "vad", "beamSize", "example"]);
   if (__overridden !== void 0) {
     filepath = __stack.args["filepath"];
     language = __stack.args["language"];
     model = __stack.args["model"];
     vad = __stack.args["vad"];
     beamSize = __stack.args["beamSize"];
+    example = __stack.args["example"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "transcribe", stack: __run.stack, threads: __setupData.threads });
   try {
@@ -230,7 +232,8 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
               language,
               model,
               vad,
-              beamSize
+              beamSize,
+              example
             },
             moduleId: "index.agency"
           }
@@ -242,7 +245,8 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
           type: "positional",
           args: [__stack.args.filepath, __stack.args.language, __stack.args.model, {
             "vad": __stack.args.vad,
-            "beamSize": __stack.args.beamSize
+            "beamSize": __stack.args.beamSize,
+            "example": __stack.args.example
           }]
         }));
         return;
@@ -332,18 +336,25 @@ const transcribe = __AgencyFunction.create({
     variadic: false,
     isFunctionTyped: false,
     acceptsResult: false
+  }, {
+    name: "example",
+    hasDefault: true,
+    defaultValue: void 0,
+    variadic: false,
+    isFunctionTyped: false,
+    acceptsResult: false
   }],
   toolDefinition: {
     name: "transcribe",
     description: `Transcribe an audio file locally with Whisper. Nothing is uploaded.`,
-    schema: z.object({ "filepath": __paramSchema(z.string(), "Path to an audio file ffmpeg can read, such as mp3, m4a, wav, or webm", null, false), "language": __paramSchema(z.string(), 'ISO 639-1 code such as "en". Leave empty to detect the language.', '""', true), "model": __paramSchema(z.string(), 'Whisper model name, such as "base.en" or "large-v3"', '"base.en"', true), "vad": __paramSchema(z.boolean(), "Cut out silence before transcribing, so Whisper does not make up text for pauses", "true", true), "beamSize": __paramSchema(z.number(), "1 for greedy decoding, or 2 to 8 for beam search with that many beams", "5", true) })
+    schema: z.object({ "filepath": __paramSchema(z.string(), "Path to an audio file ffmpeg can read, such as mp3, m4a, wav, or webm", null, false), "language": __paramSchema(z.string(), 'ISO 639-1 code such as "en". Leave empty to detect the language.', '""', true), "model": __paramSchema(z.string(), 'Whisper model name, such as "base.en" or "large-v3"', '"base.en"', true), "vad": __paramSchema(z.boolean(), "Cut out silence before transcribing, so Whisper does not make up text for pauses", "true", true), "beamSize": __paramSchema(z.number(), "1 for greedy decoding, or 2 to 8 for beam search with that many beams", "5", true), "example": __paramSchema(z.string(), "A few made-up sentences whose punctuation and capitals Whisper should copy. Leave empty for none. With little or no speech in the file, or with vad off, this text can end up in the transcript.", '""', true) })
   },
   exported: true,
   returnSchema: () => z.string()
 }, __toolRegistry);
 const __publicNodes = [];
 var stdin_default = graph;
-const __sourceMap = { "index.agency:transcribe": { "1": { "line": 40, "col": 2 } } };
+const __sourceMap = { "index.agency:transcribe": { "1": { "line": 41, "col": 2 } } };
 export {
   __getCheckpoints,
   __getDebugger,

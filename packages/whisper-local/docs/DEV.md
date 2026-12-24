@@ -162,8 +162,9 @@ into adjacent memory.
 
 ### Decoding options
 
-`transcribe(pcm, opts)` reads `language`, `translate`, `vadModelPath`, and
-`beamSize` from `opts` on the JS thread and copies them into the worker:
+`transcribe(pcm, opts)` reads `language`, `translate`, `vadModelPath`,
+`beamSize`, and `initialPrompt` from `opts` on the JS thread and copies them
+into the worker:
 
 - `vadModelPath` turns on `params.vad`. The worker owns the `std::string`,
   so the `c_str()` handed to `whisper_full` stays valid for the whole call.
@@ -178,10 +179,26 @@ into adjacent memory.
   header). Out-of-range values throw a `TypeError` before the worker is
   queued. The range is checked before the value is converted to `int`,
   because converting NaN or a huge double is undefined behavior.
+- `initialPrompt` is text that Whisper reads as if it came just before the
+  recording, so it copies the style. Callers of `transcribe` know it as
+  `example`. An empty string means none.
 
 The defaults (VAD on, 5 beams) live in `transcribe.ts`, not here: with no
 options the addon still decodes greedily without VAD, which keeps the
 lifecycle tests in `addon-memory.test.ts` independent of the VAD model.
+
+The numbers that tell speech from silence are the `VAD_` constants in
+`addon.cc`. They differ from whisper.cpp's own:
+
+| | whisper.cpp | Here | Why |
+| --- | --- | --- | --- |
+| Threshold | 0.5 | 0.35 | Keeps a softly spoken first word |
+| Padding | 30 ms | 300 ms | Keeps the start and end of a word next to a pause |
+| Shortest speech | 250 ms | 100 ms | Keeps a short word on its own |
+
+A threshold of 0.3 lets a loud mains hum through as speech, and Whisper then
+writes words for it. Try a change on noise as well as on speech.
+`integration.test.ts` checks a soft first word and a short word.
 
 ### Errors in `Execute()`
 
@@ -451,7 +468,7 @@ call themselves with their own interrupt logic.
 | `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn` and `whisperWav.ts`. |
 | `tests/whisperWav.test.ts` | Pure JS, real files | WAV files read directly give the same samples as ffmpeg, cut-off ones included, and need no ffmpeg on PATH. Other formats and unreadable headers go to ffmpeg. |
 | `tests/transcribe.test.ts` | Orchestration | Joins segments, forwards arguments, caches handles, rejects empty filepath. Mocks the addon, modelManager, and ffmpeg. |
-| `tests/integration.test.ts` | End-to-end | Real model download, real ffmpeg decode, real native addon transcription. Gated `AGENCY_RUN_SLOW=1`. Uses `tests/fixtures/hello.wav`. |
+| `tests/integration.test.ts` | End-to-end | Real model download, real ffmpeg decode, real native addon transcription. Also a soft word and a short word next to a silence, and the style of an example. Gated `AGENCY_RUN_SLOW=1`. Uses `tests/fixtures/hello.wav`. |
 
 **What is intentionally NOT tested:**
 - The C++ addon directly (no C++ test harness; covered by integration

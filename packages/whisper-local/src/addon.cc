@@ -33,6 +33,13 @@ class WhisperModel; // forward
 // which the public header does not export), so a beam can be at most 8 wide.
 static const int WHISPER_MAX_BEAM_SIZE = 8;
 
+// How voice detection tells speech from silence. whisper.cpp's own values
+// (0.5, 250 and 30) lose words next to a pause: a soft first word is cut off,
+// and a short word on its own is dropped.
+static const float VAD_THRESHOLD = 0.35f;
+static const int VAD_MIN_SPEECH_MS = 100;
+static const int VAD_SPEECH_PAD_MS = 300;
+
 class TranscribeWorker : public Napi::AsyncWorker {
  public:
   TranscribeWorker(Napi::Env env,
@@ -43,7 +50,8 @@ class TranscribeWorker : public Napi::AsyncWorker {
                    std::string language,
                    bool translate,
                    std::string vadModelPath,
-                   int beamSize);
+                   int beamSize,
+                   std::string initialPrompt);
 
   ~TranscribeWorker() override;
 
@@ -63,6 +71,8 @@ class TranscribeWorker : public Napi::AsyncWorker {
   std::string vadModelPath_;
   // 1 means greedy decoding; 2 to WHISPER_MAX_BEAM_SIZE means beam search.
   int beamSize_;
+  // Text whose style Whisper copies. Empty means none.
+  std::string initialPrompt_;
   std::vector<std::string> segments_;
 };
 
@@ -172,6 +182,7 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
   bool translate = false;
   std::string vadModelPath;
   int beamSize = 1;
+  std::string initialPrompt;
   if (info.Length() >= 2 && info[1].IsObject()) {
     Napi::Object opts = info[1].As<Napi::Object>();
     if (opts.Has("language") && opts.Get("language").IsString()) {
@@ -204,6 +215,15 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
       }
       beamSize = static_cast<int>(d);
     }
+    if (opts.Has("initialPrompt") && !opts.Get("initialPrompt").IsUndefined()) {
+      Napi::Value v = opts.Get("initialPrompt");
+      if (!v.IsString()) {
+        Napi::TypeError::New(env, "initialPrompt must be a string")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+      }
+      initialPrompt = v.As<Napi::String>().Utf8Value();
+    }
   }
 
   Napi::Promise::Deferred deferred = Napi::Promise::Deferred::New(env);
@@ -216,7 +236,8 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
   auto* worker =
       new TranscribeWorker(env, deferred, std::move(modelRef), this,
                            std::move(pcm), std::move(language), translate,
-                           std::move(vadModelPath), beamSize);
+                           std::move(vadModelPath), beamSize,
+                           std::move(initialPrompt));
   worker->Queue();
   return deferred.Promise();
 }
@@ -240,7 +261,8 @@ TranscribeWorker::TranscribeWorker(Napi::Env env,
                                    std::string language,
                                    bool translate,
                                    std::string vadModelPath,
-                                   int beamSize)
+                                   int beamSize,
+                                   std::string initialPrompt)
     : Napi::AsyncWorker(env),
       deferred_(deferred),
       modelRef_(std::move(modelRef)),
@@ -249,7 +271,8 @@ TranscribeWorker::TranscribeWorker(Napi::Env env,
       language_(std::move(language)),
       translate_(translate),
       vadModelPath_(std::move(vadModelPath)),
-      beamSize_(beamSize) {
+      beamSize_(beamSize),
+      initialPrompt_(std::move(initialPrompt)) {
   model_->incInflight();
 }
 
@@ -280,6 +303,12 @@ void TranscribeWorker::Execute() {
   if (!vadModelPath_.empty()) {
     params.vad = true;
     params.vad_model_path = vadModelPath_.c_str();
+    params.vad_params.threshold = VAD_THRESHOLD;
+    params.vad_params.min_speech_duration_ms = VAD_MIN_SPEECH_MS;
+    params.vad_params.speech_pad_ms = VAD_SPEECH_PAD_MS;
+  }
+  if (!initialPrompt_.empty()) {
+    params.initial_prompt = initialPrompt_.c_str();
   }
   params.print_progress = false;
   params.print_realtime = false;

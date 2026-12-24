@@ -51,7 +51,8 @@ The first call downloads `ggml-base.en.bin` (~150 MB) into `~/.agency/models/whi
 
 ```
 transcribe(filepath: string, language: string = "", model: string = "base.en",
-           vad: boolean = true, beamSize: number = 5): string
+           vad: boolean = true, beamSize: number = 5,
+           example: string = ""): string
 ```
 
 - `filepath` — any audio file ffmpeg can read (mp3, m4a, wav, flac, ogg, webm, mp4, …). A 16 kHz mono WAV file with 16-bit samples works without ffmpeg. Must be a regular file on the local filesystem; URLs and ffmpeg pseudo-protocols (`http://`, `concat:`, `subfile:`, …) are explicitly rejected. See [Operational notes](#operational-notes).
@@ -59,12 +60,30 @@ transcribe(filepath: string, language: string = "", model: string = "base.en",
 - `model` — model name. See the table below.
 - `vad` — cut out silence with [Silero](https://github.com/snakers4/silero-vad) voice detection before transcribing. On by default.
 - `beamSize` — `1` for greedy decoding, `2` to `8` for beam search with that many beams. Default `5`.
+- `example` — a few made-up sentences that show Whisper how the transcript should look. Off by default. See [Punctuation](#punctuation).
 
-Both defaults are there to stop Whisper from inventing text during pauses. Given a recording with long silences, `large-v3` with greedy decoding and no voice detection can repeat an earlier sentence, or add lines like "Thanks for watching!", where nobody spoke. To get the old behavior back:
+The defaults for `vad` and `beamSize` are there to stop Whisper from inventing text during pauses. Given a recording with long silences, `large-v3` with greedy decoding and no voice detection can repeat an earlier sentence, or add lines like "Thanks for watching!", where nobody spoke. To get the old behavior back:
 
 ```ts
 const text = transcribe("interview.m4a", "en", "base.en", vad: false, beamSize: 1)
 ```
+
+### Punctuation
+
+Whisper sometimes returns a whole recording with no full stops or capital letters. To prevent that, give it a few sentences in the style you want:
+
+```ts
+const text = transcribe(
+  "interview.m4a", "en", "large-v3",
+  example: "It rained all morning. Would the ferry run? Nobody knew, so we waited."
+)
+```
+
+Whisper copies the style of the example. In a generated recording of 554 words, `large-v3` found 2 of the 44 sentence ends without an example, and 42 with one.
+
+Whisper can also copy the words. When a file has little speech in it, the example itself can come back as the transcript. With `large-v3`, that happened in 10 of 40 clips of half a second, 3 of 40 clips of 2 seconds, and 1 of 40 clips of 8 seconds. It is also more likely with `vad` off. In one longer recording, an example made Whisper skip a sentence. Use made-up text that you would recognize, and compare the results on your own recordings.
+
+### Return value
 
 Returns the joined transcript text. Throws on missing ffmpeg (when the file needs it), unknown model, corrupted audio, or SHA-256 mismatch on model download.
 

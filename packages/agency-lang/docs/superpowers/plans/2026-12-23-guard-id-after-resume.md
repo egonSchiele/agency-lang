@@ -31,13 +31,13 @@ One function in `lib/runtime/guard.ts`, `reserveGuardId(id)`, which both `fromJS
 - **Cost guards.** `CostGuard.fromJSON` calls it too.
 - **A branch's copies.** A copy has its parent's id, and a saved copy is restored through `TimeGuard.fromJSON`, so the call is made once more with the same number and changes nothing.
 - **A checkpoint restored twice in one process.** The counter only moves up, so the second restore changes nothing.
-- **An id the counter did not make.** A checkpoint comes back from the caller, so the id is untrusted text. An id that is not `g` followed by digits, or whose number is too large to count from, is kept on the guard and does not move the counter.
+- **An id the counter did not make.** A checkpoint comes back from the caller, so the id is untrusted text. An id that is not `g` followed by digits, or whose number is above `MAX_RESERVED_ID` (2^52), is kept on the guard and does not move the counter. The limit is well below the largest safe integer: past that, adding 1 can give the same number back, and every later guard in the process would share one id.
 
 Nothing is serialized, and the checkpoint format does not change. `lib/backends/typescriptBuilder.ts`, `lib/runtime/prompt.ts` and `lib/runtime/interrupts.ts` are not touched.
 
-## Tests, each red on main
+## Tests
 
-- **`lib/runtime/guard.test.ts`.** Restore a time guard saved with an id five past the counter, make ten new guards, and expect none has the saved id. The same for a cost guard, and for one checkpoint restored three times. A fourth test restores ids the counter did not make and expects the counter to move by one per guard, as before. That one passes on main and guards the fix.
+- **`lib/runtime/guard.test.ts`.** Restore a time guard saved with an id five past the counter, make ten new guards, and expect none has the saved id. The same for a cost guard, and for one checkpoint restored twice. Two more tests pass on main and guard the fix. One restores an earlier id and expects the counter not to move back. The other restores ids the counter did not make, or that are above the limit, and expects the counter to move by one per guard, as before.
 - **`tests/agency-js/guard-id-after-resume/`.** The program above with a 300 ms outer guard and an inner block that would spin for 20 seconds. The first leg pauses at `ask()`. A new Node process resumes it. The handler records the label it is shown and rejects. Expected: `"outer failed, and the handler saw outer"`. On main: `"the outer block went on after its guard tripped"`. The rejection ends the spin, so the test does not depend on how fast anything runs.
 
 ## What I ruled out

@@ -13,14 +13,21 @@ import { Clock, realClock, TimerHandle } from "./clock.js";
  *  the id into `__tryCall` — a codegen change deferred to Increment 2.
  *  The id is emitted now so the cause shape is stable for that work. */
 let __guardIdCounter = 0;
+
+/** The highest number a restored id may move the counter to. It is far
+ *  below Number.MAX_SAFE_INTEGER, past which adding 1 can give the same
+ *  number back, and every later guard in the process would share one id. */
+const MAX_RESERVED_ID = 2 ** 52;
+
 /** Move the counter past a restored guard's id, so no guard made later in
  *  this process is given the same one. A resume in a new process starts the
- *  counter again while restored guards keep their saved ids. An id the
- *  counter could not have made is left alone. */
+ *  counter again while restored guards keep their saved ids. A checkpoint comes
+ *  back from the caller, so an id the counter did not make, or one above
+ *  MAX_RESERVED_ID, does not move the counter. */
 function reserveGuardId(id: string): void {
   const made = /^g(\d+)$/.exec(id);
   const number = made ? Number(made[1]) : NaN;
-  if (Number.isSafeInteger(number) && number > __guardIdCounter) {
+  if (number > __guardIdCounter && number <= MAX_RESERVED_ID) {
     __guardIdCounter = number;
   }
 }

@@ -449,20 +449,34 @@ describe("a restored guard's id is not given out again", () => {
     expect(idsOfNewGuards(10)).not.toContain(saved);
   });
 
-  it("the same checkpoint restored twice, and a branch's copy with its parent's id", () => {
+  it("the same checkpoint restored more than once", () => {
     const saved = `g${numberOf(new TimeGuard(1000).guardId) + 5}`;
     const json = { kind: "time" as const, timeLimit: 1000, elapsedMs: 0, guardId: saved };
     guardFromJSON(json);
-    guardFromJSON(json);
-    const copy = guardFromJSON(json);
+    const second = guardFromJSON(json);
 
-    expect(copy.guardId).toBe(saved);
+    expect(second.guardId).toBe(saved);
     expect(idsOfNewGuards(10)).not.toContain(saved);
   });
 
-  it("an id the counter did not make is kept and does not move the counter", () => {
+  it("a guard saved with an earlier id does not move the counter back", () => {
+    const live = idsOfNewGuards(5);
+    guardFromJSON({ kind: "time", timeLimit: 1000, elapsedMs: 0, guardId: live[0] });
+
+    expect(live).not.toContain(new TimeGuard(1000).guardId);
+  });
+
+  it("an id the counter did not make, or one too large, is kept and does not move the counter", () => {
     const before = numberOf(new TimeGuard(1000).guardId);
-    const ids = ["parent:g900", "g9007199254740993", "g-4", "guard"];
+    const ids = [
+      "parent:g900",
+      "g-4",
+      "guard",
+      // One above the limit, the largest safe integer, and past it.
+      `g${2 ** 52 + 1}`,
+      `g${Number.MAX_SAFE_INTEGER}`,
+      "g9007199254740993",
+    ];
     for (const guardId of ids) {
       const restored = guardFromJSON({ kind: "time", timeLimit: 1000, elapsedMs: 0, guardId });
       expect(restored.guardId).toBe(guardId);

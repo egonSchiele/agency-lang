@@ -252,13 +252,26 @@ can build the attachment with `_imageAttachment` and `_fileAttachment` from
 `agency-lang/stdlib-lib/thread.js`. Sandboxed code can't import that, so it
 opens nothing.
 
-### The return type needs a decision
+### What was built
 
-`file()` returns an `Attachment` today. A rejected interrupt makes a function
-return a failure, so callers now have a failure to handle. Look at what
-`viewFile` and `generateImage` do, and at what `llm(["…", file(path)])` does
-when the second part is a failure. It must not send the message without the
-file and say nothing.
+- **A path raises `std::viewFile`, and an address raises
+  `std::http::fetch`.** `data:` URIs and base64 raise nothing.
+- **The return type stays `Attachment`.** A rejection makes the function
+  return a failure, as `transcribe` and `env` do.
+- **`llm()` and `userMessage()` check their parts.** `llm()` returns the
+  attachment's failure. Neither adds the message to the thread. Before this,
+  a failure among the parts crashed the whole program while its thread was
+  being saved.
+- **Two functions, because of `fileRead`.** The compiler counts `fileRead`
+  for `image`, `file` and `audio` now, so a browser program can't call them.
+  `attachmentFromBase64(data, mimeType)` is new and takes only data. On Node,
+  and in a child without `fileRead`, `image(data, base64: true)` still works.
+- **The file is read when the message is sent,** and not when it is approved.
+  Reading it at approval would put its bytes in every checkpoint. So for
+  these three, the path is what was approved, and the contents may have
+  changed. `viewFile` and `readTextWithModel` read at approval.
+- **Nothing asks twice.** `viewFile`, `readTextWithModel` and the
+  coordinator's image tool attach bytes they already have.
 
 ### What this fix does not stop
 

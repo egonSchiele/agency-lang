@@ -20,6 +20,9 @@ import {
   _hiddenToolNames,
   _insideToolCall,
   _viewFilePrecheck,
+  _approvedAttachment,
+  _sourceKind,
+  _base64Attachment,
   _getCost,
   _getTokens,
   _getModelCosts,
@@ -28,7 +31,7 @@ import {
   _threadHasSystemMessage,
  } from "agency-lang/stdlib-lib/thread.js"
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js"
-import { _approvedFilePath } from "agency-lang/stdlib-lib/approvedPath.js"
+import { _fetchTarget } from "agency-lang/stdlib-lib/http.js"
 import { dirname, basename } from "std::path"
 
 import { _installSlowInputImpl } from "agency-lang/stdlib-lib/builtins.js"
@@ -147,11 +150,60 @@ export def toolMessage(
   _toolMessage(name, args, result, label)
 }
 
+// Sending a file to a model provider. That is a different permission from
+// reading it, so it is not std::read. `viewFile`, `image`, `file`, and
+// `audio` all raise it.
+@alwaysUnder(dir)
+effect std::viewFile { dir: string, filename: string }
+
+@always(method, baseUrl)
+effect std::http::fetch { baseUrl: string, path: string, method: string, scheme: string, network: string }
+
+// This has the tag, and `image`, `file`, and `audio` do not, so a host with
+// no `fileRead` still runs them for data they are handed.
+@capabilities(fileRead)
+def approvedPath(path: string): Result<string> raises <std::viewFile> {
+  const real = try _realTarget(path)
+  if (isFailure(real)) {
+    return real
+  }
+  return interrupt std::viewFile("Show this file to the model?", {
+    dir: dirname(real.value),
+    filename: basename(real.value),
+  })
+  return real
+}
+
+// The source to attach: a path or an address once it is approved, and data
+// as it is. The file is read when the message is sent, and not here, so the
+// bytes stay out of the run's saved state.
+def approvedSource(source: string, base64: boolean): Result<string> raises <std::viewFile, std::http::fetch> {
+  const kind = _sourceKind(source, base64)
+  if (kind == "path") {
+    return approvedPath(source)
+  }
+  if (kind == "url") {
+    const target = _fetchTarget(source, "")
+    return interrupt std::http::fetch("Allow a GET request for this attachment?", {
+      baseUrl: source,
+      path: "",
+      method: "GET",
+      scheme: target.scheme,
+      network: target.network,
+    })
+  }
+  return success(source)
+}
+
+/** A local path raises `std::viewFile` and an address raises
+`std::http::fetch`. If it is rejected, the result is a failure, and `llm` or
+`userMessage` given that failure sends nothing. A `data:` URI and base64
+raise nothing. */
 export def image(
   source: string,
   mimeType: string = "",
   base64: boolean = false,
-): Attachment {
+): Attachment raises <std::viewFile, std::http::fetch> {
   """
   Build an image attachment for a multimodal llm() call. The source is
   read, fetched, and MIME-inferred when the message is sent.
@@ -160,15 +212,22 @@ export def image(
   @param mimeType - Overrides inference and is required for raw base64.
   @param base64 - When true, treat `source` as raw base64 data.
   """
-  return _imageAttachment(source, mimeType, base64)
+  // `any`, so a rejection can be returned from a function typed as the
+  // attachment, as every rejected call returns its failure.
+  const approved: any = approvedSource(source, base64)
+  if (isFailure(approved)) {
+    return approved
+  }
+  return _imageAttachment(approved.value, mimeType, base64)
 }
 
+/** Asks about a path or an address the same way `image` does. */
 export def file(
   source: string,
   filename: string = "",
   mimeType: string = "",
   base64: boolean = false,
-): Attachment {
+): Attachment raises <std::viewFile, std::http::fetch> {
   """
   Build a file (e.g. PDF) attachment for a multimodal llm() call.
 
@@ -177,15 +236,22 @@ export def file(
   @param mimeType - Overrides inference and is required for raw base64.
   @param base64 - When true, treat `source` as raw base64 data.
   """
-  return _fileAttachment(source, filename, mimeType, base64)
+  // `any`, so a rejection can be returned from a function typed as the
+  // attachment, as every rejected call returns its failure.
+  const approved: any = approvedSource(source, base64)
+  if (isFailure(approved)) {
+    return approved
+  }
+  return _fileAttachment(approved.value, filename, mimeType, base64)
 }
 
+/** Asks about a path or an address the same way `image` does. */
 export def audio(
   source: string,
   filename: string = "",
   mimeType: string = "",
   base64: boolean = false,
-): MessageAttachment {
+): MessageAttachment raises <std::viewFile, std::http::fetch> {
   """
   Build an audio attachment for a multimodal llm() call. Only usable in
   `llm` and `userMessage` calls with a model that accepts audio input.
@@ -196,7 +262,29 @@ export def audio(
   @param mimeType - Overrides inference and is required for raw base64.
   @param base64 - When true, treat `source` as raw base64 data.
   """
-  return _audioAttachment(source, filename, mimeType, base64)
+  // `any`, so a rejection can be returned from a function typed as the
+  // attachment, as every rejected call returns its failure.
+  const approved: any = approvedSource(source, base64)
+  if (isFailure(approved)) {
+    return approved
+  }
+  return _audioAttachment(approved.value, filename, mimeType, base64)
+}
+
+/** Takes data and never a path or an address, so it raises nothing and needs
+no capability. Use it in a program compiled for the browser, where `image`
+and `file` are refused because they can read a file, and in a top-level
+constant, which can't raise an interrupt without a handler. */
+export def attachmentFromBase64(data: string, mimeType: string, filename: string = ""): Attachment {
+  """
+  Build an attachment from base64 data: an image for an image/* type, and a
+  file for any other.
+
+  @param data - The base64 data, without a data: prefix.
+  @param mimeType - The type of the data, such as image/png or application/pdf.
+  @param filename - Name shown to the model for a file.
+  """
+  return _base64Attachment(data, mimeType, filename)
 }
 
 /** Queued images and files appear in a user message after the tool round.
@@ -289,12 +377,6 @@ export def handBack(message: string) {
   _handBack(message)
 }
 
-// viewFile sends a file's bytes to a model provider. That is a different
-// permission from std::readImage, which reads the bytes into a variable.
-// Approving one never authorizes the other.
-@alwaysUnder(dir)
-effect std::viewFile { dir: string, filename: string }
-
 @capabilities(fileRead)
 export def viewFile(path: string): Result<string> raises <std::viewFile> {
   """
@@ -321,18 +403,13 @@ export def viewFile(path: string): Result<string> raises <std::viewFile> {
     dir: dirname(real.value),
     filename: basename(real.value),
   })
-  // After approval: re-validate the exact spelling the approver saw. The
-  // reply pipeline reads the file itself at harvest, so it gets a path
-  // that fixedPath and a descriptor open have both accepted.
-  const approved = try _approvedFilePath(real.value)
+  // After approval: read the exact spelling the approver saw, so what is
+  // attached is what was approved.
+  const approved = try _approvedAttachment(real.value)
   if (isFailure(approved)) {
     return approved
   }
-  if (checked.value.kind == "pdf") {
-    attachToReply(file(approved.value))
-  } else {
-    attachToReply(image(approved.value))
-  }
+  attachToReply(approved.value)
   return success("Queued ${basename(real.value)} for attachment.")
 }
 

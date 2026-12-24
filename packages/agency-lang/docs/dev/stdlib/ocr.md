@@ -9,7 +9,7 @@ between them.
 |---|---|---|
 | `std::ocr.readText`, `readTextBlocks` | macOS Vision, on the machine | `std::ocr` |
 | `std::ocr.readTextWithModel` | a model provider | `std::ocrCloud` |
-| `std::thread.viewFile` | a model provider, as an attachment | `std::viewFile` |
+| `std::thread.viewFile`, and `image`, `file`, `audio` with a path | a model provider, as an attachment | `std::viewFile` |
 
 Approving one never authorizes another. `std::viewFile` is separate from
 `std::readImage` for the same reason `std::synthesizeSpeech` is separate

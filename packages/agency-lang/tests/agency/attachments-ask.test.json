@@ -1,0 +1,39 @@
+{
+  "tests": [
+    {
+      "nodeName": "whatAsks",
+      "description": "a path raises std::viewFile, an address raises std::http::fetch, and data raises nothing",
+      "input": "",
+      "expectedOutput": "{\"image\":[\"std::viewFile a.png\"],\"file\":[\"std::viewFile a.pdf\"],\"audio\":[\"std::viewFile a.mp3\"],\"address\":[\"std::http::fetch https://pictures.example/a.png\"],\"dataUri\":[],\"base64\":[],\"fromBase64\":[]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "rejectedFileStopsTheCall",
+      "description": "a rejected attachment fails the call, adds nothing to the thread, and the program goes on",
+      "input": "",
+      "expectedOutput": "{\"callFailed\":true,\"messageFailed\":true,\"messagesOnTheThread\":0,\"stillRunning\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": []
+    },
+    {
+      "nodeName": "dataBecomesTheRightKind",
+      "description": "base64 data becomes an image or a file by its type",
+      "input": "",
+      "expectedOutput": "{\"image\":{\"type\":\"image\",\"source\":{\"kind\":\"base64\",\"base64\":\"iVBORw0KGgo=\",\"mimeType\":\"image/png\"}},\"file\":{\"type\":\"file\",\"source\":{\"kind\":\"base64\",\"base64\":\"JVBERi0=\",\"mimeType\":\"application/pdf\"},\"filename\":\"report.pdf\"},\"audioIsRefused\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

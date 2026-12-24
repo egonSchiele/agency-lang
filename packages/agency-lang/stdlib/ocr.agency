@@ -1,8 +1,7 @@
 import { _recognizeTextLocal } from "agency-lang/stdlib-lib/ocr.js"
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js"
-import { _approvedFilePath } from "agency-lang/stdlib-lib/approvedPath.js"
+import { _approvedAttachment } from "agency-lang/stdlib-lib/thread.js"
 import { dirname, basename } from "std::path"
-import { image } from "std::thread"
 
 /** @module
 @summary Read the text in an image, locally with macOS Vision or through a vision model.
@@ -142,17 +141,16 @@ export def readTextWithModel(
     dir: dirname(real.value),
     filename: basename(real.value),
   })
-  // After approval: re-validate the exact spelling the approver saw. The
-  // llm message builder reads the file itself, so this hands it a path
-  // that fixedPath and a descriptor open have both accepted.
-  const approved = try _approvedFilePath(real.value)
+  // After approval: read the exact spelling the approver saw, and send
+  // those bytes.
+  const approved = try _approvedAttachment(real.value)
   if (isFailure(approved)) {
     return approved
   }
   const instruction = if prompt == "" then OCR_INSTRUCTION else "${OCR_INSTRUCTION}\n\n${prompt}"
   let text = ""
   thread(label: "ocr") {
-    const recognized: string = llm([instruction, image(approved.value)], model: model, provider: provider)
+    const recognized: string = llm([instruction, approved.value], model: model, provider: provider)
     text = recognized
   }
   return success(text)

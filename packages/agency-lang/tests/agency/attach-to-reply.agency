@@ -10,7 +10,7 @@ def showChart(): string {
   """
   Render the chart the user asked about.
   """
-  attachToReply(image("/tmp/tra-chart.png"))
+  attachToReply(image("/tmp/tra-chart.png")) with approve
   return "chart ready"
 }
 
@@ -18,7 +18,7 @@ def showMap(): string {
   """
   Render the map the user asked about.
   """
-  attachToReply(image("/tmp/tra-map.png"))
+  attachToReply(image("/tmp/tra-map.png")) with approve
   return "map ready"
 }
 
@@ -91,7 +91,7 @@ node textOnlyModelSkips(): string {
 }
 
 node outsideToolIsDropped(): string {
-  attachToReply(image("/tmp/tra-chart.png"))
+  attachToReply(image("/tmp/tra-chart.png")) with approve
   return "ok"
 }
 

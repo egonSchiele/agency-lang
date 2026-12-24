@@ -121,6 +121,7 @@ import { MessageThread, type MessageThreadJSON } from "./state/messageThread.js"
 import { EMPTY_TURN_MARKS, StateStack, claimFrameForScope } from "./state/stateStack.js";
 import { GraphState } from "./types.js";
 import { extractStructuredResponse } from "./utils.js";
+import { failedPart } from "./failedPart.js";
 import { _runPrompt, type Tool } from "./promptRequest.js";
 export type { RunPromptResult, Tool } from "./promptRequest.js";
 
@@ -192,6 +193,13 @@ export async function runPrompt(run: Run, args: RunPromptArgs): Promise<any> {
     prompt[0].trim() === ""
   ) {
     return "";
+  }
+
+  // An attachment that was not approved. The failure is the call's answer,
+  // and nothing joins the thread or is sent.
+  const missing = failedPart(prompt);
+  if (missing !== null) {
+    return missing;
   }
 
   // The loop is one call deeper than the statement that called `llm()`,

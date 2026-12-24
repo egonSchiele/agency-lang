@@ -1,5 +1,4 @@
-import { _embedTexts, _cosineSimilarity } from "agency-lang/stdlib-lib/embedding.js"
-import { _fetchTarget } from "agency-lang/stdlib-lib/http.js"
+import { _embedTexts, _embedTarget, _cosineSimilarity } from "agency-lang/stdlib-lib/embedding.js"
 
 /** @module
   @summary Embed text and compare vectors for similarity search.
@@ -72,7 +71,7 @@ export def embed(
   @param baseUrl - Base URL for the ollama, deepinfra, litellm, openai-compat, or mlx provider
   """
   if (baseUrl != "") {
-    const target = _fetchTarget(baseUrl, "")
+    const target = _embedTarget(baseUrl)
     raise std::http::fetch("Send this text and your API key to this address?", {
       baseUrl: baseUrl,
       path: "",
@@ -107,7 +106,7 @@ export def embedMany(
   @param baseUrl - Base URL for the ollama, deepinfra, litellm, openai-compat, or mlx provider
   """
   if (baseUrl != "") {
-    const target = _fetchTarget(baseUrl, "")
+    const target = _embedTarget(baseUrl)
     raise std::http::fetch("Send these texts and your API key to this address?", {
       baseUrl: baseUrl,
       path: "",

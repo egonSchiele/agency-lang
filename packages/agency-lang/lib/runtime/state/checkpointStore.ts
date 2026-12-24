@@ -186,6 +186,7 @@ export type CheckpointArgs = {
   heldJobs?: HeldJob[];
   heldConnections?: HeldConnection[];
   sendsOnChildInterrupts?: true;
+  restrictsChildModelCalls?: true;
   signature?: string;
 };
 
@@ -217,6 +218,7 @@ export type CheckpointJSON = {
   heldConnections?: HeldConnection[];
   /** Present only when the run sent on what its child processes asked. */
   sendsOnChildInterrupts?: true;
+  restrictsChildModelCalls?: true;
   signature?: string;
 };
 
@@ -335,6 +337,8 @@ export class Checkpoint implements SourceLocation {
    *  "propagate", so a resume keeps it even when its caller forgot to pass
    *  the setting again (`adoptSendsOnChildInterrupts`). Absent otherwise. */
   public sendsOnChildInterrupts?: true;
+  /** The same for `sandbox.restrictChildModelCalls`. Absent when off. */
+  public restrictsChildModelCalls?: true;
   /** HMAC checksum embedded at creation when a signing key is configured.
    *  Absent on unsigned checkpoints. See lib/runtime/checkpointChecksum.ts. */
   public signature?: string;
@@ -358,6 +362,7 @@ export class Checkpoint implements SourceLocation {
     this.heldJobs = args.heldJobs;
     this.heldConnections = args.heldConnections;
     this.sendsOnChildInterrupts = args.sendsOnChildInterrupts;
+    this.restrictsChildModelCalls = args.restrictsChildModelCalls;
     this.signature = args.signature;
   }
 
@@ -825,6 +830,9 @@ export class Checkpoint implements SourceLocation {
     if (this.sendsOnChildInterrupts !== undefined) {
       json.sendsOnChildInterrupts = this.sendsOnChildInterrupts;
     }
+    if (this.restrictsChildModelCalls !== undefined) {
+      json.restrictsChildModelCalls = this.restrictsChildModelCalls;
+    }
     if (this.signature !== undefined) {
       json.signature = this.signature;
     }
@@ -890,6 +898,9 @@ export class Checkpoint implements SourceLocation {
     }
     if (ctx.unansweredChildInterrupts === "propagate") {
       args.sendsOnChildInterrupts = true;
+    }
+    if (ctx.restrictChildModelCalls) {
+      args.restrictsChildModelCalls = true;
     }
     const checkpoint = new Checkpoint(args);
     // Keep this the last statement: the signature must cover every field,

@@ -1,0 +1,5 @@
+import { runFile } from "std::agency"
+
+export node runChild(filename: string, args: Record<string, any>) {
+  return runFile(".", filename, "main", args)
+}

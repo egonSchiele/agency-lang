@@ -107,7 +107,7 @@ export def generateImage(
   """
   // Every path is checked before the first interrupt, so a bad one fails
   // here instead of after an approval.
-  const sources = try _imageSources(images)
+  const sources = try _imageSources(images, baseUrl)
   if (isFailure(sources)) {
     return sources
   }

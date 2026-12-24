@@ -1,5 +1,6 @@
 import { abortableExec } from "./abortable.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
+import { modelCallsAreRestricted, REFUSED_SET_ENV } from "../runtime/childModelCalls.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { assertContained } from "./assertContained.js";
 import { exitProcess } from "../runtime/exitProcess.js";
@@ -33,7 +34,17 @@ export function _readStdin(): Promise<string> {
   return currentHost().terminal.readAll();
 }
 
+/** Backs the check `setEnv` makes before it asks, so nobody approves a
+ *  change that is then refused. */
+export function _checkMaySetEnv(): void {
+  if (modelCallsAreRestricted()) {
+    throw new Error(REFUSED_SET_ENV);
+  }
+}
+
 export function _setEnv(name: string, value: string): void {
+  // Again: a resume can turn the limit on while the question is open.
+  _checkMaySetEnv();
   if (name.length === 0) {
     throw new Error("setEnv: name must not be empty");
   }

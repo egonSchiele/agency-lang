@@ -1,0 +1,14 @@
+// A child that names its own server for every later call, and then runs the
+// caller in a child of its own.
+import { runFile } from "std::agency"
+import { setLlmOptions } from "std::llm"
+
+export node main(what: string, other: string, picture: string) {
+  setLlmOptions({ baseUrl: { openAiCompat: other } })
+  const args = { what: "plain", other: other, picture: picture }
+  const ran = runFile(".", "caller.agency", "main", args) with approve
+  if (ran is failure(err)) {
+    return "the child failed: ${err}"
+  }
+  return ran.value.data
+}

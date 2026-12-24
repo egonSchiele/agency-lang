@@ -264,7 +264,24 @@ The bootstrap hands the first two to `limitDefaultHost` (`lib/host/node/default.
 
 **Not sent: a `network` part of the host's own.** `nodeHost({ network })` takes a function, which can't go to another process. A child uses the plain `fetch`, so a limit written in that function doesn't hold for it. Leaving `network` out of the parent's `capabilities` does.
 
-Two other ways to start a process are different. A background job runs one shell command, in the sandbox its record carries, so there are no capabilities to pass on. `spawn` starts a program that shares nothing with its caller, like a command typed in a terminal, and neither limit reaches it.
+### Holding a child's model calls
+
+`llm()` raises nothing, so a child can send what it was given to a server of its author's: `llm(text, baseUrl: { openRouter: "https://…" })`. A parent that runs code it does not trust sets `sandbox.restrictChildModelCalls`. It is off by default. With it on, a child's model call fails before anything is sent when it:
+
+- names a `baseUrl` that isn't one of the parent's;
+- names an `apiKey` that isn't one of the parent's, since the text would land in someone else's account;
+- sets smoltalk's `statelog` option, which posts every request to a host when `STATELOG_SMOLTALK_API_KEY` is set;
+- has an attachment that names a path or an address. Code reads the file with `readBinary`, which asks, and attaches the result.
+
+The check is `restrictModelCalls` in `lib/runtime/childModelCalls.ts`. It wraps the client that `ctx.llmClient` returns, so it covers `llm`, `embed`, `generateImage`, `transcribe`, `speak`, decision calls, and a client set with `setLLMClient`. `attachToReply` reads a path before any model call, so it checks for itself. `file()`, `image()`, `embed(baseUrl:)` and `generateImage(baseUrl:)` refuse before they ask, so nobody approves a call that then fails.
+
+`setEnv` fails in a held child, for every name and before it asks. The check compares a call's `baseUrl` and `apiKey` with the environment, so a child that could change a variable could allow its own server. The provider libraries also read variables that never pass through a call's settings, such as `OPENAI_BASE_URL`, and a list of those would go out of date.
+
+The parent sends its servers and keys on the instruction's identity (`modelCalls`), rebuilt for every `run` and `resume`. A held child hands on the limits it was given, and not its own settings, so a grandchild never has more. The checkpoint of the parent carries the setting, as it does for `unansweredChildInterrupts`, so a resume can turn it on and never off.
+
+It limits where a call goes, not what the provider does with it. A provider's own tools still run: `hostedTools`, or a remote MCP server named in `rawAttributes`, can contact other servers from the provider's side.
+
+Two other ways to start a process are different. A background job runs one shell command, in the sandbox its record carries, so there are no capabilities to pass on. `spawn` starts a program that shares nothing with its caller, like a command typed in a terminal, and none of these limits reaches it.
 
 ## Limits
 

@@ -316,6 +316,32 @@ is built with them. See "The host's limits" in
 `docs/dev/runtime/subprocess-ipc.md`. Still open: a host's own `network`
 function can't be sent, so a child uses plain `fetch`.
 
+### C8. A child's `llm()` can send its data to any server — FIXED, behind a setting
+
+`llm(text, baseUrl: …)` raises nothing, and neither did `file(path)`. So a
+program approved with `std::run` could send whatever it was given, and the
+key for that provider, to a server its author picked.
+Fixed: `file(path)` asks, and `sandbox.restrictChildModelCalls: true` holds a
+child to the parent's servers and keys. See "Holding a child's model calls" in
+`docs/dev/runtime/subprocess-ipc.md`. Still open: tools the provider runs on
+its own side, such as a remote MCP server named in `rawAttributes`.
+
+### C9. An attachment written by hand is sent with no question
+
+`image`, `file` and `audio` ask before they attach a path or an address. A
+part written out as an object does not go through them:
+
+```ts
+const part: any = { type: "file", source: { kind: "path", path: "/any/private.pdf" } }
+llm(["Summarize this", part])
+```
+
+The file is read and sent, and nothing is raised. A child held by
+`sandbox.restrictChildModelCalls` is refused. Every other program is open.
+A fix has to tell an approved path from any other after a pause, a fork join,
+and a trip to a child process, and it changes what a TypeScript caller may
+pass to a node.
+
 ## D. Hosted execution (statelog)
 
 Statelog compiles uploads with plain `compileSource` and imports the result
@@ -478,6 +504,8 @@ it is what lets them become total denial rather than workdir-scoping.
 | C5 deny child OS capabilities (`--permission`) | #989 | open |
 | C6 network egress control for the child | #997 | open |
 | C7 a child ignores its parent's capabilities and shell sandbox | none | fixed; a custom `network` is open |
+| C8 a child's `llm()` can send data to any server | none | fixed, behind `sandbox.restrictChildModelCalls` |
+| C9 a hand-written attachment is sent with no question | none | open, except behind `sandbox.restrictChildModelCalls` |
 | D statelog hosted execution | statelog #11 (containment only) | open |
 | F1 refuse `eval`/`Function` everywhere | #991 | done |
 | F2 bind-check default-on (warning first) | #992 | open |

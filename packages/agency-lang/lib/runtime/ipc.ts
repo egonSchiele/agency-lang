@@ -27,6 +27,7 @@ import { rootBudgetWatches, type RootBudgetWatch } from "./rootBudget.js";
 import { isStrictDescendant } from "../utils.js";
 import { mergeConfig } from "../config/merge.js";
 import { parentConfigOverrides, withBranchDefaults } from "./parentSettings.js";
+import { modelCallLimitsForChild, type ModelCallLimits } from "./childModelCalls.js";
 import type { RuntimeContext } from "./state/context.js";
 import { detachedRun, currentRun, withRun, type Run } from "./asyncContext.js";
 import type { SpanContext } from "../statelogClient.js";
@@ -1485,6 +1486,7 @@ async function invokeSubprocess(args: {
   cappedMaxDepth?: number;
   trustedModules: TrustedModules[];
   budgets: RootBudgetWatch[];
+  modelCalls: ModelCallLimits | undefined;
 }): Promise<any> {
   const tempRoot = await openRunTempRoot(args.ctx.host);
   const scriptPath = materializeCompiledScript(args.compiled, {
@@ -1530,6 +1532,7 @@ async function invokeSubprocess(args: {
         capabilities: args.ctx.host.capabilities,
         sandbox: shellSandboxOf(args.ctx.host),
         redactions: argRedactions(args.nodeArgs, args.branchRun.globals),
+        modelCalls: args.modelCalls,
       },
     });
     const outcome = await runSubprocessSession({
@@ -1685,9 +1688,11 @@ export async function _runFor(
   // overrides win over all of them; `run(logFile:)` is one. (The
   // `AGENCY_PROVIDER_MODULES` env var reaches the child through
   // buildForkOptions, with the rest of the parent's environment.)
-  const inherited = withParentConfig(
-    configOverrides,
-    parentConfigOverrides(withBranchDefaults(ctx, stateStack.other.llmDefaults ?? {})),
+  const parentSettings = withBranchDefaults(ctx, stateStack.other.llmDefaults ?? {});
+  const inherited = withParentConfig(configOverrides, parentConfigOverrides(parentSettings));
+  const modelCalls = modelCallLimitsForChild(
+    ctx.restrictChildModelCalls,
+    parentSettings.smoltalkDefaults,
   );
   const withModules = withParentProviderModules(inherited, ctx.providerModules);
   const mergedConfigOverrides = withParentStatelog(withModules, ctx.getStatelogSink());
@@ -1744,6 +1749,7 @@ export async function _runFor(
               childDepth,
               cappedMaxDepth,
               trustedModules,
+              modelCalls,
             }),
         },
       ],

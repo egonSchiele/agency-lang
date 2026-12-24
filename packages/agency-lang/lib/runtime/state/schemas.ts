@@ -128,6 +128,7 @@ export const checkpointSchema = z.object({
   heldJobs: z.array(heldJobSchema).optional(),
   heldConnections: z.array(heldConnectionSchema).optional(),
   sendsOnChildInterrupts: z.literal(true).optional(),
+  restrictsChildModelCalls: z.literal(true).optional(),
   signature: z.string().optional(),
 });
 

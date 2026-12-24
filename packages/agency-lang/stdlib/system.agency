@@ -3,6 +3,7 @@ import {
   _cwd,
   _env,
   _setEnv,
+  _checkMaySetEnv,
   _exit,
   _openUrl,
   _screenshot,
@@ -135,6 +136,7 @@ export idempotent def env(name: string): string | null {
 /**
 On the Node host, the change affects this process and child processes
 started afterward. It does not change the launching shell's environment.
+In a child process held by `sandbox.restrictChildModelCalls` it always fails.
 */
 @capabilities(env)
 export def setEnv(name: string, value: string): Result raises <std::setEnv> {
@@ -144,6 +146,10 @@ export def setEnv(name: string, value: string): Result raises <std::setEnv> {
   @param name - A nonempty variable name without = or NUL bytes
   @param value - Must not contain NUL bytes
   """
+  const checked = try _checkMaySetEnv()
+  if (isFailure(checked)) {
+    return checked
+  }
   return interrupt std::setEnv("Are you sure you want to set this environment variable?", {
     name: name,
     value: value

@@ -567,22 +567,48 @@ describe("shellSandboxFor", () => {
     repo(place.folder);
     const dotGit = path.join(real(place.folder), ".git");
     const { protected: kept } = sandboxOf(place);
-    for (const name of ["commondir", "config.worktree", "modules", "worktrees"]) {
+    for (const name of ["commondir", "config.worktree", "modules"]) {
       expect(kept).toContain(path.join(dotGit, name));
     }
   });
 
-  it("a worktree protects the others whole and its own pointers", { timeout: GIT_TIMEOUT }, () => {
+  // A path for each worktree made every command slow to start, so the
+  // profile's patterns cover the others by name.
+  it("lists no path for the other worktrees of a .git", { timeout: GIT_TIMEOUT }, () => {
     const { place } = fixture();
     repo(place.folder);
     git(place.folder, "commit", "-q", "--allow-empty", "-m", "one");
     git(place.folder, "worktree", "add", "-q", path.join(place.home, "wt"));
     git(place.folder, "worktree", "add", "-q", "-b", "other", path.join(place.home, "other"));
     const worktrees = path.join(real(place.folder), ".git", "worktrees");
-    const { protected: kept } = sandboxOf({ ...place, folder: path.join(place.home, "wt") });
+    const { protected: kept, pinned } = sandboxOf({
+      ...place,
+      folder: path.join(place.home, "wt"),
+    });
+    expect(kept.filter((name) => name.startsWith(path.join(worktrees, "other")))).toEqual([]);
+    expect(kept).toContain(path.join(worktrees, "wt", "modules"));
+    expect(kept).not.toContain(path.join(worktrees, "wt"));
+    expect(pinned).toEqual(expect.arrayContaining([worktrees, path.join(worktrees, "wt")]));
+  });
+
+  // No pattern matches a git folder with another name.
+  it("a repo.git protects its other worktrees whole", { timeout: GIT_TIMEOUT }, () => {
+    const { place } = fixture();
+    repo(place.folder);
+    git(place.folder, "commit", "-q", "--allow-empty", "-m", "one");
+    const bare = path.join(place.home, "repo.git");
+    git(place.home, "clone", "-q", "--bare", place.folder, bare);
+    git(bare, "worktree", "add", "-q", "-b", "wt", path.join(place.home, "wt"));
+    git(bare, "worktree", "add", "-q", "-b", "other", path.join(place.home, "other"));
+    const worktrees = path.join(real(bare), "worktrees");
+    const { protected: kept, pinned } = sandboxOf({
+      ...place,
+      folder: path.join(place.home, "wt"),
+    });
     expect(kept).toContain(path.join(worktrees, "other"));
     expect(kept).toContain(path.join(worktrees, "wt", "commondir"));
     expect(kept).not.toContain(path.join(worktrees, "wt"));
+    expect(pinned).toContain(path.join(worktrees, "wt"));
   });
 
   it("a subfolder of a repo pins its own .git", { timeout: GIT_TIMEOUT }, () => {

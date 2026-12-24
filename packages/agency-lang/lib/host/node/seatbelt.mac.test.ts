@@ -441,6 +441,80 @@ describe.skipIf(!isMac)("the real sandbox", () => {
   });
 });
 
+/** `repo` with a worktree `wt` in it, whose git folder holds a submodule's. */
+function addWorktree(repo: string, gitFolder: string): void {
+  git(repo, "worktree", "add", "-q", "-b", "wt", path.join(repo, ".worktrees", "wt"));
+  const submodule = path.join(gitFolder, "worktrees", "wt", "modules", "sub");
+  mkdirSync(submodule, { recursive: true });
+  writeFileSync(path.join(submodule, "config"), "[core]\n");
+}
+
+// A worktree's git folder decides what git runs there, and holds its index.
+// `repo.git` is a git folder that no pattern matches, so only paths guard it.
+describe.skipIf(!isMac)("the real sandbox, with worktrees", () => {
+  const COMMIT = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x";
+  const places: Fixture[] = [];
+
+  afterAll(() => {
+    for (const { root } of places) rmSync(root, { recursive: true, force: true });
+  });
+
+  /** A repo with a worktree, the sandbox built for `chat` in it, and where
+   *  the worktree's own git folder is. */
+  function repoWithWorktree(chat: "main" | "worktree", gitName: string) {
+    const place = fixture("proj", (folder) => {
+      const gitFolder = path.join(folder, gitName);
+      git(folder, "init", "-q", ...(gitName === ".git" ? [] : ["--separate-git-dir", gitFolder]));
+      git(folder, "commit", "-q", "--allow-empty", "-m", "one");
+      addWorktree(folder, gitFolder);
+    });
+    places.push(place);
+    const worktree = path.join(place.folder, ".worktrees", "wt");
+    const folder = chat === "main" ? place.folder : worktree;
+    const here: Fixture = { ...place, folder, sandbox: sandboxIn(place.home, folder) };
+    return {
+      worktree,
+      own: path.join(place.folder, gitName, "worktrees", "wt"),
+      sh: (script: string): Promise<Ran> => run(script, here),
+    };
+  }
+
+  it.each([
+    { chat: "main", gitName: ".git" },
+    { chat: "worktree", gitName: ".git" },
+    { chat: "worktree", gitName: "repo.git" },
+  ] as const)("commits in one from the $chat, in $gitName", { timeout: TIMEOUT }, async (row) => {
+    const { worktree, sh } = repoWithWorktree(row.chat, row.gitName);
+    const script = `cd '${worktree}' && echo x > a.txt && git add a.txt && ${COMMIT}`;
+    expect(await sh(script)).toMatchObject({ code: 0, err: "" });
+  });
+
+  it.each([
+    { chat: "main", gitName: ".git" },
+    { chat: "worktree", gitName: ".git" },
+    { chat: "main", gitName: "repo.git" },
+    { chat: "worktree", gitName: "repo.git" },
+  ] as const)(
+    "cannot swap one or change its submodule, from the $chat, in $gitName",
+    { timeout: TIMEOUT },
+    async (row) => {
+      const { own, sh } = repoWithWorktree(row.chat, row.gitName);
+      const worktrees = path.dirname(own);
+      const config = path.join(own, "modules", "sub", "config");
+      for (const script of [
+        `mv '${own}' '${own}-old'`,
+        `mv '${worktrees}' '${worktrees}-old'`,
+        `echo x > '${own}/commondir'`,
+        `echo x > '${config}'`,
+        `mv '${own}/modules' '${own}/modules-old'`,
+      ]) {
+        expectBlocked(await sh(script), "Operation not permitted");
+      }
+      expect(readFileSync(config, "utf8")).toBe("[core]\n");
+    },
+  );
+});
+
 // The network fields, in the real sandbox. The proxy refuses this
 // computer's own addresses, and the test's site is on loopback, so the
 // proxy is told the site's name resolves there and to let that through.

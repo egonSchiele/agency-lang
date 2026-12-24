@@ -52,12 +52,18 @@ function nameAll(
  *  repo inside the chat's folder, or a worktree added after the sandbox
  *  was built, is covered without being named. No `.git` can be made,
  *  renamed or rewritten, so `git init` fails in the sandbox and a repo
- *  cannot be pointed at a git folder elsewhere. */
+ *  cannot be pointed at a git folder elsewhere. The folder git keeps for a
+ *  worktree cannot be made, moved or deleted either, or another could be
+ *  put in its place with a config of its own. What it holds can be
+ *  written, so a command can commit there, but not its two pointers and
+ *  not its submodules' git folders (`modules`). */
 const GIT_CODE_PATTERNS = [
   String.raw`/\.git$`,
   String.raw`/\.git/(config|commondir|config\.worktree)$`,
   String.raw`/\.git/(hooks|modules)(/|$)`,
+  String.raw`/\.git/worktrees(/[^/]+)?$`,
   String.raw`/\.git/worktrees/[^/]+/(commondir|config\.worktree)$`,
+  String.raw`/\.git/worktrees/[^/]+/modules(/|$)`,
 ];
 
 const GIT_CODE_RULE = `(deny file-write* ${GIT_CODE_PATTERNS.map((pattern) => `(regex #"${pattern}")`).join(" ")})`;

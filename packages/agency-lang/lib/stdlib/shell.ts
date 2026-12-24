@@ -4,7 +4,7 @@ import { anyChar, capture, char, many, map, noneOf, or, Parser, sepBy, seqC, str
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { shellSandboxOf, type Entry, type Host, type Root } from "../host/host.js";
-import { RERUN, sandboxNote } from "../host/sandboxNotes.js";
+import { RERUN, hiddenRefusalNote, sandboxNote } from "../host/sandboxNotes.js";
 import { rootPath } from "../host/roots.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
 import type { StateStack } from "../runtime/state/stateStack.js";
@@ -232,6 +232,12 @@ export function _shellSandboxNote(): string {
   const sandbox = shellSandboxOf(currentHost());
   if (sandbox === null) return "";
   return sandboxNote(sandbox, RERUN.safeBash);
+}
+
+/** The note a sandboxed Safe Bash line that exited 0 gets when the sandbox
+ *  refused part of it, or "" when stderr shows no refusal. */
+export function _hiddenRefusalNote(stderr: string): string {
+  return hiddenRefusalNote(stderr);
 }
 
 /**

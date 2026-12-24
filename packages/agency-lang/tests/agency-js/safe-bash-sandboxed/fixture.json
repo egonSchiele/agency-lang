@@ -244,6 +244,29 @@
       "failed": false,
       "hint": false
     },
+    "refused": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: fatal: Unable to create 'index.lock': Operation not permitted\nThis line exited 0, but the sandbox refused part of it (see above). If that part matters, run only that part again, with outsideSandbox set to the reason. It may have been partly done."
+    },
+    "worktreeThenInstall": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line has other commands, which stay in it. Run git worktree add in a call of its own: it leaves the sandbox by itself."
+    },
     "job": [
       {
         "effect": "std::exec",
@@ -341,6 +364,22 @@
     },
     {
       "text": "pnpm test:run",
+      "sandboxed": true
+    },
+    {
+      "text": "refuse-me",
+      "sandboxed": true
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     }
   ],
@@ -564,6 +603,40 @@
       "failed": false,
       "hint": false
     },
+    "refused": {
+      "questions": [
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeThenInstall": {
+      "questions": [
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
     "job": [
       {
         "effect": "std::exec",
@@ -653,6 +726,30 @@
     },
     {
       "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "refuse-me",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm test:run",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm install",
       "sandboxed": false
     }
   ],

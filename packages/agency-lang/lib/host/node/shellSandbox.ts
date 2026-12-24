@@ -452,17 +452,20 @@ function gitCodePaths(gitFolder: string): string[] {
   );
 }
 
-/** The worktree folders under `commonDir/worktrees`, each with its own
- *  `commondir` and `config.worktree`. A chat in one of them writes its own
- *  index and HEAD, so only that one's two files are protected; the rest
- *  are protected whole. */
-function worktreePaths(commonDir: string, gitDir: string): string[] {
+/** The folder git keeps for each worktree, `commonDir/worktrees/<name>`,
+ *  but the chat's own. In a git folder named `.git` they need no path:
+ *  `GIT_CODE_PATTERNS` protects what decides what git runs in each, and
+ *  leaves the index and HEAD, so a command can commit in any worktree. A
+ *  path for each would also be slow: with 86 worktrees, each command took
+ *  600 ms to start. Under another name, such as `repo.git`, no pattern
+ *  matches, so they are protected whole. */
+function otherWorktrees(commonDir: string, gitDir: string): string[] {
+  if (path.basename(commonDir) === ".git") return [];
   const worktrees = path.join(commonDir, "worktrees");
   if (gitDir === commonDir) return [worktrees];
-  const others = existing(
-    readdirOrEmpty(worktrees).map((name) => path.join(worktrees, name)),
-  ).filter((folder) => folder !== gitDir);
-  return [...others, path.join(gitDir, "commondir"), path.join(gitDir, "config.worktree")];
+  return existing(readdirOrEmpty(worktrees).map((name) => path.join(worktrees, name))).filter(
+    (folder) => folder !== gitDir,
+  );
 }
 
 function readdirOrEmpty(folder: string): string[] {
@@ -497,13 +500,23 @@ function gitFacts(args: { folder: string; gitProgram: string }): GitPaths {
   const isWorktree = gitDir !== commonDir;
   const protectedPaths = [
     ...gitCodePaths(commonDir),
-    ...worktreePaths(commonDir, gitDir),
+    ...gitCodePaths(gitDir),
+    ...otherWorktrees(commonDir, gitDir),
     ...hooksPathOf({ folder, gitProgram, toplevel }),
+  ];
+  // A worktree's own git folder and the one above it are pinned: moved
+  // away, another could be put there with a `commondir` of its own.
+  const pinnedPaths = [
+    commonDir,
+    path.join(commonDir, "worktrees"),
+    gitDir,
+    ...gitFileIn(toplevel),
+    ...plantedGitIn(folder, toplevel),
   ];
   return {
     writable: isInside(commonDir, folder) ? [] : [commonDir],
     protected: unique(protectedPaths),
-    pinned: unique([commonDir, ...gitFileIn(toplevel), ...plantedGitIn(folder, toplevel)]),
+    pinned: unique(pinnedPaths),
     readable: [isWorktree ? mainWorkTree(commonDir) : toplevel],
   };
 }

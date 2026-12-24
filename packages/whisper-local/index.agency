@@ -6,7 +6,8 @@ npm install @agency-lang/whisper-local
 npx -p @agency-lang/whisper-local agency-whisper build
 ```
 
-Requires `cmake`, a C++17 compiler, and `ffmpeg` on PATH.
+Requires `cmake` and a C++17 compiler. It also needs `ffmpeg` on PATH, unless
+your files are 16 kHz mono WAV files with 16-bit samples.
 
 ## Usage
 

@@ -41,8 +41,9 @@ Three layers, each with a clear single responsibility:
    docstring live in one place.
 
 2. **TypeScript orchestrator (`src/`).** Resolves model paths, downloads
-   missing models with SHA verification, shells out to `ffmpeg` to decode
-   audio to 16 kHz mono float PCM, and calls into the addon. Caches addon
+   missing models with SHA verification, decodes audio to 16 kHz mono float
+   PCM, and calls into the addon. A WAV file already in that format is read
+   directly; `ffmpeg` decodes the rest. Caches addon
    handles by model path so subsequent calls don't re-load weights.
 
 3. **C++ N-API addon (`src/addon.cc`).** Wraps four whisper.cpp functions
@@ -369,11 +370,31 @@ for "switch from base.en to large-v3 mid-program" without thrashing.
 - The cache uses `Record` (not `Map`) per the project convention from
   `AGENTS.md` ("Use objects instead of maps").
 
-## 7a. ffmpeg pipeline hardening (`ffmpeg.ts`)
+## 7a. Reading WAV files without ffmpeg (`whisperWav.ts`)
 
-The decode step shells out to ffmpeg. Several hardening guards exist
-because `transcribe(filepath)` is commonly called with an LLM-driven tool
-argument in Agency programs — i.e. attacker-influenceable input.
+`decodeToPcm` first checks for a WAV file with 16 kHz mono sound and 16-bit
+samples. Whisper takes the same sound with each sample as a float, so
+`readWhisperWav` reads the samples and divides them by 32768. It returns
+`null` for any other file, or when the header makes no sense. ffmpeg then
+decodes the file or reports what is wrong with it.
+
+The samples have to match what ffmpeg gives for the same file, bit for bit.
+`tests/whisperWav.test.ts` compares the two. That is why the reader follows
+ffmpeg in these cases:
+
+- A length of 0 or 0xFFFFFFFF means the sound runs to the end of the file. A
+  program that is stopped while recording leaves one of these in the header.
+- A length past the end of the file is cut to what is there.
+- Half a sample at the end is dropped.
+
+The path checks and the decoded-output cap below apply to these files too.
+
+## 7b. ffmpeg pipeline hardening (`ffmpeg.ts`)
+
+For every other file, the decode step shells out to ffmpeg. Several hardening
+guards exist because `transcribe(filepath)` is commonly called with an
+LLM-driven tool argument in Agency programs — i.e. attacker-influenceable
+input.
 
 - **Protocol whitelist.** `buildFfmpegArgs` includes
   `-protocol_whitelist file` so ffmpeg refuses any non-`file:` URL. Without
@@ -427,7 +448,8 @@ call themselves with their own interrupt logic.
 | Test file | Layer | What it covers |
 |-----------|-------|----------------|
 | `tests/modelManager.test.ts` | Pure JS | Path resolution, lockfile parsing, SHA computation, download with hash verification, atomic rename, HTTPS-only enforcement, partial cleanup |
-| `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn`. |
+| `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn` and `whisperWav.ts`. |
+| `tests/whisperWav.test.ts` | Pure JS, real files | WAV files read directly give the same samples as ffmpeg, cut-off ones included, and need no ffmpeg on PATH. Other formats and unreadable headers go to ffmpeg. |
 | `tests/transcribe.test.ts` | Orchestration | Joins segments, forwards arguments, caches handles, rejects empty filepath. Mocks the addon, modelManager, and ffmpeg. |
 | `tests/integration.test.ts` | End-to-end | Real model download, real ffmpeg decode, real native addon transcription. Gated `AGENCY_RUN_SLOW=1`. Uses `tests/fixtures/hello.wav`. |
 

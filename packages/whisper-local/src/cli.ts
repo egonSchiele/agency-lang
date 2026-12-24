@@ -31,7 +31,7 @@ async function cmdBuild() {
     "This compiles vendored whisper.cpp + ggml from source. Expect 30-90 seconds.",
   );
   console.log(
-    "Requires: cmake >= 3.18, a C++17 compiler. (ffmpeg is needed at runtime, not build time.)",
+    "Requires: cmake >= 3.18, a C++17 compiler. (ffmpeg is needed at runtime, for most audio files, not at build time.)",
   );
 
   // We deliberately spawn the locally-installed cmake-js binary rather than

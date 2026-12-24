@@ -16,6 +16,12 @@ vi.mock("node:fs/promises", async () => {
 });
 import * as fsp from "node:fs/promises";
 
+// These tests cover the files ffmpeg decodes. whisperWav.test.ts covers the
+// ones that are read directly.
+vi.mock("../src/whisperWav.js", () => ({
+  readWhisperWav: async () => null,
+}));
+
 import { buildFfmpegArgs, decodeToPcm } from "../src/ffmpeg.js";
 
 function fakeFileStat(): import("node:fs").Stats {

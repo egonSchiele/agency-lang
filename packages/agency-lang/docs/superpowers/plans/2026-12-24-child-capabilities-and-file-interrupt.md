@@ -366,6 +366,25 @@ llm("hi", baseUrl: { openRouter: "https://…" })         // fails
 - A server on `127.0.0.1` receives nothing at all when a call is refused.
 - A grandchild, and a child after a pause and a resume.
 
+### What was built
+
+The setting is `sandbox.restrictChildModelCalls`, a boolean, off by default.
+`docs/dev/runtime/subprocess-ipc.md` describes it.
+
+- **The check wraps the client that `ctx.llmClient` returns**, and not
+  `SmoltalkClient`. So a custom client is covered as well.
+- **An `apiKey` the parent didn't give is refused.** With one, the text goes
+  to a standard address and lands in the author's account.
+- **smoltalk's `statelog` option is refused.** When
+  `STATELOG_SMOLTALK_API_KEY` is set, it posts every request to a host the
+  program names. Neither this document nor its review listed it.
+- **`transcribe` still sends a path.** It asks for that path first, and it is
+  the only caller of the client's `transcribe`.
+- **A rejected `attachToReply`** puts the reason in the marker the model
+  sees, as a missing file does.
+- **Still open:** what a provider does on its own side. `rawAttributes` can
+  name a remote MCP server for the provider to call.
+
 ## The audit: what else is missing an interrupt?
 
 Go through every exported function in `stdlib/`, not only the ones below.

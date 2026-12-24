@@ -23,6 +23,11 @@ import {
   type ReplyAttachmentPart,
 } from "../runtime/replyAttachments.js";
 import { __tryCall, type ResultValue } from "../runtime/result.js";
+import {
+  REFUSED_ATTACHMENT,
+  holdsItsBytes,
+  modelCallsAreRestricted,
+} from "../runtime/childModelCalls.js";
 import { failedPart } from "../runtime/failedPart.js";
 import { __call } from "../runtime/call.js";
 import { CostGuard, TimeGuard } from "../runtime/guard.js";
@@ -239,10 +244,15 @@ export function classifySource(
   return mimeType ? { kind: "path", path: source, mimeType } : { kind: "path", path: source };
 }
 
-/** What `source` is, for the question `image()` and its siblings ask first. */
+/** What `source` is, for the question `image()` and its siblings ask first.
+ *  Throws where the model call would be refused, so that nobody is asked
+ *  about a file that can't be sent. */
 export function _sourceKind(source: string, base64: boolean): AttachmentSource["kind"] {
   if (base64 || source.startsWith("data:")) {
     return "base64";
+  }
+  if (modelCallsAreRestricted()) {
+    throw new Error(REFUSED_ATTACHMENT);
   }
   return classifySource(source, "", false).kind;
 }
@@ -345,6 +355,9 @@ async function inlinePathSource(
   host: Host,
   part: ReplyAttachmentPart,
 ): Promise<QueuedReplyAttachment> {
+  if (modelCallsAreRestricted() && !holdsItsBytes(part.source)) {
+    return { part, unreadable: REFUSED_ATTACHMENT };
+  }
   if (part.source.kind !== "path") {
     return { part };
   }

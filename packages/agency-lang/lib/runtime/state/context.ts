@@ -25,6 +25,7 @@ import type { Policy, PolicyDirs } from "../policy.js";
 import { DEFAULT_MAX_CALL_DEPTH } from "../callDepth.js";
 import { InvocationUsageMeter } from "../invocationUsage.js";
 import { getSubprocessRunInfo } from "../subprocessRunInfo.js";
+import { restrictModelCalls } from "../childModelCalls.js";
 import type { AgencyCallbacks } from "../hooks.js";
 import { logReceivers } from "../logReceivers.js";
 import type { InterruptResponse } from "../interrupts.js";
@@ -318,10 +319,18 @@ export class RuntimeContext<T> {
    *  and a run's `hostConfig` can set it for that run. Read by
    *  `replyToChild` in `lib/runtime/childReply.ts`. */
   unansweredChildInterrupts: UnansweredChildInterrupts;
+  /** Whether a child's model calls are held to this program's servers and
+   *  keys (`sandbox.restrictChildModelCalls`). Set the same two ways as
+   *  the setting above. Read by `modelCallLimitsForChild`. */
+  restrictChildModelCalls: boolean;
   private _llmClient: LLMClient;
   private _interruptResponses: Record<string, { response: InterruptResponse }> = {};
 
   get llmClient(): LLMClient {
+    const { modelCalls } = getSubprocessRunInfo();
+    if (modelCalls !== undefined) {
+      return restrictModelCalls(this._llmClient, modelCalls, this.host.settings);
+    }
     return this._llmClient;
   }
   setLLMClient(client: LLMClient): void {
@@ -408,6 +417,7 @@ export class RuntimeContext<T> {
     trustedModules?: TrustedModules[];
     requiredHostFunctions?: RequiredHostFunction[];
     unansweredChildInterrupts?: UnansweredChildInterrupts;
+    restrictChildModelCalls?: boolean;
     dirname: string;
     maxRestores?: number;
     maxCallDepth?: number;
@@ -512,6 +522,7 @@ export class RuntimeContext<T> {
     this.requiredHostFunctions = args.requiredHostFunctions ?? [];
     this.unansweredChildInterrupts =
       args.unansweredChildInterrupts ?? DEFAULT_UNANSWERED_CHILD_INTERRUPTS;
+    this.restrictChildModelCalls = args.restrictChildModelCalls ?? false;
     this._llmClient = new SmoltalkClient();
     // The deterministic client when AGENCY_LLM_MOCKS is set. The test runner
     // (lib/cli/util.ts) sets the variable to a JSON string when
@@ -592,6 +603,7 @@ export class RuntimeContext<T> {
       providerModules: this.providerModules,
       maxRestores: this.maxRestores,
       unansweredChildInterrupts: this.unansweredChildInterrupts,
+      restrictChildModelCalls: this.restrictChildModelCalls,
     };
     const effective = [invocation.hostConfig, contextOverride].reduce(
       // The merge reads the process's active overrides when it is handed
@@ -611,6 +623,8 @@ export class RuntimeContext<T> {
     execCtx.trustedModules = this.trustedModules;
     execCtx.unansweredChildInterrupts =
       effective.unansweredChildInterrupts ?? this.unansweredChildInterrupts;
+    execCtx.restrictChildModelCalls =
+      effective.restrictChildModelCalls ?? this.restrictChildModelCalls;
     execCtx._llmClient = this._llmClient;
     execCtx.dirname = this.dirname;
     // A log file the program named for this invocation, in `logFile` or else
@@ -930,6 +944,7 @@ export class RuntimeContext<T> {
     this.invocationUsage.resumeFrom(checkpoint.usage);
     this.adoptSpawnCount(checkpoint.spawnCount);
     this.adoptSendsOnChildInterrupts(checkpoint.sendsOnChildInterrupts);
+    this.adoptRestrictsChildModelCalls(checkpoint.restrictsChildModelCalls);
     this.adoptHeldJobs(checkpoint.heldJobs);
     // As for held jobs: the run keeps every connection it holds and adds
     // the checkpoint's.
@@ -952,6 +967,14 @@ export class RuntimeContext<T> {
   adoptSendsOnChildInterrupts(saved: true | undefined): void {
     if (saved === true) {
       this.unansweredChildInterrupts = "propagate";
+    }
+  }
+
+  /** The same for `sandbox.restrictChildModelCalls`, and for the same
+   *  reason: a resume can turn it on and never off. */
+  adoptRestrictsChildModelCalls(saved: true | undefined): void {
+    if (saved === true) {
+      this.restrictChildModelCalls = true;
     }
   }
 

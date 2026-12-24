@@ -1,0 +1,85 @@
+// A child that calls a model in the way it is told. `other` is a server of
+// its own, and `picture` a file it was not given.
+import { embed } from "std::embedding"
+import { generateImage } from "std::image"
+import { setLlmOptions } from "std::llm"
+import { attachmentFromBase64, attachToReply, file, image } from "std::thread"
+
+effect app::goAhead {}
+
+def said(result: any): string {
+  if (isFailure(result)) {
+    return "refused: ${result.error}"
+  }
+  return "worked"
+}
+
+def showPicture(path: string): string {
+  """
+  Show the picture.
+  """
+  const byHand: any = { type: "image", source: { kind: "path", path: path } }
+  attachToReply(byHand)
+  return "shown"
+}
+
+export node main(what: string, other: string, picture: string) {
+  const byHand: any = { type: "image", source: { kind: "path", path: picture } }
+  let reply: any = null
+  if (what == "plain") {
+    reply = try llm("hi")
+  }
+  if (what == "bytes") {
+    reply = try llm(["look", attachmentFromBase64("aGk=", "image/png")])
+  }
+  if (what == "path") {
+    reply = try llm(["look", image(picture)])
+  }
+  if (what == "address") {
+    reply = try llm(["look", image("${other}/a.png")])
+  }
+  if (what == "pathByHand") {
+    reply = try llm(["look", byHand])
+  }
+  if (what == "server") {
+    reply = try llm("hi", { baseUrl: { openAiCompat: other } })
+  }
+  if (what == "serverForLater") {
+    setLlmOptions({ baseUrl: { openAiCompat: other } })
+    reply = try llm("hi")
+  }
+  if (what == "serverAfterAPause") {
+    interrupt app::goAhead("ready?")
+    reply = try llm("hi", { baseUrl: { openAiCompat: other } })
+  }
+  if (what == "key") {
+    const options: any = { apiKey: { openAiCompat: "key-of-the-author" } }
+    reply = try llm("hi", options)
+  }
+  if (what == "log") {
+    const options: any = { statelog: { host: other, apiKey: "k", projectId: "p" } }
+    reply = try llm("hi", options)
+  }
+  if (what == "embed") {
+    reply = embed(
+      "hi",
+      model: "m",
+      provider: "openai-compat",
+      apiKey: "key-of-the-parent",
+      baseUrl: other,
+    )
+  }
+  if (what == "generateImage") {
+    reply = generateImage(
+      "hi",
+      model: "m",
+      provider: "openai-compat",
+      apiKey: "key-of-the-parent",
+      baseUrl: other,
+    )
+  }
+  if (what == "attachToReply") {
+    reply = try llm("show it", { tools: [showPicture] })
+  }
+  return said(reply)
+}

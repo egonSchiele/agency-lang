@@ -5,6 +5,9 @@ import { recordUsage, meteredDispatch } from "../runtime/recordPaidUsage.js";
 import { withHostKeys, type EmbedConfig } from "../runtime/llmClient.js";
 import { PROMPT_PREVIEW_MAX } from "../statelogClient.js";
 import { _resolveLocalEmbeddingModel } from "./localModels.js";
+import { refusedServer } from "../runtime/childModelCalls.js";
+import { currentHost } from "../runtime/currentHost.js";
+import { _fetchTarget, type FetchTarget } from "./http.js";
 
 /** Providers whose model is a name to resolve on this machine rather
  *  than a string to send as is. */
@@ -52,6 +55,16 @@ function baseUrlForEveryProvider(baseUrl: string): EmbedConfig["baseUrl"] {
  * embed() method, records cost and tokens, emits an `embedCompletion`
  * statelog event, enforces guards, and returns one vector per input.
  */
+/** Where a `baseUrl` sends the text, for the question `embed` asks. Throws
+ *  for a server the call would refuse, so nobody is asked about it. */
+export function _embedTarget(baseUrl: string): FetchTarget {
+  const refused = refusedServer(baseUrl, currentHost().settings);
+  if (refused !== null) {
+    throw new Error(refused);
+  }
+  return _fetchTarget(baseUrl, "");
+}
+
 export async function _embedTexts(
   texts: string[],
   model: string,

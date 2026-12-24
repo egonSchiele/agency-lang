@@ -13,6 +13,7 @@
 import { defaultHost } from "#default-host";
 import type { Capability, Host, HostInterrupt, ShellSandbox } from "../host/host.js";
 import type { ArgRedaction, RedactionMark } from "./childRedactions.js";
+import type { ModelCallLimits } from "./childModelCalls.js";
 import type { RootLog } from "../statelogClient.js";
 import type { TrustedModules } from "../compiler/trustedModules.js";
 
@@ -52,6 +53,9 @@ export type SubprocessRunInfo = {
   /** The parts of this process's arguments the parent marked with
    * `redact()`. A fresh run marks them again before it logs anything. */
   redactions?: RedactionMark[];
+  /** The servers and keys this process's model calls are held to. Absent
+   *  when they are not held. See childModelCalls.ts. */
+  modelCalls?: ModelCallLimits;
 };
 
 /** A host function as a parent describes it to a child: the name, and the
@@ -94,6 +98,10 @@ export type SubprocessIdentity = {
   sandbox?: ShellSandbox | null;
   /** Which arguments the parent marked with `redact()`. */
   redactions?: ArgRedaction[];
+  /** What the child's model calls are held to, when the parent set
+   *  `sandbox.restrictChildModelCalls` or is held itself. Rebuilt from the
+   *  parent on every segment, like `capabilities`. */
+  modelCalls?: ModelCallLimits;
 };
 
 /** Whether this process is a forked Agency subprocess (AGENCY_IPC=1 is set

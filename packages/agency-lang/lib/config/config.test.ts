@@ -147,6 +147,12 @@ describe("AgencyConfig sandbox key", () => {
     expect(AgencyConfigSchema.safeParse(config).success).toBe(true);
   });
 
+  it("accepts a boolean restrictChildModelCalls and nothing else", () => {
+    const parse = (restrictChildModelCalls: unknown) =>
+      AgencyConfigSchema.safeParse({ sandbox: { restrictChildModelCalls } }).success;
+    expect([true, false, "yes"].map(parse)).toEqual([true, true, false]);
+  });
+
   it("rejects any other unansweredChildInterrupts", () => {
     const config = { sandbox: { unansweredChildInterrupts: "approve" } };
     expect(AgencyConfigSchema.safeParse(config).success).toBe(false);

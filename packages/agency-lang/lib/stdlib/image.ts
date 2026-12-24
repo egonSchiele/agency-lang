@@ -30,6 +30,12 @@ import {
   type LocalImageInputs,
 } from "./localImageInputs.js";
 import { DEFAULT_IMAGE_MODEL } from "../constants.js";
+import {
+  REFUSED_ATTACHMENT,
+  modelCallsAreRestricted,
+  refusedServer,
+} from "../runtime/childModelCalls.js";
+import { currentHost } from "../runtime/currentHost.js";
 
 /** Drop keys whose value is "" or undefined; keep numbers/objects. */
 function omitEmpty<T extends Record<string, unknown>>(obj: T): Partial<T> {
@@ -48,10 +54,18 @@ export type ImageSource = { source: string; local: boolean };
 /** Backs the checks `generateImage` makes before it asks anything. A
  *  local path is resolved to its real spelling and checked by name and
  *  stat: an image extension, a regular file, under the size cap. No byte
- *  is read, so a bad path fails here, before any approval is asked for. */
-export function _imageSources(images: string[]): ImageSource[] {
+ *  is read, so a bad path fails here, before any approval is asked for. So
+ *  does an address the call would refuse. */
+export function _imageSources(images: string[], baseUrl: string): ImageSource[] {
+  const refused = refusedServer(baseUrl, currentHost().settings);
+  if (refused !== null) {
+    throw new Error(refused);
+  }
   return images.map((image) => {
     if (isRemoteSource(image)) {
+      if (modelCallsAreRestricted() && !image.startsWith("data:")) {
+        throw new Error(REFUSED_ATTACHMENT);
+      }
       return { source: image, local: false };
     }
     return { source: checkedImageFile(image, MAX_IMAGE_BYTES, "generateImage"), local: true };

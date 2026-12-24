@@ -4818,6 +4818,9 @@ export class TypeScriptBuilder {
     if (cfg.sandbox?.unansweredChildInterrupts !== undefined) {
       runtimeCtxArgs.unansweredChildInterrupts = ts.str(cfg.sandbox.unansweredChildInterrupts);
     }
+    if (cfg.sandbox?.restrictChildModelCalls !== undefined) {
+      runtimeCtxArgs.restrictChildModelCalls = ts.bool(cfg.sandbox.restrictChildModelCalls);
+    }
 
     const traceConfigFields: Record<string, TsNode> = {
       program: ts.str(this.moduleId),

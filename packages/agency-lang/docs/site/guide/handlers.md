@@ -242,7 +242,30 @@ Three things to know:
 - **The standard library's own approvals inside a child stop counting too.** For example, a data connector approves its own fetch. In a child that fetch needs a rule of yours. The [`recommended` policy](/guide/policies) has rules for the common ones. It has none for a connector's read of its own API key, so in a child that read goes to the user.
 - **Scripted answers in `test()` and `testFile()` approve nothing.** These two functions from `std::agency` run a program's test cases in child processes, and a case can list answers for the interrupts it expects. Those answers are given by a handler in *your* program, so a scripted `approve` would be your approval, and code that can call `testFile` could write a test case that approves everything it does. With `"propagate"`, a scripted `approve` is counted and gives no approval: the interrupt goes to your own handlers and policy, and then to the user. A scripted `reject` still rejects. With `"pass"`, scripted answers work as before.
 
-This setting covers child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.
+### Where a child's model calls go
+
+`llm()` raises no interrupt, so nobody is asked when a child sends your data to a server of its author's:
+
+```ts
+llm("Summarize: ${report}", baseUrl: { openRouter: "https://…" })
+```
+
+Set `restrictChildModelCalls` as well when you run code you do not trust:
+
+```json
+{
+  "sandbox": {
+    "unansweredChildInterrupts": "propagate",
+    "restrictChildModelCalls": true
+  }
+}
+```
+
+A child's model calls then use only your servers and your API keys. They can carry only data the child already holds, so `file("./report.pdf")` and `image("https://…")` fail. The child reads the file with `readBinary`, which asks, and attaches the result with `attachmentFromBase64`. A call that breaks these rules fails, and nobody is asked. A child's own children are held to them too.
+
+This limits where a call goes. It does not limit what a model provider does with it, such as a web search the provider runs.
+
+`unansweredChildInterrupts` and `restrictChildModelCalls` cover child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.
 
 ## Handlers and branches
 

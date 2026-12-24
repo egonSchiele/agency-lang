@@ -568,6 +568,12 @@ export type SandboxConfig = {
    *  can set it for one run with `hostConfig`, and must pass it again on
    *  every resume. See docs/dev/runtime/subprocess-ipc.md. */
   unansweredChildInterrupts?: UnansweredChildInterrupts;
+  /** Set true in a program that runs code it does not trust, so that
+   *  code's model calls go only to this program's servers, with this
+   *  program's keys, and carry only data the code already holds. A call
+   *  that breaks this fails, and nobody is asked. Holds for a child's own
+   *  children too. Defaults to false. See docs/dev/runtime/subprocess-ipc.md. */
+  restrictChildModelCalls?: boolean;
   /** Directories of `.agency` modules the host vouches for, each with the
    *  directory its compiled JavaScript is in. A workflow may call tools
    *  from these modules, and the child runs the host's compiled files
@@ -766,6 +772,7 @@ export const AgencyConfigSchema = z
       .object({
         trustedModules: z.array(z.object({ source: z.string(), compiled: z.string() }).strict()),
         unansweredChildInterrupts: z.enum(UNANSWERED_CHILD_INTERRUPTS),
+        restrictChildModelCalls: z.boolean(),
       })
       .partial(),
     // maxCost is dollars: negatives (disable) and 0 (no paid spend) are both

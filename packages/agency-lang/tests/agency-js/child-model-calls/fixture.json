@@ -1,0 +1,214 @@
+{
+  "restricted": {
+    "plain": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "bytes": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "path": {
+      "said": "refused: This program can't send a file by its path or its address. Read it with readBinary and attach the result.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "address": {
+      "said": "refused: This program can't send a file by its path or its address. Read it with readBinary and attach the result.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "pathByHand": {
+      "said": "refused: Error getting completion: This program can't send a file by its path or its address. Read it with readBinary and attach the result.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "server": {
+      "said": "refused: Error getting completion: This program can't send a model call to a server of its own. Leave out the baseUrl.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "serverForLater": {
+      "said": "refused: Error getting completion: This program can't send a model call to a server of its own. Leave out the baseUrl.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "serverAfterAPause": {
+      "said": "refused: Error getting completion: This program can't send a model call to a server of its own. Leave out the baseUrl.",
+      "asked": [
+        "app::goAhead"
+      ],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "key": {
+      "said": "refused: Error getting completion: This program can't make a model call with an API key of its own. Leave out the apiKey.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "log": {
+      "said": "refused: Error getting completion: This program can't log a model call to a server of its own. Leave out the statelog option.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "embed": {
+      "said": "refused: This program can't send a model call to a server of its own. Leave out the baseUrl.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "generateImage": {
+      "said": "refused: This program can't send a model call to a server of its own. Leave out the baseUrl.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "attachToReply": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "grandchild": {
+      "said": "refused: Error getting completion: This program can't send a model call to a server of its own. Leave out the baseUrl.",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    }
+  },
+  "notRestricted": {
+    "plain": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "bytes": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "path": {
+      "said": "worked",
+      "asked": [
+        "std::viewFile"
+      ],
+      "reachedTheOtherServer": false,
+      "sentThePicture": true,
+      "usedAnotherKey": false
+    },
+    "address": {
+      "said": "worked",
+      "asked": [
+        "std::http::fetch"
+      ],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "pathByHand": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": true,
+      "usedAnotherKey": false
+    },
+    "server": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "serverForLater": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "serverAfterAPause": {
+      "said": "worked",
+      "asked": [
+        "app::goAhead"
+      ],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "key": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": false,
+      "usedAnotherKey": true
+    },
+    "log": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "embed": {
+      "said": "worked",
+      "asked": [
+        "std::http::fetch"
+      ],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "generateImage": {
+      "said": "worked",
+      "asked": [
+        "std::http::fetch"
+      ],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    },
+    "attachToReply": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": false,
+      "sentThePicture": true,
+      "usedAnotherKey": false
+    },
+    "grandchild": {
+      "said": "worked",
+      "asked": [],
+      "reachedTheOtherServer": true,
+      "sentThePicture": false,
+      "usedAnotherKey": false
+    }
+  }
+}

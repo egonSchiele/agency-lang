@@ -20,7 +20,9 @@ function errorsFrom(source: string): TypeCheckError[] {
     const parseResult = parseAgency(source, {});
     if (!parseResult.success) throw new Error("Parse failed");
     const info = buildCompilationUnit(parseResult.result, symbolTable, absPath, source);
-    return typeCheck(parseResult.result, {}, info).errors;
+    // A path asks first, so each call gets the "may throw interrupts"
+    // warning. These tests are about the types.
+    return typeCheck(parseResult.result, {}, info).errors.filter((e) => e.code !== "AG3009");
   } finally {
     unlinkSync(file);
   }

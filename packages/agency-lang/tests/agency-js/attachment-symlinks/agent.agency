@@ -1,0 +1,11 @@
+// An approval for a path covers the file at that path. test.js puts links
+// there, before and after the question, and answers the interrupts.
+import { image } from "std::thread"
+
+export node attach(path: string) {
+  const part: any = image(path)
+  if (isFailure(part)) {
+    return { attached: "", error: part.error }
+  }
+  return { attached: part.source.path, error: "" }
+}

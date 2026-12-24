@@ -805,6 +805,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "image",
     "file",
     "audio",
+    "attachmentFromBase64",
     "attachToReply",
     "endTurn",
     "setHiddenTools",

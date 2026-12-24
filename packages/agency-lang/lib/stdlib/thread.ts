@@ -13,6 +13,7 @@ import type { Clock } from "../runtime/clock.js";
 import { currentHost } from "../runtime/currentHost.js";
 import type { Host } from "../host/host.js";
 import { MIME_TYPES } from "./mediaPathScan.js";
+import { approvedFileBytes } from "./approvedPath.js";
 import { encodeBase64 } from "./base64.js";
 import { MAX_REPLY_ATTACHMENT_BYTES } from "../config/config.js";
 import {
@@ -22,6 +23,7 @@ import {
   type ReplyAttachmentPart,
 } from "../runtime/replyAttachments.js";
 import { __tryCall, type ResultValue } from "../runtime/result.js";
+import { failedPart } from "../runtime/failedPart.js";
 import { __call } from "../runtime/call.js";
 import { CostGuard, TimeGuard } from "../runtime/guard.js";
 import { AgencyFunction } from "../runtime/agencyFunction.js";
@@ -105,6 +107,10 @@ export async function _userMessage(
   expires: MessageExpiry = "never",
 ): Promise<void> {
   const { threads } = currentRun();
+  const missing = failedPart(msg);
+  if (missing !== null) {
+    throw new Error(`The message was not added. ${missing.error}`);
+  }
   threads.getOrCreateActive().push(smoltalk.userMessage(msg), label || null, expiryFor(expires));
 }
 
@@ -231,6 +237,31 @@ export function classifySource(
     return mimeType ? { kind: "url", url: source, mimeType } : { kind: "url", url: source };
   }
   return mimeType ? { kind: "path", path: source, mimeType } : { kind: "path", path: source };
+}
+
+/** What `source` is, for the question `image()` and its siblings ask first. */
+export function _sourceKind(source: string, base64: boolean): AttachmentSource["kind"] {
+  if (base64 || source.startsWith("data:")) {
+    return "base64";
+  }
+  return classifySource(source, "", false).kind;
+}
+
+/** Backs `attachmentFromBase64`. */
+export function _base64Attachment(
+  data: string,
+  mimeType: string,
+  filename: string,
+): ImageAttachment | FileAttachment {
+  if (mimeType.startsWith("audio/")) {
+    throw new Error(
+      `attachmentFromBase64 makes images and files. Use audio(data, mimeType: "${mimeType}", base64: true).`,
+    );
+  }
+  if (mimeType.startsWith("image/")) {
+    return _imageAttachment(data, mimeType, true);
+  }
+  return _fileAttachment(data, filename, mimeType, true);
 }
 
 export function _imageAttachment(
@@ -448,6 +479,21 @@ export async function _viewFilePrecheck(realPath: string): Promise<{ kind: "imag
     throw new Error(`viewFile: ${realPath} is over the ${limitMb} MB attachment limit.`);
   }
   return { kind: mime === "application/pdf" ? "pdf" : "image" };
+}
+
+/** The approved file as an attachment that holds its bytes, so nothing after
+ *  this opens the path again. Checks the same things `_viewFilePrecheck`
+ *  did, since the file may have changed while the question was open. */
+export async function _approvedAttachment(
+  spelling: string,
+): Promise<ImageAttachment | FileAttachment> {
+  const host = currentHost();
+  const mimeType = MIME_TYPES[path.extname(spelling).toLowerCase()];
+  if (mimeType === undefined) {
+    throw new Error(`cannot attach ${spelling}. Accepted: ${Object.keys(MIME_TYPES).join(", ")}.`);
+  }
+  const bytes = await approvedFileBytes(host, spelling, MAX_REPLY_ATTACHMENT_BYTES);
+  return _base64Attachment(encodeBase64(bytes), mimeType, basename(spelling));
 }
 
 export async function __internal_getCost(

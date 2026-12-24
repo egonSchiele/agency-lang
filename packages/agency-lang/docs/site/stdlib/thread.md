@@ -43,7 +43,7 @@ export type AttachmentSource =
   | { kind: "base64"; base64: string; mimeType: string }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L76))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L80))
 
 ### Attachment
 
@@ -57,7 +57,7 @@ export type Attachment =
   | null }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L86))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L90))
 
 ### MessageAttachment
 
@@ -75,7 +75,7 @@ export type MessageAttachment =
   | null }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L97))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L101))
 
 ### ModelCost
 
@@ -103,7 +103,7 @@ export type ModelCost = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L396))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L476))
 
 ### ThinkingBlock
 
@@ -119,7 +119,7 @@ export type ThinkingBlock = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L423))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L503))
 
 ### ReplyUsage
 
@@ -133,7 +133,7 @@ export type ReplyUsage = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L429))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L509))
 
 ### NoulAnswer
 
@@ -149,7 +149,7 @@ export type NoulAnswer = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L436))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L516))
 
 ### ChoiceAnswer
 
@@ -173,7 +173,7 @@ export type ChoiceAnswer = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L446))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L526))
 
 ### ScoreAnswer
 
@@ -198,7 +198,7 @@ export type ScoreAnswer = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L458))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L538))
 
 ### DecisionAnswer
 
@@ -211,7 +211,7 @@ One answer from a decision model. Check `type` before reading the rest:
 export type DecisionAnswer = NoulAnswer | ChoiceAnswer | ScoreAnswer
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L468))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L548))
 
 ### TokenAlternative
 
@@ -227,7 +227,7 @@ export type TokenAlternative = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L472))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L552))
 
 ### TokenLogprob
 
@@ -246,7 +246,7 @@ export type TokenLogprob = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L480))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L560))
 
 ### Reply
 
@@ -271,7 +271,7 @@ export type Reply = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L490))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L570))
 
 ### GuardFailureData
 
@@ -293,7 +293,7 @@ export type GuardFailureData = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L539))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L619))
 
 ### ThreadMessage
 
@@ -307,7 +307,7 @@ export type ThreadMessage = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L559))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L639))
 
 ### ThreadInfo
 
@@ -326,7 +326,7 @@ export type ThreadInfo = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L565))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L645))
 
 ## Effects
 
@@ -340,7 +340,22 @@ effect std::viewFile {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L296))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L158))
+
+### std::http::fetch
+
+```ts
+@always(method, baseUrl)
+effect std::http::fetch {
+  baseUrl: string;
+  path: string;
+  method: string;
+  scheme: string;
+  network: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L161))
 
 ## Functions
 
@@ -366,7 +381,7 @@ Add a system message to the current thread's message history.
 | label | `string` | "" | Optional debug label shown in statelog. Never sent to the model. |
 | expires | `"never" \| "llmCall"` | "never" | "never" (the default) keeps the message on the thread; "llmCall" removes it when the next llm() call on this thread returns. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L102))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L106))
 
 ### userMessage
 
@@ -390,7 +405,7 @@ Add a user message to the current thread's message history. Use this
 | label | `string` | "" | Optional debug label shown in statelog. Never sent to the model. |
 | expires | `"never" \| "llmCall"` | "never" | "never" (the default) keeps the message on the thread; "llmCall" removes it when the next llm() call on this thread returns. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L115))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L119))
 
 ### toolMessage
 
@@ -413,7 +428,7 @@ sees the synthetic call and result on its next request.
 | result | `string` |  |  |
 | label | `string` | "" | Debug tag in statelog that is not sent to the model. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L134))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L138))
 
 ### image
 
@@ -422,11 +437,16 @@ image(
   source: string,
   mimeType: string = "",
   base64: boolean = false,
-): Attachment
+): Attachment raises <std::viewFile, std::http::fetch>
 ```
 
 Build an image attachment for a multimodal llm() call. The source is
   read, fetched, and MIME-inferred when the message is sent.
+
+A local path raises `std::viewFile` and an address raises
+`std::http::fetch`. If it is rejected, the result is a failure, and `llm` or
+`userMessage` given that failure sends nothing. A `data:` URI and base64
+raise nothing.
 
 **Parameters:**
 
@@ -438,7 +458,11 @@ Build an image attachment for a multimodal llm() call. The source is
 
 **Returns:** [Attachment](#attachment)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L150))
+**Throws:** `std::http::fetch`, `std::viewFile`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L205))
 
 ### file
 
@@ -448,10 +472,12 @@ file(
   filename: string = "",
   mimeType: string = "",
   base64: boolean = false,
-): Attachment
+): Attachment raises <std::viewFile, std::http::fetch>
 ```
 
 Build a file (e.g. PDF) attachment for a multimodal llm() call.
+
+Asks about a path or an address the same way `image` does.
 
 **Parameters:**
 
@@ -464,7 +490,11 @@ Build a file (e.g. PDF) attachment for a multimodal llm() call.
 
 **Returns:** [Attachment](#attachment)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L166))
+**Throws:** `std::http::fetch`, `std::viewFile`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L228))
 
 ### audio
 
@@ -474,12 +504,14 @@ audio(
   filename: string = "",
   mimeType: string = "",
   base64: boolean = false,
-): MessageAttachment
+): MessageAttachment raises <std::viewFile, std::http::fetch>
 ```
 
 Build an audio attachment for a multimodal llm() call. Only usable in
   `llm` and `userMessage` calls with a model that accepts audio input.
   It cannot be queued with `attachToReply`.
+
+Asks about a path or an address the same way `image` does.
 
 **Parameters:**
 
@@ -492,7 +524,41 @@ Build an audio attachment for a multimodal llm() call. Only usable in
 
 **Returns:** [MessageAttachment](#messageattachment)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L183))
+**Throws:** `std::http::fetch`, `std::viewFile`
+
+**Needs:** `fileRead`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L252))
+
+### attachmentFromBase64
+
+```ts
+attachmentFromBase64(
+  data: string,
+  mimeType: string,
+  filename: string = "",
+): Attachment
+```
+
+Build an attachment from base64 data: an image for an image/* type, and a
+  file for any other.
+
+Takes data and never a path or an address, so it raises nothing and needs
+no capability. Use it in a program compiled for the browser, where `image`
+and `file` are refused because they can read a file, and in a top-level
+constant, which can't raise an interrupt without a handler.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| data | `string` |  | The base64 data, without a data: prefix. |
+| mimeType | `string` |  | The type of the data, such as image/png or application/pdf. |
+| filename | `string` | "" | Name shown to the model for a file. |
+
+**Returns:** [Attachment](#attachment)
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L281))
 
 ### attachToReply
 
@@ -515,7 +581,7 @@ modality, size, and attachment-count limits.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L206))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L297))
 
 ### endTurn
 
@@ -538,7 +604,7 @@ other tools in its round, since it runs last. Code after `endTurn` still runs.
 |---|---|---|---|
 | scope | `"llm" \| "turn"` | "llm" | Use "turn" only when the answer covers the whole request and should end enclosing LLM calls too. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L218))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L309))
 
 ### setHiddenTools
 
@@ -577,7 +643,7 @@ node main(message: string) {
 |---|---|---|---|
 | tools | `() => any[]` |  | A named function that takes nothing and returns the tools |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L248))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L339))
 
 ### offeredToolNames
 
@@ -594,7 +660,7 @@ as `learn`, uses these two to refuse a name that is already taken.
 
 **Returns:** `string[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L264))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L355))
 
 ### hiddenToolNames
 
@@ -608,7 +674,7 @@ Return the names of the tools declared hidden on the thread of the `llm`
 
 **Returns:** `string[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L272))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L363))
 
 ### handBack
 
@@ -629,7 +695,7 @@ custom message unused. Calls from ordinary tools have no effect.
 |---|---|---|
 | message | `string` |  |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L284))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L375))
 
 ### viewFile
 
@@ -654,7 +720,7 @@ Show an image or PDF file to yourself. The file is attached to the
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L299))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L384))
 
 ### assistantMessage
 
@@ -673,7 +739,7 @@ Add an assistant message to the current thread's message history.
 | msg | `string` |  | The assistant message content |
 | label | `string` | "" | Optional debug label shown in statelog. Never sent to the model. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L339))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L419))
 
 ### getCost
 
@@ -689,7 +755,7 @@ Subtract values taken before and after a section to measure its cost.
 
 **Returns:** `number`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L354))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L434))
 
 ### threadIsNew
 
@@ -707,7 +773,7 @@ In a served `chat` node the thread is not new after the first message:
 
 **Returns:** `boolean`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L365))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L445))
 
 ### ensureSystemMessage
 
@@ -726,7 +792,7 @@ Push a system message unless the active thread already holds one with
 |---|---|---|---|
 | msg | `string` |  | The system message |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L375))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L455))
 
 ### getTokens
 
@@ -738,7 +804,7 @@ Return the cumulative token count for the current execution branch.
 
 **Returns:** `number`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L386))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L466))
 
 ### getModelCosts
 
@@ -754,7 +820,7 @@ Unlike the per-branch cost/token accessors, this covers every branch of
 
 **Returns:** `ModelCost[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L414))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L494))
 
 ### lastReply
 
@@ -777,7 +843,7 @@ Messages added by `assistantMessage` also count as replies.
 
 **Returns:** `Reply | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L509))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L589))
 
 ### lastChoiceConfidence
 
@@ -794,7 +860,7 @@ picked. Read it right after the call, before anything else adds a reply.
 
 **Returns:** `number | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L520))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L600))
 
 ### listThreads
 
@@ -818,7 +884,7 @@ cached summary, the label, or an empty string without another LLM call.
 
 **Returns:** `Result`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L630))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L710))
 
 ### sessionThreadId
 
@@ -837,7 +903,7 @@ Slug-form id of the thread that `thread(session: name)` resumes (e.g.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L677))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L757))
 
 ### currentThreadId
 
@@ -852,7 +918,7 @@ later with `thread(continue: id)`.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L687))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L767))
 
 ### currentThreadIdentity
 
@@ -885,7 +951,7 @@ Use `currentThreadId` for those.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L714))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L794))
 
 ### getThread
 
@@ -908,4 +974,4 @@ are rendered as text, and attachment payloads become placeholders.
 
 **Returns:** `Result`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L723))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/thread.agency#L803))

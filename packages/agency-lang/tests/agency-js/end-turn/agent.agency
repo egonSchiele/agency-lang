@@ -101,7 +101,7 @@ def objectEnder(shape: string): any {
 }
 
 def attacher(): string {
-  attachToReply(image("/tmp/end-turn-chart.png"))
+  attachToReply(image("/tmp/end-turn-chart.png")) with approve
   return "attached"
 }
 

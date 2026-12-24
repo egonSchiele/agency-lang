@@ -5,7 +5,7 @@
 import { map } from "std::array"
 import { generateImage } from "std::image"
 import { applyAgentCwd, FileLimits, NO_FILE_LIMITS } from "std::index"
-import { attachToReply, image, viewFile } from "std::thread"
+import { attachmentFromBase64, attachToReply, viewFile } from "std::thread"
 
 def resolveEditInputs(images: string[]): string[] {
   return map(images) as inputPath {
@@ -68,10 +68,8 @@ export def generateImageFile(
   if (isFailure(written)) {
     return "Generated the image, but saving to ${path} failed: ${written.error}"
   }
-  // Show the model what it made (generate -> view -> refine). The loop
-  // inlines the bytes when it builds the injected user message; the
-  // path resolves the same way the write did.
-  attachToReply(image(applyAgentCwd(path)))
+  // Show the model what it made (generate -> view -> refine).
+  attachToReply(attachmentFromBase64(generated.value.base64, generated.value.mimeType))
   return "Saved image to ${path}"
 }
 

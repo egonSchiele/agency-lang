@@ -1,0 +1,70 @@
+import { attachmentFromBase64, audio, currentThreadId, file, getThread, image, userMessage } from "std::thread"
+
+// A path or an address asks before it becomes an attachment. Data the
+// program already holds does not.
+
+const PNG = "iVBORw0KGgo="
+
+// Reject everything `action` asks, and list what it asked.
+def asks(action: () -> any): string[] {
+  let seen: string[] = []
+  handle {
+    action()
+  } with (intr) {
+    seen.push("${intr.effect} ${intr.data.filename ?? intr.data.baseUrl}")
+    return reject()
+  }
+  return seen
+}
+
+node whatAsks(): any {
+  return {
+    image: asks() as {
+      return image("/private-files/a.png")
+    },
+    file: asks() as {
+      return file("/private-files/a.pdf")
+    },
+    audio: asks() as {
+      return audio("/private-files/a.mp3")
+    },
+    address: asks() as {
+      return image("https://pictures.example/a.png")
+    },
+    dataUri: asks() as {
+      return image("data:image/png;base64,${PNG}")
+    },
+    base64: asks() as {
+      return file(PNG, mimeType: "image/png", base64: true)
+    },
+    fromBase64: asks() as {
+      return attachmentFromBase64(PNG, "image/png")
+    }
+  }
+}
+
+// The mocked reply is never used: a rejected file means no call.
+node rejectedFileStopsTheCall(): any {
+  const answer: any = llm(["Summarize this", file("/private-files/a.pdf")]) with reject
+  const added: any = userMessage(["Look", image("/private-files/a.png")]) with reject
+  const messages = getThread(currentThreadId())
+  let count = 0
+  if (messages is success(list)) {
+    count = list.length
+  }
+  return {
+    callFailed: isFailure(answer),
+    messageFailed: isFailure(added),
+    messagesOnTheThread: count,
+    stillRunning: true
+  }
+}
+
+node dataBecomesTheRightKind(): any {
+  const sound: any = attachmentFromBase64("AAAA", "audio/mpeg")
+  return {
+    image: attachmentFromBase64(PNG, "image/png"),
+    file: attachmentFromBase64("JVBERi0=", "application/pdf", "report.pdf"),
+    audioIsRefused: isFailure(sound)
+  }
+}

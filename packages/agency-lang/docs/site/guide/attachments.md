@@ -22,7 +22,7 @@ node main() {
     "What's in this image, and how does it relate to the report?",
     image("./diagram.png"),
     file("./report.pdf"),
-  ])
+  ]) with approve
   print(answer)
 }
 ```
@@ -43,6 +43,26 @@ image(data, mimeType: "image/png", base64: true)
 file(data, mimeType: "application/pdf", base64: true)
 ```
 
+Sending a file to a model provider needs approval. `image`, `file`, and `audio` raise an interrupt before they attach something from outside your program:
+
+| Source | Interrupt |
+| --- | --- |
+| A local path | `std::viewFile`, with the file's `dir` and `filename` |
+| An `http(s)` URL | `std::http::fetch` |
+| A `data:` URI, or `base64: true` | None. Your program already has the data. |
+
+```ts
+const answer = llm(["Summarize this report", file("./report.pdf")]) with approve
+```
+
+If the interrupt is rejected, `llm()` returns a failure and sends nothing. The file is read when the message is sent, not when it is approved, so a file that changes in between is sent with its new contents. To send exactly what you read, use `readBinary` and attach the result.
+
+A path that names a symlink, or a file that does not exist, is a failure too. This stops a link in a folder you approved from sending a file outside it.
+
+These interrupts come from `image`, `file`, and `audio`. An attachment you write out by hand, as an object with `source: { kind: "path", path: … }`, raises nothing.
+
+`attachmentFromBase64(data, mimeType)` makes an image or a file from data alone. It raises nothing. Use it for a top-level constant, and in a program compiled for the browser, which has no files for `image()` to read.
+
 The `file` function also takes an optional `filename` argument, which is the filename shown to the model. It defaults to the source's basename.
 
 
@@ -52,7 +72,7 @@ You can also use the array form with functions like `userMessage()` from `std::t
 ```ts
 import { userMessage, image } from "std::thread"
 
-userMessage(["Here's the screenshot I mentioned", image("./screenshot.png")])
+userMessage(["Here's the screenshot I mentioned", image("./screenshot.png")]) with approve
 ```
 
 For local image-input chat, see [chat with pictures on a Mac](using-local-models.md#chat-with-pictures-on-a-mac).

@@ -48,7 +48,7 @@ callback("onToolCallEnd") as data {
 }
 
 def chartTool(path: string): string {
-  attachToReply(image(path))
+  attachToReply(image(path)) with approve
   return "chart ready"
 }
 

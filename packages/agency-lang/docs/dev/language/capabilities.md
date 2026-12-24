@@ -223,6 +223,13 @@ the compile-time union has no way to say "only for path sources"; a
 function that needs to work on both kinds of host is split in two, one
 tagged and one not, and the caller picks.
 
+`image`, `file`, and `audio` are split that way. They can read a path, so the
+compiler counts `fileRead` for them, and `attachmentFromBase64` is the one for
+the browser. Their own tag is left off, and sits on the private `approvedPath`
+they call for a path. So a Node host with no `fileRead` still runs
+`image(data, "image/png", base64: true)`, because the runtime refuses a
+function by its own tag.
+
 The function's own list reaches the runtime in the wrapper's metadata: the
 `createProps` object codegen emits gains `capabilities` when the tag names
 something, beside the markers. `AgencyFunction` keeps it in a field, and

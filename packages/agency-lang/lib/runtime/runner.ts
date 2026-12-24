@@ -1031,7 +1031,17 @@ export class Runner {
     this.frame.clearLocalsWithPrefix(`__substep_${pathPrefix}`);
     this.frame.clearLocalsWithPrefix(`__condbranch_${pathPrefix}`);
     this.frame.clearLocalsWithPrefix(`__iteration_${pathPrefix}`);
-    this.frame.clearLocalsWithPrefix(`__interruptId_${pathPrefix}`);
+    // An interrupt id left behind would hand this round's answer to the next
+    // round without asking. An `interrupt` statement's id is named by its path
+    // in the enclosing function, but in a block this runner's path starts at
+    // the block, so the two don't match. Clear every id on the frame instead.
+    // Each was answered this round or belongs to a finished step, and blocks
+    // and branches keep theirs on their own frames.
+    this.frame.clearLocalsWithPrefix("__interruptId_");
+    // `agency.interrupt()` in TypeScript names its id by this runner's path.
+    this.frame.clearLocalsWithPrefix(`__interrupt_${pathPrefix}`);
+    // A `race` resumes the saved winner's branch, which is gone by now.
+    this.frame.clearLocalsWithPrefix(`__race_winner_${pathPrefix}`);
     // A thread id names a conversation, so clearing a sibling's would reopen
     // it as a new one. Every key inside the loop starts with `<path>.`, and
     // that dot keeps `__thread_1.` from matching step 10's `__thread_10`.

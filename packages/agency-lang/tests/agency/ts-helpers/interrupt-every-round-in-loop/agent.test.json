@@ -1,0 +1,85 @@
+{
+  "tests": [
+    {
+      "nodeName": "topLevelLoop",
+      "description": "A TypeScript helper called in a loop asks in every round",
+      "input": "",
+      "expectedOutput": "[\"yes\",\"rejected\",\"yes again\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "value": "yes",
+          "expectedMessage": "ask a"
+        },
+        {
+          "action": "reject",
+          "expectedMessage": "ask b"
+        },
+        {
+          "action": "approve",
+          "value": "yes again",
+          "expectedMessage": "ask c"
+        }
+      ]
+    },
+    {
+      "nodeName": "loopInIf",
+      "description": "A TypeScript helper called in a loop inside an if asks in every round",
+      "input": "true",
+      "expectedOutput": "[\"yes\",\"rejected\",\"yes again\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "value": "yes",
+          "expectedMessage": "ask a"
+        },
+        {
+          "action": "reject",
+          "expectedMessage": "ask b"
+        },
+        {
+          "action": "approve",
+          "value": "yes again",
+          "expectedMessage": "ask c"
+        }
+      ]
+    },
+    {
+      "nodeName": "loopInGuard",
+      "description": "A TypeScript helper called in a loop inside a guard asks in every round",
+      "input": "",
+      "expectedOutput": "[\"yes\",\"rejected\",\"yes again\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "value": "yes",
+          "expectedMessage": "ask a"
+        },
+        {
+          "action": "reject",
+          "expectedMessage": "ask b"
+        },
+        {
+          "action": "approve",
+          "value": "yes again",
+          "expectedMessage": "ask c"
+        }
+      ]
+    }
+  ]
+}

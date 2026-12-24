@@ -1,0 +1,324 @@
+{
+  "tests": [
+    {
+      "nodeName": "forInIf",
+      "description": "A for loop inside an if asks in every round and keeps each answer",
+      "input": "true",
+      "expectedOutput": "[\"answer a\",\"answer b\",\"answer c\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer a",
+          "expectedMessage": "pick a"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer b",
+          "expectedMessage": "pick b"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer c",
+          "expectedMessage": "pick c"
+        }
+      ]
+    },
+    {
+      "nodeName": "whileInIf",
+      "description": "A while loop inside an if asks in every round and keeps each answer",
+      "input": "true",
+      "expectedOutput": "[\"answer 0\",\"answer 1\",\"answer 2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer 0",
+          "expectedMessage": "pick 0"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer 1",
+          "expectedMessage": "pick 1"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer 2",
+          "expectedMessage": "pick 2"
+        }
+      ]
+    },
+    {
+      "nodeName": "forInFor",
+      "description": "A for loop inside a for loop asks in every round of both loops",
+      "input": "",
+      "expectedOutput": "[\"answer x1\",\"answer x2\",\"answer y1\",\"answer y2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer x1",
+          "expectedMessage": "pick x1"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer x2",
+          "expectedMessage": "pick x2"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer y1",
+          "expectedMessage": "pick y1"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer y2",
+          "expectedMessage": "pick y2"
+        }
+      ]
+    },
+    {
+      "nodeName": "forInThread",
+      "description": "A for loop inside a thread block asks in every round and keeps each answer",
+      "input": "",
+      "expectedOutput": "[\"answer a\",\"answer b\",\"answer c\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer a",
+          "expectedMessage": "pick a"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer b",
+          "expectedMessage": "pick b"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer c",
+          "expectedMessage": "pick c"
+        }
+      ]
+    },
+    {
+      "nodeName": "rejectInSecondRound",
+      "description": "An approval in the first round does not cover the second, so a rejection there stops the loop",
+      "input": "",
+      "expectedOutput": "[\"a.txt\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "delete a.txt"
+        },
+        {
+          "action": "reject",
+          "expectedMessage": "delete b.txt"
+        }
+      ]
+    },
+    {
+      "nodeName": "forInGuard",
+      "description": "A for loop inside a guard asks in every round",
+      "input": "",
+      "expectedOutput": "[\"answer a\",\"answer b\",\"answer c\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer a",
+          "expectedMessage": "pick a"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer b",
+          "expectedMessage": "pick b"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer c",
+          "expectedMessage": "pick c"
+        }
+      ]
+    },
+    {
+      "nodeName": "forInFork",
+      "description": "A for loop inside a fork branch asks in every round of each branch",
+      "input": "",
+      "expectedOutput": "[\"answer x1\",\"answer y1\",\"answer x2\",\"answer y2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer x1",
+          "expectedMessage": "pick x1"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer y1",
+          "expectedMessage": "pick y1"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer x2",
+          "expectedMessage": "pick x2"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer y2",
+          "expectedMessage": "pick y2"
+        }
+      ]
+    },
+    {
+      "nodeName": "forInParallel",
+      "description": "A for loop inside each arm of a parallel block asks in every round",
+      "input": "",
+      "expectedOutput": "[[\"answer x1\",\"answer x2\"],[\"answer y1\",\"answer y2\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer x1",
+          "expectedMessage": "pick x1"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer y1",
+          "expectedMessage": "pick y1"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer x2",
+          "expectedMessage": "pick x2"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer y2",
+          "expectedMessage": "pick y2"
+        }
+      ]
+    },
+    {
+      "nodeName": "forInBlockArgument",
+      "description": "A for loop inside a block passed to a function asks in every round",
+      "input": "",
+      "expectedOutput": "[\"answer a\",\"answer b\",\"answer c\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer a",
+          "expectedMessage": "pick a"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer b",
+          "expectedMessage": "pick b"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer c",
+          "expectedMessage": "pick c"
+        }
+      ]
+    },
+    {
+      "nodeName": "rejectInDecoratedFunction",
+      "description": "An approval in the first round of a loop in a decorated function does not cover the second",
+      "input": "",
+      "expectedOutput": "[\"a.txt\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "delete a.txt"
+        },
+        {
+          "action": "reject",
+          "expectedMessage": "delete b.txt"
+        }
+      ]
+    },
+    {
+      "nodeName": "raceInFor",
+      "description": "A race inside a for loop starts again after the round before it paused",
+      "input": "",
+      "expectedOutput": "[\"answer a\",\"answer b\",\"answer c\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "answer a",
+          "expectedMessage": "pick a"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer b",
+          "expectedMessage": "pick b"
+        },
+        {
+          "action": "resolve",
+          "resolvedValue": "answer c",
+          "expectedMessage": "pick c"
+        }
+      ]
+    },
+    {
+      "nodeName": "raceInForWithoutPause",
+      "description": "A race inside a for loop runs in every round when nothing pauses",
+      "input": "",
+      "expectedOutput": "[\"a\",\"b\",\"c\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

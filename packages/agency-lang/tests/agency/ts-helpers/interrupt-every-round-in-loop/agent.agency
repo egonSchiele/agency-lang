@@ -1,0 +1,33 @@
+import { ask } from "./helper.mjs"
+
+node topLevelLoop() {
+  let answers: any[] = []
+  for (name in ["a", "b", "c"]) {
+    const answer = ask(name)
+    answers.push(answer)
+  }
+  return answers
+}
+
+node loopInIf(yes: boolean) {
+  let answers: any[] = []
+  if (yes) {
+    for (name in ["a", "b", "c"]) {
+      const answer = ask(name)
+      answers.push(answer)
+    }
+  }
+  return answers
+}
+
+node loopInGuard() {
+  let answers: any[] = []
+  const done = guard(cost: $1.00) {
+    for (name in ["a", "b", "c"]) {
+      const answer = ask(name)
+      answers.push(answer)
+    }
+    return "done"
+  }
+  return answers
+}

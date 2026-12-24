@@ -85,6 +85,56 @@ From a shell:
 npx -p @agency-lang/kokoro agency-kokoro pull fp32
 ```
 
+## Downloading from TypeScript
+
+The package also exports two TypeScript functions. These raise no interrupts, so your program decides when to ask.
+
+```ts
+import { downloadModel, ModelDownloadError, modelStatus } from "@agency-lang/kokoro";
+
+const cancel = new AbortController();
+
+if (!modelStatus("fp32").installed) {
+  try {
+    await downloadModel("fp32", null, {
+      signal: cancel.signal,
+      onEvent: (event) => {
+        if (event.kind === "bytes") {
+          console.log(`${event.done} of ${event.total} bytes`);
+        }
+      },
+    });
+  } catch (err) {
+    if (err instanceof ModelDownloadError && err.problem === "disk-full") {
+      console.log("Free some space and try again.");
+    }
+    throw err;
+  }
+}
+```
+
+The second argument of both functions is the models directory. `null` means the default.
+
+**`modelStatus(model, modelsDir?)`** returns `{ installed, sizeBytes, source, dir }`. A model is installed when the download finished and every file still has the size it should. It doesn't read the model files or use the network. Each call after the first takes about a tenth of a millisecond, so you can call it as often as you like.
+
+**`downloadModel(model, modelsDir?, options?)`** fetches a missing model and checks every file against its pinned hash.
+
+- For a progress bar, use the `bytes` events. `done` and `total` count all the files together. The last one comes before the files are checked, so wait for `downloadModel` to finish before you say it worked.
+- When you abort `signal`, it rejects with the signal's reason.
+- When a download is cancelled or the connection is lost, call `downloadModel` again to carry on from where it stopped.
+- Everything else rejects with a `ModelDownloadError`. Its `message` is ready to show to a person, and its `problem` is one of these:
+
+| `problem` | What happened | What is kept |
+|---|---|---|
+| `connection` | The server couldn't be reached, or the connection was lost | What had arrived |
+| `disk-full` | There was no room for the files | Nothing, so the space is free again |
+| `wrong-hash` | A file arrived whole but isn't the pinned one | Nothing |
+| `other` | Anything else, such as a directory that can't be written to | What had arrived |
+
+A lost connection is tried again for about 15 seconds before `downloadModel` rejects. Aborting during one of those waits can take up to 8 seconds. When a server accepts the connection and then says nothing, `downloadModel` gives up after about five minutes.
+
+Importing the package loads ONNX Runtime, which takes about a quarter of a second.
+
 ## Models
 
 | Model | Download | Speed on an Apple Silicon CPU |
@@ -124,6 +174,7 @@ These four voices have the best grades:
 ## Limits
 
 - `text` can be at most 50,000 characters. For longer text, call `speak` several times.
+- Lines with no letters or digits, such as `* * *`, are not spoken. Text with nothing else in it gives half a second of silence.
 - Speed ranges from 0.5 to 2.
 - Output is 16-bit mono WAV at 24,000 Hz.
 - This package changes two transformers.js settings for the whole process. It turns off downloading models from the network, and it sets the directory that local models load from. Other code in the same process that uses transformers.js gets these settings too.

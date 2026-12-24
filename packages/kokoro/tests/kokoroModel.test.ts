@@ -33,6 +33,32 @@ describe("textPieces", () => {
     expect(pieces.join(" ")).toBe(sentence);
   });
 
+  it("keeps a line of speech whole when it ends in two marks", () => {
+    for (const line of [
+      "“You did what?!” she said.",
+      '"You did what?!" she said.',
+      "‘You did what?!’ she said.",
+      "'You did what?!' she said.",
+      "“But I...” she said.",
+      "(Did he?!) she asked.",
+      "“Did he (really?!)” she asked.",
+      "“(Did he?!)” she asked.",
+    ]) {
+      expect(textPieces(`${line} He nodded.`)).toEqual([line, "He nodded."]);
+    }
+  });
+
+  it("leaves out a piece with no words", () => {
+    expect(textPieces("He left. !!! She stayed.")).toEqual(["He left.", "She stayed."]);
+    expect(textPieces("…")).toEqual([]);
+  });
+
+  it("leaves out a line with no words between two paragraphs", () => {
+    for (const line of ["* * *", "***", "—", "…", "•", "#"]) {
+      expect(textPieces(`He left.\n\n${line}\n\nShe stayed.`)).toEqual(["He left.", "She stayed."]);
+    }
+  });
+
   it("splits a long run of periods quickly", () => {
     const text = "Mr" + ".".repeat(50_000) + " end.";
     const started = performance.now();

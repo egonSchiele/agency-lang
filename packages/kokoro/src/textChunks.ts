@@ -50,3 +50,38 @@ function packUnits(units: string[], maxChars: number): string[] {
   }
   return pieces;
 }
+
+/** A closing quotation mark or bracket at the start of a piece. A mark with a
+ *  letter or digit after it is an opening one, or an apostrophe, as in
+ *  "’twas". */
+const STARTS_WITH_CLOSER = /^["'”’»›)\]}]+(?!["'”’»›)\]}\p{L}\p{N}])/u;
+
+/** Puts back together what kokoro-js's splitter cuts inside a sentence. It
+ *  does not know curly quotes, so it cuts `“What?!” she said.` before the
+ *  closing one. */
+export function joinClosers(sentences: string[]): string[] {
+  const joined: string[] = [];
+  for (const sentence of sentences) {
+    if (joined.length > 0 && STARTS_WITH_CLOSER.test(sentence)) {
+      joined[joined.length - 1] += sentence;
+    } else {
+      joined.push(sentence);
+    }
+  }
+  return joined;
+}
+
+/** Whether there is anything in `text` to say. */
+export function hasWords(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text);
+}
+
+/** Empties each line that has nothing to say, such as a `* * *` between two
+ *  scenes. kokoro-js's splitter would put it at the start of the next
+ *  sentence, and the model would speak it. */
+export function blankWordlessLines(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => (hasWords(line) ? line : ""))
+    .join("\n");
+}

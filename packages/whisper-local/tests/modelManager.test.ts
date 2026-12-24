@@ -1,38 +1,36 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as crypto from "node:crypto";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import {
-  resolveModelDir,
-  resolveModelPath,
-  loadLockfile,
-  parseLockfile,
-  isModelInstalled,
-  sha256OfFile,
   downloadModel,
+  loadLockfile,
+  modelStatus,
   ModelManagerError,
+  parseLockfile,
+  resolveModelPath,
+  resolveModelsDir,
+  sha256OfFile,
+  snapshotFor,
+  vadFile,
+  whisperFile,
 } from "../src/modelManager.js";
+import { KNOWN_MODELS } from "../src/types.js";
+import { plantFile, plantModel } from "./installedModel.js";
 
-describe("resolveModelDir", () => {
-  const origEnv = process.env.AGENCY_WHISPER_MODELS_DIR;
+describe("resolveModelsDir", () => {
   afterEach(() => {
-    if (origEnv === undefined) delete process.env.AGENCY_WHISPER_MODELS_DIR;
-    else process.env.AGENCY_WHISPER_MODELS_DIR = origEnv;
+    vi.unstubAllEnvs();
   });
 
-  it("defaults to ~/.agency/models/whisper", () => {
-    delete process.env.AGENCY_WHISPER_MODELS_DIR;
-    expect(resolveModelDir()).toBe(
-      path.join(os.homedir(), ".agency/models/whisper"),
-    );
-  });
+  it("uses the caller's folder first, then the environment, then the home folder", () => {
+    vi.stubEnv("AGENCY_WHISPER_MODELS_DIR", "/from/env");
+    expect(resolveModelsDir("/from/caller")).toBe("/from/caller");
+    expect(resolveModelsDir(null)).toBe("/from/env");
+    expect(resolveModelsDir("")).toBe("/from/env");
 
-  it("respects AGENCY_WHISPER_MODELS_DIR", () => {
-    process.env.AGENCY_WHISPER_MODELS_DIR = "/tmp/custom";
-    expect(resolveModelDir()).toBe("/tmp/custom");
+    vi.stubEnv("AGENCY_WHISPER_MODELS_DIR", "");
+    expect(resolveModelsDir(null)).toBe(path.join(os.homedir(), ".agency/models/whisper"));
   });
 });
 
@@ -49,14 +47,39 @@ describe("resolveModelPath", () => {
 });
 
 describe("loadLockfile", () => {
-  it("parses the shipped lockfile", async () => {
-    const lock = await loadLockfile();
+  it("parses the shipped lockfile", () => {
+    const lock = loadLockfile();
     expect(lock.schemaVersion).toBe(1);
     expect(lock.models["base.en"]).toBeDefined();
     expect(lock.models["base.en"].url).toMatch(/^https:\/\/huggingface\.co\//);
     expect(lock.models["base.en"].sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(lock.vad.url).toMatch(/^https:\/\/huggingface\.co\/.*ggml-silero-/);
     expect(lock.vad.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("pins every file to a commit, a size and a hash the downloader understands", () => {
+    const lock = loadLockfile();
+    const entries = [...KNOWN_MODELS.map((name) => lock.models[name]), lock.vad];
+    for (const entry of entries) {
+      const { repo, revision, files } = snapshotFor(entry);
+      expect(`https://huggingface.co/${repo}/resolve/${revision}/${files[0].path}`).toBe(entry.url);
+      expect(files).toEqual([
+        { path: expect.any(String), size: entry.sizeBytes, sha256: entry.sha256 },
+      ]);
+    }
+  });
+
+  it("refuses an address that is not a Hugging Face file pinned to a commit", () => {
+    const commit = "a".repeat(40);
+    for (const url of [
+      `http://huggingface.co/someone/models/resolve/${commit}/m.bin`,
+      `https://example.com/someone/models/resolve/${commit}/m.bin`,
+      "https://huggingface.co/someone/models/resolve/main/m.bin",
+    ]) {
+      expect(() => snapshotFor({ url, sha256: "a".repeat(64), sizeBytes: 1 })).toThrow(
+        ModelManagerError,
+      );
+    }
   });
 });
 
@@ -133,22 +156,65 @@ describe("parseLockfile", () => {
   });
 });
 
-describe("isModelInstalled", () => {
-  let tmp: string;
+describe("modelStatus", () => {
+  let modelsDir: string;
   beforeEach(async () => {
-    tmp = await fs.mkdtemp(path.join(os.tmpdir(), "whisper-test-"));
+    modelsDir = await fs.mkdtemp(path.join(os.tmpdir(), "whisper-status-"));
   });
   afterEach(async () => {
-    await fs.rm(tmp, { recursive: true, force: true });
+    vi.unstubAllGlobals();
+    await fs.rm(modelsDir, { recursive: true, force: true });
   });
 
-  it("returns false when the file is missing", async () => {
-    expect(await isModelInstalled("base.en", tmp)).toBe(false);
+  it("reports a missing model, with its download size, page and folder", () => {
+    const { models, vad } = loadLockfile();
+    expect(modelStatus("base.en", modelsDir)).toEqual({
+      installed: false,
+      sizeBytes: models["base.en"].sizeBytes + vad.sizeBytes,
+      source:
+        "https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1",
+      dir: modelsDir,
+    });
   });
 
-  it("returns true when the file exists", async () => {
-    await fs.writeFile(path.join(tmp, "ggml-base.en.bin"), "x");
-    expect(await isModelInstalled("base.en", tmp)).toBe(true);
+  it("counts a model that version 0.0.5 downloaded, and does not fetch it again", async () => {
+    plantModel("base.en", modelsDir);
+    const fetched = vi.fn(() => Promise.reject(new Error("network used")));
+    vi.stubGlobal("fetch", fetched);
+
+    expect(modelStatus("base.en", modelsDir).installed).toBe(true);
+    await downloadModel("base.en", modelsDir);
+
+    expect(fetched).not.toHaveBeenCalled();
+    expect((await fs.readdir(modelsDir)).sort()).toEqual([
+      "ggml-base.en.bin",
+      "ggml-silero-v5.1.2.bin",
+    ]);
+  });
+
+  it("does not count a file that was cut short", () => {
+    plantModel("base.en", modelsDir);
+    const model = whisperFile("base.en", modelsDir);
+    plantFile(model, model.entry.sizeBytes - 1);
+    expect(modelStatus("base.en", modelsDir).installed).toBe(false);
+  });
+
+  it("does not count a model without its voice-detection file", async () => {
+    plantModel("base.en", modelsDir);
+    await fs.rm(vadFile(modelsDir).path);
+    expect(modelStatus("base.en", modelsDir).installed).toBe(false);
+  });
+
+  it("follows a link to a models folder kept elsewhere", async () => {
+    const elsewhere = path.join(modelsDir, "elsewhere");
+    plantModel("base.en", elsewhere);
+    const link = path.join(modelsDir, "link");
+    await fs.symlink(elsewhere, link);
+    expect(modelStatus("base.en", link).installed).toBe(true);
+  });
+
+  it("rejects a name that is not a model", () => {
+    expect(() => modelStatus("not-a-model" as never, modelsDir)).toThrow(/unknown model/);
   });
 });
 
@@ -167,142 +233,5 @@ describe("sha256OfFile", () => {
     expect(await sha256OfFile(f)).toBe(
       "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
     );
-  });
-});
-
-describe("downloadModel", () => {
-  let tmp: string;
-  let server: ReturnType<typeof createServer>;
-  let url: string;
-  const payload = Buffer.from("synthetic model bytes for testing");
-  // Compute the SHA at test-init time; do NOT hardcode it. A wrong hardcoded
-  // value would silently turn the success-path test into a failure-path test.
-  const payloadSha = crypto
-    .createHash("sha256")
-    .update(payload)
-    .digest("hex");
-
-  beforeEach(async () => {
-    tmp = await fs.mkdtemp(path.join(os.tmpdir(), "whisper-dl-"));
-    await new Promise<void>((resolve) => {
-      server = createServer((_req, res) => {
-        res.end(payload);
-      });
-      server.listen(0, () => {
-        const port = (server.address() as AddressInfo).port;
-        url = `http://127.0.0.1:${port}/model.bin`;
-        resolve();
-      });
-    });
-  });
-  afterEach(async () => {
-    await new Promise<void>((r) => server.close(() => r()));
-    await fs.rm(tmp, { recursive: true, force: true });
-  });
-
-  it("downloads, verifies the SHA-256, and atomically writes the file", async () => {
-    const entry = { url, sha256: payloadSha, sizeBytes: payload.length };
-    const dest = path.join(tmp, "ggml-base.en.bin");
-    await downloadModel(entry, dest);
-    const wrote = await fs.readFile(dest);
-    expect(wrote.equals(payload)).toBe(true);
-    expect(await fs.readdir(tmp)).toEqual(["ggml-base.en.bin"]);
-  });
-
-  it("rejects mismatched SHA-256 and deletes the partial", async () => {
-    const entry = { url, sha256: "f".repeat(64), sizeBytes: payload.length };
-    const dest = path.join(tmp, "ggml-base.en.bin");
-    await expect(downloadModel(entry, dest)).rejects.toThrow(
-      /SHA-256 mismatch/,
-    );
-    expect(await fs.readdir(tmp)).toEqual([]);
-  });
-
-  it("refuses non-HTTPS, non-localhost URLs", async () => {
-    const entry = {
-      url: "http://example.com/model.bin",
-      sha256: payloadSha,
-      sizeBytes: payload.length,
-    };
-    const dest = path.join(tmp, "ggml-base.en.bin");
-    await expect(downloadModel(entry, dest)).rejects.toThrow(/non-HTTPS/);
-  });
-
-  it("refuses a redirect that downgrades to a non-allowed scheme", async () => {
-    // Defense in depth: even though the lockfile URL passes the up-front
-    // scheme check, fetch follows redirects by default. A compromised
-    // upstream could 302 us to http://attacker/ — we re-validate
-    // response.url (the *final* URL after following redirects) and reject.
-    //
-    // We can't easily stand up a server that "redirects" to a real
-    // attacker host, so we stub global.fetch to return a fake Response
-    // whose url is a disallowed scheme. This exercises exactly the branch
-    // that re-checks response.url after the initial fetch resolves.
-    const realFetch = globalThis.fetch;
-    // Fresh body per call (a ReadableStream can only be consumed once).
-    const makeFakeResp = () => ({
-      ok: true,
-      url: "http://attacker.example/model.bin", // <-- the dangerous part
-      status: 200,
-      body: new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(payload);
-          controller.close();
-        },
-      }),
-    });
-    globalThis.fetch = (async () => makeFakeResp()) as unknown as typeof fetch;
-    try {
-      const entry = { url, sha256: payloadSha, sizeBytes: payload.length };
-      const dest = path.join(tmp, "ggml-base.en.bin");
-      // One call, both substring assertions on the same rejection.
-      let caught: Error | null = null;
-      try {
-        await downloadModel(entry, dest);
-      } catch (e) {
-        caught = e as Error;
-      }
-      expect(caught).not.toBeNull();
-      expect(caught!.message).toMatch(/refusing to follow redirect to non-HTTPS URL/);
-      expect(caught!.message).toMatch(/attacker\.example/);
-      // No partial file should remain after the rejection.
-      expect(await fs.readdir(tmp)).toEqual([]);
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-  });
-
-  it("rejects HTTP error responses (5xx)", async () => {
-    // Replace the default OK server with one that returns 500.
-    await new Promise<void>((r) => server.close(() => r()));
-    await new Promise<void>((resolve) => {
-      server = createServer((_req, res) => {
-        res.statusCode = 500;
-        res.end("server exploded");
-      });
-      server.listen(0, () => {
-        const port = (server.address() as AddressInfo).port;
-        url = `http://127.0.0.1:${port}/model.bin`;
-        resolve();
-      });
-    });
-    const entry = { url, sha256: payloadSha, sizeBytes: payload.length };
-    const dest = path.join(tmp, "ggml-base.en.bin");
-    await expect(downloadModel(entry, dest)).rejects.toThrow(/HTTP 500/);
-  });
-
-  it("cleans up a leftover .partial from a prior crashed attempt", async () => {
-    // Simulate a previous run that died mid-download and left a stale partial.
-    const dest = path.join(tmp, "ggml-base.en.bin");
-    await fs.writeFile(`${dest}.partial`, "stale garbage from a prior crash");
-
-    const entry = { url, sha256: payloadSha, sizeBytes: payload.length };
-    await downloadModel(entry, dest);
-
-    // Final file should match the server's payload, not the stale bytes.
-    const wrote = await fs.readFile(dest);
-    expect(wrote.equals(payload)).toBe(true);
-    // No .partial should remain.
-    expect(await fs.readdir(tmp)).toEqual(["ggml-base.en.bin"]);
   });
 });

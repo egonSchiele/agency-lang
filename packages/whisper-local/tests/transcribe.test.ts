@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("../src/modelManager.js", () => ({
-  ensureModel: vi.fn(),
-  ensureVadModel: vi.fn(),
-  resolveModelPath: vi.fn(),
+vi.mock("../src/modelManager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/modelManager.js")>()),
+  missingFiles: vi.fn(),
 }));
 vi.mock("../src/ffmpeg.js", () => ({
   decodeToPcm: vi.fn(),
@@ -26,6 +25,8 @@ import * as addonMod from "../src/addon.js";
 
 type Mocked = ReturnType<typeof vi.fn>;
 
+const MODELS = { modelsDir: "/models" };
+
 function newMockInstance(segments: string[] = ["hello ", "world"]) {
   return {
     transcribe: vi.fn().mockResolvedValue(segments),
@@ -44,12 +45,7 @@ describe("transcribe", () => {
     // any time *any earlier test in this file* called transcribe with the
     // default model, regardless of what the current test does.
     vi.clearAllMocks();
-    vi.mocked(modelManager.ensureModel).mockResolvedValue(
-      "/path/to/ggml-base.bin",
-    );
-    vi.mocked(modelManager.ensureVadModel).mockResolvedValue(
-      "/path/to/ggml-silero.bin",
-    );
+    vi.mocked(modelManager.missingFiles).mockReturnValue([]);
     vi.mocked(ffmpeg.decodeToPcm).mockResolvedValue(
       new Float32Array([0.1, 0.2]),
     );
@@ -64,25 +60,27 @@ describe("transcribe", () => {
   });
 
   it("forwards language and uses the default model, VAD, and beam size", async () => {
-    await transcribe("audio.m4a", "en");
+    await transcribe("audio.m4a", "en", undefined, MODELS);
     // toHaveBeenLastCalledWith (not toHaveBeenCalledWith) so we verify the
-    // call this test made, not that "base.en" appears anywhere in history.
-    expect(modelManager.ensureModel).toHaveBeenLastCalledWith("base.en");
+    // call this test made, not that the path appears anywhere in history.
+    const { WhisperModel } = addonMod.loadAddon();
+    expect(WhisperModel).toHaveBeenLastCalledWith("/models/ggml-base.en.bin");
     expect(mockInstance.transcribe).toHaveBeenLastCalledWith(
       expect.any(Float32Array),
       {
         language: "en",
         translate: false,
-        vadModelPath: "/path/to/ggml-silero.bin",
+        vadModelPath: "/models/ggml-silero-v5.1.2.bin",
         beamSize: 5,
         initialPrompt: "",
+        onStart: expect.any(Function),
       },
     );
   });
 
   it("skips the VAD model and forwards beamSize when asked", async () => {
     await transcribe("audio.m4a", "en", "base.en", { vad: false, beamSize: 1 });
-    expect(modelManager.ensureVadModel).not.toHaveBeenCalled();
+    expect(modelManager.missingFiles).toHaveBeenLastCalledWith("base.en", false, expect.any(String));
     expect(mockInstance.transcribe).toHaveBeenLastCalledWith(
       expect.any(Float32Array),
       {
@@ -91,6 +89,7 @@ describe("transcribe", () => {
         vadModelPath: undefined,
         beamSize: 1,
         initialPrompt: "",
+        onStart: expect.any(Function),
       },
     );
   });
@@ -117,9 +116,89 @@ describe("transcribe", () => {
 
   it("does not cache when AGENCY_WHISPER_HANDLE_CACHE_MAX=0 (frees per call)", async () => {
     process.env.AGENCY_WHISPER_HANDLE_CACHE_MAX = "0";
-    await transcribe("audio.m4a", "en", "base.en");
+    await transcribe("audio.m4a", "en", "base.en", MODELS);
     expect(mockInstance.free).toHaveBeenCalledOnce();
-    expect(isCached("/path/to/ggml-base.bin")).toBe(false);
+    expect(isCached("/models/ggml-base.en.bin")).toBe(false);
+  });
+
+  it("rejects without downloading when a file is missing", async () => {
+    vi.mocked(modelManager.missingFiles).mockReturnValue([modelManager.vadFile("/models")]);
+    await expect(transcribe("audio.m4a", "en", "base.en", MODELS)).rejects.toThrow(
+      /base\.en model is not installed\. \/models has no complete copy of ggml-silero-v5\.1\.2\.bin/,
+    );
+    expect(ffmpeg.decodeToPcm).not.toHaveBeenCalled();
+  });
+
+  describe("cancelling", () => {
+    const reason = new Error("changed my mind");
+
+    /** An instance whose transcription ends only when it is told to stop. */
+    function stoppable() {
+      const calls: string[] = [];
+      const instance = {
+        transcribe: vi.fn(
+          (_pcm: Float32Array, options: { onStart: (stop: () => void) => void }) =>
+            new Promise<string[]>((_resolve, reject) => {
+              options.onStart(() => {
+                calls.push("stop");
+                setTimeout(() => {
+                  calls.push("ended");
+                  reject(new Error("transcription stopped"));
+                }, 5);
+              });
+            }),
+        ),
+        free: vi.fn(() => {
+          calls.push("free");
+        }),
+      };
+      const { WhisperModel } = addonMod.loadAddon();
+      (WhisperModel as unknown as Mocked).mockImplementation(() => instance);
+      return { instance, calls };
+    }
+
+    it("stops Whisper, and rejects with the signal's reason", async () => {
+      const { instance, calls } = stoppable();
+      const cancel = new AbortController();
+      const running = transcribe("audio.m4a", "en", "base.en", { signal: cancel.signal });
+      await vi.waitFor(() => expect(instance.transcribe).toHaveBeenCalled());
+      cancel.abort(reason);
+
+      await expect(running).rejects.toBe(reason);
+      expect(calls).toEqual(["stop", "ended"]);
+    });
+
+    it("frees an uncached model only after Whisper has ended", async () => {
+      process.env.AGENCY_WHISPER_HANDLE_CACHE_MAX = "0";
+      const { instance, calls } = stoppable();
+      const cancel = new AbortController();
+      const running = transcribe("audio.m4a", "en", "base.en", { signal: cancel.signal });
+      await vi.waitFor(() => expect(instance.transcribe).toHaveBeenCalled());
+      cancel.abort(reason);
+
+      await expect(running).rejects.toBe(reason);
+      expect(calls).toEqual(["stop", "ended", "free"]);
+    });
+
+    it("never reaches Whisper when cancelled while the file is decoded", async () => {
+      const cancel = new AbortController();
+      vi.mocked(ffmpeg.decodeToPcm).mockImplementation(async () => {
+        cancel.abort(reason);
+        return new Float32Array([0.1]);
+      });
+      await expect(
+        transcribe("audio.m4a", "en", "base.en", { signal: cancel.signal }),
+      ).rejects.toBe(reason);
+      expect(mockInstance.transcribe).not.toHaveBeenCalled();
+    });
+
+    it("does not load the model when the signal has already aborted", async () => {
+      await expect(
+        transcribe("audio.m4a", "en", "base.en", { signal: AbortSignal.abort(reason) }),
+      ).rejects.toBe(reason);
+      const { WhisperModel } = addonMod.loadAddon();
+      expect(WhisperModel).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -229,9 +308,7 @@ describe("handleCache LRU eviction", () => {
 describe("_clearHandleCache error handling", () => {
   beforeEach(() => {
     _clearHandleCache();
-    vi.mocked(modelManager.ensureModel).mockResolvedValue(
-      "/path/to/ggml-base.bin",
-    );
+    vi.mocked(modelManager.missingFiles).mockReturnValue([]);
     vi.mocked(ffmpeg.decodeToPcm).mockResolvedValue(
       new Float32Array([0.1, 0.2]),
     );

@@ -4,9 +4,13 @@
 //   - TranscribeWorker holds a Napi::ObjectReference (Persistent) to its
 //     parent WhisperModel JS object. This pins the model alive across the
 //     async boundary, so JS GC cannot collect it while a worker is queued.
-//   - WhisperModel owns a std::mutex. TranscribeWorker::Execute locks it,
+//   - WhisperModel owns a mutex. TranscribeWorker::Execute locks it,
 //     so concurrent transcribe() calls on the same model serialize cleanly
 //     instead of racing on whisper_full's internal state.
+//   - A stopped transcription ends on the worker thread, in its own time.
+//     The stop function only sets a flag. Both the function and the worker
+//     hold the flag through a std::shared_ptr, so whichever goes last frees
+//     it, and calling stop after the transcription has ended is harmless.
 //   - WhisperModel owns an atomic in-flight counter. Free() refuses (throws
 //     a JS error) when in-flight is non-zero. The destructor is a safety
 //     net only; given the Persistent ref it should never run while busy.
@@ -20,6 +24,7 @@
 #include <napi.h>
 #include <whisper.h>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -40,6 +45,14 @@ static const float VAD_THRESHOLD = 0.35f;
 static const int VAD_MIN_SPEECH_MS = 100;
 static const int VAD_SPEECH_PAD_MS = 300;
 
+// How often a transcription that is waiting for its turn on the model checks
+// whether it has been stopped.
+static const std::chrono::milliseconds STOP_CHECK_INTERVAL(20);
+
+static const char* STOPPED_MESSAGE = "transcription stopped";
+
+using StopFlag = std::shared_ptr<std::atomic<bool>>;
+
 class TranscribeWorker : public Napi::AsyncWorker {
  public:
   TranscribeWorker(Napi::Env env,
@@ -51,7 +64,8 @@ class TranscribeWorker : public Napi::AsyncWorker {
                    bool translate,
                    std::string vadModelPath,
                    int beamSize,
-                   std::string initialPrompt);
+                   std::string initialPrompt,
+                   StopFlag stopFlag);
 
   ~TranscribeWorker() override;
 
@@ -73,7 +87,11 @@ class TranscribeWorker : public Napi::AsyncWorker {
   int beamSize_;
   // Text whose style Whisper copies. Empty means none.
   std::string initialPrompt_;
+  // True once the caller has asked for this transcription to stop.
+  StopFlag stopFlag_;
   std::vector<std::string> segments_;
+
+  bool stopped() const { return stopFlag_->load(std::memory_order_acquire); }
 };
 
 class WhisperModel : public Napi::ObjectWrap<WhisperModel> {
@@ -83,13 +101,13 @@ class WhisperModel : public Napi::ObjectWrap<WhisperModel> {
   ~WhisperModel();
 
   whisper_context* ctx() { return ctx_; }
-  std::mutex& mutex() { return mu_; }
+  std::timed_mutex& mutex() { return mu_; }
   void incInflight() { inflight_.fetch_add(1, std::memory_order_acq_rel); }
   void decInflight() { inflight_.fetch_sub(1, std::memory_order_acq_rel); }
 
  private:
   whisper_context* ctx_ = nullptr;
-  std::mutex mu_;
+  std::timed_mutex mu_;
   std::atomic<int> inflight_{0};
 
   Napi::Value Free(const Napi::CallbackInfo& info);
@@ -141,7 +159,7 @@ Napi::Value WhisperModel::Free(const Napi::CallbackInfo& info) {
         .ThrowAsJavaScriptException();
     return env.Undefined();
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  std::lock_guard<std::timed_mutex> lock(mu_);
   if (ctx_ != nullptr) {
     whisper_free(ctx_);
     ctx_ = nullptr;
@@ -183,6 +201,7 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
   std::string vadModelPath;
   int beamSize = 1;
   std::string initialPrompt;
+  Napi::Function onStart;
   if (info.Length() >= 2 && info[1].IsObject()) {
     Napi::Object opts = info[1].As<Napi::Object>();
     if (opts.Has("language") && opts.Get("language").IsString()) {
@@ -224,6 +243,27 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
       }
       initialPrompt = v.As<Napi::String>().Utf8Value();
     }
+    if (opts.Has("onStart") && !opts.Get("onStart").IsUndefined()) {
+      Napi::Value v = opts.Get("onStart");
+      if (!v.IsFunction()) {
+        Napi::TypeError::New(env, "onStart must be a function")
+            .ThrowAsJavaScriptException();
+        return env.Undefined();
+      }
+      onStart = v.As<Napi::Function>();
+    }
+  }
+
+  // Called before the worker exists. When onStart throws, this call ends here
+  // with that error, and there is nothing to clean up.
+  StopFlag stopFlag = std::make_shared<std::atomic<bool>>(false);
+  if (!onStart.IsEmpty()) {
+    onStart.Call({Napi::Function::New(
+        env,
+        [stopFlag](const Napi::CallbackInfo&) {
+          stopFlag->store(true, std::memory_order_release);
+        },
+        "stop")});
   }
 
   Napi::Promise::Deferred deferred = Napi::Promise::Deferred::New(env);
@@ -237,7 +277,7 @@ Napi::Value WhisperModel::Transcribe(const Napi::CallbackInfo& info) {
       new TranscribeWorker(env, deferred, std::move(modelRef), this,
                            std::move(pcm), std::move(language), translate,
                            std::move(vadModelPath), beamSize,
-                           std::move(initialPrompt));
+                           std::move(initialPrompt), std::move(stopFlag));
   worker->Queue();
   return deferred.Promise();
 }
@@ -262,7 +302,8 @@ TranscribeWorker::TranscribeWorker(Napi::Env env,
                                    bool translate,
                                    std::string vadModelPath,
                                    int beamSize,
-                                   std::string initialPrompt)
+                                   std::string initialPrompt,
+                                   StopFlag stopFlag)
     : Napi::AsyncWorker(env),
       deferred_(deferred),
       modelRef_(std::move(modelRef)),
@@ -272,7 +313,8 @@ TranscribeWorker::TranscribeWorker(Napi::Env env,
       translate_(translate),
       vadModelPath_(std::move(vadModelPath)),
       beamSize_(beamSize),
-      initialPrompt_(std::move(initialPrompt)) {
+      initialPrompt_(std::move(initialPrompt)),
+      stopFlag_(std::move(stopFlag)) {
   model_->incInflight();
 }
 
@@ -283,8 +325,15 @@ TranscribeWorker::~TranscribeWorker() {
 
 void TranscribeWorker::Execute() {
   // Serialize calls on the same context. whisper_full mutates ctx state, so
-  // two concurrent calls would race.
-  std::lock_guard<std::mutex> lock(model_->mutex());
+  // two concurrent calls would race. A call that is stopped while it waits
+  // gives up its place.
+  std::unique_lock<std::timed_mutex> lock(model_->mutex(), std::defer_lock);
+  while (!lock.try_lock_for(STOP_CHECK_INTERVAL)) {
+    if (stopped()) {
+      SetError(STOPPED_MESSAGE);
+      return;
+    }
+  }
   whisper_context* ctx = model_->ctx();
   if (ctx == nullptr) {
     SetError("WhisperModel was freed before transcribe could run");
@@ -316,6 +365,13 @@ void TranscribeWorker::Execute() {
   params.print_special = false;
   params.translate = translate_;
   params.language = language_.empty() ? "auto" : language_.c_str();
+  // whisper.cpp asks this after each run of its encoder and its decoder, and
+  // returns early when the answer is true. The worker holds the flag until
+  // after the call.
+  params.abort_callback = [](void* flag) {
+    return static_cast<std::atomic<bool>*>(flag)->load(std::memory_order_acquire);
+  };
+  params.abort_callback_user_data = stopFlag_.get();
 
   // whisper_full takes the sample count as int. With 16 kHz mono float32 input
   // INT_MAX samples is ~37 hours, so this is unlikely to fire in practice, but
@@ -329,7 +385,16 @@ void TranscribeWorker::Execute() {
   }
   int n_samples = static_cast<int>(pcm_.size());
 
+  // Voice detection comes first inside whisper_full, and does not ask.
+  if (stopped()) {
+    SetError(STOPPED_MESSAGE);
+    return;
+  }
   int rc = whisper_full(ctx, params, pcm_.data(), n_samples);
+  if (stopped()) {
+    SetError(STOPPED_MESSAGE);
+    return;
+  }
   if (rc != 0) {
     SetError("whisper_full returned non-zero status " + std::to_string(rc));
     return;

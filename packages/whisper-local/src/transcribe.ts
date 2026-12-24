@@ -1,8 +1,16 @@
+import { throwAbortReason } from "agency-lang/stdlib-lib/speech.js";
+import * as path from "node:path";
 import { decodeToPcm } from "./ffmpeg.js";
-import { ensureModel, ensureVadModel } from "./modelManager.js";
-import { loadAddon } from "./addon.js";
+import { missingFiles, resolveModelPath, resolveModelsDir, vadFile } from "./modelManager.js";
+import { loadAddon, type AddonOptions, type WhisperModelInstance } from "./addon.js";
 import { acquireHandle, isCached } from "./handleCache.js";
 import type { ModelName } from "./types.js";
+
+export type { DownloadEvent } from "agency-lang/stdlib-lib/hubDownload.js";
+export { downloadModel, modelStatus } from "./modelManager.js";
+export type { DownloadModelOptions, ModelStatus } from "./modelManager.js";
+export { ModelDownloadError, type DownloadProblem } from "./pinnedDownload.js";
+export type { ModelName } from "./types.js";
 
 export type TranscribeOptions = {
   // Cut out silence with Silero voice detection before Whisper sees the
@@ -19,19 +27,38 @@ export type TranscribeOptions = {
   // speech in it, or with `vad` off. It is most likely in clips under a
   // second, and has happened in clips of 8 seconds.
   example?: string;
+  // The folder the models are in. Leave it out for the default.
+  modelsDir?: string | null;
+  // Stops the transcription. The promise then rejects with the signal's
+  // reason, and the model can be used again at once.
+  signal?: AbortSignal;
 };
 
+/** Transcribes an audio file. Never downloads: it rejects when the model is
+ *  not on disk. */
 export async function transcribe(
   filepath: string,
   language: string = "",
   model: ModelName = "base.en",
-  { vad = true, beamSize = 5, example = "" }: TranscribeOptions = {},
+  { vad = true, beamSize = 5, example = "", modelsDir = null, signal }: TranscribeOptions = {},
 ): Promise<string> {
   if (!filepath) {
     throw new Error("transcribe: filepath is required");
   }
-  const modelPath = await ensureModel(model);
-  const vadModelPath = vad ? await ensureVadModel() : undefined;
+  if (signal?.aborted) {
+    throwAbortReason(signal);
+  }
+  const dir = resolveModelsDir(modelsDir);
+  const missing = missingFiles(model, vad, dir);
+  if (missing.length > 0) {
+    const names = missing.map((file) => path.basename(file.path)).join(" and ");
+    throw new Error(
+      `whisper-local: the ${model} model is not installed. ${dir} has no complete copy of ${names}. ` +
+        `Call downloadModel("${model}") first, or run: ` +
+        `npx -p @agency-lang/whisper-local agency-whisper pull ${model}`,
+    );
+  }
+  const modelPath = resolveModelPath(model, dir);
   const instance = acquireHandle(modelPath, () => {
     const { WhisperModel } = loadAddon();
     return new WhisperModel(modelPath);
@@ -41,15 +68,21 @@ export async function transcribe(
   // resolves so the underlying whisper_context isn't leaked.
   const owned = !isCached(modelPath);
   try {
-    const pcm = await decodeToPcm(filepath);
-    const segments = await instance.transcribe(pcm, {
+    const pcm = await decodeToPcm(filepath, { signal });
+    const options = {
       language,
       translate: false,
-      vadModelPath,
+      vadModelPath: vad ? vadFile(dir).path : undefined,
       beamSize,
       initialPrompt: example,
-    });
+    };
+    const segments = await transcribeUntilStopped(instance, pcm, options, signal);
     return segments.join("").trim();
+  } catch (err) {
+    if (signal?.aborted) {
+      throwAbortReason(signal);
+    }
+    throw err;
   } finally {
     if (owned) {
       try {
@@ -58,5 +91,31 @@ export async function transcribe(
         // Best-effort; if the instance is still busy somehow, leave it for GC.
       }
     }
+  }
+}
+
+/** Runs Whisper, and tells it to stop when `signal` aborts. This settles only
+ *  after Whisper has stopped, so the caller can safely free the model then. */
+async function transcribeUntilStopped(
+  instance: WhisperModelInstance,
+  pcm: Float32Array,
+  options: AddonOptions,
+  signal: AbortSignal | undefined,
+): Promise<string[]> {
+  signal?.throwIfAborted();
+  let stop = (): void => {};
+  const onAbort = (): void => stop();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const segments = await instance.transcribe(pcm, {
+      ...options,
+      onStart: (stopWhisper) => {
+        stop = stopWhisper;
+      },
+    });
+    signal?.throwIfAborted();
+    return segments;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
 }

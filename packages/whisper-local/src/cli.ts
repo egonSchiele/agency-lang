@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import {
+  downloadModel,
+  isInstalled,
   loadLockfile,
-  resolveModelDir,
+  missingFiles,
   resolveModelPath,
-  isModelInstalled,
-  ensureModel,
-  ensureVadModel,
+  resolveModelsDir,
   sha256OfFile,
+  totalSize,
+  vadFile,
+  whisperFile,
   ModelManagerError,
 } from "./modelManager.js";
 import type { ModelName } from "./types.js";
@@ -78,17 +81,23 @@ async function cmdBuild() {
 // Also fetches the VAD model that transcribe() uses by default, so a pull
 // leaves nothing to download at first use.
 async function cmdPull(name: string) {
-  await ensureModel(name as ModelName);
-  console.log(`Installed: ${resolveModelPath(name as ModelName)}`);
-  console.log(`Installed: ${await ensureVadModel()}`);
+  const model = name as ModelName;
+  const dir = resolveModelsDir(null);
+  const missing = missingFiles(model, true, dir);
+  if (missing.length > 0) {
+    console.log(`Downloading ${model} (~${Math.round(totalSize(missing) / 1e6)} MB) ...`);
+    await downloadModel(model, dir);
+  }
+  console.log(`Installed: ${whisperFile(model, dir).path}`);
+  console.log(`Installed: ${vadFile(dir).path}`);
 }
 
 async function cmdList() {
-  const dir = resolveModelDir();
-  const lock = await loadLockfile();
+  const dir = resolveModelsDir(null);
+  const lock = loadLockfile();
   console.log(`Models directory: ${dir}\n`);
   for (const [name, entry] of Object.entries(lock.models)) {
-    const installed = await isModelInstalled(name as ModelName, dir);
+    const installed = isInstalled(whisperFile(name as ModelName, dir));
     const sizeMb = Math.round(entry.sizeBytes / 1e6);
     const tag = installed ? "✓" : " ";
     console.log(
@@ -98,8 +107,8 @@ async function cmdList() {
 }
 
 async function cmdVerify(name: string) {
-  const p = resolveModelPath(name as ModelName);
-  const lock = await loadLockfile();
+  const p = resolveModelPath(name as ModelName, resolveModelsDir(null));
+  const lock = loadLockfile();
   const entry = lock.models[name as ModelName];
   if (!entry) throw new ModelManagerError(`unknown model "${name}"`);
   try {

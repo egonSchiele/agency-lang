@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { MAX_CHUNK_CHARS, sentenceWindows, splitToFit } from "../src/textChunks.js";
+import {
+  blankWordlessLines,
+  hasWords,
+  joinClosers,
+  MAX_CHUNK_CHARS,
+  sentenceWindows,
+  splitToFit,
+} from "../src/textChunks.js";
 
 describe("splitToFit", () => {
   it("leaves a short sentence whole", () => {
@@ -39,5 +46,40 @@ describe("sentenceWindows", () => {
     const windows = sentenceWindows(text, 100);
 
     expect(windows).toEqual(Array.from({ length: 5 }, () => `${sentence} ${sentence}`));
+  });
+});
+
+describe("joinClosers", () => {
+  it("gives a closing mark back to the sentence it ends", () => {
+    for (const mark of ["”", "’", '"', "'", ")", "]", "’”", '")']) {
+      expect(joinClosers(["What?!", `${mark} she said.`])).toEqual([`What?!${mark} she said.`]);
+      expect(joinClosers(["What?!", mark])).toEqual([`What?!${mark}`]);
+    }
+  });
+
+  it("leaves a mark that opens a word where it is", () => {
+    for (const next of ['"Never," he said.', "'Never,' he said.", "’Twas him.", "’90s music."]) {
+      expect(joinClosers(["Stop?!", next])).toEqual(["Stop?!", next]);
+    }
+  });
+
+  it("keeps a mark that has nothing before it", () => {
+    expect(joinClosers(["” she said."])).toEqual(["” she said."]);
+  });
+});
+
+describe("hasWords", () => {
+  it("is true for letters and digits in any script", () => {
+    expect(["a", "7", "é", "…and", "日本"].map(hasWords)).toEqual([true, true, true, true, true]);
+  });
+
+  it("is false for punctuation and spaces", () => {
+    expect(["…", "—", "•", "* * *", "?!”", ""].some(hasWords)).toBe(false);
+  });
+});
+
+describe("blankWordlessLines", () => {
+  it("empties a line with no words, and changes nothing else", () => {
+    expect(blankWordlessLines("One.\n\n* * *\r\n\n- two\n")).toBe("One.\n\n\n\n- two\n");
   });
 });

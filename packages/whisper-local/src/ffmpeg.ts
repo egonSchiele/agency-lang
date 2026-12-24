@@ -15,6 +15,8 @@ export const DEFAULT_MAX_PCM_BYTES = 2 * 1024 * 1024 * 1024;
 export type DecodeOptions = {
   timeoutMs?: number;
   maxPcmBytes?: number;
+  // Kills ffmpeg when it aborts.
+  signal?: AbortSignal;
 };
 
 export function buildFfmpegArgs(filepath: string): string[] {
@@ -89,22 +91,24 @@ export async function decodeToPcm(
 ): Promise<Float32Array> {
   await validateInputPath(filepath);
 
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_FFMPEG_TIMEOUT_MS;
-  const maxPcmBytes = opts.maxPcmBytes ?? DEFAULT_MAX_PCM_BYTES;
-
-  const samples = await readWhisperWav(filepath, maxPcmBytes);
+  const samples = await readWhisperWav(filepath, opts.maxPcmBytes ?? DEFAULT_MAX_PCM_BYTES);
   if (samples !== null) {
     return samples;
   }
-  return decodeWithFfmpeg(filepath, { timeoutMs, maxPcmBytes });
+  return decodeWithFfmpeg(filepath, opts);
 }
 
 /** Exported for the tests, which compare its samples with the ones read
  *  directly. */
 export async function decodeWithFfmpeg(
   filepath: string,
-  { timeoutMs, maxPcmBytes }: Required<DecodeOptions>,
+  {
+    timeoutMs = DEFAULT_FFMPEG_TIMEOUT_MS,
+    maxPcmBytes = DEFAULT_MAX_PCM_BYTES,
+    signal,
+  }: DecodeOptions,
 ): Promise<Float32Array> {
+  signal?.throwIfAborted();
   const args = buildFfmpegArgs(filepath);
   const proc = spawn("ffmpeg", args);
 
@@ -141,10 +145,16 @@ export async function decodeWithFfmpeg(
   const timer = setTimeout(() => {
     kill(`ffmpeg exceeded timeout of ${timeoutMs} ms`);
   }, timeoutMs);
+  const onAbort = (): void => kill("the transcription was cancelled");
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const settled = (): void => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  };
 
   return new Promise<Float32Array>((resolve, reject) => {
     proc.on("error", (err: NodeJS.ErrnoException) => {
-      clearTimeout(timer);
+      settled();
       if (err.code === "ENOENT") {
         reject(
           new FfmpegError(`ffmpeg not found on PATH. ${ffmpegInstallHint()}`),
@@ -154,7 +164,7 @@ export async function decodeWithFfmpeg(
       }
     });
     proc.on("close", (code: number | null) => {
-      clearTimeout(timer);
+      settled();
       if (killReason !== null) {
         reject(new FfmpegError(killReason));
         return;

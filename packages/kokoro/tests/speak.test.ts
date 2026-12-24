@@ -88,6 +88,15 @@ describe("speakWith", () => {
     expect(bytes.length).toBe(44 + 3 * 2 * 2);
   });
 
+  it("writes half a second of silence for text with no words", async () => {
+    const written = await speakWith(host, { ...request, text: "* * *" }, new AbortController().signal);
+
+    expect(generate).not.toHaveBeenCalled();
+    const samples = fs.readFileSync(written).subarray(44);
+    expect(samples.length).toBe(24_000);
+    expect(samples.every((byte) => byte === 0)).toBe(true);
+  });
+
   it("refuses an existing file before loading the model", async () => {
     fs.writeFileSync(request.outputFile, "keep me");
 

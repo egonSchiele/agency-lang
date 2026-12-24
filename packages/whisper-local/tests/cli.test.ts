@@ -6,7 +6,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { whisperFile } from "../src/modelManager.js";
 import { findPackageRoot } from "../src/packageRoot.js";
+import { plantFile, plantModel } from "./installedModel.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const PKG_ROOT = findPackageRoot(path.dirname(__filename));
@@ -117,8 +119,8 @@ describe("CLI", () => {
     });
 
     it("marks installed models with a ✓ when they exist on disk", async () => {
-      // Plant a fake model file.
-      await fs.writeFile(path.join(tmp, "ggml-tiny.en.bin"), "x");
+      plantFile(whisperFile("tiny.en", tmp));
+      await fs.writeFile(path.join(tmp, "ggml-base.en.bin"), "cut short");
       const r = await runCli(["list"], { AGENCY_WHISPER_MODELS_DIR: tmp });
       expect(r.code).toBe(0);
       // The line for tiny.en should contain ✓; the line for base.en should not.
@@ -130,6 +132,21 @@ describe("CLI", () => {
         .find((l) => l.includes("base.en"));
       expect(tinyEnLine).toMatch(/✓/);
       expect(baseEnLine).not.toMatch(/✓/);
+    });
+  });
+
+  describe("pull", () => {
+    it("downloads nothing when the model is already there", async () => {
+      const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "whisper-cli-pull-"));
+      try {
+        plantModel("tiny.en", tmp);
+        const r = await runCli(["pull", "tiny.en"], { AGENCY_WHISPER_MODELS_DIR: tmp });
+        expect(r.code).toBe(0);
+        expect(r.stdout).not.toMatch(/Downloading/);
+        expect(r.stdout).toContain(`Installed: ${path.join(tmp, "ggml-tiny.en.bin")}`);
+      } finally {
+        await fs.rm(tmp, { recursive: true, force: true });
+      }
     });
   });
 

@@ -1,12 +1,31 @@
-import * as fs from "node:fs/promises";
-import { createWriteStream } from "node:fs";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import * as crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import type { DownloadOptions, HubSnapshot } from "agency-lang/stdlib-lib/hubDownload.js";
 import type { ModelName, Lockfile, LockfileEntry } from "./types.js";
 import { KNOWN_MODELS } from "./types.js";
 import { findPackageRoot } from "./packageRoot.js";
+import { downloadPinned } from "./pinnedDownload.js";
+
+export type ModelStatus = {
+  installed: boolean;
+  /** The size of everything the model needs, whether or not it is here. */
+  sizeBytes: number;
+  source: string;
+  /** The folder models are kept in, whether or not this one is installed. */
+  dir: string;
+};
+
+export type DownloadModelOptions = Pick<DownloadOptions, "onEvent" | "signal">;
+
+/** One file a model needs. */
+export type ModelFile = {
+  entry: LockfileEntry;
+  /** Where the file lives once it is installed. */
+  path: string;
+};
 
 export class ModelManagerError extends Error {
   constructor(message: string) {
@@ -15,38 +34,24 @@ export class ModelManagerError extends Error {
   }
 }
 
-export function resolveModelDir(): string {
-  const override = process.env.AGENCY_WHISPER_MODELS_DIR;
-  if (override) return override;
-  return path.join(os.homedir(), ".agency/models/whisper");
+/** The folder models are kept in: the caller's choice when given, then
+ *  `AGENCY_WHISPER_MODELS_DIR`, then `~/.agency/models/whisper`. */
+export function resolveModelsDir(override: string | null): string {
+  if (override !== null && override !== "") {
+    return override;
+  }
+  return (
+    process.env.AGENCY_WHISPER_MODELS_DIR || path.join(os.homedir(), ".agency", "models", "whisper")
+  );
 }
 
-export function resolveModelPath(
-  name: ModelName,
-  dir: string = resolveModelDir(),
-): string {
+export function resolveModelPath(name: ModelName, modelsDir: string): string {
   if (!KNOWN_MODELS.includes(name)) {
     throw new ModelManagerError(
       `unknown model "${name}". Choices: ${KNOWN_MODELS.join(", ")}`,
     );
   }
-  return path.join(dir, `ggml-${name}.bin`);
-}
-
-async function isFile(p: string): Promise<boolean> {
-  try {
-    const st = await fs.stat(p);
-    return st.isFile();
-  } catch {
-    return false;
-  }
-}
-
-export async function isModelInstalled(
-  name: ModelName,
-  dir: string = resolveModelDir(),
-): Promise<boolean> {
-  return isFile(resolveModelPath(name, dir));
+  return path.join(modelsDir, `ggml-${name}.bin`);
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -88,159 +93,117 @@ export function parseLockfile(text: string, source = "<inline>"): Lockfile {
   return parsed as Lockfile;
 }
 
-export async function loadLockfile(): Promise<Lockfile> {
+export function loadLockfile(): Lockfile {
   const lockPath = path.join(PACKAGE_ROOT, "models.lock.json");
-  const text = await fs.readFile(lockPath, "utf8");
-  return parseLockfile(text, lockPath);
+  return parseLockfile(fs.readFileSync(lockPath, "utf8"), lockPath);
 }
 
 export async function sha256OfFile(filepath: string): Promise<string> {
   const hash = crypto.createHash("sha256");
-  const fd = await fs.open(filepath, "r");
-  try {
-    const stream = fd.createReadStream();
-    for await (const chunk of stream) hash.update(chunk as Buffer);
-  } finally {
-    await fd.close();
+  for await (const chunk of fs.createReadStream(filepath)) {
+    hash.update(chunk as Buffer);
   }
   return hash.digest("hex");
-}
-
-function isAllowedScheme(url: string): boolean {
-  // Allow https everywhere; allow http only for localhost test fixtures.
-  if (url.startsWith("https://")) return true;
-  return /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(url);
-}
-
-export async function downloadModel(
-  entry: LockfileEntry,
-  dest: string,
-): Promise<void> {
-  // Defense in depth: even though the lockfile is committed and reviewed, refuse
-  // to fetch over plaintext. The SHA-256 check below would still catch tampering,
-  // but rejecting non-HTTPS up front avoids exposing the user's network to a
-  // downgrade attack and makes lockfile-tampering review easier.
-  // Allow http://127.0.0.1 and http://localhost for tests.
-  if (!isAllowedScheme(entry.url)) {
-    throw new ModelManagerError(
-      `refusing to download model over non-HTTPS URL: ${entry.url}`,
-    );
-  }
-
-  await fs.mkdir(path.dirname(dest), { recursive: true });
-  const partial = `${dest}.partial`;
-
-  // Clean any leftover partial from a prior failed attempt.
-  await fs.rm(partial, { force: true });
-
-  const response = await fetch(entry.url);
-  if (!response.ok || !response.body) {
-    throw new ModelManagerError(
-      `failed to download model from ${entry.url}: HTTP ${response.status}`,
-    );
-  }
-
-  // fetch() follows redirects by default. Re-check the *final* URL's scheme
-  // so a compromised endpoint can't downgrade us from https to http.
-  if (response.url && !isAllowedScheme(response.url)) {
-    throw new ModelManagerError(
-      `refusing to follow redirect to non-HTTPS URL: ${response.url} (started from ${entry.url})`,
-    );
-  }
-
-  const hash = crypto.createHash("sha256");
-  const out = createWriteStream(partial);
-
-  // Helper: close the WriteStream cleanly before unlinking the partial file.
-  // On Windows an open handle can prevent fs.rm from deleting the file.
-  const closeStream = (err?: Error): Promise<void> =>
-    new Promise<void>((resolve) => {
-      if (out.closed || out.destroyed) {
-        resolve();
-        return;
-      }
-      out.once("close", () => resolve());
-      out.destroy(err);
-    });
-
-  try {
-    const reader = response.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      hash.update(value);
-      if (!out.write(value)) {
-        await new Promise<void>((resolve) => out.once("drain", () => resolve()));
-      }
-    }
-    await new Promise<void>((resolve, reject) => {
-      out.end((err: unknown) => (err ? reject(err) : resolve()));
-    });
-  } catch (err) {
-    await closeStream(err as Error);
-    await fs.rm(partial, { force: true });
-    throw err;
-  }
-
-  const actual = hash.digest("hex");
-  if (actual !== entry.sha256) {
-    await fs.rm(partial, { force: true });
-    throw new ModelManagerError(
-      `SHA-256 mismatch (expected ${entry.sha256}, got ${actual}). ` +
-        `The downloaded file has been deleted. This may indicate a corrupted ` +
-        `download or compromised mirror.`,
-    );
-  }
-
-  await fs.rename(partial, dest);
 }
 
 // The voice-detection model whisper.cpp 1.7.6 ships with. Newer Silero
 // versions may need a newer whisper.cpp.
 export const VAD_MODEL_FILE = "ggml-silero-v5.1.2.bin";
 
-// Returns target if it is already on disk. Otherwise looks up its entry in
-// the lockfile with pickEntry and downloads it. Shared by the Whisper models
-// and the VAD model. The lockfile is read only when a download is needed.
-async function ensureFile(
-  label: string,
-  target: string,
-  pickEntry: (lock: Lockfile) => LockfileEntry | undefined,
-): Promise<string> {
-  if (await isFile(target)) return target;
-  const entry = pickEntry(await loadLockfile());
-  if (!entry) {
-    throw new ModelManagerError(`no lockfile entry for model "${label}"`);
+/** The Whisper model's own file. */
+export function whisperFile(model: ModelName, modelsDir: string): ModelFile {
+  return { path: resolveModelPath(model, modelsDir), entry: loadLockfile().models[model] };
+}
+
+/** The voice-detection file. It lives beside the Whisper models. */
+export function vadFile(modelsDir: string): ModelFile {
+  return { path: path.join(modelsDir, VAD_MODEL_FILE), entry: loadLockfile().vad };
+}
+
+/** Every file a transcription needs, with the small one first. */
+function neededFiles(model: ModelName, vad: boolean, modelsDir: string): ModelFile[] {
+  const whisper = whisperFile(model, modelsDir);
+  return vad ? [vadFile(modelsDir), whisper] : [whisper];
+}
+
+/** Installed means a file is there and has its pinned size, so a file that
+ *  was cut short does not count. It does not hash the file. `agency-whisper
+ *  verify` does that. */
+export function isInstalled(file: ModelFile): boolean {
+  const info = fs.statSync(file.path, { throwIfNoEntry: false });
+  return info !== undefined && info.isFile() && info.size === file.entry.sizeBytes;
+}
+
+export function missingFiles(model: ModelName, vad: boolean, modelsDir: string): ModelFile[] {
+  return neededFiles(model, vad, modelsDir).filter((file) => !isInstalled(file));
+}
+
+export function totalSize(files: ModelFile[]): number {
+  return files.reduce((total, file) => total + file.entry.sizeBytes, 0);
+}
+
+/** Whether `model` and the voice-detection file are on disk. This looks at
+ *  two files and never uses the network, so it is cheap to call often. */
+export function modelStatus(model: ModelName, modelsDir: string | null = null): ModelStatus {
+  const dir = resolveModelsDir(modelsDir);
+  const files = neededFiles(model, true, dir);
+  return {
+    installed: files.every(isInstalled),
+    sizeBytes: totalSize(files),
+    source: sourcePage(whisperFile(model, dir)),
+    dir,
+  };
+}
+
+/** Downloads `model` and the voice-detection file, and checks both against
+ *  their pinned hashes. Does nothing for a file that is already installed.
+ *  A cancelled or failed download carries on from where it stopped the next
+ *  time.
+ *
+ *  Rejects with the signal's reason when cancelled, and with a
+ *  ModelDownloadError for everything else. */
+export async function downloadModel(
+  model: ModelName,
+  modelsDir: string | null = null,
+  options: DownloadModelOptions = {},
+): Promise<void> {
+  await downloadFiles(missingFiles(model, true, resolveModelsDir(modelsDir)), options);
+}
+
+/** Downloads each file in turn. The `bytes` events count all of them
+ *  together, so a progress bar fills once. */
+export async function downloadFiles(files: ModelFile[], options: DownloadOptions): Promise<void> {
+  const total = totalSize(files);
+  let finished = 0;
+  for (const file of files) {
+    const before = finished;
+    const onEvent: DownloadOptions["onEvent"] = (event) => {
+      options.onEvent?.(event.kind === "bytes" ? { ...event, done: before + event.done, total } : event);
+    };
+    const snapshot = snapshotFor(file.entry);
+    await downloadPinned(snapshot, file.path, { ...options, onEvent }, (folder) => {
+      fs.renameSync(path.join(folder, snapshot.files[0].path), file.path);
+    });
+    finished += file.entry.sizeBytes;
   }
-  // Defensive: refuse to "download" a placeholder. Every lockfile entry
-  // should have a real hash, so this branch should be unreachable in
-  // shipped code; it guards against a placeholder slipping back in.
-  if (entry.sha256 === "0".repeat(64)) {
+}
+
+const HUB_FILE_URL = /^https:\/\/huggingface\.co\/([^/]+\/[^/]+)\/resolve\/([0-9a-f]{40})\/([^/]+)$/;
+
+/** The downloader's name for one file in the lockfile. */
+export function snapshotFor(entry: LockfileEntry): HubSnapshot {
+  const match = HUB_FILE_URL.exec(entry.url);
+  if (match === null) {
     throw new ModelManagerError(
-      `model "${label}" has a placeholder hash in models.lock.json. ` +
-        `The lockfile has not been populated yet (this is a setup bug).`,
+      `${entry.url} is not a Hugging Face file pinned to a commit. Fix it in models.lock.json.`,
     );
   }
-  if (process.stderr.isTTY) {
-    process.stderr.write(
-      `Downloading ${label} (~${Math.round(entry.sizeBytes / 1e6)} MB) ...\n`,
-    );
-  }
-  await downloadModel(entry, target);
-  return target;
+  const [, repo, revision, name] = match;
+  return { repo, revision, files: [{ path: name, size: entry.sizeBytes, sha256: entry.sha256 }] };
 }
 
-export async function ensureModel(
-  name: ModelName,
-  dir: string = resolveModelDir(),
-): Promise<string> {
-  return ensureFile(name, resolveModelPath(name, dir), (lock) => lock.models[name]);
-}
-
-// The VAD model lives beside the Whisper models, so AGENCY_WHISPER_MODELS_DIR
-// moves both.
-export async function ensureVadModel(
-  dir: string = resolveModelDir(),
-): Promise<string> {
-  return ensureFile("Silero VAD", path.join(dir, VAD_MODEL_FILE), (lock) => lock.vad);
+/** The web page for the repo and commit a file comes from. */
+export function sourcePage(file: ModelFile): string {
+  const { repo, revision } = snapshotFor(file.entry);
+  return `https://huggingface.co/${repo}/tree/${revision}`;
 }

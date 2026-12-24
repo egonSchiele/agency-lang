@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { fetchPage as fetchPageImpl } from "./dist/src/fetchPage.js";
 import { z } from "agency-lang/zod";
 import {
@@ -34,7 +34,6 @@ import {
   runtimeFailure,
   isFailure,
   stampFailureBoundary,
-  __paramSchema,
   __takeArgOverrides,
   AgencyFunction as __AgencyFunction,
   UNSET as __UNSET,
@@ -42,12 +41,10 @@ import {
   withChildRun as __withChildRun,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
-  defaultHost as __defaultHost,
-  path
+  defaultHost as __defaultHost
 } from "agency-lang/runtime";
 const __host = __defaultHost();
 const __dirname = __host.system.moduleDir(import.meta.url);
-const __sourceFile = path.join(__dirname, "index.agency");
 const __globalCtx = new RuntimeContext({
   statelogConfig: {
     host: "",
@@ -72,7 +69,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-6-luna",
+    model: "gpt-5-mini",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -96,9 +93,9 @@ function propagate() {
 function pass() {
   return { type: "pass" };
 }
-const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, callbacks: opts?.callbacks, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
-const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, callbacks: opts?.callbacks, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
+const respondToInterrupts = (interrupts, responses, opts) => _respondToInterrupts({ ctx: __globalCtx, interrupts, responses, overrides: opts?.overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const resumeFromCheckpoint = (paused, opts) => _resumeFromCheckpoint({ ctx: __globalCtx, paused, edits: opts?.edits, metadata: opts?.metadata, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal, invocation: opts?.invocation });
+const rewindFrom = (checkpoint2, overrides, opts) => _rewindFrom({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits: opts?.edits, at: opts?.at, metadata: opts?.metadata, invocation: opts?.invocation, abortSignal: opts?.abortSignal, pauseSignal: opts?.pauseSignal });
 const __resumeFromCheckpoint = (checkpoint2, overrides, edits) => _resumeCliFromCheckpoint({ ctx: __globalCtx, checkpoint: checkpoint2, overrides, edits });
 const patchCheckpoint = (checkpoint2, edits) => _patchCheckpoint(checkpoint2, edits, __globalCtx.host.settings);
 const __invokeFunction = (fn, namedArgs) => _runExportedFunction({ ctx: __globalCtx, fn, namedArgs, initializeGlobals: __initializeGlobals });
@@ -136,7 +133,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "75603164b1207caaa070d86288224291faa2ed6d99d085aa6a0b617fe7948100");
+__registerModuleFingerprint("index.agency", "94b15e9be434b602f52a94481145f5f9625068f8a4ab3a933de6c8ba4abf6234");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -145,8 +142,6 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
-__registerTool(_invokeOffered);
-__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -209,6 +204,7 @@ async function __fetchPage_impl(__run, url, maxChars = __UNSET, timeout = __UNSE
     timeout = __stack.args["timeout"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "fetchPage", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -274,7 +270,7 @@ async function __fetchPage_impl(__run, url, maxChars = __UNSET, timeout = __UNSE
       args: __stack.args
     });
   } finally {
-    __run.stack.release(__stack);
+    __run.stack.pop();
     if (__functionCompleted) {
       await callHook(__run, {
         name: "onFunctionEnd",
@@ -289,7 +285,6 @@ async function __fetchPage_impl(__run, url, maxChars = __UNSET, timeout = __UNSE
 const fetchPage = __AgencyFunction.create({
   name: "fetchPage",
   module: "index.agency",
-  sourceFile: __sourceFile,
   fn: __fetchPage_impl,
   params: [{
     name: "url",
@@ -316,11 +311,10 @@ const fetchPage = __AgencyFunction.create({
   toolDefinition: {
     name: "fetchPage",
     description: "No description provided.",
-    schema: z.object({ "url": z.string(), "maxChars": __paramSchema(z.number(), null, "20000", true), "timeout": __paramSchema(z.number(), null, "15000", true) })
+    schema: z.object({ "url": z.string(), "maxChars": z.number().nullable().describe("Default: 20000"), "timeout": z.number().nullable().describe("Default: 15000") })
   },
   exported: true
 }, __toolRegistry);
-const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:fetchPage": { "1": { "line": 24, "col": 2 } } };
 export {
@@ -329,7 +323,6 @@ export {
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
-  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,

@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { transcribe as transcribeImpl } from "./dist/src/transcribe.js";
 import { z } from "agency-lang/zod";
 import {
@@ -72,7 +72,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-6-luna",
+    model: "gpt-5-mini",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -136,7 +136,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "767261c57f269cb6a240a1a55e92e8fb87415c78c075a0b5e6a12f2a568cc0a1");
+__registerModuleFingerprint("index.agency", "5ab67afa96b36d81874a3e8dbb41954c81f34d09f2367fe177ffe0eaaaa0e2ae");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -145,8 +145,6 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
-__registerTool(_invokeOffered);
-__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -213,6 +211,7 @@ async function __transcribe_impl(__run, filepath, language = __UNSET, model = __
     beamSize = __stack.args["beamSize"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "transcribe", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -341,7 +340,6 @@ const transcribe = __AgencyFunction.create({
   exported: true,
   returnSchema: () => z.string()
 }, __toolRegistry);
-const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:transcribe": { "1": { "line": 39, "col": 2 } } };
 export {
@@ -350,7 +348,6 @@ export {
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
-  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,

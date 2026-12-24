@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js";
 import { _speak, _download, _modelStatus, _validateSpeakArgs, _voices } from "./dist/src/agency.js";
 import { z } from "agency-lang/zod";
@@ -79,7 +79,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-6-luna",
+    model: "gpt-5-mini",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -143,7 +143,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "26996684d3724d1528258cbcb742ffeb964f69917561a5522718f8c99473a09c");
+__registerModuleFingerprint("index.agency", "237a57aae41b7be7c9de1531537bedbece952ccda7095afe0521851776e16fd8");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -152,7 +152,6 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
-__registerTool(_invokeOffered);
 __registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
@@ -213,6 +212,7 @@ async function __realOutput_impl(__run, outputFile) {
     outputFile = __stack.args["outputFile"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "realOutput", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -390,6 +390,7 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
     modelsDir = __stack.args["modelsDir"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "speak", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -464,7 +465,7 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
                   "dir": __stack.locals.status.dir
                 }, "./index.agency");
                 if (isRejected(__handlerResult)) {
-                  runner3.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run4.ctx.getResultCheckpoint() }));
+                  runner3.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run4.ctx.checkpoints.get(__resultCheckpointId) }));
                   return;
                 }
                 if (!isApproved(__handlerResult)) {
@@ -524,7 +525,7 @@ async function __speak_impl(__run, text, outputFile = __UNSET, voice = __UNSET, 
             "format": __stack.locals.audioFormat
           }, "./index.agency");
           if (isRejected(__handlerResult)) {
-            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.getResultCheckpoint() }));
+            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.checkpoints.get(__resultCheckpointId) }));
             return;
           }
           if (!isApproved(__handlerResult)) {
@@ -682,6 +683,7 @@ async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
     modelsDir = __stack.args["modelsDir"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "download", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -744,7 +746,7 @@ async function __download_impl(__run, model = __UNSET, modelsDir = __UNSET) {
             "dir": __stack.locals.status.dir
           }, "./index.agency");
           if (isRejected(__handlerResult)) {
-            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.getResultCheckpoint() }));
+            runner2.halt(runtimeFailure(__handlerResult.value ?? "interrupt rejected", { rejected: true, checkpoint: __run3.ctx.checkpoints.get(__resultCheckpointId) }));
             return;
           }
           if (!isApproved(__handlerResult)) {
@@ -865,6 +867,7 @@ async function __voices_impl(__run) {
   let __funcStartTime = performance.now();
   __takeArgOverrides(__ctx, __stack, []);
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "voices", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -950,7 +953,6 @@ const voices = __AgencyFunction.create({
   exported: true,
   returnSchema: () => z.array(Voice)
 }, __toolRegistry);
-const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:realOutput": { "1": { "line": 48, "col": 2 }, "2": { "line": 51, "col": 2 }, "3": { "line": 52, "col": 14 }, "4": { "line": 52, "col": 2 }, "5": { "line": 55, "col": 2 }, "1.0": { "line": 49, "col": 4 }, "4.0": { "line": 52, "col": 2 }, "4.1": { "line": 53, "col": 4 } }, "index.agency:speak": { "1": { "line": 91, "col": 2 }, "2": { "line": 92, "col": 2 }, "3": { "line": 93, "col": 2 }, "4": { "line": 102, "col": 2 }, "5": { "line": 103, "col": 2 }, "6": { "line": 109, "col": 2 }, "3.0": { "line": 94, "col": 4 }, "3.1": { "line": 100, "col": 4 } }, "index.agency:download": { "1": { "line": 124, "col": 2 }, "2": { "line": 125, "col": 2 }, "3": { "line": 128, "col": 2 }, "4": { "line": 134, "col": 2 }, "5": { "line": 135, "col": 2 }, "2.0": { "line": 126, "col": 4 } }, "index.agency:voices": { "1": { "line": 143, "col": 2 } } };
 export {
@@ -959,7 +961,6 @@ export {
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
-  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,

@@ -1,4 +1,4 @@
-import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, _invokeOffered, _prepareFileFor, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
+import { print, printJSON, input, sleep, saveDraft, _guard, _budgetOutcome, _pairsOf, read, write, writeBinary, readBinary, range, callback, map, mapWithIndex, filter, exclude, find, findIndex, reduce, flatMap, every, some, count, sortBy, unique, groupBy, flatten, setAgentCwd, getAgentCwd, applyAgentCwd, Call } from "agency-lang/stdlib/index.js";
 import { mcp as mcpImpl } from "./dist/src/mcp.js";
 import { z } from "agency-lang/zod";
 import {
@@ -72,7 +72,7 @@ const __globalCtx = new RuntimeContext({
       liteLlm: __host.settings.read("LITELLM_BASE_URL") || "",
       openAiCompat: __host.settings.read("OPENAI_COMPAT_BASE_URL") || ""
     },
-    model: "gpt-6-luna",
+    model: "gpt-5-mini",
     logLevel: "warn",
     provider: "openai-responses"
   },
@@ -136,7 +136,7 @@ function registerTools(tools) {
     }
   }
 }
-__registerModuleFingerprint("index.agency", "e96a4b6e26f958b995ee85a02ab73c0fb226ba7aef2ef0994b4c70173cf8da28");
+__registerModuleFingerprint("index.agency", "e036eb73995697e0b9dab8d7672d7ee77f3a81c5cde89b750d36558e0bac3429");
 __registerTool(print);
 __registerTool(printJSON);
 __registerTool(input);
@@ -145,8 +145,6 @@ __registerTool(saveDraft);
 __registerTool(_guard);
 __registerTool(_budgetOutcome);
 __registerTool(_pairsOf);
-__registerTool(_invokeOffered);
-__registerTool(_prepareFileFor);
 __registerTool(read);
 __registerTool(write);
 __registerTool(writeBinary);
@@ -207,6 +205,7 @@ async function __mcp_impl(__run, serverName, onOAuthRequired = __UNSET) {
     onOAuthRequired = __stack.args["onOAuthRequired"];
   }
   const runner = new Runner(__ctx, __stack, { state: __stack, moduleId: "index.agency", scopeName: "mcp", stack: __run.stack, threads: __setupData.threads });
+  let __resultCheckpointId = -1;
   try {
     await __withChildRun(__run, {
       ctx: __ctx,
@@ -307,7 +306,6 @@ const mcp = __AgencyFunction.create({
   },
   exported: true
 }, __toolRegistry);
-const __publicNodes = [];
 var stdin_default = graph;
 const __sourceMap = { "index.agency:mcp": { "1": { "line": 41, "col": 2 } } };
 export {
@@ -316,7 +314,6 @@ export {
   __invokeFunction,
   __invokeFunctionForServe,
   __invokeNodeForServe,
-  __publicNodes,
   __respondToInterruptsForServe,
   __setDebugger,
   __setLLMClient,

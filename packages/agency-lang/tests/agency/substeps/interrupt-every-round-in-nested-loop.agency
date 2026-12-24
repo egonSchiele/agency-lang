@@ -1,7 +1,13 @@
 // Each loop asks a question in every round, and each round gets its own
-// answer. The loops sit inside another block, and the interrupt is written
+// answer. The loops sit inside another construct, and the interrupt is written
 // directly in the loop body. An interrupt in a called function has a frame of
 // its own, so it would not test this.
+//
+// The nodes from `forInGuard` on put the loop in a block. A block numbers its
+// steps from zero, so its loop has a different path at runtime than in the
+// generated code. Keep the loop as the first statement of the block and the
+// block later in the function. If the two step numbers match, the test passes
+// even when the two paths are confused.
 
 effect test::pick { name: string }
 effect test::deleteFile { name: string }
@@ -66,4 +72,108 @@ def deleteAll(names: string[]) {
 node rejectInSecondRound() {
   deleteAll(["a.txt", "b.txt", "c.txt"])
   return deleted
+}
+
+node forInGuard() {
+  let answers: any[] = []
+  const done = guard(cost: $1.00) {
+    for (name in ["a", "b", "c"]) {
+      const answer = interrupt test::pick("pick ${name}", { name: name })
+      answers.push(answer)
+    }
+    return "done"
+  }
+  return answers
+}
+
+node forInFork() {
+  let answers: any[] = []
+  let arms = ["x", "y"]
+  fork(arms) as arm {
+    for (name in ["1", "2"]) {
+      const answer = interrupt test::pick("pick ${arm}${name}", { name: name })
+      answers.push(answer)
+    }
+    return arm
+  }
+  return answers
+}
+
+node forInParallel() {
+  let left: any[] = []
+  let right: any[] = []
+  parallel {
+    seq {
+      for (name in ["1", "2"]) {
+        const answer = interrupt test::pick("pick x${name}", { name: name })
+        left.push(answer)
+      }
+    }
+    seq {
+      for (name in ["1", "2"]) {
+        const answer = interrupt test::pick("pick y${name}", { name: name })
+        right.push(answer)
+      }
+    }
+  }
+  return [left, right]
+}
+
+def callBlock(block: () -> any): any {
+  return block()
+}
+
+node forInBlockArgument() {
+  let answers: any[] = []
+  callBlock() as {
+    for (name in ["a", "b", "c"]) {
+      const answer = interrupt test::pick("pick ${name}", { name: name })
+      answers.push(answer)
+    }
+    return "done"
+  }
+  return answers
+}
+
+decorator def passThrough(call, block) {
+  return block(call.args)
+}
+
+// The decorator puts the body in a block, so this top-level loop is in one.
+@passThrough
+def deleteAllDecorated(names: string[]) {
+  for (name in names) {
+    raise test::deleteFile("delete ${name}", { name: name })
+    deleted.push(name)
+  }
+}
+
+node rejectInDecoratedFunction() {
+  deleteAllDecorated(["a.txt", "b.txt", "c.txt"])
+  return deleted
+}
+
+// The first round pauses inside the race. The second round has to start a new
+// race, not resume the winner of the first.
+node raceInFor() {
+  let answers: any[] = []
+  for (name in ["a", "b", "c"]) {
+    const answer = race(["only"]) as arm {
+      const picked = interrupt test::pick("pick ${name}", { name: name })
+      return picked
+    }
+    answers.push(answer)
+  }
+  return answers
+}
+
+node raceInForWithoutPause() {
+  let winners: any[] = []
+  for (name in ["a", "b", "c"]) {
+    const winner = race(["only"]) as arm {
+      return name
+    }
+    winners.push(winner)
+  }
+  return winners
 }

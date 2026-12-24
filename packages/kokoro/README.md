@@ -122,7 +122,9 @@ The second argument of both functions is the models directory. `null` means the 
 - For a progress bar, use the `bytes` events. `done` and `total` count all the files together. The last one comes before the files are checked, so wait for `downloadModel` to finish before you say it worked.
 - When you abort `signal`, it rejects with the signal's reason.
 - When a download is cancelled or the connection is lost, call `downloadModel` again to carry on from where it stopped.
-- Everything else rejects with a `ModelDownloadError`. Its `message` is ready to show to a person, and its `problem` is one of these:
+- When your `onEvent` throws, the download stops and rejects with your own error.
+- An unknown model name throws an ordinary `Error` that lists the choices. `modelStatus` does the same.
+- A download that fails rejects with a `ModelDownloadError`. Its `message` is ready to show to a person, and its `problem` is one of these:
 
 | `problem` | What happened | What is kept |
 |---|---|---|
@@ -131,7 +133,9 @@ The second argument of both functions is the models directory. `null` means the 
 | `wrong-hash` | A file arrived whole but isn't the pinned one | Nothing |
 | `other` | Anything else, such as a directory that can't be written to | What had arrived |
 
-A lost connection is tried again for about 15 seconds before `downloadModel` rejects. Aborting during one of those waits can take up to 8 seconds. When a server accepts the connection and then says nothing, `downloadModel` gives up after about five minutes.
+A lost connection is tried again for about 15 seconds before `downloadModel` rejects. Aborting during one of those waits can take up to 8 seconds. A server that stops sending part way is given up on after about 5 minutes. One that never answers at all takes about 25, so give people a way to cancel.
+
+A cancelled download leaves what had arrived in `<model>/onnx-community/Kokoro-82M-v1.0-ONNX.download`, in the models directory. Delete that folder if you don't want to carry on. When the program was killed part way, the folder's name has more after `.download`.
 
 Importing the package loads ONNX Runtime, which takes about a quarter of a second.
 
@@ -151,6 +155,8 @@ Models are saved under a models directory, one subdirectory per model. `speak` a
 3. `~/.agency/models/kokoro/`.
 
 The `kokoro::download` interrupt names the directory in its `dir` field, so a handler can see where the files will go.
+
+You can also copy a model's files into place yourself, for example into `fp32/onnx-community/Kokoro-82M-v1.0-ONNX/` in the models directory. Then run `agency-kokoro pull`, or approve the download that `speak` asks for. Files whose hashes match are kept, and only the others are downloaded. Other files in that directory are left alone.
 
 To check the files on disk against their hashes again, run:
 

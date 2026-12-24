@@ -51,7 +51,7 @@ wav is written by `encodeWav`. mp3 and m4a go through `encodeWithFfmpeg`: the WA
 3. **`RawAudio.save()` writes float samples.** `encodeWav` writes 16-bit PCM instead.
 4. **Importing kokoro-js adds process listeners.** phonemizer's WebAssembly build adds `uncaughtException` and `unhandledRejection` listeners that rethrow. They crash a host program that handles those events itself. `kokoroModel.ts` imports `listenersBefore.js`, then kokoro-js, then `listenersAfter.js`, which removes whatever was added. Keep that order, and keep `kokoroModel.ts` the only module that imports kokoro-js. `tests/kokoroModel.test.ts` fails if a listener survives.
 5. **`TextSplitterStream` is slow on long text.** Its work grows with the square of the text it holds. `sentenceWindows` cuts text between sentences into windows of at most 1,000 characters, and `textPieces` gives each window its own splitter. `tests/kokoroModel.test.ts` fails if splitting a long run of punctuation takes more than a few seconds.
-6. **`TextSplitterStream` cuts before some closing marks.** It doesn't know curly quotes, so it splits `“What?!” she said.` into `“What?!` and `” she said.` `joinClosers` puts a piece that starts with a closing mark back on the piece before it. A mark with a letter or digit right after it opens a word, as in `’twas`, so it stays where it is.
+6. **`TextSplitterStream` cuts before some closing marks.** It doesn't know curly quotes, so it splits `“What?!” she said.` into `“What?!` and `” she said.` `joinClosers` puts a piece that starts with a closing mark back on the piece before it. A mark counts as closing when a space, the end of the text, a comma, a colon, a semicolon or a full stop follows it. Anything else may be the start of a new sentence, as in `"...what?" he said.` or `’Twas late.`
 
 The model makes a noise for text with no letters or digits. `blankWordlessLines` empties a line such as `* * *` before the splitter can put it at the start of the next sentence. `textPieces` then drops any piece that has no words, and `synthesize` returns silence when none are left.
 
@@ -68,12 +68,12 @@ Each model has its own directory: `<modelsDir>/<model>/onnx-community/Kokoro-82M
 `downloadPinned` in `src/pinnedDownload.ts` gives each download a working folder of its own, beside the model's folder:
 
 ```
-Kokoro-82M-v1.0-ONNX.download.4242-0.<uuid>/   a download that process 4242, thread 0 is running
-Kokoro-82M-v1.0-ONNX.download/                 one that stopped, waiting to be carried on
-Kokoro-82M-v1.0-ONNX/                          the finished model
+Kokoro-82M-v1.0-ONNX.download.my-mac.4242-0.<uuid>/   a download running on my-mac, in process 4242, thread 0
+Kokoro-82M-v1.0-ONNX.download/                        one that stopped, waiting to be carried on
+Kokoro-82M-v1.0-ONNX/                                 the finished model
 ```
 
-`downloadSnapshot` moves the whole folder into place when every file has passed its check. When another download finished first, its copy stays. whisper-local's `docs/DEV.md` says how the working folders work, under "How a download works". A test in each package fails when the two copies of `pinnedDownload.ts` differ.
+`downloadSnapshot` first hashes the files that are in the model's folder already, and fetches only the ones that are missing or wrong. When every new file has passed its check, it moves them into place one at a time and writes the record last. Without the record, the model doesn't count as installed. It never replaces the folder itself, because people keep files of their own in there. When another download finished first, its copy stays. whisper-local's `docs/DEV.md` says how the working folders work, under "How a download works". A test in each package fails when the two copies of `pinnedDownload.ts` differ.
 
 `modelStatus` checks the record and the size of each file on disk. It does not hash the files. `agency-kokoro verify` does.
 

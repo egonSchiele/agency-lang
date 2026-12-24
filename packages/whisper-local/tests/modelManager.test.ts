@@ -213,8 +213,10 @@ describe("modelStatus", () => {
     expect(modelStatus("base.en", link).installed).toBe(true);
   });
 
-  it("rejects a name that is not a model", () => {
-    expect(() => modelStatus("not-a-model" as never, modelsDir)).toThrow(/unknown model/);
+  it("rejects a name that is not a model", async () => {
+    const message = /unknown model "not-a-model"\. Choices: tiny, .*large-v3/;
+    expect(() => modelStatus("not-a-model" as never, modelsDir)).toThrow(message);
+    await expect(downloadModel("not-a-model" as never, modelsDir)).rejects.toThrow(message);
   });
 });
 

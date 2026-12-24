@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { threadId } from "node:worker_threads";
 import {
@@ -23,6 +24,18 @@ import { readMlxModelRecord } from "agency-lang/stdlib-lib/mlxModelRecord.js";
  *  change PARTIAL_SUFFIX whenever you change this. */
 const CHUNK_BYTES = 4 * 1024 * 1024;
 const PARTIAL_SUFFIX = ".download";
+
+/** This computer or container, as it appears in the name of a working folder. */
+const HOST = os.hostname().replace(/[^A-Za-z0-9-]/g, "-").slice(0, 63) || "unknown";
+
+/** What follows `<target>.download.` in the name of a working folder: the
+ *  host, the process id, the thread id, and what randomUUID gives. */
+const WORKING_NAME =
+  /^([A-Za-z0-9-]+)\.(\d+)-(\d+)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** Longer than the downloader waits for a silent server, so a folder that is
+ *  untouched for this long has no download running in it. */
+const ABANDONED_AFTER_MS = 60 * 60 * 1000;
 
 /** The names of the working folders that this thread is using now. */
 const inUse: string[] = [];
@@ -52,8 +65,9 @@ export class ModelDownloadError extends Error {
  *  folder at `<target>.download`, and the next one carries on from there. A
  *  full disk is the exception: the folder is deleted, to give the space back.
  *
- *  Rejects with the signal's reason when cancelled, and with a
- *  ModelDownloadError for everything else. */
+ *  Rejects with the signal's reason when cancelled, with the caller's own
+ *  error when its `onEvent` throws, and with a ModelDownloadError for
+ *  everything else. */
 export async function downloadPinned(
   snapshot: HubSnapshot,
   target: string,
@@ -62,79 +76,134 @@ export async function downloadPinned(
 ): Promise<void> {
   options.signal?.throwIfAborted();
   const partial = `${target}${PARTIAL_SUFFIX}`;
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, options.signal ?? stop.signal]);
   let hashFailed = false;
   const onEvent = (event: DownloadEvent): void => {
     hashFailed = hashFailed || (event.kind === "verify" && !event.ok);
-    options.onEvent?.(event);
+    try {
+      options.onEvent?.(event);
+    } catch (err) {
+      // Thrown into the downloader, this would look like a lost connection.
+      stop.abort(err);
+    }
   };
-  const folder = `${partial}.${process.pid}-${threadId}.${randomUUID()}`;
-  inUse.push(path.basename(folder));
+  const name = `${path.basename(partial)}.${HOST}.${process.pid}-${threadId}.${randomUUID()}`;
+  const folder = path.join(path.dirname(partial), name);
+  inUse.push(name);
   try {
     claimFolder(folder, partial);
     if (!canResume(folder, snapshot)) {
       emptyFolder(folder);
     }
-    await downloadHubSnapshot(snapshot, folder, { chunkBytes: CHUNK_BYTES, ...options, onEvent });
+    await downloadHubSnapshot(snapshot, folder, {
+      chunkBytes: CHUNK_BYTES,
+      ...options,
+      signal,
+      onEvent,
+    });
+    signal.throwIfAborted();
     install(folder);
   } catch (err) {
-    const problem = hashFailed ? "wrong-hash" : problemOf(err);
+    const problem = problemOf(err, hashFailed);
     if (problem === "wrong-hash" || problem === "disk-full") {
       tidyUp(folder);
     } else {
       keepForNextTime(folder, partial);
     }
-    options.signal?.throwIfAborted();
+    signal.throwIfAborted();
     throw new ModelDownloadError(problem, MESSAGES[problem](snapshot, err as Error), err);
   } finally {
-    inUse.splice(inUse.indexOf(path.basename(folder)), 1);
+    inUse.splice(inUse.indexOf(name), 1);
   }
-  [partial, ...abandonedFolders(partial)].forEach(tidyUp);
+  leftovers(partial).forEach(tidyUp);
 }
 
-/** Makes `folder`, for this call alone. It is the partial download when there
- *  is one, then one that a stopped process left behind, then a new folder.
- *  Taking a folder is a rename, so two downloads can never take the same one. */
+/** Makes `folder`, for this call alone. It is a stopped download's folder
+ *  when there is one, and otherwise a new one. Taking a folder is a rename,
+ *  so two downloads can never take the same one. */
 function claimFolder(folder: string, partial: string): void {
   fs.mkdirSync(path.dirname(partial), { recursive: true });
-  const claimed = [partial, ...abandonedFolders(partial)].some((found) => renamed(found, folder));
-  if (!claimed) {
+  if (!leftovers(partial).some((found) => claimed(found, folder))) {
     fs.mkdirSync(folder);
   }
 }
 
-function renamed(from: string, to: string): boolean {
+/** Reasons a folder cannot be had: another download took it first, or it
+ *  belongs to another user. */
+const UNAVAILABLE = ["ENOENT", "EACCES", "EPERM"];
+
+/** Moves `found` to `folder`. It is marked as touched before the move, so a
+ *  download on another host never sees it looking abandoned. */
+function claimed(found: string, folder: string): boolean {
   try {
-    fs.renameSync(from, to);
+    const now = new Date();
+    fs.utimesSync(found, now, now);
+    fs.renameSync(found, folder);
     return true;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+    if (UNAVAILABLE.includes((err as NodeJS.ErrnoException).code ?? "")) {
       return false;
     }
     throw err;
   }
 }
 
-/** Working folders that no download is using. A working folder is named
- *  `<partial>.<process id>-<thread id>.<random>`. */
-function abandonedFolders(partial: string): string[] {
+/** The folders that stopped downloads left: `partial`, then working folders
+ *  that no download is using. Everything else beside the target belongs to
+ *  someone else, whatever it is called. A browser, for one, keeps its own
+ *  half of a file in `<file>.download`. */
+function leftovers(partial: string): string[] {
   const parent = path.dirname(partial);
-  const prefix = `${path.basename(partial)}.`;
-  return fs
-    .readdirSync(parent)
-    .filter((name) => name.startsWith(prefix))
-    .filter((name) => !isOwned(name, name.slice(prefix.length).split(".")[0]))
-    .map((name) => path.join(parent, name));
+  const working = fs
+    .readdirSync(parent, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && isAbandoned(parent, entry.name, partial))
+    .map((entry) => path.join(parent, entry.name));
+  return holdsRecord(partial) ? [partial, ...working] : working;
 }
 
-/** Whether `owner`, a process id and thread id, may still be using the folder
- *  called `name`. This thread knows which folders it is using, and has to
- *  look: in a container, a program can get the process id of the one that
- *  left the folder. */
-function isOwned(name: string, owner: string): boolean {
-  if (owner === `${process.pid}-${threadId}`) {
-    return inUse.includes(name);
+/** Whether `folder` is a real folder with the downloader's record in it. */
+function holdsRecord(folder: string): boolean {
+  // existsSync is also false for a path that cannot exist, where lstatSync throws.
+  if (!fs.existsSync(folder)) {
+    return false;
   }
-  return isRunning(Number(owner.split("-")[0]));
+  const info = fs.lstatSync(folder, { throwIfNoEntry: false });
+  return info !== undefined && info.isDirectory() && readMlxModelRecord(folder) !== null;
+}
+
+/** Whether `name` is a working folder that no download is using.
+ *
+ *  This thread knows which folders it is using, and has to look: a program in
+ *  a container can get the process id of the one that left the folder. The
+ *  process id settles it only when it has ended on this host. It says nothing
+ *  about another host, and it can be given to a new process. */
+function isAbandoned(parent: string, name: string, partial: string): boolean {
+  const prefix = `${path.basename(partial)}.`;
+  const match = name.startsWith(prefix) ? WORKING_NAME.exec(name.slice(prefix.length)) : null;
+  if (match === null) {
+    return false;
+  }
+  const [host, processId, thread] = [match[1], Number(match[2]), Number(match[3])];
+  if (host === HOST && processId === process.pid && thread === threadId) {
+    return !inUse.includes(name);
+  }
+  if (host === HOST && !isRunning(processId)) {
+    return true;
+  }
+  return Date.now() - lastTouched(path.join(parent, name)) > ABANDONED_AFTER_MS;
+}
+
+/** When anything in `folder` last changed. */
+function lastTouched(folder: string): number {
+  try {
+    const inside = fs.readdirSync(folder, { recursive: true, encoding: "utf8" });
+    const all = [folder, ...inside.map((name) => path.join(folder, name))];
+    return Math.max(...all.map((file) => fs.statSync(file).mtimeMs));
+  } catch {
+    // It is changing as we look, or belongs to another user. Leave it alone.
+    return Date.now();
+  }
 }
 
 function isRunning(processId: number): boolean {
@@ -161,17 +230,21 @@ function canResume(folder: string, snapshot: HubSnapshot): boolean {
   });
 }
 
-/** Leaves a stopped download where the next one looks for it. When another
- *  stopped download is there already, this one is dropped. */
+/** Leaves a stopped download where the next one looks for it. It is dropped
+ *  when it has nothing in it yet, or another stopped download is there. When
+ *  something else has that name, this one keeps its working name, and the
+ *  next download finds it there. */
 function keepForNextTime(folder: string, partial: string): void {
-  if (fs.existsSync(partial)) {
+  if (!holdsRecord(folder) || holdsRecord(partial)) {
     tidyUp(folder);
+    return;
+  }
+  if (fs.lstatSync(partial, { throwIfNoEntry: false }) !== undefined) {
     return;
   }
   try {
     fs.renameSync(folder, partial);
   } catch (err) {
-    // It keeps its working name, and the next download finds it there.
     console.warn(`Could not rename ${folder}: ${(err as Error).message}`);
   }
 }
@@ -191,14 +264,18 @@ function emptyFolder(folder: string): void {
   fs.mkdirSync(folder);
 }
 
-function problemOf(err: unknown): DownloadProblem {
+function problemOf(err: unknown, hashFailed: boolean): DownloadProblem {
   const { code } = err as NodeJS.ErrnoException;
   if (code === "ENOSPC" || code === "EDQUOT") {
     return "disk-full";
   }
-  // Every other error with a code comes from the file system. `fetch` puts
-  // the code of a network error in the error's cause.
-  return code === undefined ? "connection" : "other";
+  // Every other error with a code comes from the file system, including one
+  // for a file that could not be read to check its hash. `fetch` puts the
+  // code of a network error in the error's cause.
+  if (code !== undefined) {
+    return "other";
+  }
+  return hashFailed ? "wrong-hash" : "connection";
 }
 
 const MESSAGES: Record<DownloadProblem, (snapshot: HubSnapshot, err: Error) => string> = {

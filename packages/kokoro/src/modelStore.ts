@@ -7,8 +7,12 @@ import type {
   HubFile,
   HubSnapshot,
 } from "agency-lang/stdlib-lib/hubDownload.js";
-import { readMlxModelRecord } from "agency-lang/stdlib-lib/mlxModelRecord.js";
-import { LOCKFILE, snapshotFor, type ModelName } from "./lockfile.js";
+import {
+  readMlxModelRecord,
+  writeMlxModelRecord,
+} from "agency-lang/stdlib-lib/mlxModelRecord.js";
+import { fileSha256 } from "agency-lang/stdlib-lib/modelVerify.js";
+import { checkedModelName, LOCKFILE, snapshotFor, type ModelName } from "./lockfile.js";
 import { downloadPinned } from "./pinnedDownload.js";
 
 export type ModelStatus = {
@@ -49,7 +53,7 @@ export function modelRepoDir(model: ModelName, modelsDir: string): string {
  *  call often. */
 export function modelStatus(model: ModelName, modelsDir: string | null = null): ModelStatus {
   const dir = resolveModelsDir(modelsDir);
-  const snapshot = snapshotFor(model);
+  const snapshot = snapshotFor(checkedModelName(model));
   return {
     installed: isComplete(snapshot, modelRepoDir(model, dir)),
     sizeBytes: snapshot.files.reduce((total, file) => total + file.size, 0),
@@ -81,18 +85,20 @@ function filesOnDisk(dir: string, files: HubFile[]): boolean {
  *  download carries on from where it stopped the next time.
  *
  *  Rejects with the signal's reason when cancelled, and with a
- *  ModelDownloadError for everything else. */
+ *  ModelDownloadError when the download fails. */
 export async function downloadModel(
   model: ModelName,
   modelsDir: string | null = null,
   options: DownloadModelOptions = {},
 ): Promise<void> {
   const dir = resolveModelsDir(modelsDir);
-  await downloadSnapshot(snapshotFor(model), modelRepoDir(model, dir), options);
+  await downloadSnapshot(snapshotFor(checkedModelName(model)), modelRepoDir(model, dir), options);
 }
 
-/** Fills a working folder, then puts it at `dir` in one step. When another
- *  download got there first, its copy stays. */
+/** Fetches the files that `dir` does not have, and moves each one into place.
+ *  A file that is there already, such as one copied in by hand, is kept when
+ *  its hash is right. Nothing else in `dir` is touched. The record is written
+ *  last, so a download that stops on the way never counts as installed. */
 export async function downloadSnapshot(
   snapshot: HubSnapshot,
   dir: string,
@@ -101,10 +107,60 @@ export async function downloadSnapshot(
   if (isComplete(snapshot, dir)) {
     return;
   }
-  await downloadPinned(snapshot, dir, options, (folder) => {
-    if (!isComplete(snapshot, dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-      fs.renameSync(folder, dir);
+  // A link to a folder on another disk. A file can only be moved on one disk,
+  // so the working folder goes beside the real one.
+  const home = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
+  const missing = await filesToFetch(home, snapshot.files, options);
+  await downloadPinned({ ...snapshot, files: missing }, home, options, (folder) => {
+    if (isComplete(snapshot, home)) {
+      return;
     }
+    for (const file of missing) {
+      const place = path.join(home, file.path);
+      fs.mkdirSync(path.dirname(place), { recursive: true });
+      fs.renameSync(path.join(folder, file.path), place);
+    }
+    recordComplete(snapshot, home);
+  });
+}
+
+async function filesToFetch(
+  dir: string,
+  files: HubFile[],
+  options: DownloadOptions,
+): Promise<HubFile[]> {
+  const missing: HubFile[] = [];
+  for (const file of files) {
+    if (await isPinnedFile(path.join(dir, file.path), file)) {
+      options.onEvent?.({ kind: "adopt", path: file.path });
+    } else {
+      missing.push(file);
+    }
+  }
+  return missing;
+}
+
+async function isPinnedFile(place: string, file: HubFile): Promise<boolean> {
+  if (!fs.existsSync(place) || fs.statSync(place).size !== file.size) {
+    return false;
+  }
+  try {
+    return (await fileSha256(place)) === file.sha256;
+  } catch (err) {
+    console.warn(`Could not read ${place}, so it is downloaded again: ${(err as Error).message}`);
+    return false;
+  }
+}
+
+/** Writes the record that the downloader leaves beside a finished model. */
+function recordComplete(snapshot: HubSnapshot, dir: string): void {
+  const entries = snapshot.files.map((file) => [
+    file.path,
+    { size: file.size, sha256: file.sha256, complete: true },
+  ]);
+  writeMlxModelRecord(dir, {
+    repo: snapshot.repo,
+    revision: snapshot.revision,
+    files: Object.fromEntries(entries),
   });
 }

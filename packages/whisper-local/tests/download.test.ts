@@ -183,26 +183,67 @@ describe("downloading a model", () => {
     }
   }, 60_000);
 
+  it("says a hash is wrong only when it is, and not when the file could not be read", async () => {
+    const onEvent = (event: DownloadEvent): void => {
+      if (event.kind === "bytes" && event.done === event.total) {
+        const working = fs.readdirSync(modelsDir).find((name) => name.includes(".download."))!;
+        fs.rmSync(path.join(modelsDir, working, "model.bin"));
+      }
+    };
+    const { error } = await failure(downloadFiles(files.slice(1), { ...hub.options(), onEvent }));
+    expect(error.problem).toBe("other");
+  });
+
+  it("rejects with the caller's own error when onEvent throws, and resumes the next time", async () => {
+    const bug = new Error("a bug in a progress bar");
+    const onEvent = (event: DownloadEvent): void => {
+      if (event.kind === "bytes" && event.done === event.total) {
+        throw bug;
+      }
+    };
+    const { error } = await failure(downloadFiles(files.slice(1), { ...hub.options(), onEvent }));
+    expect(error).toBe(bug);
+    expect(fs.readdirSync(modelsDir)).toEqual(["model.bin.download"]);
+
+    hub.sentBytes = 0;
+    await downloadFiles(files.slice(1), hub.options());
+    expect(hub.sentBytes).toBe(0);
+    expect(modelOnDisk().equals(model)).toBe(true);
+  });
+
   describe("folders that kept their working name", () => {
+    const HOST = os.hostname().replace(/[^A-Za-z0-9-]/g, "-");
     // No process has an id this large.
-    const ENDED_PROCESS = "99999999-0";
+    const ENDED = "99999999-0";
+    const RUNNING = `${process.ppid}-0`;
+    const THIS_THREAD = `${process.pid}-${threadId}`;
+    const OTHER_THREAD = `${process.pid}-${threadId + 1}`;
+    const MINUTE = 60_000;
 
     beforeEach(async () => {
       await cancelAfter(600_000, new Error("stop"));
       hub.sentBytes = 0;
     });
 
-    function renamePartial(owner: string): string {
-      const working = path.join(modelsDir, `model.bin.download.${owner}.abc`);
+    /** Gives the stopped download the name it has while `owner` works in it,
+     *  as if it was last touched `minutesAgo`. */
+    function renamePartial(owner: string, minutesAgo: number): string {
+      const working = path.join(modelsDir, `model.bin.download.${owner}.${crypto.randomUUID()}`);
       fs.renameSync(path.join(modelsDir, "model.bin.download"), working);
+      const time = new Date(Date.now() - minutesAgo * MINUTE);
+      const inside = fs.readdirSync(working).map((name) => path.join(working, name));
+      [...inside, working].forEach((file) => fs.utimesSync(file, time, time));
       return working;
     }
 
     it.each([
-      ["whose process has ended", ENDED_PROCESS],
-      ["that this thread is done with", `${process.pid}-${threadId}`],
-    ])("resumes one %s", async (_which, owner) => {
-      renamePartial(owner);
+      ["whose process has ended", `${HOST}.${ENDED}`, 0],
+      ["that this thread is done with", `${HOST}.${THIS_THREAD}`, 0],
+      ["of a running process, untouched for an hour", `${HOST}.${RUNNING}`, 61],
+      ["of another thread, untouched for an hour", `${HOST}.${OTHER_THREAD}`, 61],
+      ["of another host, untouched for an hour", `other-host.${THIS_THREAD}`, 61],
+    ])("resumes one %s", async (_which, owner, minutesAgo) => {
+      renamePartial(owner, minutesAgo);
       await downloadFiles(files.slice(1), hub.options());
 
       expect(hub.sentBytes).toBeLessThan(MODEL_BYTES * 0.75);
@@ -211,15 +252,120 @@ describe("downloading a model", () => {
     });
 
     it.each([
-      ["another process", `${process.ppid}-0`],
-      ["another thread", `${process.pid}-${threadId + 1}`],
+      ["another process", `${HOST}.${RUNNING}`],
+      ["another thread", `${HOST}.${OTHER_THREAD}`],
+      ["another host, with this process id", `other-host.${THIS_THREAD}`],
+      ["another host, with an id that has ended here", `other-host.${ENDED}`],
     ])("leaves one alone that %s may be using", async (_whose, owner) => {
-      const working = renamePartial(owner);
+      const working = renamePartial(owner, 59);
       await downloadFiles(files.slice(1), hub.options());
 
       expect(hub.sentBytes).toBeGreaterThanOrEqual(MODEL_BYTES);
       expect(fs.existsSync(path.join(working, "model.bin"))).toBe(true);
     });
+
+    it("counts a write to a file inside as touching the folder", async () => {
+      const working = renamePartial(`other-host.${ENDED}`, 61);
+      const now = new Date();
+      fs.utimesSync(path.join(working, "model.bin"), now, now);
+      await downloadFiles(files.slice(1), hub.options());
+      expect(fs.existsSync(path.join(working, "model.bin"))).toBe(true);
+    });
+
+    it("marks a folder as touched before it takes it", async () => {
+      const old = renamePartial(`other-host.${ENDED}`, 61);
+      const realRename = fs.renameSync;
+      let ageWhenTaken = Number.POSITIVE_INFINITY;
+      fs.renameSync = (from, to) => {
+        if (from === old) {
+          ageWhenTaken = Date.now() - fs.statSync(from).mtimeMs;
+        }
+        realRename(from, to);
+      };
+      syncBuiltinESMExports();
+      try {
+        await downloadFiles(files.slice(1), hub.options());
+      } finally {
+        fs.renameSync = realRename;
+        syncBuiltinESMExports();
+      }
+      expect(ageWhenTaken).toBeLessThan(MINUTE);
+    });
+  });
+
+  describe("files and folders that belong to someone else", () => {
+    const UUID = crypto.randomUUID();
+    const THEIRS = [
+      // What a browser leaves while it downloads this very file.
+      "model.bin.download/Info.plist",
+      "model.bin.download/model.bin",
+      "model.bin.download.bak/mine.txt",
+      "model.bin.download.notes.txt",
+      "model.bin.download.log",
+      // Nearly the name of a working folder.
+      "model.bin.download.host.99999999-0.abc/mine.txt",
+      `model.bin.download.host.99999999-0.${UUID}.bak/mine.txt`,
+      `model.bin.download.99999999-0.${UUID}/mine.txt`,
+      `other.bin.download.host.99999999-0.${UUID}/mine.txt`,
+      "model.bin.partial",
+    ];
+
+    beforeEach(() => {
+      const longAgo = new Date("2020-01-01");
+      for (const name of THEIRS) {
+        const file = path.join(modelsDir, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, name);
+        fs.utimesSync(file, longAgo, longAgo);
+        fs.utimesSync(path.dirname(file), longAgo, longAgo);
+      }
+    });
+
+    function expectTheirsUntouched(): void {
+      const contents = THEIRS.map((name) => fs.readFileSync(path.join(modelsDir, name), "utf8"));
+      expect(contents).toEqual(THEIRS);
+    }
+
+    it("survive a finished download", async () => {
+      await downloadFiles(files, hub.options());
+
+      expectTheirsUntouched();
+      const names = THEIRS.map((name) => name.split("/")[0]);
+      expect(fs.readdirSync(modelsDir).sort()).toEqual(
+        [...new Set(names), "model.bin", "vad.bin"].sort(),
+      );
+    });
+
+    it("survive a failed download", async () => {
+      hub.dropAfter = 600_000;
+      const { error } = await failure(downloadFiles(files, hub.options()));
+      expect(error.problem).toBe("connection");
+      expectTheirsUntouched();
+    });
+
+    it("survive a cancelled download, which still resumes the next time", async () => {
+      const reason = new Error("stop");
+      expect(await cancelAfter(600_000, reason)).toBe(reason);
+      expectTheirsUntouched();
+
+      hub.sentBytes = 0;
+      await downloadFiles(files.slice(1), hub.options());
+      expect(hub.sentBytes).toBeLessThan(MODEL_BYTES * 0.75);
+      expect(modelOnDisk().equals(model)).toBe(true);
+      expectTheirsUntouched();
+    });
+  });
+
+  it("leaves a link alone, even one to a stopped download", async () => {
+    await cancelAfter(600_000, new Error("stop"));
+    const partial = path.join(modelsDir, "model.bin.download");
+    const elsewhere = path.join(modelsDir, "elsewhere");
+    fs.renameSync(partial, elsewhere);
+    fs.symlinkSync(elsewhere, partial);
+    await downloadFiles(files.slice(1), hub.options());
+
+    expect(fs.readlinkSync(partial)).toBe(elsewhere);
+    expect(fs.readdirSync(elsewhere)).toContain("model.bin");
   });
 
   it("starts over when the partial download is for another version of the file", async () => {

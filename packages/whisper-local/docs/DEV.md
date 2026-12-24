@@ -234,6 +234,15 @@ A threshold of 0.3 lets a loud mains hum through as speech, and Whisper then
 writes words for it. Try a change on noise as well as on speech.
 `integration.test.ts` checks a soft first word and a short word.
 
+### Ending a worker thread
+
+Node waits for a running transcription when its worker thread is ended, and
+then tells the addon that the work is done. JavaScript can't run any more at
+that point, so the promise can't settle. By default node-addon-api ends the
+whole program there. `NODE_API_SWALLOW_UNTHROWABLE_EXCEPTIONS` in
+`CMakeLists.txt` turns that off. Errors that JavaScript can still receive are
+not affected.
+
 ### Errors in `Execute()`
 
 `Napi::AsyncWorker::Execute()` runs off the JS thread. C++ `throw` there is
@@ -285,9 +294,9 @@ already there, except `agency-whisper verify`.
 `downloadHubSnapshot`. This is what the models folder holds on the way:
 
 ```
-ggml-base.en.bin.download.4242-0.<uuid>/   a download that process 4242, thread 0 is running
-ggml-base.en.bin.download/                 one that stopped, waiting to be carried on
-ggml-base.en.bin                           the finished model
+ggml-base.en.bin.download.my-mac.4242-0.<uuid>/   a download running on my-mac, in process 4242, thread 0
+ggml-base.en.bin.download/                        one that stopped, waiting to be carried on
+ggml-base.en.bin                                  the finished model
 ```
 
 1. Each call makes a working folder of its own. When a stopped download is
@@ -304,9 +313,24 @@ ggml-base.en.bin                           the finished model
 handle it. Two that start close together damage each other's file, and one of
 them can still report success.
 
-**A folder can keep its working name**, when a process is killed or a rename
-fails. The next download takes it over, unless the process in its name is
-still running.
+**A folder can keep its working name**, when a process is killed or something
+else is already called `<file>.download`. The next download takes it over when
+nothing can still be using it:
+
+- The process in its name has ended, on this host. The name of the host is
+  there because a process ID means nothing on another one.
+- Or nothing in the folder has changed for an hour. That covers another host,
+  and a process ID that a new process has been given. A running download is
+  never quiet for that long.
+
+Two containers that share a models folder and have the same host name can
+still take each other's download. The one that loses its folder fails, and
+nothing with a wrong hash is ever installed.
+
+**Everything else beside the model belongs to someone else.** A browser keeps
+its own half of a file in `<file>.download`, for one. The code claims or
+deletes a working folder only when its name has the whole form above, and
+`<file>.download` only when it is a folder with `.agency-model.json` in it.
 
 **The chunk size and the `.download` suffix go together.** The downloader
 records which chunks it has by number, and not how big they are. Change
@@ -520,7 +544,7 @@ folder. Transcribing itself raises nothing, because it is local and writes no
 file.
 
 `_checkFilepath` runs before the question, so nobody approves a download for
-a call that can't work.
+a call that can't work. It also checks that the file is there.
 
 **Cancelling.** `_download` and `_transcribe` read the abort signal from the
 run, so cancelling a run stops either one.
@@ -535,9 +559,9 @@ run, so cancelling a run stops either one.
 | Test file | Layer | What it covers |
 |-----------|-------|----------------|
 | `tests/modelManager.test.ts` | Pure JS | Path resolution, lockfile parsing, SHA computation, and which files count as installed |
-| `tests/download.test.ts` | Real downloader, local server | Progress, cancelling, resuming, a lost connection, a wrong hash, a full disk, and two downloads at once. `tests/fakeHub.ts` is the server. |
+| `tests/download.test.ts` | Real downloader, local server | Progress, cancelling, resuming, a lost connection, a wrong hash, a full disk, two downloads at once, and leaving other people's files alone. `tests/fakeHub.ts` is the server. |
 | `tests/ask.test.ts` | Agency | Runs `tests/agency/ask.agency` with the agency CLI, and checks what `whisper::download` asks. Needs `make` first. |
-| `tests/addon-memory.test.ts` | Native addon | Freeing, garbage collection, option checks and stopping. Skipped unless the addon is built and `tiny.en` is on disk. |
+| `tests/addon-memory.test.ts` | Native addon | Freeing, garbage collection, option checks, stopping, and ending a worker thread. Skipped unless the addon is built and `tiny.en` is on disk. |
 | `tests/ffmpeg.test.ts` | Pure JS | Argument construction, Float32Array decoding from stdout, cancelling, error paths (ENOENT, non-zero exit). Mocks `child_process.spawn` and `whisperWav.ts`. |
 | `tests/whisperWav.test.ts` | Pure JS, real files | WAV files read directly give the same samples as ffmpeg, cut-off ones included, and need no ffmpeg on PATH. Other formats and unreadable headers go to ffmpeg. |
 | `tests/transcribe.test.ts` | Orchestration | Joins segments, forwards arguments, caches handles, rejects an empty filepath or a missing model, stops when aborted. Mocks the addon and ffmpeg. |

@@ -54,11 +54,14 @@ describe("joinClosers", () => {
     for (const mark of ["”", "’", '"', "'", ")", "]", "’”", '")']) {
       expect(joinClosers(["What?!", `${mark} she said.`])).toEqual([`What?!${mark} she said.`]);
       expect(joinClosers(["What?!", mark])).toEqual([`What?!${mark}`]);
+      for (const next of [", she said.", "; then", ": then", ". Then"]) {
+        expect(joinClosers(["What?!", mark + next])).toEqual([`What?!${mark}${next}`]);
+      }
     }
   });
 
   it("leaves a mark that opens a word where it is", () => {
-    for (const next of ['"Never," he said.', "'Never,' he said.", "’Twas him.", "’90s music."]) {
+    for (const next of ['"Never," he said.', "'Never,' he said.", "’Twas him.", "’90s music.", '"...no."', '"…no."', '"—no."']) {
       expect(joinClosers(["Stop?!", next])).toEqual(["Stop?!", next]);
     }
   });

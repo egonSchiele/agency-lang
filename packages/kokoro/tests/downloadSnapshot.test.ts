@@ -2,7 +2,12 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HubFile, HubSnapshot } from "agency-lang/stdlib-lib/hubDownload.js";
+import type {
+  DownloadEvent,
+  HubFile,
+  HubSnapshot,
+} from "agency-lang/stdlib-lib/hubDownload.js";
+import { readMlxModelRecord } from "agency-lang/stdlib-lib/mlxModelRecord.js";
 import { FakeHub } from "../../whisper-local/tests/fakeHub.js";
 import { downloadSnapshot } from "../src/modelStore.js";
 import { ModelDownloadError } from "../src/pinnedDownload.js";
@@ -113,6 +118,84 @@ describe("downloadSnapshot", () => {
     await downloadSnapshot({ ...snapshot, revision: "b".repeat(40), files }, dir, hub.options());
     expect(modelOnDisk().equals(newer)).toBe(true);
     expect(fs.readdirSync(modelsDir)).toEqual(["fp32"]);
+  });
+
+  describe("a folder with files in it and no record", () => {
+    beforeEach(() => {
+      fs.mkdirSync(path.join(dir, "onnx"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "config.json"), "{}");
+      fs.writeFileSync(path.join(dir, "onnx", "model.onnx"), model);
+      fs.writeFileSync(path.join(dir, "onnx", "mine.onnx"), "mine");
+      fs.writeFileSync(path.join(dir, "notes.txt"), "mine");
+    });
+
+    function expectMineKept(): void {
+      for (const name of ["onnx/mine.onnx", "notes.txt"]) {
+        expect(fs.readFileSync(path.join(dir, name), "utf8")).toBe("mine");
+      }
+    }
+
+    it("accepts files whose hash matches, and fetches nothing", async () => {
+      const adopted: string[] = [];
+      const onEvent = (event: DownloadEvent): void => {
+        if (event.kind === "adopt") {
+          adopted.push(event.path);
+        }
+      };
+      await downloadSnapshot(snapshot, dir, { ...hub.options(), onEvent });
+
+      expect(hub.sentBytes).toBe(0);
+      expect(adopted).toEqual(["config.json", "onnx/model.onnx"]);
+      expect(modelOnDisk().equals(model)).toBe(true);
+      expectMineKept();
+
+      // The record is there now, so nothing is hashed again.
+      adopted.length = 0;
+      await downloadSnapshot(snapshot, dir, { ...hub.options(), onEvent });
+      expect(adopted).toEqual([]);
+    });
+
+    it("replaces only a file whose contents are wrong", async () => {
+      fs.writeFileSync(path.join(dir, "onnx", "model.onnx"), crypto.randomBytes(MODEL_BYTES));
+      const before = fs.statSync(path.join(dir, "config.json")).ino;
+      await downloadSnapshot(snapshot, dir, hub.options());
+
+      expect(hub.sentBytes).toBe(MODEL_BYTES);
+      expect(modelOnDisk().equals(model)).toBe(true);
+      expect(fs.statSync(path.join(dir, "config.json")).ino).toBe(before);
+      expectMineKept();
+    });
+
+    it("is not counted as installed when a download into it fails", async () => {
+      fs.rmSync(path.join(dir, "onnx", "model.onnx"));
+      hub.dropAfter = 500_000;
+      const error = await downloadSnapshot(snapshot, dir, hub.options()).catch((err) => err);
+
+      expect(error.problem).toBe("connection");
+      expect(readMlxModelRecord(dir)).toBeNull();
+      expectMineKept();
+    });
+
+    it("is filled through a link, which stays a link", async () => {
+      const real = path.join(modelsDir, "elsewhere", "fp32");
+      fs.mkdirSync(path.dirname(real));
+      fs.renameSync(dir, real);
+      fs.symlinkSync(real, dir);
+      fs.rmSync(path.join(real, "onnx", "model.onnx"));
+      // The real folder may be on another disk, and a file can't be renamed
+      // from one disk to another. So the working folder must be beside it.
+      const besideTheLink: string[] = [];
+      const onEvent = (): void => {
+        besideTheLink.push(...fs.readdirSync(modelsDir));
+      };
+      await downloadSnapshot(snapshot, dir, { ...hub.options(), onEvent });
+
+      expect([...new Set(besideTheLink)].sort()).toEqual(["elsewhere", "fp32"]);
+      expect(fs.readlinkSync(dir)).toBe(real);
+      expect(fs.readdirSync(path.dirname(real))).toEqual(["fp32"]);
+      expect(modelOnDisk().equals(model)).toBe(true);
+      expectMineKept();
+    });
   });
 });
 

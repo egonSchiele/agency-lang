@@ -178,7 +178,9 @@ The second argument of `modelStatus` and `downloadModel` is the models folder. `
 - For a progress bar, use the `bytes` events. `done` and `total` count all the files together. The last one comes before the file is checked, so wait for `downloadModel` to finish before you say it worked.
 - When you abort `signal`, it rejects with the signal's reason.
 - When a download is cancelled or the connection is lost, call `downloadModel` again to carry on from where it stopped.
-- Everything else rejects with a `ModelDownloadError`. Its `message` is ready to show to a person, and its `problem` is one of these:
+- When your `onEvent` throws, the download stops and rejects with your own error.
+- An unknown model name throws an ordinary `Error` that lists the choices. `modelStatus` does the same.
+- A download that fails rejects with a `ModelDownloadError`. Its `message` is ready to show to a person, and its `problem` is one of these:
 
 | `problem` | What happened | What is kept |
 |---|---|---|
@@ -187,7 +189,9 @@ The second argument of `modelStatus` and `downloadModel` is the models folder. `
 | `wrong-hash` | The file arrived whole but isn't the pinned one | Nothing |
 | `other` | Anything else, such as a folder that can't be written to | What had arrived |
 
-A lost connection is tried again for about 15 seconds before `downloadModel` rejects. Aborting during one of those waits can take up to 8 seconds. When a server accepts the connection and then says nothing, `downloadModel` gives up after about five minutes.
+A lost connection is tried again for about 15 seconds before `downloadModel` rejects. Aborting during one of those waits can take up to 8 seconds. A server that stops sending part way is given up on after about 5 minutes. One that never answers at all takes about 25, so give people a way to cancel.
+
+A cancelled download leaves what had arrived in `ggml-<name>.bin.download`, in the models folder. Delete that folder if you don't want to carry on. When the program was killed part way, the folder's name has more after `.download`.
 
 **`transcribe(filepath, language?, model?, options?)`** takes `vad`, `beamSize`, `example`, `modelsDir` and `signal` in `options`. Aborting `signal` stops Whisper and rejects with the signal's reason. The model stays loaded and works as before. See [Stopping](#operational-notes) for how long it takes.
 
@@ -246,9 +250,9 @@ The `whisper::download` interrupt names the folder in its `dir` field, so a hand
 
 **Timeout.** Each ffmpeg invocation has a 10-minute wall-clock cap (configurable via `decodeToPcm({ timeoutMs })`). On expiry the ffmpeg process is `SIGKILL`-ed and the call rejects, so a stuck or pathological input cannot hold the worker forever.
 
-**Stopping.** Cancelling an Agency run, or aborting the `signal` in TypeScript, stops ffmpeg and Whisper. The call ends once Whisper has finished the step it is on. That takes less than a second on an Apple Silicon Mac, and can take several seconds for a large model on a CPU. A call that is waiting for its turn on the same model ends at once, and doesn't disturb the one that is running.
+**Stopping.** Cancelling an Agency run, or aborting the `signal` in TypeScript, stops ffmpeg and Whisper. The call ends once Whisper has finished the step it is on. That takes less than a second on an Apple Silicon Mac, and can take several seconds for a large model on a CPU. A call that is waiting for its turn on the same model usually ends within a moment, and doesn't disturb the one that is running. When every libuv thread is busy, it ends once one of them is free.
 
-**Input restriction.** `transcribe(filepath)` validates that `filepath` is a regular file before reading it or spawning ffmpeg, and the spawn is restricted to ffmpeg's `file` protocol. Inputs starting with `-` or specifying any other protocol (`http://`, `tcp://`, `concat:`, `subfile:`, …) are rejected up front. This matters because Agency programs often pass LLM-driven tool arguments straight into `transcribe()`; without this guard, a crafted "filepath" could turn a transcription into an outbound HTTP fetch or a read of an arbitrary local file.
+**Input restriction.** `transcribe(filepath)` validates that `filepath` is a regular file before reading it or spawning ffmpeg, and the spawn is restricted to ffmpeg's `file` protocol. Inputs starting with `-` or specifying any other protocol (`http://`, `tcp://`, `concat:`, `subfile:`, …) are rejected up front, before `transcribe` asks to download a model. This matters because Agency programs often pass LLM-driven tool arguments straight into `transcribe()`; without this guard, a crafted "filepath" could turn a transcription into an outbound HTTP fetch or a read of an arbitrary local file.
 
 ## Troubleshooting
 

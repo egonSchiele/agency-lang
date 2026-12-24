@@ -51,10 +51,10 @@ function packUnits(units: string[], maxChars: number): string[] {
   return pieces;
 }
 
-/** A closing quotation mark or bracket at the start of a piece. A mark with a
- *  letter or digit after it is an opening one, or an apostrophe, as in
- *  "’twas". */
-const STARTS_WITH_CLOSER = /^["'”’»›)\]}]+(?!["'”’»›)\]}\p{L}\p{N}])/u;
+/** A closing quotation mark or bracket at the start of a piece. What follows
+ *  tells it from an opening mark, as in `"...what?"`, and from an apostrophe,
+ *  as in "’twas". Two dots are the start of an ellipsis, not a full stop. */
+const STARTS_WITH_CLOSER = /^["'”’»›)\]}]+(?=\s|$|[,;:]|\.(?!\.))/u;
 
 /** Puts back together what kokoro-js's splitter cuts inside a sentence. It
  *  does not know curly quotes, so it cuts `“What?!” she said.` before the

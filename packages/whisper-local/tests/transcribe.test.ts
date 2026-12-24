@@ -5,6 +5,7 @@ vi.mock("../src/modelManager.js", async (importOriginal) => ({
   missingFiles: vi.fn(),
 }));
 vi.mock("../src/ffmpeg.js", () => ({
+  assertAudioFile: vi.fn(),
   decodeToPcm: vi.fn(),
 }));
 vi.mock("../src/addon.js", () => {
@@ -127,6 +128,13 @@ describe("transcribe", () => {
       /base\.en model is not installed\. \/models has no complete copy of ggml-silero-v5\.1\.2\.bin/,
     );
     expect(ffmpeg.decodeToPcm).not.toHaveBeenCalled();
+  });
+
+  it("says the file is not there before it looks for a model", async () => {
+    const notThere = new Error("input file not found");
+    vi.mocked(ffmpeg.assertAudioFile).mockRejectedValueOnce(notThere);
+    vi.mocked(modelManager.missingFiles).mockReturnValue([modelManager.vadFile("/models")]);
+    await expect(transcribe("typo.m4a", "en", "base.en", MODELS)).rejects.toBe(notThere);
   });
 
   describe("cancelling", () => {

@@ -24,17 +24,20 @@ describe("asking before a download", { timeout: RUN_TIMEOUT_MS }, () => {
   const { models, vad } = loadLockfile();
   let workDir: string;
   let modelsDir: string;
+  let audioFile: string;
 
   beforeEach(() => {
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), "whisper-ask-"));
     modelsDir = path.join(workDir, "models");
+    audioFile = path.join(workDir, "empty.wav");
+    fs.writeFileSync(audioFile, "");
   });
 
   afterEach(() => {
     fs.rmSync(workDir, { recursive: true, force: true });
   });
 
-  function run(call: string, file: string = "missing.wav"): string {
+  function run(call: string, file: string = audioFile): string {
     const result = spawnSync(
       process.execPath,
       [AGENCY_CLI, "run", PROGRAM, "--call", call, "--models-dir", modelsDir, "--file", file],
@@ -80,9 +83,14 @@ describe("asking before a download", { timeout: RUN_TIMEOUT_MS }, () => {
     expect(run("transcribe")).not.toContain("asked");
   });
 
-  it("does not ask for a call that has no file", () => {
-    const output = run("transcribe", "");
-    expect(output).toMatch(/failed: .*filepath is required/);
-    expect(output).not.toContain("asked");
+  it("does not ask for a call that has no file, or names one that is not there", () => {
+    for (const [file, message] of [
+      ["", /failed: .*filepath is required/],
+      [path.join(workDir, "typo.wav"), /failed: .*input file not found/],
+    ] as const) {
+      const output = run("transcribe", file);
+      expect(output).toMatch(message);
+      expect(output).not.toContain("asked");
+    }
   });
 });

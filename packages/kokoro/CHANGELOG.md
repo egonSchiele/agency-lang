@@ -28,7 +28,7 @@ if (!modelStatus("fp32").installed) {
 
 ### Better downloads
 
-- Two downloads of one model at the same time no longer damage each other.
+- Two downloads of one model at the same time no longer damage each other. That includes two computers or containers that share a models directory, as long as their host names differ.
 - A cancelled download loses less. The next one fetches at most 32 MB again.
 - A full disk no longer keeps the part that arrived, so you get the space back.
 - A download that an earlier version left half finished starts again from the beginning.

@@ -69,6 +69,13 @@ describe("modelStore", () => {
     expect(modelStatus("q8", modelsDir).installed).toBe(false);
   });
 
+  it("names the choices for a model it does not know", async () => {
+    const unknown = "fp16" as ModelName;
+    const message = 'kokoro: unknown model "fp16". Choices: fp32, q8';
+    expect(() => modelStatus(unknown, modelsDir)).toThrow(message);
+    await expect(downloadModel(unknown, modelsDir)).rejects.toThrow(message);
+  });
+
   it("uses no network for an installed model", async () => {
     recordInstalledModel("fp32", modelsDir);
     const fetched = vi.fn(() => Promise.reject(new Error("network used")));

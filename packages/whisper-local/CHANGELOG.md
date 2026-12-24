@@ -47,13 +47,18 @@ const text = await transcribe("interview.m4a", "en", "base.en");
 - `download` is a new Agency function. It fetches a model before the first `transcribe` call needs it, and returns the folder.
 - `modelStatus` says whether a model is on disk. It never uses the network.
 - `downloadModel` reports its progress, and you can cancel it. The next download carries on from where the last one stopped.
-- Two downloads of one model at the same time no longer damage each other.
+- Two downloads of one model at the same time no longer damage each other. That includes two computers or containers that share a models folder, as long as their host names differ.
 - A download that fails rejects with a `ModelDownloadError`. Its `problem` says whether the connection, the disk or the file was at fault.
 - `transcribe` and `download` take a `modelsDir` argument, for a folder other than the default.
 
 ### New: stop a transcription
 
 Pass a `signal` to `transcribe` in TypeScript and abort it to stop Whisper. An Agency program stops Whisper when its run is cancelled. The model stays loaded, so the next call is as fast as before.
+
+### Fixed
+
+- `transcribe` checks that the audio file is there before it asks to download a model.
+- Ending a Node worker thread during a transcription no longer ends the whole program.
 
 ### Better transcripts
 

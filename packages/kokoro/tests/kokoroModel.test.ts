@@ -48,6 +48,20 @@ describe("textPieces", () => {
     }
   });
 
+  it("leaves an opening mark on its own sentence", () => {
+    for (const line of [
+      '"...what?" he said.',
+      "'...what?' he said.",
+      '"…what?" he said.',
+      '"—no," he said.',
+      '"$5 only!" he said.',
+      '"¿Qué?" he said.',
+      "’Twas late.",
+    ]) {
+      expect(textPieces(`She paused. ${line}`)).toEqual(["She paused.", line]);
+    }
+  });
+
   it("leaves out a piece with no words", () => {
     expect(textPieces("He left. !!! She stayed.")).toEqual(["He left.", "She stayed."]);
     expect(textPieces("…")).toEqual([]);

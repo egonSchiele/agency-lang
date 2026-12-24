@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from "vitest";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
@@ -328,6 +329,18 @@ describe.skipIf(!READY)("addon: stopping", () => {
     // Neither call left the model busy.
     expect(() => m.free()).not.toThrow();
   });
+});
+
+describe.skipIf(!READY)("addon: worker threads", () => {
+  it("does not end the program when a thread ends during a transcription", () => {
+    const script = path.join(PKG_ROOT, "tests", "endWorker.mjs");
+    const run = spawnSync(process.execPath, [script, ADDON_PATH, MODEL_PATH], {
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    expect(run.stdout, run.stderr).toContain("still running");
+    expect(run.status).toBe(0);
+  }, 120_000);
 });
 
 describe.skipIf(!READY)("addon: options", () => {

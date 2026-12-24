@@ -2,7 +2,7 @@ import { currentRun } from "agency-lang/runtime";
 import { validateSpeakArguments } from "./argumentChecks.js";
 import { isAudioFormat, resolveFormat, type AudioFormat } from "./audioFormat.js";
 import { assertFfmpegAvailable } from "./ffmpeg.js";
-import { MODEL_NAMES, isModelName, type ModelName } from "./lockfile.js";
+import { checkedModelName } from "./lockfile.js";
 import { downloadModel, modelStatus, resolveModelsDir, type ModelStatus } from "./modelStore.js";
 import { speakWith } from "./speak.js";
 import { VOICES, type Voice } from "./voices.js";
@@ -32,20 +32,13 @@ export function _validateSpeakArgs(
   return resolved;
 }
 
-function checkedModel(model: string): ModelName {
-  if (!isModelName(model)) {
-    throw new Error(`kokoro: unknown model "${model}". Choices: ${MODEL_NAMES.join(", ")}`);
-  }
-  return model;
-}
-
 export function _modelStatus(model: string, modelsDir: string | null): ModelStatus {
-  return modelStatus(checkedModel(model), resolveModelsDir(modelsDir));
+  return modelStatus(checkedModelName(model), resolveModelsDir(modelsDir));
 }
 
 export async function _download(model: string, modelsDir: string | null): Promise<void> {
   const { ctx, stack } = currentRun();
-  await downloadModel(checkedModel(model), resolveModelsDir(modelsDir), {
+  await downloadModel(checkedModelName(model), resolveModelsDir(modelsDir), {
     signal: ctx.getAbortSignal(stack),
   });
 }
@@ -65,7 +58,7 @@ export async function _speak(
     text,
     outputFile,
     voice,
-    model: checkedModel(model),
+    model: checkedModelName(model),
     speed,
     allowedPaths,
     format,

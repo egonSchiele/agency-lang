@@ -6,6 +6,7 @@ import {
   sourcePage,
   totalSize,
 } from "./modelManager.js";
+import { assertAudioFile } from "./ffmpeg.js";
 import { transcribe } from "./transcribe.js";
 import type { ModelName } from "./types.js";
 
@@ -38,10 +39,11 @@ export function _downloadQuestion(
 
 /** Throws before anyone is asked to approve a download for a call that
  *  cannot work. */
-export function _checkFilepath(filepath: string): void {
+export async function _checkFilepath(filepath: string): Promise<void> {
   if (filepath === "") {
     throw new Error("transcribe: filepath is required");
   }
+  await assertAudioFile(filepath);
 }
 
 export async function _download(

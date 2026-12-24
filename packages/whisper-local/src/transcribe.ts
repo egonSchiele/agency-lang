@@ -1,6 +1,6 @@
 import { throwAbortReason } from "agency-lang/stdlib-lib/speech.js";
 import * as path from "node:path";
-import { decodeToPcm } from "./ffmpeg.js";
+import { assertAudioFile, decodeToPcm } from "./ffmpeg.js";
 import { missingFiles, resolveModelPath, resolveModelsDir, vadFile } from "./modelManager.js";
 import { loadAddon, type AddonOptions, type WhisperModelInstance } from "./addon.js";
 import { acquireHandle, isCached } from "./handleCache.js";
@@ -48,6 +48,8 @@ export async function transcribe(
   if (signal?.aborted) {
     throwAbortReason(signal);
   }
+  // First, so that nobody downloads or loads a model for a mistyped path.
+  await assertAudioFile(filepath);
   const dir = resolveModelsDir(modelsDir);
   const missing = missingFiles(model, vad, dir);
   if (missing.length > 0) {

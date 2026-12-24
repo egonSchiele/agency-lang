@@ -58,7 +58,8 @@ function ffmpegInstallHint(): string {
   }
 }
 
-async function validateInputPath(filepath: string): Promise<void> {
+/** Throws unless `filepath` is a file on this machine. */
+export async function assertAudioFile(filepath: string): Promise<void> {
   // Reject anything that looks like a CLI flag (e.g. "-version", "-i").
   // ffmpeg's positional input slot is occupied by the value after our literal
   // "-i", so a leading-dash filepath cannot smuggle a flag at *that*
@@ -89,7 +90,7 @@ export async function decodeToPcm(
   filepath: string,
   opts: DecodeOptions = {},
 ): Promise<Float32Array> {
-  await validateInputPath(filepath);
+  await assertAudioFile(filepath);
 
   const samples = await readWhisperWav(filepath, opts.maxPcmBytes ?? DEFAULT_MAX_PCM_BYTES);
   if (samples !== null) {

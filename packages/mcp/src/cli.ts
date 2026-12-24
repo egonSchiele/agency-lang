@@ -97,9 +97,9 @@ function describeLogins(logins: OAuthTokens[]): string {
 
 async function revokeAuth(serverName: string): Promise<void> {
   if (await store.deleteAllNamed(serverName)) {
-    console.log(`Removed stored token for "${serverName}".`);
+    console.log(`Removed everything saved for "${serverName}".`);
   } else {
-    console.log(`No stored token for "${serverName}".`);
+    console.log(`Nothing is saved for "${serverName}".`);
   }
 }
 

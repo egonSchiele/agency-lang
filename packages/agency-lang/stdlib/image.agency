@@ -95,7 +95,7 @@ export def generateImage(
   baseUrl: string = "",
 ): Result<GeneratedImage> raises <std::uploadImage, std::http::fetch> {
   """
-  Generate or edit an image with a hosted provider. Local input images are uploaded.
+  Generate or edit an image with a hosted provider. Local input images are uploaded, and image addresses are fetched.
 
   @param prompt - What to generate or how to edit the inputs.
   @param model - Image model, or empty for the provider default.
@@ -120,6 +120,15 @@ export def generateImage(
         provider: destination.provider,
         model: destination.model,
         baseUrl: baseUrl,
+      })
+    } else if (!source.source.startsWith("data:")) {
+      const address = _fetchTarget(source.source, "")
+      raise std::http::fetch("Allow a GET request for this input image?", {
+        baseUrl: source.source,
+        path: "",
+        method: "GET",
+        scheme: address.scheme,
+        network: address.network
       })
     }
   }

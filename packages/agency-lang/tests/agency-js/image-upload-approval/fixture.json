@@ -28,7 +28,7 @@
     "ok": true,
     "error": ""
   },
-  "firstOfTwo": [
+  "firstOfThree": [
     {
       "effect": "std::uploadImage",
       "dirIsReal": true,
@@ -38,7 +38,14 @@
       "baseUrl": ""
     }
   ],
-  "secondOfTwo": [
+  "secondOfThree": [
+    {
+      "effect": "std::http::fetch",
+      "dirIsReal": false,
+      "baseUrl": "https://example.com/cat.png"
+    }
+  ],
+  "thirdOfThree": [
     {
       "effect": "std::uploadImage",
       "dirIsReal": true,
@@ -48,13 +55,18 @@
       "baseUrl": ""
     }
   ],
-  "both": {
+  "all": {
     "ok": true,
     "error": ""
   },
-  "urlAsked": {
-    "interrupted": false
-  },
+  "urlAsked": [
+    {
+      "effect": "std::http::fetch",
+      "dirIsReal": false,
+      "baseUrl": "https://example.com/cat.png"
+    }
+  ],
+  "requestsBeforeUrlApproval": 2,
   "url": {
     "ok": true,
     "error": ""

@@ -1,0 +1,27 @@
+{
+  "plainFile": {
+    "asked": "std::viewFile <base>/shared/plain.png",
+    "attached": "<base>/shared/plain.png",
+    "refused": false
+  },
+  "throughALinkedFolder": {
+    "asked": "std::viewFile <base>/shared/plain.png",
+    "attached": "<base>/shared/plain.png",
+    "refused": false
+  },
+  "link": {
+    "asked": "std::viewFile <base>/shared/chart.png",
+    "attached": "",
+    "refused": true
+  },
+  "missing": {
+    "asked": "std::viewFile <base>/shared/missing.png",
+    "attached": "",
+    "refused": true
+  },
+  "swappedForALinkWhileAsked": {
+    "asked": "std::viewFile <base>/shared/plain.png",
+    "attached": "",
+    "refused": true
+  }
+}

@@ -55,8 +55,8 @@ export async function approvedFileBytes(
 }
 
 /** The same check under the underscore name the `.agency` wrappers
- *  import, so `viewFile` and `readTextWithModel` read the way every
- *  other stdlib helper call reads. */
+ *  import. `image`, `file`, and `audio` use it, since the file they attach
+ *  is read later, when the message is sent. */
 export async function _approvedFilePath(spelling: string): Promise<string> {
   const host = currentHost();
   return approvedFilePath(host, spelling);

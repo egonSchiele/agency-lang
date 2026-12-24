@@ -32,6 +32,7 @@ import {
  } from "agency-lang/stdlib-lib/thread.js"
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js"
 import { _fetchTarget } from "agency-lang/stdlib-lib/http.js"
+import { _approvedFilePath } from "agency-lang/stdlib-lib/approvedPath.js"
 import { dirname, basename } from "std::path"
 
 import { _installSlowInputImpl } from "agency-lang/stdlib-lib/builtins.js"
@@ -171,7 +172,9 @@ def approvedPath(path: string): Result<string> raises <std::viewFile> {
     dir: dirname(real.value),
     filename: basename(real.value),
   })
-  return real
+  // The person approved the file at this path. A link there names another
+  // file, so it is refused, whether it was there before or appeared since.
+  return try _approvedFilePath(real.value)
 }
 
 // The source to attach: a path or an address once it is approved, and data

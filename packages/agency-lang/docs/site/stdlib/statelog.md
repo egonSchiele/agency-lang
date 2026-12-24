@@ -328,7 +328,7 @@ export type StatelogExportResult = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L580))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L586))
 
 ## Effects
 
@@ -521,6 +521,8 @@ Inspect a previous run from Agency code without invoking the CLI.
 
 **Throws:** `std::read`
 
+**Needs:** `fileRead`
+
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L252))
 
 ### evalValues
@@ -547,6 +549,8 @@ Read the inputs used for evaluation without the full run record.
 **Returns:** `StatelogEvalValue[]`
 
 **Throws:** `std::read`
+
+**Needs:** `fileRead`
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L271))
 
@@ -576,6 +580,8 @@ Read all outputs used for evaluation, preserving their order.
 
 **Throws:** `std::read`
 
+**Needs:** `fileRead`
+
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L291))
 
 ### finalEvalOutput
@@ -602,6 +608,8 @@ Select the last entry from `evalOutputs` for a judge that needs one answer.
 **Returns:** `StatelogEvalValue | null`
 
 **Throws:** `std::read`
+
+**Needs:** `fileRead`
 
 ([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L310))
 
@@ -637,7 +645,7 @@ List the traces in a log, newest first: when each started, how long it
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L461))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L467))
 
 ### logOutline
 
@@ -672,7 +680,7 @@ Every row of a trace with its address, as `agency logs outline` prints
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L487))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L493))
 
 ### logSearch
 
@@ -716,7 +724,7 @@ Find the rows whose own text matches, as `agency logs search` does. A
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L516))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L522))
 
 ### logRow
 
@@ -754,7 +762,7 @@ Open one row by the address `logOutline` or `logSearch` gave, as the logs
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L555))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L561))
 
 ### logExport
 
@@ -792,4 +800,4 @@ Send a log's runs to an OpenTelemetry backend, one trace per turn, as
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L593))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/statelog.agency#L599))

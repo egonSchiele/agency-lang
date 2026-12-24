@@ -80,7 +80,7 @@ The first time you connect, your browser opens for authorization. Tokens are sto
 ```bash
 npx @agency-lang/mcp auth github        # Authorize a server
 npx @agency-lang/mcp auth --list        # List stored tokens
-npx @agency-lang/mcp auth --revoke github  # Remove a token
+npx @agency-lang/mcp auth --revoke github  # Remove everything saved for a server
 ```
 
 ## TypeScript usage

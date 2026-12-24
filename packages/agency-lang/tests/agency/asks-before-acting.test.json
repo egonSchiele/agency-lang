@@ -56,6 +56,17 @@
       ]
     },
     {
+      "nodeName": "inputImages",
+      "description": "an input image given by address asks before it is fetched, and image data does not",
+      "input": "",
+      "expectedOutput": "[\"GET http://127.0.0.1:1/v1/a.png?q=1\",\"POST http://127.0.0.1:1/v1\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "compiling",
       "description": "compile asks about each imported file, and about nothing without imports",
       "input": "",

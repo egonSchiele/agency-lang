@@ -135,6 +135,20 @@ node addresses(): any {
   }
 }
 
+// The provider's library fetches an input image given by address. Data in
+// the program needs no fetch, so only the request itself is asked about.
+node inputImages(): any {
+  let asked: string[] = []
+  handle {
+    generateImage("make it blue", images: ["${SERVER}/a.png?q=1"], baseUrl: SERVER)
+    generateImage("make it blue", images: ["data:image/png;base64,iVBORw0KGgo="], baseUrl: SERVER)
+  } with (intr) {
+    asked.push("${intr.data.method} ${intr.data.baseUrl}")
+    return reject()
+  }
+  return asked
+}
+
 // `compile` returns the code of each file the program imports, so it asks
 // about each one. A program with no local imports has nothing to ask about.
 node compiling(): any {

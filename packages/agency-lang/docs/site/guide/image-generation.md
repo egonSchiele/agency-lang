@@ -83,8 +83,11 @@ local file path, an HTTP(S) URL, or a data URI.
 Editing a local file requires sending its contents to the provider.
 `generateImage` raises a `std::uploadImage` interrupt for each local file
 before reading or sending any image data. If you reject an upload, the
-function returns a failure without sending the request. URLs and data
-URIs do not require approval to read a local file.
+function returns a failure without sending the request.
+
+An HTTP(S) URL raises `std::http::fetch` before it is fetched, with the
+URL in `baseUrl`. A data URI raises nothing, because your program already
+holds the image.
 
 To review each upload in the terminal, save your editing program as
 `edit.agency` and run:

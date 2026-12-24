@@ -405,8 +405,9 @@ export def configureLocalModel(
   // No explicit cache dir: use the shared default (AGENCY_MODELS_DIR env,
   // else agency.json client.modelsDir, else ~/.agency-agent/models) so a CLI
   // `agency local download` and the agent reuse the same downloaded models.
-  // The person chose this model by name, with --local or /model, so its
-  // download is not asked about. Startup has no handler that could answer.
+  // The person chose this model by name, so this approves its download.
+  // `--local` runs at startup, where no other handler could answer. During a
+  // session the policy handler is consulted too, so `/model` can still ask.
   let result: Result = failure("not registered")
   handle {
     result = try registerLocalModel(value)

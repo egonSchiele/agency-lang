@@ -94,7 +94,7 @@ export type LocalImage = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L149))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L158))
 
 ## Effects
 
@@ -172,7 +172,7 @@ generateImage(
 ): Result<GeneratedImage> raises <std::uploadImage, std::http::fetch>
 ```
 
-Generate or edit an image with a hosted provider. Local input images are uploaded.
+Generate or edit an image with a hosted provider. Local input images are uploaded, and image addresses are fetched.
 
 Use a hosted image model for generation or editing. Each local input file
 requires upload approval, and a `baseUrl` requires approval to send the
@@ -282,7 +282,7 @@ Z-Image Turbo uses 1.0 with one and 0.6 without one.
 
 **Needs:** `fileRead`, `subprocess`, `env`, `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L182))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L191))
 
 ### cropImage
 
@@ -314,7 +314,7 @@ Crop an image into a new file without overwriting an existing output.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L258))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L267))
 
 ### imageSize
 
@@ -336,7 +336,7 @@ The width and height of an image in pixels.
 
 **Needs:** `fileRead`, `subprocess`, `env`, `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L292))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L301))
 
 ### pasteImages
 
@@ -367,4 +367,4 @@ contact sheet. Images keep their original sizes on a white canvas.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L314))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L323))

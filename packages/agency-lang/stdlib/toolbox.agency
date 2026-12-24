@@ -4,7 +4,6 @@ import {
   fill,
   toSource,
   typecheck,
-  compile,
   test,
   run,
   runFile,
@@ -14,6 +13,7 @@ import {
   TestReport,
   AgencyTestCase,
  } from "std::agency"
+import { _compile } from "agency-lang/stdlib-lib/agency.js"
 import { question } from "std::agent"
 import { agencyCodingAgent } from "std::agents/agency/coding"
 import { agencyReviewAgent } from "std::agents/agency/review"
@@ -968,7 +968,9 @@ def assembleTool(source: string, settings: DraftSettings): Result<ModuleFacts> {
   // draft cannot reach a raw primitive that raises no interrupt. It runs
   // first because a draft that exports the wrong name fails here, and
   // that is a problem the next draft can fix.
-  const compiled = compile(toSource(filled), settings.stagingDir, strict: true)
+  // It is `_compile` because the only file it imports is the draft the
+  // toolbox staged, so there is no read to ask about.
+  const compiled = try _compile(toSource(filled), settings.stagingDir, true)
   if (compiled is failure(compileErr)) {
     return draftProblem("${compileErr}")
   }
@@ -1016,7 +1018,7 @@ def failedCases(report: TestReport): string[] {
 }
 
 def runGeneratedTests(source: string, settings: DraftSettings): Result {
-  const generator = compile(toSource(casesProgram), settings.stagingDir)
+  const generator = try _compile(toSource(casesProgram), settings.stagingDir)
   if (generator is failure(compileErr)) {
     return failure("the test case generator did not compile: ${compileErr}")
   }

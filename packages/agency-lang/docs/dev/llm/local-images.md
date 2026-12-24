@@ -540,7 +540,8 @@ reference or a start image stays on this machine, so it raises `std::readImage` 
 
 `generateImage` accepts local paths, HTTP(S) URLs, and data URIs in its
 `images` argument. Each local file raises `std::uploadImage` before its
-contents are read or sent. URLs and data URIs do not raise this effect.
+contents are read or sent. Each URL raises `std::http::fetch`, because the
+provider library fetches it. A data URI raises nothing.
 
 `std::uploadImage` belongs to the `Network` capability set. It is separate
 from `std::readImage`, so approving `FileRead` does not authorize uploads.

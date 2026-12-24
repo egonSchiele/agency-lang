@@ -225,7 +225,8 @@ export const ipcRole = isIpcMode() ? "child" : "parent";
 
 export function ipcLog(direction: "send" | "recv", msg: any): void {
   if (!ipcDebug) return;
-  if (!defaultHost().capabilities.includes("terminal")) return;
+  const host = defaultHost();
+  if (!host.capabilities.includes("terminal")) return;
   const ts = new Date().toISOString().slice(11, 23); // HH:MM:SS.mmm
   const type = msg?.type ?? "unknown";
   let detail: string;

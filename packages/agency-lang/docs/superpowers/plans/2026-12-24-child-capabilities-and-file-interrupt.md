@@ -1,4 +1,4 @@
-# Two gaps in how Agency guards files and child processes
+# Three fixes to how Agency guards files and child processes
 
 **Status: a handoff. Nothing here is built.** It says what is wrong, how it
 was found and what to fix. Write your own short plan from it before you
@@ -14,11 +14,17 @@ branch `child-capabilities-and-file-interrupt`, made from `origin/main` at
 1. **Fix 1:** a child process gets its parent's capabilities.
 2. **Fix 2:** `file()`, `image()` and `audio()` raise an interrupt when
    they are given a path on this computer.
-3. **An audit:** find other library functions that do something an
+3. **Fix 3:** a setting for child processes, off by default. With it on, a
+   child's model calls can't send a file by its path, or reach a server the
+   parent didn't configure.
+4. **An audit:** find other library functions that do something an
    interrupt should guard, and raise none.
 
-Make Fix 1 and Fix 2 separate PRs. Neither needs the other. Bring the
-audit's list to Aditya before fixing what it finds.
+Make each fix its own PR. Fix 3 touches `file()`, so build it after Fix 2.
+Bring the audit's list to Aditya before fixing what it finds.
+
+**Perry is waiting for all three.** It keeps the buttons that run code off in
+shared chats until they are released.
 
 **`llm()` must not raise an interrupt.** That would touch thousands of files
 across several repos. It has been considered and ruled out.
@@ -196,14 +202,7 @@ llm(["x", part], ...)
 ```
 
 So Fix 2 closes the gap for ordinary code, and not for code that means to
-get round it. Perry's case is the second kind.
-
-One idea, not agreed: **a setting for child processes that refuses instead of
-asking**, off by default, beside `sandbox.unansweredChildInterrupts`. With it
-on, a child's `llm()` fails when a message holds an attachment by path that
-wasn't approved, or when the call names a server the parent didn't
-configure. It adds no interrupt and no effect, so no other file changes.
-Bring Aditya a recommendation on this. Don't build it as part of Fix 2.
+get round it. Perry's case is the second kind. Fix 3 is for that.
 
 ### Tests
 
@@ -212,6 +211,71 @@ Bring Aditya a recommendation on this. Don't build it as part of Fix 2.
 - `viewFile` and `readTextWithModel` ask once, not twice.
 - In a child with `unansweredChildInterrupts: "propagate"`, `file(path) with
   approve` still reaches the parent.
+
+## Fix 3: a child's model calls can be held to the parent's servers
+
+### The problem
+
+Perry shows a card before a button's code runs: "Noor wants to run
+summarize". The person can't tell from it that the code sends a private PDF,
+or their API key, to a server of its own. Nothing asks about either, and
+`llm()` can't.
+
+### What it should do
+
+A setting the parent makes, beside `sandbox.unansweredChildInterrupts`. **It
+refuses. It never asks,** so there is no new interrupt and no new effect, and
+no file that calls `llm()` changes. It is off by default, so no program
+changes until it turns it on.
+
+With it on, in a child:
+
+```ts
+llm("Summarize this")                                   // works
+llm(["…", file(bytes, mimeType: "application/pdf", base64: true)]) // works
+llm(["…", file("/any/private.pdf")])                    // fails
+llm(["…", { type: "file", source: { kind: "path", … } }])  // fails
+llm(["…", image("https://…")])                          // fails
+llm("hi", baseUrl: { openRouter: "https://…" })         // fails
+```
+
+- **Attachments: only ones that hold their bytes.** One that names a path or
+  an address is refused, however it was made. Code that needs a file reads it
+  with `readBinary`, which asks, and attaches the result.
+- **Servers: only the ones the child was given.** A `baseUrl` that is not
+  the parent's own for that provider is refused. A provider's standard
+  address is fine.
+- **Every way to a model is covered:** `llm`, `setLlmOptions`, `embed`,
+  `embedMany` and `generateImage`. Look for others, such as `transcribe` and
+  `speak`.
+- **`file()` and `image()` refuse a path before they ask.** Otherwise a
+  person approves a file and the call then fails.
+- **The refusal says what to do:** "This program can't send a file by its
+  path. Read it with readBinary and attach the result."
+- **A grandchild is held to it too,** and a child can't turn it off.
+
+### Where
+
+- The setting: `lib/config/config.ts`, `HOST_CONFIG_PATHS` in
+  `lib/runtime/hostConfigPaths.ts`, and `lib/runtime/configOverrides.ts`, as
+  `unansweredChildInterrupts` has. That one is what a program tells its
+  children, and is passed on by name in `lib/runtime/state/context.ts`. Read
+  how before you copy it.
+- The check: one place, as late as possible, where the message and the merged
+  settings are both known and nothing has been sent. `mergeLlmConfig` in
+  `lib/runtime/llmConfig.ts` merges the call's `baseUrl` over the defaults,
+  so the check must see the call's own part before that, or compare with the
+  parent's.
+- `embed` and `generateImage` don't go through `llm()`. Find where each picks
+  its address.
+
+### Tests
+
+- Each line of the example above, in a child with the setting on.
+- The same lines with it off: nothing changes.
+- The hand-written attachment, typed `any`.
+- A server on `127.0.0.1` receives nothing at all when a call is refused.
+- A grandchild, and a child after a pause and a resume.
 
 ## The audit: what else is missing an interrupt?
 
@@ -243,11 +307,12 @@ Some of these are meant to be silent. `which` and `checkConnection` look
 fine as they are. For each one, say **leave it**, **raise**, or **refuse in a
 child process**, and why.
 
-**The key going to any server is the most serious of these**, and `llm()`
-can't raise an interrupt. One idea to look at: send a key from the
-environment or the config only to that provider's own address, or to one the
-config names, and make a call that names another address pass its own
-`apiKey`. Check who relies on today's behavior first.
+**The key going to any server is the most serious of these.** Fix 3 closes it
+in a child whose parent turns the setting on. It stays open everywhere else.
+One idea to look at for those: send a key from the environment or the config
+only to that provider's own address, or to one the config names, and make a
+call that names another address pass its own `apiKey`. Check who relies on
+today's behavior first.
 
 ## Afterwards, in Perry
 
@@ -255,7 +320,11 @@ Not part of this work. Perry will:
 
 - take the release, and give an artifact button's host a shorter list of
   capabilities in a shared chat;
+- turn on Fix 3's setting for artifact buttons. Whether custom tools get it
+  too is a separate decision, since one may have a model server of its own;
 - add any new effect to `src/engine/effectInventory.ts`, with a rule, so no
   approval card stops an agent's work;
-- keep guests of a shared chat from pressing buttons that run code until
-  this is fixed.
+- then turn on buttons that run code in shared chats, each asking the host
+  first. The design is in Perry's repo, on the branch
+  `shared-artifacts-spec`:
+  `docs/superpowers/specs/2026-12-24-shared-artifacts-design.md`.

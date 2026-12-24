@@ -1,0 +1,21 @@
+import { ask } from "./helper.mjs"
+
+node topLevelLoop() {
+  let answers: any[] = []
+  for (name in ["a", "b", "c"]) {
+    const answer = ask(name)
+    answers.push(answer)
+  }
+  return answers
+}
+
+node loopInIf(yes: boolean) {
+  let answers: any[] = []
+  if (yes) {
+    for (name in ["a", "b", "c"]) {
+      const answer = ask(name)
+      answers.push(answer)
+    }
+  }
+  return answers
+}

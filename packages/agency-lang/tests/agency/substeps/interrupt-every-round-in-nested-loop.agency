@@ -1,0 +1,69 @@
+// Each loop asks a question in every round, and each round gets its own
+// answer. The loops sit inside another block, and the interrupt is written
+// directly in the loop body. An interrupt in a called function has a frame of
+// its own, so it would not test this.
+
+effect test::pick { name: string }
+effect test::deleteFile { name: string }
+
+let deleted: string[] = []
+
+node forInIf(yes: boolean) {
+  let answers: any[] = []
+  if (yes) {
+    for (name in ["a", "b", "c"]) {
+      const answer = interrupt test::pick("pick ${name}", { name: name })
+      answers.push(answer)
+    }
+  }
+  return answers
+}
+
+node whileInIf(yes: boolean) {
+  let answers: any[] = []
+  let i = 0
+  if (yes) {
+    while (i < 3) {
+      const answer = interrupt test::pick("pick ${i}", { name: "${i}" })
+      answers.push(answer)
+      i += 1
+    }
+  }
+  return answers
+}
+
+node forInFor() {
+  let answers: any[] = []
+  for (outer in ["x", "y"]) {
+    for (inner in ["1", "2"]) {
+      const answer = interrupt test::pick("pick ${outer}${inner}", { name: inner })
+      answers.push(answer)
+    }
+  }
+  return answers
+}
+
+node forInThread() {
+  let answers: any[] = []
+  thread {
+    for (name in ["a", "b", "c"]) {
+      const answer = interrupt test::pick("pick ${name}", { name: name })
+      answers.push(answer)
+    }
+  }
+  return answers
+}
+
+def deleteAll(names: string[]) {
+  if (names.length > 0) {
+    for (name in names) {
+      raise test::deleteFile("delete ${name}", { name: name })
+      deleted.push(name)
+    }
+  }
+}
+
+node rejectInSecondRound() {
+  deleteAll(["a.txt", "b.txt", "c.txt"])
+  return deleted
+}

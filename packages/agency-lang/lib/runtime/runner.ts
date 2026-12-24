@@ -1031,7 +1031,13 @@ export class Runner {
     this.frame.clearLocalsWithPrefix(`__substep_${pathPrefix}`);
     this.frame.clearLocalsWithPrefix(`__condbranch_${pathPrefix}`);
     this.frame.clearLocalsWithPrefix(`__iteration_${pathPrefix}`);
-    this.frame.clearLocalsWithPrefix(`__interruptId_${pathPrefix}`);
+    // An interrupt id left behind would hand this round's answer to the next
+    // round without asking. The id is saved under one of two names. An
+    // `interrupt` statement uses the path joined with underscores, because
+    // the generated code writes it as a property name (`__self.<name>`).
+    // `agency.interrupt()` in TypeScript uses the dotted path.
+    this.frame.clearLocalsWithPrefix(`__interruptId_${pathPrefix.replaceAll(".", "_")}`);
+    this.frame.clearLocalsWithPrefix(`__interrupt_${pathPrefix}`);
     // A thread id names a conversation, so clearing a sibling's would reopen
     // it as a new one. Every key inside the loop starts with `<path>.`, and
     // that dot keeps `__thread_1.` from matching step 10's `__thread_10`.

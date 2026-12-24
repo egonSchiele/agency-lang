@@ -30,6 +30,8 @@ import { hasInterrupts } from "./interrupts.js";
 import { exitProcess, exitProcessNow } from "./exitProcess.js";
 import { setRuntimeConfigOverrides } from "./configOverrides.js";
 import { setSubprocessRunInfo } from "./subprocessRunInfo.js";
+import { limitDefaultHost } from "../host/node/default.node.js";
+import { redactionMarks } from "./childRedactions.js";
 
 let ipcPayloadLimit = Infinity;
 
@@ -210,7 +212,10 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
     underPolicy: msg.underPolicy ?? false,
     sendLog: msg.sendLog ?? false,
     hostFunctions: msg.hostFunctions ?? [],
+    redactions: msg.type === "run" ? redactionMarks(msg.args, msg.redactions ?? []) : [],
   });
+  // Also before the import: the compiled module builds its host as it loads.
+  limitDefaultHost({ capabilities: msg.capabilities, sandbox: msg.sandbox });
 
   try {
     const scriptUrl = pathToFileURL(msg.scriptPath).href;

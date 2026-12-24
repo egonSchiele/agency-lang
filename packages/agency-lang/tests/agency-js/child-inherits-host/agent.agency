@@ -1,0 +1,21 @@
+import { runFile } from "std::agency"
+import { redact } from "std::tag"
+
+export node runChild(filename: string, args: Record<string, any>) {
+  return runFile(".", filename, "main", args)
+}
+
+// Passes a marked string, a marked object, and a string that holds a marked
+// one. The child's log must hold none of them.
+export node runWithSecrets() {
+  const token = "token-abc-123"
+  const account = { number: "account-456" }
+  redact(token)
+  redact(account, "[ACCOUNT]")
+  return runFile(".", "echo.agency", "main", {
+    token: token,
+    account: account,
+    note: "the token is ${token}",
+    plain: "plain-789"
+  })
+}

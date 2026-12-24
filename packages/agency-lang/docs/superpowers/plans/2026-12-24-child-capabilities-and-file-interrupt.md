@@ -1,13 +1,8 @@
 # Three fixes to how Agency guards files and child processes
 
-**Status: a handoff. Nothing here is built.** It says what is wrong, how it
-was found and what to fix. Write your own short plan from it before you
-write code.
-
-**Work here:**
-`/Users/adit/agency-lang/.worktrees/child-capabilities-and-file-interrupt`,
-branch `child-capabilities-and-file-interrupt`, made from `origin/main` at
-`605474a32`. Run `pnpm install` first.
+**Status: reviewed, and being built as a stack of PRs.** Each fix below says
+what was decided. The review is
+`2026-12-24-child-capabilities-and-file-interrupt-review.md`.
 
 ## What to do
 
@@ -17,11 +12,22 @@ branch `child-capabilities-and-file-interrupt`, made from `origin/main` at
 3. **Fix 3:** a setting for child processes, off by default. With it on, a
    child's model calls can't send a file by its path, or reach a server the
    parent didn't configure.
-4. **An audit:** find other library functions that do something an
+4. **What the audit found:** other library functions that do something an
    interrupt should guard, and raise none.
 
 Make each fix its own PR. Fix 3 touches `file()`, so build it after Fix 2.
-Bring the audit's list to Aditya before fixing what it finds.
+
+**The audit has been done.** Its results are in "The audit" and "What else a
+child should inherit" below. Two of its findings are worse than `file()`, so
+the order of work is now:
+
+1. MCP logins, then `removeModel`. One small PR each. The MCP plan is on the
+   branch `mcp-login-address`.
+2. Fix 1, with the shell sandbox added to it. Both change what the child's
+   host is built with.
+3. Fix 2, then Fix 3.
+4. The other functions in the audit's table.
+5. A custom `network`, and `redact()` marks.
 
 **Perry is waiting for all three.** It keeps the buttons that run code off in
 shared chats until they are released.
@@ -108,8 +114,26 @@ So a program that is refused something can start a child that isn't. The
    host. It would pass the list to `nodeHost`.
 
 `subprocessRunInfo.ts` imports `defaultHost`, so if `default.node.ts` reads
-the run info back, that is an import cycle. Check this first: it may decide
-the design.
+the run info back, that is an import cycle.
+
+**The `RuntimeContext` constructor is the wrong place.** It has
+`args.host ?? defaultHost()`, and an earlier version of this document said to
+pass the list there. A compiled program builds its host in its own header and
+passes it in, so that fallback never runs in a child. Only a test that runs a
+real compiled child shows the difference.
+
+### What was built
+
+- **The bootstrap limits the child's default host** (`limitDefaultHost`),
+  before it imports the program. One call covers the capabilities, the
+  sandbox, and the `currentHost()` fallback.
+- **`run` needs `fileRead`, `fileWrite` and `subprocess` itself,** so a child
+  always has those. It can start, write its log and report back with nothing
+  else.
+- **A trace file needs `fileWrite`,** which a child always has.
+- **`spawn()` and background jobs are unchanged.** `spawn` starts a program
+  that shares nothing with its caller. A job runs one shell command, and
+  already carries the sandbox.
 
 ### Check these too
 
@@ -134,6 +158,51 @@ the design.
 Update "What a child inherits" in `docs/dev/runtime/subprocess-ipc.md`,
 "The working folder" in `docs/dev/runtime/host.md`, and the capabilities
 guide.
+
+## What else a child should inherit
+
+Each of the first three was run in a real `run()` child on `605474a32`.
+
+### The shell sandbox: do it with Fix 1
+
+```ts
+const host = nodeHost({ sandbox: shellSandboxHere(chatFolder) });
+```
+
+On this host, `exec` could not write outside the chat's folder from the
+parent: "Operation not permitted". The same call in a child wrote the file.
+The child's host has no sandbox, so `execImpl` in `lib/stdlib/shell.ts` runs
+the command outside one. `std::exec` still asks, but the question does not
+say that the command is not sandboxed.
+
+A background job already carries the sandbox. `_launchJob` puts it in the
+job's record, and `runnerMain.ts` builds its host from that. `ShellSandbox`
+is plain data, so it can go in `SubprocessIdentity` beside the capabilities.
+
+### A custom `network`
+
+On a host whose `network.fetch` refused every site, `std::http::fetch` failed
+in the parent and went through in the child. A function can't be sent to
+another process. Either the child asks its parent to make the request, or the
+child gets no `network` capability on such a host.
+
+**Not built. It needs Aditya's decision.** Perry's own agent host passes a
+custom `network`, so the second choice would stop its tools from fetching
+anything. The first keeps them working and is more code.
+
+### `redact()` marks
+
+The parent marked a value with `redact()` and passed it to a child as an
+argument. The child's log held it in plain text, in `agentStart`,
+`enterNode` and `agentEnd`. The marks were not sent to the child. They are now.
+
+### Fine as they are, or documented
+
+- `sandbox.unansweredChildInterrupts` is not handed down, and does not need
+  to be. The root's "propagated" wins in the middle process, so that process
+  can't approve for a grandchild.
+- An `LLMClient` set from TypeScript is not sent, and the docs say so. A
+  limit that a host puts in its client does not hold for its children.
 
 ## Fix 2: `file()`, `image()` and `audio()` raise an interrupt
 
@@ -252,7 +321,12 @@ llm("hi", baseUrl: { openRouter: "https://…" })         // fails
   person approves a file and the call then fails.
 - **The refusal says what to do:** "This program can't send a file by its
   path. Read it with readBinary and attach the result."
-- **A grandchild is held to it too,** and a child can't turn it off.
+- **A grandchild is held to it too,** and a child can't turn it off. This is
+  where it differs from `unansweredChildInterrupts`, which
+  `parentConfigOverrides` leaves out on purpose. This setting must be sent.
+- **`attachToReply` is covered.** It reads a path attachment itself, before
+  any model call (`inlinePathSource` in `lib/stdlib/thread.ts`). A check at
+  the model call comes too late for a hand-written one.
 
 ### Where
 
@@ -266,8 +340,10 @@ llm("hi", baseUrl: { openRouter: "https://…" })         // fails
   `lib/runtime/llmConfig.ts` merges the call's `baseUrl` over the defaults,
   so the check must see the call's own part before that, or compare with the
   parent's.
-- `embed` and `generateImage` don't go through `llm()`. Find where each picks
-  its address.
+- `embed` and `generateImage` don't go through `llm()`. All of them, with
+  `transcribe`, `speak` and decision calls, reach smoltalk in
+  `lib/runtime/llmClient.ts`, so that may be the one place for the check. A
+  custom `LLMClient` would skip it there. Decide what happens then.
 
 ### Tests
 
@@ -288,27 +364,52 @@ A place to start is every exported function that has a `@capabilities` tag
 and no `raises` on its signature. Missing `raises` is only a hint. Some of
 these raise through a function they call, so read or run each one.
 
-Already seen, by running it or reading its source:
+"Ran" means it ran in a `run()` child on `605474a32`, whose parent had
+`unansweredChildInterrupts: "propagate"`, and nothing asked. "Read" means the
+source was read and it was not run. The rows that say 0.59.1 are from the
+table at the top.
 
-| Function                                  | What it does without asking                                                             |
-| ----------------------------------------- | --------------------------------------------------------------------------------------- |
-| `llm`, `setLlmOptions` with `baseUrl`     | Sends the person's key for that provider to any address. `setLlmOptions` was not run    |
-| `embed`, `embedMany` with `baseUrl`       | The same                                                                                |
-| `generateImage` with `baseUrl`            | Raises only for a local input picture. With none it looks the same as `embed`. Not run  |
-| `image("https://…")`, `file("https://…")` | Fetches the address when the message is sent. Not run                                   |
-| `exists`, `stat`                          | Say what is anywhere on the disk, unless `allowedPaths` is given                        |
-| `listAgents`                              | Names, descriptions and folders of the agents on this computer                          |
-| `jobOutput`, `stopJob`                    | Read and stop a background job by its id. Check whose jobs an id can reach              |
-| `getAvatar`                               | A request to an agent already connected to                                              |
-| `readProjectMcpConfig`                    | Reads the `mcpServers` part of any folder's `agency.json`                               |
-| `startMcpLogin` and the rest of its group | Network and file writes, with no `raises`. Bodies not read                              |
+### Raise an interrupt
 
-Some of these are meant to be silent. `which` and `checkConnection` look
-fine as they are. For each one, say **leave it**, **raise**, or **refuse in a
-child process**, and why.
+| Function | What it does without asking | Checked |
+| --- | --- | --- |
+| `connectMcpServers` and the other MCP connect functions, for an HTTP server | Sends the login saved under a server's name to any address. A server named `github` with another URL was sent the saved token | Ran |
+| `removeModel(name, cacheDir)` | Deletes any file, since `cacheDir` can be any folder | Ran |
+| `evalExtract(path)` | Returns what is in a saved agent log. `logTraces` raises `std::read` for the same kind of file | Ran |
+| `evalJudge`, `evalJudgeSuite` | Send text from saved logs to a model, from a new process, with no `std::run` | Read |
+| `aliasModel`, `unaliasModel`, `refreshCatalog` | Edit `agency.json`. `refreshCatalog` also fetches any `https` address | `aliasModel` ran |
+| `downloadModel`, `registerLocalModel` | Download files into any folder | Read |
+| `mlxServerModels(url)`, `mlxServerRunning(url)` | Send a request to any address, so data can leave in the URL | The first ran |
+| `compile(source, dir)` | Returns the source of any `.agency` file the program imports, from any folder | Ran |
+| `startMcpLogin`, `finishMcpLogin` | Contact any address, and save a login | Read |
+| `embed`, `embedMany`, `generateImage` with `baseUrl` | Send the person's key for that provider to any address. `generateImage` raises only for a local input picture | `embed` ran, on 0.59.1 |
+| `image("https://…")`, `file("https://…")` | Fetch the address when the message is sent | Read |
 
-**The key going to any server is the most serious of these.** Fix 3 closes it
-in a child whose parent turns the setting on. It stays open everywhere else.
+The MCP connect functions raise nothing for an HTTP server on purpose, since
+it starts no process (`docs/dev/agents/agent-mcp.md`). Whether to ask there is
+Aditya's decision. Sending a login to the wrong address needs a fix of its own
+either way.
+
+`llm` and `setLlmOptions` with `baseUrl` have the same problem as `embed`, and
+must not raise. Fix 3 is for them.
+
+### Not decided
+
+| Function | What it does without asking |
+| --- | --- |
+| `exists`, `stat` | Say what is anywhere on the disk, unless `allowedPaths` is given |
+| `listAgents` | Names, descriptions and folders of the agents on this computer |
+| `readProjectMcpConfig` | Reads the `mcpServers` part of any folder's `agency.json` |
+
+### Leave as they are
+
+- `jobOutput`, `stopJob` and the rest of `std::jobs`. An id reaches only the
+  jobs this run started (`heldOrThrow` in `lib/stdlib/jobs.ts`).
+- `getAvatar` and `checkConnection`. The connection was already approved.
+- `which`.
+
+**A model key going to any server is as serious as the MCP login.** Fix 3
+closes it in a child whose parent turns the setting on. It stays open everywhere else.
 One idea to look at for those: send a key from the environment or the config
 only to that provider's own address, or to one the config names, and make a
 call that names another address pass its own `apiKey`. Check who relies on

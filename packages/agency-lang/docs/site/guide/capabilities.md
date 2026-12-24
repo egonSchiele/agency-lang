@@ -41,6 +41,16 @@ The tag does two things:
 
   A model that called the function as a tool sees the same text, and the last sentence tells it that another call will not help.
 
+A program can be given fewer capabilities than its platform has. In TypeScript, pass a host with a shorter list:
+
+```ts
+import { nodeHost } from "agency-lang/runtime";
+
+await main({ host: nodeHost({ capabilities: ["fileRead", "fileWrite", "subprocess"] }) });
+```
+
+Here `llm()` is refused, and so is any request over the network. Code that this program runs in a child process, with `run` or `runFile`, has the same list, so it can't get around it.
+
 Capabilities add to handlers and policies and replace neither:
 
 | | Effects, policies, handlers | Capabilities |

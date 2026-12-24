@@ -11,7 +11,8 @@
  */
 
 import { defaultHost } from "#default-host";
-import type { Host, HostInterrupt } from "../host/host.js";
+import type { Capability, Host, HostInterrupt, ShellSandbox } from "../host/host.js";
+import type { ArgRedaction, RedactionMark } from "./childRedactions.js";
 import type { RootLog } from "../statelogClient.js";
 import type { TrustedModules } from "../compiler/trustedModules.js";
 
@@ -48,6 +49,9 @@ export type SubprocessRunInfo = {
    * asking the parent. Absent at the root. See
    * docs/dev/language/expected-functions.md. */
   hostFunctions?: ProvidedHostFunction[];
+  /** The parts of this process's arguments the parent marked with
+   * `redact()`. A fresh run marks them again before it logs anything. */
+  redactions?: RedactionMark[];
 };
 
 /** A host function as a parent describes it to a child: the name, and the
@@ -82,6 +86,14 @@ export type SubprocessIdentity = {
   /** What the parent's run provides (`providedHostFunctions`). Rebuilt
    *  from the parent on every segment, run and resume alike. */
   hostFunctions?: ProvidedHostFunction[];
+  /** What the parent's host may do. The child's own host gets the same
+   *  list, so a program refused something can't start a child that isn't.
+   *  Rebuilt from the parent on every segment, like `hostFunctions`. */
+  capabilities?: Capability[];
+  /** The parent host's shell sandbox, or null when it has none. */
+  sandbox?: ShellSandbox | null;
+  /** Which arguments the parent marked with `redact()`. */
+  redactions?: ArgRedaction[];
 };
 
 /** Whether this process is a forked Agency subprocess (AGENCY_IPC=1 is set
@@ -111,7 +123,7 @@ export function ipcChildDebug(line: string, client: RootLog | undefined): void {
     }
   }
   const host = defaultHost();
-  if (host.settings.read("AGENCY_IPC_DEBUG") !== "1") {
+  if (host.settings.read("AGENCY_IPC_DEBUG") !== "1" || !host.capabilities.includes("terminal")) {
     return;
   }
   const ts = new Date().toISOString().slice(11, 23);

@@ -10,7 +10,7 @@ import path from "path";
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { fork } from "child_process";
-import { requireCapabilities, type Host } from "../host/host.js";
+import { requireCapabilities, shellSandboxOf, type Host } from "../host/host.js";
 import { agencyHomeDir } from "./agencyHome.js";
 import type { ForkOptions } from "child_process";
 import { rmSync, writeFileSync, mkdirSync, lstatSync, symlinkSync, unlinkSync } from "fs";
@@ -20,6 +20,7 @@ import { effectiveTrustedModules, type TrustedModules } from "../compiler/truste
 import { logReceivers } from "./logReceivers.js";
 import { isUnderPolicy } from "./underPolicy.js";
 import { providedHostFunctions } from "./hostFunctions.js";
+import { argRedactions } from "./childRedactions.js";
 import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
 import { stopChild } from "./stopChild.js";
 import { rootBudgetWatches, type RootBudgetWatch } from "./rootBudget.js";
@@ -1526,6 +1527,9 @@ async function invokeSubprocess(args: {
         underPolicy: isUnderPolicy(args.branchRun),
         sendLog: logReceivers(args.ctx).length > 0,
         hostFunctions: providedHostFunctions(args.ctx),
+        capabilities: args.ctx.host.capabilities,
+        sandbox: shellSandboxOf(args.ctx.host),
+        redactions: argRedactions(args.nodeArgs, args.branchRun.globals),
       },
     });
     const outcome = await runSubprocessSession({
@@ -1724,7 +1728,8 @@ export async function _runFor(
               nodeArgs: args,
               limits,
               configOverrides: mergedConfigOverrides,
-              // The child gets a default host of its own, whose folder is
+              // The child builds a default host of its own, held to this
+              // host's capabilities and sandbox (`limitDefaultHost`). Its folder is
               // the one its process starts in. So it is started in this
               // run's folder, or in the folder the caller named, measured
               // from this run's folder. That keeps `cwd()` and a policy's

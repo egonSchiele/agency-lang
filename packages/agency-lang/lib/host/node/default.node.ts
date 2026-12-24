@@ -15,7 +15,7 @@ import {
 } from "../../runtime/capabilityLog.js";
 import { fetchMock } from "../../runtime/fetchMock.js";
 import { nodeHost, type NodeHostOptions } from "./nodeHost.js";
-import type { Host, HostNetwork } from "../host.js";
+import type { Capability, Host, HostNetwork, ShellSandbox } from "../host.js";
 
 let mockNetwork: HostNetwork | null | undefined;
 
@@ -36,8 +36,37 @@ function fetchMockNetwork(): HostNetwork | null {
   return mockNetwork;
 }
 
+/** What the host that started this process may do, for a process that is a
+ *  `run()` child. */
+export type HostLimits = {
+  capabilities?: Capability[];
+  sandbox?: ShellSandbox | null;
+};
+
+let limits: HostLimits = {};
+
+/**
+ * Hold every default host this process builds from now on to `next`. The
+ * child process of a `run()` calls it once, before it loads the program, so
+ * the program's host can do no more than its parent's. See "What a child
+ * inherits" in docs/dev/runtime/subprocess-ipc.md.
+ */
+export function limitDefaultHost(next: HostLimits): void {
+  limits = next;
+}
+
 export function defaultHost(): Host {
   const options: NodeHostOptions = {};
+  if (limits.capabilities !== undefined) {
+    options.capabilities = limits.capabilities;
+  }
+  if (limits.sandbox != null) {
+    options.sandbox = limits.sandbox;
+    // The parent found that this computer can apply it. Asking again could
+    // answer no for a passing reason, and the commands would then run
+    // outside the sandbox. This way they fail instead.
+    options.sandboxProbe = () => true;
+  }
   // Require exactly "1", not any truthy string. AGENCY_FAKE_CLOCK=0 must
   // disable, not enable — a non-empty "0" is truthy and would surprise. The
   // test runner sets the variable per test case (see lib/cli/util.ts).

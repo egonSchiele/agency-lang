@@ -55,6 +55,8 @@ def callApi(apiKey: string) {
 
 Four limits to know:
 
+- **Child processes.** When you pass a redacted value to a program you start with `run` or
+  `runFile`, it stays redacted in that program's logs.
 - **Whole-value only.** A secret is redacted only when it appears as a logged value
   on its own. A secret concatenated into a larger logged string (for example a
   URL query parameter) is *not* redacted.

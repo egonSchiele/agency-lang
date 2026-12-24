@@ -1,0 +1,10 @@
+// A child that runs the tool in a child of its own.
+import { runFile } from "std::agency"
+
+export node main(what: string, path: string) {
+  const ran = runFile(".", "tool.agency", "main", { what: what, path: path }) with approve
+  if (ran is failure(err)) {
+    return "the tool failed: ${err}"
+  }
+  return ran.value.data
+}

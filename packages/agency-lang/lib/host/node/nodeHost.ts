@@ -65,7 +65,8 @@ export type NodeHostOptions = {
   /** Called with each site the sandbox's proxy refused, once a sandboxed
    *  command that tried it has ended. For a front-end to show. */
   onSandboxBlocked?: (site: string) => void;
-  /** Test-only: stands in for `canApplyProfile`. */
+  /** Stands in for `canApplyProfile`: for a test, and for a child process
+   *  whose parent has already asked. */
   sandboxProbe?: () => boolean;
 };
 

@@ -175,7 +175,7 @@ export class GlobalStore {
    * The marker string to substitute for a redacted value in state logs — the
    * custom label if one was given, otherwise the default — or `undefined` when
    * the value is not redacted. The redact tag is read only here and in
-   * `redactContainedStrings`; both statelog serialization paths call these
+   * `redactedStringsIn`; both statelog serialization paths call these
    * rather than comparing against one constant.
    */
   redactionReplacement(value: unknown): string | undefined {
@@ -195,27 +195,30 @@ export class GlobalStore {
    * `undefined` when the text contains no redacted string.
    */
   redactContainedStrings(text: string): string | undefined {
+    const secrets = this.redactedStringsIn(text);
+    if (secrets.length === 0) return undefined;
+    let out = text;
+    for (const { value, label } of secrets) {
+      // split/join, not replaceAll: the marker must be inserted literally
+      // even if it ever contains replacement-pattern characters like `$`.
+      out = out.split(value).join(label);
+    }
+    return out;
+  }
+
+  /** The redacted strings that appear in `text`, longest first, each with the
+   *  marker that replaces it. */
+  redactedStringsIn(text: string): { value: string; label: string }[] {
     const map = this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY);
-    if (!(map instanceof Map)) return undefined;
-    const secrets: [string, string][] = [];
+    if (!(map instanceof Map)) return [];
+    const secrets: { value: string; label: string }[] = [];
     for (const [key, record] of map) {
-      if (typeof key !== "string" || key.length === 0) continue;
+      if (typeof key !== "string" || key.length === 0 || !text.includes(key)) continue;
       const tag = (record as Record<string, unknown>)[GlobalStore.REDACT_TAG];
       if (tag !== true && typeof tag !== "string") continue;
-      secrets.push([key, tag === true ? REDACTED : tag]);
+      secrets.push({ value: key, label: tag === true ? REDACTED : tag });
     }
-    secrets.sort(([a], [b]) => b.length - a.length);
-    let out = text;
-    let changed = false;
-    for (const [secret, marker] of secrets) {
-      if (out.includes(secret)) {
-        // split/join, not replaceAll: the marker must be inserted literally
-        // even if it ever contains replacement-pattern characters like `$`.
-        out = out.split(secret).join(marker);
-        changed = true;
-      }
-    }
-    return changed ? out : undefined;
+    return secrets.sort((a, b) => b.value.length - a.value.length);
   }
 
   /**

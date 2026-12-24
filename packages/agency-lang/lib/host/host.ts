@@ -508,7 +508,8 @@ export type HostFunctions = Record<string, HostFunction>;
 export type Host = {
   /** Names the host in error messages: "node", "browser", "memory". */
   name: string;
-  /** What this host has. Only `requireCapabilities` reads it. */
+  /** What this host has. `requireCapabilities` checks against it, and a
+   *  `run()` child is given the same list. */
   capabilities: Capability[];
   /** See `MakeHostArgs.onCallable`. Absent on every host but the test
    *  runner's. */

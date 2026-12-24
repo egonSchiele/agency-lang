@@ -2,8 +2,8 @@
   their status, and a screen for each one to log in, log out, reconnect, or
   see its tools. The list comes from the config each time the menu opens, and
   the status comes from the @agency-lang/mcp package. Opening the menu
-  connects a server added to the config since startup, asking first for a
-  stdio server, and disconnects one that was removed. */
+  connects a server added to the config since startup, asking first,
+  and disconnects one that was removed. */
 
 import {
   McpServerState,

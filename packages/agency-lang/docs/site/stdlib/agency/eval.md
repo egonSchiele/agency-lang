@@ -7,6 +7,7 @@ description: "Extract run records and compare agent responses with LLM judges."
 
 Inspect saved statelog traces, compare two responses against a goal, or
   compare two whole run directories. Use the CLI to run evaluation suites.
+  Each saved log or run directory raises `std::read` before it is read.
 
   ## Extract and judge eval records
 
@@ -50,7 +51,7 @@ export type EvalValue = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L51))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L60))
 
 ### EvalRecord
 
@@ -73,7 +74,7 @@ export type EvalRecord = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L58))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L67))
 
 ### PairwiseVerdictInput
 
@@ -85,7 +86,7 @@ export type PairwiseVerdictInput = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L94))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L108))
 
 ### PairwiseVerdict
 
@@ -101,7 +102,7 @@ export type PairwiseVerdict = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L100))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L114))
 
 ### JudgeAggregationPolicy
 
@@ -114,7 +115,7 @@ export type JudgeAggregationPolicy = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L132))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L153))
 
 ### VerdictSide
 
@@ -128,7 +129,7 @@ export type VerdictSide = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L139))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L160))
 
 ### JudgeSample
 
@@ -141,7 +142,7 @@ export type JudgeSample = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L147))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L168))
 
 ### InputVerdict
 
@@ -158,7 +159,7 @@ export type InputVerdict = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L154))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L175))
 
 ### SuiteVerdict
 
@@ -175,14 +176,28 @@ export type SuiteVerdict = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L165))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L186))
+
+## Effects
+
+### std::read
+
+```ts
+@alwaysUnder(dir)
+effect std::read {
+  dir: string;
+  filename: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L55))
 
 ## Functions
 
 ### evalExtract
 
 ```ts
-evalExtract(statelogPath: string): EvalRecord
+evalExtract(statelogPath: string): EvalRecord raises <std::read>
 ```
 
 Read a structured evaluation record from a statelog trace.
@@ -199,9 +214,11 @@ Read one trace as a normalized record for analysis. The record is
 
 **Returns:** [EvalRecord](#evalrecord)
 
+**Throws:** `std::read`
+
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L81))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L90))
 
 ### evalJudge
 
@@ -210,7 +227,7 @@ evalJudge(
   goal: string,
   recordPathA: string,
   recordPathB: string,
-): PairwiseVerdict
+): PairwiseVerdict raises <std::read>
 ```
 
 Compare two saved agent responses against a grading goal.
@@ -230,9 +247,11 @@ Runs the bundled pairwise judge, making an LLM call for each comparison.
 
 **Returns:** [PairwiseVerdict](#pairwiseverdict)
 
+**Throws:** `std::read`
+
 **Needs:** `fileRead`, `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L117))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L131))
 
 ### evalJudgeSuite
 
@@ -244,7 +263,7 @@ evalJudgeSuite(
   confidenceThreshold: number = 50,
   marginThreshold: number = 0,
   positionBias: "swap" | "none" = "swap",
-): SuiteVerdict
+): SuiteVerdict raises <std::read>
 ```
 
 Compare two evaluation run directories and aggregate their per-test verdicts.
@@ -271,6 +290,8 @@ Compares matching test IDs across two run directories. Goals and test
 
 **Returns:** [SuiteVerdict](#suiteverdict)
 
+**Throws:** `std::read`
+
 **Needs:** `fileRead`, `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L187))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/eval.agency#L208))

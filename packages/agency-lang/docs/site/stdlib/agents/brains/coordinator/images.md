@@ -42,7 +42,7 @@ Generate an image from a text prompt and save it to `path`. To MODIFY
 
 **Returns:** `string`
 
-**Throws:** `std::uploadImage`, `std::writeBinary`
+**Throws:** `std::http::fetch`, `std::uploadImage`, `std::writeBinary`
 
 **Needs:** `fileRead`, `llm`, `fileWrite`
 

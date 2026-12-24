@@ -1,6 +1,6 @@
-import { connectMcpServers, reconnectMcpServer } from "std::mcp"
+import { connectMcpServers, reconnectMcpServer, startMcpLogin } from "std::mcp"
 
-// Starting a stdio server raises mcp::connect with its name, command line,
+// Connecting to a server raises mcp::connect with its name, command line,
 // and environment.
 node stdioServerRaisesConnect(): string {
   let seen = ""
@@ -52,9 +52,9 @@ node rejectedServerIsFailed(): string {
   return "${states[0].status}: ${states[0].message}"
 }
 
-// An HTTP server starts no process, so it raises nothing.
-node httpServerRaisesNothing(): number {
-  let asked = 0
+// An HTTP server is asked about by its address, which gets the saved login.
+node httpServerShowsItsAddress(): string {
+  let seen = ""
   handle {
     connectMcpServers(
       {
@@ -65,10 +65,25 @@ node httpServerRaisesNothing(): number {
       },
     )
   } with (intr) {
-    asked = asked + 1
+    seen = "${intr.effect}:${intr.data.server}:${intr.data.url}:${intr.data.command}:${intr.data.env}"
     return reject()
   }
-  return asked
+  return seen
+}
+
+// A login contacts the server, so it asks too.
+node loginAsksFirst(): string {
+  const started = startMcpLogin({
+    remote: {
+      type: "http",
+      url: "https://remote.example/mcp",
+      auth: "oauth"
+    }
+  }, "remote") with reject
+  if (started is failure(why)) {
+    return why
+  }
+  return "started"
 }
 
 // Reconnecting a stdio server asks again.

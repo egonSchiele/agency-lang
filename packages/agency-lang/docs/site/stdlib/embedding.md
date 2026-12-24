@@ -36,6 +36,9 @@ pick another one. The provider is derived from the model name, or you
 can set `provider` yourself. Ollama works as a local provider. Only
 compare vectors that came from the same model.
 
+A call with a `baseUrl` raises `std::http::fetch` first, because the text and
+the API key for that provider go to the address given.
+
 ## Types
 
 ### Embedding
@@ -50,7 +53,7 @@ export type Embedding = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L38))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L45))
 
 ### Embeddings
 
@@ -64,7 +67,24 @@ export type Embeddings = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L44))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L51))
+
+## Effects
+
+### std::http::fetch
+
+```ts
+@always(method, baseUrl)
+effect std::http::fetch {
+  baseUrl: string;
+  path: string;
+  method: string;
+  scheme: string;
+  network: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L42))
 
 ## Functions
 
@@ -78,7 +98,7 @@ embed(
   dimensions: number = 0,
   apiKey: string = "",
   baseUrl: string = "",
-): Result<Embedding>
+): Result<Embedding> raises <std::http::fetch>
 ```
 
 Turn one piece of text into an embedding vector.
@@ -96,9 +116,11 @@ Turn one piece of text into an embedding vector.
 
 **Returns:** `Result<Embedding>`
 
+**Throws:** `std::http::fetch`
+
 **Needs:** `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L50))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L57))
 
 ### embedMany
 
@@ -110,7 +132,7 @@ embedMany(
   dimensions: number = 0,
   apiKey: string = "",
   baseUrl: string = "",
-): Result<Embeddings>
+): Result<Embeddings> raises <std::http::fetch>
 ```
 
 Turn a list of texts into embedding vectors in one call, one vector per text in the same order.
@@ -128,9 +150,11 @@ Turn a list of texts into embedding vectors in one call, one vector per text in 
 
 **Returns:** `Result<Embeddings>`
 
+**Throws:** `std::http::fetch`
+
 **Needs:** `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L75))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L92))
 
 ### cosineSimilarity
 
@@ -150,4 +174,4 @@ Compare equal-length, nonzero vectors from the same embedding model.
 
 **Returns:** `Result<number>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L95))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/embedding.agency#L122))

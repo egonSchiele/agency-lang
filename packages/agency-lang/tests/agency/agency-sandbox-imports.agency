@@ -39,7 +39,7 @@ export node compileWithLocalImportAndRun(): string {
   const dir = "./.sandbox-imports-compile"
   mkdir(dir) with approve
   write(join(dir, "helper.agency"), HELPER) with approve
-  const compiled = compile(MAIN_SOURCE, dir)
+  const compiled = compile(MAIN_SOURCE, dir) with approve
   if (compiled is failure(err)) {
     return "compile failed:${err}"
   }

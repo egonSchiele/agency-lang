@@ -35,10 +35,10 @@ import { keys } from "std::object"
   login and raises `mcp::logout`. These functions need `@agency-lang/mcp`
   0.0.7 or newer; `mcpPackageProblem` says when the installed one is older.
 
-  Every function that can start a stdio server's command raises `mcp::connect`
-  with the server's name, command line, and environment first. A server that
-  is not approved is not started. HTTP servers start no process and raise
-  nothing.
+  Every function that connects a server raises `mcp::connect` first. For a
+  stdio server it shows the command line and environment. For an HTTP server
+  it shows the address, which receives the login or headers in the config. A
+  server that is not approved is not started and not contacted.
 
   ```ts
   import { readProjectMcpConfig, loadMcpToolsWithStatus } from "std::mcp"
@@ -65,49 +65,58 @@ effect mcp::call {
   args: Record<string, any>
 }
 
-// Raised before a stdio server's command starts. An HTTP server starts no
-// process, so it raises nothing. `command` quotes any word with a space or a
-// quote in it. `env` is the server's environment as sorted KEY=value words,
-// or "" when it has none. An always-approve rule pins all three, because a
-// variable such as NODE_OPTIONS can change what the same command runs.
-@always(server, command, env)
+// Raised before a stdio server's command starts, and before an HTTP server
+// is contacted. A stdio server has a `command`, which quotes any word with a
+// space or a quote in it, and an `env`: its environment as sorted KEY=value
+// words, or "" when it has none. An HTTP server has a `url`. A field the
+// server has no use for is "". An always-approve rule pins all four: a
+// variable such as NODE_OPTIONS can change what the same command runs, and
+// the same name with another address is another server.
+@always(server, command, env, url)
 effect mcp::connect {
   server: string,
   command: string,
-  env: string
+  env: string,
+  url: string
 }
 
-// The message a server gets when starting it was not approved.
-static const NOT_APPROVED = "starting it was not approved"
+// The message a server gets when connecting to it was not approved.
+static const NOT_APPROVED = "connecting to it was not approved"
 
-// The servers whose start was approved, and the names of the ones refused.
-type StartApproval = {
+// The servers whose connection was approved, and the names of the ones refused.
+type ConnectApproval = {
   approved: Record<string, any>;
   refused: string[]
 }
 
-// Ask before a stdio server's command starts. Succeeds with no question for
-// an HTTP server.
-def approveStart(name: string, config: Record<string, any>): Result raises <mcp::connect> {
+// Ask before a stdio server's command starts, or an HTTP server is contacted.
+def approveConnect(name: string, config: Record<string, any>): Result raises <mcp::connect> {
   if (config.command == null) {
+    return interrupt mcp::connect("Are you sure you want to connect to this MCP server?", {
+      server: name,
+      command: "",
+      env: "",
+      url: "${config.url}"
+    })
     return success(name)
   }
   return interrupt mcp::connect("Are you sure you want to start this MCP server?", {
     server: name,
     command: _mcpCommandLine(config),
-    env: _mcpEnvLine(config)
+    env: _mcpEnvLine(config),
+    url: ""
   })
   return success(name)
 }
 
-// Ask about every stdio server in `merged`, one at a time.
-def approveStarts(merged: Record<string, any>): StartApproval raises <mcp::connect> {
-  let approval: StartApproval = {
+// Ask about every server in `merged`, one at a time.
+def approveConnects(merged: Record<string, any>): ConnectApproval raises <mcp::connect> {
+  let approval: ConnectApproval = {
     approved: {},
     refused: []
   }
   for (name in keys(merged)) {
-    const answer = approveStart(name, merged[name])
+    const answer = approveConnect(name, merged[name])
     if (isFailure(answer)) {
       approval.refused.push(name)
     } else {
@@ -135,22 +144,22 @@ export def mergeMcpServers(global: Record<string, any>, project: Record<string, 
 
 @capabilities(fileRead, fileWrite, network, subprocess)
 export def loadMcpTools(merged: Record<string, any>, onOAuthRequired?): any[] raises <mcp::connect> {
-  """Load gated MCP tools for every server in `merged`. Asks before starting
-  each stdio server, and skips one that is not approved. Returns [] when the
+  """Load gated MCP tools for every server in `merged`. Asks before connecting
+  to each server, and skips one that is not approved. Returns [] when the
   package is absent, incompatible, or no servers are configured."""
-  const approval = approveStarts(merged)
+  const approval = approveConnects(merged)
   return _loadMcpTools(approval.approved, onOAuthRequired)
 }
 
 @capabilities(fileRead, fileWrite, network, subprocess)
 export def loadMcpToolsWithStatus(merged: Record<string, any>, onOAuthRequired?): McpLoadResult raises <mcp::connect> {
   """
-  Load MCP tools and report which servers connected. Asks before starting
-  each stdio server. A server that is not approved is "unavailable".
+  Load MCP tools and report which servers connected. Asks before connecting
+  to each server. A server that is not approved is "unavailable".
 
   @param merged - Server configurations, such as the output of mergeMcpServers.
   """
-  const approval = approveStarts(merged)
+  const approval = approveConnects(merged)
   let loaded = _loadMcpToolsWithStatus(approval.approved, onOAuthRequired)
   for (name in approval.refused) {
     loaded.status[name] = "unavailable"
@@ -186,12 +195,12 @@ export def mcpPackageProblem(): string {
 export def connectMcpServers(merged: Record<string, any>): McpServerState[] raises <mcp::connect> {
   """
   Connect every server in `merged` and return each one's state. Asks before
-  starting each stdio server; one that is not approved is "failed". Never
+  connecting to each server; one that is not approved is "failed". Never
   starts a login: a server that needs one comes back as "needsLogin".
 
   @param merged - Server configurations, such as the output of mergeMcpServers.
   """
-  const approval = approveStarts(merged)
+  const approval = approveConnects(merged)
   let states = _connectMcpServers(approval.approved)
   for (name in approval.refused) {
     _markMcpServerFailed(name, NOT_APPROVED)
@@ -219,7 +228,7 @@ export def configureMcpServers(merged: Record<string, any>) {
 export def connectPendingMcpServers(): McpServerState[] raises <mcp::connect> {
   """
   Connect every stored server that has no state yet, and return their states.
-  Asks before starting each stdio server, the same way connectMcpServers does.
+  Asks before connecting to each one, the same way connectMcpServers does.
   """
   const pending = _pendingMcpServers()
   if (keys(pending).length == 0) {
@@ -237,14 +246,23 @@ export def mcpServerStates(): McpServerState[] {
 }
 
 @capabilities(fileRead, fileWrite, network)
-export def startMcpLogin(merged: Record<string, any>, name: string): Result<string> {
+export def startMcpLogin(merged: Record<string, any>, name: string): Result<string> raises <mcp::connect> {
   """
   Start a login to an MCP server and return the URL of its login page,
-  without waiting. Call finishMcpLogin to wait for the person to log in.
+  without waiting. Asks before contacting the server. Call finishMcpLogin to
+  wait for the person to log in.
 
   @param merged - Server configurations, such as the output of mergeMcpServers.
   @param name - The server's name in the mcpServers config.
   """
+  // Only an HTTP server has a login. For any other, the call below says so
+  // and contacts nothing.
+  if (merged[name] != null && merged[name].command == null) {
+    const answer = approveConnect(name, merged[name])
+    if (isFailure(answer)) {
+      return failure(NOT_APPROVED)
+    }
+  }
   return _startMcpLogin(merged, name)
 }
 
@@ -306,14 +324,14 @@ export def logoutMcpServer(name: string): Result raises <mcp::logout> {
 export def reconnectMcpServer(merged: Record<string, any>, name: string): McpServerState raises <mcp::connect> {
   """
   Disconnect from an MCP server and connect again with its saved login.
-  Asks before starting a stdio server; one that is not approved is "failed".
+  Asks first; a server that is not approved is "failed".
   Never starts a login.
 
   @param merged - Server configurations, such as the output of mergeMcpServers.
   @param name - The server's name in the mcpServers config.
   """
   if (merged[name] != null) {
-    const answer = approveStart(name, merged[name])
+    const answer = approveConnect(name, merged[name])
     if (isFailure(answer)) {
       _markMcpServerFailed(name, NOT_APPROVED)
       return {

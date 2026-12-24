@@ -128,20 +128,40 @@ space in it is shown in quotes, so you can see exactly what will run. For
 example, `{ "command": "sh", "args": ["-c", "echo hi"] }` shows as
 `sh -c "echo hi"`.
 
-"Always approve when" remembers all three, so a changed command or a changed
-environment asks again. A policy rule can approve a server up front:
+"Always approve when" remembers these, so a changed command or a changed
+environment asks again.
+
+The agent also asks before it contacts an HTTP server, and shows the address.
+Your saved login, or the headers in your config, go to that address. If the
+address under a name changes, "always approve" does not cover the new one. Logging
+in from `/mcp` asks the same question.
+
+A policy rule can approve a server up front. Match the command of a stdio server,
+and the address of an HTTP server:
 
 ```json
 {
   "mcp::connect": [
-    { "match": { "server": "filesystem" }, "action": "approve" }
+    {
+      "match": {
+        "server": "filesystem",
+        "command": "npx -y @modelcontextprotocol/server-filesystem /tmp"
+      },
+      "action": "approve"
+    },
+    {
+      "match": { "server": "github", "url": "https://api.githubcopilot.com/mcp/" },
+      "action": "approve"
+    }
   ]
 }
 ```
 
-If you reject a server, it is not started. It shows as failed in `/mcp`, and the
-agent does not ask again until you pick "Reconnect" there. HTTP servers start no
-process, so they never ask.
+A rule that matches only the `server` name approves any command and any address
+under that name.
+
+If you reject a server, it is not started and not contacted. It shows as failed in
+`/mcp`, and the agent does not ask again until you pick "Reconnect" there.
 
 ### Logging out
 

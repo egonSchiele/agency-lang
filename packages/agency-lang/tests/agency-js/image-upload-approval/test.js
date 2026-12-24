@@ -87,18 +87,21 @@ const second = await edit([cat]);
 out.approveAsked = asked(second);
 out.approved = (await respondToInterrupts(second.data, [approve()])).data;
 
-// Two local files are asked about one at a time, and both are sent once
-// both are approved. A URL between them asks nothing.
+// Two local files and the URL between them are asked about one at a time,
+// and all three are sent once all three are approved.
 const third = await edit([cat, URL, dog]);
-out.firstOfTwo = asked(third);
+out.firstOfThree = asked(third);
 const afterFirst = await respondToInterrupts(third.data, [approve()]);
-out.secondOfTwo = asked(afterFirst);
-out.both = (await respondToInterrupts(afterFirst.data, [approve()])).data;
+out.secondOfThree = asked(afterFirst);
+const afterSecond = await respondToInterrupts(afterFirst.data, [approve()]);
+out.thirdOfThree = asked(afterSecond);
+out.all = (await respondToInterrupts(afterSecond.data, [approve()])).data;
 
-// A URL alone reads no local file and asks nothing.
+// A URL alone reads no local file, and still asks before it is fetched.
 const remote = await edit([URL]);
 out.urlAsked = asked(remote);
-out.url = remote.data;
+out.requestsBeforeUrlApproval = requests.length;
+out.url = (await respondToInterrupts(remote.data, [approve()])).data;
 
 // A missing file fails before anything is asked.
 const missing = await edit([path.join(dir, "missing.png")]);

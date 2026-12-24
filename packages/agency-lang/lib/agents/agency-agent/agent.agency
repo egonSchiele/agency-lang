@@ -255,7 +255,7 @@ node main() {
   }
 
   // Store the configured MCP servers. They connect on the first turn, under
-  // the policy handler, which answers each stdio server's mcp::connect.
+  // the policy handler, which answers each server's mcp::connect.
   maybeLoadMcp(loadSettings())
   setAgentCwd(cwd())
   setSessionFolder(cwd())

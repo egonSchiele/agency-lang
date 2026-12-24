@@ -1,0 +1,81 @@
+{
+  "tests": [
+    {
+      "nodeName": "deletingAModel",
+      "description": "removeModel names the file and deletes only after an approval",
+      "input": "",
+      "expectedOutput": "{\"named\":true,\"keptWhenRejected\":true,\"removedWhenApproved\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "aliases",
+      "description": "changing aliases asks to write agency.json, and a given catalog address asks to fetch",
+      "input": "",
+      "expectedOutput": "{\"add\":[\"std::write\"],\"remove\":[\"std::write\"],\"refresh\":[\"std::write\"],\"refreshFromAnAddress\":[\"std::http::fetch\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "downloads",
+      "description": "a download asks, and looking up an MLX model does not",
+      "input": "",
+      "expectedOutput": "{\"gguf\":[\"std::downloadModel\"],\"mlx\":[\"std::downloadModel\"],\"register\":[\"std::downloadModel\"],\"registerMlx\":[]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "savedLogs",
+      "description": "reading a saved log asks",
+      "input": "",
+      "expectedOutput": "{\"evalExtract\":[\"std::read\"],\"evalJudge\":[\"std::read\"],\"evalJudgeSuite\":[\"std::read\"],\"evalRecord\":[\"std::read\"],\"evalValues\":[\"std::read\"],\"evalOutputs\":[\"std::read\"],\"finalEvalOutput\":[\"std::read\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "addresses",
+      "description": "sending something to a given address asks",
+      "input": "",
+      "expectedOutput": "{\"mlxServerModels\":[\"std::http::fetch\"],\"refusedIsNotRunning\":true,\"embed\":[\"std::http::fetch\"],\"embedMany\":[\"std::http::fetch\"],\"generateImage\":[\"std::http::fetch\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "inputImages",
+      "description": "an input image given by address asks before it is fetched, and image data does not",
+      "input": "",
+      "expectedOutput": "[\"GET http://127.0.0.1:1/v1/a.png?q=1\",\"POST http://127.0.0.1:1/v1\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "compiling",
+      "description": "compile asks about each imported file, and about nothing without imports",
+      "input": "",
+      "expectedOutput": "{\"files\":[\"std::read inner.agency\",\"std::read outer.agency\"],\"refused\":true,\"noImports\":[]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

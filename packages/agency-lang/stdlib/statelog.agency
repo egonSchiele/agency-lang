@@ -249,28 +249,38 @@ export def evalOutput(value: any) {
   outputs, conversation activity, metrics, and extraction warnings.
   The file must contain a single trace.
 */
-export def evalRecord(statelogPath: string, allowedPaths: string[] = []): StatelogEvalRecord {
+export def evalRecord(statelogPath: string, allowedPaths: string[] = []): StatelogEvalRecord raises <std::read> {
   """
   Read a saved statelog trace for evaluation or analysis.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _evalRecord(statelogPath, allowedPaths)
+  // `any`, so a refusal can be returned in place of the declared type.
+  const log: any = approvedFile(statelogPath)
+  if (isFailure(log)) {
+    return log
+  }
+  return _evalRecord(log.value, allowedPaths)
 }
 
 /**
   Read the inputs used for evaluation without the full run record.
   Includes inferred input when the agent did not call `evalValue`.
 */
-export def evalValues(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] {
+export def evalValues(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] raises <std::read> {
   """
   Read the evaluation inputs from a saved statelog trace.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _evalValues(statelogPath, allowedPaths)
+  // `any`, so a refusal can be returned in place of the declared type.
+  const log: any = approvedFile(statelogPath)
+  if (isFailure(log)) {
+    return log
+  }
+  return _evalValues(log.value, allowedPaths)
 }
 
 /**
@@ -278,28 +288,38 @@ export def evalValues(statelogPath: string, allowedPaths: string[] = []): Statel
   Uses explicit `evalOutput` annotations when present, otherwise the entry
   node's non-null return value. Returns an empty array when neither exists.
 */
-export def evalOutputs(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] {
+export def evalOutputs(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] raises <std::read> {
   """
   Read the evaluation outputs from a saved statelog trace.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _evalOutputs(statelogPath, allowedPaths)
+  // `any`, so a refusal can be returned in place of the declared type.
+  const log: any = approvedFile(statelogPath)
+  if (isFailure(log)) {
+    return log
+  }
+  return _evalOutputs(log.value, allowedPaths)
 }
 
 /**
   Select the last entry from `evalOutputs` for a judge that needs one answer.
   The result includes the value's thread and time, as well as its payload.
 */
-export def finalEvalOutput(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue | null {
+export def finalEvalOutput(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue | null raises <std::read> {
   """
   Read the last evaluation output from a saved statelog trace, or null if none exists.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _finalEvalOutput(statelogPath, allowedPaths)
+  // `any`, so a refusal can be returned in place of the declared type.
+  const log: any = approvedFile(statelogPath)
+  if (isFailure(log)) {
+    return log
+  }
+  return _finalEvalOutput(log.value, allowedPaths)
 }
 
 /** Which traces of a log to read. Give at most one of `trace` and `all`;
@@ -397,15 +417,11 @@ export type StatelogExpandedRow = {
   providerItems?: Record<string, any>[]
 }
 
-/** Finds the log, takes its real path, and asks to read it. Every reader
- *  goes through here, so the approval is in one place. */
+/** Asks to read a log, and gives back its real path. Every function here
+ *  that reads one goes through this, so the approval is in one place. */
 @capabilities(fileRead)
-def approvedLog(log: string): Result<string> raises <std::read> {
-  const named = try _logToRead(log)
-  if (isFailure(named)) {
-    return named
-  }
-  const real = try _realTarget(named.value)
+def approvedFile(path: string): Result<string> raises <std::read> {
+  const real = try _realTarget(path)
   if (isFailure(real)) {
     return real
   }
@@ -414,6 +430,16 @@ def approvedLog(log: string): Result<string> raises <std::read> {
     filename: basename(real.value)
   })
   return real
+}
+
+/** Finds the log a reader's `log` argument names, and asks to read it. */
+@capabilities(fileRead)
+def approvedLog(log: string): Result<string> raises <std::read> {
+  const named = try _logToRead(log)
+  if (isFailure(named)) {
+    return named
+  }
+  return approvedFile(named.value)
 }
 
 /** The logs moved aside before `log`, oldest first, then `log`, each found

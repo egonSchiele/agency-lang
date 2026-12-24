@@ -16,10 +16,10 @@ Read project server settings, merge them with global settings, and load
   login and raises `mcp::logout`. These functions need `@agency-lang/mcp`
   0.0.7 or newer; `mcpPackageProblem` says when the installed one is older.
 
-  Every function that can start a stdio server's command raises `mcp::connect`
-  with the server's name, command line, and environment first. A server that
-  is not approved is not started. HTTP servers start no process and raise
-  nothing.
+  Every function that connects a server raises `mcp::connect` first. For a
+  stdio server it shows the command line and environment. For an HTTP server
+  it shows the address, which receives the login or headers in the config. A
+  server that is not approved is not started and not contacted.
 
   ```ts
   import { readProjectMcpConfig, loadMcpToolsWithStatus } from "std::mcp"
@@ -61,7 +61,7 @@ export type McpServerState = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L163))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L172))
 
 ## Effects
 
@@ -81,15 +81,16 @@ effect mcp::call {
 ### mcp::connect
 
 ```ts
-@always(server, command, env)
+@always(server, command, env, url)
 effect mcp::connect {
   server: string;
   command: string;
-  env: string
+  env: string;
+  url: string
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L74))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L76))
 
 ### mcp::logout
 
@@ -100,7 +101,7 @@ effect mcp::logout {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L172))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L181))
 
 ## Functions
 
@@ -114,7 +115,7 @@ True when the @agency-lang/mcp package is installed and reachable.
 
 **Returns:** `boolean`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L120))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L129))
 
 ### readProjectMcpConfig
 
@@ -134,7 +135,7 @@ Read the mcpServers block from the project agency.json under `dir`.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L126))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L135))
 
 ### mergeMcpServers
 
@@ -156,7 +157,7 @@ Merge global and project mcpServers configs (project wins on collision).
 
 **Returns:** `Record<string, any>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L131))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L140))
 
 ### loadMcpTools
 
@@ -167,8 +168,8 @@ loadMcpTools(
 ): any[] raises <mcp::connect>
 ```
 
-Load gated MCP tools for every server in `merged`. Asks before starting
-  each stdio server, and skips one that is not approved. Returns [] when the
+Load gated MCP tools for every server in `merged`. Asks before connecting
+  to each server, and skips one that is not approved. Returns [] when the
   package is absent, incompatible, or no servers are configured.
 
 **Parameters:**
@@ -184,7 +185,7 @@ Load gated MCP tools for every server in `merged`. Asks before starting
 
 **Needs:** `fileRead`, `fileWrite`, `network`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L137))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L146))
 
 ### loadMcpToolsWithStatus
 
@@ -195,8 +196,8 @@ loadMcpToolsWithStatus(
 ): McpLoadResult raises <mcp::connect>
 ```
 
-Load MCP tools and report which servers connected. Asks before starting
-  each stdio server. A server that is not approved is "unavailable".
+Load MCP tools and report which servers connected. Asks before connecting
+  to each server. A server that is not approved is "unavailable".
 
 **Parameters:**
 
@@ -211,7 +212,7 @@ Load MCP tools and report which servers connected. Asks before starting
 
 **Needs:** `fileRead`, `fileWrite`, `network`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L146))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L155))
 
 ### mcpPackageProblem
 
@@ -225,7 +226,7 @@ Return why the installed @agency-lang/mcp is too old for the server-state
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L176))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L185))
 
 ### connectMcpServers
 
@@ -236,7 +237,7 @@ connectMcpServers(
 ```
 
 Connect every server in `merged` and return each one's state. Asks before
-  starting each stdio server; one that is not approved is "failed". Never
+  connecting to each server; one that is not approved is "failed". Never
   starts a login: a server that needs one comes back as "needsLogin".
 
 **Parameters:**
@@ -251,7 +252,7 @@ Connect every server in `merged` and return each one's state. Asks before
 
 **Needs:** `fileRead`, `fileWrite`, `network`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L186))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L195))
 
 ### configureMcpServers
 
@@ -268,7 +269,7 @@ Store the server configurations without connecting anything.
 |---|---|---|---|
 | merged | `Record<string, any>` |  | Server configurations, such as the output of mergeMcpServers. |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L208))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L217))
 
 ### connectPendingMcpServers
 
@@ -277,7 +278,7 @@ connectPendingMcpServers(): McpServerState[] raises <mcp::connect>
 ```
 
 Connect every stored server that has no state yet, and return their states.
-  Asks before starting each stdio server, the same way connectMcpServers does.
+  Asks before connecting to each one, the same way connectMcpServers does.
 
 **Returns:** `McpServerState[]`
 
@@ -285,7 +286,7 @@ Connect every stored server that has no state yet, and return their states.
 
 **Needs:** `fileRead`, `fileWrite`, `network`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L219))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L228))
 
 ### mcpServerStates
 
@@ -298,16 +299,20 @@ Return the current state of every MCP server connected so far, with the
 
 **Returns:** `McpServerState[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L231))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L240))
 
 ### startMcpLogin
 
 ```ts
-startMcpLogin(merged: Record<string, any>, name: string): Result<string>
+startMcpLogin(
+  merged: Record<string, any>,
+  name: string,
+): Result<string> raises <mcp::connect>
 ```
 
 Start a login to an MCP server and return the URL of its login page,
-  without waiting. Call finishMcpLogin to wait for the person to log in.
+  without waiting. Asks before contacting the server. Call finishMcpLogin to
+  wait for the person to log in.
 
 **Parameters:**
 
@@ -318,9 +323,11 @@ Start a login to an MCP server and return the URL of its login page,
 
 **Returns:** `Result<string>`
 
+**Throws:** `mcp::connect`
+
 **Needs:** `fileRead`, `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L240))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L249))
 
 ### finishMcpLogin
 
@@ -341,7 +348,7 @@ Wait for the person to finish the login startMcpLogin began, then connect
 
 **Needs:** `fileRead`, `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L252))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L270))
 
 ### cancelMcpLogin
 
@@ -359,7 +366,7 @@ Stop a login to an MCP server that is in progress.
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L263))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L281))
 
 ### disconnectMcpServer
 
@@ -378,7 +385,7 @@ Close the connection to an MCP server and drop its tools. The saved login
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L273))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L291))
 
 ### mcpNotInstalled
 
@@ -391,7 +398,7 @@ Return the message that says @agency-lang/mcp is not installed, with the
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L283))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L301))
 
 ### logoutMcpServer
 
@@ -413,7 +420,7 @@ Delete the saved login for an MCP server and disconnect from it.
 
 **Needs:** `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L292))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L310))
 
 ### reconnectMcpServer
 
@@ -425,7 +432,7 @@ reconnectMcpServer(
 ```
 
 Disconnect from an MCP server and connect again with its saved login.
-  Asks before starting a stdio server; one that is not approved is "failed".
+  Asks first; a server that is not approved is "failed".
   Never starts a login.
 
 **Parameters:**
@@ -441,4 +448,4 @@ Disconnect from an MCP server and connect again with its saved login.
 
 **Needs:** `fileRead`, `fileWrite`, `network`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L306))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/mcp.agency#L324))

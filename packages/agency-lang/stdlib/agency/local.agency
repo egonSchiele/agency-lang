@@ -6,15 +6,21 @@ import {
   _listModelNames,
   _aliasModel,
   _unaliasModel,
+  _modelsCacheDir,
   _removeModel,
   _registerLocalProvider,
   _registerLocalModel,
   _resolveModel,
   _mlxServedName,
   _refreshCatalog,
+  resolveAliasConfigPath,
  } from "agency-lang/stdlib-lib/localModels.js"
 import { _printLocalCatalog } from "agency-lang/stdlib-lib/localModelList.js"
+import { _modelToDownload } from "agency-lang/stdlib-lib/modelToDownload.js"
 import { _mlxServerModels } from "agency-lang/stdlib-lib/mlxServerModels.js"
+import { _realTarget } from "agency-lang/stdlib-lib/fs.js"
+import { _fetchTarget } from "agency-lang/stdlib-lib/http.js"
+import { basename, dirname, join } from "std::path"
 
 /** @module
   @summary Download local models, manage aliases, and prepare GGUF or MLX inference.
@@ -26,6 +32,10 @@ import { _mlxServerModels } from "agency-lang/stdlib-lib/mlxServerModels.js"
   Names and downloads also support `diffusers:` image-model targets. The
   chat registration helpers are intended for GGUF and MLX models.
 
+  Downloading a model raises `std::downloadModel`. A GGUF model that is
+  already on this computer raises nothing. Deleting one raises `std::remove`,
+  and a change to an alias raises `std::write` for the `agency.json` it edits.
+
   ```ts
   import { registerLocalModel } from "std::agency/local"
 
@@ -36,6 +46,35 @@ import { _mlxServerModels } from "agency-lang/stdlib-lib/mlxServerModels.js"
   }
   ```
 */
+
+// Downloading a model. `model` is what is downloaded: a Hugging Face URI or
+// an https address. An always-approve rule pins it, and the folder.
+@always(model)
+@alwaysUnder(dir)
+effect std::downloadModel {
+  model: string;
+  dir: string
+}
+
+@alwaysUnder(target)
+effect std::remove {
+  target: string
+}
+
+@alwaysUnder(dir)
+effect std::write {
+  dir: string;
+  filename: string
+}
+
+@always(method, baseUrl)
+effect std::http::fetch {
+  baseUrl: string;
+  path: string;
+  method: string;
+  scheme: string;
+  network: string
+}
 
 /** A downloaded model. GGUF entries use the filename as `name`; served
     models use a repository ID and directory path. Check `complete` before
@@ -91,13 +130,20 @@ export def resolveModelName(value: string): string {
   `~/.agency-agent/models`.
 */
 @capabilities(fileRead, fileWrite, network)
-export def downloadModel(value: string, cacheDir: string = ""): string {
+export def downloadModel(value: string, cacheDir: string = ""): string raises <std::downloadModel> {
   """
   Download a local model or find its existing cached copy.
 
   @param value - A catalog name, alias, model URI, GGUF path, or model directory.
   @param cacheDir - The models directory, or empty to use the configured per-user cache.
   """
+  const needed = _modelToDownload(value, cacheDir)
+  if (needed != null) {
+    raise std::downloadModel("Are you sure you want to download this model?", {
+      model: needed.model,
+      dir: _realTarget(needed.dir)
+    })
+  }
   return _downloadModel(value, cacheDir)
 }
 
@@ -124,12 +170,19 @@ export def listModelNames(): ModelName[] {
   file's path. An alias with the same name as a curated entry takes precedence.
 */
 @capabilities(fileRead, fileWrite)
-export def aliasModel(name: string, uri: string): string {
+export def aliasModel(name: string, uri: string): string raises <std::write> {
   """
   Save a short-name alias for a model target.
 
   @param uri - A model URI, GGUF path, or model directory to associate with the alias.
   """
+  const file = _realTarget(resolveAliasConfigPath())
+  raise std::write("Are you sure you want to save a model alias in this file?", {
+    dir: dirname(file),
+    filename: basename(file),
+    alias: name,
+    uri: uri
+  })
   return _aliasModel(name, uri)
 }
 
@@ -138,10 +191,16 @@ export def aliasModel(name: string, uri: string): string {
   path. Downloaded model files remain on disk.
 */
 @capabilities(fileRead, fileWrite)
-export def unaliasModel(name: string): string {
+export def unaliasModel(name: string): string raises <std::write> {
   """
   Remove a configured model alias.
   """
+  const file = _realTarget(resolveAliasConfigPath())
+  raise std::write("Are you sure you want to remove a model alias from this file?", {
+    dir: dirname(file),
+    filename: basename(file),
+    alias: name
+  })
   return _unaliasModel(name).file
 }
 
@@ -151,14 +210,21 @@ export def unaliasModel(name: string): string {
   want to remove the short name.
 */
 @capabilities(fileRead, fileWrite)
-export def removeModel(name: string, cacheDir: string = ""): bool {
+export def removeModel(name: string, cacheDir: string = ""): bool raises <std::remove> {
   """
   Delete a downloaded model file from the models cache.
 
   @param name - The model filename within the cache, rather than an alias or model directory.
   @param cacheDir - The models directory, or empty to use the configured per-user cache.
   """
-  return _removeModel(name, cacheDir)
+  const target = _realTarget(join(_modelsCacheDir(cacheDir), name))
+  raise std::remove("Are you sure you want to delete this model file? This cannot be undone.", {
+    target: target
+  })
+  destructive {
+    // The approved path, and not the arguments again.
+    return _removeModel(basename(target), dirname(target))
+  }
 }
 
 export def localModelBackend(value: string): string {
@@ -197,13 +263,21 @@ export def registerLocalProvider() {
   model through the mlx provider.
 */
 @capabilities(fileRead, fileWrite, network)
-export def registerLocalModel(value: string, cacheDir: string = ""): string {
+export def registerLocalModel(value: string, cacheDir: string = ""): string raises <std::downloadModel> {
   """
   Prepare a GGUF model for local inference, or resolve an MLX server model name.
 
   @param value - A GGUF or MLX catalog name, alias, URI, file path, or model directory.
   @param cacheDir - The GGUF download directory, or empty to use the configured per-user cache.
   """
+  const needed = _modelToDownload(value, cacheDir)
+  // An MLX model is only looked up here. Its server downloads it.
+  if (needed != null && localModelBackend(value) != "mlx") {
+    raise std::downloadModel("Are you sure you want to download this model?", {
+      model: needed.model,
+      dir: _realTarget(needed.dir)
+    })
+  }
   return _registerLocalModel(value, cacheDir)
 }
 
@@ -237,24 +311,47 @@ export type RefreshResult = {
   modelCount: number
 }
 
+// An address the caller names could be anywhere, so it asks. An empty one is
+// the server the person configured.
+@capabilities(network)
+def requestServerModels(baseUrl: string): string[] | null raises <std::http::fetch> {
+  if (baseUrl != "") {
+    const target = _fetchTarget(baseUrl, "/models")
+    raise std::http::fetch("Allow a GET request to this MLX server?", {
+      baseUrl: baseUrl,
+      path: "/models",
+      method: "GET",
+      scheme: target.scheme,
+      network: target.network
+    })
+  }
+  return _mlxServerModels(baseUrl)
+}
+
 /**
-  Use this to check the server before selecting a model. Null also covers
+  Use this to check the server before selecting a model. A `baseUrl` raises
+  `std::http::fetch`, and a request that is not approved also gives null.
+  Null also covers
   an unsuccessful or unreadable response, so it does not prove the server
   process is absent. URL precedence is the explicit argument,
   `client.baseUrl.mlx`, `MLX_BASE_URL`, then `http://127.0.0.1:8080/v1`.
 */
 @capabilities(network)
-export def mlxServerModels(baseUrl: string = ""): string[] | null {
+export def mlxServerModels(baseUrl: string = ""): string[] | null raises <std::http::fetch> {
   """
   List the model IDs an MLX server reports, or null when the probe fails.
 
   @param baseUrl - The server's OpenAI-compatible base URL, or empty for the configured mlx endpoint.
   """
-  return _mlxServerModels(baseUrl)
+  const models = requestServerModels(baseUrl)
+  if (isFailure(models)) {
+    return null
+  }
+  return models
 }
 
 @capabilities(network)
-export def mlxServerRunning(baseUrl: string = ""): boolean {
+export def mlxServerRunning(baseUrl: string = ""): boolean raises <std::http::fetch> {
   """
   Check whether the configured MLX endpoint answers the model-list probe.
 
@@ -271,12 +368,27 @@ export def mlxServerRunning(baseUrl: string = ""): boolean {
   untouched.
 */
 @capabilities(fileRead, fileWrite, network)
-export def refreshCatalog(url: string = ""): RefreshResult {
+export def refreshCatalog(url: string = ""): RefreshResult raises <std::write, std::http::fetch> {
   """
   Refresh remote-managed model aliases from the model catalog, preserving user-owned aliases.
 
   @param url - Leave empty to use AGENCY_MODEL_CATALOG_URL, then client.modelCatalogUrl, then the built-in catalog URL.
   """
+  if (url != "") {
+    const target = _fetchTarget(url, "")
+    raise std::http::fetch("Allow a GET request for this model catalog?", {
+      baseUrl: url,
+      path: "",
+      method: "GET",
+      scheme: target.scheme,
+      network: target.network
+    })
+  }
+  const file = _realTarget(resolveAliasConfigPath())
+  raise std::write("Are you sure you want to update the model aliases in this file?", {
+    dir: dirname(file),
+    filename: basename(file)
+  })
   return _refreshCatalog({
     url: url
   })

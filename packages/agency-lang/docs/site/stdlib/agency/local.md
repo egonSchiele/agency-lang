@@ -13,6 +13,10 @@ Manage and run local models. A GGUF model downloads by curated short name
   Names and downloads also support `diffusers:` image-model targets. The
   chat registration helpers are intended for GGUF and MLX models.
 
+  Downloading a model raises `std::downloadModel`. A GGUF model that is
+  already on this computer raises nothing. Deleting one raises `std::remove`,
+  and a change to an alias raises `std::write` for the `agency.json` it edits.
+
   ```ts
   import { registerLocalModel } from "std::agency/local"
 
@@ -45,7 +49,7 @@ export type DownloadedModel = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L43))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L82))
 
 ### ModelName
 
@@ -68,7 +72,7 @@ export type ModelName = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L53))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L92))
 
 ### SkippedAlias
 
@@ -83,7 +87,7 @@ export type SkippedAlias = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L222))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L296))
 
 ### RefreshResult
 
@@ -103,7 +107,60 @@ export type RefreshResult = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L229))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L303))
+
+## Effects
+
+### std::downloadModel
+
+```ts
+@always(model)
+@alwaysUnder(dir)
+effect std::downloadModel {
+  model: string;
+  dir: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L54))
+
+### std::remove
+
+```ts
+@alwaysUnder(target)
+effect std::remove {
+  target: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L60))
+
+### std::write
+
+```ts
+@alwaysUnder(dir)
+effect std::write {
+  dir: string;
+  filename: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L65))
+
+### std::http::fetch
+
+```ts
+@always(method, baseUrl)
+effect std::http::fetch {
+  baseUrl: string;
+  path: string;
+  method: string;
+  scheme: string;
+  network: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L71))
 
 ## Functions
 
@@ -120,7 +177,7 @@ Checks local and global package locations. This is a GGUF-provider check;
 
 **Returns:** `bool`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L71))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L110))
 
 ### resolveModelName
 
@@ -138,12 +195,15 @@ Resolve a local-model short name or alias to its URI or filesystem target.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L78))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L117))
 
 ### downloadModel
 
 ```ts
-downloadModel(value: string, cacheDir: string = ""): string
+downloadModel(
+  value: string,
+  cacheDir: string = "",
+): string raises <std::downloadModel>
 ```
 
 Download a local model or find its existing cached copy.
@@ -162,9 +222,11 @@ Reuses cached files and resumes interrupted served-model downloads.
 
 **Returns:** `string`
 
+**Throws:** `std::downloadModel`
+
 **Needs:** `fileRead`, `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L94))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L133))
 
 ### listDownloadedModels
 
@@ -184,7 +246,7 @@ List downloaded GGUF files and served-model directories.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L105))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L151))
 
 ### listModelNames
 
@@ -198,12 +260,12 @@ List curated model short names and configured aliases.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L115))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L161))
 
 ### aliasModel
 
 ```ts
-aliasModel(name: string, uri: string): string
+aliasModel(name: string, uri: string): string raises <std::write>
 ```
 
 Save a short-name alias for a model target.
@@ -220,14 +282,16 @@ Writes the alias to the selected Agency configuration and returns that
 
 **Returns:** `string`
 
+**Throws:** `std::write`
+
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L127))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L173))
 
 ### unaliasModel
 
 ```ts
-unaliasModel(name: string): string
+unaliasModel(name: string): string raises <std::write>
 ```
 
 Remove a configured model alias.
@@ -243,14 +307,16 @@ Removes the alias from its configuration file and returns that file's
 
 **Returns:** `string`
 
+**Throws:** `std::write`
+
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L141))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L194))
 
 ### removeModel
 
 ```ts
-removeModel(name: string, cacheDir: string = ""): bool
+removeModel(name: string, cacheDir: string = ""): bool raises <std::remove>
 ```
 
 Delete a downloaded model file from the models cache.
@@ -268,9 +334,11 @@ Deletes a cached file without removing its aliases. Returns false if
 
 **Returns:** `bool`
 
+**Throws:** `std::remove`
+
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L154))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L213))
 
 ### localModelBackend
 
@@ -288,7 +356,7 @@ Identify a model's backend: llama-cpp, mlx, or diffusers.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L164))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L230))
 
 ### mlxServedName
 
@@ -309,7 +377,7 @@ For an MLX URI, returns the repository ID. For a model directory, returns
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L177))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L243))
 
 ### registerLocalProvider
 
@@ -319,12 +387,15 @@ registerLocalProvider()
 
 Register the llama-cpp provider so local models can be used for LLM calls.
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L186))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L252))
 
 ### registerLocalModel
 
 ```ts
-registerLocalModel(value: string, cacheDir: string = ""): string
+registerLocalModel(
+  value: string,
+  cacheDir: string = "",
+): string raises <std::downloadModel>
 ```
 
 Prepare a GGUF model for local inference, or resolve an MLX server model name.
@@ -343,9 +414,11 @@ For GGUF, registers llama-cpp and downloads the model if needed, then
 
 **Returns:** `string`
 
+**Throws:** `std::downloadModel`
+
 **Needs:** `fileRead`, `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L200))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L266))
 
 ### printLocalCatalog
 
@@ -359,17 +432,19 @@ Displays the same catalog as `agency local alias list`.
 
 **Needs:** `fileRead`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L214))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L288))
 
 ### mlxServerModels
 
 ```ts
-mlxServerModels(baseUrl: string = ""): string[] | null
+mlxServerModels(baseUrl: string = ""): string[] | null raises <std::http::fetch>
 ```
 
 List the model IDs an MLX server reports, or null when the probe fails.
 
-Use this to check the server before selecting a model. Null also covers
+Use this to check the server before selecting a model. A `baseUrl` raises
+  `std::http::fetch`, and a request that is not approved also gives null.
+  Null also covers
   an unsuccessful or unreadable response, so it does not prove the server
   process is absent. URL precedence is the explicit argument,
   `client.baseUrl.mlx`, `MLX_BASE_URL`, then `http://127.0.0.1:8080/v1`.
@@ -382,14 +457,16 @@ Use this to check the server before selecting a model. Null also covers
 
 **Returns:** `string[] | null`
 
+**Throws:** `std::http::fetch`
+
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L247))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L340))
 
 ### mlxServerRunning
 
 ```ts
-mlxServerRunning(baseUrl: string = ""): boolean
+mlxServerRunning(baseUrl: string = ""): boolean raises <std::http::fetch>
 ```
 
 Check whether the configured MLX endpoint answers the model-list probe.
@@ -402,14 +479,18 @@ Check whether the configured MLX endpoint answers the model-list probe.
 
 **Returns:** `boolean`
 
+**Throws:** `std::http::fetch`
+
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L257))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L354))
 
 ### refreshCatalog
 
 ```ts
-refreshCatalog(url: string = ""): RefreshResult
+refreshCatalog(
+  url: string = "",
+): RefreshResult raises <std::write, std::http::fetch>
 ```
 
 Refresh remote-managed model aliases from the model catalog, preserving user-owned aliases.
@@ -428,6 +509,8 @@ Performs the same refresh as `agency local refresh`. It updates aliases
 
 **Returns:** [RefreshResult](#refreshresult)
 
+**Throws:** `std::http::fetch`, `std::write`
+
 **Needs:** `fileRead`, `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L274))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L371))

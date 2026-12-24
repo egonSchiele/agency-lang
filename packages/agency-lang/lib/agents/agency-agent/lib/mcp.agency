@@ -66,7 +66,7 @@ export def startupLines(problem: string, states: McpServerState[]): string[] {
 }
 
 /** Store the configured servers in the package, at startup. Connects nothing:
-  starting a stdio server asks the user, and the policy handler that answers
+  connecting to a server asks the user, and the policy handler that answers
   does not exist yet. The servers connect on the first turn. Prints the
   package problem when there is one. No-op when @agency-lang/mcp is not
   installed or no servers are configured. */
@@ -87,8 +87,8 @@ export def maybeLoadMcp(settings: Settings) {
 }
 
 /** Connect the stored servers that have no state yet, and print a line for
-  each one that needs a login or failed. Runs under the policy handler, so a
-  stdio server's mcp::connect question is answered there. A resumed session
+  each one that needs a login or failed. Runs under the policy handler, so each
+  server's mcp::connect question is answered there. A resumed session
   connects here too, since the package's state belongs to the process. */
 export def startPendingMcpServers() {
   if (!isMcpAvailable()) {

@@ -5,7 +5,7 @@ import {
   TypeCheckReport,
 } from "../compiler/compile.js";
 import { rootPath } from "../host/roots.js";
-import { resolve, sep, join, dirname } from "path";
+import { basename, resolve, sep, join, dirname } from "path";
 // The synchronous file operations of nodeHost, not host.files: this file runs a subprocess and is Node-only.
 import {
   root,
@@ -47,6 +47,7 @@ import { exactVerdictValue } from "../testFormat/verdict.js";
 import { parseTestFileSandbox, type ParsedInterrupt } from "../testFormat/schema.js";
 import {
   ClosureValidationError,
+  openValidatedClosure,
   validateClosure,
   type ClosureEntry,
 } from "../compiler/closureValidator.js";
@@ -121,6 +122,16 @@ export function _compile(
   strict: boolean = false,
 ): CompiledProgramValue {
   return compileToProgram({ source }, dir, strict, []);
+}
+
+/** The local files `source` imports from `dir`, and the files those import,
+ *  for the question `compile` asks about each. Throws when the program could
+ *  not be compiled for what it imports. */
+export function _importedFiles(source: string, dir: string): { dir: string; filename: string }[] {
+  const closure = openValidatedClosure(validateClosure({ entry: { source }, dir }));
+  return Object.keys(closure.modules)
+    .filter((moduleId) => moduleId !== closure.entryModuleId)
+    .map((moduleId) => ({ dir: dirname(moduleId), filename: basename(moduleId) }));
 }
 
 // Resolve `filename` against `dir`, the sandbox. An absolute filename, a

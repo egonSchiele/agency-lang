@@ -140,6 +140,8 @@ const POLICY = {
   "std::readImage": [{ action: "approve" }],
   "std::vision": [{ action: "approve" }],
   "std::localSpeech": [{ action: "approve" }],
+  // embed() asks before sending text to a given baseUrl.
+  "std::http::fetch": [{ action: "approve" }],
   "*": [{ action: "reject", rejectMessage: "not in the contract test's policy" }],
 };
 

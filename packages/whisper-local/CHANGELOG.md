@@ -1,6 +1,8 @@
 ## Unreleased
 Run `agency-whisper build` again after you upgrade.
 
+A download that version 0.0.5 left half finished stays in the models folder as `ggml-<name>.bin.partial`. Nothing uses that file any more, so you can delete it.
+
 ### Breaking: `transcribe` asks before it downloads
 
 `transcribe` used to download a missing model without asking. It now raises `whisper::download` first. The question gives the model, the size in bytes, the web page the files come from, and the folder they go in.

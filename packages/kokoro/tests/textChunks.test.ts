@@ -69,6 +69,15 @@ describe("joinClosers", () => {
   it("keeps a mark that has nothing before it", () => {
     expect(joinClosers(["” she said."])).toEqual(["” she said."]);
   });
+
+  it("takes a dash after a curly quote or a bracket as the same sentence", () => {
+    for (const mark of ["”", "’", ")", "]", "’”", ")”", '”"']) {
+      for (const dash of ["—", "–"]) {
+        const next = `${mark}${dash}she gasped`;
+        expect(joinClosers(["What?!", next])).toEqual([`What?!${next}`]);
+      }
+    }
+  });
 });
 
 describe("hasWords", () => {

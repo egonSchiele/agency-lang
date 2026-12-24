@@ -43,6 +43,10 @@ describe("textPieces", () => {
       "(Did he?!) she asked.",
       "“Did he (really?!)” she asked.",
       "“(Did he?!)” she asked.",
+      "“What?!”—she gasped.",
+      "“What?!”–she gasped.",
+      "‘What?!’—she gasped.",
+      "(Really?!)—she gasped.",
     ]) {
       expect(textPieces(`${line} He nodded.`)).toEqual([line, "He nodded."]);
     }

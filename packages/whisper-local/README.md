@@ -70,7 +70,7 @@ const text = transcribe("interview.m4a", "en", "base.en", vad: false, beamSize: 
 
 ### Punctuation
 
-Whisper sometimes returns a whole recording with no full stops or capital letters. To prevent that, give it a few sentences in the style you want:
+Whisper sometimes returns a whole recording with no full stops or capital letters. `large-v3` does this most, and more often in short files. To prevent that, give it a few sentences in the style you want:
 
 ```ts
 const text = transcribe(

@@ -224,8 +224,8 @@ const ipcDebug = defaultHost().settings.read("AGENCY_IPC_DEBUG") === "1";
 export const ipcRole = isIpcMode() ? "child" : "parent";
 
 export function ipcLog(direction: "send" | "recv", msg: any): void {
-  const host = defaultHost();
-  if (!ipcDebug || !host.capabilities.includes("terminal")) return;
+  if (!ipcDebug) return;
+  if (!defaultHost().capabilities.includes("terminal")) return;
   const ts = new Date().toISOString().slice(11, 23); // HH:MM:SS.mmm
   const type = msg?.type ?? "unknown";
   let detail: string;

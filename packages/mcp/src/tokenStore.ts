@@ -141,24 +141,34 @@ export class TokenStore {
     await this.deleteClientInfo(server);
   }
 
+  /** The files saved under a name. The file system says whether each one
+   *  exists, because on macOS a login saved as `GitHub` loads as `github`. */
+  private filesNamed(serverName: string): string[] {
+    const name = this.validateServerName(serverName);
+    if (!fs.existsSync(this.dir)) {
+      return [];
+    }
+    // A server name has no dot, so the first dot ends the name.
+    return fs
+      .readdirSync(this.dir)
+      .filter((file) => file.includes("."))
+      .map((file) => `${name}${file.slice(file.indexOf("."))}`)
+      .filter((file) => fs.existsSync(path.join(this.dir, file)));
+  }
+
   /** Log out of a name: delete its logins at every address, and any old
    *  files. The registrations stay. */
   async deleteLoginsNamed(serverName: string): Promise<void> {
     this.deleteOldFiles(serverName);
-    for (const login of this.loginFiles().filter((login) => login.name === serverName)) {
-      this.deleteFile(path.join(this.dir, login.file));
+    for (const file of this.filesNamed(serverName).filter((file) => LOGIN_FILE.test(file))) {
+      this.deleteFile(path.join(this.dir, file));
     }
   }
 
   /** Delete everything saved under a name, at every address. Returns whether
    *  there was anything to delete. */
   async deleteAllNamed(serverName: string): Promise<boolean> {
-    const prefix = `${this.validateServerName(serverName)}.`;
-    if (!fs.existsSync(this.dir)) {
-      return false;
-    }
-    // A server name has no dot, so the prefix matches this name only.
-    const files = fs.readdirSync(this.dir).filter((file) => file.startsWith(prefix));
+    const files = this.filesNamed(serverName);
     for (const file of files) {
       this.deleteFile(path.join(this.dir, file));
     }

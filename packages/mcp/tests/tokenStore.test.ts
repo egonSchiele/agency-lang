@@ -140,6 +140,30 @@ describe("TokenStore", () => {
     });
   });
 
+  // macOS ignores the case of a file name, and Linux does not. A log out has
+  // to delete whatever a login under the same spelling would have loaded.
+  describe("a name that differs from the saved one only by case", () => {
+    const login = { access_token: "abc", token_type: "bearer" };
+
+    async function saveAsGitHub(): Promise<{ sameFile: boolean }> {
+      await store.saveTokens(serverAt("GitHub"), login);
+      return { sameFile: (await store.loadTokens(serverAt("github"))) !== undefined };
+    }
+
+    it("deleteLoginsNamed deletes the login when it is the same file, and only then", async () => {
+      const { sameFile } = await saveAsGitHub();
+      await store.deleteLoginsNamed("github");
+      expect(await store.loadTokens(serverAt("github"))).toBeUndefined();
+      expect(await store.loadTokens(serverAt("GitHub"))).toEqual(sameFile ? undefined : login);
+    });
+
+    it("deleteAllNamed does the same, and says whether it deleted anything", async () => {
+      const { sameFile } = await saveAsGitHub();
+      expect(await store.deleteAllNamed("github")).toBe(sameFile);
+      expect(await store.loadTokens(serverAt("GitHub"))).toEqual(sameFile ? undefined : login);
+    });
+  });
+
   describe("files saved before 0.0.7, under the name alone", () => {
     const OLD_FILES = ["github.json", "github.client.json", "github.verifier"];
 

@@ -1,4 +1,5 @@
 import { _embedTexts, _cosineSimilarity } from "agency-lang/stdlib-lib/embedding.js"
+import { _fetchTarget } from "agency-lang/stdlib-lib/http.js"
 
 /** @module
   @summary Embed text and compare vectors for similarity search.
@@ -32,7 +33,13 @@ The default model is OpenAI's `text-embedding-3-small`. Pass `model` to
 pick another one. The provider is derived from the model name, or you
 can set `provider` yourself. Ollama works as a local provider. Only
 compare vectors that came from the same model.
+
+A call with a `baseUrl` raises `std::http::fetch` first, because the text and
+the API key for that provider go to the address given.
 */
+
+@always(method, baseUrl)
+effect std::http::fetch { baseUrl: string, path: string, method: string, scheme: string, network: string }
 
 /** One vector and the model that produced it. */
 export type Embedding = {
@@ -54,7 +61,7 @@ export def embed(
   dimensions: number = 0,
   apiKey: string = "",
   baseUrl: string = "",
-): Result<Embedding> {
+): Result<Embedding> raises <std::http::fetch> {
   """
   Turn one piece of text into an embedding vector.
 
@@ -64,6 +71,16 @@ export def embed(
   @param apiKey - Override the API key
   @param baseUrl - Base URL for the ollama, deepinfra, litellm, openai-compat, or mlx provider
   """
+  if (baseUrl != "") {
+    const target = _fetchTarget(baseUrl, "")
+    raise std::http::fetch("Send this text and your API key to this address?", {
+      baseUrl: baseUrl,
+      path: "",
+      method: "POST",
+      scheme: target.scheme,
+      network: target.network
+    })
+  }
   const r = _embedTexts([text], model, provider, dimensions, apiKey, baseUrl)
   if (isFailure(r)) {
     return r
@@ -79,7 +96,7 @@ export def embedMany(
   dimensions: number = 0,
   apiKey: string = "",
   baseUrl: string = "",
-): Result<Embeddings> {
+): Result<Embeddings> raises <std::http::fetch> {
   """
   Turn a list of texts into embedding vectors in one call, one vector per text in the same order.
 
@@ -89,6 +106,16 @@ export def embedMany(
   @param apiKey - Override the API key
   @param baseUrl - Base URL for the ollama, deepinfra, litellm, openai-compat, or mlx provider
   """
+  if (baseUrl != "") {
+    const target = _fetchTarget(baseUrl, "")
+    raise std::http::fetch("Send these texts and your API key to this address?", {
+      baseUrl: baseUrl,
+      path: "",
+      method: "POST",
+      scheme: target.scheme,
+      network: target.network
+    })
+  }
   return _embedTexts(texts, model, provider, dimensions, apiKey, baseUrl)
 }
 

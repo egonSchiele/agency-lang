@@ -44,7 +44,10 @@ def logIn(merged: Record<string, any>, name: string): string {
   handle {
     beginLogin(merged, name)
   } with (intr) {
-    return reject()
+    if (intr.effect == "std::openUrl") {
+      return reject()
+    }
+    return approve()
   }
   return endLogin(name)
 }
@@ -199,7 +202,7 @@ node actionsForEachRow(): string {
 node loginAddsTheTools(): number {
   useFakePackage()
   const merged = oauthServer("t1")
-  connectMcpServers(merged)
+  connectMcpServers(merged) with approve
   logIn(merged, "t1")
   return toolCount("t1")
 }
@@ -216,7 +219,10 @@ node rejectedOpenStillShowsTheUrl(): string {
       line = begun.value[1]
     }
   } with (intr) {
-    return reject()
+    if (intr.effect == "std::openUrl") {
+      return reject()
+    }
+    return approve()
   }
   return line
 }
@@ -242,7 +248,10 @@ node abandonedLoginDoesNotBlockTheNext(): boolean {
   handle {
     beginLogin(oauthServer("t5"), "t5")
   } with (intr) {
-    return reject()
+    if (intr.effect == "std::openUrl") {
+      return reject()
+    }
+    return approve()
   }
   const line = logIn(oauthServer("t6"), "t6")
   return line.startsWith("✔ t6 connected")
@@ -289,7 +298,7 @@ node failedServerSaysWhy(): string {
 node toolsSurviveARestore(): number {
   useFakePackage()
   const merged = oauthServer("t9")
-  connectMcpServers(merged)
+  connectMcpServers(merged) with approve
   const cp = checkpoint()
   const count = toolCount("t9")
   if (count == 0) {

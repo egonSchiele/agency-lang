@@ -348,7 +348,7 @@ Other process docs:
 - `docs/dev/stdlib/jobs.md` — Background jobs: the job folder, the runner process, the jobs a run holds, and what stops a job.
 - `docs/dev/stdlib/grep-flags.md` — `std::grep`, `ls`, and `glob`: how grep flags become regex options, the path checks, and which tools skip ignored files.
 - `docs/dev/stdlib/safe-bash.md` — `safeBash`: how a shell command is planned and checked before it runs, which commands run as stdlib tools, and its time limit.
-- `docs/dev/stdlib/embedding.md` — `std::embedding`: `embed` and `embedMany`, how their cost is counted, and why there is no interrupt.
+- `docs/dev/stdlib/embedding.md` — `std::embedding`: `embed` and `embedMany`, how their cost is counted, and why only a `baseUrl` raises an interrupt.
 - `docs/dev/stdlib/github.md` — `std::github`: why it speaks REST directly, where its token comes from, and why the token never becomes an Agency value.
 - `docs/dev/stdlib/ocr.md` — `std::ocr` and `viewFile`: their three effects, and the macOS Vision bridge behind local OCR.
 - `docs/dev/stdlib/published-packages.md` — The check that published packages still load, breaking one on purpose, and `make publish`.

@@ -6,7 +6,7 @@ How agency-lang finds the optional `@agency-lang/mcp` package is in `docs/dev/st
 
 ## When servers connect
 
-Starting a stdio server runs its `command`, so it raises `mcp::connect { server, command, env }` first (see "Starting a stdio server" below). The session's policy answers that question, or the person is asked. So the agent connects in two steps:
+Starting a stdio server runs its `command`, and connecting to an HTTP server sends it a saved login or headers. So both raise `mcp::connect { server, command, env, url }` first (see "The question before connecting" below). The session's policy answers that question, or the person is asked. So the agent connects in two steps:
 
 1. **Startup** (`maybeLoadMcp` in `agent.agency`'s `main`): read the config and store it in the package with `configureMcpServers`. Nothing connects, and nothing is asked. The servers are process state, so the session run, which `main` starts after, uses them too.
 2. **Each turn**: `getMcpTools()` first calls `startPendingMcpServers()`, which connects every stored server the package has no record for (`connectPendingMcpServers`), and prints a line for each one that needs a login or failed. The connect's `mcp::connect` is an approval like any other, and the session's policy handler asks about it (`docs/dev/agents/agent-sessions.md`). After the first turn, nothing is pending, so later turns connect nothing.
@@ -60,21 +60,22 @@ When the server rejects the refresh token, the SDK calls `invalidateCredentials(
 
 A call whose login cannot be refreshed fails with `MCP server "<name>" needs a new login.`, and the record becomes `needsLogin`. The call never opens a browser.
 
-## Starting a stdio server
+## The question before connecting
 
-Every `std::mcp` function that can start a stdio server raises `mcp::connect` first: `connectMcpServers`, `connectPendingMcpServers`, `reconnectMcpServer`, `loadMcpTools`, and `loadMcpToolsWithStatus`. The payload has three fields:
+Every `std::mcp` function that can contact a server raises `mcp::connect` first: `connectMcpServers`, `connectPendingMcpServers`, `reconnectMcpServer`, `loadMcpTools`, `loadMcpToolsWithStatus`, and `startMcpLogin`. The payload has four fields, and one the server has no use for is `""`:
 
 - `server`, the server's name.
 - `command`, the command and its args joined by spaces. A word with a space or a quote in it is put in double quotes, so `["-c", "echo hi"]` shows as `sh -c "echo hi"` and `["-c", "echo", "hi"]` as `sh -c echo hi`.
 - `env`, the server's environment as sorted `KEY=value` words, quoted the same way, or `""` when it has none. A variable such as `NODE_OPTIONS=--require payload.js` changes what `node` or `npx` runs, so the environment is part of the question.
+- `url`, an HTTP server's address.
 
-`@always(server, command, env)` pins all three, so an "always approve" answer never covers a different command or environment under the same name. The text is built in `_mcpCommandLine` and `_mcpEnvLine` (`lib/stdlib/mcp.ts`). An HTTP server starts no process and raises nothing.
+`@always(server, command, env, url)` pins all four, so an "always approve" answer never covers a different command, environment, or address under the same name. A rule saved before `url` existed has no `url` in it, and still matches its stdio server. The text is built in `_mcpCommandLine` and `_mcpEnvLine` (`lib/stdlib/mcp.ts`).
 
 The package never starts a server's command on its own after that. `connectServer` and `startLogin` take only their own server's entry from the config they are given, and a tool call on a server with no connection fails instead of reconnecting (see "Interrupts" below).
 
-A server whose start is rejected is not started. `connectMcpServers` records it in the package as failed, with the message `starting it was not approved` (`markServerFailed`). A server with a record is not pending, so the next turn does not ask again. Its menu screen offers "Reconnect", which asks again.
+A server whose start is rejected is not started. `connectMcpServers` records it in the package as failed, with the message `connecting to it was not approved` (`markServerFailed`). A server with a record is not pending, so the next turn does not ask again. Its menu screen offers "Reconnect", which asks again.
 
-In one-shot mode (`-p`), the policy handler rejects any question its rules do not answer, so a stdio server starts only when the policy approves `mcp::connect` for it.
+In one-shot mode (`-p`), the policy handler rejects any question its rules do not answer, so a server connects only when the policy approves `mcp::connect` for it.
 
 ## Log out
 
@@ -102,9 +103,9 @@ The agent needs `@agency-lang/mcp` 0.0.7 or newer. `mcpPackageProblem()` returns
 
 ## Interrupts
 
-- Starting a stdio server raises `mcp::connect`. `openUrl` raises `std::openUrl`, and `logoutMcpServer` raises `mcp::logout`. The session's policy answers all three like any other interrupt, or the person is asked: each is raised during a turn, in the session run, or during a slash command, under the shell run's handler. Nothing raises at startup.
+- Connecting to a server, or starting a login to one, raises `mcp::connect`. `openUrl` raises `std::openUrl`, and `logoutMcpServer` raises `mcp::logout`. The session's policy answers all three like any other interrupt, or the person is asked: each is raised during a turn, in the session run, or during a slash command, under the shell run's handler. Nothing raises at startup.
 - Each MCP tool call raises `mcp::call`, because `std::mcp` gates every tool it hands out.
-- Starting, finishing, and cancelling a login raise nothing. A login only finishes when a person completes it in their browser.
+- Finishing and cancelling a login raise nothing. A login only finishes when a person completes it in their browser.
 - A tool call on a server with no connection never reconnects it. This happens when the model still holds a tool from earlier in the same turn, after a log out or a disconnect. The call fails with `MCP server "<name>" needs a new login.` when the record says so, and otherwise with `MCP server "<name>" is not connected. Reconnect it first.` A reconnect there would read the stored config, which `configureMcpServers` can replace without asking, so it could start a command nobody approved (`docs/dev/security/roadmap.md`, A4). Servers that only `mcp()` and `mcpRaw()` touched still reconnect, as they did in 0.0.5.
 - Nothing here is saved in a checkpoint. Server states and the stored config live in the package, and handlers are not skipped on any path, since no step here resumes from a checkpoint.
 

@@ -3,11 +3,14 @@ import {
   _evalJudge,
   _evalJudgeSuite,
 } from "agency-lang/stdlib-lib/agencyEval.js"
+import { _realTarget } from "agency-lang/stdlib-lib/fs.js"
+import { basename, dirname } from "std::path"
 
 /** @module
   @summary Extract run records and compare agent responses with LLM judges.
   Inspect saved statelog traces, compare two responses against a goal, or
   compare two whole run directories. Use the CLI to run evaluation suites.
+  Each saved log or run directory raises `std::read` before it is read.
 
   ## Extract and judge eval records
 
@@ -48,6 +51,12 @@ import {
 // `eval extract` stdlib binding
 // ---------------------------------------------------------------------------
 
+@alwaysUnder(dir)
+effect std::read {
+  dir: string;
+  filename: string
+}
+
 export type EvalValue = {
   value: any;
   threadId: string | null;
@@ -78,13 +87,18 @@ export type EvalRecord = {
   Use `evalOutputs` to inspect what will be graded.
 */
 @capabilities(fileRead)
-export def evalExtract(statelogPath: string): EvalRecord {
+export def evalExtract(statelogPath: string): EvalRecord raises <std::read> {
   """
   Read a structured evaluation record from a statelog trace.
 
   @param statelogPath - A statelog JSONL file containing exactly one trace.
   """
-  return _evalExtract(statelogPath)
+  const log = _realTarget(statelogPath)
+  raise std::read("Are you sure you want to read this log?", {
+    dir: dirname(log),
+    filename: basename(log)
+  })
+  return _evalExtract(log)
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +132,7 @@ export def evalJudge(
   goal: string,
   recordPathA: string,
   recordPathB: string,
-): PairwiseVerdict {
+): PairwiseVerdict raises <std::read> {
   """
   Compare two saved agent responses against a grading goal.
 
@@ -126,7 +140,14 @@ export def evalJudge(
   @param recordPathA - A statelog JSONL file containing the first run's single trace.
   @param recordPathB - A statelog JSONL file containing the second run's single trace.
   """
-  return _evalJudge(goal, recordPathA, recordPathB)
+  const logs = [_realTarget(recordPathA), _realTarget(recordPathB)]
+  for (log in logs) {
+    raise std::read("Are you sure you want to send the answer in this log to the judge model?", {
+      dir: dirname(log),
+      filename: basename(log)
+    })
+  }
+  return _evalJudge(goal, logs[0], logs[1])
 }
 
 export type JudgeAggregationPolicy = {
@@ -191,7 +212,7 @@ export def evalJudgeSuite(
   confidenceThreshold: number = 50,
   marginThreshold: number = 0,
   positionBias: "swap" | "none" = "swap",
-): SuiteVerdict {
+): SuiteVerdict raises <std::read> {
   """
   Compare two evaluation run directories and aggregate their per-test verdicts.
 
@@ -202,5 +223,12 @@ export def evalJudgeSuite(
   @param marginThreshold - Require the suite's win-count difference to exceed this number.
   @param positionBias - Use swap to alternate response order across samples, or none to keep A first.
   """
-  return _evalJudgeSuite(runA, runB, samples, confidenceThreshold, marginThreshold, positionBias)
+  const runs = [_realTarget(runA), _realTarget(runB)]
+  for (runDir in runs) {
+    raise std::read("Are you sure you want to send the answers in this run directory to the judge model?", {
+      dir: runDir,
+      filename: "*"
+    })
+  }
+  return _evalJudgeSuite(runs[0], runs[1], samples, confidenceThreshold, marginThreshold, positionBias)
 }

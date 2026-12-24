@@ -43,7 +43,7 @@ export type ImageBox = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L55))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L59))
 
 ### ImageSize
 
@@ -57,7 +57,7 @@ export type ImageSize = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L63))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L67))
 
 ### GeneratedImage
 
@@ -71,7 +71,7 @@ export type GeneratedImage = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L69))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L73))
 
 ### ImageQuality
 
@@ -79,7 +79,7 @@ export type GeneratedImage = {
 export type ImageQuality = "low" | "medium" | "high" | "auto"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L74))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L78))
 
 ### LocalImage
 
@@ -94,7 +94,7 @@ export type LocalImage = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L134))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L149))
 
 ## Effects
 
@@ -112,7 +112,22 @@ effect std::uploadImage {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L39))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L40))
+
+### std::http::fetch
+
+```ts
+@always(method, baseUrl)
+effect std::http::fetch {
+  baseUrl: string;
+  path: string;
+  method: string;
+  scheme: string;
+  network: string
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L43))
 
 ### std::cropImage
 
@@ -126,7 +141,7 @@ effect std::cropImage {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L46))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L50))
 
 ### std::pasteImages
 
@@ -138,7 +153,7 @@ effect std::pasteImages {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L51))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L55))
 
 ## Functions
 
@@ -154,13 +169,14 @@ generateImage(
   images: string[] = [],
   apiKey: string = "",
   baseUrl: string = "",
-): Result<GeneratedImage> raises <std::uploadImage>
+): Result<GeneratedImage> raises <std::uploadImage, std::http::fetch>
 ```
 
 Generate or edit an image with a hosted provider. Local input images are uploaded.
 
 Use a hosted image model for generation or editing. Each local input file
-requires upload approval. URL and data-URI inputs do not read a local file.
+requires upload approval, and a `baseUrl` requires approval to send the
+prompt and your API key there. URL and data-URI inputs do not read a local file.
 Save the returned base64 with `writeBinary` when you need a file.
 
 **Parameters:**
@@ -178,11 +194,11 @@ Save the returned base64 with `writeBinary` when you need a file.
 
 **Returns:** `Result<GeneratedImage>`
 
-**Throws:** `std::uploadImage`
+**Throws:** `std::uploadImage`, `std::http::fetch`
 
 **Needs:** `fileRead`, `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L82))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L87))
 
 ### generateImageLocal
 
@@ -266,7 +282,7 @@ Z-Image Turbo uses 1.0 with one and 0.6 without one.
 
 **Needs:** `fileRead`, `subprocess`, `env`, `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L167))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L182))
 
 ### cropImage
 
@@ -298,7 +314,7 @@ Crop an image into a new file without overwriting an existing output.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L243))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L258))
 
 ### imageSize
 
@@ -320,7 +336,7 @@ The width and height of an image in pixels.
 
 **Needs:** `fileRead`, `subprocess`, `env`, `llm`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L277))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L292))
 
 ### pasteImages
 
@@ -351,4 +367,4 @@ contact sheet. Images keep their original sizes on a white canvas.
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L299))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/image.agency#L314))

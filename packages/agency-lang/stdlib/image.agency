@@ -1,6 +1,7 @@
 import { _generateImage, _generateImageLocal, _imageSources, _imageDestination } from "agency-lang/stdlib-lib/image.js"
 import { _cropImage, _imageSize, _pasteImages } from "agency-lang/stdlib-lib/imageTools.js"
 import { _realTarget } from "agency-lang/stdlib-lib/fs.js"
+import { _fetchTarget } from "agency-lang/stdlib-lib/http.js"
 import { _localImageInputs } from "agency-lang/stdlib-lib/localImageInputs.js"
 import { dirname, basename } from "std::path"
 
@@ -37,6 +38,9 @@ persist with `writeBinary()` or send onward with `std::thread`'s `image(...)`.
 @alwaysUnder(dir)
 @always(model)
 effect std::uploadImage { dir: string, filename: string, provider: string, model: string, baseUrl: string }
+
+@always(method, baseUrl)
+effect std::http::fetch { baseUrl: string, path: string, method: string, scheme: string, network: string }
 
 // Cutting a box out of one image and writing it as another. Both paths are
 // real spellings, since one approval is for "read this, write that". An
@@ -75,7 +79,8 @@ export type ImageQuality = "low" | "medium" | "high" | "auto"
 
 /**
 Use a hosted image model for generation or editing. Each local input file
-requires upload approval. URL and data-URI inputs do not read a local file.
+requires upload approval, and a `baseUrl` requires approval to send the
+prompt and your API key there. URL and data-URI inputs do not read a local file.
 Save the returned base64 with `writeBinary` when you need a file.
 */
 @capabilities(fileRead, llm)
@@ -88,7 +93,7 @@ export def generateImage(
   images: string[] = [],
   apiKey: string = "",
   baseUrl: string = "",
-): Result<GeneratedImage> raises <std::uploadImage> {
+): Result<GeneratedImage> raises <std::uploadImage, std::http::fetch> {
   """
   Generate or edit an image with a hosted provider. Local input images are uploaded.
 
@@ -117,6 +122,16 @@ export def generateImage(
         baseUrl: baseUrl,
       })
     }
+  }
+  if (baseUrl != "") {
+    const target = _fetchTarget(baseUrl, "")
+    raise std::http::fetch("Send this prompt and your API key to this address?", {
+      baseUrl: baseUrl,
+      path: "",
+      method: "POST",
+      scheme: target.scheme,
+      network: target.network
+    })
   }
   return _generateImage(
     prompt,

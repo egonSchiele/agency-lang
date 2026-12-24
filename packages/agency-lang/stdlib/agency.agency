@@ -5,6 +5,7 @@ import { join, isAbsolute } from "std::path"
 import {
   _compile,
   _compileFile,
+  _importedFiles,
   _typecheck,
   _typecheckFile,
   _getEffects,
@@ -183,9 +184,12 @@ export type TypeCheckReport = {
   compiled value between calls. Compilation permits standard-library
   imports and local `.agency` files inside the given directory. It refuses
   JS/TS, Node and pkg:: imports, symlinks, and compile-time splices.
+
+  The result holds the code of every local file the program imports, so each
+  one raises `std::read`. A program with no local imports raises nothing.
 */
 @capabilities(fileRead)
-export idempotent def compile(source: string, dir: string = "", strict: boolean = false): Result {
+export idempotent def compile(source: string, dir: string = "", strict: boolean = false): Result raises <std::read> {
   """
   Compile Agency source for a later subprocess run. Only std:: and local
   .agency imports are supported; compile-time splices are refused.
@@ -193,6 +197,18 @@ export idempotent def compile(source: string, dir: string = "", strict: boolean 
   @param dir - Resolve and confine local imports within this directory, or leave empty to disallow them.
   @param strict - Also reject unresolved names and JavaScript globals outside the sandbox allowlist.
   """
+  if (dir != "") {
+    const files = try _importedFiles(source, dir)
+    if (isFailure(files)) {
+      return files
+    }
+    for (file in files.value) {
+      raise std::read("Are you sure you want to compile this imported file into the program?", {
+        dir: file.dir,
+        filename: file.filename
+      })
+    }
+  }
   return try _compile(source, dir, strict)
 }
 

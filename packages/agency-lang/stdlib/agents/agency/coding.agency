@@ -1,4 +1,5 @@
-import { compile, typecheck, parseAST, format } from "std::agency"
+import { typecheck, parseAST, format } from "std::agency"
+import { _compile } from "agency-lang/stdlib-lib/agency.js"
 import { agencyReviewAgent } from "std::agents/agency/review"
 import { renderFeedback, feedbackHasErrors } from "std::agents/lib/feedback"
 import {
@@ -262,7 +263,7 @@ def formatted(source: string, dir: string, strict: boolean): string {
   if (pretty == source) {
     return source
   }
-  const recompiled = compile(pretty, dir, strict: strict)
+  const recompiled = try _compile(pretty, dir, strict)
   if (recompiled is failure) {
     return source
   }
@@ -307,7 +308,9 @@ def checkSource(source: string, requireMain: boolean, dir: string, strict: boole
       feedback: "That code has problems:\n${findings}\nReturn a corrected complete program."
     }
   }
-  const compiled = compile(source, dir, strict: strict)
+  // The compiled code is checked and dropped, so this does not ask about each
+  // imported file as the public `compile` does.
+  const compiled = try _compile(source, dir, strict)
   if (compiled is failure(compileErr)) {
     return {
       accepted: false,

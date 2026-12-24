@@ -385,10 +385,25 @@ table at the top.
 | `embed`, `embedMany`, `generateImage` with `baseUrl` | Send the person's key for that provider to any address. `generateImage` raises only for a local input picture | `embed` ran, on 0.59.1 |
 | `image("https://…")`, `file("https://…")` | Fetch the address when the message is sent | Read |
 
-The MCP connect functions raise nothing for an HTTP server on purpose, since
-it starts no process (`docs/dev/agents/agent-mcp.md`). Whether to ask there is
-Aditya's decision. Sending a login to the wrong address needs a fix of its own
-either way.
+### What was built
+
+Every row above raises now, except `finishMcpLogin`, which follows a login
+that was approved, and `image` and `file` with an address, which are in Fix 2.
+
+| Functions | Interrupt | When it asks nothing |
+| --- | --- | --- |
+| Every MCP connect function, and `startMcpLogin` | `mcp::connect`, with a new `url` field | |
+| `removeModel` | `std::remove` | |
+| `evalExtract`, `evalJudge`, `evalJudgeSuite` | `std::read`, for each log or run directory | |
+| `evalRecord`, `evalValues`, `evalOutputs`, `finalEvalOutput` in `std::statelog` | `std::read` | |
+| `aliasModel`, `unaliasModel`, `refreshCatalog` | `std::write` for `agency.json` | |
+| `downloadModel`, `registerLocalModel` | `std::downloadModel`, the one new effect | A GGUF model already on disk |
+| `mlxServerModels`, `mlxServerRunning`, `refreshCatalog` with an address | `std::http::fetch` | No address given |
+| `embed`, `embedMany`, `generateImage` with `baseUrl` | `std::http::fetch` | No `baseUrl` given |
+| `compile(source, dir)` | `std::read`, for each imported file | No local imports |
+
+The four in `std::statelog` were missed by the audit. They read any saved
+log, as `evalExtract` does.
 
 `llm` and `setLlmOptions` with `baseUrl` have the same problem as `embed`, and
 must not raise. Fix 3 is for them.
@@ -400,6 +415,8 @@ must not raise. Fix 3 is for them.
 | `exists`, `stat` | Say what is anywhere on the disk, unless `allowedPaths` is given |
 | `listAgents` | Names, descriptions and folders of the agents on this computer |
 | `readProjectMcpConfig` | Reads the `mcpServers` part of any folder's `agency.json` |
+| `typecheck(source, dir)` | Its errors name functions, parameters and types in the files the source imports, from any folder |
+| `describe(source, dir)` | Takes a folder too. Not run |
 
 ### Leave as they are
 

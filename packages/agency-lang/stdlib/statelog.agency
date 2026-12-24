@@ -249,28 +249,38 @@ export def evalOutput(value: any) {
   outputs, conversation activity, metrics, and extraction warnings.
   The file must contain a single trace.
 */
-export def evalRecord(statelogPath: string, allowedPaths: string[] = []): StatelogEvalRecord {
+export def evalRecord(statelogPath: string, allowedPaths: string[] = []): StatelogEvalRecord raises <std::read> {
   """
   Read a saved statelog trace for evaluation or analysis.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _evalRecord(statelogPath, allowedPaths)
+  const log = _realTarget(statelogPath)
+  raise std::read("Are you sure you want to read this log?", {
+    dir: dirname(log),
+    filename: basename(log)
+  })
+  return _evalRecord(log, allowedPaths)
 }
 
 /**
   Read the inputs used for evaluation without the full run record.
   Includes inferred input when the agent did not call `evalValue`.
 */
-export def evalValues(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] {
+export def evalValues(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] raises <std::read> {
   """
   Read the evaluation inputs from a saved statelog trace.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _evalValues(statelogPath, allowedPaths)
+  const log = _realTarget(statelogPath)
+  raise std::read("Are you sure you want to read this log?", {
+    dir: dirname(log),
+    filename: basename(log)
+  })
+  return _evalValues(log, allowedPaths)
 }
 
 /**
@@ -278,28 +288,38 @@ export def evalValues(statelogPath: string, allowedPaths: string[] = []): Statel
   Uses explicit `evalOutput` annotations when present, otherwise the entry
   node's non-null return value. Returns an empty array when neither exists.
 */
-export def evalOutputs(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] {
+export def evalOutputs(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue[] raises <std::read> {
   """
   Read the evaluation outputs from a saved statelog trace.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _evalOutputs(statelogPath, allowedPaths)
+  const log = _realTarget(statelogPath)
+  raise std::read("Are you sure you want to read this log?", {
+    dir: dirname(log),
+    filename: basename(log)
+  })
+  return _evalOutputs(log, allowedPaths)
 }
 
 /**
   Select the last entry from `evalOutputs` for a judge that needs one answer.
   The result includes the value's thread and time, as well as its payload.
 */
-export def finalEvalOutput(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue | null {
+export def finalEvalOutput(statelogPath: string, allowedPaths: string[] = []): StatelogEvalValue | null raises <std::read> {
   """
   Read the last evaluation output from a saved statelog trace, or null if none exists.
 
   @param statelogPath - A JSONL file containing one trace, relative to the working directory or absolute.
   @param allowedPaths - Restrict reads to these directories, or leave empty to allow any path.
   """
-  return _finalEvalOutput(statelogPath, allowedPaths)
+  const log = _realTarget(statelogPath)
+  raise std::read("Are you sure you want to read this log?", {
+    dir: dirname(log),
+    filename: basename(log)
+  })
+  return _finalEvalOutput(log, allowedPaths)
 }
 
 /** Which traces of a log to read. Give at most one of `trace` and `all`;

@@ -128,7 +128,7 @@ space in it is shown in quotes, so you can see exactly what will run. For
 example, `{ "command": "sh", "args": ["-c", "echo hi"] }` shows as
 `sh -c "echo hi"`.
 
-"Always approve when" remembers all three, so a changed command or a changed
+"Always approve when" remembers these, so a changed command or a changed
 environment asks again. A policy rule can approve a server up front:
 
 ```json
@@ -139,9 +139,13 @@ environment asks again. A policy rule can approve a server up front:
 }
 ```
 
-If you reject a server, it is not started. It shows as failed in `/mcp`, and the
-agent does not ask again until you pick "Reconnect" there. HTTP servers start no
-process, so they never ask.
+The agent also asks before it contacts an HTTP server, and shows the address.
+Your saved login, or the headers in your config, go to that address. If the
+address under a name changes, "always approve" does not cover the new one. Logging
+in from `/mcp` asks the same question.
+
+If you reject a server, it is not started and not contacted. It shows as failed in
+`/mcp`, and the agent does not ask again until you pick "Reconnect" there.
 
 ### Logging out
 

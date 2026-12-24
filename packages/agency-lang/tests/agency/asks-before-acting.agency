@@ -1,0 +1,162 @@
+import { compile } from "std::agency"
+import { evalExtract, evalJudge, evalJudgeSuite } from "std::agency/eval"
+import {
+  aliasModel,
+  downloadModel,
+  mlxServerModels,
+  mlxServerRunning,
+  refreshCatalog,
+  registerLocalModel,
+  removeModel,
+  unaliasModel,
+ } from "std::agency/local"
+import { embed, embedMany } from "std::embedding"
+import { mkdir, remove } from "std::fs"
+import { generateImage } from "std::image"
+import { exists } from "std::shell"
+import { evalOutputs, evalRecord, evalValues, finalEvalOutput } from "std::statelog"
+
+// Functions that delete, write, download, read a saved log, or send
+// something to an address the caller names. Each one has to ask first.
+
+const DIR = "tests/agency/asks-before-acting-files"
+const LOG = "${DIR}/statelog.jsonl"
+const SERVER = "http://127.0.0.1:1/v1"
+
+// Reject everything `action` asks, and list what it asked.
+def asks(action: () -> any): string[] {
+  let seen: string[] = []
+  handle {
+    action()
+  } with (intr) {
+    seen.push(intr.effect)
+    return reject()
+  }
+  return seen
+}
+
+node deletingAModel(): any {
+  mkdir(DIR) with approve
+  write("${DIR}/keep.txt", "mine") with approve
+  let target = ""
+  handle {
+    removeModel("keep.txt", DIR)
+  } with (intr) {
+    target = intr.data.target
+    return reject()
+  }
+  const kept = exists("${DIR}/keep.txt")
+  const removed = removeModel("keep.txt", DIR) with approve
+  const gone = !exists("${DIR}/keep.txt")
+  remove(DIR) with approve
+  return {
+    named: target.endsWith("${DIR}/keep.txt"),
+    keptWhenRejected: kept,
+    removedWhenApproved: removed && gone
+  }
+}
+
+node aliases(): any {
+  return {
+    add: asks() as {
+      return aliasModel("asks-first-test", "hf:some/model")
+    },
+    remove: asks() as {
+      return unaliasModel("asks-first-test")
+    },
+    refresh: asks() as {
+      return refreshCatalog()
+    },
+    refreshFromAnAddress: asks() as {
+      return refreshCatalog("https://catalog.example/models.json")
+    }
+  }
+}
+
+node downloads(): any {
+  return {
+    gguf: asks() as {
+      return downloadModel("hf:some/model/file.gguf", DIR)
+    },
+    mlx: asks() as {
+      return downloadModel("mlx:some/model", DIR)
+    },
+    register: asks() as {
+      return registerLocalModel("hf:some/model/file.gguf", DIR)
+    },
+    registerMlx: asks() as {
+      return registerLocalModel("mlx:some/model", DIR)
+    }
+  }
+}
+
+node savedLogs(): any {
+  return {
+    evalExtract: asks() as {
+      return evalExtract(LOG)
+    },
+    evalJudge: asks() as {
+      return evalJudge("goal", LOG, LOG)
+    },
+    evalJudgeSuite: asks() as {
+      return evalJudgeSuite(DIR, DIR)
+    },
+    evalRecord: asks() as {
+      return evalRecord(LOG)
+    },
+    evalValues: asks() as {
+      return evalValues(LOG)
+    },
+    evalOutputs: asks() as {
+      return evalOutputs(LOG)
+    },
+    finalEvalOutput: asks() as {
+      return finalEvalOutput(LOG)
+    }
+  }
+}
+
+node addresses(): any {
+  const refused = mlxServerRunning(SERVER) with reject
+  return {
+    mlxServerModels: asks() as {
+      return mlxServerModels(SERVER)
+    },
+    refusedIsNotRunning: refused == false,
+    embed: asks() as {
+      return embed("text", baseUrl: SERVER)
+    },
+    embedMany: asks() as {
+      return embedMany(["text"], baseUrl: SERVER)
+    },
+    generateImage: asks() as {
+      return generateImage("a bicycle", baseUrl: SERVER)
+    }
+  }
+}
+
+// `compile` returns the code of each file the program imports, so it asks
+// about each one. A program with no local imports has nothing to ask about.
+node compiling(): any {
+  mkdir(DIR) with approve
+  write("${DIR}/inner.agency", "export static const word = \"hidden\"") with approve
+  write("${DIR}/outer.agency", "import { word } from \"./inner.agency\"\nexport def say(): string { return word }") with approve
+  const source = "import { say } from \"./outer.agency\"\nexport node main() { return say() }"
+  let files: string[] = []
+  handle {
+    compile(source, DIR)
+  } with (intr) {
+    files.push("${intr.effect} ${intr.data.filename}")
+    return approve()
+  }
+  const refused = compile(source, DIR) with reject
+  const alone = asks() as {
+    return compile("export node main() { return 1 }", DIR)
+  }
+  remove(DIR) with approve
+  return {
+    files: files.sort(),
+    refused: isFailure(refused),
+    noImports: alone
+  }
+}

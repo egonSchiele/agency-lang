@@ -133,7 +133,7 @@ node generatedProgramTypechecks(): boolean {
 }
 
 node generatedProgramCompiles(): boolean {
-  const compiled = compile(sourceOf(standardPlan()), DIR, strict: true)
+  const compiled = compile(sourceOf(standardPlan()), DIR, strict: true) with approve
   if (compiled is failure) {
     print("compile failed: ${compiled.error}")
     return false
@@ -173,7 +173,7 @@ node literalIsNeverCode(): boolean {
     print(source)
     return false
   }
-  const compiled = compile(source, DIR, strict: true)
+  const compiled = compile(source, DIR, strict: true) with approve
   if (compiled is failure) {
     print("compile failed: ${compiled.error}")
     return false
@@ -204,7 +204,7 @@ node tagInTypeTextIsRefused(): string {
 node backslashInStringLiteralTypeCompiles(): boolean {
   const inputs = "{ noteTitle: string, a: \"x\\\", in: \" + (globalThis.PWNED = 1) + \", instanceof: \") }) //\" }"
   const source = sourceOf(mealPlan("note", inputs, { "$ref": "inputs.noteTitle" }))
-  const compiled = compile(source, DIR, strict: true)
+  const compiled = compile(source, DIR, strict: true) with approve
   if (compiled is failure) {
     print("compile failed: ${compiled.error}")
     return false

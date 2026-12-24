@@ -271,7 +271,7 @@ npx @agency-lang/mcp auth --revoke github
 
 The tools `mcp()` returns are external and cannot throw Agency interrupts. If you want safety checks on MCP tool usage, you'll need to filter out dangerous tools before passing them to `llm()`.
 
-The `std::mcp` functions are different. Every tool they hand out raises `mcp::call` before it runs, with the server, the tool, and its arguments, so a handler or policy can approve or reject each call. Starting a stdio server raises `mcp::connect` with the server's name, command line, and environment. Logging out raises `mcp::logout`.
+The `std::mcp` functions are different. Every tool they hand out raises `mcp::call` before it runs, with the server, the tool, and its arguments, so a handler or policy can approve or reject each call. Connecting to a server raises `mcp::connect` first. For a stdio server it has the server's name, command line, and environment. For an HTTP server it has the name and the address, since that address receives the login or headers in your config. Logging out raises `mcp::logout`.
 
 ## Turning an agent into an MCP server
 

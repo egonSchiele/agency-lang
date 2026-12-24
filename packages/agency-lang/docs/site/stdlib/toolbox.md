@@ -309,7 +309,7 @@ future calls of the tool, rather than the drafting process.
 
 **Returns:** `Result<ToolEntry>`
 
-**Throws:** `std::toolbox::removeStaging`, `std::toolbox::createStaging`, `std::toolbox::review`, `std::toolbox::save`, `std::toolbox::scan`, `std::toolbox::writeFile`, `std::guard`, `std::run`, `std::toolbox::removeStagedFile`
+**Throws:** `std::toolbox::removeStaging`, `std::toolbox::createStaging`, `std::toolbox::review`, `std::toolbox::save`, `std::toolbox::scan`, `std::toolbox::writeFile`, `std::guard`, `std::run`, `std::toolbox::removeStagedFile`, `std::read`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`, `terminal`
 
@@ -354,7 +354,7 @@ The wrapper enforces `maxTime` and `maxCost` on later tool calls.
 
 **Returns:** `Result<ToolEntry>`
 
-**Throws:** `std::toolbox::removeStaging`, `std::toolbox::createStaging`, `std::toolbox::save`, `std::toolbox::scan`, `std::toolbox::writeFile`, `std::guard`, `std::run`
+**Throws:** `std::toolbox::removeStaging`, `std::toolbox::createStaging`, `std::toolbox::save`, `std::toolbox::scan`, `std::toolbox::writeFile`, `std::guard`, `std::run`, `std::read`
 
 **Needs:** `fileRead`, `fileWrite`, `subprocess`
 

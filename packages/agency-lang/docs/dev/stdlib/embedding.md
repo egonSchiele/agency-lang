@@ -32,11 +32,16 @@ from the model name after it receives the config. The helper does not
 know which slot smoltalk will read, so it copies the caller's key into
 every slot. The base URL is handled the same way.
 
-## No interrupt
+## The interrupt for a `baseUrl`
 
 An embedding call is a paid model call with no side effect on the
-machine, the same as `llm()` and `generateImage`. Cost guards are the
-control.
+machine, the same as `llm()` and `generateImage`. It raises nothing, and
+cost guards are the control.
+
+A call with a `baseUrl` is different. The text and the person's API key for
+that provider go to whatever address the caller wrote, so it raises
+`std::http::fetch` with that address first. An address from the config
+raises nothing, since the person chose it.
 
 ## Tests
 

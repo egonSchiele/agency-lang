@@ -3,8 +3,8 @@
 // "Holding a child's model calls" in docs/dev/runtime/subprocess-ipc.md.
 //
 // Both servers are made here, on 127.0.0.1, and every key is a fake one, set
-// here or in environment.js. No real key is ever used.
-import "./environment.js";
+// here or in environment.mjs. No real key is ever used.
+import "./environment.mjs";
 import { runChild, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
 import { createServer } from "http";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";

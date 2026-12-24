@@ -1,3 +1,56 @@
+## Dec 24 2026 — v0.60.0
+
+This release is mostly about security. More of the standard library asks before it acts, and code you run in a child process is held to more of your program's limits.
+
+### Breaking
+
+- **`image`, `file`, and `audio` now ask before they attach something from outside your program.** A path raises `std::viewFile` and a URL raises `std::http::fetch`, so add a handler or a policy, including for a top-level constant. A symlink is refused, and data your program already holds raises nothing.
+- **More standard library functions raise an interrupt, so calls to them need a handler or a policy:**
+  - `removeModel` raises `std::remove`.
+  - `downloadModel` and `registerLocalModel` raise the new `std::downloadModel`, unless the model is already on disk.
+  - `aliasModel`, `unaliasModel`, and `refreshCatalog` raise `std::write` for `agency.json`.
+  - `evalExtract`, `evalJudge`, `evalJudgeSuite`, `evalRecord`, `evalValues`, `evalOutputs`, and `finalEvalOutput` raise `std::read` for each log or run folder.
+  - `compile` raises `std::read` for each local file the program imports.
+  - `embed`, `embedMany`, `generateImage`, `mlxServerModels`, `mlxServerRunning`, and `refreshCatalog` raise `std::http::fetch` when you give them an address. `generateImage` also does for each input image given by its URL.
+- **Connecting to an HTTP MCP server now raises `mcp::connect`, with the address in a new `url` field.** `agency agent` asks once per server, and in one-shot mode (`-p`) the server needs a policy rule. Rules saved for stdio servers still match.
+- **MCP needs `@agency-lang/mcp` 0.0.7, and you need to log in to each OAuth server once more.** A login used to be saved under the server's name alone, so a different address using the same name could be sent it. It now belongs to the name and the address.
+- **`--agency-only` no longer lets a program approve its own effects.** An effect your policy doesn't decide goes to you, even if the program says `with approve`. If the run can't ask you, the effect is rejected with a note on stderr. A scripted `approve` in a `.test.json` doesn't count either.
+- **Relative paths in `sandbox.trustedModules` are now relative to the config file's folder**, not to where the process starts. If you use this setting, compile your files again.
+- **Some paused runs can't be resumed after upgrading**, because the compiled code changed. This includes runs waiting on a shell approval in `safeBash`, and any run paused in a project that sets `sandbox.trustedModules`.
+
+### Child processes
+
+- `sandbox.restrictChildModelCalls: true` limits a child's model calls to your program's servers and API keys, and to data the child already holds. It is off by default. See the [guide](https://agency-lang.com/guide/handlers.html).
+- A child started with `run` or `runFile` now gets its parent's capabilities and shell sandbox. Values you marked with `redact()` stay redacted in the child's logs.
+- When a child is stopped, for example at its `wallClock` limit, the shell commands it was running are stopped too.
+- `--max-time` now stops a child that is still running, and the run exits with code 3.
+- A child now uses the model you set with `setLlmOptions`.
+
+### Interrupts and resuming
+
+- In `try f(g(x))` and `f(g(x)) with approve`, `g` no longer runs a second time when `f` pauses and is resumed. This often failed with a "Resume desync" error.
+- `with approve`, `with reject`, and `with propagate` on an async call now also cover the calls in its arguments.
+- A guard opened after a resume could get the same id as a restored guard, which let a block run past its limit. Guard ids are now unique.
+- `try f(llm("..."))` now works, as do a checked cast or an `interrupt` in the arguments of a call under `with`.
+- A `match` or an if-expression under `with approve`, `with reject`, or `with propagate` is now a clear parse error instead of a compiler crash.
+
+### Attachments
+
+- `attachmentFromBase64(data, mimeType)` makes an image or file attachment from data your program already has. It raises nothing and works in the browser.
+- When an attachment is rejected, `llm()` returns the failure and sends nothing. It used to crash the program.
+
+### Evals
+
+- The cost cap, `eval.limits.maxCostUsd`, now stops an agent that is an `.agency` file. Before, it had no effect on those.
+- A `count` grader takes `min` as well as `max`, so a test can require that a tool was called at least once.
+- A failed setup command is recorded as a void run, so it no longer lowers the mean.
+- One test with an unexpected trace id no longer aborts the whole eval run.
+
+### Other
+
+- The Bluesky connector uses `api.bsky.app`, because the old host now refuses requests. If you saved a policy rule for the old host, you'll be asked again.
+- Policies no longer throw on an effect with a name like `constructor` or `toString`.
+
 ## Dec 20 2026 — v0.59.1
 
 - Rename "gate" to "interrupt" for expected functions

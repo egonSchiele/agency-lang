@@ -1,6 +1,7 @@
-/** The oldest @agency-lang/mcp the agent's MCP support works with. 0.0.6 is
- *  the first version that can connect without starting a login. */
-export const MIN_MCP_VERSION = "0.0.6";
+/** The oldest @agency-lang/mcp the agent's MCP support works with. 0.0.7 is
+ *  the first version that saves a login under the server's address as well as
+ *  its name. Older ones send a login to any address with the right name. */
+export const MIN_MCP_VERSION = "0.0.7";
 
 /** The one command every MCP message tells the user to run. The agent is
  *  usually installed globally, so the package goes there too. */

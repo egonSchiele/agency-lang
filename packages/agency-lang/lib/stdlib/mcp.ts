@@ -67,15 +67,6 @@ export function _mergeMcpServers(global: RawMcpServers, project: RawMcpServers):
   return out;
 }
 
-async function _mcpCompatible(): Promise<boolean> {
-  try {
-    const v = await mcpBridge.packageVersion();
-    return typeof v === "string" && v.length > 0;
-  } catch {
-    return false;
-  }
-}
-
 export async function _loadMcpToolsForServer(
   server: string,
   merged: RawMcpServers,
@@ -116,8 +107,9 @@ export async function _loadMcpToolsWithStatus(
   if (!isMcpAvailable()) {
     return empty;
   }
-  if (!(await _mcpCompatible())) {
-    console.warn("[mcp] @agency-lang/mcp version could not be verified; skipping MCP tools.");
+  const problem = await _mcpPackageProblem();
+  if (problem !== "") {
+    console.warn(`[mcp] ${problem}`);
     return empty;
   }
   exposeResolvedMcpPath();

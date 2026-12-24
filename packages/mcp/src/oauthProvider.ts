@@ -11,7 +11,7 @@ import { randomBytes } from "crypto";
 import { promisify } from "util";
 import { CallbackServer, callbackUrlFor } from "./callbackServer.js";
 import { NeedsLoginError } from "./needsLogin.js";
-import { TokenStore } from "./tokenStore.js";
+import { TokenStore, type ServerKey } from "./tokenStore.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -57,7 +57,7 @@ export type LoginMode = "askFirst" | "never";
 type CredentialScope = "all" | "client" | "tokens" | "verifier" | "discovery";
 
 export class AgencyOAuthProvider implements OAuthClientProvider {
-  private serverName: string;
+  private server: ServerKey;
   private store: TokenStore;
   private options: OAuthProviderOptions;
   private callbackServer: CallbackServer | null = null;
@@ -68,11 +68,11 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
   private rejectedRefreshToken: string | null = null;
 
   constructor(
-    serverName: string,
+    server: ServerKey,
     store: TokenStore,
     options: OAuthProviderOptions = {},
   ) {
-    this.serverName = serverName;
+    this.server = server;
     this.store = store;
     this.options = options;
   }
@@ -100,7 +100,7 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
    */
   async waitForAuthCode(): Promise<string> {
     if (!this.callbackServer) {
-      throw new Error(`No login in progress for "${this.serverName}"`);
+      throw new Error(`No login in progress for "${this.server.name}"`);
     }
     return this.callbackServer.waitForCode();
   }
@@ -123,7 +123,7 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
 
   async invalidateCredentials(scope: CredentialScope): Promise<void> {
     if (scope === "all") {
-      await this.store.deleteTokens(this.serverName);
+      await this.store.deleteServer(this.server);
       return;
     }
     if (scope !== "tokens") {
@@ -131,21 +131,21 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
     }
     // Another call may have saved a newer login after this one refreshed
     // with the old token. Keep that login.
-    const saved = await this.store.loadTokens(this.serverName);
+    const saved = await this.store.loadTokens(this.server);
     if (saved?.refresh_token !== undefined && saved.refresh_token === this.rejectedRefreshToken) {
-      await this.store.deleteLogin(this.serverName);
+      await this.store.deleteLogin(this.server);
     }
   }
 
   get clientMetadata(): OAuthClientMetadata {
     return {
       redirect_uris: [this.redirectUrl],
-      client_name: `agency-${this.serverName}`,
+      client_name: `agency-${this.server.name}`,
     };
   }
 
   private envVarName(suffix: string): string {
-    const normalized = this.serverName.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+    const normalized = this.server.name.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
     return `MCP_${normalized}_${suffix}`;
   }
 
@@ -158,7 +158,7 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
   }
 
   async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
-    const stored = await this.store.loadClientInfo(this.serverName);
+    const stored = await this.store.loadClientInfo(this.server);
     if (stored) return stored;
     // If a pre-registered clientId was provided (config or env var), use it.
     // This skips Dynamic Client Registration (DCR), which many servers
@@ -176,18 +176,18 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
   }
 
   async saveClientInformation(info: OAuthClientInformationMixed): Promise<void> {
-    await this.store.saveClientInfo(this.serverName, info);
+    await this.store.saveClientInfo(this.server, info);
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
     if (this.startingLogin) {
       return undefined;
     }
-    return this.store.loadTokens(this.serverName);
+    return this.store.loadTokens(this.server);
   }
 
   async saveTokens(tokens: OAuthTokens): Promise<void> {
-    await this.store.saveTokens(this.serverName, tokens);
+    await this.store.saveTokens(this.server, tokens);
   }
 
   async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
@@ -197,7 +197,7 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
       return;
     }
     if (this.options.loginMode === "never") {
-      throw new NeedsLoginError(this.serverName);
+      throw new NeedsLoginError(this.server.name);
     }
     await this.startCallbackPage();
     await this.askFirst(authorizationUrl);
@@ -232,7 +232,7 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
 
     if (this.options.onOAuthRequired) {
       await this.options.onOAuthRequired({
-        serverName: this.serverName,
+        serverName: this.server.name,
         authUrl: authorizationUrl.toString(),
         complete: completePromise,
         cancel: () => {
@@ -244,24 +244,24 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
       try {
         await openInBrowser(authorizationUrl.toString());
         console.log(
-          `Waiting for authorization for "${this.serverName}"... (press Ctrl+C to cancel)`,
+          `Waiting for authorization for "${this.server.name}"... (press Ctrl+C to cancel)`,
         );
       } catch {
         console.log(
-          `Please open this URL to authorize "${this.serverName}":\n${authorizationUrl.toString()}`,
+          `Please open this URL to authorize "${this.server.name}":\n${authorizationUrl.toString()}`,
         );
       }
     }
   }
 
   async saveCodeVerifier(verifier: string): Promise<void> {
-    await this.store.saveCodeVerifier(this.serverName, verifier);
+    await this.store.saveCodeVerifier(this.server, verifier);
   }
 
   async codeVerifier(): Promise<string> {
-    const verifier = await this.store.loadCodeVerifier(this.serverName);
+    const verifier = await this.store.loadCodeVerifier(this.server);
     if (!verifier) {
-      throw new Error(`No PKCE code verifier found for "${this.serverName}"`);
+      throw new Error(`No PKCE code verifier found for "${this.server.name}"`);
     }
     return verifier;
   }
@@ -272,6 +272,6 @@ export class AgencyOAuthProvider implements OAuthClientProvider {
       this.callbackServer = null;
       await server.stop();
     }
-    await this.store.deleteCodeVerifier(this.serverName);
+    await this.store.deleteCodeVerifier(this.server);
   }
 }

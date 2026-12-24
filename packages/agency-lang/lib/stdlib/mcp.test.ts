@@ -7,7 +7,7 @@ vi.mock("./mcpResolver.js", () => ({
 }));
 vi.mock("./mcpBridge.mjs", () => ({
   mcpRaw: vi.fn(),
-  packageVersion: vi.fn(async () => "0.0.6"),
+  packageVersion: vi.fn(async () => "0.0.7"),
   readProjectMcpConfig: vi.fn(async () => ({})),
   connectServer: vi.fn(),
   serverStates: vi.fn(async () => ({})),
@@ -122,6 +122,15 @@ describe("_loadMcpTools", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("broken"));
   });
 
+  it("returns [] and says how to upgrade when the package is too old", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    (bridge.mcpRaw as any).mockClear();
+    (bridge.packageVersion as any).mockResolvedValueOnce("0.0.6");
+    expect(await _loadMcpTools({ s: {} } as any)).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("0.0.6 is too old"));
+    expect(bridge.mcpRaw).not.toHaveBeenCalled();
+  });
+
   it("returns [] and warns when the version cannot be verified (T11)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     (bridge.packageVersion as any).mockRejectedValueOnce(new Error("boom"));
@@ -187,14 +196,14 @@ describe("_mcpEnvLine", () => {
 });
 
 describe("_mcpPackageProblem", () => {
-  it("is empty for 0.0.6", async () => {
+  it("is empty for 0.0.7", async () => {
     expect(await _mcpPackageProblem()).toBe("");
   });
 
-  it("names the version and the command for 0.0.5", async () => {
-    (bridge.packageVersion as any).mockResolvedValueOnce("0.0.5");
+  it("names the version and the command for 0.0.6", async () => {
+    (bridge.packageVersion as any).mockResolvedValueOnce("0.0.6");
     expect(await _mcpPackageProblem()).toBe(
-      "@agency-lang/mcp 0.0.5 is too old. Run: npm install -g @agency-lang/mcp@latest",
+      "@agency-lang/mcp 0.0.6 is too old. Run: npm install -g @agency-lang/mcp@latest",
     );
   });
 
@@ -266,7 +275,7 @@ describe("_connectMcpServers", () => {
   });
 
   it("returns [] when the package is too old", async () => {
-    (bridge.packageVersion as any).mockResolvedValueOnce("0.0.5");
+    (bridge.packageVersion as any).mockResolvedValueOnce("0.0.6");
     expect(await _connectMcpServers({ a: {} } as any)).toEqual([]);
     expect(bridge.connectServer).not.toHaveBeenCalled();
   });

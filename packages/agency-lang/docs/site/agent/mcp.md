@@ -17,10 +17,10 @@ npm install -g @agency-lang/mcp
 
 When the package is not installed, the agent runs normally with zero MCP tools.
 
-The agent needs `@agency-lang/mcp` 0.0.6 or newer. With an older version it connects no servers, and prints this at startup:
+The agent needs `@agency-lang/mcp` 0.0.7 or newer. With an older version it connects no servers, and prints this at startup:
 
 ```
-MCP: @agency-lang/mcp 0.0.5 is too old. Run: npm install -g @agency-lang/mcp@latest
+MCP: @agency-lang/mcp 0.0.6 is too old. Run: npm install -g @agency-lang/mcp@latest
 ```
 
 ## Declare servers

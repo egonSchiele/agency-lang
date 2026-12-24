@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — v0.0.7
+
+**Upgrade to this version if you use a server with `"auth": "oauth"`.** Earlier versions can send one server's login to another server.
+
+### Fixed
+- **A saved login now belongs to a server's address, not only its name.** A login used to be saved under the name in your config, such as `github`. A program that connected to a different address under the name `github` was sent your GitHub login. Now that address has no saved login, so it is sent nothing. It also can't delete your login, which a server that refused the client could do before.
+- `logout` and `auth --revoke` delete the logins under a name at every address.
+- MCP tools can take optional parameters.
+
+### Changed
+- **You need to log in once more to each server.** The logins saved before don't say which address they are for, so they are not used. They are deleted when you next log in or log out under that name, or run `npx @agency-lang/mcp auth --revoke <name>`.
+- The whole URL counts, including the path. If a server moves to a new URL, log in again.
+- `auth --list` shows each name once, with the number of logins when there is more than one.
+- The package now needs `agency-lang` 0.58.0 or newer.
+
 ## Nov 16 2026 — v0.0.6
 
 ### Added

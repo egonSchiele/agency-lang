@@ -16,6 +16,8 @@ export type FakeOAuthServer = {
   rejectRefreshTokens: () => void;
   /** How many refresh requests the token endpoint has answered. */
   refreshCount: () => number;
+  /** Every Authorization header any request has carried. */
+  authorizationHeaders: () => string[];
   close: () => Promise<void>;
 };
 
@@ -32,6 +34,7 @@ type ServerState = {
   refreshTokens: string[];
   refusingRefreshes: boolean;
   refreshes: number;
+  authorizationHeaders: string[];
 };
 
 const newToken = (prefix: string): string => `${prefix}-${randomBytes(8).toString("hex")}`;
@@ -132,6 +135,9 @@ async function route(
   res: http.ServerResponse,
 ): Promise<void> {
   const path = new URL(req.url ?? "/", state.origin).pathname;
+  if (req.headers.authorization !== undefined) {
+    state.authorizationHeaders.push(req.headers.authorization);
+  }
   const body = await readBody(req);
   if (req.method === "GET" && path.startsWith("/.well-known/oauth-protected-resource")) {
     sendJson(res, 200, resourceMetadata(state));
@@ -174,6 +180,7 @@ export async function startFakeOAuthServer(options: FakeOAuthServerOptions = {})
     refreshTokens: [],
     refusingRefreshes: false,
     refreshes: 0,
+    authorizationHeaders: [],
   };
   const server = http.createServer((req, res) => {
     route(state, options, req, res).catch((error) => {
@@ -194,6 +201,7 @@ export async function startFakeOAuthServer(options: FakeOAuthServerOptions = {})
       state.refusingRefreshes = true;
     },
     refreshCount: () => state.refreshes,
+    authorizationHeaders: () => state.authorizationHeaders,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

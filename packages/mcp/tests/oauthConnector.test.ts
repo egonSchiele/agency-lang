@@ -62,7 +62,19 @@ describe("OAuthConnector", () => {
   it("startLogin then finishLogin connects and saves the login", async () => {
     const client = await logIn(connectorFor("linear"));
     expect((await client.listTools()).tools[0].name).toBe("add");
-    expect(await store.loadTokens("linear")).toBeDefined();
+    expect(await store.loadTokens({ name: "linear", url: server.mcpUrl })).toBeDefined();
+  });
+
+  it("a saved login is not sent to another address under the same name", async () => {
+    await logIn(connectorFor("github"));
+    const other = await startFakeOAuthServer();
+    try {
+      await expect(connectorFor("github", {}, other.mcpUrl).connect()).rejects.toBeInstanceOf(NeedsLoginError);
+      expect(other.authorizationHeaders()).toEqual([]);
+      expect(await store.loadTokens({ name: "github", url: server.mcpUrl })).toBeDefined();
+    } finally {
+      await other.close();
+    }
   });
 
   it("a saved login connects with no page and no unhandled rejection", async () => {
@@ -81,11 +93,11 @@ describe("OAuthConnector", () => {
   it("startLogin ignores a working saved login, and cancel keeps it", async () => {
     const connector = connectorFor("linear");
     await logIn(connector);
-    const before = await store.loadTokens("linear");
+    const before = await store.loadTokens({ name: "linear", url: server.mcpUrl });
     const url = await connector.startLogin();
     expect(url).toContain("code_challenge");
     await connector.cancelLogin();
-    expect(await store.loadTokens("linear")).toEqual(before);
+    expect(await store.loadTokens({ name: "linear", url: server.mcpUrl })).toEqual(before);
   });
 
   it("cancelLogin makes a waiting finishLogin reject, and the port is free again", async () => {
@@ -121,8 +133,8 @@ describe("OAuthConnector", () => {
     server.expireAccessTokens();
     server.rejectRefreshTokens();
     await expect(connectorFor("linear").connect()).rejects.toBeInstanceOf(NeedsLoginError);
-    expect(await store.loadTokens("linear")).toBeUndefined();
-    expect(await store.loadClientInfo("linear")).toBeDefined();
+    expect(await store.loadTokens({ name: "linear", url: server.mcpUrl })).toBeUndefined();
+    expect(await store.loadClientInfo({ name: "linear", url: server.mcpUrl })).toBeDefined();
   });
 
   it("a call after the access token expires refreshes and succeeds", async () => {
@@ -144,7 +156,7 @@ describe("OAuthConnector", () => {
     ]);
     expect(a.isError).toBeFalsy();
     expect(b.isError).toBeFalsy();
-    expect(await store.loadTokens("linear")).toBeDefined();
+    expect(await store.loadTokens({ name: "linear", url: server.mcpUrl })).toBeDefined();
     expect(server.refreshCount()).toBeGreaterThanOrEqual(2);
   });
 
@@ -158,7 +170,7 @@ describe("OAuthConnector", () => {
         Array.from({ length: calls }, (_, i) => client.callTool({ name: "add", arguments: { a: i, b: 1 } })),
       );
       expect(results.map((result) => Boolean(result.isError))).toEqual(Array(calls).fill(false));
-      expect(await store.loadTokens("linear")).toBeDefined();
+      expect(await store.loadTokens({ name: "linear", url: server.mcpUrl })).toBeDefined();
     });
   }
 

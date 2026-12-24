@@ -14,7 +14,7 @@ Read project server settings, merge them with global settings, and load
   `finishMcpLogin` log in to it in two steps, so the program can open the
   login page with `openUrl` in between. `logoutMcpServer` deletes a saved
   login and raises `mcp::logout`. These functions need `@agency-lang/mcp`
-  0.0.6 or newer; `mcpPackageProblem` says when the installed one is older.
+  0.0.7 or newer; `mcpPackageProblem` says when the installed one is older.
 
   Every function that can start a stdio server's command raises `mcp::connect`
   with the server's name, command line, and environment first. A server that

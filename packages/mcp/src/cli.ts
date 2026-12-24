@@ -5,6 +5,7 @@ import { OAuthConnector } from "./oauthConnector.js";
 import { TokenStore } from "./tokenStore.js";
 import { isOAuthServer } from "./types.js";
 import type { McpHttpServerConfig } from "./types.js";
+import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 
 const store = new TokenStore();
 const args = process.argv.slice(2);
@@ -49,7 +50,7 @@ async function authServer(serverName: string): Promise<void> {
 
   const httpConfig = config[serverName] as McpHttpServerConfig;
 
-  const existing = await store.loadTokens(serverName);
+  const existing = await store.loadTokens({ name: serverName, url: httpConfig.url });
   if (existing) {
     console.log(`Token already exists for "${serverName}". Use --revoke to remove it first.`);
     return;
@@ -75,27 +76,31 @@ async function authServer(serverName: string): Promise<void> {
 }
 
 async function listAuth(): Promise<void> {
-  const servers = await store.listServers();
-  if (servers.length === 0) {
+  const saved = await store.listLogins();
+  if (saved.length === 0) {
     console.log("No stored OAuth tokens.");
     return;
   }
   console.log("Stored OAuth tokens:");
-  for (const name of servers) {
-    const tokens = await store.loadTokens(name);
-    const hasRefresh = tokens?.refresh_token ? "yes" : "no";
-    console.log(`  ${name} (refresh token: ${hasRefresh})`);
+  for (const { name, logins } of saved) {
+    console.log(`  ${name} (${describeLogins(logins)})`);
   }
 }
 
-async function revokeAuth(serverName: string): Promise<void> {
-  const tokens = await store.loadTokens(serverName);
-  if (!tokens) {
-    console.log(`No stored token for "${serverName}".`);
-    return;
+/** One name can have a login at more than one address. */
+function describeLogins(logins: OAuthTokens[]): string {
+  if (logins.length > 1) {
+    return `${logins.length} logins`;
   }
-  await store.deleteTokens(serverName);
-  console.log(`Removed stored token for "${serverName}".`);
+  return `refresh token: ${logins[0].refresh_token ? "yes" : "no"}`;
+}
+
+async function revokeAuth(serverName: string): Promise<void> {
+  if (await store.deleteAllNamed(serverName)) {
+    console.log(`Removed stored token for "${serverName}".`);
+  } else {
+    console.log(`No stored token for "${serverName}".`);
+  }
 }
 
 main().catch((err) => {

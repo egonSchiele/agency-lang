@@ -81,7 +81,9 @@ const text = transcribe(
 
 Whisper copies the style of the example. In a generated recording of 554 words, `large-v3` found 2 of the 44 sentence ends without an example, and 42 with one.
 
-Whisper can also copy the words. When a file has little speech in it, the example itself can come back as the transcript. With `large-v3`, that happened in 10 of 40 clips of half a second, 3 of 40 clips of 2 seconds, and 1 of 40 clips of 8 seconds. It is also more likely with `vad` off. In one longer recording, an example made Whisper skip a sentence. Use made-up text that you would recognize, and compare the results on your own recordings.
+Whisper can also copy the words. When a file has little speech in it, the example itself can come back as the transcript. With `large-v3`, that happened in 10 of 40 clips of half a second, 3 of 40 clips of 2 seconds, and 1 of 40 clips of 8 seconds. It is also more likely with `vad` off. In one longer recording, an example made Whisper skip a sentence.
+
+End the example with a whole sentence. When it stops in the middle of one, Whisper can finish that sentence in the transcript. Use made-up text that you would recognize, and compare the results on your own recordings.
 
 ### Return value
 

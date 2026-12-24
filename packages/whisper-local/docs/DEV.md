@@ -310,7 +310,18 @@ and `LICENSE` into `vendor/whisper.cpp/`, and writes `VERSION` +
    our addon.
 5. Re-run `AGENCY_RUN_SLOW=1 pnpm test:run tests/integration.test.ts` to
    confirm transcription still works.
-6. Commit `vendor/whisper.cpp/`, `VERSION`, and `UPSTREAM_SHA256`.
+6. Check that the change listed below is still there. If the new release
+   doesn't have it, make it again. If it does, remove it from the list.
+7. Commit `vendor/whisper.cpp/`, `VERSION`, and `UPSTREAM_SHA256`.
+
+**What differs from the release.** The vendored copy is 1.7.6 with one line
+changed, in `whisper_vad` in `src/whisper.cpp`. The loop that copies speech
+into a buffer now stops at `n_samples - 1`, as the loop that sizes the buffer
+does. Without it, speech that runs close to the end of the file makes the copy
+write 4 bytes past the end of the buffer. Our 300 ms of padding makes that
+common. The change is upstream's own fix,
+[a88b93f85](https://github.com/ggml-org/whisper.cpp/commit/a88b93f85).
+`UPSTREAM_SHA256` is the hash of the release, before this change.
 
 **Why we copy source instead of using a git submodule:** vendoring keeps
 the repo self-contained — `git clone && pnpm install && agency-whisper

@@ -133,6 +133,16 @@ reconnecting is left to `std::mcp`, which asks. Servers that only `mcp()` and
 `mcpRaw()` touched still reconnect, as before. See
 `docs/dev/agents/agent-mcp.md`.
 
+### A5. A saved MCP login was sent to any address with the right name — FIXED
+
+`@agency-lang/mcp` saved a login under the server's name only. A program that
+connected to its own address under the name `github` was sent the person's
+GitHub login, and an HTTP server raises nothing. That server could also make
+the package delete the login, by refusing the client.
+Fixed in `@agency-lang/mcp` 0.0.7: a login belongs to a name and an address,
+and agency-lang refuses older versions. See "Where a login is saved" in
+`docs/dev/agents/agent-mcp.md`.
+
 ## B. The runner's handler is outermost and always present
 
 ### B1. Top-level `with approve` runs before the root policy exists (#966) — FIXED
@@ -444,6 +454,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | A2 review `JS_GLOBALS` | #994 | open |
 | A3 splice execution in non-build commands | #995 | open |
 | A4 MCP package reconnect restarts a stdio command without `mcp::connect` | none | fixed |
+| A5 saved MCP login sent to any address with the same name | none | fixed |
 | B1 top-level `with approve` before policy | #966 | fixed |
 | B2 raise-time host policy / checkpoint integrity | spec | policy shipped; integrity open |
 | B2a child process approves itself under a run policy | none | fixed, behind `sandbox.unansweredChildInterrupts` |

@@ -1,4 +1,4 @@
-// A stand-in for @agency-lang/mcp 0.0.6, loaded through AGENCY_MCP_PATH by
+// A stand-in for @agency-lang/mcp 0.0.7, loaded through AGENCY_MCP_PATH by
 // the /mcp menu tests. A server's behavior comes from its config:
 //   { command: "ok" }                          connects with one tool, <name>__echo
 //   { command: "missing" }                     fails with "spawn missing ENOENT"
@@ -6,7 +6,7 @@
 // A login finishes with no browser. The records live in module state, as the
 // real package's manager is one per process.
 
-export const MCP_PACKAGE_VERSION = "0.0.6";
+export const MCP_PACKAGE_VERSION = "0.0.7";
 
 let config = {};
 let records = {};

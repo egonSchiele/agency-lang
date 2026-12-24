@@ -73,14 +73,14 @@ export MCP_GITHUB_CLIENT_SECRET=your-client-secret
 }
 ```
 
-The first time you connect, your browser opens for authorization. Tokens are stored at `~/.agency/tokens/` and reused automatically.
+The first time you connect, your browser opens for authorization. Tokens are stored at `~/.agency/tokens/` and reused automatically. Each one is saved for the server's name and URL, so if you change the URL you log in again.
 
 ### Managing tokens
 
 ```bash
 npx @agency-lang/mcp auth github        # Authorize a server
 npx @agency-lang/mcp auth --list        # List stored tokens
-npx @agency-lang/mcp auth --revoke github  # Remove a token
+npx @agency-lang/mcp auth --revoke github  # Remove everything saved for a server
 ```
 
 ## TypeScript usage

@@ -1,3 +1,4 @@
+import { TokenStore } from "../src/tokenStore.js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { McpManager } from "../src/mcpManager.js";
 import { NeedsLoginError } from "../src/needsLogin.js";
@@ -209,13 +210,15 @@ describe("McpManager records, login modes, and logins", () => {
   it("log in again, cancelled: the server stays connected and its login stays saved", async () => {
     managerFor({ linear: oauthConfig(server) });
     await logIn("linear");
-    const saved = fs.readFileSync(path.join(dir, "linear.json"), "utf-8");
+    const store = new TokenStore(dir);
+    const saved = await store.loadTokens({ name: "linear", url: server.mcpUrl });
+    expect(saved).toBeDefined();
     await manager.startLogin("linear");
     const finished = manager.finishLogin("linear");
     await manager.cancelLogin("linear");
     await expect(finished).rejects.toThrow("login cancelled");
     expect(manager.records().linear.status).toBe("connected");
-    expect(fs.readFileSync(path.join(dir, "linear.json"), "utf-8")).toBe(saved);
+    expect(await store.loadTokens({ name: "linear", url: server.mcpUrl })).toEqual(saved);
     expect(await manager.callTool("linear", "add", { a: 1, b: 2 })).toContain("3");
   });
 
@@ -223,8 +226,9 @@ describe("McpManager records, login modes, and logins", () => {
     managerFor({ linear: oauthConfig(server) });
     await logIn("linear");
     await manager.logout("linear");
-    expect(fs.existsSync(path.join(dir, "linear.json"))).toBe(false);
-    expect(fs.existsSync(path.join(dir, "linear.client.json"))).toBe(true);
+    const store = new TokenStore(dir);
+    expect(await store.loadTokens({ name: "linear", url: server.mcpUrl })).toBeUndefined();
+    expect(await store.loadClientInfo({ name: "linear", url: server.mcpUrl })).toBeDefined();
     await expect(manager.callTool("linear", "add", { a: 1, b: 2 })).rejects.toBeInstanceOf(NeedsLoginError);
     expect(manager.records().linear).toEqual({ status: "needsLogin" });
   });

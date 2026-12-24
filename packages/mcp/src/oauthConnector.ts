@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { AgencyOAuthProvider, type OAuthProviderOptions } from "./oauthProvider.js";
-import { TokenStore } from "./tokenStore.js";
+import { TokenStore, type ServerKey } from "./tokenStore.js";
 import { asNeedsLogin } from "./needsLogin.js";
 
 export type OAuthConnectResult = {
@@ -22,8 +22,7 @@ export type OAuthConnectResult = {
  *   const { client, transport } = await connector.connect();
  */
 export class OAuthConnector {
-  private serverName: string;
-  private url: string;
+  private server: ServerKey;
   private provider: AgencyOAuthProvider;
   private tokenStore: TokenStore;
   /** The client of a login started and not yet finished. */
@@ -39,14 +38,13 @@ export class OAuthConnector {
     tokenStore: TokenStore,
     options: OAuthProviderOptions = {},
   ) {
-    this.serverName = serverName;
-    this.url = url;
+    this.server = { name: serverName, url };
     this.tokenStore = tokenStore;
-    this.provider = new AgencyOAuthProvider(serverName, tokenStore, options);
+    this.provider = new AgencyOAuthProvider(this.server, tokenStore, options);
   }
 
   private createTransport(): StreamableHTTPClientTransport {
-    return new StreamableHTTPClientTransport(new URL(this.url), {
+    return new StreamableHTTPClientTransport(new URL(this.server.url), {
       authProvider: this.provider,
       fetch: this.oneRefreshAtATime(watchingRefreshes((token) => this.provider.noteRejectedRefreshToken(token))),
     });
@@ -98,7 +96,7 @@ export class OAuthConnector {
    *  new token only after the response comes back, so the file can still hold
    *  the token the last refresh used up. */
   private async newestRefreshToken(): Promise<string | undefined> {
-    const saved = (await this.tokenStore.loadTokens(this.serverName))?.refresh_token;
+    const saved = (await this.tokenStore.loadTokens(this.server))?.refresh_token;
     if (this.lastRefresh !== null && saved === this.lastRefresh.from) {
       return this.lastRefresh.to;
     }
@@ -160,14 +158,14 @@ export class OAuthConnector {
     }
     await client.close().catch(() => {});
     this.provider.endLogin();
-    throw new Error(`MCP server "${this.serverName}" did not ask for a login`);
+    throw new Error(`MCP server "${this.server.name}" did not ask for a login`);
   }
 
   /** Wait for the browser, save the new login, and connect with it. */
   async finishLogin(): Promise<OAuthConnectResult> {
     const pending = this.pending;
     if (pending === null) {
-      throw new Error(`no login in progress for ${this.serverName}`);
+      throw new Error(`no login in progress for ${this.server.name}`);
     }
     try {
       await this.finishWith(pending.client, pending.transport);

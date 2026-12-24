@@ -67,7 +67,7 @@ const result = llm("Summarize my files", tools: [...safeTools])
 
 MCP servers are configured in `agency.json` under the `mcpServers` key. The `@agency-lang/mcp` package reads these files automatically at runtime. There are two transport types.
 
-You can also put servers in `agency.local.json`. A server there replaces a server with the same name in `agency.json`. See [Local overrides](./agency-config-file.md#local-overrides). Servers in `agency.local.json` need `@agency-lang/mcp` 0.0.6 or later.
+You can also put servers in `agency.local.json`. A server there replaces a server with the same name in `agency.json`. See [Local overrides](./agency-config-file.md#local-overrides). Servers in `agency.local.json` need `@agency-lang/mcp` 0.0.7 or later.
 
 ### Stdio servers
 
@@ -175,7 +175,7 @@ You can also put `clientId` directly in the config file if you prefer (it's not 
 }
 ```
 
-4. The first time your agent connects, the package opens your browser for authorization. After you approve, the token is stored at `~/.agency/tokens/<server-name>.json` and reused automatically on future runs.
+4. The first time your agent connects, the package opens your browser for authorization. After you approve, the token is stored in `~/.agency/tokens/` and reused automatically on future runs. It is saved for this name and this URL. If you change the URL, you log in again.
 
 `agency agent` never opens a login on its own. It tells you which servers need one, and you log in from its `/mcp` menu. See [Using MCP servers with the agent](/agent/mcp.md).
 
@@ -206,7 +206,7 @@ On the first run, your browser opens for authorization. On subsequent runs, the 
 
 ### Logging in when you choose
 
-To connect without ever starting a login, and to log in at a moment your program picks, use the functions in [`std::mcp`](/stdlib/mcp.md). They need `@agency-lang/mcp` 0.0.6 or newer. `connectMcpServers` connects servers and reports a server that needs a login as `needsLogin` instead of opening the browser. A login then runs in two steps, with your own code in between:
+To connect without ever starting a login, and to log in at a moment your program picks, use the functions in [`std::mcp`](/stdlib/mcp.md). They need `@agency-lang/mcp` 0.0.7 or newer. `connectMcpServers` connects servers and reports a server that needs a login as `needsLogin` instead of opening the browser. A login then runs in two steps, with your own code in between:
 
 ```ts
 import { startMcpLogin, finishMcpLogin, readProjectMcpConfig } from "std::mcp"

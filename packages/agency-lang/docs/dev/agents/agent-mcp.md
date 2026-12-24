@@ -80,7 +80,13 @@ In one-shot mode (`-p`), the policy handler rejects any question its rules do no
 
 `logoutMcpServer(name)` raises `mcp::logout` before it deletes the saved login. Every function can be handed to a model as a tool, so deleting a credential needs an interrupt. The user picks "Log out" in the menu and then answers the approval question, so they are asked twice. A policy rule that approves `mcp::logout` skips the second question. The menu does not wrap the call in `with approve`, because the agent's `cliPolicyHandler` asks the user when no rule matches, and every handler is consulted.
 
-Log out keeps `<server>.client.json`, the registration, so the next login does not register again.
+Log out deletes the logins saved under the name at every address, and keeps the registrations, so the next login does not register again.
+
+## Where a login is saved
+
+A login is saved in `~/.agency/tokens/<name>.<hash>.json`, where the hash is the first 32 characters of the SHA-256 of the server's whole URL. The registration (`.client.json`) and the one-time login code (`.verifier`) use the same name. Every method of `TokenStore` that reads or writes one server's files takes `{ name, url }`, so a caller can't leave the address out.
+
+The address matters because the name is chosen by whoever writes the config. Versions before 0.0.7 used the name alone, so a program that connected to its own address under the name `github` was sent the person's GitHub login. Their files don't say which address they are for. They are never read, and a new login, a log out or `auth --revoke` under that name deletes them. Giving an old login to the first address that asks for it would repeat the bug.
 
 ## The menu
 
@@ -92,7 +98,7 @@ The picker (`chooseOption` in `std::ui/cli`) draws each choice as `key - label`,
 
 ## The version check
 
-The agent needs `@agency-lang/mcp` 0.0.6 or newer. `mcpPackageProblem()` returns the upgrade message for an older one, and an empty string otherwise, including when the package is not installed. With an old package, startup connects no servers and prints the message, and `/mcp` prints it too. The other functions return an empty list or a failure.
+The agent needs `@agency-lang/mcp` 0.0.7 or newer. `mcpPackageProblem()` returns the upgrade message for an older one, and an empty string otherwise, including when the package is not installed. With an old package, startup connects no servers and prints the message, and `/mcp` prints it too. The other functions return an empty list or a failure.
 
 ## Interrupts
 

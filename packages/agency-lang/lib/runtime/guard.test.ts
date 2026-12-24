@@ -423,6 +423,70 @@ describe("guardFromJSON", () => {
   });
 });
 
+describe("a restored guard's id is not given out again", () => {
+  /** The number in an id this process's counter gave out. */
+  const numberOf = (id: string): number => Number(id.slice(1));
+  const idsOfNewGuards = (count: number): string[] =>
+    Array.from({ length: count }, () => new TimeGuard(1000).guardId);
+
+  it("a time guard saved with a later id than the counter has reached", () => {
+    const saved = `g${numberOf(new TimeGuard(1000).guardId) + 5}`;
+    const restored = guardFromJSON({
+      kind: "time",
+      timeLimit: 1000,
+      elapsedMs: 0,
+      guardId: saved,
+    });
+
+    expect(restored.guardId).toBe(saved);
+    expect(idsOfNewGuards(10)).not.toContain(saved);
+  });
+
+  it("a cost guard saved with a later id", () => {
+    const saved = `g${numberOf(new CostGuard(1).guardId) + 5}`;
+    guardFromJSON({ kind: "cost", costLimit: 1, spent: 0, guardId: saved });
+
+    expect(idsOfNewGuards(10)).not.toContain(saved);
+  });
+
+  it("the same checkpoint restored more than once", () => {
+    const saved = `g${numberOf(new TimeGuard(1000).guardId) + 5}`;
+    const json = { kind: "time" as const, timeLimit: 1000, elapsedMs: 0, guardId: saved };
+    guardFromJSON(json);
+    const second = guardFromJSON(json);
+
+    expect(second.guardId).toBe(saved);
+    expect(idsOfNewGuards(10)).not.toContain(saved);
+  });
+
+  it("a guard saved with an earlier id does not move the counter back", () => {
+    const live = idsOfNewGuards(5);
+    guardFromJSON({ kind: "time", timeLimit: 1000, elapsedMs: 0, guardId: live[0] });
+
+    expect(live).not.toContain(new TimeGuard(1000).guardId);
+  });
+
+  it("an id the counter did not make, or one too large, is kept and does not move the counter", () => {
+    const before = numberOf(new TimeGuard(1000).guardId);
+    const ids = [
+      "parent:g900",
+      "g-4",
+      "guard",
+      // One above the limit, the largest safe integer, and past it.
+      `g${2 ** 52 + 1}`,
+      `g${Number.MAX_SAFE_INTEGER}`,
+      "g9007199254740993",
+    ];
+    for (const guardId of ids) {
+      const restored = guardFromJSON({ kind: "time", timeLimit: 1000, elapsedMs: 0, guardId });
+      expect(restored.guardId).toBe(guardId);
+    }
+
+    // Each restore and each new guard takes one id, and nothing jumps ahead.
+    expect(numberOf(new TimeGuard(1000).guardId)).toBe(before + ids.length + 1);
+  });
+});
+
 describe("CostGuard.isTripped", () => {
   it("always returns false — cost guards don't mutate abortSignal", () => {
     const stack = new StateStack();

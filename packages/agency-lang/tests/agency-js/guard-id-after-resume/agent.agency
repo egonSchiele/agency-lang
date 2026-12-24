@@ -1,0 +1,53 @@
+import { now } from "std::date"
+
+// A guard opened after a resume must not get the id of a restored guard.
+// The "warm-up" guard takes the first id, so "outer" is saved with the
+// second. The run pauses at ask(), and a new process resumes it and opens
+// "inner". When the two shared an id, the outer guard's trip was shown to
+// the handler as "inner" and the rejection went to the inner guard, so the
+// outer block ran on.
+//
+// The inner block spins for far longer than the outer guard allows, and the
+// handler's rejection ends it, so nothing here depends on how fast it runs.
+
+const seen = []
+
+def spin(ms: number): number {
+  const started = now()
+  let turns = 0
+  while (now() - started < ms) {
+    turns = turns + 1
+  }
+  return turns
+}
+
+def ask(): Result<string> {
+  return interrupt("continue?")
+  return success("approved")
+}
+
+node main() {
+  const warm = guard(time: 60s, label: "warm-up") {
+    return "opened and closed before the others"
+  }
+  handle {
+    const outer = guard(time: 300ms, label: "outer") {
+      const answer = ask()
+      const inner = guard(time: 60s, label: "inner") {
+        spin(20000)
+        return "inner finished"
+      }
+      return "the outer block went on after its guard tripped"
+    }
+    if (isFailure(outer)) {
+      return "outer failed, and the handler saw ${seen[0]}"
+    }
+    return outer.value
+  } with (e) {
+    if (e.effect == "std::guard") {
+      seen.push(e.data.label)
+      return reject()
+    }
+    return pass()
+  }
+}

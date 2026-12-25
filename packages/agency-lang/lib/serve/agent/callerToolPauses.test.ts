@@ -67,6 +67,15 @@ describe("sortPause", () => {
     expect(sorted?.others).toEqual([theirs]);
   });
 
+  it("never sends on an interrupt a child process handed back", () => {
+    // A child process's own raise has no `from`. The runtime marks it.
+    const childs: Interrupt = { ...asksFor("int-1"), fromChildProcess: true };
+    expect(sortPause(lending, [childs])).toBeNull();
+    const sorted = sortPause(lending, [asksFor("int-2"), childs]);
+    expect(sorted?.requests.map((request) => request.id)).toEqual(["int-2"]);
+    expect(sorted?.others).toEqual([childs]);
+  });
+
   it("answers a request for a name the caller did not register, and data of another shape", () => {
     const sorted = sortPause(lending, [
       asksFor("int-1", "secrets"),

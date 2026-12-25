@@ -138,6 +138,7 @@ Four things came out differently from the outline above.
 - **Lending raises an effect of its own.** The plan did not say what `connect` raises when it is given `callerTools`. It raises `std::connectWithCallerTools`, with the function names in its data. A rule saved for a plain `std::connect` to an address therefore does not approve lending that agent functions. This follows `std::connectWithScopes`, which exists for the same reason.
 - **`callerTools` is typed `any[]`,** as `tools` is in `std::workflow`. A list of function types does not accept a function that takes arguments. Each entry is checked at run time: only a function the runtime built is lent.
 - **A failure from a lent function is answered in Agency code.** A failure passed to a function as an argument skips that function's call, so `runCallerTool` reads the failure itself and calls `_callerToolRefused` with its message.
+- **A child process's raise is told apart by a mark of its own.** The plan relied on `from`, and a child process's own raise has none. `surfacedFromChildProcess` now marks every interrupt a child hands back with `fromChildProcess`, and `sortPause` sends nothing that has the mark.
 - **`listen` takes `pausedRunLimit` too.** `agency listen` has no flag for it yet.
 
 `lib/runtime/state/checkpointStore.ts` and `schemas.ts` needed no change: the held connection's own schema carries the list, and `restoreState` in `context.ts` revives it.

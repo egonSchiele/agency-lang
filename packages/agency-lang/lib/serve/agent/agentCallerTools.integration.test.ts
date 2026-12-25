@@ -18,6 +18,7 @@ import type { ConnectionCredentials } from "./connectionStore.js";
 import type { PausedCall } from "./pausedCalls.js";
 
 const SOURCE = [
+  'import { compile, run } from "std::agency"',
   'import { Caller, callerTool } from "std::connect"',
   "",
   "effect app::confirm { what: string }",
@@ -67,10 +68,30 @@ const SOURCE = [
   "  return answer",
   "}",
   "",
+  "// A program run in a child process, which was given no caller tool and",
+  "// raises the effect by hand.",
+  'const CHILD = """',
+  "node main() {",
+  '  const answer = raise std::callerTool("Ask?", { tool: "lookup", args: { key: "from-child" } })',
+  "  return answer",
+  "}",
+  '"""',
+  "",
+  "def viaChild(): any {",
+  '  """',
+  "  Run a program in a child process.",
+  '  """',
+  '  const result = run(compile(CHILD)?, "main")',
+  "  if (result is failure(reason)) {",
+  '    return "the child failed: ${reason}"',
+  "  }",
+  "  return result.value",
+  "}",
+  "",
   "public node tools(caller: Caller) {",
   '  const lookup = callerTool(caller, "lookup")',
   "  if (lookup is success(lookupTool)) {",
-  "    return [twice.partial(lookup: lookupTool), withOwner.partial(lookup: lookupTool), forged]",
+  "    return [twice.partial(lookup: lookupTool), withOwner.partial(lookup: lookupTool), forged, viaChild]",
   "  }",
   "  return [forged]",
   "}",
@@ -185,6 +206,7 @@ describe("caller tools", () => {
         "twice",
         "withOwner",
         "forged",
+        "viaChild",
       ]);
     });
 
@@ -325,6 +347,26 @@ describe("caller tools", () => {
         value: { ok: false, error: "The caller lends no tool by that name.", rejected: false },
       });
     });
+
+    it("never sends the caller a request a child process raised", async () => {
+      // The served program runs code in a child process, and the child
+      // raises `std::callerTool` for a tool the caller lends. The caller
+      // lent it to the served program, not to its child.
+      const owner = host();
+      const agent = await agentOn(compiled, {
+        policy: { ...OPEN_DOOR, "std::run": [{ action: "approve" }] },
+        onUnansweredInterrupts: owner.onUnansweredInterrupts,
+      });
+      const connection = await lending(agent);
+      const reply = agent.send("POST", "/call/viaChild", connection, { args: {} });
+      // The owner is asked, as for any interrupt of a child process.
+      const paused = await owner.paused(1);
+      expect(paused.interrupts.map((each) => each.effect)).toEqual(["std::callerTool"]);
+      expect(paused.interrupts[0].fromChildProcess).toBe(true);
+      await agent.agent.respondToInterrupts(paused.interrupts, [reject("not the child's to use")]);
+      const answered = await reply;
+      expect((answered.body as any).callerTools).toBeUndefined();
+    }, 60_000);
 
     it("treats the effect as any other on a connection that lends nothing", async () => {
       const agent = await agentOn(compiled);

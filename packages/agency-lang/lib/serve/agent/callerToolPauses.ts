@@ -102,16 +102,25 @@ function requestIn(data: unknown): Pick<CallerToolRequest, "tool" | "args"> | nu
  * tools.
  *
  * An interrupt asks the caller when its effect is `std::callerTool` and
- * it has no `from`. One with a `from` was raised by another agent or a
- * child process this program started. Sent on, it would let that program
- * run the caller's tools, and the caller lent them to this one only.
+ * this program's own code raised it. Two marks say it did not:
+ *
+ * - `from`: another agent raised it, or an agent a child process called.
+ * - `fromChildProcess`: a child process this program started handed it
+ *   back. A child's own raise has no `from`, so this mark is the only
+ *   thing that tells it from the program's own.
+ *
+ * Sent on, either would let that program run the caller's tools, and the
+ * caller lent them to this one only. Both go to the owner, like any other
+ * interrupt.
  */
 export function sortPause(
   callerTools: CallerToolsOfRun | undefined,
   interrupts: Interrupt[],
 ): SortedPause | null {
   const asks = (interrupt: Interrupt) =>
-    interrupt.effect === CALLER_TOOL_EFFECT && interrupt.from === undefined;
+    interrupt.effect === CALLER_TOOL_EFFECT &&
+    interrupt.from === undefined &&
+    interrupt.fromChildProcess !== true;
   if (callerTools === undefined || !interrupts.some(asks)) {
     return null;
   }

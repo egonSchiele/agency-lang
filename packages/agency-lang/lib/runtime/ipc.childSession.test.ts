@@ -307,10 +307,17 @@ describe("an interrupt a paused child process hands back", () => {
     origin: "o",
   };
 
-  it("is surfaced as it is when it claims no source", () => {
+  it("is surfaced with no source when it claims none, and marked as a child's", () => {
     const surfaced = surfacedFromChildProcess(handedBack);
-    expect(surfaced).toEqual(handedBack);
+    expect(surfaced).toEqual({ ...handedBack, fromChildProcess: true });
     expect(surfaced).not.toBe(handedBack);
+  });
+
+  it("is marked whatever the child sent for the mark", () => {
+    // A child's own raise has no `from`, so the mark is all that tells it
+    // from the program's own raise. The child cannot leave it off.
+    const claimed = { ...handedBack, fromChildProcess: false } as unknown as typeof handedBack;
+    expect(surfacedFromChildProcess(claimed).fromChildProcess).toBe(true);
   });
 
   it("keeps its claimed source for display only", () => {
@@ -318,6 +325,7 @@ describe("an interrupt a paused child process hands back", () => {
     expect(surfaced).toEqual({
       ...handedBack,
       from: { address: null, groups: [], connection: null, name: "Hawk", via: ["Owl"] },
+      fromChildProcess: true,
     });
   });
 });

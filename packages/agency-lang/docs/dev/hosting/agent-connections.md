@@ -1728,14 +1728,24 @@ A `result` is `{ ok: true, value }` or `{ ok: false, error, rejected }`.
   a rule for the effect before a `"*"` rule, so that rule works beside
   an approve-all. A policy with no `"*"` rule needs nothing. A rejection
   is a rejection, and the caller is not asked.
-- **A pause is recognised by its effect, and only when nothing else
-  raised it.** `sortPause` sends an interrupt to the caller when its
-  effect is `std::callerTool`, it has no `from`, and its run serves a
-  tool or a chat turn of a connection that registered tools. An interrupt
-  with a `from` was raised by another agent or a child process this
-  program started. Sending it on would let that program run the caller's
-  tools, which the caller lent to this program only. It goes to the
-  owner like any other interrupt.
+- **A pause is recognised by its effect, and only when this program's
+  own code raised it.** `sortPause` sends an interrupt to the caller
+  when its effect is `std::callerTool`, its run serves a tool or a chat
+  turn of a connection that registered tools, and it has neither of two
+  marks:
+  - `from`: another agent raised it, or an agent a child process called.
+  - `fromChildProcess`: a child process this program started handed it
+    back. A child's own raise has no `from` (`sourceOfChildInterrupt`
+    returns none for it), so it would read as the program's own.
+    `surfacedFromChildProcess` in `lib/runtime/ipc.ts` writes this mark
+    on every copy it makes, last, so the child cannot leave it off.
+    Policy rules read `from` and not this mark.
+
+  Sending either on would let that program run the caller's tools, which
+  the caller lent to this program only. An agent that runs model-written
+  code in a child process would hand that code every function its
+  callers lend. Both go to the owner like any other interrupt. Lending a
+  tool to a child process on purpose is not built.
 - **The name is checked on the serving side, and everything is checked
   again on the calling side.** A program can raise `std::callerTool` by
   hand with any name. A name the connection did not register is answered

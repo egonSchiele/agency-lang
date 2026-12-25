@@ -95,8 +95,8 @@ function walkExisting(root: string, segments: string[]): { existing: string; mis
 
 /** Join `target` under the root and validate it: no absolute path, no `~`,
  *  no upward escape, no symlink at any component strictly below the root,
- *  and no file in the folder of Agency's signing keys. Returns the absolute
- *  path to operate on. "" and "." mean the root itself. A component that
+ *  and not the folder of Agency's signing keys or anything in it. Returns
+ *  the absolute path to operate on. "" and "." mean the root itself. A component that
  *  does not exist yet is accepted lexically. */
 export function resolveUnder(root: Root, target: string): string {
   const expanded = expandPath(target, os.homedir());
@@ -118,19 +118,54 @@ const PROCESS: HomeLookup = {
   system: { cwd: () => process.cwd(), homeDir: () => os.homedir() },
 };
 
-/** Refuse a file in the folder of the keys Agency signs with. A program that
- *  could read the key, or replace it, could sign a program `compile` never
- *  made. The folders are compared by identity, because on macOS and Windows
- *  `KEYS` and `keys` name the same one. */
-function refuseSigningKeys(file: string): void {
-  const keys = fs.statSync(signingKeyDir(PROCESS), { throwIfNoEntry: false });
-  const parent = fs.statSync(path.dirname(file), { throwIfNoEntry: false });
-  if (keys === undefined || parent === undefined) {
-    return;
+/** Refuse the folder of the keys Agency signs with, and anything in it. A
+ *  program that could read the key, or put its own there, could sign a
+ *  program `compile` never made. */
+function refuseSigningKeys(target: string): void {
+  if (isAtOrBelow(target, signingKeyDir(PROCESS))) {
+    throw new Error(
+      `refused: "${target}" is in the folder of the keys Agency signs programs with.`,
+    );
   }
-  if (keys.dev === parent.dev && keys.ino === parent.ino) {
-    throw new Error(`refused: "${file}" is in the folder of the keys Agency signs programs with.`);
+}
+
+/** Refuse to move, remove, or put in place a folder that holds the key
+ *  folder. Moved away, the key could be read from its new place. */
+function refuseHolderOfSigningKeys(folder: string): void {
+  if (isAtOrBelow(signingKeyDir(PROCESS), folder)) {
+    throw new Error(`refused: "${folder}" holds the keys Agency signs programs with.`);
   }
+}
+
+function isAtOrBelow(target: string, folder: string): boolean {
+  if (samePlace(target, folder)) {
+    return true;
+  }
+  const parent = path.dirname(target);
+  return parent !== target && isAtOrBelow(parent, folder);
+}
+
+/** Whether two paths name one place, there already or not. What exists is
+ *  compared by identity, because on macOS and Windows `KEYS` and `keys` can
+ *  name the same folder. What does not exist yet is compared by name,
+ *  ignoring case, so a program cannot make the folder before Agency does. */
+function samePlace(one: string, other: string): boolean {
+  const oneInfo = fs.statSync(one, { throwIfNoEntry: false });
+  const otherInfo = fs.statSync(other, { throwIfNoEntry: false });
+  if (oneInfo !== undefined && otherInfo !== undefined) {
+    return oneInfo.dev === otherInfo.dev && oneInfo.ino === otherInfo.ino;
+  }
+  if (oneInfo !== undefined || otherInfo !== undefined) {
+    return false;
+  }
+  return (
+    sameName(path.basename(one), path.basename(other)) &&
+    samePlace(path.dirname(one), path.dirname(other))
+  );
+}
+
+function sameName(one: string, other: string): boolean {
+  return one.localeCompare(other, "en", { sensitivity: "accent" }) === 0;
 }
 
 function refuseLinksBelow(realRoot: string, lexical: string): void {
@@ -875,7 +910,12 @@ export function privateDir(
   target: string,
   options: { mustBeNew?: boolean } = {},
 ): void {
-  const dir = resolveUnder(root, target);
+  makePrivateDir(resolveUnder(root, target), options);
+}
+
+/** `privateDir` for a path Agency itself chose. It is the only way to the
+ *  folder of the signing keys, which `resolveUnder` refuses. */
+export function makePrivateDir(dir: string, options: { mustBeNew?: boolean } = {}): void {
   try {
     fs.mkdirSync(dir, { mode: 0o700 });
   } catch (error) {
@@ -915,7 +955,9 @@ export function privateDirProblem(
 }
 
 export function remove(root: Root, target: string): void {
-  fs.rmSync(resolveUnder(root, target), { recursive: true, force: true });
+  const resolved = resolveUnder(root, target);
+  refuseHolderOfSigningKeys(resolved);
+  fs.rmSync(resolved, { recursive: true, force: true });
 }
 
 /** Copy a file or tree. Every file is read and written through a
@@ -960,6 +1002,8 @@ export function copy(from: Located, to: Located): void {
 export function move(from: Located, to: Located): void {
   const source = resolveUnder(from.root, from.target);
   const destination = resolveUnder(to.root, to.target);
+  refuseHolderOfSigningKeys(source);
+  refuseHolderOfSigningKeys(destination);
   try {
     fs.renameSync(source, destination);
   } catch (error) {
@@ -1002,5 +1046,6 @@ export const HELPERS = [
   "_realDir",
   "_realTarget",
   "privateDirProblem",
+  "makePrivateDir",
   "links",
 ] as const;

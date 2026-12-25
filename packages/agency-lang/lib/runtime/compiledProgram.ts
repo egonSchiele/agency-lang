@@ -2,12 +2,11 @@
 // program between the two can change it, so `compile` signs it and `run`
 // refuses a record whose signature does not match. See "Compiled programs" in
 // docs/dev/runtime/checkpoint-integrity.md.
-import * as path from "path";
 import { z } from "zod";
 import { canonicalize } from "@/utils/canonicalize.js";
 import type { CompileResult } from "../compiler/compile.js";
 import type { Host } from "../host/host.js";
-import { mkdir, privateDir, root } from "../host/node/nodeFiles.js";
+import { makePrivateDir, mkdir, root } from "../host/node/nodeFiles.js";
 import { agencyHomeDir, signingKeyDir } from "./agencyHome.js";
 import { keptKey, newKey, readKeptKey } from "./keptKey.js";
 import { resolveKey, resolveOldKeys, signatureMatches, signText } from "./signing.js";
@@ -135,10 +134,9 @@ function keptKeys(host: KeyHost): string[] {
 /** The key folder, made private to this user when missing. Throws when it
  *  cannot be made, or when someone else can use it. */
 function openKeyDir(host: KeyHost): string {
-  const home = root(agencyHomeDir(host));
+  mkdir(root(agencyHomeDir(host)), "");
   const dir = signingKeyDir(host);
-  mkdir(home, "");
-  privateDir(home, path.basename(dir));
+  makePrivateDir(dir);
   return dir;
 }
 

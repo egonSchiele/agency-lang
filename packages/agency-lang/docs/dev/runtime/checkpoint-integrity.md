@@ -1,5 +1,8 @@
 # Checkpoint integrity checksums
 
+This doc covers two signatures: the optional one on a checkpoint, and the one
+`run()` always checks on a compiled program ("Compiled programs" below).
+
 On the external resume path (HTTP `/resume`, a checkpoint loaded from disk), a
 checkpoint comes back from a caller who could have edited it. When a signing
 key is configured, every checkpoint carries an HMAC checksum of its own
@@ -124,12 +127,14 @@ other.
   restore need nothing extra. A list of known programs kept in the checkpoint
   would not work: a program can write a checkpoint and have it restored.
 - **The file functions refuse the key folder** (`refuseSigningKeys` in
-  `lib/host/node/nodeFiles.ts`), and `setEnv` refuses the variables that say
-  where it is.
+  `lib/host/node/nodeFiles.ts`), whether or not it exists yet: a program that
+  could put its own folder there first would choose the key. They also refuse
+  to move or remove a folder that holds it, such as the Agency home.
+- **`env` never gives a program the key variables**, and `setEnv` refuses
+  them and the variables that say where the key folder is.
 
-What it does not stop: an approved shell command can read the key file, an
-approved `std::move` can move the Agency home away and make the key readable,
-and JavaScript the host imports can do anything. A host that sets its own
+What it does not stop: an approved shell command can read the key file or the
+variable, and JavaScript the host imports can do anything. A host that sets its own
 `AGENCY_HOME` through `settings` instead of the environment keeps its key in a
 folder the file functions do not know about.
 

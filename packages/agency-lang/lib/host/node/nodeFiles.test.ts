@@ -70,6 +70,40 @@ describe("the folder of Agency's signing keys", () => {
     expect(fs.readFileSync(path.join(home, "keys", "a.key"), "utf8")).toBe("secret");
   });
 
+  test("the folder itself is not moved, removed, or opened up by moving what holds it", () => {
+    const outside = root(path.dirname(home));
+    const holder = path.basename(home);
+    const key = path.join(home, "keys", "a.key");
+    const moved = { root: root(home), target: "moved" };
+    expect(() => move({ root: root(home), target: "keys" }, moved)).toThrow(refused);
+    expect(() => remove(root(home), "keys")).toThrow(refused);
+    expect(() => remove(root(path.join(home, "keys")), "")).toThrow(refused);
+    const holds = /holds the keys Agency signs/;
+    expect(() =>
+      move({ root: outside, target: holder }, { root: outside, target: `${holder}-away` }),
+    ).toThrow(holds);
+    expect(() => remove(outside, holder)).toThrow(holds);
+    expect(fs.readFileSync(key, "utf8")).toBe("secret");
+  });
+
+  test("a folder is not put in place as the key folder, or as the Agency home, before there is one", () => {
+    const planted = path.join(home, "planted");
+    fs.mkdirSync(path.join(planted, "keys"), { recursive: true, mode: 0o700 });
+    vi.stubEnv("AGENCY_HOME", path.join(home, "later"));
+    const at = root(home);
+    expect(() => move({ root: at, target: "planted" }, { root: at, target: "later" })).toThrow(
+      /holds the keys Agency signs/,
+    );
+    mkdir(at, "later");
+    const keys = { root: at, target: "planted/keys" };
+    expect(() => move(keys, { root: at, target: "later/keys" })).toThrow(refused);
+    expect(() => move(keys, { root: at, target: "later/KEYS" })).toThrow(refused);
+    expect(() => copy(keys, { root: at, target: "later/keys" })).toThrow(refused);
+    expect(() => mkdir(at, "later/keys")).toThrow(refused);
+    move(keys, { root: at, target: "later/other" });
+    expect(fs.readdirSync(path.join(home, "later"))).toEqual(["other"]);
+  });
+
   test("another spelling of the folder that reaches the same one is refused too", () => {
     // Only a file system that ignores case, as on macOS, has one.
     if (fs.existsSync(path.join(home, "KEYS"))) {

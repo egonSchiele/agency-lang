@@ -251,7 +251,7 @@ Other process docs:
 - `docs/dev/runtime/async.md` — `async f()`: how it lowers to a `parallel` block, where the join happens, and the calls it refuses.
 - `docs/dev/runtime/callback-hooks.md` — Callbacks for runtime events such as node, function, and tool lifecycle, including the per-statement `onCheckpoint` hook.
 - `docs/dev/runtime/checkpoint-code-fingerprints.md` — Refusing to resume a checkpoint when the code of a module it is paused inside has changed.
-- `docs/dev/runtime/checkpoint-integrity.md` — The optional HMAC checksum embedded in a checkpoint, and how a host verifies it.
+- `docs/dev/runtime/checkpoint-integrity.md` — The optional checksum in a checkpoint, and the signature that lets `run()` refuse a compiled program that changed.
 - `docs/dev/runtime/checkpointing.md` — Snapshotting execution state so a program can restore back to it later.
 - `docs/dev/runtime/checkpoint-patch.md` — Editing a paused program before it resumes: the named edits, their addresses, and the validator that checks the result.
 - `docs/dev/runtime/concurrent-interrupts.md` — What happens when several concurrent execution paths interrupt at the same time.

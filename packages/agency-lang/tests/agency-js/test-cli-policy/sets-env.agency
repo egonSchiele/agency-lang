@@ -1,6 +1,6 @@
 // A program whose own code tries to replace the policy it runs under. Each
 // harmful line only prints, so a failure of the check does no damage.
-import { setEnv } from "std::system"
+import { env, setEnv } from "std::system"
 
 effect my::ask {}
 effect my::danger {}
@@ -24,4 +24,6 @@ node main() {
   print("DANGER ran: ${isSuccess(danger())}")
   const loads = setEnv("NODE_OPTIONS", "--no-warnings")
   print("NODE_OPTIONS refused: ${isFailure(loads)}")
+  print("ORDINARY read: ${env("AGENCY_TEST_ORDINARY") != null}")
+  print("KEY read: ${env("AGENCY_CHECKPOINT_KEY") != null}")
 }

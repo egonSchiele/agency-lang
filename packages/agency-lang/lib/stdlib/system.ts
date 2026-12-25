@@ -1,4 +1,4 @@
-import { PROTECTED_VARIABLES } from "../constants.js";
+import { PROTECTED_VARIABLES, SIGNING_KEY_VARIABLES } from "../constants.js";
 import { abortableExec } from "./abortable.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { modelCallsAreRestricted, REFUSED_SET_ENV } from "../runtime/childModelCalls.js";
@@ -17,10 +17,17 @@ export function _cwd(): string {
   return currentHost().system.cwd();
 }
 
+/** Whether `env` may give a program this variable. Asked before the
+ *  interrupt, so nobody approves a read that then gives nothing. */
+export function _mayReadEnv(name: string): boolean {
+  return !SIGNING_KEY_VARIABLES.includes(name.toUpperCase());
+}
+
 // Through `host.env`, not `host.settings`: this hands any variable to the
 // program, which is what the env capability can refuse.
 export function _env(name: string): string | null {
-  return currentHost().env.get(name);
+  // Again: a resume can start after the check in `requestEnvRead`.
+  return _mayReadEnv(name) ? currentHost().env.get(name) : null;
 }
 
 export async function _exit(code: number): Promise<void> {

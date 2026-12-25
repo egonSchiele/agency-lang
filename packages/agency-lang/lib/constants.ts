@@ -156,6 +156,14 @@ export const RUN_VARIABLES = [
 
 export type RunVariable = (typeof RUN_VARIABLES)[number];
 
+/** The variables that hold the keys Agency signs checkpoints and compiled
+ *  programs with, in upper case. `env` does not give them to a program: with
+ *  the key it could sign a program that `compile` never made. */
+export const SIGNING_KEY_VARIABLES: readonly string[] = [
+  "AGENCY_CHECKPOINT_KEY",
+  "AGENCY_CHECKPOINT_KEY_OLD",
+];
+
 /** What an Agency program may not change with `setEnv`, in upper case. A
  *  run reads its policy and budget again each time it resumes, so a program
  *  that could change them would choose its own limits. */
@@ -170,13 +178,14 @@ export const PROTECTED_VARIABLES: readonly string[] = [
   "USERPROFILE",
   "AGENCY_HOME",
   "AGENCY_AGENT_HOME",
-  // The keys that sign checkpoints and compiled programs.
-  "AGENCY_CHECKPOINT_KEY",
-  "AGENCY_CHECKPOINT_KEY_OLD",
-  // Each of these names code that Node, the system, or Agency loads.
+  ...SIGNING_KEY_VARIABLES,
+  // Each of these names code that Node, bash, the system, or Agency loads.
   "NODE_OPTIONS",
   "NODE_PATH",
+  "NODE_COMPILE_CACHE",
+  "BASH_ENV",
   "LD_PRELOAD",
+  "LD_AUDIT",
   "DYLD_INSERT_LIBRARIES",
   "AGENCY_PROVIDER_MODULES",
   "AGENCY_MCP_PATH",

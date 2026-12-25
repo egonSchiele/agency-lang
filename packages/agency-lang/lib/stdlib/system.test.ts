@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { PROTECTED_VARIABLES } from "../constants.js";
-import { _checkMaySetEnv, _exit, _setEnv, _urlHost } from "./system.js";
+import { _checkMaySetEnv, _env, _exit, _mayReadEnv, _setEnv, _urlHost } from "./system.js";
 import { REFUSED_SET_ENV } from "../runtime/childModelCalls.js";
 import { setSubprocessRunInfo } from "../runtime/subprocessRunInfo.js";
 import { StatelogClient } from "../statelogClient.js";
@@ -38,6 +38,8 @@ describe("_checkMaySetEnv", () => {
         "AGENCY_AGENT_HOME",
         "AGENCY_CHECKPOINT_KEY",
         "NODE_OPTIONS",
+        "NODE_COMPILE_CACHE",
+        "BASH_ENV",
         "AGENCY_PROVIDER_MODULES",
         "AGENCY_MCP_PATH",
       ]),
@@ -46,6 +48,25 @@ describe("_checkMaySetEnv", () => {
 
   it.each(["OPENAI_API_KEY", "PATH", "AGENCY_MY_SETTING"])("allows %s", (name) => {
     expect(() => _checkMaySetEnv(name)).not.toThrow();
+  });
+});
+
+describe("_env", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["AGENCY_CHECKPOINT_KEY", "AGENCY_CHECKPOINT_KEY_OLD"])("does not give %s", (name) => {
+    vi.stubEnv(name, "k".repeat(48));
+    expect(_mayReadEnv(name)).toBe(false);
+    expect(_mayReadEnv(name.toLowerCase())).toBe(false);
+    expect(_env(name)).toBeNull();
+  });
+
+  it("gives any other variable", () => {
+    vi.stubEnv("AGENCY_ENV_TEST", "value");
+    expect(_mayReadEnv("AGENCY_ENV_TEST")).toBe(true);
+    expect(_env("AGENCY_ENV_TEST")).toBe("value");
   });
 });
 

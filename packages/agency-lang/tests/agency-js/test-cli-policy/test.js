@@ -1,7 +1,8 @@
 // `agency test --reject '*'` installs the runner's policy as the outermost
 // handler of every case, so a tested node's own `with approve` loses.
 // Positive control first: the same file, no policy, writes the file.
-// Last, a program that tries to replace its policy with an approved `setEnv`.
+// Last, a program that tries to replace its policy with an approved `setEnv`,
+// and to read the key that signs compiled programs with an approved `env`.
 import { execFileSync, spawnSync } from "child_process";
 import { existsSync, rmSync, writeFileSync } from "fs";
 import { dirname, resolve } from "path";
@@ -41,8 +42,12 @@ const restricted = runTest(["--reject", "*"]);
 
 const setsEnv = spawnSync(
   process.execPath,
-  [cli, "run", "--approve", "std::setEnv", "--reject", "my::danger", "sets-env.agency"],
-  { cwd: here, encoding: "utf8" },
+  [cli, "run", "--approve", "std::setEnv,std::env", "--reject", "my::danger", "sets-env.agency"],
+  {
+    cwd: here,
+    encoding: "utf8",
+    env: { ...process.env, AGENCY_TEST_ORDINARY: "yes", AGENCY_CHECKPOINT_KEY: "k".repeat(48) },
+  },
 );
 const says = (text) => stripAnsi(setsEnv.stdout).includes(text);
 
@@ -62,6 +67,8 @@ writeFileSync(
         policyRefused: says("SETENV refused: true"),
         dangerRan: !says("DANGER ran: false"),
         nodeOptionsRefused: says("NODE_OPTIONS refused: true"),
+        ordinaryRead: says("ORDINARY read: true"),
+        keyRead: !says("KEY read: false"),
       },
     },
     null,

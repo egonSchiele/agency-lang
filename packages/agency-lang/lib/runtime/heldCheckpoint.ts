@@ -4,13 +4,7 @@
 // checkpoint holds the program's whole state (docs/dev/runtime/spawn.md).
 
 import path from "#path";
-import {
-  AGENCY_CARRIER_ON,
-  AGENCY_MAX_COST,
-  AGENCY_MAX_TIME,
-  AGENCY_ONLY,
-  AGENCY_RUN_POLICY,
-} from "../constants.js";
+import { AGENCY_MAX_COST, AGENCY_MAX_TIME, AGENCY_RUN_POLICY } from "../constants.js";
 import type { Host, HostSettings } from "../host/host.js";
 import { agencyHomeDir } from "./agencyHome.js";
 import type { Interrupt } from "./interrupts.js";
@@ -86,14 +80,20 @@ function shellWord(text: string): string {
 
 /** The command that resumes from `files` under the policy, the limits, and
  *  the `--agency-only` checks this run has. A checkpoint holds none of them,
- *  so a resume without the flags would run with no rules and no limits. */
-export function resumeCommand(files: HeldFiles, settings: HostSettings): string {
+ *  so a resume without the flags would run with no rules and no limits.
+ *  `agencyOnly` is passed in, not read from `settings`, because the program
+ *  can change the variable with `setEnv`. */
+export function resumeCommand(
+  files: HeldFiles,
+  settings: HostSettings,
+  agencyOnly: boolean,
+): string {
   const maxCost = settings.read(AGENCY_MAX_COST);
   const maxTime = settings.read(AGENCY_MAX_TIME);
   // A negative cost, and a time of zero or less, mean no limit.
   const flags = [
     "--wait-for-response",
-    ...(settings.read(AGENCY_ONLY) === AGENCY_CARRIER_ON ? ["--agency-only"] : []),
+    ...(agencyOnly ? ["--agency-only"] : []),
     ...(files.policy !== null ? ["--policy", shellWord(files.policy)] : []),
     ...(maxCost !== null && Number(maxCost) >= 0 ? ["--max-cost", maxCost] : []),
     ...(maxTime !== null && Number(maxTime) > 0 ? ["--max-time", `${maxTime}ms`] : []),

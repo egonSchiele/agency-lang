@@ -14,6 +14,7 @@ import { hasInterrupts, reportUnhandledInterrupts } from "./interrupts.js";
 import type { Interrupt } from "./interrupts.js";
 import type { InterruptResponse } from "./interruptResponse.js";
 import type { RunNodeCoreResult } from "./types.js";
+import { isAgencyOnly } from "./agencyOnly.js";
 import { isIpcMode } from "./subprocessRunInfo.js";
 import { hasRunPolicyMechanism, unansweredMode } from "./runPolicyHandler.js";
 import { holdForAnswers, holdNotice } from "./heldQuestions.js";
@@ -47,7 +48,7 @@ async function waitForResponse(interrupts: Interrupt[]): Promise<InterruptRespon
       questionCount: interrupts.length,
       pid: host.system.processId(),
       canAttach: isAttachable(),
-      resumeCommand: saved === null ? null : resumeCommand(saved, host.settings),
+      resumeCommand: saved === null ? null : resumeCommand(saved, host.settings, isAgencyOnly()),
     }),
   );
   try {

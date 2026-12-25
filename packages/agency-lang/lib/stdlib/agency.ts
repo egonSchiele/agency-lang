@@ -58,18 +58,13 @@ import type { ImportStatement } from "../types/importStatement.js";
 import { _write } from "./builtins.js";
 import { isAgencyOnly } from "../runtime/agencyOnly.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
+import {
+  compiledProgram,
+  verifiedProgram,
+  type CompiledProgramValue,
+} from "../runtime/compiledProgram.js";
+import { currentHost } from "../runtime/currentHost.js";
 import type { TrustedModules } from "../compiler/trustedModules.js";
-
-type CompiledProgramValue = {
-  moduleId: string;
-  code: string;
-  modules?: Record<string, string>;
-  entryPath?: string;
-  /** The absolute compiled paths of the trusted modules this program
-   *  loads, sorted; empty when it loads none. Shown in the `std::run`
-   *  interrupt, and checked to exist before the fork. */
-  trustedModules: string[];
-};
 
 /** Whether source is checked as `--agency-only` checks a program: when the
  *  caller asks with `strict`, and always when this program is itself under
@@ -84,6 +79,7 @@ function compileToProgram(
   strict: boolean,
   trustedModules: TrustedModules[],
 ): CompiledProgramValue {
+  const host = currentHost();
   // Sandboxed compile: the closure validator enforces the pure-Agency
   // invariant (std:: + dir-local .agency; no TS/JS, node builtins, pkg::,
   // or splices) and compilation reads only the validated mirror.
@@ -104,13 +100,7 @@ function compileToProgram(
   // carries the rest of a multi-file closure, materialized beside it. The
   // one exception is a trusted module: the program imports the host's
   // compiled file by its absolute path, and `trustedModules` names each one.
-  return {
-    moduleId: result.moduleId,
-    code: result.code,
-    ...(result.modules !== undefined ? { modules: result.modules } : {}),
-    ...(result.entryPath !== undefined ? { entryPath: result.entryPath } : {}),
-    trustedModules: result.trustedModules ?? [],
-  };
+  return compiledProgram(result, host);
 }
 
 /** `compile` with a trusted-modules list. Only std::workflow passes a
@@ -173,12 +163,11 @@ export function _compileFile(dir: string, filename: string): CompiledProgramValu
   return compileToProgram({ file: filename }, dir, false, []);
 }
 
-/** The trusted compiled files a program loads, for the `std::run`
- *  interrupt. A program compiled before trusted modules existed, or a
- *  hand-built value, has none. */
-export function _programTrustedModules(compiled: { trustedModules?: unknown }): string[] {
-  const files = compiled?.trustedModules;
-  return Array.isArray(files) ? files.filter((file) => typeof file === "string") : [];
+/** Backs the check `run` makes before it asks. `run` shows and starts the
+ *  copy this returns, so a handler that changes the caller's record while
+ *  the question is open changes nothing. */
+export function _verifiedProgram(compiled: unknown): CompiledProgramValue {
+  return verifiedProgram(compiled, currentHost());
 }
 
 /** The current process's subprocess nesting depth (0 = root). Backs the

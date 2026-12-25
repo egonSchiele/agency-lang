@@ -114,7 +114,7 @@ function childResults(flags) {
   const run = agency([
     "run",
     "--approve",
-    "std::run,std::setEnv,std::env",
+    "std::run,std::setEnv",
     ...flags,
     "children.agency",
   ]);
@@ -128,8 +128,13 @@ function childResults(flags) {
     const blocked = result.startsWith("threw Code generation from strings disallowed");
     return [name, blocked ? "blocked by the Node flag" : result];
   });
+  const changed = ["edited", "two-faced", "swapped"].map((name) => {
+    const result = line(`CHANGED ${name}: `);
+    return [name, result.startsWith("refused: run() takes only") ? "refused" : result];
+  });
   return {
-    setEnv: line("SETENV "),
+    changed: Object.fromEntries(changed),
+    setEnvRefused: line("SETENV refused: "),
     typecheckFindsErrors: line("TYPECHECK errors: "),
     ...Object.fromEntries(children),
   };

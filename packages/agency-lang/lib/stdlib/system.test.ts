@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { _exit, _setEnv, _urlHost } from "./system.js";
+import { PROTECTED_VARIABLES } from "../constants.js";
+import { _checkMaySetEnv, _env, _exit, _mayReadEnv, _setEnv, _urlHost } from "./system.js";
 import { REFUSED_SET_ENV } from "../runtime/childModelCalls.js";
 import { setSubprocessRunInfo } from "../runtime/subprocessRunInfo.js";
 import { StatelogClient } from "../statelogClient.js";
@@ -12,6 +13,60 @@ describe("_urlHost", () => {
   it("returns the whole string when there is no hostname", () => {
     expect(_urlHost("not a url")).toBe("not a url");
     expect(_urlHost("mailto:user@example.com")).toBe("mailto:user@example.com");
+  });
+});
+
+// The check alone, never `_setEnv`: if it broke, `_setEnv` would really move
+// `HOME` and `AGENCY_HOME` for the tests that run after this one.
+describe("_checkMaySetEnv", () => {
+  it.each(PROTECTED_VARIABLES)("refuses %s, in any case", (name) => {
+    expect(() => _checkMaySetEnv(name)).toThrow(`setEnv can't change ${name}`);
+    expect(() => _checkMaySetEnv(name.toLowerCase())).toThrow("setEnv can't change");
+  });
+
+  // Written out, so a name dropped from the list fails here.
+  it("protects the policy, the budget, the home folders, the keys, and what loads code", () => {
+    expect(PROTECTED_VARIABLES).toEqual(
+      expect.arrayContaining([
+        "AGENCY_RUN_POLICY",
+        "AGENCY_MAX_COST",
+        "AGENCY_MAX_TIME",
+        "AGENCY_ONLY",
+        "AGENCY_CONFIG_OVERRIDES",
+        "HOME",
+        "AGENCY_HOME",
+        "AGENCY_AGENT_HOME",
+        "AGENCY_CHECKPOINT_KEY",
+        "NODE_OPTIONS",
+        "NODE_COMPILE_CACHE",
+        "BASH_ENV",
+        "AGENCY_PROVIDER_MODULES",
+        "AGENCY_MCP_PATH",
+      ]),
+    );
+  });
+
+  it.each(["OPENAI_API_KEY", "PATH", "AGENCY_MY_SETTING"])("allows %s", (name) => {
+    expect(() => _checkMaySetEnv(name)).not.toThrow();
+  });
+});
+
+describe("_env", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["AGENCY_CHECKPOINT_KEY", "AGENCY_CHECKPOINT_KEY_OLD"])("does not give %s", (name) => {
+    vi.stubEnv(name, "k".repeat(48));
+    expect(_mayReadEnv(name)).toBe(false);
+    expect(_mayReadEnv(name.toLowerCase())).toBe(false);
+    expect(_env(name)).toBeNull();
+  });
+
+  it("gives any other variable", () => {
+    vi.stubEnv("AGENCY_ENV_TEST", "value");
+    expect(_mayReadEnv("AGENCY_ENV_TEST")).toBe(true);
+    expect(_env("AGENCY_ENV_TEST")).toBe("value");
   });
 });
 

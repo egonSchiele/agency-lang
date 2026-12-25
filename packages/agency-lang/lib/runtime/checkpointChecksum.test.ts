@@ -1,11 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { Checkpoint, CheckpointStore, type CheckpointJSON } from "./state/checkpointStore.js";
-import {
-  signCheckpoint,
-  verifyCheckpointChecksum,
-  constantTimeEqual,
-  CheckpointKeyTooShortError,
-} from "./checkpointChecksum.js";
+import { signCheckpoint, verifyCheckpointChecksum } from "./checkpointChecksum.js";
+import { CheckpointKeyTooShortError, constantTimeEqual } from "./signing.js";
 import { memoryHost } from "../host/memoryHost.js";
 import { defaultHost } from "#default-host";
 import { RuntimeContext } from "./state/context.js";

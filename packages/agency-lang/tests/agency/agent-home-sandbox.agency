@@ -1,4 +1,5 @@
 import { env } from "std::system"
+import { AGENCY_AGENT_DIR } from "../../lib/agents/agency-agent/shared.agency"
 import { POLICY_DIR } from "../../lib/agents/agency-agent/lib/config.agency"
 
 // Under the test harness, AGENCY_AGENT_HOME must be set to a sandbox dir
@@ -12,6 +13,9 @@ node main(): string {
   }
   if (POLICY_DIR != sandbox) {
     return "POLICY_DIR ignores the override: ${POLICY_DIR}"
+  }
+  if (AGENCY_AGENT_DIR != sandbox) {
+    return "AGENCY_AGENT_DIR ignores the override: ${AGENCY_AGENT_DIR}"
   }
   return "sandboxed"
 }

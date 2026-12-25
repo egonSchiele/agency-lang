@@ -199,15 +199,13 @@ below it compile with no list. A workflow the host runs is marked, so a
 trusted tool inside it can run a nested workflow over tools from any entry,
 which the end-to-end test pins across two entries.
 
-The limit: a compiled program is a plain record the calling program holds,
-so Agency code can set `trustedModules`, or `code` itself, before `run`
-(issue #1366). A mark naming a file outside every entry passes down
-nothing. A mark naming a real host file hands down the list, but a child
-that did not come from `std::workflow` has no branded tool value to use it
-with (decision 4), and the prompt shows the forged list. A forged `code`
-loads whatever it likes. So the prompt's
-list is truthful for a program that came from `compile` unmodified, and
-"no trusted files" means no host code is reachable only for such programs.
+A compiled program is a plain record the calling program holds, so Agency
+code can set `trustedModules`, or `code` itself, before `run`. `compile` signs
+both, and `run` refuses a record that changed, before it asks anyone
+(`docs/dev/runtime/checkpoint-integrity.md`, "Compiled programs"). So the
+prompt's list is truthful, and an empty list means no host code is
+reachable. A mark can still name a file outside every entry, when the config
+changed after the program was compiled. It then passes down nothing.
 
 ### 6. The list does not depend on the working directory
 

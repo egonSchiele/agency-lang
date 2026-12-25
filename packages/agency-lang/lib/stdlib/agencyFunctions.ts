@@ -13,6 +13,8 @@ import { generateAgency } from "../backends/agencyGenerator.js";
 import { parseDescribedProgram, _parseAST } from "./agency.js";
 import { _parseStatements } from "./template.js";
 import { fillHoles } from "../runtime/template/fill.js";
+import { compiledProgram, type CompiledProgramValue } from "../runtime/compiledProgram.js";
+import { currentHost } from "../runtime/currentHost.js";
 import { isCode, kindOf, type Code } from "../runtime/template/code.js";
 import { holeNames } from "../utils/holes.js";
 import { declaredName } from "../types/hole.js";
@@ -26,12 +28,7 @@ export type AgencySourceValue =
   | { kind: "source"; source: string | Code; dir?: string };
 
 export type PreparedFunctions = {
-  compiled: {
-    moduleId: string;
-    code: string;
-    modules?: Record<string, string>;
-    entryPath?: string;
-  };
+  compiled: CompiledProgramValue;
   exportNames: string[];
   sourceModule: string;
   invokeNode: "invokeLearned";
@@ -371,6 +368,7 @@ export function _prepareFunctions(
   names: string[],
   includeMetadata = false,
 ): PreparedFunctions {
+  const host = currentHost();
   const resolved = resolveSource(source, names);
   const notFoundHint = source.kind === "module" ? exporterHint : () => "";
   const selected = selectFunctions(exportedItems(resolved), names, notFoundHint);
@@ -385,12 +383,7 @@ export function _prepareFunctions(
     );
   }
   return {
-    compiled: {
-      moduleId: compiled.moduleId,
-      code: compiled.code,
-      ...(compiled.modules === undefined ? {} : { modules: compiled.modules }),
-      ...(compiled.entryPath === undefined ? {} : { entryPath: compiled.entryPath }),
-    },
+    compiled: compiledProgram(compiled, host),
     exportNames: selected.map((item) => item.name),
     sourceModule: resolved.sourceModule,
     invokeNode: "invokeLearned",

@@ -3,7 +3,7 @@
 // is loaded once per process, so each node uses its own server names.
 
 import { McpServerState, configureMcpServers, connectMcpServers } from "std::mcp"
-import { cwd, setEnv } from "std::system"
+import { cwd } from "std::system"
 
 import { getMcpTools, startupLines, stateLine } from "../lib/mcp.agency"
 import {
@@ -19,13 +19,14 @@ import {
   runAction,
   serverRows,
  } from "../lib/mcpMenu.agency"
+import { setHostEnv } from "./setHostEnv.mjs"
 
 // Point std::mcp at the fake package. Every node that reaches the package calls this first.
 def useFakePackage() {
-  setEnv(
+  setHostEnv(
     "AGENCY_MCP_PATH",
     "${cwd()}/lib/agents/agency-agent/tests/fakeMcpPackage.mjs",
-  ) with approve
+  )
 }
 
 // A config with one OAuth server.

@@ -101,9 +101,10 @@ learned function's identity.
 
 These labels describe how the program was prepared. They do not verify
 that saved code still matches the installed module. Checkpoints and
-session files contain both the labels and the compiled code. Someone
-who edits that state can retain a trusted module label while replacing
-its code. A policy that approves a module by name therefore relies on
+session files contain both the labels and the compiled code. `run` refuses
+code that `compile` did not sign, but the label is not signed. Someone
+who edits that state can put a trusted module label on another program that
+was compiled here. A policy that approves a module by name therefore relies on
 trusted saved state. See [checkpoint integrity](../runtime/checkpoint-integrity.md)
 for optional signing and verification. External hosts must verify
 checkpoints before resuming when they rely on that protection.

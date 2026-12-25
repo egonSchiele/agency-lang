@@ -24,6 +24,7 @@ import { isUnderPolicy } from "./underPolicy.js";
 import { providedHostFunctions } from "./hostFunctions.js";
 import { argRedactions } from "./childRedactions.js";
 import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
+import { verifiedProgram, type CompiledProgramValue } from "./compiledProgram.js";
 import { stopChild } from "./stopChild.js";
 import { rootBudgetWatches, type RootBudgetWatch } from "./rootBudget.js";
 import { isStrictDescendant } from "../utils.js";
@@ -547,6 +548,10 @@ export function buildForkOptions(args: { limits: RunLimits; cwd?: string }): For
   };
 }
 
+/** What of a compiled program is written to disk or checked to be there. */
+type ProgramFiles = Pick<CompiledProgramValue, "moduleId" | "code"> &
+  Partial<Pick<CompiledProgramValue, "modules" | "entryPath" | "trustedModules">>;
+
 /** Where a compiled program is written, and the package it links to. */
 export type RunPlace = {
   /** An existing folder, private to the user: `openRunTempRoot`'s. */
@@ -567,16 +572,7 @@ export type RunPlace = {
  * and looking up for a `package.json`, finds this one. Called at every
  * fork — initial run and resume alike — and paired with cleanupTempDir
  * when the session settles. */
-export function materializeCompiledScript(
-  compiled: {
-    moduleId: string;
-    code: string;
-    modules?: Record<string, string>;
-    entryPath?: string;
-    trustedModules?: string[];
-  },
-  where: RunPlace,
-): string {
+export function materializeCompiledScript(compiled: ProgramFiles, where: RunPlace): string {
   const { tempRoot, packageRoot } = where;
   // The user-facing CompiledProgram type only declares moduleId, so a
   // hand-built `{ moduleId: "x" }` (or an old `{ moduleId, path }` value
@@ -1481,12 +1477,7 @@ async function invokeSubprocess(args: {
   parentStore: Run;
   branchRun: Run;
   parentFrame: State;
-  compiled: {
-    moduleId: string;
-    code: string;
-    modules?: Record<string, string>;
-    trustedModules?: string[];
-  };
+  compiled: CompiledProgramValue;
   node: string;
   nodeArgs: Record<string, any>;
   limits: RunLimits;
@@ -1606,7 +1597,7 @@ async function invokeSubprocess(args: {
  * parent-side shared checkpoint stamped by runBatch.
  */
 export async function _run(
-  compiled: { moduleId: string; code: string },
+  compiled: CompiledProgramValue,
   node: string,
   args: Record<string, any>,
   wallClock: number,
@@ -1641,10 +1632,10 @@ export async function _run(
  *  over tools from any entry. A program compiled without the list, such as
  *  one a model wrote and ran with `runCode`, carries an empty mark, so
  *  neither it nor any program it runs can reach a trusted directory. The
- *  mark is a field on a record the calling program holds (issue #1366); a
- *  mark naming a file outside every entry passes down nothing, and one
- *  naming a real host file hands down a list the child cannot use without a
- *  branded tool value. Throws when a config entry does not resolve. */
+ *  mark is part of what `compile` signs, so the calling program cannot
+ *  change it. A mark naming a file outside every entry passes down nothing,
+ *  as when the config changed since the program was compiled. Throws when a
+ *  config entry does not resolve. */
 export function trustedModulesForChild(
   ctx: RuntimeContext<any>,
   compiled: { trustedModules?: string[] },
@@ -1659,7 +1650,7 @@ export function trustedModulesForChild(
 
 export async function _runFor(
   store: Run,
-  compiled: { moduleId: string; code: string; trustedModules?: string[] },
+  compiled: CompiledProgramValue,
   node: string,
   args: Record<string, any>,
   wallClock: number,
@@ -1684,10 +1675,15 @@ export async function _runFor(
 
   const limits = clampLimits({ wallClock, memory, ipcPayload, stdout });
 
-  // A config entry that does not resolve is the run's failure, not a throw.
+  // A program that is not as `compile` made it, or a config entry that does
+  // not resolve, is the run's failure, not a throw. `run` checked the program
+  // before it asked, but the program may have paused since, and a paused
+  // program can be resumed from a checkpoint it wrote itself.
+  let program: CompiledProgramValue;
   let trustedModules: TrustedModules[];
   try {
-    trustedModules = trustedModulesForChild(ctx, compiled);
+    program = verifiedProgram(compiled, ctx.host);
+    trustedModules = trustedModulesForChild(ctx, program);
   } catch (error) {
     return failure(error instanceof Error ? error.message : String(error));
   }
@@ -1740,7 +1736,7 @@ export async function _runFor(
               parentStore: store,
               branchRun,
               parentFrame,
-              compiled,
+              compiled: program,
               node,
               nodeArgs: args,
               limits,

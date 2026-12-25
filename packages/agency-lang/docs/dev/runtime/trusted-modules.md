@@ -186,9 +186,10 @@ as loading sits under a trusted compiled directory, so a trusted tool inside
 a workflow can run a nested workflow over tools from any entry; otherwise it
 gets an empty list. A program compiled without the list, as the public
 `compile` and `runCode` compile, has an empty mark, so a model-written
-program and everything it runs compile with no list. The mark is a field on
-a record the program holds (issue #1366), which is why a mark naming a file
-outside every entry passes down nothing. A child never widens the list. `configOverrides` does not carry it:
+program and everything it runs compile with no list. The mark is part of
+what `compile` signs, so the calling program cannot change it. A mark naming
+a file outside every entry, as after a config change, passes down nothing. A
+child never widens the list. `configOverrides` does not carry it:
 `parentConfigOverrides` copies an allow-list of fields, and `sandbox` is not
 one of them. The other `sandbox` field, `unansweredChildInterrupts`, is not
 handed down either, but a run's `hostConfig` may set it

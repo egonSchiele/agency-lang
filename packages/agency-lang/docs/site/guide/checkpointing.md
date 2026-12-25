@@ -144,3 +144,7 @@ Signing is opt-in. Hosts using the JavaScript API call
 `verifyCheckpointChecksum` themselves. `agency resume` checks a signature when
 one is present and refuses an invalid or unverifiable signature unless you pass
 `--force`.
+
+Programs you make with `compile` from `std::agency` are always signed, and `run`
+refuses one that changed. If your program compiles another program, pauses, and
+is resumed on a different machine, set the same `AGENCY_CHECKPOINT_KEY` on both.

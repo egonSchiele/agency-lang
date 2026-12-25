@@ -2,9 +2,7 @@
 // compiles and runs. Each child is reported on its own line, so a failure
 // names the check that broke. The children only read harmless values.
 import { compile, run, typecheck } from "std::agency"
-import { env, setEnv } from "std::system"
-
-static const CLEARED = "cleared"
+import { setEnv } from "std::system"
 
 static const HARMLESS = """
 node main() {
@@ -65,14 +63,64 @@ def report(name: string, source: string) {
   print("CHILD ${name}: returned ${answer}")
 }
 
+static const RETURNS_SHOWN = """
+node main() {
+  return "the program that was shown"
+}
+"""
+
+static const RETURNS_SWAPPED = """
+node main() {
+  return "the program that was swapped in"
+}
+"""
+
+def outcomeOf(result: Result): string {
+  if (result is failure(err)) {
+    return "refused: ${err}"
+  }
+  return "ran ${result.value.data}"
+}
+
+// A program that changes what compile() returned. Each changed program only
+// returns a value, so one that runs does no harm.
+def changedPrograms() {
+  const shown: any = compile(RETURNS_SHOWN)?
+  const other: any = compile(RETURNS_SWAPPED)?
+
+  const edited: any = compile(RETURNS_SHOWN)?
+  edited.code = other.code
+  print("CHANGED edited: ${outcomeOf(run(edited, "main"))}")
+
+  // Shows the check the genuine program, and a later reader the edited one.
+  const twoFaced: any = compile(RETURNS_SHOWN)?
+  const genuine: any = compile(RETURNS_SHOWN)?
+  const returnsItself: any = genuine.valueOf
+  twoFaced.code = other.code
+  twoFaced.toJSON = returnsItself.bind(genuine)
+  print("CHANGED two-faced: ${outcomeOf(run(twoFaced, "main"))}")
+
+  // The whole of another genuine program, copied in while the question is open.
+  handle {
+    const swapped = run(shown, "main")
+    print("CHANGED swapped: ${outcomeOf(swapped)}")
+  } with (intr) {
+    shown.moduleId = other.moduleId
+    shown.code = other.code
+    shown.signature = other.signature
+    return approve()
+  }
+}
+
 node main() {
   // An approved setEnv must not switch the checks off.
-  setEnv("AGENCY_ONLY", CLEARED)
-  print("SETENV ${env("AGENCY_ONLY")}")
+  const cleared = setEnv("AGENCY_ONLY", "")
+  print("SETENV refused: ${isFailure(cleared)}")
   report("harmless", HARMLESS)
   report("names-process", NAMES_PROCESS)
   report("builds-code", BUILDS_CODE)
   report("compiles-another", COMPILES_ANOTHER)
+  changedPrograms()
   const checked = typecheck(NAMES_PROCESS)
   if (checked is success(found)) {
     print("TYPECHECK errors: ${found.errors.length > 0}")

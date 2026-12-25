@@ -245,9 +245,18 @@ interrupt("Which file?")`), send `{ "type": "approve", "value": "note.txt" }`.
 A checkpoint is data only (`lib/runtime/state/checkpointStore.ts`): each
 frame's arguments and local variables, the module's globals, the LLM
 conversation so far, the name of the node to restart, and a step path
-saying where in that node to continue. There is no code in it. On resume
-the node name is looked up in the same compiled module the request is for,
-and everything that then runs is that module's own code.
+saying where in that node to continue. On resume the node name is looked up
+in the same compiled module the request is for, and everything that then
+runs is that module's own code.
+
+A program that keeps the result of `compile` in a variable has compiled code
+in its checkpoint. `run()` refuses it if it changed
+(`docs/dev/runtime/checkpoint-integrity.md`, "Compiled programs"). Statelog
+rejects `std::run` on every request, so no hosted program gets that far today.
+If that changes, a run paused in one container and resumed in another needs
+the same `AGENCY_CHECKPOINT_KEY` in both. Give each project its own key, the
+way its secrets are set: hosted code can read `process.env`, so one key for
+the whole server would be readable by every project.
 
 So the developer who deployed the program gains nothing by editing a
 checkpoint. Anything they could make it do, their program could already do,

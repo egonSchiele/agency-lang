@@ -3,7 +3,6 @@ import { applyResolved } from "../shared.agency"
 import { AttachmentSource } from "std::thread"
 import { setAgentCwd } from "std::index"
 import { exec } from "std::shell"
-import { setEnv } from "std::system"
 
 // 1x1 PNG, 89 bytes decoded. Content is irrelevant to detection (the
 // gate is extension + stat), but a real PNG keeps fixtures honest.
@@ -48,13 +47,6 @@ node escapedSpacePath(): string {
   writeBinary("/tmp/da b.png", PNG) with approve
   const detected = detectAttachments("see /tmp/da\\ b.png now") with approve
   return "${detected.attached.length}|${detected.attached[0].label}"
-}
-
-node tildeExpansion(): string {
-  writeBinary("/tmp/da-tilde.png", PNG) with approve
-  setEnv("HOME", "/tmp") with approve
-  const detected = detectAttachments("see ~/da-tilde.png") with approve
-  return "${detected.attached.length}"
 }
 
 node trailingPunctuation(): string {

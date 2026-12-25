@@ -4,7 +4,7 @@
 // program's own interrupts and the final value, while the attached driver
 // answers the stops in between. See
 // docs/superpowers/specs/2026-10-20-attach-to-a-running-program.md.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -36,6 +36,15 @@ const fixtures = {
   ask: "ask",
   waitingTool: "waiting-tool",
 };
+
+/** How long a tool runs before the test attaches a debugger to it. */
+const WAIT_BEFORE_ATTACH_MS = 20;
+
+// A test that fails before it releases the helper would leave its wait open
+// for the next test. Releasing when nothing waits does nothing.
+afterEach(() => {
+  helper.releaseWaiter();
+});
 
 /** An IO that never answers: the program stays at its stop until the
  *  test does something else, such as detach or cancel. */
@@ -1016,7 +1025,12 @@ describe("what the program is waiting on", () => {
         const mod = await freshImport(compiledPath(fixtures.waitingTool));
         const running = mod.main();
         await helper.untilWaiting();
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        // The program was already waiting at `before`, and both sides read
+        // the same clock, so its wait is at least this long. The timer
+        // cannot be compared with a clock: it may end a millisecond early.
+        const before = Date.now();
+        await new Promise((resolve) => setTimeout(resolve, WAIT_BEFORE_ATTACH_MS));
+        const waited = Date.now() - before;
 
         const { io } = attachTo(mod, [{ type: "continue" }]);
 
@@ -1024,7 +1038,7 @@ describe("what the program is waiting on", () => {
         const [entry] = io.busyCalls[0];
         expect(entry.kind).toBe("tool");
         expect(entry.label).toBe('holdOn(note: "x")');
-        expect(entry.elapsedMs).toBeGreaterThanOrEqual(20);
+        expect(entry.elapsedMs).toBeGreaterThanOrEqual(waited);
         helper.releaseWaiter();
         expect((await running).data).toBe("done");
         expect(io.busyCalls.at(-1)).toEqual([]);

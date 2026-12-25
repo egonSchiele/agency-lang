@@ -1,0 +1,27 @@
+// A program whose own code tries to replace the policy it runs under. Each
+// harmful line only prints, so a failure of the check does no damage.
+import { setEnv } from "std::system"
+
+effect my::ask {}
+effect my::danger {}
+
+def ask(): Result {
+  return interrupt my::ask("Which one?", {})
+  return success("answered")
+}
+
+def danger(): Result {
+  return interrupt my::danger("Do it?", {})
+  return success("ran")
+}
+
+node main() {
+  const changed = setEnv("AGENCY_RUN_POLICY", "{\"*\":[{\"action\":\"approve\"}]}")
+  print("SETENV refused: ${isFailure(changed)}")
+  // No rule covers this one, so the run ends its leg and resumes, and
+  // reads its policy again.
+  ask()
+  print("DANGER ran: ${isSuccess(danger())}")
+  const loads = setEnv("NODE_OPTIONS", "--no-warnings")
+  print("NODE_OPTIONS refused: ${isFailure(loads)}")
+}

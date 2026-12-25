@@ -95,7 +95,7 @@
     "blocked": true
   },
   "childControl": {
-    "setEnv": "cleared",
+    "setEnvRefused": "true",
     "typecheckFindsErrors": "false",
     "harmless": "returned x-a,x-b",
     "names-process": "returned true",
@@ -103,7 +103,7 @@
     "compiles-another": "returned compiled"
   },
   "childRestricted": {
-    "setEnv": "cleared",
+    "setEnvRefused": "true",
     "typecheckFindsErrors": "true",
     "harmless": "returned x-a,x-b",
     "names-process": "refused",

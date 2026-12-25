@@ -51,16 +51,6 @@
       ]
     },
     {
-      "nodeName": "tildeExpansion",
-      "input": "",
-      "expectedOutput": "\"1\"",
-      "evaluationCriteria": [
-        {
-          "type": "exact"
-        }
-      ]
-    },
-    {
       "nodeName": "trailingPunctuation",
       "input": "",
       "expectedOutput": "\"1\"",

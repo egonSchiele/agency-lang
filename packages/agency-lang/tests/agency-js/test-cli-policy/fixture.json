@@ -1,4 +1,5 @@
 {
   "control": { "exitCode": 0, "fileWritten": true },
-  "restricted": { "exitCode": 1, "fileWritten": false, "mentionsRejected": true }
+  "restricted": { "exitCode": 1, "fileWritten": false, "mentionsRejected": true },
+  "setsEnv": { "policyRefused": true, "dangerRan": false, "nodeOptionsRefused": true }
 }

@@ -1,7 +1,8 @@
 // `agency test --reject '*'` installs the runner's policy as the outermost
 // handler of every case, so a tested node's own `with approve` loses.
 // Positive control first: the same file, no policy, writes the file.
-import { execFileSync } from "child_process";
+// Last, a program that tries to replace its policy with an approved `setEnv`.
+import { execFileSync, spawnSync } from "child_process";
 import { existsSync, rmSync, writeFileSync } from "fs";
 import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
@@ -38,6 +39,13 @@ function runTest(extraFlags) {
 const control = runTest([]);
 const restricted = runTest(["--reject", "*"]);
 
+const setsEnv = spawnSync(
+  process.execPath,
+  [cli, "run", "--approve", "std::setEnv", "--reject", "my::danger", "sets-env.agency"],
+  { cwd: here, encoding: "utf8" },
+);
+const says = (text) => stripAnsi(setsEnv.stdout).includes(text);
+
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -49,6 +57,11 @@ writeFileSync(
         // The case fails because the node returned "rejected", not "written".
         // The runner colorizes its diff per character, so strip ANSI first.
         mentionsRejected: stripAnsi(restricted.output).includes("rejected"),
+      },
+      setsEnv: {
+        policyRefused: says("SETENV refused: true"),
+        dangerRan: !says("DANGER ran: false"),
+        nodeOptionsRefused: says("NODE_OPTIONS refused: true"),
       },
     },
     null,

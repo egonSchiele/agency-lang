@@ -1,3 +1,4 @@
+import { PROTECTED_VARIABLES } from "../constants.js";
 import { abortableExec } from "./abortable.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { modelCallsAreRestricted, REFUSED_SET_ENV } from "../runtime/childModelCalls.js";
@@ -35,16 +36,23 @@ export function _readStdin(): Promise<string> {
 }
 
 /** Backs the check `setEnv` makes before it asks, so nobody approves a
- *  change that is then refused. */
-export function _checkMaySetEnv(): void {
+ *  change that is then refused. Names are compared in upper case, because
+ *  Windows treats `Home` and `HOME` as one variable. */
+export function _checkMaySetEnv(name: string): void {
   if (modelCallsAreRestricted()) {
     throw new Error(REFUSED_SET_ENV);
+  }
+  if (PROTECTED_VARIABLES.includes(name.toUpperCase())) {
+    throw new Error(
+      `setEnv can't change ${name}, because it affects what this program is allowed to do. ` +
+        "Set it before the program starts. To set it for one shell command, put it in the command.",
+    );
   }
 }
 
 export function _setEnv(name: string, value: string): void {
   // Again: a resume can turn the limit on while the question is open.
-  _checkMaySetEnv();
+  _checkMaySetEnv(name);
   if (name.length === 0) {
     throw new Error("setEnv: name must not be empty");
   }

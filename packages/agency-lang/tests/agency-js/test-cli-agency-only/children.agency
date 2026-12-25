@@ -2,9 +2,7 @@
 // compiles and runs. Each child is reported on its own line, so a failure
 // names the check that broke. The children only read harmless values.
 import { compile, run, typecheck } from "std::agency"
-import { env, setEnv } from "std::system"
-
-static const CLEARED = "cleared"
+import { setEnv } from "std::system"
 
 static const HARMLESS = """
 node main() {
@@ -67,8 +65,8 @@ def report(name: string, source: string) {
 
 node main() {
   // An approved setEnv must not switch the checks off.
-  setEnv("AGENCY_ONLY", CLEARED)
-  print("SETENV ${env("AGENCY_ONLY")}")
+  const cleared = setEnv("AGENCY_ONLY", "")
+  print("SETENV refused: ${isFailure(cleared)}")
   report("harmless", HARMLESS)
   report("names-process", NAMES_PROCESS)
   report("builds-code", BUILDS_CODE)

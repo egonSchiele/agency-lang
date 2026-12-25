@@ -137,6 +137,11 @@ export idempotent def env(name: string): string | null {
 On the Node host, the change affects this process and child processes
 started afterward. It does not change the launching shell's environment.
 In a child process held by `sandbox.restrictChildModelCalls` it always fails.
+
+It refuses, without asking, any variable that decides what the program may
+do or that loads code, such as `AGENCY_RUN_POLICY`, `HOME`, and
+`NODE_OPTIONS`. Set those before the program starts. To set one for a single
+shell command, put it in the command: `HOME=/tmp/work npm test`.
 */
 @capabilities(env)
 export def setEnv(name: string, value: string): Result raises <std::setEnv> {
@@ -146,7 +151,7 @@ export def setEnv(name: string, value: string): Result raises <std::setEnv> {
   @param name - A nonempty variable name without = or NUL bytes
   @param value - Must not contain NUL bytes
   """
-  const checked = try _checkMaySetEnv()
+  const checked = try _checkMaySetEnv(name)
   if (isFailure(checked)) {
     return checked
   }

@@ -225,6 +225,11 @@ On the Node host, the change affects this process and child processes
 started afterward. It does not change the launching shell's environment.
 In a child process held by `sandbox.restrictChildModelCalls` it always fails.
 
+It refuses, without asking, any variable that decides what the program may
+do or that loads code, such as `AGENCY_RUN_POLICY`, `HOME`, and
+`NODE_OPTIONS`. Set those before the program starts. To set one for a single
+shell command, put it in the command: `HOME=/tmp/work npm test`.
+
 **Parameters:**
 
 | Name | Type | Default | Description |
@@ -238,7 +243,7 @@ In a child process held by `sandbox.restrictChildModelCalls` it always fails.
 
 **Needs:** `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L142))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L147))
 
 ### isTTY
 
@@ -254,7 +259,7 @@ Use this to distinguish interactive input from piped or redirected input.
 
 **Needs:** `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L164))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L169))
 
 ### readStdin
 
@@ -268,7 +273,7 @@ Read piped or redirected standard input as text, waiting until the stream closes
 
 **Needs:** `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L172))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L177))
 
 ### openUrl
 
@@ -293,7 +298,7 @@ macOS-only. Ctrl-C, a race loss, or a time-guard abort kills the in-flight
 
 **Needs:** `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L188))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L193))
 
 ### setTitle
 
@@ -314,4 +319,4 @@ monitors and `ps` output.
 
 **Returns:** `void`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L204))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L209))

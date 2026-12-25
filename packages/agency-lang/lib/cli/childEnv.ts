@@ -23,6 +23,8 @@ import {
   AGENCY_RESUME_FILE,
   AGENCY_RESUME_FORCE,
   AGENCY_RESUME_OVERRIDES,
+  RUN_VARIABLES,
+  type RunVariable,
 } from "@/constants.js";
 import type { ResumeCarrier } from "./resumeCarrier.js";
 
@@ -47,16 +49,23 @@ export type RootCarriers = {
 
 /** A carrier whose value is one string, copied as it is. A new carrier of
  *  this kind is one row here. */
-type TextCarrier = { field: "title" | "seedMessages" | "outputFile"; variable: string };
+type TextCarrier = {
+  field: "title" | "seedMessages" | "outputFile" | "entryNode";
+  variable: RunVariable;
+};
 
 const TEXT_CARRIERS: TextCarrier[] = [
   { field: "title", variable: AGENCY_PROCESS_TITLE },
   { field: "seedMessages", variable: AGENCY_SEED_MESSAGES },
   { field: "outputFile", variable: AGENCY_OUTPUT_FILE },
+  { field: "entryNode", variable: AGENCY_ENTRY_NODE },
 ];
 
 /** A carrier that is on or absent. A new one is one row here. */
-type SwitchCarrier = { field: "agencyOnly" | "saveHeldCheckpoint"; variable: string };
+type SwitchCarrier = {
+  field: "agencyOnly" | "saveHeldCheckpoint";
+  variable: RunVariable;
+};
 
 const SWITCH_CARRIERS: SwitchCarrier[] = [
   { field: "agencyOnly", variable: AGENCY_ONLY },
@@ -68,40 +77,42 @@ export function withRootCarriers(
   carriers: RootCarriers,
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env };
-  delete out[AGENCY_RUN_POLICY];
-  delete out[AGENCY_RUN_POLICY_INTERACTIVE];
-  delete out[AGENCY_RUN_POLICY_WAIT];
-  delete out[AGENCY_MAX_COST];
-  delete out[AGENCY_MAX_TIME];
-  delete out[AGENCY_RESUME_FILE];
-  delete out[AGENCY_RESUME_OVERRIDES];
-  delete out[AGENCY_RESUME_EDITS];
-  delete out[AGENCY_RESUME_FORCE];
-  delete out[AGENCY_ENTRY_NODE];
-  for (const { field, variable } of TEXT_CARRIERS) {
+  for (const variable of RUN_VARIABLES) {
     delete out[variable];
+  }
+  return Object.assign(out, carriedVariables(carriers));
+}
+
+/** The variables `carriers` sets. The type allows only names in
+ *  `RUN_VARIABLES`, so a carrier missing from that list does not compile. */
+function carriedVariables(carriers: RootCarriers): Partial<Record<RunVariable, string>> {
+  const out: Partial<Record<RunVariable, string>> = {};
+  for (const { field, variable } of TEXT_CARRIERS) {
     const value = carriers[field];
     if (value !== undefined) {
       out[variable] = value;
     }
   }
   for (const { field, variable } of SWITCH_CARRIERS) {
-    delete out[variable];
     if (carriers[field]) {
       out[variable] = AGENCY_CARRIER_ON;
     }
   }
-  if (carriers.entryNode !== undefined) {
-    out[AGENCY_ENTRY_NODE] = carriers.entryNode;
-  }
   if (carriers.policy !== undefined) {
     out[AGENCY_RUN_POLICY] = carriers.policy.policyJson;
-    if (carriers.policy.interactive)
+    if (carriers.policy.interactive) {
       out[AGENCY_RUN_POLICY_INTERACTIVE] = AGENCY_RUN_POLICY_INTERACTIVE_ON;
-    if (carriers.policy.waitForResponse) out[AGENCY_RUN_POLICY_WAIT] = AGENCY_CARRIER_ON;
+    }
+    if (carriers.policy.waitForResponse) {
+      out[AGENCY_RUN_POLICY_WAIT] = AGENCY_CARRIER_ON;
+    }
   }
-  if (carriers.budget?.maxCost !== undefined) out[AGENCY_MAX_COST] = carriers.budget.maxCost;
-  if (carriers.budget?.maxTime !== undefined) out[AGENCY_MAX_TIME] = carriers.budget.maxTime;
+  if (carriers.budget?.maxCost !== undefined) {
+    out[AGENCY_MAX_COST] = carriers.budget.maxCost;
+  }
+  if (carriers.budget?.maxTime !== undefined) {
+    out[AGENCY_MAX_TIME] = carriers.budget.maxTime;
+  }
   if (carriers.resume !== undefined) {
     out[AGENCY_RESUME_FILE] = carriers.resume.checkpointFile;
     out[AGENCY_RESUME_OVERRIDES] = carriers.resume.overridesJson;
@@ -109,7 +120,7 @@ export function withRootCarriers(
       out[AGENCY_RESUME_EDITS] = carriers.resume.editsJson;
     }
     if (carriers.resume.force) {
-      out[AGENCY_RESUME_FORCE] = "1";
+      out[AGENCY_RESUME_FORCE] = AGENCY_CARRIER_ON;
     }
   }
   return out;

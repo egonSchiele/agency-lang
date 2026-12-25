@@ -114,7 +114,7 @@ function childResults(flags) {
   const run = agency([
     "run",
     "--approve",
-    "std::run,std::setEnv,std::env",
+    "std::run,std::setEnv",
     ...flags,
     "children.agency",
   ]);
@@ -129,7 +129,7 @@ function childResults(flags) {
     return [name, blocked ? "blocked by the Node flag" : result];
   });
   return {
-    setEnv: line("SETENV "),
+    setEnvRefused: line("SETENV refused: "),
     typecheckFindsErrors: line("TYPECHECK errors: "),
     ...Object.fromEntries(children),
   };

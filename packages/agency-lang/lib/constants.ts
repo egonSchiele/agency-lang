@@ -133,6 +133,57 @@ export const AGENCY_OUTPUT_FILE = "AGENCY_OUTPUT_FILE";
  *  shell job that runs `agency run --detach` counts too. */
 export const AGENCY_SPAWN_DEPTH = "AGENCY_SPAWN_DEPTH";
 
+/** What the command line sends to a program it starts. `withRootCarriers`
+ *  clears all of them before it sets any, so a program never gets one from
+ *  the shell or from the program around it. */
+export const RUN_VARIABLES = [
+  AGENCY_RUN_POLICY,
+  AGENCY_RUN_POLICY_INTERACTIVE,
+  AGENCY_RUN_POLICY_WAIT,
+  AGENCY_SAVE_HELD_CHECKPOINT,
+  AGENCY_ONLY,
+  AGENCY_MAX_COST,
+  AGENCY_MAX_TIME,
+  AGENCY_RESUME_FILE,
+  AGENCY_RESUME_OVERRIDES,
+  AGENCY_RESUME_FORCE,
+  AGENCY_RESUME_EDITS,
+  AGENCY_ENTRY_NODE,
+  AGENCY_PROCESS_TITLE,
+  AGENCY_SEED_MESSAGES,
+  AGENCY_OUTPUT_FILE,
+] as const;
+
+export type RunVariable = (typeof RUN_VARIABLES)[number];
+
+/** What an Agency program may not change with `setEnv`, in upper case. A
+ *  run reads its policy and budget again each time it resumes, so a program
+ *  that could change them would choose its own limits. */
+export const PROTECTED_VARIABLES: readonly string[] = [
+  ...RUN_VARIABLES,
+  AGENCY_SPAWN_DEPTH,
+  "AGENCY_IPC",
+  "AGENCY_CONFIG_OVERRIDES",
+  // The folders that a policy's `<home>` and `<agent-home>` stand for, and
+  // the folder that holds Agency's own keys.
+  "HOME",
+  "USERPROFILE",
+  "AGENCY_HOME",
+  "AGENCY_AGENT_HOME",
+  // The keys that sign checkpoints and compiled programs.
+  "AGENCY_CHECKPOINT_KEY",
+  "AGENCY_CHECKPOINT_KEY_OLD",
+  // Each of these names code that Node, the system, or Agency loads.
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "LD_PRELOAD",
+  "DYLD_INSERT_LIBRARIES",
+  "AGENCY_PROVIDER_MODULES",
+  "AGENCY_MCP_PATH",
+  "AGENCY_LLAMA_PROVIDER_MODULE",
+  "AGENCY_MLX_PYTHON",
+];
+
 /** The most a detached program saves of each of its two output streams. */
 export const SPAWN_OUTPUT_LIMIT_BYTES = 10 * 1024 * 1024;
 /** How long `spawn` waits for the command that starts the program. It

@@ -6,7 +6,8 @@ import { compile, run, spawn } from "std::agency"
 import { mkdir } from "std::fs"
 import { dirname, isAbsolute, join } from "std::path"
 import { exists } from "std::shell"
-import { setEnv } from "std::system"
+
+import { setHostEnv } from "./setHostEnv.mjs"
 
 const DIR = "./.spawn-agency-test"
 const CHILD = "node main() { print(\"hello from the child\") }"
@@ -150,7 +151,7 @@ node main() {
 // Five levels deep already, so a sixth is refused before anything is asked.
 export node refusedPastTheDepthLimit(): string {
   seed()
-  setEnv("AGENCY_SPAWN_DEPTH", "5") with approve
+  setHostEnv("AGENCY_SPAWN_DEPTH", "5")
   let outcome = "started"
   handle {
     const result = spawn(DIR, "child.agency")
@@ -160,7 +161,7 @@ export node refusedPastTheDepthLimit(): string {
   } with (intr) {
     return reject("the handler was asked")
   }
-  setEnv("AGENCY_SPAWN_DEPTH", "0") with approve
+  setHostEnv("AGENCY_SPAWN_DEPTH", "0")
   return outcome
 }
 

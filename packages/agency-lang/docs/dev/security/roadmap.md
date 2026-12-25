@@ -17,15 +17,20 @@ and `checkSandboxNames` refuse free identifiers, `new` callees, the
 constructor/prototype walk (best-effort), tag arguments, and default values;
 see `docs/dev/compiler/agency-only-bound-names.md`.
 
-**Layer 2 (disable code-generation-from-strings) — shipped for `agency run`.**
+**Layer 2 (disable code-generation-from-strings) — shipped.**
 `agency run --agency-only` spawns the child Node process with
-`--disallow-code-generation-from-strings` (`sandboxRuntimeNodeArgs` in
-`lib/cli/commands.ts`), so `eval`, the `Function` constructor, and a
+`--disallow-code-generation-from-strings` (`agencyOnlyNodeFlags` in
+`lib/runtime/agencyOnly.ts`), so `eval`, the `Function` constructor, and a
 constructor walk through a runtime-computed key (`m[a + b]` where `a + b` is
 `"constructor"`, which layer 1's syntactic check cannot see) all throw
-`EvalError`. Forks (`std::agency.run` children, whose `execArgv` is set
-explicitly in `buildForkOptions`, `lib/runtime/ipc.ts`) and the `agency test
---agency-only` grader path do not carry the flag yet; both follow in #974.
+`EvalError`. `agency test --agency-only` and the children of `std::agency.run`
+(`buildForkOptions`, `lib/runtime/ipc.ts`) carry the flag too. The program that
+`agency debug` runs does not: it shares the CLI's process, which has already
+started.
+
+Child programs get the same checks as their parent, in both layers (#974). A
+program can still get around them by editing the compiled record before it
+calls `run()` (#1366).
 
 The flag is not a full ban on generating code: `vm.runInThisContext` and
 `vm.Script` still run under it. Reaching `vm` needs `require` or
@@ -68,8 +73,8 @@ Fix, in three layers, cheapest first:
    `docs/superpowers/specs/2026-08-29-agency-only-bound-names-design.md`
    (revised after review).
 2. **`--disallow-code-generation-from-strings`** on the child Node process
-   for `--agency-only` runs (shipped for `agency run`; forks and `agency test`
-   in #974 — `sandboxRuntimeNodeArgs` in `lib/cli/commands.ts`). This is the
+   for `--agency-only` runs (shipped, `agencyOnlyNodeFlags` in
+   `lib/runtime/agencyOnly.ts`). This is the
    REAL boundary for reaching `Function`
    and calling it with a string — via `eval`, `new Function`, or any
    constructor walk including `m[a + b]["constructor"]…` with a runtime-
@@ -233,21 +238,26 @@ has the hole.
 person, and a scripted approval in a test file does not count
 (`docs/dev/cli/test-cli-sandbox.md`, "What `--agency-only` does to the
 policy").
-Residual: top-level code cannot be asked, a spawned program does not inherit
-the flag, and an interrupt another agent raised and a child process relayed
-matches no rule.
+Residual: top-level code cannot be asked, and an interrupt another agent
+raised and a child process relayed matches no rule.
 
 ## C. Nothing reaches the process by accident
 
-### C1. `node_modules` beside the untrusted file shadows `agency-lang` (#967)
+### C1. `node_modules` beside the untrusted file shadows `agency-lang` (#967) — FIXED
 
 <https://github.com/egonSchiele/agency-lang/issues/967>. Generated code
-imports `agency-lang/...` as bare specifiers; Node resolves them from the
-program's directory first, and the resolver shim
-(`lib/cli/runShim/resolver.mjs`) is only a fallback. A planted
-`node_modules/agency-lang/` runs arbitrary JS before any handler. Fix: the
-shim resolves `agency-lang` and `agency-lang/*` from the install root first,
-unconditionally. About five lines.
+imports `agency-lang/...` as bare specifiers. Node resolves them from the
+program's directory first, so a planted `node_modules/agency-lang/` ran
+arbitrary JS before any handler.
+Fixed: under `--agency-only`, the resolver shim
+(`lib/cli/runShim/resolver.mjs`) looks for `agency-lang` and `agency-lang/*`
+only in the install. `run`, `resume`, `test`, and `debug` all load it. A run
+without the flag still finds the project's own version first.
+
+`agency test --agency-only` had a second way in. `distDir` in the tree's
+`agency.json` named compiled JavaScript to run in place of the checked source.
+It is now ignored under the flag. Tests for both:
+`tests/agency-js/test-cli-agency-only`.
 
 ### C2. `agency.json` in the untrusted tree loads provider modules (#968)
 
@@ -286,7 +296,7 @@ worker, and native-addon access from the operating system, regardless of
 the language layers. Node's permission model closes most of that with a
 spawn flag: `--permission --allow-fs-read=<cwd> --allow-fs-write=<cwd>` in
 `buildForkOptions` (`lib/runtime/ipc.ts`) and the `--agency-only` spawn
-(`sandboxRuntimeNodeArgs`, `lib/cli/commands.ts`) denies spawning a shell
+(`agencyOnlyNodeFlags`, `lib/runtime/agencyOnly.ts`) denies spawning a shell
 (which would regain every capability), loading a native addon, and starting
 a worker, and scopes the filesystem to the workdir. This is the containment
 floor from `goal.md`. Two limits: Node's permission model has no network
@@ -496,7 +506,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | B2 raise-time host policy / checkpoint integrity | spec | policy shipped; integrity open |
 | B2a child process approves itself under a run policy | none | fixed, behind `sandbox.unansweredChildInterrupts` |
 | B3 sandbox flags imply no policy | #970 | fixed |
-| C1 `node_modules` shadowing | #967 | open |
+| C1 `node_modules` shadowing | #967 | fixed |
 | C2 provider modules from tree config | #968 | open |
 | `registerProviderModule` at runtime, gated by `std::llm::registerProvider` | #1021 | done |
 | C3 `llm()` redirect; `--agency-only` ignores config | #969 | open |

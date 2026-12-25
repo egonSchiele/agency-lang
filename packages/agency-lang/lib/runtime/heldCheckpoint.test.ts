@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { AGENCY_MAX_COST, AGENCY_MAX_TIME, AGENCY_RUN_POLICY } from "@/constants.js";
+import {
+  AGENCY_CARRIER_ON,
+  AGENCY_MAX_COST,
+  AGENCY_MAX_TIME,
+  AGENCY_ONLY,
+  AGENCY_RUN_POLICY,
+} from "@/constants.js";
 import { memoryHost } from "@/host/memoryHost.js";
 import { signCheckpoint, verifyCheckpointChecksum } from "./checkpointChecksum.js";
 import { removeHeldCheckpoint, resumeCommand, saveHeldCheckpoint } from "./heldCheckpoint.js";
@@ -164,6 +170,13 @@ describe("resumeCommand", () => {
     expect(resumeCommand({ ...files, policy: "/h/held/t-1.policy.json" }, settings)).toBe(
       "agency resume /h/held/t-1.json <program> --wait-for-response " +
         "--policy /h/held/t-1.policy.json --max-cost 2 --max-time 600000ms",
+    );
+  });
+
+  it("keeps the program under --agency-only when the run was", () => {
+    const settings = host({ [AGENCY_ONLY]: AGENCY_CARRIER_ON }).settings;
+    expect(resumeCommand(files, settings)).toBe(
+      "agency resume /h/held/t-1.json <program> --wait-for-response --agency-only",
     );
   });
 

@@ -16,6 +16,7 @@ import {
 } from "../constants.js";
 import type { Host, Root } from "../host/host.js";
 import { agencyHomeDir } from "../runtime/agencyHome.js";
+import { isAgencyOnly } from "../runtime/agencyOnly.js";
 import { currentRun } from "../runtime/asyncContext.js";
 import type { Policy } from "../runtime/policy.js";
 import { program } from "./abortable.js";
@@ -138,13 +139,16 @@ export function _spawnPaths(outputFile: string | null, cwd: string | null): Spaw
 /** The `agency run` arguments that start `question`'s program. One row
  *  per flag: a null value leaves the flag out, and an empty one is a flag
  *  that takes no value. The `--` is always written, so the program's
- *  arguments are never read as `agency`'s. */
+ *  arguments are never read as `agency`'s. `agencyOnly` is whether the
+ *  calling program is under `--agency-only`. */
 export function spawnCommand(
   question: SpawnQuestion,
   policyFile: string | null,
   seeded: boolean,
+  agencyOnly: boolean,
 ): string[] {
   const flags: [string, string | null][] = [
+    ["--agency-only", agencyOnly ? "" : null],
     ["--detach", question.outputFile],
     ["--wait-for-response", ""],
     ["--policy", policyFile],
@@ -243,6 +247,7 @@ export async function _spawn(
           question,
           policyFile === null ? null : path.join(spawnDir, policyFile),
           seeded,
+          isAgencyOnly(),
         ),
       ]),
       {

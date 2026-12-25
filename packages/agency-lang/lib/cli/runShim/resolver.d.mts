@@ -16,8 +16,16 @@ export type NextResolve = (
   context: ResolveContext,
 ) => ResolveResult | Promise<ResolveResult>;
 
-export function resolve(
+export type ResolveHook = (
   specifier: string,
   context: ResolveContext,
   nextResolve: NextResolve,
-): ResolveResult | Promise<ResolveResult>;
+) => ResolveResult | Promise<ResolveResult>;
+
+/** The hook that looks in the agency-lang install first, or only once the
+ *  ordinary lookup has failed. */
+export function resolverFor(installFirst: boolean): ResolveHook;
+
+export function initialize(data: { installFirst: boolean }): void;
+
+export const resolve: ResolveHook;

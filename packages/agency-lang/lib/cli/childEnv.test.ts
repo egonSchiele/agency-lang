@@ -105,6 +105,17 @@ describe("withRootCarriers", () => {
     });
   });
 
+  test("clears a stale --agency-only, and sets it only when this run asks", () => {
+    const inherited = { AGENCY_ONLY: "1", PATH: "/bin" };
+
+    expect(withRootCarriers(inherited, {})).toEqual({ PATH: "/bin" });
+    expect(withRootCarriers(inherited, { agencyOnly: false })).toEqual({ PATH: "/bin" });
+    expect(withRootCarriers({ PATH: "/bin" }, { agencyOnly: true })).toEqual({
+      PATH: "/bin",
+      AGENCY_ONLY: "1",
+    });
+  });
+
   // The depth is meant to pass down, so that a chain of spawns is counted.
   test("leaves the spawn depth as it was inherited", () => {
     expect(withRootCarriers({ AGENCY_SPAWN_DEPTH: "2", PATH: "/bin" }, {})).toEqual({

@@ -83,7 +83,7 @@ A save that fails is reported on standard error and the batch is held with no fi
 
 If the process dies while it holds, the file stays. A resume does not delete it, so the user removes it when they no longer need it.
 
-A checkpoint does not hold the run's policy or its cost and time limits. The policy comes from `--policy`, and the limits from `--max-cost` and `--max-time` (`lib/runtime/rootBudget.ts` drops a restored limit the resuming command does not set). A resume without those flags would run with no rules and no limits. So the resume command the program prints carries them:
+A checkpoint does not hold the run's policy or its cost and time limits. The policy comes from `--policy`, and the limits from `--max-cost` and `--max-time` (`lib/runtime/rootBudget.ts` drops a restored limit the resuming command does not set). A resume without those flags would run with no rules and no limits. So the resume command the program prints carries them, and `--agency-only` when the run had it:
 
 ```
 agency resume <file> <program> --wait-for-response --policy <policy file> --max-cost 2 --max-time 600000ms
@@ -137,6 +137,8 @@ The effect declares `@always(dir, filename)` (`docs/dev/language/effect-always-t
 `--detach <output-file>` is a flag of `run` and `resume` (`startDetached` in `lib/cli/detached.ts`). The program starts in its own process group with both output streams appended to the file, and the command prints `{"pid", "outputFile"}` as its last line and exits. The pid is the program's own, the one `ps` shows and `agency attach` takes. The file is opened with `O_NOFOLLOW`, so a symbolic link at the path is refused. The mode `0600` applies when the file is created, and an existing file keeps its mode. `--detach` cannot be given with `-i` or `--capture-workdir`.
 
 The policy reaches the command in a file, `policy.json` in the program's folder, which `_spawn` removes once the command has returned. A policy with no rules needs no file, since `--wait-for-response` alone installs an empty policy.
+
+When the calling program is under `--agency-only`, the command has that flag too. The spawned program is then refused if it imports TypeScript. A `with approve` inside it settles nothing its policy left open, so that question waits for `agency attach`.
 
 ### The carriers
 

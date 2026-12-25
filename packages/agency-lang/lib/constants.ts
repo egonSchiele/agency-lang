@@ -92,6 +92,13 @@ export const AGENCY_RUN_POLICY_WAIT = "AGENCY_RUN_POLICY_WAIT";
  */
 export const AGENCY_SAVE_HELD_CHECKPOINT = "AGENCY_SAVE_HELD_CHECKPOINT";
 
+/**
+ * Set to `AGENCY_CARRIER_ON` by `--agency-only`: the program is not trusted.
+ * The resolver shim and `lib/runtime/agencyOnly.ts` read it as the process
+ * starts, and a child program is given it too.
+ */
+export const AGENCY_ONLY = "AGENCY_ONLY";
+
 /** The value of a carrier that is either set or absent. */
 export const AGENCY_CARRIER_ON = "1";
 

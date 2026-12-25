@@ -12,6 +12,11 @@
 // (`./foo.js`), because doing so would silently mask the user's own
 // missing-import mistakes by resolving them from inside agency-lang.
 //
+// Under `--agency-only` the order is turned around: the install is the only
+// place looked in. The program is not trusted, and a `node_modules/agency-lang`
+// folder beside it, or a package.json there with the name `agency-lang`, would
+// otherwise be loaded in place of the real package and run its JavaScript.
+//
 // This file lives at <install-root>/dist/lib/cli/runShim/resolver.mjs, so
 // `import.meta.url` is already inside the package — we just point parentURL
 // at our own package.json's URL so Node walks up from there.
@@ -36,7 +41,18 @@ function attemptResolution(operation, onError) {
   }
 }
 
-export function resolve(specifier, context, nextResolve) {
+function resolveFromInstall(specifier, context, nextResolve) {
+  return nextResolve(specifier, { ...context, parentURL: fakeParentURL });
+}
+
+function resolveInstallFirst(specifier, context, nextResolve) {
+  if (isAgencyLangSpecifier(specifier)) {
+    return resolveFromInstall(specifier, context, nextResolve);
+  }
+  return nextResolve(specifier, context);
+}
+
+function resolveInstallLast(specifier, context, nextResolve) {
   return attemptResolution(
     () => nextResolve(specifier, context),
     (err) => {
@@ -45,11 +61,7 @@ export function resolve(specifier, context, nextResolve) {
       }
       // Retry only for agency-lang specifiers, preserving the original error.
       return attemptResolution(
-        () =>
-          nextResolve(specifier, {
-            ...context,
-            parentURL: fakeParentURL,
-          }),
+        () => resolveFromInstall(specifier, context, nextResolve),
         (innerErr) => {
           if (process.env.AGENCY_DEBUG_RESOLVER) {
             const msg = innerErr && innerErr.message ? innerErr.message : String(innerErr);
@@ -60,4 +72,20 @@ export function resolve(specifier, context, nextResolve) {
       );
     },
   );
+}
+
+export function resolverFor(installFirst) {
+  return installFirst ? resolveInstallFirst : resolveInstallLast;
+}
+
+// The two exports Node calls when the hook runs on its own thread, on the
+// versions that need `module.register`.
+let threadResolve = resolveInstallLast;
+
+export function initialize({ installFirst }) {
+  threadResolve = resolverFor(installFirst);
+}
+
+export function resolve(specifier, context, nextResolve) {
+  return threadResolve(specifier, context, nextResolve);
 }

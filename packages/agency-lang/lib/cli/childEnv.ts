@@ -12,6 +12,7 @@ import {
   AGENCY_SEED_MESSAGES,
   AGENCY_MAX_COST,
   AGENCY_MAX_TIME,
+  AGENCY_ONLY,
   AGENCY_RUN_POLICY,
   AGENCY_RUN_POLICY_INTERACTIVE,
   AGENCY_RUN_POLICY_INTERACTIVE_ON,
@@ -26,6 +27,8 @@ import {
 import type { ResumeCarrier } from "./resumeCarrier.js";
 
 export type RootCarriers = {
+  /** `--agency-only`: the program is not trusted. */
+  agencyOnly?: boolean;
   policy?: { policyJson: string; interactive?: boolean; waitForResponse?: boolean };
   /** `spawn.interrupts.preemptivelyCreateCheckpoint` from the config. */
   saveHeldCheckpoint?: boolean;
@@ -52,6 +55,14 @@ const TEXT_CARRIERS: TextCarrier[] = [
   { field: "outputFile", variable: AGENCY_OUTPUT_FILE },
 ];
 
+/** A carrier that is on or absent. A new one is one row here. */
+type SwitchCarrier = { field: "agencyOnly" | "saveHeldCheckpoint"; variable: string };
+
+const SWITCH_CARRIERS: SwitchCarrier[] = [
+  { field: "agencyOnly", variable: AGENCY_ONLY },
+  { field: "saveHeldCheckpoint", variable: AGENCY_SAVE_HELD_CHECKPOINT },
+];
+
 export function withRootCarriers(
   env: NodeJS.ProcessEnv,
   carriers: RootCarriers,
@@ -60,7 +71,6 @@ export function withRootCarriers(
   delete out[AGENCY_RUN_POLICY];
   delete out[AGENCY_RUN_POLICY_INTERACTIVE];
   delete out[AGENCY_RUN_POLICY_WAIT];
-  delete out[AGENCY_SAVE_HELD_CHECKPOINT];
   delete out[AGENCY_MAX_COST];
   delete out[AGENCY_MAX_TIME];
   delete out[AGENCY_RESUME_FILE];
@@ -75,6 +85,12 @@ export function withRootCarriers(
       out[variable] = value;
     }
   }
+  for (const { field, variable } of SWITCH_CARRIERS) {
+    delete out[variable];
+    if (carriers[field]) {
+      out[variable] = AGENCY_CARRIER_ON;
+    }
+  }
   if (carriers.entryNode !== undefined) {
     out[AGENCY_ENTRY_NODE] = carriers.entryNode;
   }
@@ -84,7 +100,6 @@ export function withRootCarriers(
       out[AGENCY_RUN_POLICY_INTERACTIVE] = AGENCY_RUN_POLICY_INTERACTIVE_ON;
     if (carriers.policy.waitForResponse) out[AGENCY_RUN_POLICY_WAIT] = AGENCY_CARRIER_ON;
   }
-  if (carriers.saveHeldCheckpoint) out[AGENCY_SAVE_HELD_CHECKPOINT] = AGENCY_CARRIER_ON;
   if (carriers.budget?.maxCost !== undefined) out[AGENCY_MAX_COST] = carriers.budget.maxCost;
   if (carriers.budget?.maxTime !== undefined) out[AGENCY_MAX_TIME] = carriers.budget.maxTime;
   if (carriers.resume !== undefined) {

@@ -178,7 +178,7 @@ let resolverRegistered = false;
  *  `agency-lang` specifiers, and only after normal resolution fails. */
 function registerResolverOnce(): void {
   if (resolverRegistered) return;
-  registerAgencyLangResolver();
+  registerAgencyLangResolver({ installFirst: false });
   resolverRegistered = true;
 }
 

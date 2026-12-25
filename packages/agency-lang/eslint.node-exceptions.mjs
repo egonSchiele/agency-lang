@@ -21,6 +21,7 @@ export const NODE_ONLY = {
     "the debugger's state, which every program loads through the attach server; it reaches the checkpoint store through lib/index.ts",
   "lib/runtime/agencyGlobals.node.ts":
     "re-exports Node's path and os for Agency code; the browser entry point exports portable ones",
+  "lib/runtime/agencyOnly.ts": "reads --agency-only from the process environment at startup",
   "lib/runtime/cliEntry.ts": "starts a program from the command line",
   "lib/runtime/cliInterruptResolution.ts":
     "the command line's endpoint for interrupts nothing handled",

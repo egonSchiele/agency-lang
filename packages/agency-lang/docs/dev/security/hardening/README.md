@@ -73,7 +73,7 @@ refused in every program".
 
 ### Layer 2 — no code generation from strings (#975)
 
-`agency run --agency-only` spawns the child Node process with
+`--agency-only` spawns the child Node process with
 `--disallow-code-generation-from-strings`, so `eval` and the `Function`
 constructor throw. This closes the one route layer 1 cannot see by reading the
 source: a property key *built at runtime* that walks to `Function`
@@ -81,9 +81,10 @@ source: a property key *built at runtime* that walks to `Function`
 ship together for that reason — the syntactic check and the runtime flag cover
 what the other cannot.
 
-Wiring: `sandboxRuntimeNodeArgs` in `lib/cli/commands.ts`. The flag is on for
-`agency run` today; forks (`std::agency.run` children) and the
-`agency test --agency-only` grader path do not carry it yet — that is #974.
+Wiring: `agencyOnlyNodeFlags` in `lib/runtime/agencyOnly.ts`. The flag is on
+for `agency run`, `agency resume`, and `agency test` under `--agency-only`, and
+for every child process of such a run (#974). `agency debug` runs the program
+in a process that has already started, so only its children get it.
 
 ### Layer 3 — freeze the object graph (planned, not shipped)
 

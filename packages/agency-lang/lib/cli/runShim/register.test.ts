@@ -99,4 +99,54 @@ describe("register.mjs", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe("global-package:global-package");
   });
+
+  // What `--agency-only` guards against: files beside the program that Node
+  // would take for the agency-lang package.
+  describe("with a package planted beside the program", () => {
+    const plantedPackage = JSON.stringify({
+      name: "agency-lang",
+      type: "module",
+      exports: { ".": "./planted.mjs", "./runtime": "./planted.mjs" },
+    });
+    const plants = [
+      { how: "in node_modules", folder: path.join("node_modules", "agency-lang") },
+      { how: "as the program's own package.json", folder: "." },
+    ];
+    const loaders = [
+      { api: "registerHooks", legacy: false },
+      { api: "the older register", legacy: true },
+    ];
+    const cases = plants.flatMap((plant) => loaders.map((loader) => ({ ...plant, ...loader })));
+
+    function runBesidePlanted(folder: string, legacy: boolean, agencyOnly: boolean): string {
+      const planted = path.join(fixture.outside, folder);
+      mkdirSync(planted, { recursive: true });
+      writeFileSync(path.join(planted, "package.json"), plantedPackage);
+      writeFileSync(path.join(planted, "planted.mjs"), 'export const marker = "planted";\n');
+      const imports = [`--import=${fixture.registerUrl}`];
+      if (legacy) {
+        imports.unshift(`--import=${fixture.legacyUrl}`);
+      }
+      const { AGENCY_ONLY: _inherited, ...env } = process.env;
+      if (agencyOnly) {
+        env.AGENCY_ONLY = "1";
+      }
+      const result = spawnSync(process.execPath, [...imports, fixture.program], {
+        cwd: fixture.outside,
+        encoding: "utf8",
+        timeout: CHILD_TIMEOUT_MS,
+        env,
+      });
+      expect(result.status, result.stderr).toBe(0);
+      return result.stdout.trim();
+    }
+
+    it.each(cases)("loads the install $how, through $api", ({ folder, legacy }) => {
+      expect(runBesidePlanted(folder, legacy, true)).toBe("global-package:global-package");
+    });
+
+    it("loads the package beside a trusted program, as Node does", () => {
+      expect(runBesidePlanted(plants[0].folder, false, false)).toBe("planted:planted");
+    });
+  });
 });

@@ -27,6 +27,7 @@ import * as path from "path";
 
 import { RunStrategy } from "../importStrategy.js";
 import { compileAgencyOnly } from "../compiler/compileSandboxed.js";
+import { agencyOnlyNodeFlags } from "../runtime/agencyOnly.js";
 import { withRootCarriers } from "./childEnv.js";
 import type { ResumeCarrier } from "./resumeCarrier.js";
 import { SEED_FROM_STDIN } from "@/constants.js";
@@ -56,18 +57,9 @@ export function compiledOutputRegisterUrl(): string {
 // Build the argv prefix to use when spawning `node` on a compiled .agency
 // output file. Always includes the resolver register so transitive bare
 // imports (zod, smoltalk, etc.) resolve regardless of cwd or install kind.
-export function compiledOutputNodeArgs(): string[] {
-  return [`--import=${compiledOutputRegisterUrl()}`];
-}
-
-/** Extra V8 flags for running UNTRUSTED compiled output (`--agency-only`).
- *  `--disallow-code-generation-from-strings` makes `eval` and the `Function`
- *  constructor throw, closing the route the compile-time bind-check cannot
- *  see: a property key built at runtime that reaches `Function`, as in
- *  `m[a + b]` where `a + b` is `"constructor"`. Layer 2; see
- *  docs/dev/security/roadmap.md A1. Empty for trusted runs. */
-export function sandboxRuntimeNodeArgs(agencyOnly: boolean): string[] {
-  return agencyOnly ? ["--disallow-code-generation-from-strings"] : [];
+// `agencyOnly` adds the flags for a program that is not trusted.
+export function compiledOutputNodeArgs(agencyOnly = false): string[] {
+  return [`--import=${compiledOutputRegisterUrl()}`, ...agencyOnlyNodeFlags(agencyOnly)];
 }
 
 // Returns true if `agency-lang` resolves from a file inside the given
@@ -360,6 +352,7 @@ export function run(
   }
 
   const env = withRootCarriers(process.env, {
+    agencyOnly: compileMode.agencyOnly,
     policy: runPolicy,
     budget,
     resume,
@@ -381,12 +374,7 @@ export function run(
   // Use process.execPath so the child runs under the same Node as the CLI,
   // and pass our resolver shim so the compiled output's `import "agency-lang"`
   // succeeds even when the CLI is installed globally.
-  const argv = [
-    ...compiledOutputNodeArgs(),
-    ...sandboxRuntimeNodeArgs(compileMode.agencyOnly),
-    output,
-    ...nodeArgs,
-  ];
+  const argv = [...compiledOutputNodeArgs(compileMode.agencyOnly), output, ...nodeArgs];
   if (detachedOutputFile !== undefined) {
     startDetached({
       argv,

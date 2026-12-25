@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolve, type ResolveContext } from "./resolver.mjs";
+import { resolve, resolverFor, type ResolveContext } from "./resolver.mjs";
 
 function notFound(): Error & { code: string } {
   const err = new Error("Cannot find package") as Error & { code: string };
@@ -161,5 +161,34 @@ describe("synchronous resolver", () => {
     }
     expect(received).toBe(original);
     expect(calls).toBe(2);
+  });
+});
+
+describe("install-first resolver", () => {
+  const installFirst = resolverFor(true);
+
+  it.each(["agency-lang", "agency-lang/runtime"])(
+    "asks for %s from the install, and never from beside the importer",
+    (specifier) => {
+      const parents: (string | undefined)[] = [];
+      const next = (_requested: string, context: ResolveContext) => {
+        parents.push(context.parentURL);
+        throw notFound();
+      };
+      const context = { parentURL: "file:///untrusted/main.mjs" };
+      expect(() => installFirst(specifier, context, next)).toThrow("Cannot find package");
+      expect(parents).toEqual([expect.stringMatching(/^file:.*\/package\.json$/)]);
+      expect(parents[0]).not.toContain("untrusted");
+    },
+  );
+
+  it.each(["lodash", "./helper.js", "agency-lang-other"])("leaves %s alone", (specifier) => {
+    const context = { parentURL: "file:///untrusted/main.mjs" };
+    const resolved = { url: "file:///found.mjs", format: "module" };
+    const next = (_requested: string, received: ResolveContext) => {
+      expect(received).toBe(context);
+      return resolved;
+    };
+    expect(installFirst(specifier, context, next)).toBe(resolved);
   });
 });

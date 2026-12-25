@@ -6,14 +6,24 @@
 //
 // A run whose caller is its parent is different: its pause is stored and
 // ends the reply, and the caller answers it later (`callerPauses.ts`).
+//
+// A pause that asks the caller to run a tool it lends is different too:
+// the owner is asked about the other interrupts first, then the pause is
+// stored and the reply carries the requests (`callerToolPauses.ts`).
 import type { Logger } from "../../logger.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
 import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import type { InvocationOptions } from "../../runtime/invocationOptions.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
-import type { Caller } from "../../runtime/connections/messages.js";
+import type { Caller, CallerToolRequest } from "../../runtime/connections/messages.js";
 import { callerLabel } from "./callerLabel.js";
-import type { ServedCall } from "./connectionStore.js";
+import {
+  responsesInOrder,
+  sortPause,
+  type CallerToolsOfRun,
+  type SortedPause,
+} from "./callerToolPauses.js";
+import type { CallerToolsPause, ServedCall } from "./connectionStore.js";
 import { COULD_NOT_ANSWER, NOT_APPROVED, reply, type AgentReply } from "./replies.js";
 
 /** What a host is told about a paused call. */
@@ -46,7 +56,8 @@ export type OnPausedCallEnded = (
 export type OnUnansweredInterrupts = (paused: PausedCall) => void | Promise<void>;
 
 export type AnswerOutcome =
-  /** The run finished, and the caller has its reply. */
+  /** The caller has its reply: the run finished, or it now waits on tools
+   *  the caller lends, and the reply asks for them. */
   | { type: "finished" }
   /** The run paused again. The host has been told about the new interrupts. */
   | { type: "pausedAgain" }
@@ -99,6 +110,18 @@ export type OfferedRun = CallerWait & {
    *  A pause of such a run is stored for the caller to answer. The owner
    *  is not asked, and nothing waits in memory. */
   parentConnection?: string;
+  /** Set when the caller lends tools on its connection and is not the
+   *  run's parent. A pause that asks for one is stored, and the reply
+   *  carries the request. */
+  callerTools?: CallerToolsOfRun;
+};
+
+/** A pause that asks the caller for tools, as it is stored. */
+export type CallerToolsPauseToKeep = {
+  /** Every interrupt of the run, as it returned them. */
+  interrupts: Interrupt[];
+  requests: CallerToolRequest[];
+  settled: CallerToolsPause["settled"];
 };
 
 type WaitingCall = {
@@ -108,6 +131,10 @@ type WaitingCall = {
   interrupts: Interrupt[];
   answerCaller: (result: AgentReply) => void;
   stopWaiting: () => void;
+  /** What the host's answers do, when it is not resuming the run with
+   *  them: the run also waits on its caller's tools, so the answers are
+   *  kept until those have run. */
+  whenAnswered?: (responses: InterruptResponse[]) => Promise<AnswerOutcome>;
 };
 
 export type PausedCallsConfig = {
@@ -123,6 +150,10 @@ export type PausedCallsConfig = {
    *  reply that tells the caller. Required when any run has a
    *  `parentConnection`. */
   storeForCaller?: (run: OfferedRun, interrupts: Interrupt[]) => Promise<AgentReply>;
+  /** Stores a pause that asks the caller to run tools it lends, and
+   *  returns the reply that asks. Required when any run has
+   *  `callerTools`. */
+  storeForCallerTools?: (run: OfferedRun, pause: CallerToolsPauseToKeep) => Promise<AgentReply>;
   onUnansweredInterrupts: OnUnansweredInterrupts | undefined;
   /** Told when a call the host was told about ends with no answer. */
   onPausedCallEnded?: OnPausedCallEnded;
@@ -253,6 +284,128 @@ async function storePauseForCaller(
   }
 }
 
+type AskedPause = Pick<WaitingCall, "run" | "interrupts" | "answerCaller">;
+
+/** What asking a caller for its tools needs from the paused calls. */
+type CallerAskingDeps = {
+  config: PausedCallsConfig;
+  /** Keeps a paused call for the owner, as `hold` in `createPausedCalls`. */
+  hold: (
+    run: OfferedRun,
+    interrupts: Interrupt[],
+    answerCaller: (result: AgentReply) => void,
+    whenAnswered: NonNullable<WaitingCall["whenAnswered"]>,
+  ) => boolean;
+  /** Resumes a paused call with its responses. */
+  answer: (entry: WaitingCall, responses: InterruptResponse[]) => Promise<AnswerOutcome>;
+};
+
+/** Stores a pause for the caller's tools, and returns the reply that asks
+ *  for them. A pause that cannot be stored is a call that failed. */
+async function storedForCallerTools(
+  config: PausedCallsConfig,
+  run: OfferedRun,
+  pause: CallerToolsPauseToKeep,
+): Promise<AgentReply> {
+  const { logger } = config;
+  const names = pause.requests.map((request) => request.tool).join(", ");
+  logger.info(`${describe(run)} asks ${callerLabel(run.caller)} to run ${names}`);
+  try {
+    if (!config.storeForCallerTools) {
+      throw new Error("this handler stores no paused runs");
+    }
+    return await config.storeForCallerTools(run, pause);
+  } catch (error) {
+    logger.error(`${describe(run)}: its pause could not be stored: ${String(error)}`);
+    return reply(200, COULD_NOT_ANSWER);
+  }
+}
+
+function createCallerAsking(deps: CallerAskingDeps) {
+  const { config, hold, answer } = deps;
+  const { logger, onUnansweredInterrupts } = config;
+
+  /**
+   * A pause that asks the caller for tools it lends. The owner is asked
+   * about the other interrupts first, by the rules for any pause, and the
+   * caller's request stays open meanwhile. Then the pause is stored with
+   * the owner's answers, and the reply carries the caller's requests.
+   *
+   * The owner comes first so that one party at a time changes the stored
+   * pause, and so that a chat turn the owner rejects is dropped before the
+   * caller runs anything for it.
+   */
+  async function askCaller(paused: AskedPause, sorted: SortedPause): Promise<AnswerOutcome> {
+    const { run, interrupts, answerCaller } = paused;
+    const { requests, others } = sorted;
+    const send = async (fromOwner: Record<string, InterruptResponse>): Promise<AnswerOutcome> => {
+      const settled = { ...sorted.settled, ...fromOwner };
+      if (requests.length === 0) {
+        // Every request was refused here, so nothing waits on the caller.
+        const responses = responsesInOrder(interrupts, settled) ?? rejections(interrupts);
+        return answer(notHeld(paused), responses);
+      }
+      if (run.signal.aborted) {
+        // Nothing is stored for a caller that has left: nobody would
+        // answer it, and it would take the place of a run someone will.
+        logger.info(`${describe(run)} paused after ${callerLabel(run.caller)} stopped waiting`);
+        answerCaller(run.whenUnanswered ?? NOT_APPROVED_REPLY);
+        return { type: "nobodyWaiting" };
+      }
+      answerCaller(await storedForCallerTools(config, run, { interrupts, requests, settled }));
+      return { type: "finished" };
+    };
+    if (others.length === 0) {
+      return send({});
+    }
+    const whenAnswered = async (responses: InterruptResponse[]): Promise<AnswerOutcome> => {
+      const rejected = responses.some((response) => response.type === "reject");
+      if (rejected && run.dropWhenRejected) {
+        logger.info(`${describe(run)} was not approved for ${callerLabel(run.caller)}`);
+        answerCaller(NOT_APPROVED_REPLY);
+        return { type: "finished" };
+      }
+      const fromOwner: Record<string, InterruptResponse> = {};
+      others.forEach((interrupt, index) => {
+        fromOwner[interrupt.interruptId] = responses[index];
+      });
+      return send(fromOwner);
+    };
+    const effects = others.map((each) => each.effect).join(", ");
+    if (onUnansweredInterrupts) {
+      logger.info(`${describe(run)} paused on ${effects} for ${callerLabel(run.caller)}`);
+      const held = hold(run, others, answerCaller, whenAnswered);
+      return { type: held ? "pausedAgain" : "nobodyWaiting" };
+    }
+    logger.error(`${describe(run)} raised an interrupt nobody answered: ${effects}`);
+    return whenAnswered(rejections(others));
+  }
+
+  /** `askCaller` for a caller whose reply is this promise. A failure
+   *  still answers: nothing else would. */
+  function askingCaller(
+    run: OfferedRun,
+    interrupts: Interrupt[],
+    sorted: SortedPause,
+  ): Promise<AgentReply> {
+    return new Promise<AgentReply>((answerCaller) => {
+      askCaller({ run, interrupts, answerCaller }, sorted).catch((error: unknown) => {
+        logger.error(`${describe(run)}: its caller could not be asked: ${String(error)}`);
+        answerCaller(reply(200, COULD_NOT_ANSWER));
+      });
+    });
+  }
+
+  return { askCaller, askingCaller, answered: answeredWith(answer) };
+}
+
+/** What the answers to a call taken out of `waiting` do: the call's own
+ *  `whenAnswered`, or a resume of its run. */
+function answeredWith(answer: CallerAskingDeps["answer"]): CallerAskingDeps["answer"] {
+  return (entry, responses) =>
+    entry.whenAnswered ? entry.whenAnswered(responses) : answer(entry, responses);
+}
+
 export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
   const { hasInterrupts, resume, onUnansweredInterrupts, onPausedCallEnded, logger } = config;
   // Keyed by the first interrupt's id. No prototype: the keys are ids.
@@ -281,6 +434,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     run: OfferedRun,
     interrupts: Interrupt[],
     answerCaller: (result: AgentReply) => void,
+    whenAnswered?: WaitingCall["whenAnswered"],
   ): boolean {
     if (run.signal.aborted) {
       logger.info(`${describe(run)} paused after ${callerLabel(run.caller)} stopped waiting`);
@@ -303,6 +457,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
       interrupts,
       answerCaller,
       stopWaiting: () => run.signal.removeEventListener("abort", giveUp),
+      whenAnswered,
     };
     tellHost(id, paused);
     return true;
@@ -321,7 +476,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
       logger.error(`onUnansweredInterrupts failed: ${String(error)}`);
       const entry = take(id);
       if (entry !== null) {
-        void answer(entry, rejections(entry.interrupts));
+        void answered(entry, rejections(entry.interrupts));
       }
     };
     try {
@@ -355,6 +510,10 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
       answerCaller(await storedForCaller(run, again));
       return { type: "finished" };
     }
+    const sorted = again === null ? null : sortPause(run.callerTools, again);
+    if (again !== null && sorted !== null) {
+      return askCaller({ run, interrupts: again, answerCaller }, sorted);
+    }
     if (again !== null && onUnansweredInterrupts) {
       const held = hold(run, again, answerCaller);
       return { type: held ? "pausedAgain" : "nobodyWaiting" };
@@ -366,6 +525,8 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     return { type: "finished" };
   }
 
+  const { askCaller, askingCaller, answered } = createCallerAsking({ config, hold, answer });
+
   async function settle(run: OfferedRun, first: NodeOutcome): Promise<AgentReply> {
     const interrupts = pausedOn(first);
     if (interrupts === null) {
@@ -373,6 +534,10 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
     }
     if (run.parentConnection !== undefined) {
       return storedForCaller(run, interrupts);
+    }
+    const sorted = sortPause(run.callerTools, interrupts);
+    if (sorted !== null) {
+      return askingCaller(run, interrupts, sorted);
     }
     // The effect's name goes to the log and never to the caller.
     const effects = interrupts.map((each) => each.effect).join(", ");
@@ -403,7 +568,7 @@ export function createPausedCalls(config: PausedCallsConfig): PausedCalls {
       throw new Error(`respondToInterrupts: ${problem}`);
     }
     const entry = take(id) as WaitingCall;
-    return answer(entry, responses);
+    return answered(entry, responses);
   }
 
   function isWaiting(interrupts: Interrupt[]): boolean {

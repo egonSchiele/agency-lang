@@ -47,6 +47,9 @@ export type ListenOptions = {
    *  that has a key here. */
   keys?: Record<string, string>;
   keyHashes?: Record<string, string>;
+  /** How many paused runs one connection may have waiting, as
+   *  `createAgentHandler` takes it. Defaults to 100. */
+  pausedRunLimit?: number;
   /** Who the program says it is to a caller that connects, as
    *  `createAgentHandler` takes it. The name defaults to the name the
    *  list gave the program, and the description to the one above. */
@@ -194,6 +197,7 @@ export async function startListening(
       policy: withListRule(options.policy),
       keys: options.keys,
       keyHashes: options.keyHashes,
+      pausedRunLimit: options.pausedRunLimit,
       onUnansweredInterrupts: options.onUnansweredInterrupts,
       onPausedCallEnded: options.onPausedCallEnded,
       logger,

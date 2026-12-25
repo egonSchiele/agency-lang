@@ -1,0 +1,43 @@
+{
+  "whatConnectRaises": "std::connectWithCallerTools lending lookup",
+  "whatHawkWasTold": "served was told of lookup",
+  "twoSteps": "p:a then p:p:a; ran 2 times",
+  "atOnce": "[p:a][p:b][p:c]; ran 3 times",
+  "functionFails": "failed: no such key",
+  "handlerRejects": "failed: The call was not approved.; the handler saw app::askFirst for ask; ran 1 times",
+  "threadOfItsOwn": "found p:0 messages",
+  "forged": {
+    "answer": {
+      "ok": false,
+      "error": "The caller lends no tool by that name.",
+      "rejected": false
+    },
+    "ran": 0
+  },
+  "forgedArgs": {
+    "answer": {
+      "ok": false,
+      "error": "Not valid arguments for lookup: prefix: lookup takes no argument by that name",
+      "rejected": false
+    },
+    "ran": 0
+  },
+  "checkedShape": "found p:a; The caller's tool lookup does not take the arguments this program expects.",
+  "plainTool": "plain",
+  "chatTurn": "You said a. found p:a.",
+  "withAScope": "failed: A connection cannot both lend caller tools and ask for a scope.",
+  "answersPostedForAtOnce": 1,
+  "mixed": {
+    "answer": "[p:a][confirmed]",
+    "shownToOwner": [
+      "app::confirm"
+    ]
+  },
+  "pausesInTheFunction": {
+    "pausedOn": "app::askFirst",
+    "answeredByAFreshCaller": "found p:ask; ran 1 times"
+  },
+  "answeredTwice": "failed: The agent at `<address>` is no longer waiting for that answer. Ask again.",
+  "underAnApproveAllPolicy": "failed: The caller was not asked to run lookup: this agent's policy or a handler approved std::callerTool. Add { \"std::callerTool\": [{ \"action\": \"propagate\" }] } to the policy.",
+  "withThePropagateRule": "p:a then p:p:a; ran 2 times"
+}

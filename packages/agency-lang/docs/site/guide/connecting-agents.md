@@ -453,6 +453,105 @@ It is still never sent a checkpoint. A paused call stays on the agent's machine.
 
 So give the scope only to a caller you would let read the agent's conversation and approve its actions.
 
+## Lending the agent your own functions
+
+Sometimes the agent you call needs something only your program can do. Suppose your program is a chat app, and PixelPool is an agent that draws pictures. PixelPool should show each picture in the right chat window, and only your app can do that. So your app lends PixelPool a function:
+
+```ts
+import { connect, tool } from "std::connect"
+
+def showWidget(chatId: string, html: string): boolean {
+  """
+  Show a widget in the chat.
+  """
+  // ... put the widget in the chat window ...
+  return true
+}
+
+node main(currentChat: string) {
+  const pixelPool = connect(
+    "http://pixelpool.local:8700",
+    callerTools: [showWidget.partial(chatId: currentChat)]
+  )?
+  const draw = tool(pixelPool, "draw")?
+  return draw(what: "a cat in a hat")
+}
+```
+
+A function you lend this way is a **caller tool**. PixelPool can ask your program to run it while PixelPool answers one of your calls, and at no other time.
+
+On PixelPool's side, the caller's tools are in `caller.tools`, and `callerTool` gets one to call:
+
+```ts
+import { Caller, callerTool } from "std::connect"
+
+def draw(show: (html: string) => any, what: string): string {
+  """
+  Draw a picture and show it to the person who asked.
+  """
+  const html = "<p>A picture of ${what}</p>"
+  show(html: html)?
+  return "Shown."
+}
+
+public node tools(caller: Caller) {
+  const showWidget = callerTool(caller, "showWidget")?
+  return [draw.partial(show: showWidget)]
+}
+```
+
+When `draw` calls `show`, PixelPool's run pauses. Your program is sent the name `showWidget` and the arguments, runs your function, and sends back what it returned. PixelPool's run carries on from the same line with that value. PixelPool can call the function as many times as it likes during one call.
+
+### What the other agent can and cannot do
+
+- **It sees the function's name, description, parameters and return type.** It is never sent an argument you bound with `.partial(...)`, and it cannot set one. Above, PixelPool picks `html`, and never learns or changes `chatId`.
+- **It picks the arguments.** They are checked against your function's own types before the function runs. Treat them as you treat any text from another agent.
+- **Your function runs in your program.** Your handlers and your policy answer the interrupts it raises. If one rejects, PixelPool is told only "The call was not approved."
+- **Your function starts with an empty conversation.** An `llm()` call inside it does not see your program's messages, so PixelPool cannot use it to read them.
+- **Your function shares your program's global variables,** as it does when your own code calls it.
+
+A `connect` that lends functions raises `std::connectWithCallerTools` in place of `std::connect`, with the names of the functions in its data. A rule that approves a plain connect to an address does not approve it.
+
+A connection cannot both lend functions and ask for the `parent` scope. An agent served by an older Agency refuses caller tools, and `connect` fails.
+
+### On the serving side: one policy rule
+
+A call of a caller tool raises `std::callerTool` on the serving side. Nobody there answers it. That is what pauses the run and sends the request to the caller.
+
+A serving policy that approves every effect would answer it in the caller's place, and the call would fail with a message that says so. Such a policy needs one more rule:
+
+```json
+{
+  "std::callerTool": [{ "action": "propagate" }],
+  "*": [{ "action": "approve" }]
+}
+```
+
+A policy with no rule for `"*"` needs nothing. A rule that rejects `std::callerTool` stops the agent using caller tools at all.
+
+### Checking the tool's shape
+
+The description in `caller.tools` was written by the caller. A model reads it and works with what it finds. Code is different: it was written for one shape. Give `callerTool` the two schemas your code expects, and it fails right there when the caller's tool is another shape:
+
+```ts
+type WidgetArgs = {
+  html: string
+}
+
+public node tools(caller: Caller) {
+  const showWidget = callerTool(caller, "showWidget", schema(WidgetArgs), schema(boolean))?
+  return [draw.partial(show: showWidget)]
+}
+```
+
+The comparison is exact: the same arguments, with the same types, and the same return type. Each value the tool returns is then checked against the return schema too.
+
+### When a caller tool is not there
+
+- **A caller tool works only in a run the caller started:** one of your tools, or a chat turn. Anywhere else the call fails.
+- **A caller that lends nothing has an empty `caller.tools`,** and `callerTool` returns a failure. Offer a tool that needs one only when it is there.
+- **A run that waits on a caller tool is a paused run on the agent's machine,** one of the hundred a connection may have. If the caller never answers, it stays until a newer one takes its place.
+
 ## Agents on the same machine
 
 Programs that run on the same machine, as the same user, can find each other by name. Nobody types an address or a key.
@@ -731,7 +830,7 @@ Your policy never applies a rule to another agent's interrupt unless the rule sa
 When nobody settles one of the agent's interrupts, the agent's run pauses, and so does your program. The agent's paused run is saved on the agent's disk. Your program's checkpoint holds only the interrupt's id.
 
 - **It has no time limit.** You can answer the next day, from another process, and after the agent has restarted.
-- **An agent keeps eight paused runs for a connection.** A ninth takes the place of the oldest.
+- **An agent keeps a hundred paused runs for a connection.** One more takes the place of the oldest. An app that serves the agent itself sets another number with `pausedRunLimit`.
 - **The next Chat replaces a paused chat turn.** If you send the agent a new chat message while an earlier one waits for an answer, the earlier turn is dropped.
 - **An answer for a run the agent no longer has fails the call,** with "The agent at … is no longer waiting for that answer. Ask again."
 - **A paused run cannot resume after the agent's program is compiled again.** The answer then fails with "This agent was updated while the call waited, so it cannot carry on. Ask again."

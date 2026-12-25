@@ -55,8 +55,10 @@ export type Caller = z.infer<typeof callerSchema>;
  *  It is a second type because a caller exists before its connection
  *  does: the policy decides whether to let one in before any id is made.
  *  So a policy rule never sees `connection`, and a connection's file
- *  never stores it. */
-export type ServedCaller = Caller & { connection: string };
+ *  never stores it. `tools` are the descriptions of the tools the caller
+ *  lends on this connection (`callerToolSchema`), which a rule never sees
+ *  either. */
+export type ServedCaller = Caller & { connection: string; tools: WireCallerTool[] };
 
 export const connectRequestSchema = z
   .object({
@@ -168,6 +170,80 @@ export type ChatRequest = z.infer<typeof chatRequestSchema>;
  *  allow. */
 export const errorReplySchema = z.object({ error: z.string(), host: z.string().optional() });
 export type ErrorReply = z.infer<typeof errorReplySchema>;
+
+// ── Caller tools ──
+// A caller can lend the other agent functions of its own for the length
+// of a call. It registers their descriptions once, with
+// `POST /caller-tools`. A call's reply can then ask the caller to run
+// some, and the caller posts their results to `POST /caller-tool-answers`.
+// See "Caller tools" in docs/dev/hosting/agent-connections.md.
+
+/** The effect a served program raises to ask its caller to run a tool. */
+export const CALLER_TOOL_EFFECT = "std::callerTool";
+
+/** The most tools one connection may register. */
+export const CALLER_TOOLS_MAX = 64;
+
+/** The most characters one registered description may have as JSON. They
+ *  are kept in the connection's file, which is read on every message. */
+export const CALLER_TOOL_MAX_CHARS = 16_384;
+
+/** The most requests one reply may ask for. */
+export const CALLER_TOOL_BATCH_MAX = 64;
+
+/** The most requests one call may ask for, over all its replies. */
+export const CALLER_TOOL_CALL_MAX = 1_000;
+
+/** One tool a caller lends: a tool's description, and the JSON Schema of
+ *  what it returns when it succeeds, or null when that is not known. */
+export const callerToolSchema = wireToolSchema
+  .extend({ returns: anyValue.transform((value): unknown => value ?? null) })
+  .strict()
+  .refine((tool) => JSON.stringify(tool).length <= CALLER_TOOL_MAX_CHARS);
+export type WireCallerTool = z.infer<typeof callerToolSchema>;
+
+export const callerToolsRequestSchema = z
+  .object({ tools: z.array(callerToolSchema).min(1).max(CALLER_TOOLS_MAX) })
+  .strict();
+export type CallerToolsRequest = z.infer<typeof callerToolsRequestSchema>;
+
+/** One request for the caller to run a tool it lent. */
+export const callerToolRequestSchema = z.object({
+  id: z.string().min(1),
+  tool: z.string(),
+  args: z.record(z.string(), z.unknown()),
+});
+export type CallerToolRequest = z.infer<typeof callerToolRequestSchema>;
+
+/** A reply to Call, Chat or `POST /caller-tool-answers` that is not the
+ *  call's result: the run paused, and it carries on when the caller has
+ *  run these tools. `call` names the call in every answer to it. */
+export const callerToolsReplySchema = z.object({
+  callerTools: z.object({
+    call: z.string().min(1),
+    requests: z.array(callerToolRequestSchema).min(1).max(CALLER_TOOL_BATCH_MAX),
+  }),
+});
+export type CallerToolsReply = z.infer<typeof callerToolsReplySchema>;
+
+/** What a caller's tool returned. A failure carries a message the caller
+ *  chose to send, and whether an interrupt of the tool was rejected. */
+export const callerToolResultSchema = z.union([
+  z.object({ ok: z.literal(true), value: anyValue }),
+  z.object({ ok: z.literal(false), error: z.string(), rejected: z.boolean().default(false) }),
+]);
+export type CallerToolResult = z.infer<typeof callerToolResultSchema>;
+
+export const callerToolAnswersRequestSchema = z
+  .object({
+    call: z.string().min(1),
+    answers: z
+      .array(z.object({ id: z.string().min(1), result: callerToolResultSchema }))
+      .min(1)
+      .max(CALLER_TOOL_BATCH_MAX),
+  })
+  .strict();
+export type CallerToolAnswersRequest = z.infer<typeof callerToolAnswersRequestSchema>;
 
 // ── Scopes ──
 // A scope is a permission a caller holds on one connection. The caller

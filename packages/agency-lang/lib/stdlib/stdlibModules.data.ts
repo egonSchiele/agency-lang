@@ -342,6 +342,7 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "checkConnection",
     "getAvatar",
     "tool",
+    "callerTool",
     "chat",
     "connectByName",
     "listAgents",

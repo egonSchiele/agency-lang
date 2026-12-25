@@ -948,7 +948,13 @@ export class RuntimeContext<T> {
     this.adoptHeldJobs(checkpoint.heldJobs);
     // As for held jobs: the run keeps every connection it holds and adds
     // the checkpoint's.
-    this.heldConnections = mergeHeldConnections(this.heldConnections, checkpoint.heldConnections);
+    // A held connection can hold functions, which a checkpoint read from
+    // a file has as references.
+    const savedConnections =
+      checkpoint.heldConnections === undefined
+        ? undefined
+        : reviveNative(checkpoint.heldConnections);
+    this.heldConnections = mergeHeldConnections(this.heldConnections, savedConnections);
   }
 
   /** Take the held jobs a checkpoint saved. Like the spawn count, this is

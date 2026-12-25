@@ -38,6 +38,11 @@ export type AgentHandlerOptions = {
   identity?: IdentityOptions;
   /** Where connections are kept. Defaults to the agency home. */
   store?: ConnectionStore;
+  /** How many paused runs the default store keeps for one connection.
+   *  Defaults to 100. One more takes the place of the oldest. Each is a
+   *  file that holds a checkpoint, and a call that waits on a caller tool
+   *  is one of them. Not read when `store` is given. */
+  pausedRunLimit?: number;
   /** Cache-bust token for the compiled file. See `loadCompiledModule`. */
   version?: string;
   /** Where the reason for a refusal goes. The caller is never sent it. */
@@ -173,7 +178,7 @@ export async function createAgentHandlerWith(
     program,
     policy: options.policy,
     heldKeys: { keys, keyHashes, listKey: internal.listKey },
-    store: options.store ?? fileConnectionStore(host),
+    store: options.store ?? fileConnectionStore(host, { pausedRunLimit: options.pausedRunLimit }),
     identity,
     logger: options.logger ?? createLogger("info"),
     dirs: resolvePolicyDirs(host),

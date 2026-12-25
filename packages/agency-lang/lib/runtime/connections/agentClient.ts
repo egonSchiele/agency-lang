@@ -14,6 +14,7 @@ import {
   DECLINED_ERROR,
   PROTOCOL_VERSION,
   callReplySchema,
+  callerToolsReplySchema,
   connectReplySchema,
   errorReplySchema,
   isConnectionId,
@@ -29,12 +30,16 @@ import {
   type AgentIdentity,
   type AvatarInfo,
   type CallReply,
+  type CallerToolAnswersRequest,
+  type CallerToolRequest,
+  type CallerToolsRequest,
   type ConnectRequest,
   type DecisionRequest,
   type OfferedTool,
   type StreamLine,
   type WireHandlerChainOutcome,
   type WireHeldAnswer,
+  type WireCallerTool,
   type WireTool,
 } from "./messages.js";
 import type { HeldConnection } from "./heldConnections.js";
@@ -113,6 +118,10 @@ export type ConnectArgs = {
   allowHttp?: boolean;
   /** The caller's own labels for the agent. Kept on this side only. */
   groups?: string[];
+  /** The descriptions of the tools the caller lends the agent. They are
+   *  registered before List, so the agent's `tools` node already sees
+   *  them when it picks what to offer. */
+  callerTools?: WireCallerTool[];
 };
 
 type Answer =
@@ -375,6 +384,13 @@ export async function openConnection(
   }
   if (reply.agent !== undefined) {
     held.name = reply.agent.name;
+  }
+  const lent = args.callerTools ?? [];
+  if (lent.length > 0) {
+    const registered = await registerCallerTools(deps, held, lent);
+    if (registered !== null) {
+      return registered;
+    }
   }
   const answer = await send(deps, address, {
     method: "GET",
@@ -662,6 +678,100 @@ export async function callTool(
   }
   const { reply } = read;
   return reply.success ? { success: true, value: reply.value } : fail(reply.error);
+}
+
+/** Tells the other agent which tools this program lends it. Null when it
+ *  took them. An agent built before caller tools has no such route and
+ *  answers 404, which is a failure here: the program asked to lend tools,
+ *  and a connection that silently lent none would mislead it. */
+async function registerCallerTools(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  tools: WireCallerTool[],
+): Promise<ClientFailure | null> {
+  const { address } = held;
+  const body: CallerToolsRequest = { tools };
+  const answer = await send(deps, address, {
+    method: "POST",
+    path: "/caller-tools",
+    limitMs: HANDSHAKE_LIMIT_MS,
+    held,
+    body,
+  });
+  const common = commonFailure(answer, address);
+  if (common !== null) {
+    return common;
+  }
+  if (answer.kind === "reply" && answer.status === 204) {
+    return null;
+  }
+  if (answer.kind === "reply" && answer.status === 404) {
+    return fail(`The agent at \`${address}\` does not take caller tools.`);
+  }
+  return fail(refusalText(answer) ?? `The agent at \`${address}\` did not take the caller tools.`);
+}
+
+/** How a call that may ask for caller tools stands after one reply: it
+ *  ended with a value, or the other agent's run paused and asks this
+ *  program to run some of the tools it lends. */
+export type CallStep =
+  | { success: true; done: true; value: unknown }
+  | { success: true; done: false; call: string; requests: CallerToolRequest[] };
+
+/** What one reply of such a call says. */
+function stepOf(read: ReplyRead, answer: Answer, address: string): CallStep | ClientFailure {
+  // The request for tools is looked for first, and only in a reply the
+  // ordinary schema does not read: a tool's own value is always under
+  // `value`, so it cannot be taken for one.
+  const asking = parsed(answer, callerToolsReplySchema);
+  if (asking !== null && !("reply" in read)) {
+    const { call, requests } = asking.callerTools;
+    const ids = requests.map((request) => request.id);
+    if (ids.some((id, index) => ids.indexOf(id) !== index)) {
+      return fail(`The agent at \`${address}\` asked for two caller tools under one id.`);
+    }
+    return { success: true, done: false, call, requests };
+  }
+  if ("success" in read) {
+    return read;
+  }
+  const { reply } = read;
+  return reply.success ? { success: true, done: true, value: reply.value } : fail(reply.error);
+}
+
+/** Calls one of the other agent's tools over a connection this program
+ *  lends tools on. */
+export async function startCall(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<CallStep | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, { ...callRequest(toolName, args), held });
+  return stepOf(replyToCall(answer, address, toolName), answer, address);
+}
+
+/** Posts the results of the caller tools a reply asked for, and reads the
+ *  call's next reply. Like a call, it has no limit on its total time. */
+export async function answerCallerTools(
+  deps: AgentClientDeps,
+  held: HeldConnection,
+  body: CallerToolAnswersRequest,
+): Promise<CallStep | ClientFailure> {
+  const { address } = held;
+  const answer = await send(deps, address, {
+    method: "POST",
+    path: "/caller-tool-answers",
+    held,
+    body,
+  });
+  if (answer.kind === "reply" && answer.status === 404) {
+    return fail(`The agent at \`${address}\` is no longer waiting for that answer. Ask again.`);
+  }
+  // A reply that broke off, or never came, leaves the outcome unknown:
+  // the other agent may have carried on. Nothing is sent again.
+  return stepOf(replyToCall(answer, address, CHAT_TOOL_NAME), answer, address);
 }
 
 /** Asks the other agent for scopes on this connection, and returns the

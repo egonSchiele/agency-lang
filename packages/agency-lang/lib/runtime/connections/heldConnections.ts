@@ -3,6 +3,7 @@
 // process, or a parallel branch never loses a connection. See
 // docs/dev/hosting/agent-connections.md.
 import { z } from "zod";
+import type { AgencyFunction } from "../agencyFunction.js";
 import type { InterruptSource } from "../interrupts.js";
 import { isConnectionId, type Scope } from "./messages.js";
 
@@ -10,7 +11,7 @@ import { isConnectionId, type Scope } from "./messages.js";
  *  is kept here and not on the `Connection` value, which Agency code sees.
  *  It holds no tool descriptions: `tool` asks for the one it needs.
  *
- *  The last three fields are left out when they are empty, so a
+ *  The last four fields are left out when they are empty, so a
  *  connection with no scope is held exactly as it was before scopes, and
  *  one from an older checkpoint reads the same way. */
 export type HeldConnection = {
@@ -25,6 +26,11 @@ export type HeldConnection = {
   groups?: string[];
   /** What the agent calls itself, from its identity. For display. */
   name?: string | null;
+  /** The functions this program lends the other agent for the length of
+   *  a call, with any arguments it bound. The other agent was sent their
+   *  descriptions and asks for one by name. In a checkpoint each is a
+   *  function reference, as a function in a local variable is. */
+  callerTools?: AgencyFunction[];
 };
 
 /** A held connection as a checkpoint stores it. The id is not checked
@@ -37,6 +43,8 @@ export const heldConnectionSchema = z.object({
   scopes: z.array(z.string()).optional(),
   groups: z.array(z.string()).optional(),
   name: z.string().nullable().optional(),
+  // Function references, which the reviver checks when it rebuilds them.
+  callerTools: z.array(z.custom<AgencyFunction>()).optional(),
 });
 
 export function copyHeldConnection(connection: HeldConnection): HeldConnection {
@@ -53,6 +61,9 @@ export function copyHeldConnection(connection: HeldConnection): HeldConnection {
   }
   if (connection.name !== undefined) {
     copy.name = connection.name;
+  }
+  if (connection.callerTools !== undefined) {
+    copy.callerTools = [...connection.callerTools];
   }
   return copy;
 }

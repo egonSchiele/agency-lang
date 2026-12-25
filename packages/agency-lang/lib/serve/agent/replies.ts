@@ -1,6 +1,7 @@
 // What the agent handler and its chat part both use to build a reply.
-import type { z } from "zod";
 import { NO_LONGER_WAITING, type ErrorReply } from "../../runtime/connections/messages.js";
+
+export { issuesOf } from "../../runtime/connections/checkedArgs.js";
 
 /** A reply that is not JSON: the agent's picture. A listener sends `data`
  *  as it is, with `type` as the `Content-Type`. */
@@ -50,15 +51,6 @@ export const bytesReply = (type: string, data: Uint8Array): AgentReply => ({
   body: null,
   bytes: { type, data },
 });
-
-/** What a schema found wrong, with the place of each problem. */
-export function issuesOf(error: z.ZodError): string {
-  const issues = error.issues.map((issue) => {
-    const where = issue.path.join(".");
-    return where === "" ? issue.message : `${where}: ${issue.message}`;
-  });
-  return issues.join("; ");
-}
 
 /** A 400 that names what is wrong with the caller's own request. */
 export const badRequest = (what: string, problem: string): AgentReply =>

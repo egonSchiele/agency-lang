@@ -19,6 +19,7 @@ function connection(proof: Partial<Caller>, scopes: string[]): StoredConnection 
     keyHash: null,
     createdAt: 0,
     scopes,
+    callerTools: [],
     messages: [],
   };
 }

@@ -161,6 +161,13 @@ export function createScopeRequests(config: ScopeRequestsConfig): ScopeRequests 
       logger.info(`${callerLabel(caller)} asked for scopes, and has proved no name`);
       return reply(200, NO_SCOPES);
     }
+    if (connection.callerTools.length > 0) {
+      // A caller that is the parent of its runs answers their interrupts,
+      // and one that lends tools is asked to run them. A pause cannot yet
+      // hold both, so a connection has one or the other.
+      logger.info(`${callerLabel(caller)} asked for scopes, and lends caller tools`);
+      return reply(200, NO_SCOPES);
+    }
     const requested = knownScopes(parsed.data.scopes);
     if (requested.length === 0) {
       return granted({ connection, requested, scopes: [] });

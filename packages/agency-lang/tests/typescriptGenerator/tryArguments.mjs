@@ -298,7 +298,8 @@ export const one = __AgencyFunction.create({
     description: "No description provided.",
     schema: z.object({})
   },
-  exported: false
+  exported: false,
+  returnSchema: () => z.number()
 }, __toolRegistry);
 async function __wipe_impl(__run: __Run, n: number) {
   const __setupData = setupFunction(__run);
@@ -427,6 +428,7 @@ export const wipe = __AgencyFunction.create({
     schema: z.object({"n": z.number(), })
   },
   exported: false,
+  returnSchema: () => z.number(),
   markers: {
     destructive: true
   }
@@ -568,6 +570,7 @@ export const wipeBoth = __AgencyFunction.create({
     schema: z.object({"a": z.number(), "b": z.number(), })
   },
   exported: false,
+  returnSchema: () => z.number(),
   markers: {
     destructive: true
   }
@@ -766,7 +769,8 @@ export const twoArguments = __AgencyFunction.create({
     description: "No description provided.",
     schema: z.object({})
   },
-  exported: false
+  exported: false,
+  returnSchema: () => z.any()
 }, __toolRegistry);
 //  A node passes no failure options.
 graph.node("main", async (__state: GraphState) => {

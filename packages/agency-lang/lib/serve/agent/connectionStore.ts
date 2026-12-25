@@ -8,14 +8,17 @@ import { z } from "zod";
 import type { Host, Root } from "../../host/host.js";
 import { agencyHomeDir } from "../../runtime/agencyHome.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
+import type { InterruptResponse } from "../../runtime/interruptResponse.js";
 import { sha256Hex, toHex } from "../../utils/hash.js";
 import { constantTimeStringEqual } from "../http/auth.js";
 import {
   callerSchema,
+  callerToolSchema,
   isConnectionId,
   type Caller,
   type Scope,
   type ServedCaller,
+  type WireCallerTool,
 } from "../../runtime/connections/messages.js";
 
 const CONNECTIONS_DIR = "connections";
@@ -26,9 +29,13 @@ const ID_BYTES = 6;
 export const CONNECTION_SECRET_BYTES = 16;
 const ID_ATTEMPTS = 20;
 
-/** How many paused runs one connection may have waiting. One more takes
- *  the place of the oldest. */
-export const PAUSED_RUN_LIMIT = 8;
+/** How many paused runs one connection may have waiting, unless the host
+ *  says otherwise (`pausedRunLimit`). One more takes the place of the
+ *  oldest. Each is a file that holds a checkpoint, so this is also a limit
+ *  on the disk one connection uses. A call that waits on a caller tool is
+ *  one paused run, so this is also how many such calls one connection may
+ *  have going at once. */
+export const PAUSED_RUN_LIMIT = 100;
 
 const storedConnectionSchema = z.object({
   id: z.string(),
@@ -43,14 +50,20 @@ const storedConnectionSchema = z.object({
    *  (`scopes.ts`), which also checks the caller is still proven. A
    *  connection stored before scopes existed reads as holding none. */
   scopes: z.array(z.string()).default([]),
+  /** The descriptions of the tools the caller lends on this connection.
+   *  A connection stored before caller tools existed reads as lending
+   *  none. */
+  callerTools: z.array(callerToolSchema).default([]),
   messages: z.array(z.unknown()),
 });
 
 /** The caller a node of the served program is given for a request on
  *  `connection`. The one place that builds it, so the `tools` node and
  *  the `chat` node cannot be given different callers. */
-export function servedCaller(connection: Pick<StoredConnection, "id" | "caller">): ServedCaller {
-  return { ...connection.caller, connection: connection.id };
+export function servedCaller(
+  connection: Pick<StoredConnection, "id" | "caller" | "callerTools">,
+): ServedCaller {
+  return { ...connection.caller, connection: connection.id, tools: connection.callerTools };
 }
 
 export type StoredConnection = Omit<z.infer<typeof storedConnectionSchema>, "messages"> & {
@@ -64,15 +77,34 @@ export type ConnectionCredentials = { id: string; secret: string };
  *  caller's request for a scope. */
 export type ServedCall = { type: "tool"; name: string } | { type: "chat" } | { type: "scopes" };
 
+/** What a paused run that waits on its caller's tools keeps beside its
+ *  interrupts. */
+export type CallerToolsPause = {
+  /** The call's id, which every answer to it names. */
+  call: string;
+  /** The ids of the interrupts the caller is to answer. */
+  requests: string[];
+  /** The answers the other interrupts already have, by interrupt id:
+   *  the owner's, and the refusal of a request that could not be sent. */
+  settled: Record<string, InterruptResponse>;
+  /** How many requests the call has made so far, this pause included. */
+  asked: number;
+};
+
 /** A run that paused on interrupts its caller is to answer. */
 export type StoredPausedRun = {
-  /** The first interrupt's id, which is how an answer finds it. */
+  /** The id of the first interrupt the caller is to answer, which is how
+   *  an answer finds it. */
   id: string;
   call: ServedCall;
   /** As the run returned them, checkpoint and all. */
   interrupts: Interrupt[];
   /** From the host's clock, in milliseconds. The oldest is displaced. */
   pausedAt: number;
+  /** Set when the run waits on tools its caller lends, and not on answers
+   *  from a caller that is its parent. Each kind has a route of its own,
+   *  and neither route takes the other kind. */
+  callerTools?: CallerToolsPause;
 };
 
 export type ConnectionStore = {
@@ -83,8 +115,12 @@ export type ConnectionStore = {
   saveMessages(id: string, messages: MessageJSON[]): Promise<void>;
   /** Replaces the scopes the connection holds. */
   saveScopes(id: string, scopes: Scope[]): Promise<void>;
+  /** Keeps the descriptions of the tools the caller lends. Returns false,
+   *  and keeps nothing, when the connection already has some: they are
+   *  registered once. */
+  saveCallerTools(id: string, tools: WireCallerTool[]): Promise<boolean>;
   /** Keeps a paused run beside its connection. When that makes more than
-   *  `PAUSED_RUN_LIMIT`, the oldest is removed. It also removes what a
+   *  the store's limit, the oldest is removed. It also removes what a
    *  take that never finished left behind. */
   savePausedRun(connectionId: string, run: StoredPausedRun): Promise<void>;
   /** The paused run with this id, left where it is. Null when there is
@@ -135,8 +171,23 @@ function takenAt(name: string): number {
   return match ? Number(match[1]) : 0;
 }
 
+export type ConnectionStoreOptions = {
+  /** How many paused runs one connection may have waiting. Defaults to
+   *  `PAUSED_RUN_LIMIT`. */
+  pausedRunLimit?: number;
+};
+
 /** A store that keeps each connection in `<agency home>/connections/<id>/`. */
-export function fileConnectionStore(host: Host): ConnectionStore {
+export function fileConnectionStore(
+  host: Host,
+  options: ConnectionStoreOptions = {},
+): ConnectionStore {
+  const pausedRunLimit = options.pausedRunLimit ?? PAUSED_RUN_LIMIT;
+  if (!Number.isInteger(pausedRunLimit) || pausedRunLimit < 1) {
+    throw new Error(
+      `pausedRunLimit must be a whole number of at least 1, and is ${pausedRunLimit}.`,
+    );
+  }
   const connectionsDir = path.join(agencyHomeDir(host), CONNECTIONS_DIR);
 
   /** The connections folder, made or checked as private on every use:
@@ -216,7 +267,7 @@ export function fileConnectionStore(host: Host): ConnectionStore {
   }
 
   return {
-    ...pausedRunsIn(host, connectionsDir),
+    ...pausedRunsIn({ host, connectionsDir, limit: pausedRunLimit }),
 
     async create(caller, keyHash) {
       const id = await newFolder(await openConnectionsDir());
@@ -230,6 +281,7 @@ export function fileConnectionStore(host: Host): ConnectionStore {
         keyHash,
         createdAt: host.clock.now(),
         scopes: [],
+        callerTools: [],
         messages: [],
       });
       return { id, secret };
@@ -251,6 +303,15 @@ export function fileConnectionStore(host: Host): ConnectionStore {
     async saveScopes(id, scopes) {
       await update(id, (connection) => ({ ...connection, scopes }));
     },
+
+    async saveCallerTools(id, tools) {
+      let kept = false;
+      await update(id, (connection) => {
+        kept = connection.callerTools.length === 0;
+        return kept ? { ...connection, callerTools: tools } : connection;
+      });
+      return kept;
+    },
   };
 }
 
@@ -261,7 +322,8 @@ type PausedRuns = Pick<
 
 /** The paused runs of the connections kept in `connectionsDir`: each
  *  connection's are in the folder `paused` beside its own file. */
-function pausedRunsIn(host: Host, connectionsDir: string): PausedRuns {
+function pausedRunsIn(place: { host: Host; connectionsDir: string; limit: number }): PausedRuns {
+  const { host, connectionsDir, limit } = place;
   /** The folder of a connection's paused runs, or null when the
    *  connection has no folder. Made on first use when `make` is true. */
   async function pausedRoot(connectionId: string, make: boolean): Promise<Root | null> {
@@ -334,7 +396,7 @@ function pausedRunsIn(host: Host, connectionsDir: string): PausedRuns {
       const file = `${run.pausedAt}-${run.call.type}-${run.id}.json`;
       await host.files.writeText(root, file, JSON.stringify(run));
       const files = await pausedFiles(root);
-      for (const oldest of files.slice(0, Math.max(0, files.length - PAUSED_RUN_LIMIT))) {
+      for (const oldest of files.slice(0, Math.max(0, files.length - limit))) {
         await host.files.remove(root, oldest.file);
       }
       // Another run of this connection may be mid-take right now, so only

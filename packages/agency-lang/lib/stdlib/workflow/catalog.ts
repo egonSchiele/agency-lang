@@ -5,6 +5,7 @@
  * function value sends a model for each parameter.
  */
 import { AgencyFunction } from "../../runtime/agencyFunction.js";
+import { returnSchemaOf } from "../../runtime/returnSchemaOf.js";
 import { withoutParamDocs } from "../../utils/paramDocs.js";
 import type { ExportParam } from "../agency.js";
 import { signatureKey } from "./resolve.js";
@@ -47,25 +48,6 @@ function parameterSchemas(tool: unknown): Record<string, unknown> {
   }
   const json = schema.toJSONSchema() as { properties?: Record<string, unknown> };
   return json.properties ?? {};
-}
-
-/** The JSON Schema of what the tool returns, from the zod schema the
- *  compiler emitted for its return type. The compiler leaves out a type
- *  JSON Schema cannot express, but a schema that still cannot be converted
- *  gives this one entry null rather than failing the whole catalog. */
-function returnSchemaOf(tool: unknown): unknown | null {
-  if (!AgencyFunction.isAgencyFunction(tool) || tool.returnSchema === null) {
-    return null;
-  }
-  const schema = tool.returnSchema() as { toJSONSchema?: () => unknown } | null;
-  if (typeof schema?.toJSONSchema !== "function") {
-    return null;
-  }
-  try {
-    return schema.toJSONSchema();
-  } catch {
-    return null;
-  }
 }
 
 function catalogEntry(tool: unknown, ref: ToolRef, signature: Signature): CatalogEntry {

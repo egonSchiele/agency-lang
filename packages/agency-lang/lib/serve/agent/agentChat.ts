@@ -18,6 +18,7 @@ import { firstThreadMessages } from "../../runtime/seedMessages.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import type { AgentProgram } from "./agentHandler.js";
 import type { CallerParent, CallerParents } from "./callerPauses.js";
+import { callerToolsFor } from "./callerToolPauses.js";
 import type { CallerWait, PausedCalls } from "./pausedCalls.js";
 import { servedCaller, type ConnectionStore, type StoredConnection } from "./connectionStore.js";
 import {
@@ -147,6 +148,7 @@ export function createChat(config: ChatConfig): Chat {
         call: { type: "chat" },
         finish: async (outcome) => reply(200, await finished(connection, outcome)),
         dropWhenRejected: true,
+        callerTools: callerToolsFor(connection),
       },
       first,
     );

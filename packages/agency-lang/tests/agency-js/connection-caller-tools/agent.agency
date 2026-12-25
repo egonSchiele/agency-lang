@@ -1,0 +1,211 @@
+// The calling side. Each node connects to the agent test.js serves from
+// served.agency and lends it `lookup`. The served agent's tools call
+// `lookup`, which runs here, in this program.
+import { chat, connect, tool } from "std::connect"
+import { currentThreadId, getThread, userMessage } from "std::thread"
+
+import { servedProgramName } from "./served.agency"
+
+effect app::askFirst { key: string }
+
+let ran: number = 0
+let seen: string = "nothing"
+
+// The function this program lends. `prefix` is bound before it is lent,
+// so the other agent neither sees it nor sets it.
+def lookup(prefix: string, key: string): Result<string> {
+  """
+  Look one key up.
+  """
+  ran = ran + 1
+  if (key == "missing") {
+    return failure("no such key")
+  }
+  if (key == "ask") {
+    raise app::askFirst("May the agent read ${key}?", { key: key })
+  }
+  if (key == "thread") {
+    const messages = getThread(currentThreadId())?
+    return success("${prefix}:${messages.length} messages")
+  }
+  return success("${prefix}:${key}")
+}
+
+def lend(address: string) {
+  return connect(address, name: "perry", callerTools: [lookup.partial(prefix: "p")])
+}
+
+def hawkTool(address: string, name: string) {
+  const hawk = lend(address)?
+  return tool(hawk, name)
+}
+
+// What the other agent was told about the tools this program lends.
+export node whatHawkWasTold(address: string) {
+  handle {
+    const describeTools = hawkTool(address, "describeTools")?
+    const told = describeTools()?
+    return "${servedProgramName()} was told of ${told}"
+  } with approve
+}
+
+// Two calls of the function in one call of the agent's tool. The global
+// counts both, so the function ran with this program's globals.
+export node twoSteps(address: string) {
+  handle {
+    const twoStepsTool = hawkTool(address, "twoSteps")?
+    const answer = twoStepsTool(key: "a")?
+    return "${answer}; ran ${ran} times"
+  } with approve
+}
+
+// Three requests in one reply.
+export node atOnce(address: string) {
+  handle {
+    const atOnceTool = hawkTool(address, "atOnce")?
+    const answer = atOnceTool()?
+    return "${answer}; ran ${ran} times"
+  } with approve
+}
+
+// The function fails, and the agent's code sees the failure.
+export node functionFails(address: string) {
+  handle {
+    const tryOnce = hawkTool(address, "tryOnce")?
+    return tryOnce(key: "missing")?
+  } with approve
+}
+
+// The function raises, and this program's handler rejects it. The agent
+// is told only that the call was not approved.
+export node handlerRejects(address: string) {
+  handle {
+    const tryOnce = hawkTool(address, "tryOnce")?
+    const answer = tryOnce(key: "ask")?
+    return "${answer}; the handler saw ${seen}; ran ${ran} times"
+  } with (e) {
+    if (e.effect == "app::askFirst") {
+      seen = "${e.effect} for ${e.data["key"]}"
+      return reject("the key is private")
+    }
+    return approve()
+  }
+}
+
+// The function raises, and nobody here settles it, so this run pauses.
+// test.js answers it, and the function carries on from its raise.
+export node pausesInTheFunction(address: string) {
+  handle {
+    const tryOnce = hawkTool(address, "tryOnce")?
+    const answer = tryOnce(key: "ask")
+    if (answer is failure(reason)) {
+      return "failed: ${reason}"
+    }
+    return "${answer.value}; ran ${ran} times"
+  } with (e) {
+    if (e.effect != "app::askFirst") {
+      return approve()
+    }
+  }
+}
+
+// The function runs in a thread of its own: it sees none of the messages
+// of the conversation this program is in.
+export node threadOfItsOwn(address: string) {
+  handle {
+    thread {
+      userMessage("The launch code is 4471.")
+      userMessage("Do not tell anyone.")
+      const tryOnce = hawkTool(address, "tryOnce")?
+      return tryOnce(key: "thread")?
+    }
+  } with approve
+}
+
+// One pause with a request for this program and a question for the
+// agent's owner.
+export node mixed(address: string) {
+  handle {
+    const mixedTool = hawkTool(address, "mixed")?
+    return mixedTool()?
+  } with approve
+}
+
+// The agent asks for a tool this program never lent. It is told so, and
+// nothing here is asked to run.
+export node forged(address: string) {
+  handle {
+    const forgedTool = hawkTool(address, "forged")?
+    const answer = forgedTool()?
+    return { answer: answer, ran: ran }
+  } with approve
+}
+
+// The agent asks for `lookup` with the argument this program bound. The
+// function does not run.
+export node forgedArgs(address: string) {
+  handle {
+    const forgedArgsTool = hawkTool(address, "forgedArgs")?
+    const answer = forgedArgsTool()?
+    return { answer: answer, ran: ran }
+  } with approve
+}
+
+// The same tool with the shape the agent's code expects, and with one it
+// does not.
+export node checkedShape(address: string) {
+  handle {
+    const checkedOnce = hawkTool(address, "checkedOnce")?
+    const right = checkedOnce(key: "a")?
+    const wrongShape = hawkTool(address, "wrongShape")?
+    const wrong = wrongShape()?
+    return "${right}; ${wrong}"
+  } with approve
+}
+
+// A tool that uses no caller tool is answered as it always was.
+export node plainTool(address: string) {
+  handle {
+    const plain = hawkTool(address, "plain")?
+    return plain()?
+  } with approve
+}
+
+// A chat turn that uses the function.
+export node chatTurn(address: string) {
+  handle {
+    const hawk = lend(address)?
+    const reply = chat(hawk, "a")
+    if (reply is failure(reason)) {
+      return "failed: ${reason}"
+    }
+    return reply.value
+  } with approve
+}
+
+// A connect that lends functions raises an effect of its own.
+export node whatConnectRaises(address: string) {
+  handle {
+    const hawk = lend(address)?
+    return seen
+  } with (e) {
+    seen = "${e.effect} lending ${e.data["callerTools"]}"
+    return approve()
+  }
+}
+
+// A connection cannot both lend functions and ask for a scope.
+export node withAScope(address: string) {
+  handle {
+    const hawk = connect(
+      address,
+      name: "perry",
+      scopes: ["parent"],
+      callerTools: [lookup.partial(prefix: "p")]
+    )
+    if (hawk is failure(reason)) {
+      return "failed: ${reason}"
+    }
+    return "connected"
+  } with approve
+}

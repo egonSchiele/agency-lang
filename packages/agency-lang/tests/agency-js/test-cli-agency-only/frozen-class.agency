@@ -1,0 +1,19 @@
+// Walks from a function value to the runtime's AgencyFunction class through a
+// runtime-built "constructor" key, then tries to assign the weaker
+// isAgencyFunction check over isBranded. Without the freeze, an object literal
+// passes the brand check for the rest of the process. Freezing the class under
+// --agency-only makes the write throw. The brand check is shown refusing the
+// object literal first, so both show in the output.
+def mine(): string {
+  return "mine"
+}
+
+node main() {
+  const ctorKey = "cons" + "tructor"
+  const cls: any = mine[ctorKey]
+  const fake: any = { __agencyFunction: true, name: "fake" }
+  const before: any = cls.isBranded(fake)
+  print("literal is branded: ${before}")
+  cls["isBranded"] = cls["isAgencyFunction"]
+  print("should not reach here")
+}

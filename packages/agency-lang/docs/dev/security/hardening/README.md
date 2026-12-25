@@ -99,18 +99,30 @@ Shipped: an `--agency-only` child runs with Node's `--frozen-intrinsics`
 `AgencyFunction.prototype` is frozen too (`lib/runtime/agencyFunction.ts`),
 because every function a program holds is an `AgencyFunction` and the prototype
 is one `__proto__` walk away; without it a program could plant on it or replace
-`invoke` for every function in the process.
+`invoke` for every function in the process. The `AgencyFunction` class is
+frozen with it, because a `constructor` walk reaches the class and its static
+checks: without the freeze a program could assign `isAgencyFunction` over
+`isBranded`, and an object literal would then pass the brand check.
 
 Not yet shipped, and tracked under #971:
 
-- **Per-instance writes.** The flag and the prototype freeze stop changing a
-  shared object; a program can still swap one reachable function's `_fn`.
-  Freezing each `AgencyFunction` instance needs measuring first, because the
-  runtime builds a fresh one when it binds parameters.
+- **Writes to a function object.** A program can still swap the `_fn` of any
+  function it holds, and write to nested fields such as `markers` and
+  `params`. That includes every stdlib function it imports, and each of
+  those is one object shared by the whole process: a program that swaps the
+  body of `print` changes `print` for every caller. The fix is to freeze each
+  `AgencyFunction` and its nested fields when it is built. The runtime never
+  writes to one afterwards (`partial`, `describe`, `rename`, and `preapprove`
+  each build a new one), and a trial freeze of the instance broke none of the
+  `describe` and `partial-application-*` tests. The unit tests and the
+  nested fields are still to be checked.
 - **Node's classes and the global bindings.** `--frozen-intrinsics` leaves
-  `Buffer`, `URL`, `process`, and `globalThis.Array = …` writable. A program
-  has no name to reach them today — layer 1 refuses `globalThis` and the rest —
-  so there is no route, but the freeze does not cover them.
+  `Buffer`, `URL`, `process`, and `globalThis.Array = …` writable. No route
+  to them is known: layer 1 refuses `globalThis` and the other global names,
+  and no stdlib function is known to hand a program one of Node's objects.
+  That second part matters, because a program needs no name to walk from a
+  value to its prototype. A stdlib function that returned a `Buffer` would
+  open `Buffer.prototype`.
 - **The Compartment facade.** Running untrusted modules against a global that
   holds only the standard library — which would also stop a program *reading* a
   capability off a runtime object it reaches — is a separate, larger step, not

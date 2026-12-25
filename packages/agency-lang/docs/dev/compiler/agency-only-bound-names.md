@@ -175,9 +175,10 @@ all `constructor` access, and layer 2
 That flag is the boundary. This check is not.
 
 Layer 3 backs these up from the other side: the `--agency-only` child also runs
-with `--frozen-intrinsics` and freezes `AgencyFunction.prototype`, so even a
-`__proto__` walk this syntactic check cannot see cannot change a shared built-in
-or the function prototype. See `docs/dev/security/hardening/README.md`, Layer 3.
+with `--frozen-intrinsics` and freezes the `AgencyFunction` class and its
+prototype, so even a `__proto__` or `constructor` walk this syntactic check
+cannot see cannot change a shared built-in, the function class, or the
+function prototype. See `docs/dev/security/hardening/README.md`, Layer 3.
 
 ## Note on a pre-existing gap
 

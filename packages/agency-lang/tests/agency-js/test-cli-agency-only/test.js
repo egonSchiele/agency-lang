@@ -118,6 +118,9 @@ const codegenWalk = agency(["run", "--agency-only", "--reject", "*", "codegen-wa
 // reach here" appears.
 const frozenBuiltin = agency(["run", "--agency-only", "--reject", "*", "frozen-builtin.agency"]);
 const frozenProto = agency(["run", "--agency-only", "--reject", "*", "frozen-proto.agency"]);
+// The class itself, reached through a runtime-built "constructor" key. This is
+// the check that fails if only the prototype is frozen.
+const frozenClass = agency(["run", "--agency-only", "--reject", "*", "frozen-class.agency"]);
 // Positive control: a normal program still runs with the graph frozen.
 const frozenControl = agency(["run", "--agency-only", "frozen-control.agency"]);
 const blockedWrite = (text) =>
@@ -325,9 +328,18 @@ writeFileSync(
         blocked: blockedWrite(frozenProto.output),
         reached: frozenProto.output.includes("should not reach here"),
       },
+      frozenClass: {
+        compiled: !frozenClass.output.includes("compile refused"),
+        realWorks: frozenClass.output.includes("literal is branded: false"),
+        blocked: blockedWrite(frozenClass.output),
+        reached: frozenClass.output.includes("should not reach here"),
+      },
       frozenControl: {
         exitCode: frozenControl.exitCode,
-        ran: frozenControl.output.includes("len: 4") && frozenControl.output.includes("parsed: 41"),
+        ran:
+          frozenControl.output.includes("len: 4") &&
+          frozenControl.output.includes("parsed: 41") &&
+          frozenControl.output.includes("bound: 7"),
       },
       childControl,
       childRestricted,

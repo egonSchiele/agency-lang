@@ -849,17 +849,22 @@ function isCallRecord(record: Record<string, unknown>): boolean {
 // so a program under `--agency-only` can walk `someFn.__proto__` — through a
 // runtime-built key the compile-time name check cannot see — to this prototype
 // and plant on it, or replace `invoke`, for every function in the process, the
-// stdlib's included. Freezing the prototype closes that. Called at run start
+// stdlib's included. Freezing the prototype closes that. The class is frozen
+// too: the same kind of walk (`someFn.constructor`, key built at run time)
+// reaches it, and its statics are checks the runtime relies on. A program
+// could otherwise assign `isAgencyFunction` over `isBranded`, so an object
+// literal passes the brand check for the rest of the process. Called at run start
 // (after the root policy is installed, before any program code), not at module
 // load: `AgencyFunction` is in a load-time import cycle, and the agency-only
 // flag is only known once the process environment has been read. Idempotent.
 // Guarded so a trusted run — which may legitimately touch the prototype, as a
-// test spy does — is unchanged. The per-instance freeze (a program can still
-// swap one reachable function's `_fn`) is a separate, measured follow-up: the
-// runtime builds a fresh `AgencyFunction` when it binds parameters, so freezing
-// instances must not break that. See docs/dev/security/hardening/README.md.
+// test spy does — is unchanged. Function objects themselves are not frozen
+// yet: a program can still swap the `_fn` of any function it holds, the
+// stdlib's included, and write to nested fields such as `markers`. That is a
+// separate follow-up. See docs/dev/security/hardening/README.md.
 export function freezeRuntimeForAgencyOnly(): void {
   if (isAgencyOnly()) {
     Object.freeze(AgencyFunction.prototype);
+    Object.freeze(AgencyFunction);
   }
 }

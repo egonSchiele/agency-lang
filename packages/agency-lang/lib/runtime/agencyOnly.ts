@@ -22,7 +22,9 @@ const NO_CODE_FROM_STRINGS = "--disallow-code-generation-from-strings";
  *  relies on. Layer 3; see docs/dev/security/roadmap.md, A1. This freezes only
  *  what the language defines: the runtime's own classes are frozen separately
  *  (`AgencyFunction`), and Node's classes (`Buffer`, `URL`, …) and the global
- *  bindings stay writable, but a program has no name to reach them (layer 1). */
+ *  bindings stay writable. No route to them is known: layer 1 refuses the
+ *  global names, and no stdlib function hands a program one of Node's
+ *  objects to walk from. */
 const FROZEN_INTRINSICS = "--frozen-intrinsics";
 
 /** `--frozen-intrinsics` is experimental, so Node prints a warning for it.

@@ -46,13 +46,13 @@ building the name `__proto__` at run time, and every check that runs in that
 process — the policy and the signature check included — could then be affected.
 An `--agency-only` child now runs with Node's `--frozen-intrinsics`
 (`agencyOnlyNodeFlags`), which freezes the language's own objects and
-prototypes, and the runtime freezes `AgencyFunction.prototype` as well, since
-every function a program holds walks to it. Still open under this item, so do
-NOT mark it done: freezing each `AgencyFunction` instance (a program can still
-swap one function's `_fn`; needs measuring because binding rebuilds instances),
-Node's own classes and the global bindings (`Buffer`, `process`,
-`globalThis.Array = …` stay writable, though layer 1 leaves no name to reach
-them), and the Compartment facade that would also stop a program *reading* a
+prototypes, and the runtime freezes the `AgencyFunction` class and its
+prototype as well, since every function a program holds walks to both. Still
+open under this item, so do NOT mark it done: freezing each `AgencyFunction`
+instance (a program can still swap the `_fn` of any function it holds, the
+stdlib's included, and write to nested fields such as `markers`), Node's own
+classes and the global bindings (`Buffer`, `process`, `globalThis.Array = …`
+stay writable; no route to them is known), and the Compartment facade that would also stop a program *reading* a
 capability off a runtime object. See `docs/dev/security/hardening/README.md`,
 Layer 3. The freeze design is `docs/superpowers/plans/2026-12-25-freeze-intrinsics-layer3.md`.
 
@@ -98,11 +98,13 @@ Fix, in three layers, cheapest first:
    carries what layer 2 cannot see: `new Proxy`/`new WebSocket` (not
    code-from-strings; `className` is a literal, so soundly refused). Grep the
    runtime for `eval`/`new Function` first.
-3. **Confinement of the object graph.** Two halves. *Changing* a shared
-   object is closed: Node's `--frozen-intrinsics` freezes the language's
-   objects for an `--agency-only` child, and the runtime freezes
-   `AgencyFunction.prototype` (see the Layer 3 paragraph above and
-   `hardening/README.md`). *Reading* a capability off a runtime object that
+3. **Confinement of the object graph.** Two halves. *Changing* a built-in,
+   the `AgencyFunction` class, or its prototype is closed: Node's
+   `--frozen-intrinsics` freezes the language's objects for an
+   `--agency-only` child, and the runtime freezes the class and the prototype
+   (see the Layer 3 paragraph above and `hardening/README.md`). Changing a
+   function object, the stdlib's included, is still open. *Reading* a
+   capability off a runtime object that
    leaks into a user-visible value (a `Result`, interrupt `data`, a function
    object like `read`) is still open; so is freezing each `AgencyFunction`
    instance and Node's own classes. The heavier remedy is Hardened JavaScript

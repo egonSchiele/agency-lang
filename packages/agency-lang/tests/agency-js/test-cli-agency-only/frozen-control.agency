@@ -1,11 +1,19 @@
-// Positive control: ordinary built-in use still works under --agency-only with
-// the object graph frozen. Nothing here is refused. Pairs with frozen-builtin
-// and frozen-proto so a regression that stopped freezing is told apart from one
-// that froze too much and broke a normal program.
+// Positive control: ordinary use still works under --agency-only with the
+// object graph frozen. Nothing here is refused. Pairs with frozen-builtin,
+// frozen-proto, and frozen-class so a regression that stopped freezing is told
+// apart from one that froze too much and broke a normal program. The
+// `partial` and `describe` calls are here because each builds a new function
+// from an old one, which is what a freeze of AgencyFunction could break.
+def add(first: number, second: number): number {
+  return first + second
+}
+
 node main() {
   const xs = [1, 2, 3]
   xs.push(4)
   const parsed: any = parseInt("41")
   print("len: ${xs.length}")
   print("parsed: ${parsed}")
+  const addFive = add.partial(first: 5).describe("Adds 5 to a number")
+  print("bound: ${addFive(2)}")
 }

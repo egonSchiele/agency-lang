@@ -77,7 +77,7 @@ async function oneRun(cwd, sandbox) {
   const calls = {};
   const JOBS = ["job", "jobLeaving", "jobGh"];
   // What the model reads is the point of these, so it is pinned whole.
-  const WHOLE = ["refused", "worktreeThenInstall"];
+  const WHOLE = ["refused", "worktreeThenInstall", "worktreeCdInstall", "worktreeCdInstallJob"];
   for (const [name, call] of Object.entries(out)) {
     if (JOBS.includes(name)) {
       calls[name] = shown(call);
@@ -87,7 +87,7 @@ async function oneRun(cwd, sandbox) {
       questions: shown(call.questions),
       failed: call.output.startsWith("failed"),
       hint: call.output.includes(HINT),
-      ...(WHOLE.includes(name) ? { output: call.output } : {}),
+      ...(WHOLE.includes(name) ? { output: call.output.replaceAll(cwd, "<cwd>") } : {}),
     };
   }
   return { calls, runs };

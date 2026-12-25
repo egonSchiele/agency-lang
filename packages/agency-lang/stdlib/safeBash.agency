@@ -2387,8 +2387,9 @@ def globTargetIn(text: string, cwd: string): Result<PathTarget | null> {
 
 /** What the classifier knows about a line as it walks it, command by
  command: the working directory after each `cd`; the `std::write`
- payloads the line has asked for so far; and the folders it has asked
- `std::mkdir` for, by real path. `strict` is false for a lookup that may
+ payloads the line has asked for so far; and the folders it has asked to
+ make, with `std::mkdir`, `git worktree add` or `git clone`, by real path
+ (`folderMadeBy`). `strict` is false for a lookup that may
  name a path that does not exist yet. What an earlier command did to the
  disk is not predicted: each step is planned again just before it runs
  (see `runBashStep`). `byBash` is true where bash is known to run the
@@ -2455,18 +2456,40 @@ def strictLine(line: LineState): LineState {
 
 // The line after a command that asked these effects. A `std::write` is
 // remembered, so a later read of the same file has a rule (`missingPath`),
-// and so is the folder of a `std::mkdir` (`madeFolder`). What they let the
-// plan ask is a prediction: the runner plans the step again just before it
-// runs, and a prediction the disk no longer bears out stops the line.
+// and so is the folder a command makes (`madeFolder`), as in
+// `git worktree add .worktrees/x x && cd .worktrees/x && pnpm install`.
+// What they let the plan ask is a prediction: the runner plans the step
+// again just before it runs, and a prediction the disk no longer bears out
+// stops the line. A `cd` into a folder the command did not make, because
+// it failed, stops there too (`runCd`).
 def afterCommand(line: LineState, effects: Effect[]): LineState {
   const writes: WritePayload[] = [effect.payload for effect in effects if effect.name == "std::write"]
-  const folders: string[] = [effect.payload.dir for effect in effects if effect.name == "std::mkdir"]
+  const madeOrNull = [folderMadeBy(effect) for effect in effects]
+  const folders: string[] = [folder for folder in madeOrNull if folder != null]
   const changes = [effect for effect in effects if !NO_CHANGE_EFFECTS.includes(effect.name)]
   return {
     ...line,
     written: [...line.written, ...writes],
     made: [...line.made, ...folders],
     changed: line.changed || changes.length > 0
+  }
+}
+
+// The folder a command makes when it succeeds, by its real path, or null.
+// Only these three name the one folder they make, and their rules checked
+// that folder: a `git worktree add` or `git clone` path does not exist yet,
+// is inside the folder the command runs in, and is not in a `.git` or hooks
+// folder (`_worktreeTarget`, `_cloneTarget`), and an inferred clone folder
+// (`git clone https://example.com/o/r` makes `r`) is checked the same way.
+// What is inside the folder is not predicted: a checkout's files are not
+// known until it runs. A checkout, a restore or a program makes no folder
+// a plan can name.
+def folderMadeBy(effect: Effect): string | null {
+  return match(effect.name) {
+    "std::mkdir" => effect.payload.dir
+    "std::git::worktreeAdd" => effect.payload.path
+    "std::git::clone" => effect.payload.path
+    _ => null
   }
 }
 

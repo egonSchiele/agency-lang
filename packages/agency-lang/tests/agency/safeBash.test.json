@@ -1911,6 +1911,17 @@
       ]
     },
     {
+      "nodeName": "foldersGitMakes",
+      "description": "A `git worktree add` or `git clone` makes its checked folder, so a later `cd` into it is planned as after a mkdir: the worktree-then-install line, with or without `-b`, and a clone into the folder named or the one its URL names, all stay narrow. A folder inside the new one, a worktree path that has no rule, and a folder a checkout might make are not predicted, so those lines ask std::bash.",
+      "input": "",
+      "expectedOutput": "[[\"git worktree add .worktrees/x x && cd .worktrees/x && pnpm install --frozen-lockfile > out.log 2>&1; tail -4 out.log\",\"narrow\",[\"std::git::worktreeAdd\",\"std::exec\",\"std::write\",\"std::read\"]],[\"git worktree add -b fix/y .worktrees/y && cd .worktrees/y && pnpm install\",\"narrow\",[\"std::git::worktreeAdd\",\"std::exec\"]],[\"git clone https://example.com/o/r.git && cd r && make\",\"narrow\",[\"std::git::clone\",\"std::exec\"]],[\"git clone https://example.com/o/r.git dest && cd dest && ls\",\"narrow\",[\"std::git::clone\",\"std::ls\"]],[\"git worktree add .worktrees/x x && cd .worktrees/x/sub && ls\",\"broad\",[\"std::bash\"]],[\"git worktree add ../x x && cd ../x && ls\",\"broad\",[\"std::bash\"]],[\"git checkout main && cd .worktrees/x && ls\",\"broad\",[\"std::bash\"]]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "gitWorktreeAddPaths",
       "description": "A worktree path outside the folder the command runs in (through `..`, an absolute path, or a link) or inside a `.git` folder has no rule, nor do the forced and other left-out flags, `worktree remove`, an add with no branch, a `-b` name that is not a plain branch name, `-b` on `list`, or a target or start point git reads as a shorthand (`@`, `@{-1}`, `-`).",
       "input": "",

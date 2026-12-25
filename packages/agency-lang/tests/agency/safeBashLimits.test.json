@@ -29,6 +29,13 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "worktreeRefused",
+      "description": "a git worktree add into a folder disallowedDirs refuses is refused by the limits before any question, also when the line goes on to cd into it",
+      "input": "",
+      "expectedOutput": "\"prep\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "jobRefused",
       "description": "a two-step job line that writes into .git is refused before any question, and no job starts",
       "input": "",

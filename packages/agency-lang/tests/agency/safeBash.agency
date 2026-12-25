@@ -3359,6 +3359,31 @@ node gitAgainstARepo() {
   return rows
 }
 
+/** The outcome and effect names of a line planned in `WORKTREE_ROOT`. */
+def worktreeLine(source: string): any {
+  const plan = planFor(source, WORKTREE_ROOT)
+  return [source, outcomeOf(plan), [effect.name for effect in plan.effects]]
+}
+
+// A `git worktree add` or `git clone` makes its checked folder, so a later
+// `cd` into it is planned, as it is after a mkdir. Only the folder is
+// predicted: a folder inside it, or one a refused worktree add names, is
+// not. `.worktrees` does not exist in the tree.
+node foldersGitMakes() {
+  makeWorktreeTree()
+  const rows = [
+    worktreeLine("git worktree add .worktrees/x x && cd .worktrees/x && pnpm install --frozen-lockfile > out.log 2>&1; tail -4 out.log"),
+    worktreeLine("git worktree add -b fix/y .worktrees/y && cd .worktrees/y && pnpm install"),
+    worktreeLine("git clone https://example.com/o/r.git && cd r && make"),
+    worktreeLine("git clone https://example.com/o/r.git dest && cd dest && ls"),
+    worktreeLine("git worktree add .worktrees/x x && cd .worktrees/x/sub && ls"),
+    worktreeLine("git worktree add ../x x && cd ../x && ls"),
+    worktreeLine("git checkout main && cd .worktrees/x && ls"),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
 node gitWorktreeAddPaths() {
   makeWorktreeTree()
   const rows = [

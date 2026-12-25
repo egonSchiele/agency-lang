@@ -1155,8 +1155,9 @@ export type FileAccess = {
 }
 
 def accessOf(effect: Effect): FileAccess | null {
-  // Every effect that is not a file effect has no access. A clone writes
-  // the folder it makes, so file limits keep it out of `.git`.
+  // Every effect that is not a file effect has no access. A clone and a
+  // worktree add write the folder they make, so file limits keep them out
+  // of a folder the caller refused, as they keep out a mkdir.
   return match(effect.name) {
     "std::read" => fileAccess("read", join(effect.payload.dir, effect.payload.filename))
     "std::grep" => fileAccess("search", grepPath(effect.payload))
@@ -1166,6 +1167,7 @@ def accessOf(effect: Effect): FileAccess | null {
     "std::remove" => fileAccess("remove", effect.payload.target)
     "std::mkdir" => fileAccess("write", effect.payload.dir)
     "std::git::clone" => fileAccess("write", effect.payload.path)
+    "std::git::worktreeAdd" => fileAccess("write", effect.payload.path)
     _ => null
   }
 }

@@ -1,3 +1,40 @@
+## Dec 25 2026 — v0.61.0
+
+This release closes more ways for a program run with `--agency-only` to get around its checks. It also lets a program lend its own functions to an agent it calls.
+
+### Breaking
+
+- **`setEnv` refuses the variables that hold a run's policy, limits, and keys.** That includes the time and cost limits, the home folders, the signing keys, and variables that load code, such as `NODE_OPTIONS`. To set one of them for a single shell command, put it in the command: `HOME=/tmp/work npm test`.
+- **`env` reads `AGENCY_CHECKPOINT_KEY` and `AGENCY_CHECKPOINT_KEY_OLD` as unset**, and `move` and `remove` refuse the Agency home and any folder that holds it.
+- **`run()` refuses a program that `compile()` did not make, or that changed after it was compiled.** Compile programs made by an older version again, and teach the agent again any tools it learned in a saved `agency agent` session.
+- **If a program compiles another, pauses, and resumes on a different machine, both machines need the same `AGENCY_CHECKPOINT_KEY`.**
+- **Some paused runs can't be resumed after upgrading**, because every function with a return type now gets a return schema, which changes the compiled code.
+
+### Caller tools
+
+- A program can lend its own functions to an agent it calls, for the length of the call: `connect(address, callerTools: [showWidget.partial(chatId: id)])`. The agent finds them in `caller.tools`. See the [guide](https://agency-lang.com/guide/connecting-agents.html).
+- When the agent calls a lent function, its run pauses on `std::callerTool` until the caller runs the function and sends back the result. A policy that approves every effect needs a `propagate` rule for `std::callerTool`.
+- A `connect` that lends functions raises `std::connectWithCallerTools`, so a rule for a plain connect doesn't approve it.
+- A connection now keeps 100 paused runs, up from 8. Set `pausedRunLimit` to change it.
+
+### `--agency-only`
+
+- A `node_modules/agency-lang` folder beside the program is no longer loaded in place of the real package.
+- `agency test --agency-only` ignores `distDir` in `agency.json`, so it runs the source it checked, not compiled JavaScript someone put beside it.
+- Child programs, programs started with `spawn`, and the resume command a held run prints all keep the flag and its checks. An approved `setEnv` can't turn it off.
+- A program can no longer change built-in objects such as `Array.prototype` for the whole process. The run uses Node's `--frozen-intrinsics`, and Agency's own function class is frozen too.
+
+### Interrupts
+
+- An interrupt in a loop now asks in every round. Before, the first answer could be reused for later rounds when the loop was inside an `if`, a guard, a fork branch, or a decorated function, or when a TypeScript helper called `agency.interrupt()` in a loop. You don't need to recompile.
+- A `race` inside a loop no longer crashes on its second round.
+
+### Safe Bash
+
+- When the sandbox refuses part of a line that still exits 0, such as `git commit -m x; git log`, `safeBash` now returns the refusal instead of hiding it.
+- A command can now commit in any worktree of the repo. A `git worktree add` combined with other commands on one line is refused before it runs.
+- A command can no longer escape the sandbox by replacing a worktree's git folder or writing a submodule's config.
+
 ## Dec 24 2026 — v0.60.1
 
 ### Breaking

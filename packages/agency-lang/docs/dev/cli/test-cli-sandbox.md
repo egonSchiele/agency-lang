@@ -82,13 +82,18 @@ The untrusted folder can hold more than Agency source. Under `--agency-only`:
 
 A program can compile and run another with `std::agency`. Child programs get
 the same checks as their parent: the name checks when they compile, and the
-Node flag `--disallow-code-generation-from-strings` when they run. A program
-can still get around them by editing the compiled record before it calls
-`run()` (#1366). `std::run` asks first, and an approved one is not contained.
+Node flag `--disallow-code-generation-from-strings` when they run. `run()`
+refuses a compiled record that changed since `compile` returned it, so editing
+one does not get around them (`docs/dev/runtime/checkpoint-integrity.md`,
+"Compiled programs"). `std::run` asks first, and an approved one is not
+contained.
 
 `lib/runtime/agencyOnly.ts` holds the setting for the process. It reads
-`AGENCY_ONLY` as it loads, and it can turn on and never off, so an approved
-`setEnv` changes nothing. `buildForkOptions` gives it to each child process.
+`AGENCY_ONLY` as it loads, and it can turn on and never off. `setEnv` refuses
+that name, and every other name in `PROTECTED_VARIABLES` (`lib/constants.ts`):
+the ones that hold the policy, the budget, and the home folders, and the ones
+that load code, such as `NODE_OPTIONS`. `PATH` is not on the list, so an
+approved `setEnv` can still change which program a later shell command starts. `buildForkOptions` gives it to each child process.
 
 A program started with `spawn` runs under `--agency-only` too, with the policy
 its caller gave it.

@@ -53,11 +53,10 @@ The run reads its policy from the environment again each time it resumes. It res
    - One CLI run of the program above, added to `test-cli-policy`. If it fails, `danger()` only prints a line.
 4. **Update five tests that set these names.** *Effort: small.*
    - `children.agency` expects a refusal.
-   - The depth-limit case in `spawn.agency` moves to `spawn.test.ts`.
-   - The `~` case in the agent's `attachments.agency` becomes a unit test with a stubbed `HOME`.
-   - The agent's `mcpMenu.agency` gets `AGENCY_MCP_PATH` from the test runner instead of setting it.
+   - The depth-limit case in `spawn.agency` and the agent's `mcpMenu.agency` set their variable through a one-line JavaScript helper, which may do what `setEnv` may not.
+   - The `~` case in the agent's `attachments.agency` goes away. `mediaPathScan.test.ts` already covers it.
    - The agent's `agentDir.agency` goes away. `agent-home-resolve` covers its empty-value half, and `agent-home-sandbox` gains one line for the other half.
-5. **Docs:** the `setEnv` doc comment, regenerated with `agency doc`, and a changelog line under Breaking. *Effort: tiny.*
+5. **Docs:** the `setEnv` doc comment, regenerated with `agency doc`. This repo writes the changelog at release time, so the breaking changes go in the PR description. *Effort: tiny.*
 
 ### Decisions
 
@@ -155,7 +154,7 @@ run(edited, node: "main")
 
 You said a hosted run can resume in a different container. **That needs no change today,** because Statelog rejects `std::run` and `std::setEnv` on every request, so no hosted program can reach this check. I had this wrong in the last version: setting the key on the containers would not have worked, since Statelog deletes unknown variables when it starts.
 
-If Statelog allows `std::run` later, it should give each project its own `AGENCY_CHECKPOINT_KEY`, the way it sets project secrets. One key for everyone would be readable by every project. I'll put that in `how-hosted-serving-works.md`. The refusal message names the variable, and the changelog tells other hosts.
+If Statelog allows `std::run` later, it should give each project its own `AGENCY_CHECKPOINT_KEY`, the way it sets project secrets. One key for everyone would be readable by every project. I'll put that in `how-hosted-serving-works.md`. The refusal message names the variable, and the PR description tells other hosts.
 
 ### Decisions
 
@@ -164,6 +163,7 @@ If Statelog allows `std::run` later, it should give each project its own `AGENCY
 
 ### Risks
 
+- **A program under `--agency-only` can still replace built-in methods,** such as an array's `some`, for the whole process. That can affect every check in the process, the policy and this one included. It is an open item in `roadmap.md` (layer 3, freeze intrinsics), and signing cannot close it.
 - **An approved shell command can still read the key file,** and so can JavaScript the host imports. So can a program with an approved `std::move`, by moving the whole Agency home first. Each of those can already run code or replace files that run. I'll document it.
 - **Moving a paused run to another machine** needs the same `AGENCY_CHECKPOINT_KEY` on both.
 - **Moving `keptKey` and the signing code touches working features.** Both moves come first, as their own commits with no change in behaviour, and the existing tests must pass unedited.
@@ -175,5 +175,5 @@ If Statelog allows `std::run` later, it should give each project its own `AGENCY
 
 ## Files, largest change first
 
-- **Plans 1 and 2:** `childEnv.ts`, `constants.ts`, `system.ts` and `system.test.ts`, the tests in step 4, `test-cli-policy`, `attached.test.ts`, `system.agency`, changelog.
-- **Plan 3:** `compiledProgram.ts` and its test, `signing.ts` (from `checkpointChecksum.ts`), `keptKey.ts` (from `listen.ts`), `nodeFiles.ts`, `ipc.ts`, `agencyFunctions.ts`, `lib/stdlib/agency.ts`, `stdlib/agency.agency`, `test-cli-agency-only`, `eslint.node-exceptions.mjs`, docs, changelog.
+- **Plans 1 and 2:** `childEnv.ts`, `constants.ts`, `system.ts` and `system.test.ts`, the tests in step 4, `test-cli-policy`, `attached.test.ts`, `system.agency`.
+- **Plan 3:** `compiledProgram.ts` and its test, `signing.ts` (from `checkpointChecksum.ts`), `keptKey.ts` (from `listen.ts`), `nodeFiles.ts`, `ipc.ts`, `agencyFunctions.ts`, `lib/stdlib/agency.ts`, `stdlib/agency.agency`, `test-cli-agency-only`, `eslint.node-exceptions.mjs`, docs.

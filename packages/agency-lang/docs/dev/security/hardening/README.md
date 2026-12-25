@@ -110,6 +110,15 @@ an operation is missing from the symlink battery.
 
 Depth: `docs/dev/stdlib/contained-files.md`.
 
+### `run()` takes only what `compile()` made (#1366)
+
+`compile` returns JavaScript in a record the calling program holds. The program
+could replace that JavaScript and `run` would start it, around both layers
+above. `compile` now signs the record, and `run` refuses one that changed.
+
+Depth: `docs/dev/runtime/checkpoint-integrity.md`, "Compiled programs". Tests:
+`lib/runtime/compiledProgram.test.ts` and `tests/agency-js/test-cli-agency-only`.
+
 ## Front door: the runner's handler is always outermost
 
 ### Root policy handler installed before any user code (#966, #987)
@@ -125,6 +134,17 @@ parent's chain over IPC like any other raise).
 
 Test: `tests/agency-js/policy-top-level`. Residual: `rewindFrom` still runs a
 replay without installing the policy first (#800, local/debugger-only).
+
+### `setEnv` cannot change the limits of the run it is in
+
+A run reads its policy and budget from the environment again each time it
+resumes, so an approved `setEnv("AGENCY_RUN_POLICY", ...)` replaced the
+policy. `setEnv` now refuses that name before it asks, and the others in
+`PROTECTED_VARIABLES` (`lib/constants.ts`): the budget, the home folders a
+policy's `<home>` and `<agent-home>` stand for, the signing keys, and the
+variables that load code, such as `NODE_OPTIONS`.
+
+Test: `tests/agency-js/test-cli-policy`.
 
 ### Host-supplied root policy for served invocations (#978)
 

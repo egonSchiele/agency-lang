@@ -14,6 +14,8 @@ Under an approval that names directory D, no byte is read from or written to any
 
 **Anything below the root is refused.** A symlink at any component strictly below the root is refused, whatever it points at. The approver named a directory. They did not name where a link inside it leads. `ls`, `glob`, and `grep` leave linked entries out. `exists` and `stat` report them as missing. Every other operation fails.
 
+**Agency's signing keys are refused too.** `resolveUnder` refuses any file in `<agency home>/keys`, for reading and for writing, whatever the approval named. A program that had the key could sign a program that `compile` never made (`docs/dev/runtime/checkpoint-integrity.md`, "Compiled programs").
+
 ## How strong the guarantee is
 
 Reads, writes, and `copy` move bytes only through a descriptor that is validated after it is open: it must be a regular file, its real path must sit inside the root, and its identity must match what is on disk. A directory swapped to a link while the operation runs cannot redirect them.

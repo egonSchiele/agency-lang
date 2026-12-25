@@ -22,6 +22,7 @@ import os from "os";
 import * as path from "path";
 import process from "process";
 import { randomBytes } from "crypto";
+import { signingKeyDir, type HomeLookup } from "../../runtime/agencyHome.js";
 import { expandPath } from "../../stdlib/expandPath.js";
 import { isContained } from "../../stdlib/isContained.js";
 
@@ -93,9 +94,10 @@ function walkExisting(root: string, segments: string[]): { existing: string; mis
 }
 
 /** Join `target` under the root and validate it: no absolute path, no `~`,
- *  no upward escape, and no symlink at any component strictly below the
- *  root. Returns the absolute path to operate on. "" and "." mean the root
- *  itself. A component that does not exist yet is accepted lexically. */
+ *  no upward escape, no symlink at any component strictly below the root,
+ *  and no file in the folder of Agency's signing keys. Returns the absolute
+ *  path to operate on. "" and "." mean the root itself. A component that
+ *  does not exist yet is accepted lexically. */
 export function resolveUnder(root: Root, target: string): string {
   const expanded = expandPath(target, os.homedir());
   if (path.isAbsolute(expanded)) {
@@ -106,7 +108,29 @@ export function resolveUnder(root: Root, target: string): string {
     throw escapeError(target, root.real, lexical);
   }
   refuseLinksBelow(root.real, lexical);
+  refuseSigningKeys(lexical);
   return lexical;
+}
+
+/** Where this process's Agency home is. */
+const PROCESS: HomeLookup = {
+  settings: { read: (name) => process.env[name] ?? null },
+  system: { cwd: () => process.cwd(), homeDir: () => os.homedir() },
+};
+
+/** Refuse a file in the folder of the keys Agency signs with. A program that
+ *  could read the key, or replace it, could sign a program `compile` never
+ *  made. The folders are compared by identity, because on macOS and Windows
+ *  `KEYS` and `keys` name the same one. */
+function refuseSigningKeys(file: string): void {
+  const keys = fs.statSync(signingKeyDir(PROCESS), { throwIfNoEntry: false });
+  const parent = fs.statSync(path.dirname(file), { throwIfNoEntry: false });
+  if (keys === undefined || parent === undefined) {
+    return;
+  }
+  if (keys.dev === parent.dev && keys.ino === parent.ino) {
+    throw new Error(`refused: "${file}" is in the folder of the keys Agency signs programs with.`);
+  }
 }
 
 function refuseLinksBelow(realRoot: string, lexical: string): void {

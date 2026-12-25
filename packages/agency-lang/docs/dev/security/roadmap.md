@@ -29,15 +29,22 @@ constructor walk through a runtime-computed key (`m[a + b]` where `a + b` is
 started.
 
 Child programs get the same checks as their parent, in both layers (#974). A
-program can still get around them by editing the compiled record before it
-calls `run()` (#1366).
+program cannot get around them by editing the compiled record: `compile`
+signs it, and `run()` refuses one that changed (#1366; see "Compiled
+programs" in `docs/dev/runtime/checkpoint-integrity.md`). `setEnv` refuses
+the variables that load code into a child, such as `NODE_OPTIONS`
+(`PROTECTED_VARIABLES` in `lib/constants.ts`).
 
 The flag is not a full ban on generating code: `vm.runInThisContext` and
 `vm.Script` still run under it. Reaching `vm` needs `require` or
 `getBuiltinModule`, which layer 1 refuses by name, so there is no path today —
 but layer 3 should not assume the flag alone closes every route to new code.
 
-Layer 3 (freeze intrinsics) still open. Feasibility is answered and the
+Layer 3 (freeze intrinsics) still open. Until it ships, a program can replace
+a built-in method, such as an array's `some`, for the whole process, by
+building the name `__proto__` at run time. Every check that runs in that
+process can be affected, the policy and the signature check included.
+Feasibility is answered and the
 implementation is planned: `docs/superpowers/specs/2026-08-30-ses-feasibility-investigation.md`
 and `docs/superpowers/plans/2026-08-30-ses-layer3-plan.md` (`lockdown()` first,
 Compartment as a gated spike).

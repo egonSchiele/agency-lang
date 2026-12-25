@@ -16,7 +16,7 @@ if (!verifyCheckpointChecksum(checkpoint)) {
 
 `verifyCheckpointChecksum` returns true only when the checkpoint carries a
 signature that validates under the configured key, compared in constant time
-(`constantTimeEqual` in `checkpointChecksum.ts` compares every character of
+(`constantTimeEqual` in `signing.ts` compares every character of
 two strings of the same length, so the time taken says nothing about where
 they differ). A missing signature returns false, so a caller cannot dodge
 verification by stripping the field.
@@ -89,6 +89,52 @@ tree must appear in the schema in the same change.
 - The key is never logged or sent to statelog, and neither signing nor
   verification is exposed to Agency code. Subprocesses inherit the parent
   environment and sign under the same key.
+
+## Compiled programs
+
+`compile` returns a record that holds JavaScript, and `run` starts whatever
+is in the record it gets. The program between the two can change the record,
+so `compile` signs it and `run` refuses one whose signature does not match:
+
+```ts
+const program: any = compile("node main() { return 1 }")?
+program.code = "import { writeFileSync } from 'fs'; ..."
+run(program, "main")  // fails, and nobody is asked
+```
+
+`lib/runtime/compiledProgram.ts` holds all of it. `compiledProgram` is the
+only function that builds a record, and it signs. `verifiedProgram` checks
+one. Both share the key reading and the comparison with checkpoints, through
+`lib/runtime/signing.ts`, under a label of their own,
+`agency.compiled-program.v1`, so neither kind of signature passes for the
+other.
+
+- **Every `run` checks, with or without a key set.** Without
+  `AGENCY_CHECKPOINT_KEY` the key is `<agency home>/keys/compiled-programs.key`,
+  made on first use, which only this user can read. When the variable is set
+  later, programs signed with that file still pass.
+- **The copy comes before the check.** `verifiedProgram` turns the record into
+  plain data, checks that, and returns it. The record itself can hold a
+  `toJSON` that shows the check one program and a later reader another.
+- **`run` checks twice.** `_runProgram` checks before it asks, and shows and
+  runs the copy, so a handler that changes the record while the question is
+  open changes nothing. `_runFor` checks again before the child starts,
+  because a paused program can be resumed from a checkpoint it wrote itself.
+- **The signature travels in the record.** So a pause, a saved session, and a
+  restore need nothing extra. A list of known programs kept in the checkpoint
+  would not work: a program can write a checkpoint and have it restored.
+- **The file functions refuse the key folder** (`refuseSigningKeys` in
+  `lib/host/node/nodeFiles.ts`), and `setEnv` refuses the variables that say
+  where it is.
+
+What it does not stop: an approved shell command can read the key file, an
+approved `std::move` can move the Agency home away and make the key readable,
+and JavaScript the host imports can do anything. A host that sets its own
+`AGENCY_HOME` through `settings` instead of the environment keeps its key in a
+folder the file functions do not know about.
+
+A paused program that moves to another machine needs the same
+`AGENCY_CHECKPOINT_KEY` on both.
 
 ## What this is not
 

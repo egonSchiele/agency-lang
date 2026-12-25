@@ -95,6 +95,11 @@
     "blocked": true
   },
   "childControl": {
+    "changed": {
+      "edited": "refused",
+      "two-faced": "ran the program that was shown",
+      "swapped": "ran the program that was shown"
+    },
     "setEnvRefused": "true",
     "typecheckFindsErrors": "false",
     "harmless": "returned x-a,x-b",
@@ -103,6 +108,11 @@
     "compiles-another": "returned compiled"
   },
   "childRestricted": {
+    "changed": {
+      "edited": "refused",
+      "two-faced": "ran the program that was shown",
+      "swapped": "ran the program that was shown"
+    },
     "setEnvRefused": "true",
     "typecheckFindsErrors": "true",
     "harmless": "returned x-a,x-b",

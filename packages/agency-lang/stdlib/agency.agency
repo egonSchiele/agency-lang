@@ -19,7 +19,7 @@ import {
   _filterImports,
   _subprocessDepth,
   _sendsOnChildInterrupts,
-  _programTrustedModules,
+  _verifiedProgram,
   _exactVerdictFeedback,
   _failureFeedback,
   _readTestFileSandbox,
@@ -230,8 +230,12 @@ export idempotent def compile(source: string, dir: string = "", strict: boolean 
   program loads (see `sandbox.trustedModules` in agency.json); it is empty
   for a program that loads none.
 
+  `run` takes only a program exactly as `compile` returned it. One that was
+  changed fails before anyone is asked. To compile on one machine and run on
+  another, set the same `AGENCY_CHECKPOINT_KEY` on both.
+
   The run interrupt's module and function labels describe a prepared call;
-  they do not verify compiled code stored in a checkpoint. Use
+  they do not say which program is behind them in a saved checkpoint. Use
   module-specific approval rules only with trusted saved state. External
   hosts should verify checkpoint integrity before resuming saved code; see
   [checkpoint integrity](https://github.com/egonSchiele/agency-lang/blob/main/packages/agency-lang/docs/dev/runtime/checkpoint-integrity.md).
@@ -282,6 +286,13 @@ def _runProgram(
   sourceModule: string = "",
   functionName: string = "",
 ): Result {
+  // The copy is checked, shown, and run. A handler holds the caller's record,
+  // so changing that while it answers changes neither.
+  const checked = try _verifiedProgram(compiled)
+  if (isFailure(checked)) {
+    return checked
+  }
+  const program = checked.value
   const settings = _runOptions(options)
   let configOverrides = null
   if (settings.logFile != "") {
@@ -299,7 +310,7 @@ def _runProgram(
   const originFunction = if originModule != "" then functionName else ""
   const message = if originModule != "" then "Running ${originModule} function ${originFunction} in subprocess" else "Running agent-generated code in subprocess"
   return interrupt std::run(message, {
-    moduleId: compiled.moduleId,
+    moduleId: program.moduleId,
     node: node,
     args: args,
     limits: {
@@ -314,7 +325,7 @@ def _runProgram(
     depth: _subprocessDepth() + 1,
     module: originModule,
     function: originFunction,
-    trustedModules: _programTrustedModules(compiled)
+    trustedModules: program.trustedModules
   })
 
   // guard() disables a dimension on a NEGATIVE value (null for BOTH
@@ -325,7 +336,7 @@ def _runProgram(
   const cap = if settings.maxCost != null then settings.maxCost else NO_COST_CAP
   const guarded = guard(cost: cap) {
     return try _run(
-      compiled,
+      program,
       node,
       args,
       settings.wallClock,

@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { afterEach, beforeEach, describe, test, expect, vi } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -36,6 +36,47 @@ function makeDir(prefix: string): string {
 function cleanup(dir: string): void {
   expect(safeDeleteDirectoryWithin(process.cwd(), dir).success).toBe(true);
 }
+
+describe("the folder of Agency's signing keys", () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = makeDir(".ct-keys-");
+    vi.stubEnv("AGENCY_HOME", home);
+    fs.mkdirSync(path.join(home, "keys"));
+    fs.writeFileSync(path.join(home, "keys", "a.key"), "secret");
+    fs.writeFileSync(path.join(home, "notes.txt"), "plain");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    cleanup(home);
+  });
+
+  const refused = /folder of the keys Agency signs/;
+
+  test("a key is not read, written, copied, moved, or removed, and a file beside the folder is", () => {
+    const at = { root: root(home), target: "keys/a.key" };
+    const copyTo = { root: root(home), target: "copy" };
+    expect(readText(root(home), "notes.txt")).toBe("plain");
+    expect(() => readText(at.root, at.target)).toThrow(refused);
+    expect(() => readText(root(path.join(home, "keys")), "a.key")).toThrow(refused);
+    expect(() => writeText(at.root, at.target, "chosen")).toThrow(refused);
+    expect(() => writeText(at.root, "keys/new.key", "chosen")).toThrow(refused);
+    expect(() => copy(at, copyTo)).toThrow(refused);
+    expect(() => copy({ root: root(home), target: "keys" }, copyTo)).toThrow(refused);
+    expect(() => move(at, copyTo)).toThrow(refused);
+    expect(() => remove(at.root, at.target)).toThrow(refused);
+    expect(fs.readFileSync(path.join(home, "keys", "a.key"), "utf8")).toBe("secret");
+  });
+
+  test("another spelling of the folder that reaches the same one is refused too", () => {
+    // Only a file system that ignores case, as on macOS, has one.
+    if (fs.existsSync(path.join(home, "KEYS"))) {
+      expect(() => readText(root(home), "KEYS/a.key")).toThrow(refused);
+    }
+  });
+});
 
 describe("root", () => {
   test("realpaths an existing directory", () => {

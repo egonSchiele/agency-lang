@@ -29,9 +29,10 @@ They also use it whenever the calling program is itself under
 their default leaves it off, because a trusted caller's program may name
 a JavaScript global outside the allowlist.
 
-Child programs get the same checks as their parent. A program can still
-get around them by editing the compiled record before it calls `run()`
-(#1366).
+Child programs get the same checks as their parent. `run()` refuses a
+compiled record that changed since `compile` returned it, so editing one
+does not get around them (`docs/dev/runtime/checkpoint-integrity.md`,
+"Compiled programs").
 
 The registry has three kinds of entry: `callable`, `namespace`, and
 `value`. A `value`, such as `Infinity`, resolves as a variable and is

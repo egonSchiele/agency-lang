@@ -1,10 +1,6 @@
-## Unreleased
+## Dec 25 2026 — v0.61.1
 
-This release fixes three problems in caller tools, which came out in v0.61.0. Two of them are security fixes. Upgrade if you lend functions with `callerTools`, or serve an agent that uses `callerTool`.
-
-### Breaking
-
-- **Some paused runs can't be resumed after upgrading**, because `std::connect`'s compiled code changed. This includes a run waiting on a connect or agent-call approval, or on an interrupt inside a lent function; an `askAgent` waiting for approval; and a served run waiting on its caller to run a lent function. Resuming one fails with `CheckpointCodeChangedError`. Start the call again.
+This release fixes three problems in caller tools, which came out in v0.61.0.
 
 ### Caller tools
 
@@ -12,6 +8,15 @@ This release fixes three problems in caller tools, which came out in v0.61.0. Tw
 - **Security: `callerTool` with schemas now compares property names correctly.** Before, a property named `title`, `description`, `default`, `$schema`, `required` or `__proto__` was dropped from the comparison along with descriptions. So `callerTool(caller, "x", schema(Args), schema(Returns))` accepted a tool whose `title` was a number when your code expected a string. Values in `const` and `enum` now count too.
 - **The answers to one round always fit in one request.** Before, a large failure message was never shortened, so the answers could pass 8 MB and the other agent closed the connection. Now the whole body is measured, and the largest answers, failures included, are cut to one sentence until it fits.
 - **`connectByName` takes `callerTools`**, as `connect` does, and raises `std::connectWithCallerTools`.
+
+### Shell sandbox
+
+- A `ShellSandbox` can set `refusedPrograms`: the programs a sandboxed command may not start, and a note to add to the failure, such as what to use instead. Use it for programs that crash in the sandbox, such as a web browser: starting one now fails with "Operation not permitted" instead of showing a "quit unexpectedly" dialog.
+
+### Safe Bash
+
+- A line like `git worktree add .worktrees/x x && cd .worktrees/x && pnpm install` now asks one narrow question instead of one broad `std::bash` question, and you approve it once instead of twice. In a sandbox, the worktree add is refused before anything on the line runs.
+- `disallowedDirs` now refuses a `git worktree add` into a blocked folder before asking, as it already did for `git clone`.
 
 ## Dec 25 2026 — v0.61.0
 

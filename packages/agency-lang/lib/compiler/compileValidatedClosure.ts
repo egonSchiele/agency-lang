@@ -31,9 +31,9 @@ export const SANDBOX_NAME_CHECKS = {
 export type CompileValidatedClosureOptions = {
   /** Enforce the reviewed JS-globals allowlist (jsGlobals:"sandbox"). The
    *  `--agency-only` entry point sets this, and so does a `compile` from
-   *  `std::agency` called with `strict: true`. The runtime fork path
-   *  (`std::agency.run`) shares this compile but is trusted-context code that
-   *  may name JS globals, so it leaves this off. */
+   *  `std::agency` that is called with `strict: true` or by a program under
+   *  `--agency-only`. Any other `compile` is a trusted program's, whose child
+   *  programs may name JS globals, so it leaves this off. */
   enforceJsGlobals?: boolean;
   fingerprintModuleIds?: boolean;
 };
@@ -96,10 +96,9 @@ export function compileValidatedClosure(
     // the reviewed SANDBOX_JS_GLOBALS allowlist and every unresolved name
     // becomes a hard error, so pure Agency code cannot reach a host global
     // (process, fetch, eval, ...) with no interrupt. Defense in depth for
-    // running untrusted code; see docs/dev/security/goal.md. The trusted
-    // runtime fork path (`std::agency.run`) shares this compile but may name JS
-    // globals and relies on scope-visibility cases the undefined-name passes do
-    // not fully cover, so it leaves all of this off (matching prior behavior).
+    // running untrusted code; see docs/dev/security/goal.md. A trusted
+    // program's `compile` shares this code and leaves all of this off, because
+    // its child programs may name JS globals.
     const jsGlobalsCheck = options.enforceJsGlobals ? SANDBOX_NAME_CHECKS : {};
     const sandboxOptions = {
       typechecker: { enabled: true, ...jsGlobalsCheck },

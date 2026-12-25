@@ -93,5 +93,30 @@
   "codegenWalk": {
     "compiled": true,
     "blocked": true
+  },
+  "childControl": {
+    "setEnv": "cleared",
+    "typecheckFindsErrors": "false",
+    "harmless": "returned x-a,x-b",
+    "names-process": "returned true",
+    "builds-code": "returned 2",
+    "compiles-another": "returned compiled"
+  },
+  "childRestricted": {
+    "setEnv": "cleared",
+    "typecheckFindsErrors": "true",
+    "harmless": "returned x-a,x-b",
+    "names-process": "refused",
+    "builds-code": "blocked by the Node flag",
+    "compiles-another": "returned refused"
+  },
+  "plantedRun": {
+    "exitCode": 0,
+    "loaded": []
+  },
+  "plantedTest": {
+    "loaded": [],
+    "passed": true,
+    "walkBlocked": true
   }
 }

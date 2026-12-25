@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENCY_MAX_COST, AGENCY_MAX_TIME, AGENCY_RUN_POLICY } from "@/constants.js";
+import { AGENCY_MAX_COST, AGENCY_MAX_TIME, AGENCY_ONLY, AGENCY_RUN_POLICY } from "@/constants.js";
 import { memoryHost } from "@/host/memoryHost.js";
 import { signCheckpoint, verifyCheckpointChecksum } from "./checkpointChecksum.js";
 import { removeHeldCheckpoint, resumeCommand, saveHeldCheckpoint } from "./heldCheckpoint.js";
@@ -152,7 +152,7 @@ describe("resumeCommand", () => {
   const files = { checkpoint: "/h/held/t-1.json", policy: null };
 
   it("names the checkpoint and keeps the program waiting", () => {
-    expect(resumeCommand(files, host().settings)).toBe(
+    expect(resumeCommand(files, host().settings, false)).toBe(
       "agency resume /h/held/t-1.json <program> --wait-for-response",
     );
   });
@@ -161,9 +161,16 @@ describe("resumeCommand", () => {
   // with no rules and no limits.
   it("carries the policy and the limits the run was started with", () => {
     const settings = host({ [AGENCY_MAX_COST]: "2", [AGENCY_MAX_TIME]: "600000" }).settings;
-    expect(resumeCommand({ ...files, policy: "/h/held/t-1.policy.json" }, settings)).toBe(
+    expect(resumeCommand({ ...files, policy: "/h/held/t-1.policy.json" }, settings, false)).toBe(
       "agency resume /h/held/t-1.json <program> --wait-for-response " +
         "--policy /h/held/t-1.policy.json --max-cost 2 --max-time 600000ms",
+    );
+  });
+
+  it("keeps the program under --agency-only when the run was, whatever setEnv did", () => {
+    const settings = host({ [AGENCY_ONLY]: "" }).settings;
+    expect(resumeCommand(files, settings, true)).toBe(
+      "agency resume /h/held/t-1.json <program> --wait-for-response --agency-only",
     );
   });
 
@@ -172,7 +179,7 @@ describe("resumeCommand", () => {
       checkpoint: "/h/Agency Data/held/t-1.json",
       policy: "/h/it's/held/t-1.policy.json",
     };
-    expect(resumeCommand(spaced, host().settings)).toBe(
+    expect(resumeCommand(spaced, host().settings, false)).toBe(
       "agency resume '/h/Agency Data/held/t-1.json' <program> --wait-for-response " +
         "--policy '/h/it'\\''s/held/t-1.policy.json'",
     );
@@ -180,6 +187,6 @@ describe("resumeCommand", () => {
 
   it("leaves out a limit that is switched off", () => {
     const settings = host({ [AGENCY_MAX_COST]: "-1", [AGENCY_MAX_TIME]: "0" }).settings;
-    expect(resumeCommand(files, settings)).not.toContain("--max");
+    expect(resumeCommand(files, settings, false)).not.toContain("--max");
   });
 });

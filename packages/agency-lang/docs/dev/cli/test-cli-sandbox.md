@@ -49,7 +49,7 @@ code, where a run with no policy at all prints "was not handled" and exits 1.
 
 In `agency test run --agency-only`, a scripted `approve` or `resolve` in the
 `.test.json` is used up, its `expectedMessage` is checked, and the interrupt
-is rejected (`ignoreScriptedApprovals` in `lib/cli/util.ts`, applied in
+is rejected (`runAgencyNode` in `lib/cli/util.ts`, applied in
 `lib/templates/cli/evaluate.mustache`). Whoever wrote the test file could be
 the code under test. `test()` in `std::agency` has the same rule under
 `sandbox.unansweredChildInterrupts`. A scripted `reject` still rejects. To
@@ -61,11 +61,41 @@ Limits:
 - Code at the top level of a file cannot pause. An effect there that the
   policy does not decide fails with "Cannot create checkpoint: no current
   node id".
-- A program started with `spawn` runs without `--agency-only` and with the
-  policy its caller gave it. The `std::spawn` interrupt itself goes to the
-  person.
 - An interrupt another agent raised, relayed through a child process, has no
   connection id, so no policy rule matches it.
+
+## What keeps JavaScript beside the program from running
+
+The untrusted folder can hold more than Agency source. Under `--agency-only`:
+
+- **A planted `agency-lang` package is not loaded.** Generated code imports
+  `agency-lang/runtime` and others by name. Node would look for them beside the
+  program first, so a `node_modules/agency-lang` folder there, or a
+  `package.json` with that name, would run in place of the real package. The
+  resolver in `lib/cli/runShim` looks only in the install. Without the flag it
+  is a fallback, so a project keeps using its own version.
+- **`distDir` in `agency.json` is ignored.** It names a folder of compiled
+  JavaScript, which nothing has checked (`runAgencyNode` for `agency test`,
+  `compileChoice` for `agency debug`).
+
+## Programs the program starts
+
+A program can compile and run another with `std::agency`. Child programs get
+the same checks as their parent: the name checks when they compile, and the
+Node flag `--disallow-code-generation-from-strings` when they run. A program
+can still get around them by editing the compiled record before it calls
+`run()` (#1366). `std::run` asks first, and an approved one is not contained.
+
+`lib/runtime/agencyOnly.ts` holds the setting for the process. It reads
+`AGENCY_ONLY` as it loads, and it can turn on and never off, so an approved
+`setEnv` changes nothing. `buildForkOptions` gives it to each child process.
+
+A program started with `spawn` runs under `--agency-only` too, with the policy
+its caller gave it.
+
+`agency debug` runs the program in the CLI's own process, which has already
+started, so the program itself does not get the Node flag. Its child programs
+do.
 
 ## The note when a run cannot ask
 
@@ -115,11 +145,12 @@ note. A run with no policy at all keeps "was not handled" and exit 1.
 
 ## Environment discipline
 
-The policy and budget reach the child as env vars (`AGENCY_RUN_POLICY`,
-`AGENCY_RUN_POLICY_INTERACTIVE`, `AGENCY_MAX_COST`, `AGENCY_MAX_TIME`),
-read by `installRunPolicyHandler` and `installRootBudget` in the runtime. One
+The policy, the budget, and `--agency-only` reach the child as env vars
+(`AGENCY_RUN_POLICY`, `AGENCY_RUN_POLICY_INTERACTIVE`, `AGENCY_MAX_COST`,
+`AGENCY_MAX_TIME`, `AGENCY_ONLY`), read by `installRunPolicyHandler`,
+`installRootBudget`, and `lib/runtime/agencyOnly.ts` in the runtime. One
 function writes them: `withRootCarriers` in `lib/cli/childEnv.ts`, used by
-`agency run`, `agency agent`, and the test runner. It deletes all four from
+`agency run`, `agency agent`, and the test runner. It deletes them all from
 the inherited environment and sets only what this invocation's flags
 resolved, so a child's behavior never comes from a parent shell or an outer
 `agency run --policy`.

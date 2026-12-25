@@ -94,6 +94,7 @@ describe("spawnCommand", () => {
       question({ maxCost: 2.5, maxTime: 90_000, args: ["--verbose", "x"], name: "nightly" }),
       "/p/policy.json",
       true,
+      false,
     );
     expect(command).toEqual([
       "run",
@@ -118,7 +119,7 @@ describe("spawnCommand", () => {
   });
 
   it("leaves out the flags that have no value, and still waits for a response", () => {
-    expect(spawnCommand(question(), null, false)).toEqual([
+    expect(spawnCommand(question(), null, false, false)).toEqual([
       "run",
       "--detach",
       `${SPAWN_DIR}/output.log`,
@@ -127,6 +128,14 @@ describe("spawnCommand", () => {
       "report.agency",
       "/work/scripts/report.agency:main",
       "--",
+    ]);
+  });
+
+  it("starts the program under --agency-only when the caller is", () => {
+    expect(spawnCommand(question(), null, false, true)).toEqual([
+      "run",
+      "--agency-only",
+      ...spawnCommand(question(), null, false, false).slice(1),
     ]);
   });
 });
@@ -145,7 +154,9 @@ describe("a node name that would change the file", () => {
 
   it("is refused by the command builder too", () => {
     for (const node of TRICKS) {
-      expect(() => spawnCommand(question({ node }), null, false)).toThrow("is not a node name");
+      expect(() => spawnCommand(question({ node }), null, false, false)).toThrow(
+        "is not a node name",
+      );
     }
   });
 });

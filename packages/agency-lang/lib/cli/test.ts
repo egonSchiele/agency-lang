@@ -576,8 +576,11 @@ async function runSingleTest(
         useTestLLMProvider: testCase.useTestLLMProvider,
         argv: testCase.argv,
         fetchMocks,
-        rootCarriers: { policy: options.policy, budget: options.budget },
-        ignoreScriptedApprovals: options.agencyOnly ?? false,
+        rootCarriers: {
+          agencyOnly: options.agencyOnly,
+          policy: options.policy,
+          budget: options.budget,
+        },
       });
       if (result.stdout) log(result.stdout.trimEnd());
       if (result.stderr) log(result.stderr.trimEnd(), "stderr");

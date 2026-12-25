@@ -24,8 +24,14 @@ together with `undefinedFunctions` and `undefinedVariables: "error"`. Two
 callers use it. `--agency-only` compiles with it. `compile` and
 `typecheck` from `std::agency` use it when called with `strict: true`,
 which is how `designTool` checks a draft that will later run sandboxed.
-Their default leaves it off, because a trusted caller's program may name
+They also use it whenever the calling program is itself under
+`--agency-only` (`needsNameChecks` in `lib/stdlib/agency.ts`). Otherwise
+their default leaves it off, because a trusted caller's program may name
 a JavaScript global outside the allowlist.
+
+Child programs get the same checks as their parent. A program can still
+get around them by editing the compiled record before it calls `run()`
+(#1366).
 
 The registry has three kinds of entry: `callable`, `namespace`, and
 `value`. A `value`, such as `Infinity`, resolves as a variable and is

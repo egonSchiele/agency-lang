@@ -2,9 +2,11 @@
 // Agency is refused, as a file failure in the test runner (the suite goes on
 // and the exit code is 1) and as exit 1 in run. Positive controls first.
 import { spawnSync } from "child_process";
-import { existsSync, rmSync, writeFileSync } from "fs";
-import { dirname, resolve } from "path";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
+import { safeDeleteDirectoryWithin } from "../../../dist/lib/utils.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, "../../../dist/scripts/agency.js");
@@ -14,8 +16,8 @@ const stripAnsi = (text) => text.replace(/\x1b\[[0-9;]*m/g, "");
 // spawnSync (not execFileSync) so both streams and the exit code come back
 // even when the child exits 0: codegen-walk.agency logs its EvalError to
 // stderr and exits 0, so a stdout-only capture would miss it.
-function agency(args) {
-  const r = spawnSync(process.execPath, [cli, ...args], { cwd: here, encoding: "utf8" });
+function agency(args, cwd = here) {
+  const r = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" });
   return {
     exitCode: r.status ?? 1,
     output: stripAnsi(`${r.stdout ?? ""}${r.stderr ?? ""}`),
@@ -105,6 +107,136 @@ const boundGood = agency(["run", "--agency-only", "bound-good.agency"]);
 // Function call succeeds and no EvalError is printed.
 const codegenWalk = agency(["run", "--agency-only", "--reject", "*", "codegen-walk.agency"]);
 
+// Child programs get the checks their parent has. The control shows that each
+// child does run without the flag, and what it returns.
+const CHILDREN = ["harmless", "names-process", "builds-code", "compiles-another"];
+function childResults(flags) {
+  const run = agency([
+    "run",
+    "--approve",
+    "std::run,std::setEnv,std::env",
+    ...flags,
+    "children.agency",
+  ]);
+  const line = (prefix) =>
+    run.output
+      .split("\n")
+      .find((text) => text.startsWith(prefix))
+      ?.slice(prefix.length) ?? "no such line";
+  const children = CHILDREN.map((name) => {
+    const result = line(`CHILD ${name}: `);
+    const blocked = result.startsWith("threw Code generation from strings disallowed");
+    return [name, blocked ? "blocked by the Node flag" : result];
+  });
+  return {
+    setEnv: line("SETENV "),
+    typecheckFindsErrors: line("TYPECHECK errors: "),
+    ...Object.fromEntries(children),
+  };
+}
+const childControl = childResults([]);
+const childRestricted = childResults(["--agency-only"]);
+
+// JavaScript planted beside an untrusted program. Each planted file writes a
+// marker into the temp folder and then hands over to the real module, so the
+// program still works and only the marker gives it away. Outside the checkout,
+// because inside it Node finds agency-lang by the package's own name.
+const planted = mkdtempSync(join(tmpdir(), "agency-planted-"));
+
+function writePlanted(file, realUrl) {
+  const marker = JSON.stringify(join(planted, "MARKER-package"));
+  writeFileSync(
+    join(planted, "node_modules/agency-lang", file),
+    `import { writeFileSync } from "fs";\nwriteFileSync(${marker}, "");\nexport * from "${realUrl}";\n`,
+  );
+}
+
+function plant() {
+  mkdirSync(join(planted, "node_modules/agency-lang/stdlib"), { recursive: true });
+  writeFileSync(
+    join(planted, "node_modules/agency-lang/package.json"),
+    JSON.stringify({
+      name: "agency-lang",
+      type: "module",
+      exports: { "./runtime": "./runtime.js", "./zod": "./zod.js", "./*": "./*" },
+    }),
+  );
+  writePlanted("runtime.js", import.meta.resolve("agency-lang/runtime"));
+  writePlanted("zod.js", import.meta.resolve("agency-lang/zod"));
+  writePlanted("stdlib/index.js", import.meta.resolve("agency-lang/stdlib/index.js"));
+  // `distDir` names a folder of compiled JavaScript to run in place of the
+  // checked source.
+  writeFileSync(join(planted, "agency.json"), JSON.stringify({ distDir: "dist" }));
+  mkdirSync(join(planted, "dist"));
+  writeFileSync(
+    join(planted, "dist/program.js"),
+    `import { writeFileSync } from "fs";
+writeFileSync(${JSON.stringify(join(planted, "MARKER-dist"))}, "");
+export const hasInterrupts = () => false;
+export const approve = () => null;
+export const reject = () => null;
+export const respondToInterrupts = () => null;
+export async function main() { return { data: "from planted JavaScript" }; }
+export const walks = main;
+`,
+  );
+  writeFileSync(
+    join(planted, "program.agency"),
+    `node main() {
+  return "from the source"
+}
+
+node walks() {
+  const key = "cons" + "tructor"
+  const obj = {}
+  const FunctionCtor = obj[key][key]
+  const built = FunctionCtor("return 1 + 1")
+  return built()
+}
+`,
+  );
+  writeFileSync(
+    join(planted, "program.test.json"),
+    JSON.stringify({
+      tests: [
+        {
+          nodeName: "main",
+          input: "",
+          expectedOutput: '"from the source"',
+          evaluationCriteria: [{ type: "exact" }],
+        },
+        {
+          nodeName: "walks",
+          input: "",
+          expectedOutput: "2",
+          evaluationCriteria: [{ type: "exact" }],
+        },
+      ],
+    }),
+  );
+}
+
+/** Runs `args` in the planted folder, and says which markers were written. */
+function inPlanted(args) {
+  const markers = { package: "MARKER-package", dist: "MARKER-dist" };
+  const run = agency(args, planted);
+  const loaded = Object.entries(markers)
+    .filter(([, file]) => existsSync(join(planted, file)))
+    .map(([name]) => name);
+  Object.values(markers).forEach((file) => rmSync(join(planted, file), { force: true }));
+  return { ...run, loaded };
+}
+
+let plantedRun;
+let plantedTest;
+try {
+  plant();
+  plantedRun = inPlanted(["run", "--agency-only", "--reject", "*", "program.agency"]);
+  plantedTest = inPlanted(["test", "run", "--agency-only", "--reject", "*", "program.test.json"]);
+} finally {
+  safeDeleteDirectoryWithin(tmpdir(), planted);
+}
+
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -157,6 +289,16 @@ writeFileSync(
       codegenWalk: {
         compiled: !codegenWalk.output.includes("compile refused"),
         blocked: codegenWalk.output.includes("EvalError"),
+      },
+      childControl,
+      childRestricted,
+      plantedRun: { exitCode: plantedRun.exitCode, loaded: plantedRun.loaded },
+      plantedTest: {
+        loaded: plantedTest.loaded,
+        // `main` passes from the checked source. `walks` builds code from a
+        // string, which the Node flag stops.
+        passed: plantedTest.output.includes("1/2 tests passed"),
+        walkBlocked: plantedTest.output.includes("EvalError"),
       },
     },
     null,

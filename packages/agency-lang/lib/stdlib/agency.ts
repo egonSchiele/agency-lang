@@ -56,6 +56,7 @@ import { ImportKind, ImportPolicy, isImportAllowed } from "../importPaths.js";
 import type { AgencyMultiLineComment, AgencyProgram, AgencyNode } from "../types.js";
 import type { ImportStatement } from "../types/importStatement.js";
 import { _write } from "./builtins.js";
+import { isAgencyOnly } from "../runtime/agencyOnly.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import type { TrustedModules } from "../compiler/trustedModules.js";
 
@@ -70,6 +71,13 @@ type CompiledProgramValue = {
   trustedModules: string[];
 };
 
+/** Whether source is checked as `--agency-only` checks a program: when the
+ *  caller asks with `strict`, and always when this program is itself under
+ *  `--agency-only`, since the source came from a program nobody trusts. */
+function needsNameChecks(strict: boolean): boolean {
+  return strict || isAgencyOnly();
+}
+
 function compileToProgram(
   entry: ClosureEntry,
   dir: string,
@@ -79,10 +87,11 @@ function compileToProgram(
   // Sandboxed compile: the closure validator enforces the pure-Agency
   // invariant (std:: + dir-local .agency; no TS/JS, node builtins, pkg::,
   // or splices) and compilation reads only the validated mirror.
-  // `strict` adds the name checks `--agency-only` compiles with. The
-  // default leaves them off: a trusted caller's program may name a JS
-  // global outside the sandbox allowlist.
-  const result = compileSandboxed({ entry, dir, enforceJsGlobals: strict, trustedModules });
+  // The name checks are those `--agency-only` compiles with. A trusted
+  // caller's program may name a JS global outside the sandbox allowlist, so
+  // they are off unless the caller asks for them.
+  const enforceJsGlobals = needsNameChecks(strict);
+  const result = compileSandboxed({ entry, dir, enforceJsGlobals, trustedModules });
 
   if (!result.success) {
     throw new Error(result.errors.join("\n"));
@@ -204,13 +213,14 @@ export function typecheckWithTrustedModules(
   strict: boolean,
   trustedModules: TrustedModules[],
 ): TypeCheckReport {
-  if (strict) {
+  const checkNames = needsNameChecks(strict);
+  if (checkNames) {
     const refused = sandboxImportErrors(source, dir, trustedModules);
     if (refused.length > 0) {
       return { errors: refused, warnings: [] };
     }
   }
-  const config = strict ? { typechecker: SANDBOX_NAME_CHECKS } : {};
+  const config = checkNames ? { typechecker: SANDBOX_NAME_CHECKS } : {};
   if (dir === "") {
     return typeCheckSource(source, undefined, config);
   }

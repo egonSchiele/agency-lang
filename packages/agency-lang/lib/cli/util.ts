@@ -24,6 +24,7 @@ import type { LLMMock, ScopedLLMMocks } from "../runtime/deterministicClient.js"
 import type { FetchMock } from "../runtime/fetchMock.js";
 import { writeFetchMocksTempFile } from "./fetchMockResolve.js";
 import { withRootCarriers, type RootCarriers } from "./childEnv.js";
+import { compiledOutputNodeArgs } from "./commands.js";
 export async function promptForTarget(): Promise<{
   filename: string;
   nodeName: string;
@@ -217,9 +218,8 @@ type ExecuteNodeArgs = {
   allowTestImports?: boolean;
   /** Extra env merged over process.env for the spawned subprocess. */
   env?: Record<string, string>;
+  /** See RunAgencyNodeArgs.rootCarriers. */
   rootCarriers?: RootCarriers;
-  /** See RunAgencyNodeArgs.ignoreScriptedApprovals. */
-  ignoreScriptedApprovals?: boolean;
 };
 
 export type RunAgencyNodeArgs = {
@@ -237,7 +237,12 @@ export type RunAgencyNodeArgs = {
   quietCompile?: boolean;
   /** Extra env merged over process.env for the spawned subprocess. */
   env?: Record<string, string>;
-  /** Root policy and budget for the child; see `withRootCarriers`. */
+  /** Root policy and budget for the child; see `withRootCarriers`.
+   *  `agencyOnly` also changes how the child is started and what it runs:
+   *  the config's `distDir` is ignored, since JavaScript it names was never
+   *  checked, and a scripted `approve` or `resolve` answer is used up and
+   *  rejects, since whoever wrote the test file could be the code under
+   *  test. */
   rootCarriers?: RootCarriers;
   /**
    * Reuse a precompiled `.js` sitting next to the `.agency` source instead of
@@ -251,10 +256,6 @@ export type RunAgencyNodeArgs = {
   allowTestImports?: boolean;
   /** The folder `config` was loaded from, for the compile. */
   configDir?: string;
-  /** `agency test run --agency-only`: a scripted `approve` or `resolve`
-   *  answer is used up and rejects, since whoever wrote the test file
-   *  could be the code under test. */
-  ignoreScriptedApprovals?: boolean;
 };
 
 /**
@@ -281,12 +282,12 @@ export async function runAgencyNode({
   preferCompiled,
   allowTestImports,
   configDir,
-  ignoreScriptedApprovals,
 }: RunAgencyNodeArgs): Promise<{ data: any; stdout: string; stderr: string; costUsd?: number }> {
   let evaluateFile = "";
   let resultsFile = "";
   try {
-    const distDir = config.distDir;
+    const agencyOnly = rootCarriers?.agencyOnly ?? false;
+    const distDir = agencyOnly ? undefined : config.distDir;
     const siblingJs = agencyFile.replace(/\.agency$/, ".js");
     let compiledPath: string;
 
@@ -324,7 +325,7 @@ export async function runAgencyNode({
       args: argsString,
       hasInterruptHandlers: !!interruptHandlers,
       interruptHandlersJSON: interruptHandlers ? JSON.stringify(interruptHandlers) : undefined,
-      ignoreScriptedApprovals: ignoreScriptedApprovals ?? false,
+      ignoreScriptedApprovals: agencyOnly,
       resultsFilename: resultsFile,
     });
     fs.writeFileSync(evaluateFile, evaluateScript);
@@ -337,7 +338,10 @@ export async function runAgencyNode({
     // Forward `argv` so the spawned subprocess sees them as
     // `process.argv.slice(2)`. Used by std::args smoke tests and any
     // other code that reads command-line flags.
-    const nodeArgs = argv !== undefined ? [evaluateFile, ...argv] : [evaluateFile];
+    // An ordinary run resolves `agency-lang` as Node does. Under
+    // `--agency-only` it must not find a copy beside the program.
+    const nodeFlags = agencyOnly ? compiledOutputNodeArgs(true) : [];
+    const nodeArgs = [...nodeFlags, evaluateFile, ...(argv ?? [])];
     const { stdout, stderr } = await execFileAsync(process.execPath, nodeArgs, {
       maxBuffer: maxBufferBytes ?? 10 * 1024 * 1024,
       ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),

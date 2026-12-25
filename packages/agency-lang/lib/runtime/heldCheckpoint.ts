@@ -78,15 +78,22 @@ function shellWord(text: string): string {
   return /^[\w/.:=@%+-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 }
 
-/** The command that resumes from `files` under the policy and the limits
- *  this run has. A checkpoint holds neither, so a resume without the flags
- *  would run with no rules and no limits. */
-export function resumeCommand(files: HeldFiles, settings: HostSettings): string {
+/** The command that resumes from `files` under the policy, the limits, and
+ *  the `--agency-only` checks this run has. A checkpoint holds none of them,
+ *  so a resume without the flags would run with no rules and no limits.
+ *  `agencyOnly` is passed in, not read from `settings`, because the program
+ *  can change the variable with `setEnv`. */
+export function resumeCommand(
+  files: HeldFiles,
+  settings: HostSettings,
+  agencyOnly: boolean,
+): string {
   const maxCost = settings.read(AGENCY_MAX_COST);
   const maxTime = settings.read(AGENCY_MAX_TIME);
   // A negative cost, and a time of zero or less, mean no limit.
   const flags = [
     "--wait-for-response",
+    ...(agencyOnly ? ["--agency-only"] : []),
     ...(files.policy !== null ? ["--policy", shellWord(files.policy)] : []),
     ...(maxCost !== null && Number(maxCost) >= 0 ? ["--max-cost", maxCost] : []),
     ...(maxTime !== null && Number(maxTime) > 0 ? ["--max-time", `${maxTime}ms`] : []),

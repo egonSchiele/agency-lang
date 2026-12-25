@@ -11,7 +11,9 @@ import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { fork } from "child_process";
 import { requireCapabilities, shellSandboxOf, type Host } from "../host/host.js";
+import { AGENCY_CARRIER_ON, AGENCY_ONLY } from "../constants.js";
 import { agencyHomeDir } from "./agencyHome.js";
+import { agencyOnlyNodeFlags, isAgencyOnly } from "./agencyOnly.js";
 import type { ForkOptions } from "child_process";
 import { rmSync, writeFileSync, mkdirSync, lstatSync, symlinkSync, unlinkSync } from "fs";
 import { nanoid } from "nanoid";
@@ -530,11 +532,17 @@ export function buildForkOptions(args: { limits: RunLimits; cwd?: string }): For
   // The child gets the parent's environment minus the capability log: a
   // child writing into the parent's log would have every host use covered
   // by the parent's `run` frame, whatever the child's own tags say.
-  const { [CAPABILITY_LOG_SETTING]: _capabilityLog, ...env } = process.env;
+  const { [CAPABILITY_LOG_SETTING]: _capabilityLog, ...inherited } = process.env;
+  const env: NodeJS.ProcessEnv = { ...inherited, AGENCY_IPC: "1" };
+  // Set from this process's own setting, since the program may have changed
+  // the variable with `setEnv`.
+  if (isAgencyOnly()) {
+    env[AGENCY_ONLY] = AGENCY_CARRIER_ON;
+  }
   return {
     stdio: ["pipe", "pipe", "pipe", "ipc"],
-    env: { ...env, AGENCY_IPC: "1" },
-    execArgv: [`--max-old-space-size=${memoryMb}`],
+    env,
+    execArgv: [`--max-old-space-size=${memoryMb}`, ...agencyOnlyNodeFlags(isAgencyOnly())],
     ...(args.cwd ? { cwd: args.cwd } : {}),
   };
 }

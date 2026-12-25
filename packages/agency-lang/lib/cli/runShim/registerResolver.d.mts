@@ -1,2 +1,2 @@
 // Type declarations for the .mjs resolver registration.
-export function registerAgencyLangResolver(): void;
+export function registerAgencyLangResolver(options: { installFirst: boolean }): void;

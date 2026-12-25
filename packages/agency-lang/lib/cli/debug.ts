@@ -13,7 +13,9 @@ import type { TraceHeader } from "@/runtime/trace/types.js";
 import { Checkpoint } from "@/runtime/state/checkpointStore.js";
 import { createDebugInterrupt } from "@/runtime/interrupts.js";
 import type { InvocationOptions } from "@/runtime/invocationOptions.js";
+import { turnOnAgencyOnly } from "@/runtime/agencyOnly.js";
 import { compileChoice } from "./debugFlags.js";
+import { registerAgencyLangResolver } from "./runShim/registerResolver.mjs";
 import { compileAgencyOnly } from "@/compiler/compileSandboxed.js";
 import { safeDeleteDirectoryWithin } from "@/utils.js";
 import * as fs from "fs";
@@ -139,6 +141,11 @@ export async function debug(
       process.exit(1);
     }
     absOutput = path.resolve(compiled.scriptPath);
+    // The program runs in this process, so it gets what `agency run` gives a
+    // new one: the setting its child programs read, and the resolver. The
+    // Node flag can't be turned on once a process has started.
+    turnOnAgencyOnly();
+    registerAgencyLangResolver({ installFirst: true });
   } else if (choice.mode === "dist-dir") {
     // distDir mode: import pre-compiled JS from the dist directory
     const distDir = choice.distDir;

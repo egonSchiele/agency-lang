@@ -1,7 +1,6 @@
 // `listen`: serve a compiled program to other agents on this machine, and
 // add it to the list in `<agency home>/agents/`, where they find it. See
 // docs/dev/agents/agent-listening.md.
-import * as fs from "fs";
 import type http from "http";
 import * as path from "path";
 import { fileURLToPath } from "url";
@@ -9,6 +8,7 @@ import { fileURLToPath } from "url";
 import type { Host } from "../../host/host.js";
 import { nodeHost } from "../../host/node/nodeHost.js";
 import { createLogger, type Logger } from "../../logger.js";
+import { keptKey, newKey } from "../../runtime/keptKey.js";
 import { rulesFor, type Policy, type PolicyRule } from "../../runtime/policy.js";
 import type { AgentHandle } from "./agentHandler.js";
 import { startListener } from "./agentServer.js";
@@ -18,7 +18,6 @@ import type { OnPausedCallEnded, OnUnansweredInterrupts } from "./pausedCalls.js
 import {
   claimEntry,
   entryDescription,
-  newKey,
   removeEntry,
   servingName,
   usableServingDir,
@@ -86,59 +85,6 @@ export function withListRule(policy: Policy = {}): Policy {
     ...policy,
     "std::incomingConnection": [...rulesFor(policy, "std::incomingConnection"), LIST_RULE],
   };
-}
-
-/** What `newKey` makes: 48 hex digits. */
-const KEY = /^[0-9a-f]{48}$/;
-
-/** The key kept in `file`, or null when there is none or it is not a key.
- *  A link is refused: the folder is private, and nothing should point out
- *  of it. */
-function readKeptKey(file: string): string | null {
-  let stat: fs.Stats;
-  try {
-    stat = fs.lstatSync(file);
-  } catch {
-    // No file yet: the first start.
-    return null;
-  }
-  if (!stat.isFile()) {
-    throw new Error(`${file} is not a plain file. Remove it, and listen again.`);
-  }
-  const text = fs.readFileSync(file, "utf8").trim();
-  return KEY.test(text) ? text : null;
-}
-
-/** The key in `<dir>/<name>.key`, made and saved with mode 0600 when there
- *  is none. A copy started at the same time that finds the file already
- *  made uses the key in it. */
-function keptKey(dir: string, name: string): string {
-  const file = path.join(dir, `${name}.key`);
-  const kept = readKeptKey(file);
-  if (kept !== null) {
-    return kept;
-  }
-  const key = newKey();
-  const draft = `${file}.${process.pid}.draft`;
-  fs.rmSync(draft, { force: true });
-  fs.writeFileSync(draft, `${key}\n`, { mode: 0o600, flag: "wx" });
-  try {
-    fs.linkSync(draft, file);
-    return key;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      throw error;
-    }
-    // Made by another copy just now, or a file that holds no key.
-    const other = readKeptKey(file);
-    if (other !== null) {
-      return other;
-    }
-    fs.renameSync(draft, file);
-    return key;
-  } finally {
-    fs.rmSync(draft, { force: true });
-  }
 }
 
 /** The port the listener got, once it listens. Rejects when it cannot,

@@ -7,11 +7,11 @@ import {
   claimEntry,
   entryDescription,
   liveEntries,
-  newKey,
   removeEntry,
   servingName,
   type ServingEntry,
 } from "./servingRegistry.js";
+import { newKey } from "../../runtime/keptKey.js";
 
 /** A process id that no process has. */
 const GONE_PID = 2 ** 22 + 12345;

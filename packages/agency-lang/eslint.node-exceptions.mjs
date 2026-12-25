@@ -33,6 +33,9 @@ export const NODE_ONLY = {
   "lib/runtime/outputCap.ts":
     "limits what a detached program saves, by wrapping the process's two output streams",
   "lib/runtime/ipc.ts": "runs a child Agency program and extends the handler chain into it",
+  "lib/runtime/keptKey.ts": "keeps a secret key in a private file",
+  "lib/runtime/compiledProgram.ts":
+    "signs a compiled program with a key kept in a private file; only a host that starts child processes runs one",
   "lib/runtime/localProvider.ts": "loads a model provider module from disk",
   "lib/runtime/platform.node.ts":
     "the Node side of #platform: provider modules from disk, the coverage collector, local models, and registering a program for attach",

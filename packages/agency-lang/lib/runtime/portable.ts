@@ -214,7 +214,8 @@ export {
 export { registerModuleFingerprint, getModuleFingerprint } from "./moduleFingerprintRegistry.js";
 export { CheckpointStore, RESULT_ENTRY_LABEL } from "./state/checkpointStore.js";
 export { Checkpoint } from "./state/checkpointStore.js";
-export { verifyCheckpointChecksum, CheckpointKeyTooShortError } from "./checkpointChecksum.js";
+export { verifyCheckpointChecksum } from "./checkpointChecksum.js";
+export { CheckpointKeyTooShortError } from "./signing.js";
 
 export {
   setupNode,

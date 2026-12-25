@@ -5,7 +5,6 @@
 // `listen` claims and removes entries here. std::connect reads the list
 // through the host, in lib/stdlib/agentList.ts. See
 // docs/dev/agents/agent-listening.md.
-import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -81,10 +80,6 @@ export function liveEntries(dir: string): ServingEntry[] {
     live.push(entry);
   }
   return live;
-}
-
-export function newKey(): string {
-  return crypto.randomBytes(24).toString("hex");
 }
 
 /** How many names are tried before giving up: `auth`, `auth-2`, and on. */

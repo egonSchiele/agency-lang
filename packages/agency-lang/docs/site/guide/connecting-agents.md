@@ -500,7 +500,13 @@ public node tools(caller: Caller) {
 }
 ```
 
-When `draw` calls `show`, PixelPool's run pauses. Your program is sent the name `showWidget` and the arguments, runs your function, and sends back what it returned. PixelPool's run carries on from the same line with that value. PixelPool can call the function as many times as it likes during one call.
+When `draw` calls `show`, PixelPool's run pauses. Your program is sent the name `showWidget` and the arguments, runs your function, and sends back what it returned. PixelPool's run carries on from the same line with that value. PixelPool can call the function up to 1,000 times during one call, and up to 64 at once.
+
+Your function runs once for each request PixelPool makes. Each request has an id, and one call never takes the same id twice. If PixelPool asks again under an id it already used, or under a new id for the call, your program runs nothing from that request and the call fails.
+
+All the answers to one round of requests go back in one request of at most 8 MB. If they are larger, the largest answers are replaced with a failure such as "The tool returned a value that is too large to send.", until the rest fit. Your function has still run.
+
+`connectByName` lends functions the same way: `connectByName("pixelpool", callerTools: [showWidget.partial(chatId: currentChat)])`.
 
 ### What the other agent can and cannot do
 
@@ -544,7 +550,7 @@ public node tools(caller: Caller) {
 }
 ```
 
-The comparison is exact: the same arguments, with the same types, and the same return type. Each value the tool returns is then checked against the return schema too.
+The comparison is exact: the same arguments, with the same types, and the same return type. Descriptions, titles and the order of keys don't count. Property names do, even a property called `title` or `description`. Each value the tool returns is then checked against the return schema too.
 
 ### When a caller tool is not there
 
@@ -649,7 +655,7 @@ node main() {
 
 `listAgents` returns the name, the description and the folder of each program in the list that is running. It never returns a key. It leaves out the program that calls it.
 
-`connectByName` reads the port and the key from `bmo.json`, and calls `connect` with them. So it raises `std::connect`, with the address, or `std::connectWithScopes` when you pass it `scopes` or `groups`. When no program named `bmo` is running, it fails and raises nothing.
+`connectByName` reads the port and the key from `bmo.json`, and calls `connect` with them. So it raises `std::connect`, with the address, `std::connectWithScopes` when you pass it `scopes` or `groups`, or `std::connectWithCallerTools` when you pass it `callerTools` (see [Lending the agent your own functions](#lending-the-agent-your-own-functions)). When no program named `bmo` is running, it fails and raises nothing.
 
 `callerName` is your own name, as the other agent sees it. In `connect`, the same thing is called `name`.
 

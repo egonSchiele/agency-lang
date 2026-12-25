@@ -18,7 +18,7 @@ def generateImage(caller: Caller, prompt: string): Result<string> {
 }
 ```
 
-[Design spec](../specs/2026-12-24-caller-tools.md) · Approved with the decisions below · Paths are relative to `packages/agency-lang`.
+The design spec was never committed. What was built is described in [Agent connections: Caller tools](../../dev/hosting/agent-connections.md#caller-tools). · Approved with the decisions below · Paths are relative to `packages/agency-lang`.
 
 ## Decisions made in review
 

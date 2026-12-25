@@ -1,7 +1,7 @@
 // The calling side. Each node connects to the agent test.js serves from
 // served.agency and lends it `lookup`. The served agent's tools call
 // `lookup`, which runs here, in this program.
-import { chat, connect, tool } from "std::connect"
+import { chat, connect, connectByName, tool } from "std::connect"
 import { currentThreadId, getThread, userMessage } from "std::thread"
 
 import { servedProgramName } from "./served.agency"
@@ -220,6 +220,41 @@ export node whatConnectRaises(address: string) {
     seen = "${e.effect} lending ${e.data["callerTools"]}"
     return approve()
   }
+}
+
+// connectByName lends functions as connect does, under the same effect.
+// test.js serves the agent a second time under `agent` in this machine's
+// list. `address` is not used: the list gives it.
+export node lendsByName(address: string, agent: string) {
+  handle {
+    const hawk = connectByName(
+      agent,
+      callerName: "perry",
+      callerTools: [lookup.partial(prefix: "p")]
+    )?
+    const twoStepsTool = tool(hawk, "twoSteps")?
+    const answer = twoStepsTool(key: "a")?
+    return "${answer}; ran ${ran} times; ${seen}"
+  } with (e) {
+    if (e.effect == "std::connectWithCallerTools") {
+      seen = "${e.effect} lending ${e.data["callerTools"]}"
+    }
+    return approve()
+  }
+}
+
+// Calls `probe` on the scripted agent in test.js, whose replies ask for
+// `lookup` with ids a real agent never sends. Says whether the call
+// worked and how many times the function ran.
+export node probe(address: string) {
+  handle {
+    const probeTool = hawkTool(address, "probe")?
+    const answer = probeTool()
+    if (answer is failure(reason)) {
+      return "failed: ${reason}; ran ${ran} times"
+    }
+    return "${answer.value}; ran ${ran} times"
+  } with approve
 }
 
 // A connection cannot both lend functions and ask for a scope.

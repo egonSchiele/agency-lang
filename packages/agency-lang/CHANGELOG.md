@@ -1,3 +1,18 @@
+## Unreleased
+
+This release fixes three problems in caller tools, which came out in v0.61.0. Two of them are security fixes. Upgrade if you lend functions with `callerTools`, or serve an agent that uses `callerTool`.
+
+### Breaking
+
+- **Some paused runs can't be resumed after upgrading**, because `std::connect`'s compiled code changed. This includes a run waiting on a connect or agent-call approval, or on an interrupt inside a lent function; an `askAgent` waiting for approval; and a served run waiting on its caller to run a lent function. Resuming one fails with `CheckpointCodeChangedError`. Start the call again.
+
+### Caller tools
+
+- **Security: a lent function now runs once for each request.** Before, the agent you called could ask again under a request id it had already used, and your function ran again. Now a round that reuses an id, changes the call's id, or has a call id or request id over 128 characters runs nothing, and the call fails.
+- **Security: `callerTool` with schemas now compares property names correctly.** Before, a property named `title`, `description`, `default`, `$schema`, `required` or `__proto__` was dropped from the comparison along with descriptions. So `callerTool(caller, "x", schema(Args), schema(Returns))` accepted a tool whose `title` was a number when your code expected a string. Values in `const` and `enum` now count too.
+- **The answers to one round always fit in one request.** Before, a large failure message was never shortened, so the answers could pass 8 MB and the other agent closed the connection. Now the whole body is measured, and the largest answers, failures included, are cut to one sentence until it fits.
+- **`connectByName` takes `callerTools`**, as `connect` does, and raises `std::connectWithCallerTools`.
+
 ## Dec 25 2026 — v0.61.0
 
 This release closes more ways for a program run with `--agency-only` to get around its checks. It also lets a program lend its own functions to an agent it calls.

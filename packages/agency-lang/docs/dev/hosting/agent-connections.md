@@ -1767,6 +1767,20 @@ A `result` is `{ ok: true, value }` or `{ ok: false, error, rejected }`.
   caller's run in the ordinary way, and a resume carries on inside the
   same round. The step counters keep a finished round from running
   again.
+- **A lent function runs once for each request id.** The loop keeps the
+  call id from the first asking reply and the id of every request the
+  call has made, in its own frame. `_checkCallerToolRound` checks each
+  round before the `fork`: the same call id, no id seen before, none over
+  128 characters (`CALLER_TOOL_ID_MAX_CHARS`), and at most 1,000 in all.
+  A round that fails runs nothing, its valid requests included, and the
+  call fails. The check and the assignment of the new list are one
+  statement, so a resume inside the fork skips it and does not check the
+  round against itself. The list is not on the held connection, because
+  two calls can run at once and use the same ids. Rejecting an earlier id
+  is safe because the serving side's request id is the interrupt id, a
+  new nanoid for each raise, and the server answers every interrupt of a
+  pause together. `asksPastTheLimit` in the agency-js fixture sends 1,000
+  real ids through the check.
 - **A lent function runs in a `thread {}` of its own.** A fork's branch
   starts with a copy of the caller's conversation. The other agent
   picks which function runs and with what arguments, so an `llm()` call
@@ -1803,6 +1817,9 @@ A `result` is `{ ok: true, value }` or `{ ok: false, error, rejected }`.
 - **Lending raises its own effect.** `connect` with `callerTools` raises
   `std::connectWithCallerTools`, which pins the address, the groups and
   the names. A rule saved for a plain connect does not approve it.
+  `connectByName` takes `callerTools` too and passes them to `connect`
+  through `connectTo`, so it makes the same checks and raises the same
+  effect. `askAgent` lends nothing.
 - **Every def now has a return schema, exported or not.** A lent
   function can be private, and its description carries `returns`. This
   changed the generated code of every file with a private def that
@@ -1822,6 +1839,16 @@ descriptions, the dialect line, key order, a yes-or-no
 `additionalProperties`, and `default`. It is an exact match and not
 subtyping.
 
+Those words are dropped only where they are a schema's own keywords.
+`comparable` walks the schema by a table of the keywords that hold
+schemas: dictionaries such as `properties`, lists such as `anyOf`, and
+single schemas such as `items`. The keys of a dictionary are property
+names and are all kept, so `{ title: string }` never matches
+`{ title: number }`. Everything else, `const` and `enum` included, is
+data: its keys are sorted and nothing is dropped. A keyword missing from
+the table keeps its descriptions, which can only make two equal shapes
+differ. `enum` order counts.
+
 `default` is dropped because the two kinds of schema write an optional
 value differently. `schema(T)` writes `"default": null` on an optional
 property, and a function's schema writes none for an optional argument.
@@ -1838,18 +1865,26 @@ Kept, no type could match a function that has one. A function
 | Requests in one reply | 64 | `CALLER_TOOL_BATCH_MAX` |
 | Requests in one call | 1,000 | `CALLER_TOOL_CALL_MAX` |
 | One round's answers, as JSON | 8 MB | `CALLER_TOOL_ANSWERS_MAX_BYTES` |
+| One request id | 128 characters | `CALLER_TOOL_ID_MAX_CHARS` |
 
 A request past a limit is answered with a failure on the serving side.
 
-The calling side counts too. It checks before each round runs, so the
-round that would pass 1,000 runs no function, and the call fails.
+The calling side checks too. It checks before each round runs, so a
+round that would pass 1,000, or that has an id that is too long or used
+before, runs no function, and the call fails.
 
 The answers of a round go in one request, and the listener takes 10 MB
 (`MAX_BODY_BYTES`). It closes the connection on more, which the calling
-side would read as an agent it cannot reach. So `answersThatFit` replaces
-the largest values with a failure, "The tool returned a value that is too
-large to send.", until the round is under 8 MB. The function has run by
-then. The serving run carries on with a failure its code can read.
+side would read as an agent it cannot reach. So `answersThatFit` measures
+the whole body as it is posted, `{ call, answers }` as UTF-8 JSON, and
+while it is over 8 MB replaces the answer whose shorter form saves the
+most bytes. A value becomes "The tool returned a value that is too large
+to send.", and a failure "The tool failed with a message that is too
+large to send." Ids and `rejected` flags are kept. The function has run
+by then. The serving run carries on with a failure its code can read. If
+every answer is one sentence and the body is still too large, nothing is
+sent and the call fails. With ids of at most 128 characters that cannot
+happen at 8 MB.
 
 ### Subtleties
 

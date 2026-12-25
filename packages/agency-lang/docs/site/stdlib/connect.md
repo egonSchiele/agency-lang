@@ -301,7 +301,7 @@ export type OtherAgent = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L735))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L750))
 
 ## Effects
 
@@ -504,7 +504,7 @@ effect std::agents::askAgent {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L756))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L771))
 
 ## Constants
 
@@ -519,7 +519,7 @@ Other agents may be running on this machine. listAgents names them and says what
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L763))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L778))
 
 ## Functions
 
@@ -727,7 +727,7 @@ Get one caller tool: a function the caller lends this agent for the
 
 **Throws:** `std::callerTool`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L617))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L621))
 
 ### chat
 
@@ -756,7 +756,7 @@ The same as `tool(connection, "chat")` and a call of that tool with
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L657))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L661))
 
 ### connectByName
 
@@ -766,6 +766,7 @@ connectByName(
   callerName: string = "",
   scopes: string[] = [],
   groups: string[] = [],
+  callerTools: any[] = [],
 ): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools>
 ```
 
@@ -775,6 +776,13 @@ Connect to an agent in the list on this machine, by the agent's name.
   It reads the address and the key from `~/.agency/agents/<agent>.json`.
   The agent sees you as `sameUser: true` under the name you give.
 
+  `callerTools` lends the agent functions of yours, as it does for
+  `connect`, and raises `std::connectWithCallerTools` in the same way:
+
+  ```agency
+  const pixelPool = connectByName("pixelpool", callerTools: [showWidget.partial(chatId: currentChat)])?
+  ```
+
 **Parameters:**
 
 | Name | Type | Default | Description |
@@ -783,6 +791,7 @@ Connect to an agent in the list on this machine, by the agent's name.
 | callerName | `string` | "" | What to call yourself to the other agent. |
 | scopes | `string[]` | [] | Permissions to ask the other agent for. The only one is parent. |
 | groups | `string[]` | [] | Your own labels for the agent, for your policy's rules. |
+| callerTools | `any[]` | [] | Leave this out. Only a program can lend functions. |
 
 **Returns:** `Result<Connection>`
 
@@ -790,7 +799,7 @@ Connect to an agent in the list on this machine, by the agent's name.
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L712))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L725))
 
 ### listAgents
 
@@ -807,7 +816,7 @@ The list a model reads to choose which agent to ask. It never holds a
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L744))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L759))
 
 ### askAgent
 
@@ -863,4 +872,4 @@ The tool to give a model. `callerName` is your program's own name, as
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L831))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L846))

@@ -13,6 +13,7 @@ import { memoryHost } from "../../../dist/lib/host/memoryHost.js";
 import { startListener } from "../../../dist/lib/serve/agent/agentServer.js";
 import { fileConnectionStore } from "../../../dist/lib/serve/agent/connectionStore.js";
 import { createAgentHandler } from "../../../dist/lib/serve/agent/createAgentHandler.js";
+import { listen } from "../../../dist/lib/serve/agent/listen.js";
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -140,6 +141,19 @@ results.answeredTwice = text(
 // place. The failure names the rule to add, and with it the call works.
 results.underAnApproveAllPolicy = await run("functionFails", approvesAll, {});
 results.withThePropagateRule = await run("twoSteps", approvesAllButAsks, {});
+
+// The same program in this machine's list of agents, for connectByName,
+// in an agency home of its own.
+const agencyHome = mkdtempSync(path.join(os.tmpdir(), "connection-caller-tools-home-"));
+process.env.AGENCY_HOME = agencyHome;
+const listed = await listen(path.resolve("served.js"), {
+  name: "hawk",
+  description: "A served agent for a test.",
+  logger: quiet,
+});
+results.lendsByName = await run("lendsByName", hawk, { agent: listed.name });
+listed.close();
+rmSync(agencyHome, { recursive: true, force: true });
 
 for (const served of [hawk, approvesAll, approvesAllButAsks]) {
   served.server.closeAllConnections();

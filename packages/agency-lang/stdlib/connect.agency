@@ -19,7 +19,7 @@ import {
   _callerToolFor,
   _callerToolRefused,
   _callerToolResult,
-  _checkCallerToolCount,
+  _checkCallerToolRound,
   _lendsCallerTools,
   _startCallerToolCall,
  } from "agency-lang/stdlib-lib/callerTools.js"
@@ -547,18 +547,22 @@ export def _callAgentTool(
   // program lends it. Each round runs them and sends back the results,
   // until the other agent answers with the tool's own value.
   let step = try _startCallerToolCall(connectionId, toolName, args)?
-  let asked = 0
+  // The call's id from its first request, and the id of every request it
+  // has made: a lent function runs once for each request.
+  const call = step.call
+  let seen: string[] = []
   while (!step.done) {
     const requests = step.requests
-    asked = asked + requests.length
-    // Before the round runs: past the limit, none of it does.
-    const underLimit = try _checkCallerToolCount(connectionId, asked)?
+    // Before the round runs: when the round is wrong, none of it runs.
+    // One statement, so a resume inside the fork below does not check
+    // the round against itself.
+    seen = try _checkCallerToolRound(connectionId, call, seen, step)?
     // `shared: true`: a lent function reads and writes this program's
     // globals, as it does when the program calls it.
     const answers = fork(requests, shared: true) as request {
       return runCallerTool(connectionId, request)
     }
-    step = try _answerCallerTools(connectionId, step.call, answers)?
+    step = try _answerCallerTools(connectionId, call, answers)?
   }
   return success(step.value)
 }
@@ -686,13 +690,15 @@ def connectTo(
   callerName: string,
   scopes: string[] = [],
   groups: string[] = [],
+  callerTools: any[] = [],
 ): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools> {
   const connected = connect(
     entry.address,
     name: callerName,
     key: entry.key,
     scopes: scopes,
-    groups: groups
+    groups: groups,
+    callerTools: callerTools
   )
   if (connected is failure(reason)) {
     // A rejection goes back as it is, so it keeps its rejected flag. It
@@ -707,13 +713,21 @@ def connectTo(
 
 /** Connect to an agent in the list on this machine, by the agent's name.
   It reads the address and the key from `~/.agency/agents/<agent>.json`.
-  The agent sees you as `sameUser: true` under the name you give. */
+  The agent sees you as `sameUser: true` under the name you give.
+
+  `callerTools` lends the agent functions of yours, as it does for
+  `connect`, and raises `std::connectWithCallerTools` in the same way:
+
+  ```agency
+  const pixelPool = connectByName("pixelpool", callerTools: [showWidget.partial(chatId: currentChat)])?
+  ``` */
 @capabilities(fileRead, network)
 export def connectByName(
   agent: string,
   callerName: string = "",
   scopes: string[] = [],
   groups: string[] = [],
+  callerTools: any[] = [],
 ): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools> {
   """
   Connect to another agent running on this machine, by its name from listAgents. Fails, and asks nothing, when no agent by that name is running.
@@ -722,12 +736,13 @@ export def connectByName(
   @param callerName - What to call yourself to the other agent.
   @param scopes - Permissions to ask the other agent for. The only one is parent.
   @param groups - Your own labels for the agent, for your policy's rules.
+  @param callerTools - Leave this out. Only a program can lend functions.
   """
   const entry = _listEntry(agent)
   if (entry == null) {
     return failure("No agent named ${agent} is running on this machine.")
   }
-  return connectTo(entry, callerName, scopes, groups)
+  return connectTo(entry, callerName, scopes, groups, callerTools)
 }
 
 /** An agent running on this machine that you can ask, as `listAgents`

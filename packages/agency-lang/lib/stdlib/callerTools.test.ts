@@ -10,6 +10,8 @@ import {
   _callerToolRefused,
   _callerToolResult,
   answersThatFit,
+  CALLER_TOOL_ID_MAX_CHARS,
+  callerToolRoundProblem,
   describedCallerTools,
   lentFunctions,
   sameSchema,
@@ -96,35 +98,112 @@ describe("the answer to one request", () => {
 });
 
 describe("answersThatFit", () => {
-  const answer = (id: string, size: number) => ({
+  type Answer = Parameters<typeof answersThatFit>[1][number];
+  const answer = (id: string, size: number): Answer => ({
     id,
-    result: { ok: true as const, value: "x".repeat(size) },
+    result: { ok: true, value: "x".repeat(size) },
   });
-
-  it("leaves answers that fit as they are", () => {
-    const answers = [answer("int-1", 10), answer("int-2", 10)];
-    expect(answersThatFit(answers, 1_000)).toEqual(answers);
+  const failed = (id: string, size: number, rejected = false): Answer => ({
+    id,
+    result: { ok: false, error: "e".repeat(size), rejected },
   });
-
-  it("fails the largest values until the rest fit, and keeps the others", () => {
-    const fitted = answersThatFit(
-      [answer("int-1", 10), answer("int-2", 5_000), answer("int-3", 3_000)],
-      1_000,
-    );
-    expect(fitted[0]).toEqual(answer("int-1", 10));
-    for (const failed of [fitted[1], fitted[2]]) {
-      expect(failed.result).toEqual({
-        ok: false,
-        error: "The tool returned a value that is too large to send.",
-        rejected: false,
-      });
+  const TOO_LARGE = "The tool returned a value that is too large to send.";
+  const FAILURE_TOO_LARGE = "The tool failed with a message that is too large to send.";
+  /** The bytes the posted body takes, wrapper included. */
+  const bytes = (body: unknown) => Buffer.byteLength(JSON.stringify(body), "utf8");
+  const fit = (answers: Answer[], maxBytes: number) => {
+    const fitted = answersThatFit("call-1", answers, maxBytes);
+    if ("problem" in fitted) {
+      throw new Error(fitted.problem);
     }
-    expect(fitted.map((each) => each.id)).toEqual(["int-1", "int-2", "int-3"]);
+    return fitted.body;
+  };
+
+  it("leaves a body that fits as it is, even at exactly the limit", () => {
+    const answers = [answer("int-1", 200), failed("int-2", 100)];
+    const exact = bytes({ call: "call-1", answers });
+    expect(fit(answers, exact)).toEqual({ call: "call-1", answers });
+    // One byte over: the largest answer is shortened, and the other kept.
+    const over = fit(answers, exact - 1);
+    expect(over.answers[0].result).toEqual({ ok: false, error: TOO_LARGE, rejected: false });
+    expect(over.answers[1]).toEqual(failed("int-2", 100));
   });
 
-  it("counts bytes, not characters", () => {
-    const wide = { id: "int-1", result: { ok: true as const, value: "é".repeat(400) } };
-    expect(answersThatFit([wide], 600)[0].result.ok).toBe(false);
+  it("shortens the largest answers until the whole body fits, and keeps the others", () => {
+    const body = fit([answer("int-1", 10), answer("int-2", 5_000), answer("int-3", 3_000)], 1_000);
+    expect(body.answers[0]).toEqual(answer("int-1", 10));
+    expect(body.answers[1].result).toEqual({ ok: false, error: TOO_LARGE, rejected: false });
+    expect(body.answers[2].result).toEqual({ ok: false, error: TOO_LARGE, rejected: false });
+    expect(body.answers.map((each) => each.id)).toEqual(["int-1", "int-2", "int-3"]);
+    expect(bytes(body)).toBeLessThanOrEqual(1_000);
+  });
+
+  it("shortens a failure too, when it is the largest", () => {
+    // A failure larger than a success, both under the limit alone.
+    const body = fit([failed("int-1", 5_000), answer("int-2", 4_000)], 8_000);
+    expect(body.answers[0].result).toEqual({
+      ok: false,
+      error: FAILURE_TOO_LARGE,
+      rejected: false,
+    });
+    expect(body.answers[1]).toEqual(answer("int-2", 4_000));
+  });
+
+  it("keeps a rejection's flag, and shortens only what needs it", () => {
+    const body = fit([failed("int-1", 2_000), failed("int-2", 2_000), failed("int-3", 10)], 1_500);
+    expect(
+      body.answers.filter(
+        (each) => each.result.ok === false && each.result.error === FAILURE_TOO_LARGE,
+      ),
+    ).toHaveLength(2);
+    expect(body.answers[2]).toEqual(failed("int-3", 10));
+    const rejection = _callerToolRefused("int-4", "", true);
+    expect(fit([rejection], 200).answers).toEqual([rejection]);
+  });
+
+  it("counts the bytes of the whole body: Unicode, escapes and many small answers", () => {
+    const wide: Answer = { id: "int-1", result: { ok: true, value: "é".repeat(400) } };
+    expect(fit([wide], 600).answers[0].result.ok).toBe(false);
+    // Each quote is two bytes once escaped.
+    const quoted: Answer = { id: "int-1", result: { ok: true, value: '"'.repeat(300) } };
+    expect(fit([quoted], 500).answers[0].result.ok).toBe(false);
+    // Each answer is under the limit alone, and only the commas and the
+    // wrapper put the body over it.
+    const many = Array.from({ length: 64 }, (_, index) => answer(`int-${index}`, 100));
+    const limit = bytes({ call: "call-1", answers: many }) - 1;
+    const fitted = fit(many, limit);
+    expect(bytes(fitted)).toBeLessThanOrEqual(limit);
+    expect(fitted.answers.filter((each) => !each.result.ok)).toHaveLength(1);
+  });
+
+  it("sends nothing when even one sentence each is too large", () => {
+    expect(answersThatFit("call-1", [answer("int-1", 10), answer("int-2", 10)], 50)).toEqual({
+      problem: "even with every answer cut to one sentence",
+    });
+  });
+});
+
+describe("callerToolRoundProblem", () => {
+  const request = (id: string) => ({ id, tool: "lookup", args: {} });
+  const round = (seen: string[], ids: string[], call = "call-1") =>
+    callerToolRoundProblem({ call: "call-1", seen, step: { call, requests: ids.map(request) } });
+
+  it("takes new ids, round after round", () => {
+    expect(round([], ["a"])).toBeNull();
+    expect(round(["a"], ["b", "c"])).toBeNull();
+  });
+
+  it("refuses an id an earlier round asked for, and a second id for the call", () => {
+    expect(round(["a"], ["a", "b"])).toMatch(/asked again/);
+    expect(round(["a"], ["b"], "call-2")).toMatch(/two ids/);
+  });
+
+  it("refuses an id that is too long, and a call past its limit", () => {
+    expect(round([], ["x".repeat(CALLER_TOOL_ID_MAX_CHARS + 1)])).toMatch(/longer than/);
+    expect(round([], ["x".repeat(CALLER_TOOL_ID_MAX_CHARS)])).toBeNull();
+    const asked = Array.from({ length: 999 }, (_, index) => `id-${index}`);
+    expect(round(asked, ["last"])).toBeNull();
+    expect(round(asked, ["last", "one-more"])).toMatch(/more than 1000/);
   });
 });
 
@@ -164,6 +243,50 @@ describe("sameSchema", () => {
     expect(sameSchema(args, { ...args, required: [] })).toBe(false);
     const more = { ...args, properties: { ...args.properties, depth: { type: "number" } } };
     expect(sameSchema(args, more)).toBe(false);
+  });
+
+  /** An object with one property of each given name, all of one type. */
+  const withFields = (type: string) => {
+    const names = ["title", "description", "default", "$schema", "required"];
+    const properties: Record<string, unknown> = {};
+    for (const name of names) {
+      properties[name] = { type };
+    }
+    return { type: "object", properties, required: [...names] };
+  };
+
+  it("keeps properties named like a schema's own words", () => {
+    expect(sameSchema(withFields("string"), withFields("string"))).toBe(true);
+    expect(sameSchema(withFields("string"), withFields("number"))).toBe(false);
+    const listOf = (type: string) => ({ type: "array", items: withFields(type) });
+    expect(sameSchema(listOf("string"), listOf("number"))).toBe(false);
+    const tuple = (type: string) => ({ type: "array", prefixItems: [withFields(type)] });
+    expect(sameSchema(tuple("string"), tuple("number"))).toBe(false);
+  });
+
+  it("still looks past descriptions inside a property and a list's items", () => {
+    const plain = { type: "array", items: withFields("string") };
+    const described = {
+      type: "array",
+      items: {
+        ...withFields("string"),
+        title: "Row",
+        properties: {
+          ...withFields("string").properties,
+          title: { type: "string", description: "The row's title." },
+        },
+      },
+    };
+    expect(sameSchema(plain, described)).toBe(true);
+  });
+
+  it("keeps the data in a const or an enum, whatever its keys", () => {
+    const constOf = (value: unknown) => ({ const: value });
+    expect(sameSchema(constOf({ title: "a" }), constOf({ title: "b" }))).toBe(false);
+    expect(sameSchema(constOf({ a: 1, b: 2 }), constOf({ b: 2, a: 1 }))).toBe(true);
+    expect(sameSchema({ enum: ["a", "b"] }, { enum: ["a", "c"] })).toBe(false);
+    const defaultIn = (value: string) => ({ enum: [{ default: value }] });
+    expect(sameSchema(defaultIn("a"), defaultIn("b"))).toBe(false);
   });
 });
 
@@ -261,6 +384,25 @@ describe("_callerTool", () => {
     );
     expect(() => _callerTool({ tools: [wire] }, "lookup", { args, returns: null }, proxy)).toThrow(
       /both schemas or neither/,
+    );
+  });
+
+  it("tells apart a property named title of another type, in arguments and values", () => {
+    const titled = (type: string) => ({
+      type: "object",
+      properties: { title: { type } },
+      required: ["title"],
+    });
+    const lent = { ...wire, inputSchema: titled("string"), returns: titled("string") };
+    const same = { args: schemaOf(titled("string")), returns: schemaOf(titled("string")) };
+    expect(_callerTool({ tools: [lent] }, "lookup", same, proxy).name).toBe("lookup");
+    const otherArgs = { ...same, args: schemaOf(titled("number")) };
+    expect(() => _callerTool({ tools: [lent] }, "lookup", otherArgs, proxy)).toThrow(
+      /does not take the arguments/,
+    );
+    const otherReturns = { ...same, returns: schemaOf(titled("number")) };
+    expect(() => _callerTool({ tools: [lent] }, "lookup", otherReturns, proxy)).toThrow(
+      /does not return/,
     );
   });
 });

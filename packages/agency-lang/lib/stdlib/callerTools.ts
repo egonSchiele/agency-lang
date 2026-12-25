@@ -139,45 +139,117 @@ export async function _startCallerToolCall(
   return stepFrom(await startCall(depsOf(run), held, toolName, args));
 }
 
-/** Throws when a call has asked for more caller tools than one call may.
- *  `asked` counts the round about to run, so that round runs nothing.
- *  The other agent's paused run is left to be displaced. */
-export function _checkCallerToolCount(connectionId: string, asked: number): true {
-  if (asked > CALLER_TOOL_CALL_MAX) {
-    const { address } = heldOrThrow(currentRun(), connectionId);
-    throw new Error(
-      `The agent at \`${address}\` asked for more than ${CALLER_TOOL_CALL_MAX} caller tools in one call.`,
-    );
+/** The longest request id this side takes. The other agent picks the
+ *  ids, and each one is kept in the call's checkpoints and sent back in
+ *  the answers. A real id is an interrupt id, 21 characters. */
+export const CALLER_TOOL_ID_MAX_CHARS = 128;
+
+/** What is wrong with the round a reply asks for, or null. `call` is the
+ *  call's id from its first asking reply, and `seen` the ids of the
+ *  requests earlier rounds asked for. */
+export function callerToolRoundProblem(round: {
+  call: string;
+  seen: string[];
+  step: Pick<CallerToolStep, "call" | "requests">;
+}): string | null {
+  const { call, seen, step } = round;
+  if (step.call !== call) {
+    return "named one call with two ids";
   }
-  return true;
+  const ids = step.requests.map((request) => request.id);
+  if (ids.some((id) => id.length > CALLER_TOOL_ID_MAX_CHARS)) {
+    return `asked for a caller tool under an id longer than ${CALLER_TOOL_ID_MAX_CHARS} characters`;
+  }
+  if (ids.some((id) => seen.includes(id))) {
+    return "asked again under a request id it already used";
+  }
+  if (seen.length + ids.length > CALLER_TOOL_CALL_MAX) {
+    return `asked for more than ${CALLER_TOOL_CALL_MAX} caller tools in one call`;
+  }
+  return null;
+}
+
+/** Checks the round a reply asks for before any of it runs, and returns
+ *  the ids of every request the call has asked for, this round's
+ *  included. Throws the reason when the round cannot run: then none of
+ *  it does, and the other agent's paused run is left to be displaced.
+ *
+ *  The ids are the other agent's, and a lent function must run once for
+ *  each request. So an id one call has used is never taken again, and
+ *  neither is a second id for the call. The list is kept by the Agency
+ *  loop and not on the held connection, because two calls can run at
+ *  once and each has its own ids. */
+export function _checkCallerToolRound(
+  connectionId: string,
+  call: string,
+  seen: string[],
+  step: CallerToolStep,
+): string[] {
+  const problem = callerToolRoundProblem({ call, seen, step });
+  if (problem !== null) {
+    const { address } = heldOrThrow(currentRun(), connectionId);
+    throw new Error(`The agent at \`${address}\` ${problem}.`);
+  }
+  return [...seen, ...step.requests.map((request) => request.id)];
 }
 
 type CallerToolAnswer = { id: string; result: CallerToolResult };
 
 const TOO_LARGE = "The tool returned a value that is too large to send.";
+const FAILURE_TOO_LARGE = "The tool failed with a message that is too large to send.";
 
+/** The bytes `value` takes in a request: its JSON, as UTF-8. */
 const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** The answers of one round, small enough to post. All of a round's
- *  answers go in one request, and the other agent's listener closes the
- *  connection on a request that is too large, which reads here as an
- *  agent that cannot be reached. So while the answers are over the limit,
- *  the largest value is replaced with a failure the other agent's code
- *  can read. */
-export function answersThatFit(answers: CallerToolAnswer[], maxBytes: number): CallerToolAnswer[] {
+/** The shorter answer that takes the place of one too large to send. A
+ *  rejection's message is already one fixed sentence. */
+function shortened(answer: CallerToolAnswer): CallerToolAnswer {
+  const { id, result } = answer;
+  if (result.ok) {
+    return _callerToolRefused(id, TOO_LARGE);
+  }
+  return result.rejected ? answer : _callerToolRefused(id, FAILURE_TOO_LARGE);
+}
+
+type AnswersBody = { call: string; answers: CallerToolAnswer[] };
+
+/**
+ * One round's answers as the body to post, small enough to send, or the
+ * reason it cannot be. All of a round's answers go in one request, and
+ * the other agent's listener closes the connection on a request that is
+ * too large, which reads here as an agent that cannot be reached.
+ *
+ * The size counted is the whole body's: the wrapper, the ids, and every
+ * answer, failures included, as UTF-8. While it is over the limit, the
+ * answer whose shorter form saves the most bytes is replaced with a
+ * failure the other agent's code can read. Every id and `rejected` flag
+ * is kept. A body that fits is sent as it is.
+ */
+export function answersThatFit(
+  call: string,
+  answers: CallerToolAnswer[],
+  maxBytes: number,
+): { body: AnswersBody } | { problem: string } {
   const fitted = [...answers];
   const sizes = fitted.map((answer) => sizeOf(answer));
-  const total = () => sizes.reduce((sum, size) => sum + size, 0);
-  while (total() > maxBytes) {
-    const largest = sizes.indexOf(Math.max(...sizes));
-    if (!fitted[largest].result.ok) {
-      // Only failures are left, and each is one sentence.
+  // The wrapper, and a comma between two answers.
+  const outer = sizeOf({ call, answers: [] }) + Math.max(fitted.length - 1, 0);
+  let total = outer + sizes.reduce((sum, size) => sum + size, 0);
+  while (total > maxBytes) {
+    const savings = fitted.map((answer, index) => sizes[index] - sizeOf(shortened(answer)));
+    const best = savings.indexOf(Math.max(...savings));
+    if (best === -1 || savings[best] <= 0) {
       break;
     }
-    fitted[largest] = _callerToolRefused(fitted[largest].id, TOO_LARGE);
-    sizes[largest] = sizeOf(fitted[largest]);
+    fitted[best] = shortened(fitted[best]);
+    total -= savings[best];
+    sizes[best] -= savings[best];
   }
-  return fitted;
+  const body = { call, answers: fitted };
+  if (sizeOf(body) > maxBytes) {
+    return { problem: "even with every answer cut to one sentence" };
+  }
+  return { body };
 }
 
 /** Posts the results of the tools a reply asked for, and returns how the
@@ -189,8 +261,16 @@ export async function _answerCallerTools(
 ): Promise<CallerToolStep> {
   const run = currentRun();
   const held = heldOrThrow(run, connectionId);
-  const body = { call, answers: answersThatFit(answers, CALLER_TOOL_ANSWERS_MAX_BYTES) };
-  return stepFrom(await answerCallerTools(depsOf(run), held, body));
+  const fitted = answersThatFit(call, answers, CALLER_TOOL_ANSWERS_MAX_BYTES);
+  if ("problem" in fitted) {
+    // The functions have run, so this says the answers were lost, and
+    // not that the call can be made again.
+    throw new Error(
+      `The caller tools ran, but their answers to the agent at \`${held.address}\` are ` +
+        `too large to send, ${fitted.problem}.`,
+    );
+  }
+  return stepFrom(await answerCallerTools(depsOf(run), held, fitted.body));
 }
 
 /** The lent function a request names, and the request's arguments under
@@ -208,7 +288,10 @@ export function _callerToolFor(
     (each) => AgencyFunction.isBranded(each) && each.name === request.tool,
   );
   if (tool === undefined) {
-    throw new Error(`This program lends no tool named ${request.tool}.`);
+    // The name is the other agent's text, sent back in the answer.
+    const named =
+      request.tool.length > CALLER_TOOL_ID_MAX_CHARS ? "by that name" : `named ${request.tool}`;
+    throw new Error(`This program lends no tool ${named}.`);
   }
   const checked = checkedArgs(tool, request.args ?? {});
   if ("problem" in checked) {
@@ -262,10 +345,79 @@ export function _callerToolAnswer(
 
 // ── The serving side ──
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Data inside a schema, such as a `const` or an `enum`, with the keys of
+ *  every object in one order. Nothing is dropped, and lists keep their
+ *  order. */
+function sortedData(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sortedData);
+  }
+  if (!isRecord(value)) {
+    return value;
+  }
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(value).sort()) {
+    sorted[key] = sortedData(value[key]);
+  }
+  return sorted;
+}
+
+/** The keywords whose values hold schemas, by how they hold them. Any
+ *  other keyword's value is data. A keyword missing here keeps its
+ *  descriptions, which can only make two equal shapes differ. */
+const SCHEMA_DICTIONARIES = [
+  "properties",
+  "patternProperties",
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+];
+const SCHEMA_LISTS = ["anyOf", "oneOf", "allOf", "prefixItems"];
+const SCHEMA_SINGLES = [
+  "items",
+  "additionalProperties",
+  "additionalItems",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contains",
+  "propertyNames",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+];
+
+/** What a schema keeps of one keyword's value. */
+function comparableKeyword(key: string, value: unknown): unknown {
+  if (key === "required" && Array.isArray(value)) {
+    return [...value].sort();
+  }
+  if (SCHEMA_DICTIONARIES.includes(key) && isRecord(value)) {
+    // The keys are the names of properties, which are kept whatever
+    // they are, even `title` or `description`.
+    const kept: Record<string, unknown> = {};
+    for (const name of Object.keys(value).sort()) {
+      kept[name] = comparable(value[name]);
+    }
+    return kept;
+  }
+  if ((SCHEMA_LISTS.includes(key) || key === "items") && Array.isArray(value)) {
+    return value.map(comparable);
+  }
+  if (SCHEMA_SINGLES.includes(key)) {
+    return comparable(value);
+  }
+  return sortedData(value);
+}
+
 /** A JSON Schema with what does not change its meaning here taken out:
  *  the words written for a reader, the dialect line, and the order of
  *  keys and of `required`. Two schemas that describe one shape then print
- *  as one text.
+ *  as one text. Only a schema's own keywords are taken out: a property
+ *  named `title` and the data in a `const` are kept.
  *
  *  A yes-or-no `additionalProperties` is taken out too. A function's
  *  schema says `false`, because a function refuses an argument it does
@@ -277,23 +429,20 @@ export function _callerToolAnswer(
  *  writes no default for an optional argument, so with it no type could
  *  match a function that has one. */
 function comparable(schema: unknown): unknown {
-  if (Array.isArray(schema)) {
-    return schema.map(comparable);
+  if (!isRecord(schema)) {
+    // `true` and `false` are schemas too.
+    return sortedData(schema);
   }
-  if (typeof schema !== "object" || schema === null) {
-    return schema;
-  }
-  const source = schema as Record<string, unknown>;
   const kept: Record<string, unknown> = {};
-  for (const key of Object.keys(source).sort()) {
+  for (const key of Object.keys(schema).sort()) {
     if (key === "$schema" || key === "description" || key === "title" || key === "default") {
       continue;
     }
-    const value = source[key];
+    const value = schema[key];
     if (key === "additionalProperties" && typeof value === "boolean") {
       continue;
     }
-    kept[key] = key === "required" && Array.isArray(value) ? [...value].sort() : comparable(value);
+    kept[key] = comparableKeyword(key, value);
   }
   return kept;
 }

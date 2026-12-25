@@ -83,6 +83,19 @@ describe("the note a failed sandboxed command gets", () => {
     expect(sandboxNote({ ...aged, packageAgeDays: 1 }, "x")).toContain("must be 1 day old");
   });
 
+  it("ends with the caller's note about refused programs, only when some are refused", () => {
+    const note = "Web browsers can't start in the sandbox.";
+    const refusing = {
+      ...sandbox,
+      refusedPrograms: { paths: ["/Applications/Firefox.app"], note },
+    };
+    expect(sandboxNote(refusing, "x").endsWith(` ${note}`)).toBe(true);
+    const none = { ...sandbox, refusedPrograms: { paths: [], note } };
+    for (const without of [sandbox, none]) {
+      expect(sandboxNote(without, "x")).not.toContain(note);
+    }
+  });
+
   it("says nothing of a package age when there is none", () => {
     for (const none of [sandbox, { ...sandbox, packageAgeDays: 0 }]) {
       expect(sandboxNote(none, "x")).not.toContain("package version");

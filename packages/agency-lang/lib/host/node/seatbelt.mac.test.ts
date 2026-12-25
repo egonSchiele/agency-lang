@@ -214,6 +214,17 @@ describe.skipIf(!isMac)("the real sandbox", () => {
     expect(ran.err).toBe("");
   });
 
+  // The program never starts, so a program that would crash in the
+  // sandbox can't, and a script that starts it gets an error back.
+  it("refuses to start a refused program", { timeout: TIMEOUT }, async () => {
+    const refusing = {
+      ...place,
+      sandbox: { ...place.sandbox, refusedPrograms: { paths: ["/usr/bin/true"], note: "" } },
+    };
+    expectBlocked(await run("/usr/bin/true", refusing), "Operation not permitted");
+    expect((await run("/usr/bin/true", place)).code).toBe(0);
+  });
+
   it("commits, branches and collects garbage", { timeout: TIMEOUT }, async () => {
     writeFileSync(at("commit.txt"), "x\n");
     const ran = await sh(

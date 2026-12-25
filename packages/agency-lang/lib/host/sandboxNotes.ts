@@ -15,8 +15,17 @@ export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
     certificateLimit(sandbox) +
     `If that is why it failed, ${rerun}. ` +
     packageAgeLimit(sandbox) +
-    "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`."
+    "A program that makes its own sandbox, such as `swift build` or `swift test`, fails here. Pass it `--disable-sandbox`." +
+    refusedProgramsNote(sandbox)
   );
+}
+
+/** The caller's note about the programs the sandbox refuses, after a
+ *  space, or nothing when it refuses none. */
+function refusedProgramsNote(sandbox: ShellSandbox): string {
+  const refused = sandbox.refusedPrograms;
+  if (refused === undefined || refused.paths.length === 0 || refused.note === "") return "";
+  return ` ${refused.note}`;
 }
 
 /** What a sandbox with sites and without the Mac's certificate service

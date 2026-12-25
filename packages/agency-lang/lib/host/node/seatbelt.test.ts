@@ -123,6 +123,25 @@ describe("seatbelt profile", () => {
     expect(wrapped.args.slice(-3)).toEqual(["/bin/bash", "-c", "echo hi"]);
     expect(wrapped.args).toContain('WRITABLE_0=/work/my "proj")');
   });
+  it("refuses to start the programs it names, and only with some named", () => {
+    const refusing = {
+      ...sandbox,
+      refusedPrograms: { paths: ["/Applications/Google Chrome.app", "/usr/bin/true"], note: "x" },
+    };
+    const { profile, params } = seatbeltProfile(refusing);
+    expect(profile).toContain(
+      '(deny process-exec (subpath (param "REFUSED_0")) (subpath (param "REFUSED_1")))',
+    );
+    expect(params.REFUSED_0).toBe("/Applications/Google Chrome.app");
+    // The base's allow comes first, so the deny wins.
+    expect(profile.indexOf("(allow process-exec)")).toBeLessThan(
+      profile.indexOf("(deny process-exec"),
+    );
+    const none = { ...sandbox, refusedPrograms: { paths: [], note: "x" } };
+    for (const without of [sandbox, none]) {
+      expect(seatbeltProfile(without).profile).not.toContain("(deny process-exec");
+    }
+  });
   it("pins the list of system services", () => {
     expect(allowedServices()).toMatchInlineSnapshot(`
       [

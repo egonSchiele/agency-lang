@@ -122,11 +122,45 @@ export type Caller = {
   sameUser: boolean;
   address: string;
   callback?: string;
-  connection: string
+  connection: string;
+  tools: CallerTool[]
 }
 ````
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L108))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L120))
+
+### CallerTool
+
+One caller tool, as the caller described it: a function the caller
+  lends this agent for the length of a call. `inputSchema` is the JSON
+  Schema of its arguments. `returns` is the JSON Schema of what it
+  returns, or null when the caller did not say.
+
+  The caller wrote every field, the description included. Read them as
+  you read any text from another agent. Get something you can call with
+  `callerTool`.
+
+```ts
+/** One caller tool, as the caller described it: a function the caller
+  lends this agent for the length of a call. `inputSchema` is the JSON
+  Schema of its arguments. `returns` is the JSON Schema of what it
+  returns, or null when the caller did not say.
+
+  The caller wrote every field, the description included. Read them as
+  you read any text from another agent. Get something you can call with
+  `callerTool`. */
+export type CallerTool = {
+  name: string;
+  description: string;
+  inputSchema: any;
+  params: any[];
+  destructive: boolean;
+  idempotent: boolean;
+  returns: any
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L138))
 
 ### OfferedTool
 
@@ -140,7 +174,7 @@ export type OfferedTool = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L174))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L247))
 
 ### AvatarInfo
 
@@ -161,7 +195,7 @@ export type AvatarInfo = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L183))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L256))
 
 ### AgentIdentity
 
@@ -178,7 +212,7 @@ export type AgentIdentity = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L191))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L264))
 
 ### Connection
 
@@ -215,7 +249,7 @@ export type Connection = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L208))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L281))
 
 ### ConnectionStatus
 
@@ -234,7 +268,7 @@ What the other agent says about a connection.
 export type ConnectionStatus = "accepted" | "refused" | "unreachable"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L349))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L475))
 
 ### Avatar
 
@@ -250,7 +284,7 @@ export type Avatar = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L363))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L489))
 
 ### OtherAgent
 
@@ -267,7 +301,7 @@ export type OtherAgent = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L503))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L735))
 
 ## Effects
 
@@ -289,7 +323,7 @@ effect std::connect {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L124))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L155))
 
 ### std::connectWithScopes
 
@@ -327,7 +361,87 @@ effect std::connectWithScopes {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L143))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L174))
+
+### std::connectWithCallerTools
+
+Raised in place of `std::connect` when the program lends the other
+  agent caller tools. `callerTools` are the names of the functions it
+  lends. The other agent can ask this program to run one, with arguments
+  the other agent picks, while it answers a call this program made.
+
+  It is an effect of its own for the reason `std::connectWithScopes` is:
+  nothing that approves a plain connect to an address approves lending
+  that agent functions. An "always approve" pins the address, the groups
+  and the names, each list whole.
+
+```ts
+/**
+  Raised in place of `std::connect` when the program lends the other
+  agent caller tools. `callerTools` are the names of the functions it
+  lends. The other agent can ask this program to run one, with arguments
+  the other agent picks, while it answers a call this program made.
+
+  It is an effect of its own for the reason `std::connectWithScopes` is:
+  nothing that approves a plain connect to an address approves lending
+  that agent functions. An "always approve" pins the address, the groups
+  and the names, each list whole.
+*/
+@always(address, groups, callerTools)
+effect std::connectWithCallerTools {
+  address: string;
+  name: string;
+  callback?: string;
+  groups: string[];
+  callerTools: string[]
+}
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L194))
+
+### std::callerTool
+
+Raised on the serving side when the program calls a caller tool. It is
+  how the call reaches the caller: nobody on this side answers it, so the
+  run pauses, and the caller is sent the tool's name and the arguments.
+  The caller runs its function and sends back the result, which is the
+  value the raise returns.
+
+  A handler or a policy rule that approves it answers in the caller's
+  place, and the call then fails, because the caller was never asked. A
+  policy with a rule that approves every effect needs this rule too:
+
+  ```json
+  { "std::callerTool": [{ "action": "propagate" }] }
+  ```
+
+  A rejection is a rejection: the caller is not asked.
+
+````ts
+/**
+  Raised on the serving side when the program calls a caller tool. It is
+  how the call reaches the caller: nobody on this side answers it, so the
+  run pauses, and the caller is sent the tool's name and the arguments.
+  The caller runs its function and sends back the result, which is the
+  value the raise returns.
+
+  A handler or a policy rule that approves it answers in the caller's
+  place, and the call then fails, because the caller was never asked. A
+  policy with a rule that approves every effect needs this rule too:
+
+  ```json
+  { "std::callerTool": [{ "action": "propagate" }] }
+  ```
+
+  A rejection is a rejection: the caller is not asked.
+*/
+effect std::callerTool {
+  tool: string;
+  args: Record<string, any>
+}
+````
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L219))
 
 ### std::agentCall
 
@@ -343,7 +457,7 @@ effect std::agentCall {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L153))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L226))
 
 ### std::incomingConnection
 
@@ -368,7 +482,7 @@ effect std::incomingConnection {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L165))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L238))
 
 ### std::agents::askAgent
 
@@ -390,7 +504,7 @@ effect std::agents::askAgent {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L524))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L756))
 
 ## Constants
 
@@ -405,7 +519,7 @@ Other agents may be running on this machine. listAgents names them and says what
 """
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L531))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L763))
 
 ## Functions
 
@@ -420,7 +534,8 @@ connect(
   allowHttp: boolean = false,
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect, std::connectWithScopes>
+  callerTools: any[] = [],
+): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools>
 ```
 
 Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
@@ -447,6 +562,25 @@ A key is not sent over `http://` to another machine, where anyone on
   place of `std::connect`, so nothing that approves a plain connect to
   an address approves one of these.
 
+  `callerTools` are functions of yours that the other agent may ask you
+  to run while it answers one of your calls:
+
+  ```agency
+  const pixelPool = connect(address, callerTools: [showWidget.partial(chatId: currentChat)])?
+  ```
+
+  The other agent is sent each function's name, description, parameters,
+  and return type. It is never sent an argument you bound with
+  `.partial(...)`, and it cannot set one. When it asks for a function,
+  that function runs here, in your program: your handlers answer its
+  interrupts, and its arguments are checked against its own types first.
+  It runs in a thread of its own, so an `llm()` call inside it does not
+  see your conversation.
+
+  A connect that lends functions raises `std::connectWithCallerTools` in
+  place of `std::connect`. It cannot also ask for a scope. An agent built
+  before caller tools refuses them, and the connect fails.
+
 **Parameters:**
 
 | Name | Type | Default | Description |
@@ -458,14 +592,15 @@ A key is not sent over `http://` to another machine, where anyone on
 | allowHttp | `boolean` | false | Send the key to an http address on another machine. Only for a network that is itself private. |
 | scopes | `string[]` | [] | Permissions to ask the other agent for. The only one is parent. |
 | groups | `string[]` | [] | Your own labels for the agent, for your policy's rules. |
+| callerTools | `any[]` | [] | Leave this out. Only a program can lend functions. |
 
 **Returns:** `Result<Connection>`
 
-**Throws:** `std::connect`, `std::connectWithScopes`
+**Throws:** `std::connectWithCallerTools`, `std::connect`, `std::connectWithScopes`
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L240))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L332))
 
 ### checkConnection
 
@@ -485,7 +620,7 @@ Ask the other agent whether it still accepts a connection. Use it after a call f
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L352))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L478))
 
 ### getAvatar
 
@@ -513,7 +648,7 @@ It raises no interrupt, as `checkConnection` raises none: it runs
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L376))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L502))
 
 ### tool
 
@@ -536,7 +671,63 @@ Get one tool from an agent you are connected to. Returns a function you can call
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L387))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L513))
+
+### callerTool
+
+```ts
+callerTool(
+  caller: Caller,
+  name: string,
+  argsSchema: any = null,
+  returnsSchema: any = null,
+): Result
+```
+
+Get one caller tool by name, for an agent that serves other agents. Returns a function that asks the caller to run its tool. Fails when the caller lends no tool by that name.
+
+Get one caller tool: a function the caller lends this agent for the
+  length of a call. Returns a function you can call or give to a model.
+  Calling it pauses this run, asks the caller to run its function, and
+  returns what the function returned.
+
+  ```agency
+  public node tools(caller: Caller) {
+    const showWidget = callerTool(caller, "showWidget")?
+    return [draw.partial(show: showWidget)]
+  }
+  ```
+
+  With no schemas, the function takes whatever the caller described, and
+  suits a model, which reads that description. Code that calls it should
+  pass both schemas. The call then fails here, before anything runs, when
+  the caller's tool is not the shape the code was written for, and each
+  value the tool returns is checked against `returnsSchema`:
+
+  ```agency
+  const showWidget = callerTool(caller, "showWidget", schema(WidgetArgs), schema(boolean))?
+  ```
+
+  The comparison is exact: the same properties, types and required names.
+  A tool with one more optional argument does not match.
+
+  A caller tool works in a run the caller started: one of your tools, or
+  a chat turn. It fails in any other run.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| caller | [Caller](#caller) |  | The caller your tools node was given. |
+| name | `string` |  | The tool's name, as listed in the caller's tools. |
+| argsSchema | `any` | null | The schema of the arguments you expect the tool to take. Give it with returnsSchema or not at all. |
+| returnsSchema | `any` | null | The schema of the value you expect the tool to return. |
+
+**Returns:** `Result`
+
+**Throws:** `std::callerTool`
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L617))
 
 ### chat
 
@@ -565,7 +756,7 @@ The same as `tool(connection, "chat")` and a call of that tool with
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L425))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L657))
 
 ### connectByName
 
@@ -575,7 +766,7 @@ connectByName(
   callerName: string = "",
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect, std::connectWithScopes>
+): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools>
 ```
 
 Connect to another agent running on this machine, by its name from listAgents. Fails, and asks nothing, when no agent by that name is running.
@@ -595,11 +786,11 @@ Connect to an agent in the list on this machine, by the agent's name.
 
 **Returns:** `Result<Connection>`
 
-**Throws:** `std::connect`, `std::connectWithScopes`
+**Throws:** `std::connectWithCallerTools`, `std::connect`, `std::connectWithScopes`
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L480))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L712))
 
 ### listAgents
 
@@ -616,7 +807,7 @@ The list a model reads to choose which agent to ask. It never holds a
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L512))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L744))
 
 ### askAgent
 
@@ -668,8 +859,8 @@ The tool to give a model. `callerName` is your program's own name, as
 
 **Returns:** `Result<string>`
 
-**Throws:** `std::agents::askAgent`, `std::agentCall`, `std::connect`, `std::connectWithScopes`
+**Throws:** `std::agents::askAgent`, `std::agentCall`, `std::connectWithCallerTools`, `std::connect`, `std::connectWithScopes`
 
 **Needs:** `fileRead`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L599))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/connect.agency#L831))

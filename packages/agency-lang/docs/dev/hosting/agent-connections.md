@@ -63,6 +63,9 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/serve/agent/callerChannel.ts` | The `ParentChannel` of a served run whose caller is its parent: lines out, decisions in. |
 | `lib/serve/agent/callerPauses.ts` | The options such a run is given, where its pause is stored, and `POST /answers`. |
 | `lib/serve/agent/callerRoutes.ts` | The three routes of a caller that is a parent: scopes, decisions, answers. |
+| `lib/serve/agent/callerToolPauses.ts` | A pause that asks the caller for a tool it lends: sorting it, storing it, and the two caller-tool routes. |
+| `lib/stdlib/callerTools.ts` | The helpers behind `callerTools` and `callerTool`: describing a lent function, checking a request, building the callable. |
+| `lib/runtime/connections/checkedArgs.ts` | The check both sides make on arguments another agent sent for a function. |
 | `lib/serve/agent/keptAliveReply.ts` | The keep-alive beat, and the lines of a reply that is a stream. |
 | `lib/serve/agent/ownerPrompt.ts` | The terminal prompt behind `--interactive`. |
 | `lib/serve/agent/replies.ts` | What the handler and its chat part share to build a reply. |
@@ -71,7 +74,7 @@ feature with a different trust model: see `how-hosted-serving-works.md`.
 | `lib/serve/agent/provesName.ts` | Checking a caller's key against a held key or a held hash. |
 | `lib/cli/serveAgent.ts` | `agency listen`. |
 | `lib/serve/agent/listen.ts` | `listen`: serve a program on 127.0.0.1 and add it to the list of agents on this machine. Exported from `agency-lang/serve`. See `docs/dev/agents/agent-listening.md`. |
-| `stdlib/connect.agency` | `std::connect`: `connect`, `tool`, the `Caller` and `Connection` types, and the four effects. |
+| `stdlib/connect.agency` | `std::connect`: `connect`, `tool`, the `Caller` and `Connection` types, `callerTool`, and the six effects. |
 
 ## The `public` modifier
 
@@ -112,21 +115,33 @@ has no `public` in front.
 | Scopes | `POST /scopes` | `{ scopes }`: the scopes the connection now holds. |
 | Decision | `POST /decisions` | 204, or a 404 when no run of the connection waits for it. |
 | Answers | `POST /answers` | A stream, carrying on from where the run paused. |
+| Caller tools | `POST /caller-tools` | 204. The descriptions of the tools the caller lends. |
+| Caller tool answers | `POST /caller-tool-answers` | The same shape as Call's reply. |
 
 Every message but Connect carries the connection in two headers,
 `X-Agency-Connection` and `Authorization: Bearer <secret>`.
 
-The last three are for a caller that is the parent of the runs it starts.
+Scopes, Decision and Answers are for a caller that is the parent of the
+runs it starts.
 For such a caller the reply to Call and Chat is a stream of lines, and not
 the one JSON value above. See "Scopes" and "A caller as the parent".
+
+The last two are for a caller that lends tools. For such a caller, the
+reply to Call, Chat and Caller tool answers can be a request in place of
+a result: `{ callerTools: { call, requests } }`. See "Caller tools".
 
 **The wire format is its own type.** Two connected agents can run
 different versions of agency-lang. Every shape is stated in
 `messages.ts`, which imports no runtime type. `toWireTool` and
 `fromWireTool` copy fields by name. A field added to a runtime type does
 not reach the wire until someone adds it to `wireToolSchema` and to those
-two functions. A change to a shape raises `PROTOCOL_VERSION`, which the
-Connect reply carries as `agency`.
+two functions.
+
+`PROTOCOL_VERSION`, which the Connect reply carries as `agency`, is raised
+for a change an older agent would misread. It is not raised for a new
+route or a new optional field. Identities, scopes and caller tools were
+each added that way: an older agent answers a route it does not have with
+a 404, and the calling side reads that as "does not support this".
 
 ## Each message is a fresh run
 
@@ -642,9 +657,14 @@ ends with `result` or with `interrupted` again.
 Where a paused run is removed:
 
 - When it is answered.
-- When a ninth is stored on its connection. A connection keeps eight
-  (`PAUSED_RUN_LIMIT`), and one more takes the place of the oldest, whose
-  answer then gets the 404.
+- When one more than the limit is stored on its connection. A connection
+  keeps a hundred (`PAUSED_RUN_LIMIT`) unless the host gives
+  `pausedRunLimit` to `createAgentHandler`, `listen` or
+  `fileConnectionStore`. One more takes the place of the oldest, whose
+  answer then gets the 404. Each paused run is a file that holds a
+  checkpoint, so the limit is also a limit on disk. A refusal in place of
+  the eviction would let a caller that crashed fill its connection for
+  good, since nothing else removes its runs.
 - When the next Chat arrives on its connection, for a paused chat turn.
   See "Chat".
 - When a request finds that its connection is no longer welcome. That
@@ -1637,3 +1657,223 @@ its program as `caller.callback`. To call back, that program calls
 `connect(caller.callback, ...)`. This is an ordinary connection in the
 other direction, with its own `std::connect` on one side and its own
 policy check on the other. Nothing else is built for it.
+
+## Caller tools
+
+A caller can lend the agent functions of its own, for the length of a
+call. The guide's example: a chat app calls PixelPool, an agent that
+draws, and lends it `showWidget`, so PixelPool can put a picture in the
+right chat window.
+
+```agency
+// The calling side.
+const pixelPool = connect(address, callerTools: [showWidget.partial(chatId: currentChat)])?
+
+// The serving side.
+public node tools(caller: Caller) {
+  const showWidget = callerTool(caller, "showWidget")?
+  return [draw.partial(show: showWidget)]
+}
+```
+
+This is the opposite direction from everything above. The agent's code
+calls a function that runs in the caller's program.
+
+### The round trip
+
+```
+POST /caller-tools          { tools: [ a tool's description + `returns` ] }      →  204
+POST /call/draw             { args }
+                            →  { callerTools: { call, requests: [{ id, tool, args }] } }
+POST /caller-tool-answers   { call, answers: [{ id, result }] }
+                            →  the next request, or { success: true, value }
+```
+
+1. `connect` posts the descriptions after Connect and before List, so
+   the agent's `tools` node already has `caller.tools` when it runs.
+2. The caller calls `draw`. The agent's code calls `show(...)`, which is
+   a function `callerTool` built. Its body is `_callCallerTool` in
+   `stdlib/connect.agency`:
+
+   ```agency
+   const answer = raise std::callerTool("Ask the caller to run ${toolName}?", {
+     tool: toolName,
+     args: args
+   })
+   return _callerToolResult(toolName, returns, answer)
+   ```
+
+3. Nobody on the agent's side answers that raise, so the run pauses, as
+   it does for any interrupt nobody settled. `pausedCalls.ts` sees the
+   effect, stores the pause beside the connection, and ends the reply
+   with the request.
+4. The caller runs its function and posts the result. The agent takes
+   the stored pause and resumes it with
+   `approve({ ok: true, value })`, so `raise` returns the result.
+5. The reply to that post is the next request, or the tool's value.
+
+A `result` is `{ ok: true, value }` or `{ ok: false, error, rejected }`.
+
+### Key decisions
+
+- **The proxy is plain Agency code, and the pause is an ordinary
+  interrupt.** No interrupt is raised from TypeScript. Agency's own
+  interrupts are the tested path, and this feature adds nothing to how a
+  run pauses or resumes.
+- **The serving policy decides, by the ordinary rules.** A handler or a
+  rule that approves `std::callerTool` answers in the caller's place.
+  The raise then returns `true`, which is not a result, and
+  `_callerToolResult` returns a failure that names the fix:
+  `{ "std::callerTool": [{ "action": "propagate" }] }`. The matcher tries
+  a rule for the effect before a `"*"` rule, so that rule works beside
+  an approve-all. A policy with no `"*"` rule needs nothing. A rejection
+  is a rejection, and the caller is not asked.
+- **A pause is recognised by its effect, and only when this program's
+  own code raised it.** `sortPause` sends an interrupt to the caller
+  when its effect is `std::callerTool`, its run serves a tool or a chat
+  turn of a connection that registered tools, and it has neither of two
+  marks:
+  - `from`: another agent raised it, or an agent a child process called.
+  - `fromChildProcess`: a child process this program started handed it
+    back. A child's own raise has no `from` (`sourceOfChildInterrupt`
+    returns none for it), so it would read as the program's own.
+    `surfacedFromChildProcess` in `lib/runtime/ipc.ts` writes this mark
+    on every copy it makes, last, so the child cannot leave it off.
+    Policy rules read `from` and not this mark.
+
+  Sending either on would let that program run the caller's tools, which
+  the caller lent to this program only. An agent that runs model-written
+  code in a child process would hand that code every function its
+  callers lend. Both go to the owner like any other interrupt. Lending a
+  tool to a child process on purpose is not built.
+- **The name is checked on the serving side, and everything is checked
+  again on the calling side.** A program can raise `std::callerTool` by
+  hand with any name. A name the connection did not register is answered
+  at once with a failure, and nothing is sent. The calling side then
+  looks the name up among the functions it holds for that connection and
+  checks the arguments with `checkedArgs`, which is the check the
+  serving side makes on a tool it offers. A bound argument cannot be
+  set.
+- **The functions never leave the caller.** They are kept on the run's
+  held connection (`HeldConnection.callerTools`), and a `Connection`
+  value has none. In a checkpoint each is a function reference, so
+  `restoreState` runs the held connections through `reviveNative`.
+  Before caller tools nothing in that list needed reviving. A reference
+  the reviver cannot rebuild is not run: `_callerToolFor` takes only a
+  function the runtime built.
+- **The caller's loop is Agency code.** `_callAgentTool` runs each
+  round's requests in a `fork` with `shared: true`, then posts the
+  answers. So a lent function that raises an interrupt pauses the
+  caller's run in the ordinary way, and a resume carries on inside the
+  same round. The step counters keep a finished round from running
+  again.
+- **A lent function runs in a `thread {}` of its own.** A fork's branch
+  starts with a copy of the caller's conversation. The other agent
+  picks which function runs and with what arguments, so an `llm()` call
+  inside the function must not see that conversation.
+- **A lent function shares the caller's globals** (`shared: true`). A
+  fork's branch otherwise gets a copy, and what the function wrote would
+  be gone when the call returned.
+- **The owner is asked first.** One pause can hold a request for the
+  caller and an interrupt of the agent's own. `askCaller` asks the owner
+  about the others by the rules for any pause, while the caller's
+  request stays open. It then stores the pause with the owner's answers
+  (`settled`) and replies with the caller's requests. So one party at a
+  time changes the stored pause, and a chat turn the owner rejects is
+  dropped before the caller runs anything for it.
+- **A run that waits on its caller is a stored paused run,** in the same
+  folder as a parent's. `StoredPausedRun.callerTools` marks it, and each
+  kind has its own route: `/answers` never takes one of these, and
+  `/caller-tool-answers` never takes a parent's.
+- **Answers are checked before the run is taken.** They must name the
+  call's id and each waiting request exactly once. Answers that cannot
+  be used get a 400 or a 404 and leave the run stored.
+- **A connection has caller tools or the `parent` scope, never both.**
+  A parent's pause goes to the caller as interrupts, and a caller-tool
+  pause as requests. One pause cannot yet hold both. `/caller-tools`
+  refuses a connection that holds the scope, `/scopes` grants nothing to
+  one that lends tools, and `connect` refuses both arguments together.
+  The store checks too, in `saveScopes` and `saveCallerTools`, where the
+  read and the write are one step. A scope request can wait on the owner
+  for a long time, and a caller could register tools meanwhile. The
+  owner's late approval then grants nothing.
+- **Tools are registered once per connection.** A second
+  `/caller-tools` gets a 409. A paused run was offered tools built from
+  the first list.
+- **Lending raises its own effect.** `connect` with `callerTools` raises
+  `std::connectWithCallerTools`, which pins the address, the groups and
+  the names. A rule saved for a plain connect does not approve it.
+- **Every def now has a return schema, exported or not.** A lent
+  function can be private, and its description carries `returns`. This
+  changed the generated code of every file with a private def that
+  declares a return type, so a checkpoint paused in such a file before
+  the change does not resume after it. See
+  `docs/dev/runtime/checkpoint-code-fingerprints.md`.
+
+### `callerTool` with schemas
+
+`callerTool(caller, name)` builds a callable from whatever the caller
+described. That suits a model, which reads the description.
+`callerTool(caller, name, schema(Args), schema(Returns))` is for code. It
+fails unless the caller's `inputSchema` and `returns` are the given
+shapes, and `_callerToolResult` checks each returned value against the
+return schema. `sameSchema` compares two JSON Schemas after dropping
+descriptions, the dialect line, key order, a yes-or-no
+`additionalProperties`, and `default`. It is an exact match and not
+subtyping.
+
+`default` is dropped because the two kinds of schema write an optional
+value differently. `schema(T)` writes `"default": null` on an optional
+property, and a function's schema writes none for an optional argument.
+Kept, no type could match a function that has one. A function
+`def counted(key: string, times: number = 1)` matches
+`{ key: string; times?: number }`.
+
+### Limits
+
+| Limit | Value | Where |
+| --- | --- | --- |
+| Tools one connection registers | 64 | `CALLER_TOOLS_MAX` |
+| One tool's description, as JSON | 16,384 characters | `CALLER_TOOL_MAX_CHARS` |
+| Requests in one reply | 64 | `CALLER_TOOL_BATCH_MAX` |
+| Requests in one call | 1,000 | `CALLER_TOOL_CALL_MAX` |
+| One round's answers, as JSON | 8 MB | `CALLER_TOOL_ANSWERS_MAX_BYTES` |
+
+A request past a limit is answered with a failure on the serving side.
+
+The calling side counts too. It checks before each round runs, so the
+round that would pass 1,000 runs no function, and the call fails.
+
+The answers of a round go in one request, and the listener takes 10 MB
+(`MAX_BODY_BYTES`). It closes the connection on more, which the calling
+side would read as an agent it cannot reach. So `answersThatFit` replaces
+the largest values with a failure, "The tool returned a value that is too
+large to send.", until the round is under 8 MB. The function has run by
+then. The serving run carries on with a failure its code can read.
+
+### Subtleties
+
+- **The descriptions are the caller's text.** `caller.tools` goes to the
+  agent's program, and from there often to a model. A caller can write
+  anything in a description.
+- **`Caller` is a value the program can change.** `callerTool` reads
+  `caller.tools`, so a program can build a callable for a name the
+  caller never sent. That gains nothing: the serving side sends a
+  request only for a name the stored connection registered.
+- **A failure must not be passed to `_callerToolAnswer`.** A failure
+  given to a function as an argument skips that function's call. So
+  `runCallerTool` answers a failure itself, with `_callerToolRefused`.
+- **A rejected interrupt in a lent function sends one fixed sentence.**
+  The rejection's own message can name what was rejected.
+- **A chat turn that waits on its caller is not saved.** The next Chat
+  on the connection removes it, as it removes any paused chat turn, and
+  the late answer gets a 404.
+- **A caller that never answers leaves its paused run stored,** until a
+  newer one takes its place or the connection is refused.
+- **Nothing is sent twice.** When the reply to an answer is lost, the
+  call fails. The agent's run may have carried on.
+
+`tests/agency-js/connection-caller-tools` serves one program over HTTP
+and calls it from another.
+`lib/serve/agent/agentCallerTools.integration.test.ts` plays the caller
+by hand, for the refusals.

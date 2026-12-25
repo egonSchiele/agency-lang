@@ -347,6 +347,7 @@ export const displayImage = __AgencyFunction.create({
     schema: z.object({"path": __paramSchema(z.string(), "The image file to show", null, false), })
   },
   exported: false,
+  returnSchema: () => z.null(),
   markers: {
     expected: true
   }
@@ -558,6 +559,7 @@ export const openUrl = __AgencyFunction.create({
     schema: z.object({"url": z.string(), })
   },
   exported: false,
+  returnSchema: () => z.null(),
   markers: {
     expected: true
   }
@@ -717,6 +719,7 @@ export const note = __AgencyFunction.create({
     schema: z.object({"text": z.string(), })
   },
   exported: false,
+  returnSchema: () => z.string(),
   markers: {
     expected: true
   }

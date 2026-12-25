@@ -5,6 +5,7 @@
 import type { AgencyFunction } from "../runtime/agencyFunction.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
 import { createTool } from "../runtime/createdTool.js";
+import { describedCallerTools, lentFunctions } from "./callerTools.js";
 import { hasScope, type HeldConnection } from "../runtime/connections/heldConnections.js";
 import { canRunRemote, runRemote } from "../runtime/connections/remoteRun.js";
 import {
@@ -56,8 +57,11 @@ export async function _connect(
   callback: string,
   allowHttp: boolean = false,
   groups: string[] = [],
+  callerTools: unknown[] = [],
+  maxNameLength: number = Number.MAX_SAFE_INTEGER,
 ): Promise<Connection> {
   const run = currentRun();
+  const lent = lentFunctions(callerTools, maxNameLength);
   const opened = await openConnection(depsOf(run), {
     address,
     name,
@@ -65,12 +69,24 @@ export async function _connect(
     callback,
     allowHttp,
     groups,
+    callerTools: describedCallerTools(lent),
   });
   if (!opened.success) {
     throw new Error(opened.error);
   }
-  run.ctx.heldConnections.push(opened.held);
+  // The functions stay here. The other agent was sent their descriptions.
+  const held = lent.length > 0 ? { ...opened.held, callerTools: lent } : opened.held;
+  run.ctx.heldConnections.push(held);
   return opened.connection;
+}
+
+/** The names of the functions `connect` was given as `callerTools`, for
+ *  its interrupt. Throws the one-sentence reason when the list cannot be
+ *  lent, so nobody is asked to approve a connect that would then fail. */
+export function _callerToolNames(callerTools: unknown[], maxNameLength: number): string[] {
+  const lent = lentFunctions(callerTools, maxNameLength);
+  describedCallerTools(lent);
+  return lent.map((tool) => tool.name);
 }
 
 /** Asks the other agent for scopes on a connection just made, and returns

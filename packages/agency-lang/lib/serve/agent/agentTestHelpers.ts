@@ -13,6 +13,7 @@ import {
   fileConnectionStore,
   type ConnectionCredentials,
   type ConnectionStore,
+  type ConnectionStoreOptions,
 } from "./connectionStore.js";
 import { loadCompiledModule } from "../loadCompiledModule.js";
 import {
@@ -140,9 +141,9 @@ type StreamExtras = {
 
 /** A store in memory. Two agents given the same one stand for one server
  *  before and after a restart. */
-export function memoryStore(): ConnectionStore {
+export function memoryStore(options: ConnectionStoreOptions = {}): ConnectionStore {
   const host = memoryHost({ variables: { AGENCY_HOME: "/home/me/.agency" }, files: {} });
-  return fileConnectionStore(host);
+  return fileConnectionStore(host, options);
 }
 
 type AgentOptions = {

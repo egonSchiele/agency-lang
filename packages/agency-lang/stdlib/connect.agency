@@ -3,6 +3,7 @@ import { MAX_TOOL_NAME_LEN } from "std::skills"
 import {
   _addressProblem,
   _avatar,
+  _callerToolNames,
   _checkConnection,
   _connect,
   _heldAddress,
@@ -11,6 +12,17 @@ import {
   _sendAgentCall,
   _tool,
  } from "agency-lang/stdlib-lib/connect.js"
+import {
+  _answerCallerTools,
+  _callerTool,
+  _callerToolAnswer,
+  _callerToolFor,
+  _callerToolRefused,
+  _callerToolResult,
+  _checkCallerToolCount,
+  _lendsCallerTools,
+  _startCallerToolCall,
+ } from "agency-lang/stdlib-lib/callerTools.js"
 import { _listEntry, _listedAgent, _servingAgents } from "agency-lang/stdlib-lib/agentList.js"
 
 /** @module
@@ -111,10 +123,29 @@ export type Caller = {
   sameUser: boolean;
   address: string;
   callback: string | null;
-  connection: string
+  connection: string;
+  tools: CallerTool[]
 }
 
-// None of these four effects is in an effect set: a rule that approves a
+/** One caller tool, as the caller described it: a function the caller
+  lends this agent for the length of a call. `inputSchema` is the JSON
+  Schema of its arguments. `returns` is the JSON Schema of what it
+  returns, or null when the caller did not say.
+
+  The caller wrote every field, the description included. Read them as
+  you read any text from another agent. Get something you can call with
+  `callerTool`. */
+export type CallerTool = {
+  name: string;
+  description: string;
+  inputSchema: any;
+  params: any[];
+  destructive: boolean;
+  idempotent: boolean;
+  returns: any
+}
+
+// None of these six effects is in an effect set: a rule that approves a
 // group of ordinary effects must not approve talking to another agent.
 
 /** Raised before this program connects to another agent, when it asks
@@ -146,6 +177,48 @@ effect std::connectWithScopes {
   callback: string | null;
   scopes: string[];
   groups: string[]
+}
+
+/**
+  Raised in place of `std::connect` when the program lends the other
+  agent caller tools. `callerTools` are the names of the functions it
+  lends. The other agent can ask this program to run one, with arguments
+  the other agent picks, while it answers a call this program made.
+
+  It is an effect of its own for the reason `std::connectWithScopes` is:
+  nothing that approves a plain connect to an address approves lending
+  that agent functions. An "always approve" pins the address, the groups
+  and the names, each list whole.
+*/
+@always(address, groups, callerTools)
+effect std::connectWithCallerTools {
+  address: string;
+  name: string;
+  callback: string | null;
+  groups: string[];
+  callerTools: string[]
+}
+
+/**
+  Raised on the serving side when the program calls a caller tool. It is
+  how the call reaches the caller: nobody on this side answers it, so the
+  run pauses, and the caller is sent the tool's name and the arguments.
+  The caller runs its function and sends back the result, which is the
+  value the raise returns.
+
+  A handler or a policy rule that approves it answers in the caller's
+  place, and the call then fails, because the caller was never asked. A
+  policy with a rule that approves every effect needs this rule too:
+
+  ```json
+  { "std::callerTool": [{ "action": "propagate" }] }
+  ```
+
+  A rejection is a rejection: the caller is not asked.
+*/
+effect std::callerTool {
+  tool: string;
+  args: Record<string, any>
 }
 
 /** Raised before each call to a tool that another agent offers. */
@@ -235,7 +308,26 @@ export type Connection = {
 
   A connect with a scope or a group raises `std::connectWithScopes` in
   place of `std::connect`, so nothing that approves a plain connect to
-  an address approves one of these. */
+  an address approves one of these.
+
+  `callerTools` are functions of yours that the other agent may ask you
+  to run while it answers one of your calls:
+
+  ```agency
+  const pixelPool = connect(address, callerTools: [showWidget.partial(chatId: currentChat)])?
+  ```
+
+  The other agent is sent each function's name, description, parameters,
+  and return type. It is never sent an argument you bound with
+  `.partial(...)`, and it cannot set one. When it asks for a function,
+  that function runs here, in your program: your handlers answer its
+  interrupts, and its arguments are checked against its own types first.
+  It runs in a thread of its own, so an `llm()` call inside it does not
+  see your conversation.
+
+  A connect that lends functions raises `std::connectWithCallerTools` in
+  place of `std::connect`. It cannot also ask for a scope. An agent built
+  before caller tools refuses them, and the connect fails. */
 @capabilities(network)
 export def connect(
   address | url: string,
@@ -245,7 +337,8 @@ export def connect(
   allowHttp: boolean = false,
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect, std::connectWithScopes> {
+  callerTools: any[] = [],
+): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools> {
   """
   Connect to another Agency agent at a web address. Returns the connection and the names and descriptions of the tools that agent offers you. Fails when the address cannot be reached, is not an Agency agent, or the agent declines.
 
@@ -256,6 +349,7 @@ export def connect(
   @param allowHttp - Send the key to an http address on another machine. Only for a network that is itself private.
   @param scopes - Permissions to ask the other agent for. The only one is parent.
   @param groups - Your own labels for the agent, for your policy's rules.
+  @param callerTools - Leave this out. Only a program can lend functions.
   """
   // Before the interrupt, so nobody is asked to approve text that is not
   // an address.
@@ -268,12 +362,29 @@ export def connect(
   if (keyProblem != null) {
     return failedWith(keyProblem)
   }
+  if (callerTools.length > 0 && scopes.length > 0) {
+    return failedWith("A connection cannot both lend caller tools and ask for a scope.")
+  }
+  // Also before it: the names are what the interrupt shows.
+  const lentNames = try _callerToolNames(callerTools, MAX_TOOL_NAME_LEN)
+  if (lentNames is failure(reason)) {
+    return failedWith(reason)
+  }
   let shownCallback: string | null = null
   if (callback != "") {
     shownCallback = callback
   }
-  askToConnect(address, name, shownCallback, scopes, groups)?
-  const opened = try _connect(address, name, key, callback, allowHttp, groups)
+  askToConnect(address, name, shownCallback, scopes, groups, lentNames.value)?
+  const opened = try _connect(
+    address,
+    name,
+    key,
+    callback,
+    allowHttp,
+    groups,
+    callerTools,
+    MAX_TOOL_NAME_LEN
+  )
   if (opened is failure(reason)) {
     return failedWith(reason)
   }
@@ -289,7 +400,8 @@ export def connect(
 }
 
 /** Raises the interrupt for one connect: `std::connect` for a plain one,
-  and `std::connectWithScopes` for one that asks for a scope or gives a
+  `std::connectWithCallerTools` for one that lends functions, and
+  `std::connectWithScopes` for one that asks for a scope or gives a
   group. A plain connect's data has no `scopes` and no `groups`, as it had
   before either existed. It takes no key: the key is a secret, the data is
   shown to whoever answers, and a rejection records these arguments. */
@@ -299,7 +411,21 @@ def askToConnect(
   callback: string | null,
   scopes: string[],
   groups: string[],
-): Result<boolean> raises <std::connect, std::connectWithScopes> {
+  callerTools: string[],
+): Result<boolean> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools> {
+  if (callerTools.length > 0) {
+    return interrupt std::connectWithCallerTools(
+      "Connect to the agent at ${address}, and let it ask you to run: ${callerTools.join(", ")}?",
+      {
+        address: address,
+        name: name,
+        callback: callback,
+        groups: groups,
+        callerTools: callerTools
+      }
+    )
+    return success(true)
+  }
   if (scopes.length == 0 && groups.length == 0) {
     return interrupt std::connect("Connect to the agent at ${address}?", {
       address: address,
@@ -413,8 +539,114 @@ export def _callAgentTool(
     tool: toolName,
     args: args
   })
-  const value = try _sendAgentCall(connectionId, toolName, args)?
-  return success(value)
+  if (!_lendsCallerTools(connectionId)) {
+    const value = try _sendAgentCall(connectionId, toolName, args)?
+    return success(value)
+  }
+  // The other agent may answer with a request to run functions this
+  // program lends it. Each round runs them and sends back the results,
+  // until the other agent answers with the tool's own value.
+  let step = try _startCallerToolCall(connectionId, toolName, args)?
+  let asked = 0
+  while (!step.done) {
+    const requests = step.requests
+    asked = asked + requests.length
+    // Before the round runs: past the limit, none of it does.
+    const underLimit = try _checkCallerToolCount(connectionId, asked)?
+    // `shared: true`: a lent function reads and writes this program's
+    // globals, as it does when the program calls it.
+    const answers = fork(requests, shared: true) as request {
+      return runCallerTool(connectionId, request)
+    }
+    step = try _answerCallerTools(connectionId, step.call, answers)?
+  }
+  return success(step.value)
+}
+
+/** Runs one function the other agent asked for, and returns the answer
+  to send back. The request is checked first, and a request that fails
+  the check runs nothing. */
+def runCallerTool(connectionId: string, request: any): any {
+  const found = try _callerToolFor(connectionId, request)
+  if (found is failure(reason)) {
+    return _callerToolRefused(request.id, reason)
+  }
+  let outcome: any = null
+  // A thread of its own: a fork's branch starts with a copy of this
+  // program's conversation, and the other agent picked what to run.
+  thread {
+    outcome = try _invokeOffered(found.value.tool, found.value.args)
+  }
+  // A failure is answered here. Given to a function as an argument, it
+  // would skip that function's call.
+  if (outcome is failure(reason)) {
+    return _callerToolRefused(request.id, reason, outcome.rejected)
+  }
+  return _callerToolAnswer(request.id, outcome.value)
+}
+
+/**
+  Get one caller tool: a function the caller lends this agent for the
+  length of a call. Returns a function you can call or give to a model.
+  Calling it pauses this run, asks the caller to run its function, and
+  returns what the function returned.
+
+  ```agency
+  public node tools(caller: Caller) {
+    const showWidget = callerTool(caller, "showWidget")?
+    return [draw.partial(show: showWidget)]
+  }
+  ```
+
+  With no schemas, the function takes whatever the caller described, and
+  suits a model, which reads that description. Code that calls it should
+  pass both schemas. The call then fails here, before anything runs, when
+  the caller's tool is not the shape the code was written for, and each
+  value the tool returns is checked against `returnsSchema`:
+
+  ```agency
+  const showWidget = callerTool(caller, "showWidget", schema(WidgetArgs), schema(boolean))?
+  ```
+
+  The comparison is exact: the same properties, types and required names.
+  A tool with one more optional argument does not match.
+
+  A caller tool works in a run the caller started: one of your tools, or
+  a chat turn. It fails in any other run.
+*/
+export def callerTool(
+  caller: Caller,
+  name: string,
+  argsSchema: any = null,
+  returnsSchema: any = null,
+): Result<any> {
+  """
+  Get one caller tool by name, for an agent that serves other agents. Returns a function that asks the caller to run its tool. Fails when the caller lends no tool by that name.
+
+  @param caller - The caller your tools node was given.
+  @param name - The tool's name, as listed in the caller's tools.
+  @param argsSchema - The schema of the arguments you expect the tool to take. Give it with returnsSchema or not at all.
+  @param returnsSchema - The schema of the value you expect the tool to return.
+  """
+  const expected = { args: argsSchema, returns: returnsSchema }
+  const made = try _callerTool(caller, name, expected, _callCallerTool)?
+  return success(made)
+}
+
+/** @hidden */
+export def _callCallerTool(
+  toolName: string,
+  returns: any,
+  args: Record<string, any> = {},
+): Result raises <std::callerTool> {
+  // Nobody on this side answers this, so the run pauses, and the agent
+  // server sends the request to the caller. The value is the caller's
+  // result. See "Caller tools" in docs/dev/hosting/agent-connections.md.
+  const answer = raise std::callerTool("Ask the caller to run ${toolName}?", {
+    tool: toolName,
+    args: args
+  })
+  return _callerToolResult(toolName, returns, answer)
 }
 
 // ---- Agents on this machine ----
@@ -454,7 +686,7 @@ def connectTo(
   callerName: string,
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect, std::connectWithScopes> {
+): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools> {
   const connected = connect(
     entry.address,
     name: callerName,
@@ -482,7 +714,7 @@ export def connectByName(
   callerName: string = "",
   scopes: string[] = [],
   groups: string[] = [],
-): Result<Connection> raises <std::connect, std::connectWithScopes> {
+): Result<Connection> raises <std::connect, std::connectWithScopes, std::connectWithCallerTools> {
   """
   Connect to another agent running on this machine, by its name from listAgents. Fails, and asks nothing, when no agent by that name is running.
 

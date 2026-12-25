@@ -97,8 +97,10 @@ export function createScopeRequests(config: ScopeRequestsConfig): ScopeRequests 
     requested: Scope[];
     scopes: Scope[];
   }): Promise<AgentReply> {
-    const { connection, requested, scopes } = request;
-    await store.saveScopes(connection.id, scopes);
+    const { connection, requested } = request;
+    // What the store kept: none, when the caller registered caller tools
+    // while this request waited on the owner.
+    const scopes = await store.saveScopes(connection.id, request.scopes);
     const who = callerLabel(connection.caller);
     logger.info(
       `${who} asked for [${requested.join(", ")}] and was granted [${scopes.join(", ")}]`,
@@ -159,6 +161,13 @@ export function createScopeRequests(config: ScopeRequestsConfig): ScopeRequests 
       // Before any rule or person sees it: a name nobody proved is not
       // an identity to hand the agent to.
       logger.info(`${callerLabel(caller)} asked for scopes, and has proved no name`);
+      return reply(200, NO_SCOPES);
+    }
+    if (connection.callerTools.length > 0) {
+      // A caller that is the parent of its runs answers their interrupts,
+      // and one that lends tools is asked to run them. A pause cannot yet
+      // hold both, so a connection has one or the other.
+      logger.info(`${callerLabel(caller)} asked for scopes, and lends caller tools`);
       return reply(200, NO_SCOPES);
     }
     const requested = knownScopes(parsed.data.scopes);

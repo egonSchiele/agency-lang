@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { memoryHost } from "../../host/memoryHost.js";
 import { FakeClock } from "../../runtime/clock.js";
-import { fileConnectionStore, isConnectionId } from "./connectionStore.js";
+import { PAUSED_RUN_LIMIT, fileConnectionStore, isConnectionId } from "./connectionStore.js";
 import type { Caller } from "../../runtime/connections/messages.js";
 
 const HOME = "/home/me/.agency";
@@ -104,6 +104,44 @@ describe("the connection store", () => {
       expect((await store.open(made.id, made.secret))?.scopes).toEqual([]);
     });
 
+    it("reads a connection stored before caller tools existed as lending none", async () => {
+      const { host, store } = setup();
+      const made = await store.create(perry, "key-hash");
+      const root = await host.files.root(`${HOME}/connections/${made.id}`);
+      const stored = JSON.parse(await host.files.readText(root, "connection.json"));
+      delete stored.callerTools;
+      await host.files.writeText(root, "connection.json", JSON.stringify(stored));
+      expect((await store.open(made.id, made.secret))?.callerTools).toEqual([]);
+    });
+
+    it("keeps the caller tools a connection registers, once", async () => {
+      const { store } = setup();
+      const made = await store.create(perry, "key-hash");
+      const tool = (name: string) => ({
+        name,
+        description: "",
+        inputSchema: { type: "object" as const },
+        params: [],
+        destructive: false,
+        idempotent: false,
+        returns: null,
+      });
+      expect(await store.saveCallerTools(made.id, [tool("lookup")])).toBe("saved");
+      expect(await store.saveCallerTools(made.id, [tool("other")])).toBe("alreadyRegistered");
+      // A connection has caller tools or a scope, never both, whichever
+      // of the two is asked for second.
+      expect(await store.saveScopes(made.id, ["parent"])).toEqual([]);
+      const scoped = await store.create(stranger, null);
+      expect(await store.saveScopes(scoped.id, ["parent"])).toEqual(["parent"]);
+      expect(await store.saveCallerTools(scoped.id, [tool("lookup")])).toBe("holdsScope");
+      expect((await store.open(scoped.id, scoped.secret))?.callerTools).toEqual([]);
+      const opened = await store.open(made.id, made.secret);
+      expect(opened?.callerTools.map((each) => each.name)).toEqual(["lookup"]);
+      // Saving the conversation keeps them.
+      await store.saveMessages(made.id, [{ role: "user", content: "hi" }]);
+      expect((await store.open(made.id, made.secret))?.callerTools).toHaveLength(1);
+    });
+
     it("replaces the scopes, and leaves the conversation as it was", async () => {
       const { store } = setup();
       const made = await store.create(perry, "key-hash");
@@ -189,16 +227,47 @@ describe("the connection store", () => {
       expect(await store.countPausedRuns(made.id)).toBe(1);
     });
 
-    it("keeps eight, and a ninth takes the place of the oldest", async () => {
-      const { store } = setup();
+    it("keeps as many as its limit, and one more takes the place of the oldest", async () => {
+      const host = memoryHost({ variables: { AGENCY_HOME: HOME }, files: {} });
+      const store = fileConnectionStore(host, { pausedRunLimit: 3 });
       const made = await store.create(perry, "key-hash");
-      for (let index = 1; index <= 9; index++) {
+      for (let index = 1; index <= 4; index++) {
         await store.savePausedRun(made.id, pausedRun(`int-${index}`, index * 10));
       }
-      expect(await store.countPausedRuns(made.id)).toBe(8);
+      expect(await store.countPausedRuns(made.id)).toBe(3);
       expect(await store.readPausedRun(made.id, "int-1")).toBeNull();
       expect(await store.readPausedRun(made.id, "int-2")).not.toBeNull();
-      expect(await store.readPausedRun(made.id, "int-9")).not.toBeNull();
+      expect(await store.readPausedRun(made.id, "int-4")).not.toBeNull();
+    });
+
+    it("keeps a hundred when no limit is given", async () => {
+      const { store } = setup();
+      const made = await store.create(perry, "key-hash");
+      for (let index = 1; index <= PAUSED_RUN_LIMIT + 1; index++) {
+        await store.savePausedRun(made.id, pausedRun(`int-${index}`, index * 10));
+      }
+      expect(PAUSED_RUN_LIMIT).toBe(100);
+      expect(await store.countPausedRuns(made.id)).toBe(100);
+      expect(await store.readPausedRun(made.id, "int-1")).toBeNull();
+    });
+
+    it("refuses a limit that is not a whole number of at least 1", () => {
+      const host = memoryHost({ variables: { AGENCY_HOME: HOME }, files: {} });
+      expect(() => fileConnectionStore(host, { pausedRunLimit: 0 })).toThrow(/pausedRunLimit/);
+      expect(() => fileConnectionStore(host, { pausedRunLimit: 1.5 })).toThrow(/pausedRunLimit/);
+    });
+
+    it("keeps what a run that waits on caller tools needs to resume", async () => {
+      const { store } = setup();
+      const made = await store.create(perry, "key-hash");
+      const callerTools = {
+        call: "call-1",
+        requests: ["int-1"],
+        settled: { "int-2": { type: "approve" as const } },
+        asked: 1,
+      };
+      await store.savePausedRun(made.id, { ...pausedRun("int-1", 10), callerTools });
+      expect((await store.takePausedRun(made.id, "int-1"))?.callerTools).toEqual(callerTools);
     });
 
     it("removes a connection's paused chat turn, or every paused run", async () => {

@@ -95,3 +95,21 @@ describe("heldConnectionSchema", () => {
     expect(heldConnectionSchema.parse(saved)).toEqual(saved);
   });
 });
+
+describe("the functions a connection lends", () => {
+  // In a checkpoint each is a function reference, which the reviver
+  // checks. The schema only lets the list through.
+  const lent = [{ name: "lookup" }] as unknown as HeldConnection["callerTools"];
+
+  it("are kept by the schema, a copy, and a merge", () => {
+    const held = { ...one, callerTools: lent };
+    expect(heldConnectionSchema.parse(held).callerTools).toEqual(lent);
+    const [merged] = mergeHeldConnections([], [held]);
+    expect(merged.callerTools).toEqual(lent);
+    expect(merged.callerTools).not.toBe(lent);
+  });
+
+  it("are left out of a connection that lends none", () => {
+    expect("callerTools" in mergeHeldConnections([], [one])[0]).toBe(false);
+  });
+});

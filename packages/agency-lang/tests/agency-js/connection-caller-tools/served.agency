@@ -1,0 +1,210 @@
+// The serving side: an agent whose tools use functions its caller lends.
+// test.js serves it with createAgentHandler. A call of a caller tool
+// pauses this run, and the caller runs its function and sends the result.
+import { Caller, callerTool } from "std::connect"
+
+effect app::confirm { what: string }
+
+type LookupArgs = {
+  key: string
+}
+
+type WrongArgs = {
+  key: number
+}
+
+type CountedArgs = {
+  key: string;
+  times?: number
+}
+
+type CountedNullable = {
+  key: string;
+  times: number | null
+}
+
+/** Imported by agent.agency, so that the test runner compiles this file
+ *  with that one. */
+export def servedProgramName(): string {
+  return "served"
+}
+
+// Two calls, the second with what the first returned.
+def twoSteps(lookup: (key: string) => any, key: string) {
+  """
+  Look a key up, then look up what that returned.
+  """
+  const first = lookup(key: key)?
+  const second = lookup(key: "${first}")?
+  return "${first} then ${second}"
+}
+
+// Three calls at once: one pause, three requests.
+def atOnce(lookup: (key: string) => any) {
+  """
+  Look three keys up at once.
+  """
+  const found = fork(["a", "b", "c"]) as key {
+    return lookup(key: key)
+  }
+  let line = ""
+  for (each in found) {
+    if (each is failure(reason)) {
+      line = "${line}[failed: ${reason}]"
+    } else {
+      line = "${line}[${each.value}]"
+    }
+  }
+  return line
+}
+
+// Reports a failure of the caller's function as text.
+def tryOnce(lookup: (key: string) => any, key: string) {
+  """
+  Look one key up, and say how that went.
+  """
+  const found = lookup(key: key)
+  if (found is failure(reason)) {
+    return "failed: ${reason}"
+  }
+  return "found ${found.value}"
+}
+
+def confirm(what: string) {
+  raise app::confirm("May I ${what}?", { what: what })
+  return "confirmed"
+}
+
+// One pause with a request for the caller and a question for the owner.
+def mixed(lookup: (key: string) => any) {
+  """
+  Look a key up while asking this agent's owner a question.
+  """
+  const both = fork(["lookup", "confirm"]) as which {
+    if (which == "lookup") {
+      return lookup(key: "a")
+    }
+    return success(confirm("carry on"))
+  }
+  let line = ""
+  for (each in both) {
+    if (each is failure(reason)) {
+      line = "${line}[failed]"
+    } else {
+      line = "${line}[${each.value}]"
+    }
+  }
+  return line
+}
+
+// Raises the effect itself, for a tool the caller never lent.
+def forged() {
+  """
+  Ask the caller for a tool it does not lend.
+  """
+  const answer = raise std::callerTool("Ask the caller to run secrets?", {
+    tool: "secrets",
+    args: {}
+  })
+  return answer
+}
+
+// Raises the effect itself, to set an argument the caller bound.
+def forgedArgs() {
+  """
+  Ask the caller for its tool, with an argument the caller bound.
+  """
+  const answer = raise std::callerTool("Ask the caller to run lookup?", {
+    tool: "lookup",
+    args: { key: "a", prefix: "mine" }
+  })
+  return answer
+}
+
+// Asks for 64 tools at once, again and again, until one is refused.
+def untilRefused(lookup: (key: string) => any) {
+  """
+  Look keys up until a lookup fails.
+  """
+  let keys: string[] = []
+  for (index in range(64)) {
+    keys.push("k${index}")
+  }
+  let rounds = 0
+  while (rounds < 100) {
+    rounds = rounds + 1
+    const found = fork(keys) as key {
+      return lookup(key: key)
+    }
+    for (each in found) {
+      if (each is failure(reason)) {
+        return "stopped in round ${rounds}: ${reason}"
+      }
+    }
+  }
+  return "never refused"
+}
+
+def describeTools(names: string[]) {
+  """
+  List the caller tools this agent was told about.
+  """
+  return names.join(", ")
+}
+
+def plain() {
+  """
+  Return a fixed line.
+  """
+  return "plain"
+}
+
+public node tools(caller: Caller) {
+  let names: string[] = []
+  for (each in caller.tools) {
+    names.push(each.name)
+  }
+  let offered: any[] = [plain, forged, forgedArgs, describeTools.partial(names: names)]
+  const lookup = callerTool(caller, "lookup")
+  if (lookup is success(lookupTool)) {
+    offered.push(twoSteps.partial(lookup: lookupTool))
+    offered.push(atOnce.partial(lookup: lookupTool))
+    offered.push(tryOnce.partial(lookup: lookupTool))
+    offered.push(mixed.partial(lookup: lookupTool))
+    offered.push(untilRefused.partial(lookup: lookupTool))
+  }
+  // The checked form: the same tool, with the shape this code expects.
+  const checked = callerTool(caller, "lookup", schema(LookupArgs), schema(string))
+  if (checked is success(checkedTool)) {
+    offered.push(tryOnce.partial(lookup: checkedTool).rename("checkedOnce"))
+  }
+  // A function with an optional argument, against two ways to write it.
+  let shapes: string[] = []
+  const optional = callerTool(caller, "counted", schema(CountedArgs), schema(string))
+  if (optional is failure(reason)) {
+    shapes.push("optional: ${reason}")
+  } else {
+    shapes.push("optional: matches")
+  }
+  const nullable = callerTool(caller, "counted", schema(CountedNullable), schema(string))
+  if (nullable is failure(reason)) {
+    shapes.push("nullable: ${reason}")
+  } else {
+    shapes.push("nullable: matches")
+  }
+  offered.push(describeTools.partial(names: shapes).rename("countedShape"))
+  const wrong = callerTool(caller, "lookup", schema(WrongArgs), schema(string))
+  if (wrong is failure(reason)) {
+    offered.push(describeTools.partial(names: [reason]).rename("wrongShape"))
+  }
+  return offered
+}
+
+// A chat turn that uses a caller tool before it answers.
+public node chat(caller: Caller, message: string) {
+  const lookup = callerTool(caller, "lookup")
+  if (lookup is success(lookupTool)) {
+    return "You said ${message}. ${tryOnce(lookupTool, message)}."
+  }
+  return "This caller lends no lookup."
+}

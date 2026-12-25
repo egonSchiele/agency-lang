@@ -172,6 +172,8 @@ const TOUCHES_NOTHING: Record<string, string[]> = {
     "resolveCwd",
     "exit",
   ],
+  "caller tools on the serving side: they build a function from the caller's description and raise an interrupt, and the agent server does the sending":
+    ["callerTool", "_callCallerTool"],
   "run state and conversation threads, which live in memory": [
     "getGeneratedTools",
     "learnedTools",

@@ -2201,18 +2201,19 @@ export class TypeScriptBuilder {
 
   /**
    * A thunk for the zod schema of the value a call to `node` returns, or
-   * null when there is none to give: the def is not exported (only an
-   * exported def can be a workflow tool), declares no return type, or its
-   * type holds a function or a `regex` anywhere, which JSON Schema cannot
+   * null when there is none to give: the def declares no return type, or
+   * its type holds a function or a `regex` anywhere, which JSON Schema cannot
    * express, directly or through an alias. A `Result<T>`, written directly
    * or through an alias, gives `T`'s schema: a caller reads the value, and
    * a workflow step's reference goes through `.value`, as `describe`'s
    * `returnsResult` says. A thunk, so no schema is built when the module
-   * loads, only when `catalog` asks; by then every alias const exists.
+   * loads, only when something asks; by then every alias const exists.
+   * Two things ask: the workflow `catalog`, for exported defs, and
+   * `connect`, for any def a program lends as a caller tool.
    */
   private returnSchemaFor(node: FunctionDefinition): TsNode | null {
     const declared = node.returnType ?? null;
-    if (declared === null || !node.exported) {
+    if (declared === null) {
       return null;
     }
     const aliases = this.scopes.visibleTypeAliasesFull();

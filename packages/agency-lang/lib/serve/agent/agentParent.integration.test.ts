@@ -858,8 +858,8 @@ describe("a served run with its caller as parent", () => {
       expect(await store.countPausedRuns(perry.id)).toBe(0);
     });
 
-    it("takes the place of the oldest when a ninth is stored", async () => {
-      const store = memoryStore();
+    it("takes the place of the oldest when one more than the limit is stored", async () => {
+      const store = memoryStore({ pausedRunLimit: 8 });
       const agent = await serve({ store });
       const perry = await parentOn(agent);
       const paused: any[][] = [];

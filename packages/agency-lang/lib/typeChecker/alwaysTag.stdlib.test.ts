@@ -102,6 +102,13 @@ const EXPECTED: Record<string, string[]> = {
   // must not cover a later one that asks for more, or that labels the
   // agent into a group a `from.group` rule approves.
   "std::connectWithScopes": ["address", "scopes", "groups"],
+  // A connect that lends functions. Pins the agent, the groups, and the
+  // names of the functions, each list whole: an answer for one connect
+  // must not cover a later one that lends another function.
+  "std::connectWithCallerTools": ["address", "groups", "callerTools"],
+  // Pins nothing: approving it answers in the caller's place, which
+  // fails the call. The rule for it is "propagate".
+  "std::callerTool": [],
   // Pins the agent and the tool. The arguments are not pinned, so one
   // answer covers every call of that tool on that agent.
   "std::agentCall": ["address", "tool"],

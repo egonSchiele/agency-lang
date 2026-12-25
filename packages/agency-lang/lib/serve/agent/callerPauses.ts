@@ -265,7 +265,9 @@ export function createCallerAnswers(config: CallerAnswersConfig): CallerAnswers 
     // Read before it is taken: answers that cannot be used must leave
     // the run stored for ones that can.
     const stored = await named(connection.id, answers);
-    if (stored === null) {
+    // A run that waits on its caller's tools is answered on a route of
+    // its own, with results and never with approvals.
+    if (stored === null || stored.callerTools !== undefined) {
       return reply(404, NOT_WAITING);
     }
     const problem = answersProblem(stored.interrupts, answers);

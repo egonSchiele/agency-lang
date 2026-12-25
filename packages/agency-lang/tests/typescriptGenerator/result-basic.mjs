@@ -325,7 +325,8 @@ export const checkAge = __AgencyFunction.create({
     description: "No description provided.",
     schema: z.object({"age": z.number(), })
   },
-  exported: false
+  exported: false,
+  returnSchema: () => z.any()
 }, __toolRegistry);
 export const __publicNodes = [];
 export default graph

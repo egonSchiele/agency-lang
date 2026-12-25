@@ -869,10 +869,14 @@ export function sourceOfChildInterrupt(
 
 /** An interrupt a paused child process handed back, as this run surfaces
  *  it: a copy, whose `from` is what `sourceOfChildInterrupt` allows a child
- *  process to say. One with no `from` is copied as it is. */
+ *  process to say. One with no `from` gets none.
+ *
+ *  Every copy is marked `fromChildProcess`. The mark is written last, so
+ *  nothing the child sent can change it. */
 export function surfacedFromChildProcess(sent: SerializedInterrupt): Interrupt {
   const from = sourceOfChildInterrupt(undefined, sent.from);
-  return from === undefined ? { ...sent } : { ...sent, from };
+  const copy: Interrupt = from === undefined ? { ...sent } : { ...sent, from };
+  return { ...copy, fromChildProcess: true };
 }
 
 /** A child's interrupt as this run's handler chain is handed it. */

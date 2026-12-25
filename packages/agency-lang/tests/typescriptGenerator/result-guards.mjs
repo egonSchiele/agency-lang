@@ -336,7 +336,8 @@ export const checkValue = __AgencyFunction.create({
     description: "No description provided.",
     schema: z.object({"r": z.union([z.object({ __type: z.literal("resultType"), success: z.literal(true), value: z.any() }), z.object({ __type: z.literal("resultType"), success: z.literal(false), error: z.string(), data: z.record(z.any()) })]), })
   },
-  exported: false
+  exported: false,
+  returnSchema: () => z.string()
 }, __toolRegistry);
 export const __publicNodes = [];
 export default graph

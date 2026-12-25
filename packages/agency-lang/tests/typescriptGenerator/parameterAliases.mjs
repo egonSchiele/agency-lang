@@ -332,7 +332,8 @@ export const fetchLike = __AgencyFunction.create({
     description: "No description provided.",
     schema: z.object({"baseUrl": z.string(), "path": __paramSchema(z.string(), null, "\"\"", true), })
   },
-  exported: false
+  exported: false,
+  returnSchema: () => z.string()
 }, __toolRegistry);
 export const __publicNodes = [];
 export default graph

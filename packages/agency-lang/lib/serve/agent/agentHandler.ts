@@ -5,13 +5,12 @@
 // (`callerPauses.ts`). A failure a tool returns is sent as written, and an
 // exception a tool's body threw is such a failure. See
 // docs/dev/hosting/agent-connections.md.
-import type { z } from "zod";
 import type { AgencyFunction } from "../../runtime/agencyFunction.js";
 import type { InvocationOptions } from "../../runtime/invocationOptions.js";
 import type { ServedInvocationOutcome } from "../../runtime/invocationUsage.js";
 import { checkPolicyExplicit, type Policy, type PolicyDirs } from "../../runtime/policy.js";
 import { isFailure, isSuccess } from "../../runtime/result.js";
-import { _describeLearnedFunctions } from "../../stdlib/learnFunctions.js";
+import { describedTool } from "../../stdlib/describedTool.js";
 import type { Logger } from "../../logger.js";
 import {
   servedCaller,
@@ -34,7 +33,7 @@ import {
   type ServedCaller,
   type WireTool,
 } from "../../runtime/connections/messages.js";
-import { toWireTool } from "../../runtime/connections/wireTool.js";
+import { checkedArgs } from "../../runtime/connections/checkedArgs.js";
 import { OFFERED_CALL_NODE } from "../../runtime/blockNames.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
 import type { InterruptResponse } from "../../runtime/interruptResponse.js";
@@ -42,6 +41,12 @@ import { CHAT_AS_A_TOOL, createChat } from "./agentChat.js";
 import { createCallerChannels } from "./callerChannel.js";
 import { createCallerParents, keepForCaller, type CallerParent } from "./callerPauses.js";
 import { createCallerRoutes } from "./callerRoutes.js";
+import {
+  callerToolsFor,
+  createCallerToolRoutes,
+  keepForCallerTools,
+  type CallerToolsOfRun,
+} from "./callerToolPauses.js";
 import {
   createPausedCalls,
   type AnswerOutcome,
@@ -176,6 +181,8 @@ type Route =
   | { kind: "scopes" }
   | { kind: "decisions" }
   | { kind: "answers" }
+  | { kind: "callerTools" }
+  | { kind: "callerToolAnswers" }
   | { kind: "describe"; tool: string }
   | { kind: "call"; tool: string };
 
@@ -227,6 +234,8 @@ const FIXED_ROUTES: Record<string, Route> = {
   "POST /scopes": { kind: "scopes" },
   "POST /decisions": { kind: "decisions" },
   "POST /answers": { kind: "answers" },
+  "POST /caller-tools": { kind: "callerTools" },
+  "POST /caller-tool-answers": { kind: "callerToolAnswers" },
 };
 
 function routeOf(method: string, path: string): Route | null {
@@ -244,35 +253,6 @@ function routeOf(method: string, path: string): Route | null {
   return { kind: describeMatch ? "describe" : "call", tool };
 }
 
-type CheckedArgs = { args: Record<string, unknown> } | { problem: string };
-
-/** The caller's arguments under each parameter's own name, or what is
- *  wrong with them. Another agent wrote them, so they are checked here,
- *  before the tool runs:
- *
- *  - An alias is renamed to its parameter, as it is for any call from
- *    outside the program.
- *  - A name the tool does not take is refused. That includes an argument
- *    the program bound with `.partial(...)`, which a caller must not set.
- *  - The values are checked against the tool's own schema. */
-function checkedArgs(tool: AgencyFunction, sent: Record<string, unknown>): CheckedArgs {
-  const params = tool.getUnboundParams();
-  const args: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(sent)) {
-    const param = params.find((each) => each.name === name || each.aliases?.includes(name));
-    if (!param) {
-      return { problem: `${name}: ${tool.name} takes no argument by that name` };
-    }
-    args[param.name] = value;
-  }
-  const schema = tool.toolDefinition?.schema as { safeParse?: unknown } | undefined;
-  if (typeof schema?.safeParse !== "function") {
-    return { args };
-  }
-  const checked = (schema as z.ZodType).safeParse(args);
-  return checked.success ? { args } : { problem: issuesOf(checked.error) };
-}
-
 function listOf(tools: AgencyFunction[], chat: boolean): ListReply {
   return {
     offered: tools.map((tool) => ({
@@ -281,17 +261,6 @@ function listOf(tools: AgencyFunction[], chat: boolean): ListReply {
     })),
     chat,
   };
-}
-
-/** One tool's full description. Throws when the tool has no schema a
- *  model can be given. */
-function describedTool(tool: AgencyFunction): WireTool {
-  const definition = _describeLearnedFunctions([tool], [tool.name])[0];
-  // The schema already leaves out an argument the program bound with
-  // `.partial(...)`. The parameter list must leave it out too.
-  const unbound = tool.getUnboundParams().map((param) => param.name);
-  const params = definition.params.filter((param) => unbound.includes(param.name));
-  return toWireTool({ ...definition, params });
 }
 
 /** What a finished tool run becomes on the wire. The reason for a refusal
@@ -470,6 +439,8 @@ async function runTool(
     caller: Caller;
     wait: CallerWait;
     parent: CallerParent | null;
+    /** Set when the caller lends tools and is not the run's parent. */
+    callerTools?: CallerToolsOfRun;
   },
 ): Promise<AgentReply> {
   const { program, pausedCalls, logger } = runner;
@@ -500,6 +471,7 @@ async function runTool(
         dropWhenRejected: false,
         invocation: parent?.invocation,
         parentConnection: parent?.connectionId,
+        callerTools: called.callerTools,
       },
       first,
     );
@@ -524,11 +496,20 @@ function createRunners(config: AgentHandlerConfig) {
         invocation: run.invocation ?? invocation,
       }),
     storeForCaller: keepForCaller(store, logger),
+    storeForCallerTools: keepForCallerTools(store, () => Date.now()),
     onUnansweredInterrupts: config.onUnansweredInterrupts,
     onPausedCallEnded: config.onPausedCallEnded,
     logger,
   });
   const chat = createChat({ program, store, logger, invocation, pausedCalls, parents });
+  const replyFor: Parameters<typeof createCallerRoutes>[0]["replyFor"] = ({
+    call,
+    connection,
+    outcome,
+  }) =>
+    call.type === "tool"
+      ? callReplyFor(call.name, outcome, program, logger)
+      : chat.finished(connection, outcome);
   const callerRoutes = createCallerRoutes({
     program,
     store,
@@ -538,19 +519,24 @@ function createRunners(config: AgentHandlerConfig) {
     invocation,
     logger,
     asOnlyChat: chat.asOnlyChat,
-    replyFor: ({ call, connection, outcome }) =>
-      call.type === "tool"
-        ? callReplyFor(call.name, outcome, program, logger)
-        : chat.finished(connection, outcome),
+    replyFor,
   });
-  return { invocation, parents, pausedCalls, chat, callerRoutes };
+  const callerToolRoutes = createCallerToolRoutes({
+    store,
+    pausedCalls,
+    asOnlyChat: chat.asOnlyChat,
+    replyFor,
+    logger,
+  });
+  return { invocation, parents, pausedCalls, chat, callerRoutes, callerToolRoutes };
 }
 
 export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHandle {
   const { program, store, logger } = config;
   const offersChat = program.publicNodes.includes(CHAT_TOOL_NAME);
   const door = createDoor(config);
-  const { invocation, parents, pausedCalls, chat, callerRoutes } = createRunners(config);
+  const { invocation, parents, pausedCalls, chat, callerRoutes, callerToolRoutes } =
+    createRunners(config);
 
   // The `tools` node never has a parent: it runs for List and Describe as
   // well as Call, and it decides what a caller is offered.
@@ -581,6 +567,7 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     if ("problem" in checked) {
       return badRequest(`Not valid arguments for ${tool.name}`, checked.problem);
     }
+    const parent = parents(connection, wait);
     return runTool(
       { program, pausedCalls, invocation, logger },
       {
@@ -588,7 +575,8 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
         args: checked.args,
         caller: connection.caller,
         wait,
-        parent: parents(connection, wait),
+        parent,
+        callerTools: parent === null ? callerToolsFor(connection) : undefined,
       },
     );
   }
@@ -636,6 +624,9 @@ export function createAgentRequestHandler(config: AgentHandlerConfig): AgentHand
     }
     if (route.kind === "scopes" || route.kind === "decisions" || route.kind === "answers") {
       return callerRoutes(route.kind, connection, request.body, wait);
+    }
+    if (route.kind === "callerTools" || route.kind === "callerToolAnswers") {
+      return callerToolRoutes(route.kind, connection, request.body, wait);
     }
     // The chat endpoint is reached under the name `chat`, and no tool may
     // have that name, so it is described here and never looked up.

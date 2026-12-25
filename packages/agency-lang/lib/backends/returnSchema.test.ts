@@ -56,8 +56,12 @@ describe("returnSchema on a registered function", () => {
     expect(returnSchemaLine(out, "f")).toMatch(/^\(\) => z\.number\(\)/);
   });
 
-  it("is left out for a def that is not exported, no return type, a function-typed return, or a regex", () => {
-    expect(returnSchemaLine(gen("def f(): number {\n  return 1\n}\n"), "f")).toBeNull();
+  it("is emitted for a def that is not exported, which a program can lend as a caller tool", () => {
+    const out = gen("def f(): number {\n  return 1\n}\n");
+    expect(returnSchemaLine(out, "f")).toMatch(/^\(\) => z\.number\(\)/);
+  });
+
+  it("is left out for no return type, a function-typed return, or a regex", () => {
     expect(returnSchemaLine(gen("export def f() {\n  return 1\n}\n"), "f")).toBeNull();
     const functionReturn = gen(
       "def same(x: number): number {\n  return x\n}\ntype Mapper = (number) => number\nexport def f(): Mapper {\n  return same\n}\n",

@@ -118,6 +118,14 @@ export type Interrupt<T = any> = {
   /** Where the interrupt came from, when it was not raised by this
    *  program's own code. Absent on the program's own raises. */
   from?: InterruptSource;
+  /** Set on an interrupt a paused child process handed back, by the
+   *  runtime that received it (`surfacedFromChildProcess` in ipc.ts). The
+   *  child cannot leave it off. A child process's own raise has no
+   *  `from`, so without this mark it reads as this program's own raise.
+   *  Policy rules do not read it. It is for code that must tell the two
+   *  apart, such as the agent server, which never sends a child
+   *  process's `std::callerTool` on to the caller. */
+  fromChildProcess?: true;
 };
 
 /** Where an interrupt came from, when a child of this run raised it and

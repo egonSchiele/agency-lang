@@ -1,0 +1,16 @@
+// Walks from a function value to the runtime's AgencyFunction prototype through
+// a runtime-built "__proto__" key, then tries to plant a property on it. Without
+// the freeze that property lands on every function in the process, the stdlib's
+// included. Freezing AgencyFunction.prototype under --agency-only makes the
+// write throw. The function still works first, so both show in the output.
+def mine(): string {
+  return "mine"
+}
+
+node main() {
+  print("mine says: ${mine()}")
+  const key = "__pro" + "to__"
+  const proto: any = mine[key]
+  proto["planted"] = "yes"
+  print("should not reach here")
+}

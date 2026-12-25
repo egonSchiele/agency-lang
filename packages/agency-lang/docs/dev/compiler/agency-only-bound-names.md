@@ -174,6 +174,12 @@ all `constructor` access, and layer 2
 (`--disallow-code-generation-from-strings`) makes the call itself throw.
 That flag is the boundary. This check is not.
 
+Layer 3 backs these up from the other side: the `--agency-only` child also runs
+with `--frozen-intrinsics` and freezes the `AgencyFunction` class and its
+prototype, so even a `__proto__` or `constructor` walk this syntactic check
+cannot see cannot change a shared built-in, the function class, or the
+function prototype. See `docs/dev/security/hardening/README.md`, Layer 3.
+
 ## Note on a pre-existing gap
 
 Template hygiene (AG8015) rides the same body walk and is likely blind to

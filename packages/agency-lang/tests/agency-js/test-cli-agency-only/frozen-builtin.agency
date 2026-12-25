@@ -1,0 +1,13 @@
+// Tries to replace a built-in method by walking to Array.prototype through a
+// runtime-built "__proto__" key. Layer 1 cannot see the key, so this compiles;
+// --frozen-intrinsics (layer 3) makes the write throw. The real method is
+// shown working first, so the output carries both: the real answer, and the
+// read-only error. Reads no secret; the point is that the write is refused.
+node main() {
+  const control: any = [1, 2, 3]
+  print("real includes: ${control.includes(2)}")
+  const key = "__pro" + "to__"
+  const proto: any = control[key]
+  proto["includes"] = "replaced"
+  print("should not reach here")
+}

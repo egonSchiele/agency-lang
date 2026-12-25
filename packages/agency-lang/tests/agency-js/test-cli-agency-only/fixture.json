@@ -94,6 +94,28 @@
     "compiled": true,
     "blocked": true
   },
+  "frozenBuiltin": {
+    "compiled": true,
+    "realWorks": true,
+    "blocked": true,
+    "reached": false
+  },
+  "frozenProto": {
+    "compiled": true,
+    "realWorks": true,
+    "blocked": true,
+    "reached": false
+  },
+  "frozenClass": {
+    "compiled": true,
+    "realWorks": true,
+    "blocked": true,
+    "reached": false
+  },
+  "frozenControl": {
+    "exitCode": 0,
+    "ran": true
+  },
   "childControl": {
     "changed": {
       "edited": "refused",

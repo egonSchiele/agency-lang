@@ -40,14 +40,21 @@ The flag is not a full ban on generating code: `vm.runInThisContext` and
 `getBuiltinModule`, which layer 1 refuses by name, so there is no path today —
 but layer 3 should not assume the flag alone closes every route to new code.
 
-Layer 3 (freeze intrinsics) still open. Until it ships, a program can replace
+Layer 3 (freeze intrinsics) partly shipped. The attack was: a program replaces
 a built-in method, such as an array's `some`, for the whole process, by
-building the name `__proto__` at run time. Every check that runs in that
-process can be affected, the policy and the signature check included.
-Feasibility is answered and the
-implementation is planned: `docs/superpowers/specs/2026-08-30-ses-feasibility-investigation.md`
-and `docs/superpowers/plans/2026-08-30-ses-layer3-plan.md` (`lockdown()` first,
-Compartment as a gated spike).
+building the name `__proto__` at run time, and every check that runs in that
+process — the policy and the signature check included — could then be affected.
+An `--agency-only` child now runs with Node's `--frozen-intrinsics`
+(`agencyOnlyNodeFlags`), which freezes the language's own objects and
+prototypes, and the runtime freezes the `AgencyFunction` class and its
+prototype as well, since every function a program holds walks to both. Still
+open under this item, so do NOT mark it done: freezing each `AgencyFunction`
+instance (a program can still swap the `_fn` of any function it holds, the
+stdlib's included, and write to nested fields such as `markers`), Node's own
+classes and the global bindings (`Buffer`, `process`, `globalThis.Array = …`
+stay writable; no route to them is known), and the Compartment facade that would also stop a program *reading* a
+capability off a runtime object. See `docs/dev/security/hardening/README.md`,
+Layer 3. The freeze design is `docs/superpowers/plans/2026-12-25-freeze-intrinsics-layer3.md`.
 
 <https://github.com/egonSchiele/agency-lang/issues/971>. An identifier the compiler does not know is emitted verbatim, so
 `process.env.HOME`, `process.getBuiltinModule("fs")`, `fetch(...)`,
@@ -91,15 +98,20 @@ Fix, in three layers, cheapest first:
    carries what layer 2 cannot see: `new Proxy`/`new WebSocket` (not
    code-from-strings; `className` is a literal, so soundly refused). Grep the
    runtime for `eval`/`new Function` first.
-3. **Confinement of the object graph.** After 1 and 2, the remaining
-   question is whether an Agency value can be walked to a capability:
-   `.constructor`, `__proto__`, `Object.getPrototypeOf`, or a runtime object
-   that leaks into user-visible values (a `Result`, interrupt `data`, a
-   function object like `read`). The known solution is Hardened JavaScript:
-   freeze the intrinsics (`ses` `lockdown()`) and load user modules into a
-   Compartment whose globals are the stdlib facade. This needs a design
-   note, whose first task is an audit of which runtime objects reach Agency
-   values.
+3. **Confinement of the object graph.** Two halves. *Changing* a built-in,
+   the `AgencyFunction` class, or its prototype is closed: Node's
+   `--frozen-intrinsics` freezes the language's objects for an
+   `--agency-only` child, and the runtime freezes the class and the prototype
+   (see the Layer 3 paragraph above and `hardening/README.md`). Changing a
+   function object, the stdlib's included, is still open. *Reading* a
+   capability off a runtime object that
+   leaks into a user-visible value (a `Result`, interrupt `data`, a function
+   object like `read`) is still open; so is freezing each `AgencyFunction`
+   instance and Node's own classes. The heavier remedy is Hardened JavaScript
+   — load user modules into a Compartment whose globals are the stdlib facade —
+   whose first task is an audit of which runtime objects reach Agency values.
+   SES `lockdown()` was set aside for the freeze itself: against the flag it
+   adds a dependency and buys nothing (see `hardening/README.md`, Layer 3).
 
 Tests to add: the programs in the issue are refused under `--agency-only`;
 a positive control (`Math.floor`, `JSON.parse`, `arr.push`) still compiles.
@@ -446,14 +458,15 @@ an explicit opt-out flag.
 
 ### F3. Derive the runtime hardening from program purity, and settle B3 with it
 
-Layer 2's Node flag and layer 3's `lockdown()` apply to the whole child
-process, including every npm dependency the user's imported TypeScript
+Layer 2's Node flag and layer 3's `--frozen-intrinsics` apply to the whole
+child process, including every npm dependency the user's imported TypeScript
 pulls in — and that ecosystem is not clean under them (ajv compiles
-validators with `new Function`; polyfills patch prototypes). The SES
-investigation verified the Agency runtime and its own dependencies are
-lockdown-clean; it says nothing about arbitrary interop JS. So neither can
-be turned on universally without breaking working programs, for a benefit
-that mostly evaporates once interop JS shares the process anyway.
+validators with `new Function`; polyfills patch prototypes). The agency-only
+test path shows the Agency runtime and its own dependencies run under both
+flags; nothing has checked arbitrary interop JS, and the examples above
+suggest it will not survive. So neither can be turned on universally without
+breaking working programs, for a benefit that mostly evaporates once interop
+JS shares the process anyway.
 
 The compiler already knows whether a program is pure Agency. A pure program
 can get the flag, and (once A1 layer 3 ships and soaks) the lockdown

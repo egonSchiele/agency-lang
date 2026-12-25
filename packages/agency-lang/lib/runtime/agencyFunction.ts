@@ -1,3 +1,4 @@
+import { isAgencyOnly } from "./agencyOnlyFlag.js";
 import { validNamesSentence } from "../utils/validNames.js";
 import { aliasHint, canonicalKeys, type CanonicalKeysResult } from "../utils/parameterAliases.js";
 import { z } from "zod";
@@ -840,4 +841,30 @@ function isCallRecord(record: Record<string, unknown>): boolean {
     typeof record.args === "object" &&
     record.args !== null
   );
+}
+
+// Layer 3, the runtime's half. `--frozen-intrinsics` (added by
+// `agencyOnlyNodeFlags`) freezes what JavaScript defines, but not a class
+// agency-lang defines. Every function a program holds is an `AgencyFunction`,
+// so a program under `--agency-only` can walk `someFn.__proto__` — through a
+// runtime-built key the compile-time name check cannot see — to this prototype
+// and plant on it, or replace `invoke`, for every function in the process, the
+// stdlib's included. Freezing the prototype closes that. The class is frozen
+// too: the same kind of walk (`someFn.constructor`, key built at run time)
+// reaches it, and its statics are checks the runtime relies on. A program
+// could otherwise assign `isAgencyFunction` over `isBranded`, so an object
+// literal passes the brand check for the rest of the process. Called at run start
+// (after the root policy is installed, before any program code), not at module
+// load: `AgencyFunction` is in a load-time import cycle, and the agency-only
+// flag is only known once the process environment has been read. Idempotent.
+// Guarded so a trusted run — which may legitimately touch the prototype, as a
+// test spy does — is unchanged. Function objects themselves are not frozen
+// yet: a program can still swap the `_fn` of any function it holds, the
+// stdlib's included, and write to nested fields such as `markers`. That is a
+// separate follow-up. See docs/dev/security/hardening/README.md.
+export function freezeRuntimeForAgencyOnly(): void {
+  if (isAgencyOnly()) {
+    Object.freeze(AgencyFunction.prototype);
+    Object.freeze(AgencyFunction);
+  }
 }

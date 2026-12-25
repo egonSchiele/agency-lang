@@ -86,16 +86,52 @@ for `agency run`, `agency resume`, and `agency test` under `--agency-only`, and
 for every child process of such a run (#974). `agency debug` runs the program
 in a process that has already started, so only its children get it.
 
-### Layer 3 — freeze the object graph (planned, not shipped)
+### Layer 3 — freeze the object graph (partly shipped)
 
-Layers 1 and 2 do not change the JavaScript object graph: `Object`, `Array`,
-`Function`, and every prototype are still shared and mutable. Layer 3 freezes
-them with SES (`lockdown()`), and later runs untrusted modules in a Compartment
-whose global holds only the standard-library facade. Feasibility is proven and
-the implementation is planned but not built:
-`docs/superpowers/specs/2026-08-30-ses-feasibility-investigation.md` and
-`docs/superpowers/plans/2026-08-30-ses-layer3-plan.md`. Listed here because the
-other two layers point forward to it; move it up when phase 1 merges.
+Layers 1 and 2 do not change the JavaScript object graph, so a program could
+replace a shared built-in — walk to `Array.prototype` through a runtime-built
+`__proto__` key and assign a new `some` — and every later call, the runtime's
+own included, ran the program's version.
+
+Shipped: an `--agency-only` child runs with Node's `--frozen-intrinsics`
+(`agencyOnlyNodeFlags`), which freezes what the language defines — `Object`,
+`Array`, `Function`, `JSON`, `Promise`, and their prototypes. The runtime's own
+`AgencyFunction.prototype` is frozen too (`lib/runtime/agencyFunction.ts`),
+because every function a program holds is an `AgencyFunction` and the prototype
+is one `__proto__` walk away; without it a program could plant on it or replace
+`invoke` for every function in the process. The `AgencyFunction` class is
+frozen with it, because a `constructor` walk reaches the class and its static
+checks: without the freeze a program could assign `isAgencyFunction` over
+`isBranded`, and an object literal would then pass the brand check.
+
+Not yet shipped, and tracked under #971:
+
+- **Writes to a function object.** A program can still swap the `_fn` of any
+  function it holds, and write to nested fields such as `markers` and
+  `params`. That includes every stdlib function it imports, and each of
+  those is one object shared by the whole process: a program that swaps the
+  body of `print` changes `print` for every caller. The fix is to freeze each
+  `AgencyFunction` and its nested fields when it is built. The runtime never
+  writes to one afterwards (`partial`, `describe`, `rename`, and `preapprove`
+  each build a new one), and a trial freeze of the instance broke none of the
+  `describe` and `partial-application-*` tests. The unit tests and the
+  nested fields are still to be checked.
+- **Node's classes and the global bindings.** `--frozen-intrinsics` leaves
+  `Buffer`, `URL`, `process`, and `globalThis.Array = …` writable. No route
+  to them is known: layer 1 refuses `globalThis` and the other global names,
+  and no stdlib function is known to hand a program one of Node's objects.
+  That second part matters, because a program needs no name to walk from a
+  value to its prototype. A stdlib function that returned a `Buffer` would
+  open `Buffer.prototype`.
+- **The Compartment facade.** Running untrusted modules against a global that
+  holds only the standard library — which would also stop a program *reading* a
+  capability off a runtime object it reaches — is a separate, larger step, not
+  started.
+
+SES (`lockdown()`) was considered and set aside: it freezes the same built-ins
+the flag does, leaves the runtime's classes to a separate `harden()` just as
+this does, and the override mistake it repairs is one `--frozen-intrinsics`
+already survives — so it buys nothing here against the cost of a dependency.
 
 ### Layer 4 — one contained file API
 

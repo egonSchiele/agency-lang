@@ -3591,13 +3591,13 @@ Only `git worktree add` has this refusal, because only it is sure to fail
 in the sandbox: git must write the repository's own `.git` folder, which
 the sandbox always keeps read-only. A push, fetch, clone or gh line is
 not sure to fail. A sandbox may reach the sites the person allowed,
-through its proxy, and git uses that proxy (`docs/dev/runtime/
-host.md`, "The network and local ports"): with `github.com` on the list,
-`git fetch origin` over https works inside. Such a line that does fail
-leaves nothing half done: git
-removes a clone's folder when the clone fails, and a failed push or
-fetch changes nothing. So those lines run in the sandbox as before, and
-the failure note tells the model how to leave.
+through its proxy, and git uses that proxy
+(`docs/dev/runtime/host.md`, "The network and local ports"): with
+`github.com` on the list, `git fetch origin` over https works inside.
+Such a line that does fail leaves nothing half done: git removes a
+clone's folder when the clone fails, and a failed push or fetch changes
+nothing. So those lines run in the sandbox as before, and the failure
+note tells the model how to leave.
 
 **A job runs in the sandbox too**, decided by the same function
 (`approvedPlan`), and `startJob` and `startShellJob` take `outsideSandbox`

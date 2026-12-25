@@ -53,6 +53,28 @@ def askJob(line: string, cwd: string, reason: string): any {
   return questions
 }
 
+// A job's questions and what startJob returned, answered as askJob
+// answers them.
+def askJobOutput(line: string, cwd: string): any {
+  let questions: any[] = []
+  let output = ""
+  handle {
+    const started = startJob(line, cwd)
+    output = if (started is success(job)) then "ok: started" else "failed: ${started.error}"
+  } with (interrupt) {
+    questions.push(asked(interrupt))
+    if (interrupt.effect == "std::bash::outsideSandbox") {
+      return pass()
+    }
+    return reject("no job in this test")
+  }
+  return { questions: questions, output: output }
+}
+
+// What an agent sent in a real trace: a worktree, then an install inside
+// it. `.worktrees` does not exist in the test's folder.
+static const WORKTREE_INSTALL = "git worktree add .worktrees/manual-tool-results manual-tool-results && cd .worktrees/manual-tool-results && pnpm install --frozen-lockfile > /tmp/perry-manual-tools-install.log 2>&1; tail -4 /tmp/perry-manual-tools-install.log"
+
 node main(args: { cwd: string }): any {
   const cwd = args.cwd
   return {
@@ -77,6 +99,12 @@ node main(args: { cwd: string }): any {
     refused: ask("refuse-me; pnpm test:run", cwd, "", false),
     // A worktree add that would stay in the sandbox: nothing runs.
     worktreeThenInstall: ask("git worktree add .worktrees/x x && pnpm install", cwd, "", false),
+    // The same when the line goes into the new worktree first: the `cd`
+    // finds the folder the worktree add will make. With no sandbox the
+    // line is asked about narrowly, and the host here makes no folder, so
+    // the line stops at the `cd`.
+    worktreeCdInstall: ask(WORKTREE_INSTALL, cwd, "", false),
+    worktreeCdInstallJob: askJobOutput(WORKTREE_INSTALL, cwd),
     // A job runs in the sandbox as a foreground line does: its question
     // says so, a reason takes it out behind the leave question, and a gh
     // job leaves by itself.

@@ -1044,7 +1044,8 @@ what it knows about the line as it walks it, command by command, in a
 
 - `cwd`, the working directory after each `cd`;
 - `written`, the `std::write` payloads the line has asked for so far;
-- `made`, the folders the line has asked `std::mkdir` for, by real path;
+- `made`, the folders the line has asked to make (with `mkdir`, `git
+  worktree add` or `git clone`), by real path;
 - `disk`, what the commands so far may have done to the disk (below);
 - `strict`, set for a lookup that needs a real path (below);
 - `limits` and `limitsBase`, the file limits a grep is written to keep to.
@@ -1179,10 +1180,25 @@ refusal there, and the line asks `std::bash`.
 ### Files the line wrote and folders it made
 
 `afterCommand` updates the line after each command. A `std::write` goes
-in `written`, and the folder of a `std::mkdir` goes in `made`. What they
-let the plan ask is a prediction. When the step runs, the runner plans it
-again in a fresh line, and the fresh plan finds the file or folder on the
-disk; when the two disagree, the line stops.
+in `written`, and the folder a command makes goes in `made`
+(`folderMadeBy`): a `std::mkdir`'s `dir`, and the `path` of a
+`std::git::worktreeAdd` or `std::git::clone`. Their rows checked that
+path already: nothing is there, it is inside the folder the command runs
+in, and it is not in a `.git`, hooks or git folder (see "`worktree add`"
+and "`clone`" below), and a clone's folder inferred from its URL is
+checked the same way. So `git worktree add .worktrees/x x && cd
+.worktrees/x && pnpm install` plans `pnpm install` in the new worktree,
+where before the `cd` found no folder and the whole line asked
+`std::bash`. Only the folder is predicted, not what is in it: a
+checkout's files are not known until it runs. Other commands that may
+make a folder (`git checkout`, a build, any program) don't name one a
+plan can trust, so they add nothing.
+
+What they let the plan ask is a prediction. When the step runs, the
+runner plans it again in a fresh line, and the fresh plan finds the file
+or folder on the disk; when the two disagree, the line stops. A `cd`
+into a folder the command did not make, because it failed or a `;` ran
+the `cd` anyway, stops the line too (`runCd`).
 
 Three lookups accept a made folder that is not on the disk yet:
 
@@ -1950,7 +1966,10 @@ read, so each takes only its own. The path has a rule only when
    inside the work tree under any name: git runs the branch's
    post-checkout from a hooks folder it filled.
 
-The command runs with the real path the payload names. `target` means
+The command runs with the real path the payload names. The path is a
+file access, a write, as a clone's folder is, so file limits
+(`disallowedDirs`) refuse a worktree in a folder the caller keeps the
+agent out of before anything is asked. `target` means
 what git does with the word, so the payload is true without a lookup:
 the local branch of that name, else a new branch tracking a remote one of
 that name, else that commit, detached. A target or start point that git
@@ -3558,7 +3577,27 @@ A `git worktree add` its row recognized is refused when other commands
 keep its line in, as in `git worktree add .worktrees/x x && pnpm install`
 (`WORKTREE_STAYS_IN`). It could only fail there, after making its new
 branch, and in a line with `;` the later commands would run as if the
-worktree existed. The refusal asks for it in a call of its own.
+worktree existed. The refusal asks for it in a call of its own. Agents
+often go on into the new worktree in the same line (`git worktree add
+.worktrees/x x && cd .worktrees/x && pnpm install`). The `cd` finds the
+folder the worktree add will make ("Files the line wrote and folders it
+made"), so that line is refused too, before git makes its branch. The
+file limits are checked first, so a worktree in a refused folder gets
+the limits' refusal, not this advice. A job is refused the same way: the
+check reads `plan`, not the one broad question a job of several commands
+raises.
+
+Only `git worktree add` has this refusal, because only it is sure to fail
+in the sandbox: git must write the repository's own `.git` folder, which
+the sandbox always keeps read-only. A push, fetch, clone or gh line is
+not sure to fail. A sandbox may reach the sites the person allowed,
+through its proxy, and git uses that proxy (`docs/dev/runtime/
+host.md`, "The network and local ports"): with `github.com` on the list,
+`git fetch origin` over https works inside. Such a line that does fail
+leaves nothing half done: git
+removes a clone's folder when the clone fails, and a failed push or
+fetch changes nothing. So those lines run in the sandbox as before, and
+the failure note tells the model how to leave.
 
 **A job runs in the sandbox too**, decided by the same function
 (`approvedPlan`), and `startJob` and `startShellJob` take `outsideSandbox`

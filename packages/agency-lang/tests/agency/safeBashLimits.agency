@@ -1,6 +1,7 @@
 import { write } from "std::index"
 import { join } from "std::path"
 import { safeBash, startJob } from "std::safeBash"
+import { bash } from "std::shell"
 
 // Safe Bash takes the same four limit lists as the file tools. A line
 // whose file accesses break them is refused before any question is raised.
@@ -80,6 +81,23 @@ node plainLines(): boolean {
   const listed = safeBash("ls .", cwd: repo, disallowedDirs: GIT) with approve
   const read = safeBash("cat README.md", cwd: repo, disallowedDirs: GIT) with approve
   return isSuccess(listed) && isSuccess(read)
+}
+
+// A worktree writes the folder it makes, as a clone does, so a limit that
+// refuses that folder refuses the line before any question, and before the
+// advice to run the worktree add alone. The lookup pass needs a real
+// repository, so `git init` makes one.
+node worktreeRefused(): string {
+  const repo = freshRepo("worktree")
+  bash("git init -q", cwd: repo) with approve
+  let outcome = ""
+  handle {
+    const result = safeBash("git worktree add .worktrees/x x && cd .worktrees/x && pnpm install", cwd: repo, disallowedDirs: ["**/.worktrees"])
+    outcome = if (result is failure(err)) then classify("${err}") else "ran"
+  } with (intr) {
+    return reject("HANDLER_REACHED")
+  }
+  return outcome
 }
 
 // A two-step job line becomes one broad question that names no file, so

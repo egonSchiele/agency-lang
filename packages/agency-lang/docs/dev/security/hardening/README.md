@@ -86,16 +86,40 @@ for `agency run`, `agency resume`, and `agency test` under `--agency-only`, and
 for every child process of such a run (#974). `agency debug` runs the program
 in a process that has already started, so only its children get it.
 
-### Layer 3 — freeze the object graph (planned, not shipped)
+### Layer 3 — freeze the object graph (partly shipped)
 
-Layers 1 and 2 do not change the JavaScript object graph: `Object`, `Array`,
-`Function`, and every prototype are still shared and mutable. Layer 3 freezes
-them with SES (`lockdown()`), and later runs untrusted modules in a Compartment
-whose global holds only the standard-library facade. Feasibility is proven and
-the implementation is planned but not built:
-`docs/superpowers/specs/2026-08-30-ses-feasibility-investigation.md` and
-`docs/superpowers/plans/2026-08-30-ses-layer3-plan.md`. Listed here because the
-other two layers point forward to it; move it up when phase 1 merges.
+Layers 1 and 2 do not change the JavaScript object graph, so a program could
+replace a shared built-in — walk to `Array.prototype` through a runtime-built
+`__proto__` key and assign a new `some` — and every later call, the runtime's
+own included, ran the program's version.
+
+Shipped: an `--agency-only` child runs with Node's `--frozen-intrinsics`
+(`agencyOnlyNodeFlags`), which freezes what the language defines — `Object`,
+`Array`, `Function`, `JSON`, `Promise`, and their prototypes. The runtime's own
+`AgencyFunction.prototype` is frozen too (`lib/runtime/agencyFunction.ts`),
+because every function a program holds is an `AgencyFunction` and the prototype
+is one `__proto__` walk away; without it a program could plant on it or replace
+`invoke` for every function in the process.
+
+Not yet shipped, and tracked under #971:
+
+- **Per-instance writes.** The flag and the prototype freeze stop changing a
+  shared object; a program can still swap one reachable function's `_fn`.
+  Freezing each `AgencyFunction` instance needs measuring first, because the
+  runtime builds a fresh one when it binds parameters.
+- **Node's classes and the global bindings.** `--frozen-intrinsics` leaves
+  `Buffer`, `URL`, `process`, and `globalThis.Array = …` writable. A program
+  has no name to reach them today — layer 1 refuses `globalThis` and the rest —
+  so there is no route, but the freeze does not cover them.
+- **The Compartment facade.** Running untrusted modules against a global that
+  holds only the standard library — which would also stop a program *reading* a
+  capability off a runtime object it reaches — is a separate, larger step, not
+  started.
+
+SES (`lockdown()`) was considered and set aside: it freezes the same built-ins
+the flag does, leaves the runtime's classes to a separate `harden()` just as
+this does, and the override mistake it repairs is one `--frozen-intrinsics`
+already survives — so it buys nothing here against the cost of a dependency.
 
 ### Layer 4 — one contained file API
 

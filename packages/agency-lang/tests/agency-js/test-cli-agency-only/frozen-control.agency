@@ -1,0 +1,11 @@
+// Positive control: ordinary built-in use still works under --agency-only with
+// the object graph frozen. Nothing here is refused. Pairs with frozen-builtin
+// and frozen-proto so a regression that stopped freezing is told apart from one
+// that froze too much and broke a normal program.
+node main() {
+  const xs = [1, 2, 3]
+  xs.push(4)
+  const parsed: any = parseInt("41")
+  print("len: ${xs.length}")
+  print("parsed: ${parsed}")
+}

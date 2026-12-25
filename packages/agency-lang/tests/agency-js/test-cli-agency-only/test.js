@@ -107,6 +107,24 @@ const boundGood = agency(["run", "--agency-only", "bound-good.agency"]);
 // Function call succeeds and no EvalError is printed.
 const codegenWalk = agency(["run", "--agency-only", "--reject", "*", "codegen-walk.agency"]);
 
+// Layer 3: --agency-only runs the child with --frozen-intrinsics, and the
+// runtime freezes AgencyFunction.prototype. A program walks to a prototype
+// through a runtime-built "__proto__" key (layer 1 cannot see it, so these
+// COMPILE) and tries to change it; the freeze makes the write throw. The node
+// crashes but the process still exits 0, like codegen-walk, so these read the
+// OUTPUT, not the exit code. These are the checks that fail if the flag falls
+// off the spawn args or the prototype freeze is removed: without them the write
+// succeeds, nothing is printed about a read-only property, and "should not
+// reach here" appears.
+const frozenBuiltin = agency(["run", "--agency-only", "--reject", "*", "frozen-builtin.agency"]);
+const frozenProto = agency(["run", "--agency-only", "--reject", "*", "frozen-proto.agency"]);
+// Positive control: a normal program still runs with the graph frozen.
+const frozenControl = agency(["run", "--agency-only", "frozen-control.agency"]);
+const blockedWrite = (text) =>
+  text.includes("read only property") ||
+  text.includes("not extensible") ||
+  text.includes("Cannot add property");
+
 // Child programs get the checks their parent has. The control shows that each
 // child does run without the flag, and what it returns.
 const CHILDREN = ["harmless", "names-process", "builds-code", "compiles-another"];
@@ -294,6 +312,22 @@ writeFileSync(
       codegenWalk: {
         compiled: !codegenWalk.output.includes("compile refused"),
         blocked: codegenWalk.output.includes("EvalError"),
+      },
+      frozenBuiltin: {
+        compiled: !frozenBuiltin.output.includes("compile refused"),
+        realWorks: frozenBuiltin.output.includes("real includes: true"),
+        blocked: blockedWrite(frozenBuiltin.output),
+        reached: frozenBuiltin.output.includes("should not reach here"),
+      },
+      frozenProto: {
+        compiled: !frozenProto.output.includes("compile refused"),
+        realWorks: frozenProto.output.includes("mine says: mine"),
+        blocked: blockedWrite(frozenProto.output),
+        reached: frozenProto.output.includes("should not reach here"),
+      },
+      frozenControl: {
+        exitCode: frozenControl.exitCode,
+        ran: frozenControl.output.includes("len: 4") && frozenControl.output.includes("parsed: 41"),
       },
       childControl,
       childRestricted,

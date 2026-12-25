@@ -12,7 +12,7 @@ import {
 import { callHook, setTypescriptOnlyCallbacks } from "./hooks.js";
 import type { AgencyCallbacks } from "./hooks.js";
 import type { RuntimeContext } from "./state/context.js";
-import type { AgencyFunction } from "./agencyFunction.js";
+import { freezeRuntimeForAgencyOnly, type AgencyFunction } from "./agencyFunction.js";
 import { PauseSignal, RestoreSignal } from "./errors.js";
 import { withExternalSignals, withInvocationSignal } from "./externalSignals.js";
 import { pausedReturnObject } from "./pause.js";
@@ -161,6 +161,9 @@ async function initFreshExecCtx(
   mintDebugRun(execCtx);
   // Installed before any user code runs — see the function comment (#966).
   installRunPolicyHandler(execCtx, opts.policy);
+  // Layer 3: freeze the runtime's reachable classes for an untrusted run,
+  // alongside the root policy and before any program code.
+  freezeRuntimeForAgencyOnly();
   installRootBudget(execCtx.stateStack, execCtx.host, execCtx.budget, execCtx.hostBudget);
 
   // initializeGlobals + callback registration both invoke Agency

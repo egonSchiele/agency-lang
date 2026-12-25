@@ -11,6 +11,7 @@ import { loadConfiguredProviders } from "#platform";
 import { assertCodeUnchanged } from "./referencedModules.js";
 import { installRootBudget, reinstallRootBudget } from "./rootBudget.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
+import { freezeRuntimeForAgencyOnly } from "./agencyFunction.js";
 import type { Checkpoint, CheckpointJSON } from "./state/checkpointStore.js";
 import type { PendingArgOverrides, RuntimeContext } from "./state/context.js";
 import { GlobalStore } from "./state/globalStore.js";
@@ -234,6 +235,9 @@ export async function restoreForResume(
   );
   assertCodeUnchanged(checkpoint.moduleFingerprints);
   installRunPolicyHandler(execCtx, request.policy);
+  // Layer 3: freeze the runtime's reachable classes on a resume too, so a
+  // resumed untrusted program cannot change them (idempotent).
+  freezeRuntimeForAgencyOnly();
   await loadConfiguredProviders(execCtx);
 
   execCtx._restoreCount++;

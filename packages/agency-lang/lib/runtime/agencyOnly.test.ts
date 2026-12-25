@@ -4,7 +4,11 @@ import { isAgencyOnly, turnOnAgencyOnly } from "./agencyOnly.js";
 import { buildForkOptions, type RunLimits } from "./ipc.js";
 import { processSlot } from "./processSlot.js";
 
-const NODE_FLAG = "--disallow-code-generation-from-strings";
+const NODE_FLAGS = [
+  "--disallow-code-generation-from-strings",
+  "--frozen-intrinsics",
+  "--disable-warning=ExperimentalWarning",
+];
 const NAMES_PROCESS = "node main() {\n  return process.pid\n}\n";
 const limits: RunLimits = {
   wallClock: 1000,
@@ -30,7 +34,7 @@ describe("a program under --agency-only", () => {
     vi.stubEnv("AGENCY_ONLY", "cleared");
     const options = buildForkOptions({ limits });
     expect(options.env).toMatchObject({ AGENCY_ONLY: "1" });
-    expect(options.execArgv).toEqual(["--max-old-space-size=512", NODE_FLAG]);
+    expect(options.execArgv).toEqual(["--max-old-space-size=512", ...NODE_FLAGS]);
   });
 
   it("gets the name checks from compile and typecheck without asking", () => {

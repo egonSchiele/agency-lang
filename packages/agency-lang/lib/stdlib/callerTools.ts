@@ -139,9 +139,9 @@ export async function _startCallerToolCall(
   return stepFrom(await startCall(depsOf(run), held, toolName, args));
 }
 
-/** The longest request id this side takes. The other agent picks the
- *  ids, and each one is kept in the call's checkpoints and sent back in
- *  the answers. A real id is an interrupt id, 21 characters. */
+/** The longest call id or request id this side takes. The other agent
+ *  picks the ids, and each one is kept in the call's checkpoints and sent
+ *  back in the answers. A real one is a nanoid, 21 characters. */
 export const CALLER_TOOL_ID_MAX_CHARS = 128;
 
 /** What is wrong with the round a reply asks for, or null. `call` is the
@@ -153,6 +153,12 @@ export function callerToolRoundProblem(round: {
   step: Pick<CallerToolStep, "call" | "requests">;
 }): string | null {
   const { call, seen, step } = round;
+  // The call's id goes in the checkpoints and in every answer too, so it
+  // has the same limit. `call` is the first reply's, so on the first
+  // round it is this one.
+  if (call.length > CALLER_TOOL_ID_MAX_CHARS || step.call.length > CALLER_TOOL_ID_MAX_CHARS) {
+    return `named the call with an id longer than ${CALLER_TOOL_ID_MAX_CHARS} characters`;
+  }
   if (step.call !== call) {
     return "named one call with two ids";
   }
@@ -348,6 +354,23 @@ export function _callerToolAnswer(
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A copy of `value` with its keys in order, each kept key's value
+ *  passed through `each`. Built with `Object.fromEntries`, so a key named
+ *  `__proto__` is a property of the copy like any other: assigned to
+ *  `{}`, it would set the copy's prototype and be lost. */
+function sortedCopy(
+  value: Record<string, unknown>,
+  each: (key: string, child: unknown) => unknown,
+  keep: (key: string, child: unknown) => boolean = () => true,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .filter((key) => keep(key, value[key]))
+      .map((key) => [key, each(key, value[key])]),
+  );
+}
+
 /** Data inside a schema, such as a `const` or an `enum`, with the keys of
  *  every object in one order. Nothing is dropped, and lists keep their
  *  order. */
@@ -358,11 +381,7 @@ function sortedData(value: unknown): unknown {
   if (!isRecord(value)) {
     return value;
   }
-  const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort()) {
-    sorted[key] = sortedData(value[key]);
-  }
-  return sorted;
+  return sortedCopy(value, (_key, child) => sortedData(child));
 }
 
 /** The keywords whose values hold schemas, by how they hold them. Any
@@ -398,11 +417,7 @@ function comparableKeyword(key: string, value: unknown): unknown {
   if (SCHEMA_DICTIONARIES.includes(key) && isRecord(value)) {
     // The keys are the names of properties, which are kept whatever
     // they are, even `title` or `description`.
-    const kept: Record<string, unknown> = {};
-    for (const name of Object.keys(value).sort()) {
-      kept[name] = comparable(value[name]);
-    }
-    return kept;
+    return sortedCopy(value, (_name, child) => comparable(child));
   }
   if ((SCHEMA_LISTS.includes(key) || key === "items") && Array.isArray(value)) {
     return value.map(comparable);
@@ -433,18 +448,15 @@ function comparable(schema: unknown): unknown {
     // `true` and `false` are schemas too.
     return sortedData(schema);
   }
-  const kept: Record<string, unknown> = {};
-  for (const key of Object.keys(schema).sort()) {
-    if (key === "$schema" || key === "description" || key === "title" || key === "default") {
-      continue;
-    }
-    const value = schema[key];
-    if (key === "additionalProperties" && typeof value === "boolean") {
-      continue;
-    }
-    kept[key] = comparableKeyword(key, value);
+  return sortedCopy(schema, comparableKeyword, keptKeyword);
+}
+
+/** Whether a schema keyword changes the shape it describes. */
+function keptKeyword(key: string, value: unknown): boolean {
+  if (key === "$schema" || key === "description" || key === "title" || key === "default") {
+    return false;
   }
-  return kept;
+  return !(key === "additionalProperties" && typeof value === "boolean");
 }
 
 /** Whether two JSON Schemas describe one shape. This is an exact match

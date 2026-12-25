@@ -42,5 +42,21 @@
   "answeredTwice": "failed: The agent at `<address>` is no longer waiting for that answer. Ask again.",
   "underAnApproveAllPolicy": "failed: The caller was not asked to run lookup: this agent's policy or a handler approved std::callerTool. Add { \"std::callerTool\": [{ \"action\": \"propagate\" }] } to the policy.",
   "withThePropagateRule": "p:a then p:p:a; ran 2 times",
-  "lendsByName": "p:a then p:p:a; ran 2 times; std::connectWithCallerTools lending lookup"
+  "lendsByName": "p:a then p:p:a; ran 2 times; std::connectWithCallerTools lending lookup",
+  "callIdAtTheLimit": {
+    "outcome": "done; ran 1 times",
+    "answersPosted": 1
+  },
+  "callIdTooLong": {
+    "outcome": "failed: The agent at `<address>` named the call with an id longer than 128 characters.; ran 0 times",
+    "answersPosted": 0
+  },
+  "idUsedAgain": {
+    "outcome": "failed: The agent at `<address>` asked again under a request id it already used.; ran 1 times",
+    "answersPosted": 1
+  },
+  "callIdChanged": {
+    "outcome": "failed: The agent at `<address>` named one call with two ids.; ran 1 times",
+    "answersPosted": 1
+  }
 }

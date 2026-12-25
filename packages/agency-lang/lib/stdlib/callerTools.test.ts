@@ -205,6 +205,15 @@ describe("callerToolRoundProblem", () => {
     expect(round(asked, ["last"])).toBeNull();
     expect(round(asked, ["last", "one-more"])).toMatch(/more than 1000/);
   });
+
+  it("refuses a call id that is too long, on the first reply", () => {
+    // On the first round the call id is the reply's own, so it always
+    // equals itself: only the length check stops it.
+    const first = (call: string) =>
+      callerToolRoundProblem({ call, seen: [], step: { call, requests: [request("a")] } });
+    expect(first("c".repeat(CALLER_TOOL_ID_MAX_CHARS))).toBeNull();
+    expect(first("c".repeat(CALLER_TOOL_ID_MAX_CHARS + 1))).toMatch(/call with an id longer/);
+  });
 });
 
 describe("the limit on one round's answers", () => {
@@ -287,6 +296,21 @@ describe("sameSchema", () => {
     expect(sameSchema({ enum: ["a", "b"] }, { enum: ["a", "c"] })).toBe(false);
     const defaultIn = (value: string) => ({ enum: [{ default: value }] });
     expect(sameSchema(defaultIn("a"), defaultIn("b"))).toBe(false);
+  });
+
+  it("keeps a property named __proto__, in properties and in const data", () => {
+    // JSON.parse makes `__proto__` an own property, as a schema from the
+    // wire has it. An object literal would set the prototype instead.
+    const field = (type: string) =>
+      JSON.parse(
+        `{"type":"object","properties":{"__proto__":{"type":"${type}"}},"required":["__proto__"]}`,
+      );
+    expect(Object.hasOwn(field("string").properties, "__proto__")).toBe(true);
+    expect(sameSchema(field("string"), field("string"))).toBe(true);
+    expect(sameSchema(field("string"), field("number"))).toBe(false);
+    const constOf = (value: string) => JSON.parse(`{"const":{"__proto__":"${value}"}}`);
+    expect(sameSchema(constOf("a"), constOf("a"))).toBe(true);
+    expect(sameSchema(constOf("a"), constOf("b"))).toBe(false);
   });
 });
 

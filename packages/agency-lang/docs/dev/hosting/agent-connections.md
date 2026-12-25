@@ -1770,8 +1770,11 @@ A `result` is `{ ok: true, value }` or `{ ok: false, error, rejected }`.
 - **A lent function runs once for each request id.** The loop keeps the
   call id from the first asking reply and the id of every request the
   call has made, in its own frame. `_checkCallerToolRound` checks each
-  round before the `fork`: the same call id, no id seen before, none over
-  128 characters (`CALLER_TOOL_ID_MAX_CHARS`), and at most 1,000 in all.
+  round before the `fork`: the same call id, no id seen before, no call
+  id or request id over 128 characters (`CALLER_TOOL_ID_MAX_CHARS`), and
+  at most 1,000 requests in all. The call id is checked for length on the
+  first round too, where it can only equal itself: it goes in every
+  answer, so an 8 MB one would leave no answer that fits.
   A round that fails runs nothing, its valid requests included, and the
   call fails. The check and the assignment of the new list are one
   statement, so a resume inside the fork skips it and does not check the
@@ -1847,7 +1850,9 @@ names and are all kept, so `{ title: string }` never matches
 `{ title: number }`. Everything else, `const` and `enum` included, is
 data: its keys are sorted and nothing is dropped. A keyword missing from
 the table keeps its descriptions, which can only make two equal shapes
-differ. `enum` order counts.
+differ. `enum` order counts. Every copy is built with
+`Object.fromEntries`: assigned to `{}`, a key named `__proto__` sets the
+copy's prototype and is lost, and a schema from the wire can have one.
 
 `default` is dropped because the two kinds of schema write an optional
 value differently. `schema(T)` writes `"default": null` on an optional
@@ -1865,7 +1870,7 @@ Kept, no type could match a function that has one. A function
 | Requests in one reply | 64 | `CALLER_TOOL_BATCH_MAX` |
 | Requests in one call | 1,000 | `CALLER_TOOL_CALL_MAX` |
 | One round's answers, as JSON | 8 MB | `CALLER_TOOL_ANSWERS_MAX_BYTES` |
-| One request id | 128 characters | `CALLER_TOOL_ID_MAX_CHARS` |
+| One call id or request id | 128 characters | `CALLER_TOOL_ID_MAX_CHARS` |
 
 A request past a limit is answered with a failure on the serving side.
 

@@ -30,9 +30,12 @@ function lookupAnswer(command, cwd) {
   return answers[command.args[command.args.length - 1]] ?? null;
 }
 
-// A host that records each run and runs nothing: `fail-me` exits 1, every
-// other command exits 0 with no output. `sandbox` is what its subprocess
-// part reports.
+// What `refuse-me` prints, as git does when the sandbox stops it.
+const REFUSAL = "fatal: Unable to create 'index.lock': Operation not permitted";
+
+// A host that records each run and runs nothing: `fail-me` exits 1, a line
+// with `refuse-me` exits 0 and prints REFUSAL, and every other command exits
+// 0 with no output. `sandbox` is what its subprocess part reports.
 function recordingHost(cwd, sandbox, runs) {
   const base = nodeHost({ cwd });
   const run = async (command, options = {}) => {
@@ -48,7 +51,7 @@ function recordingHost(cwd, sandbox, runs) {
       exitCode: failing ? 1 : 0,
       signal: null,
       stdout: "",
-      stderr: failing ? "1 test failed" : "",
+      stderr: failing ? "1 test failed" : text.includes("refuse-me") ? REFUSAL : "",
       truncated: null,
       timedOut: false,
       aborted: false,
@@ -73,6 +76,8 @@ async function oneRun(cwd, sandbox) {
   const out = (await main({ cwd }, { host: recordingHost(cwd, sandbox, runs) })).data;
   const calls = {};
   const JOBS = ["job", "jobLeaving", "jobGh"];
+  // What the model reads is the point of these, so it is pinned whole.
+  const WHOLE = ["refused", "worktreeThenInstall"];
   for (const [name, call] of Object.entries(out)) {
     if (JOBS.includes(name)) {
       calls[name] = shown(call);
@@ -82,6 +87,7 @@ async function oneRun(cwd, sandbox) {
       questions: shown(call.questions),
       failed: call.output.startsWith("failed"),
       hint: call.output.includes(HINT),
+      ...(WHOLE.includes(name) ? { output: call.output } : {}),
     };
   }
   return { calls, runs };

@@ -73,6 +73,10 @@ node main(args: { cwd: string }): any {
     push: ask("git push origin fix/x", cwd, "", false),
     statusStays: ask("git status", cwd, "", false),
     ghThenTests: ask("gh pr view 5 --repo o/r && pnpm test:run", cwd, "", false),
+    // The sandbox refused part of a line that exits 0: it says so.
+    refused: ask("refuse-me; pnpm test:run", cwd, "", false),
+    // A worktree add that would stay in the sandbox: nothing runs.
+    worktreeThenInstall: ask("git worktree add .worktrees/x x && pnpm install", cwd, "", false),
     // A job runs in the sandbox as a foreground line does: its question
     // says so, a reason takes it out behind the leave question, and a gh
     // job leaves by itself.

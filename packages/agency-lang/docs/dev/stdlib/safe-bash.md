@@ -3554,6 +3554,12 @@ leaves only when every command in it is `gh`: a broad gh line with a
 `cd` stays in where a narrow one leaves, which only costs a failed first
 try. A broad git line (`git push --force`) stays in.
 
+A `git worktree add` its row recognized is refused when other commands
+keep its line in, as in `git worktree add .worktrees/x x && pnpm install`
+(`WORKTREE_STAYS_IN`). It could only fail there, after making its new
+branch, and in a line with `;` the later commands would run as if the
+worktree existed. The refusal asks for it in a call of its own.
+
 **A job runs in the sandbox too**, decided by the same function
 (`approvedPlan`), and `startJob` and `startShellJob` take `outsideSandbox`
 as `safeBash` does. Its runner is a process of its own, so the job's
@@ -3594,6 +3600,15 @@ disagrees with this note. The note also tells the model to
 pass `--disable-sandbox` to a program that makes its own sandbox, such as
 `swift build`: `sandbox-exec` cannot nest, and SwiftPM reads no variable
 that turns its own off.
+
+**A line that exits 0 says when the sandbox refused part of it.** The exit
+code of `git commit -m x; git log` is `git log`'s, so a refused commit
+looked like a success, and stderr is left out of a success. When stderr
+holds "Operation not permitted" or the line about a blocked site,
+`finishedResult` returns both streams and a note (`hiddenRefusalNote`).
+The result is still a success. The note asks for the refused part alone,
+since the rest of the line worked. Other errors in a line that exits 0
+stay hidden, as does a refusal the line sends to `/dev/null`.
 
 ## Files and tests
 

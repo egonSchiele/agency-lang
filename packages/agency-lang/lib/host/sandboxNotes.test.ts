@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShellSandbox } from "./host.js";
-import { sandboxNote } from "./sandboxNotes.js";
+import { blockedSitesNote, hiddenRefusalNote, sandboxNote } from "./sandboxNotes.js";
 
 const sandbox: ShellSandbox = {
   writable: ["/work/proj"],
@@ -13,6 +13,20 @@ const sandbox: ShellSandbox = {
   hosts: [],
   localPorts: false,
 };
+
+describe("the note a line that exited 0 gets", () => {
+  it("is there when stderr shows a refused file or a refused site", () => {
+    const file = "fatal: Unable to create '.git/index.lock': Operation not permitted";
+    for (const refusal of [file, blockedSitesNote(["github.com"])]) {
+      expect(hiddenRefusalNote(`progress\n${refusal}\n`)).toContain("run only that part again");
+    }
+  });
+
+  it("is not there for a warning, or for nothing", () => {
+    expect(hiddenRefusalNote("npm warn deprecated glob@7.2.3")).toBe("");
+    expect(hiddenRefusalNote("")).toBe("");
+  });
+});
 
 // The note is what tells a model whether leaving the sandbox would help,
 // so it has to say what this sandbox really allows.

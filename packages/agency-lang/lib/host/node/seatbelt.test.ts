@@ -105,6 +105,18 @@ describe("seatbelt profile", () => {
     expect(rule).toBeGreaterThan(profile.indexOf("(allow file-write*"));
     expect(profile.slice(rule)).not.toContain("(allow");
   });
+  // CI runs on Linux, where `seatbelt.mac.test.ts` is skipped, so this is
+  // the only check there that a worktree's git folder is covered.
+  it("names a worktree's git folder, its pointers and its submodules", () => {
+    const { profile } = seatbeltProfile(sandbox);
+    for (const pattern of [
+      "/\\.git/worktrees(/[^/]+)?$",
+      "/\\.git/worktrees/[^/]+/(commondir|config\\.worktree)$",
+      "/\\.git/worktrees/[^/]+/modules(/|$)",
+    ]) {
+      expect(profile).toContain(`(regex #"${pattern}")`);
+    }
+  });
   it("wraps a command", () => {
     const wrapped = sandboxedTarget({ file: "/bin/bash", args: ["-c", "echo hi"] }, sandbox);
     expect(wrapped.file).toBe(SANDBOX_EXEC);

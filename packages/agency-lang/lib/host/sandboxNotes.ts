@@ -65,6 +65,27 @@ function networkLimits(sandbox: ShellSandbox): string {
   return `${sites}, and ${ports}`;
 }
 
+/** How the line about a refused site starts. */
+const SITE_BLOCKED = "The sandbox blocked";
+
+/** What stderr holds when the sandbox refused something, in lower case:
+ *  what macOS prints for a file, and the line about a site. */
+const REFUSALS = ["operation not permitted", SITE_BLOCKED.toLowerCase()];
+
+/** The note for a line that exited 0 though the sandbox refused part of
+ *  it, as in `git commit -m x; git log`, or "" when stderr shows no
+ *  refusal. It asks for that part alone: the rest of the line worked, and
+ *  would run twice. */
+export function hiddenRefusalNote(stderr: string): string {
+  const printed = stderr.toLowerCase();
+  if (!REFUSALS.some((refusal) => printed.includes(refusal))) return "";
+  return (
+    "This line exited 0, but the sandbox refused part of it (see above). " +
+    "If that part matters, run only that part again, with outsideSandbox set to the reason. " +
+    "It may have been partly done."
+  );
+}
+
 /** What a command is told when the sandbox's proxy refused a site: which
  *  one, and that the person can add it.
  *
@@ -78,7 +99,7 @@ function networkLimits(sandbox: ShellSandbox): string {
 export function blockedSitesNote(sites: string[]): string {
   const one = sites.length === 1;
   return (
-    `The sandbox blocked ${sites.join(", ")}: ${one ? "it is" : "they are"} not on the list of sites sandboxed commands may reach. ` +
+    `${SITE_BLOCKED} ${sites.join(", ")}: ${one ? "it is" : "they are"} not on the list of sites sandboxed commands may reach. ` +
     "The person can add a site to the list, so tell them which was blocked."
   );
 }

@@ -130,7 +130,7 @@ import { GITHUB_MAX_PER_PAGE } from "agency-lang/stdlib-lib/github/args.js"
 import { _addLine, _write, _read } from "agency-lang/stdlib-lib/builtins.js"
 import { _debug } from "agency-lang/stdlib-lib/statelog.js"
 import { _resolveRedirectTarget, _missingTarget, _accessesRefusal } from "agency-lang/stdlib-lib/fs.js"
-import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd, _hasShellSandbox, _shellSandboxNote } from "agency-lang/stdlib-lib/shell.js"
+import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd, _hasShellSandbox, _shellSandboxNote, _hiddenRefusalNote } from "agency-lang/stdlib-lib/shell.js"
 import { _launchJob, _jobStartRefusal } from "agency-lang/stdlib-lib/jobs.js"
 import { basename as lastSegment, dirname as parentOf, join as joinPath } from "std::path"
 import { now } from "std::date"
@@ -7635,6 +7635,10 @@ static const GH_LEAVE_REASON = "gh needs the network and its login, which the sa
 static const NETWORK_LEAVE_REASON = "git needs the network to reach the remote, which the sandbox blocks."
 static const WORKTREE_LEAVE_REASON = "git worktree add writes git's own files, which the sandbox keeps read-only."
 
+// What a line is told when it holds a `git worktree add` and other commands
+// that keep it in the sandbox.
+static const WORKTREE_STAYS_IN = "Nothing ran. git worktree add can't work in the sandbox, and this line has other commands, which stay in it. Run git worktree add in a call of its own: it leaves the sandbox by itself."
+
 // The commands that may ride along when a line leaves by itself. `cd`
 // changes only the shell's folder. The filters read the pipe and raise
 // nothing; one that reads a file raises a question, which keeps the line
@@ -7804,6 +7808,15 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
   const limitRefusal = limitRefusalOf(plan, limits, dir)?
   if (limitRefusal != null) {
     return failure(limitRefusal)
+  }
+
+  // A `git worktree add` that stays in the sandbox can only fail there. It
+  // would leave its new branch behind, and the commands after it would run
+  // as if the worktree existed. Read from `plan`, like the limits: a job's
+  // plan of several commands names no git effect.
+  const worktreeAdds = [effect for effect in plan.effects if leaveKindOf(effect) == "worktree"]
+  if (inSandbox && worktreeAdds.length > 0) {
+    return failure(WORKTREE_STAYS_IN)
   }
 
   // Leaving the sandbox is raised first, and only for a line that starts a
@@ -9124,8 +9137,9 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
 
 /**
 Requires Bash on the search path. Successful stderr is omitted from the
-result. Nonzero exits return failures, including grep's "no match" and
-diff's "files differ" statuses. Long output is saved with a preview.
+result, unless the sandbox refused part of the line (`finishedResult`).
+Nonzero exits return failures, including grep's "no match" and diff's
+"files differ" statuses. Long output is saved with a preview.
 */
 @capabilities(fileRead, fileWrite, subprocess)
 def runBash(command: string, cwd: string, source: string = "", timeout: number = 120, verbs: string[] = [], savedPaths: SavedPath[] = [], sandboxed: boolean = false): Result<string> {
@@ -9170,11 +9184,42 @@ def runBash(command: string, cwd: string, source: string = "", timeout: number =
   if (result.timedOut) {
     return timeoutFailure(label, timeout, result.stdout, result.stderr)
   }
-  if (result.exitCode != 0) {
-    const note = exitNote(verbs, result.exitCode, result.stderr, sandboxed)
-    return exitFailure(result.exitCode, result.stdout, result.stderr, label, note)
+  return finishedResult({
+    label: label,
+    verbs: verbs,
+    exitCode: result.exitCode,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    sandboxed: sandboxed
+  })
+}
+
+/** A line that ran to its end: no time limit, and no stop. */
+type FinishedLine = {
+  /** The line as the model wrote it. */
+  label: string;
+  verbs: string[];
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  sandboxed: boolean;
+}
+
+/* What a line that ran to its end returns: its output, or a failure for a
+ non-zero exit. A line that exits 0 leaves its stderr out, since commands
+ that work print progress and warnings there. The exception is a line the
+ sandbox refused part of, such as `git commit -m x; git log`: its exit code
+ hides the refusal, so both streams and a note come back. */
+def finishedResult(line: FinishedLine): Result<string> {
+  if (line.exitCode != 0) {
+    const note = exitNote(line.verbs, line.exitCode, line.stderr, line.sandboxed)
+    return exitFailure(line.exitCode, line.stdout, line.stderr, line.label, note)
   }
-  return success(keepOutput(result.stdout, result.exitCode, label))
+  const refusal = if (line.sandboxed) then _hiddenRefusalNote(line.stderr) else ""
+  if (refusal != "") {
+    return success(joinedOutput(line.stdout, line.stderr, line.label, [refusal]))
+  }
+  return success(keepOutput(line.stdout, line.exitCode, line.label))
 }
 
 /** The exit code gh uses when it is not logged in. */
@@ -9198,13 +9243,13 @@ def exitNote(verbs: string[], exitCode: number, stderr: string, sandboxed: boole
   return [note for note in [login, sandbox] if note != ""].join("\n")
 }
 
-// A failed command's text: both streams as a terminal would show them,
-// then `status` on a line of its own, then a note for the model when
-// there is one. Long output is saved for later retrieval. The command is
-// not repeated, because the model wrote it one message earlier.
-// The two streams are joined before the long-output cut, so a long failure
+// Both of a command's streams, as a terminal would show them, then the
+// lines of `ending`: a note for the model, the exit line, or both. Long
+// output is saved for later retrieval. The command is not repeated,
+// because the model wrote it one message earlier.
+// The two streams are joined before the long-output cut, so a long output
 // is saved once and what comes back is the end of it.
-def failedOutput(stdout: string, stderr: string, label: string, ending: string[]): string {
+def joinedOutput(stdout: string, stderr: string, label: string, ending: string[]): string {
   const streams = [text.trimEnd() for text in [stdout, stderr] if text.trim() != ""]
   const shown = keepOutput(streams.join("\n"), null, label)
   const lines = [text for text in [shown, ...ending] if text != ""]
@@ -9218,14 +9263,14 @@ static const EXIT_FAILURE = "commandExit"
 def exitFailure(exitCode: number, stdout: string, stderr: string, label: string, note: string = ""): Result<string> {
   // The exit line is last, after the note. The coding agents get this text
   // as a result, and their trace finds the exit by reading the last line.
-  const text = failedOutput(stdout, stderr, label, [note, "Command exited with code ${exitCode}"])
+  const text = joinedOutput(stdout, stderr, label, [note, "Command exited with code ${exitCode}"])
   return failure(text, { type: EXIT_FAILURE, exitCode: exitCode })
 }
 
 // A command stopped at its time limit was killed, so it has no exit code
 // of its own to show.
 def timeoutFailure(command: string, seconds: number, stdout: string, stderr: string): Result<string> {
-  return failure(failedOutput(stdout, stderr, command, [
+  return failure(joinedOutput(stdout, stderr, command, [
     "[stopped at the time limit of ${seconds} seconds]",
     "The text above is the output so far. Run a narrower command (one test file, or one test), or pass a larger timeout.",
   ]))
@@ -9445,16 +9490,19 @@ def stepsResult(state: StepsState, timeout: number, verbs: string[]): Result<str
   if (state.planChanged) {
     // Its own last line, as a time limit has one, because a stop has no
     // exit status for the agent's trace to read.
-    return failure(failedOutput(state.stdout, state.stderr, state.label, [state.stopped, PLAN_CHANGED_LINE]), { type: PLAN_CHANGED })
+    return failure(joinedOutput(state.stdout, state.stderr, state.label, [state.stopped, PLAN_CHANGED_LINE]), { type: PLAN_CHANGED })
   }
   if (state.stopped != "") {
-    return failure(failedOutput(state.stdout, state.stderr, state.label, [state.stopped]))
+    return failure(joinedOutput(state.stdout, state.stderr, state.label, [state.stopped]))
   }
-  if (state.status != 0) {
-    const note = exitNote(verbs, state.status, state.stderr, state.sandboxed)
-    return exitFailure(state.status, state.stdout, state.stderr, state.label, note)
-  }
-  return success(keepOutput(state.stdout, 0, state.label))
+  return finishedResult({
+    label: state.label,
+    verbs: verbs,
+    exitCode: state.status,
+    stdout: state.stdout,
+    stderr: state.stderr,
+    sandboxed: state.sandboxed
+  })
 }
 
 @capabilities(fileRead, fileWrite, subprocess)

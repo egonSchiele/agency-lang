@@ -109,6 +109,7 @@ export function seatbeltProfile(sandbox: ShellSandbox, proxyPort: number | null 
   const unreadable = nameAll("UNREADABLE", sandbox.unreadable);
   const readable = nameAll("READABLE", sandbox.readable);
   const hidden = nameAll("HIDDEN", sandbox.hidden);
+  const refused = nameAll("REFUSED", sandbox.refusedPrograms?.paths ?? []);
 
   const rules: string[] = ["(allow file-read*)"];
   if (unreadable.names.length > 0) {
@@ -132,6 +133,12 @@ export function seatbeltProfile(sandbox: ShellSandbox, proxyPort: number | null 
     rules.push(`(deny file-write* ${denied.join(" ")})`);
   }
   rules.push(GIT_CODE_RULE);
+  // After SEATBELT_BASE's `(allow process-exec)`, so this one wins. Hiding
+  // a program from reads is not enough: macOS still starts it, and it
+  // crashes loading its own libraries.
+  if (refused.names.length > 0) {
+    rules.push(`(deny process-exec ${subpaths(refused.names)})`);
+  }
   rules.push(...networkRules(sandbox, proxyPort));
 
   return {
@@ -143,6 +150,7 @@ export function seatbeltProfile(sandbox: ShellSandbox, proxyPort: number | null 
       ...unreadable.params,
       ...readable.params,
       ...hidden.params,
+      ...refused.params,
     },
   };
 }

@@ -340,6 +340,20 @@ export type ShellSandbox = {
    *  from variables in `environment`; this field is what the note a
    *  failed command gets reads. None when left out or 0. */
   packageAgeDays?: number;
+  /** Programs the command may not start. None when left out. */
+  refusedPrograms?: RefusedPrograms;
+};
+
+/** Programs a sandboxed command may not start, such as a program that
+ *  crashes in the sandbox. Starting one fails with "Operation not
+ *  permitted", and the program never runs. */
+export type RefusedPrograms = {
+  /** Absolute paths. A folder refuses every program inside it, such as an
+   *  app bundle. */
+  paths: string[];
+  /** Added, as written, to the note a failed command gets: what to do in
+   *  place of the refused programs. */
+  note: string;
 };
 
 /** The sites a sandbox's commands may reach. The network fields are

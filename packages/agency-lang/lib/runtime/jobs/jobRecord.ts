@@ -63,6 +63,10 @@ const ShellSandboxSchema = z
     localPorts: z.boolean().optional(),
     certificateService: z.boolean().optional(),
     packageAgeDays: z.number().optional(),
+    refusedPrograms: z
+      .object({ paths: z.array(z.string()), note: z.string() })
+      .strict()
+      .optional(),
   })
   .strict();
 

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { ShellSandbox } from "../../host/host.js";
 import { memoryHost } from "../../host/memoryHost.js";
 import {
   RECORD_FILE,
@@ -65,7 +66,7 @@ describe("readRecord", () => {
 
   // The schema is strict: a sandbox field it does not name would make
   // the record unreadable, and the job's runner would have nothing to run.
-  it("reads back a sandbox with every network field", async () => {
+  it("reads back a sandbox with every field", async () => {
     const host = hostWith({ [`${DIR}/.keep`]: "" });
     const sandboxed = record({
       sandbox: {
@@ -80,10 +81,17 @@ describe("readRecord", () => {
         localPorts: false,
         certificateService: false,
         packageAgeDays: 7,
+        refusedPrograms: { paths: ["/Applications/Firefox.app"], note: "No browsers." },
       },
     });
     await writeRecord(host, DIR, sandboxed);
     expect(await readRecord(host, DIR)).toEqual(sandboxed);
+  });
+
+  // So a field added to ShellSandbox fails the typecheck until the schema
+  // names it too.
+  it("names every field of a sandbox", () => {
+    expectTypeOf<NonNullable<JobRecord["sandbox"]>>().toEqualTypeOf<ShellSandbox>();
   });
 
   it("is null for a missing folder or file", async () => {

@@ -33,8 +33,11 @@ export type PausedCall = {
    *  the caller's request for a scope: approving its interrupt gives the
    *  caller the scope the interrupt's data names. */
   call: ServedCall;
-  /** The array the paused run returned, unchanged. Give it back to
-   *  `respondToInterrupts` with one response for each interrupt. */
+  /** The interrupts the host is asked about. Give this array back to
+   *  `respondToInterrupts`, unchanged, with one response for each. It is
+   *  what the paused run returned, except when the run also asks its
+   *  caller for a tool: those requests go to the caller and are left
+   *  out. */
   interrupts: Interrupt[];
 };
 

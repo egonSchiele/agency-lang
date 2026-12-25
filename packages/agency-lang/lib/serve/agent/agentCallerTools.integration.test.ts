@@ -222,6 +222,26 @@ describe("caller tools", () => {
       expect(registered.status).toBe(409);
     });
 
+    it("gives no scope to a caller that registers tools while the owner decides", async () => {
+      const owner = host();
+      const store = memoryStore();
+      const agent = await agentOn(compiled, {
+        keys: KEYS,
+        store,
+        onUnansweredInterrupts: owner.onUnansweredInterrupts,
+      });
+      const { connection } = await agent.connect("perry", { key: KEYS.perry });
+      const scopes = agent.send("POST", "/scopes", connection, { scopes: ["parent"] });
+      const paused = await owner.paused(1);
+      const registered = await agent.send("POST", "/caller-tools", connection, { tools: [LOOKUP] });
+      expect(registered.status).toBe(204);
+      await agent.agent.respondToInterrupts(paused.interrupts, [approve()]);
+      expect(await scopes).toEqual({ status: 200, body: { scopes: [] } });
+      const stored = await store.open(connection!.id, connection!.secret);
+      expect(stored?.scopes).toEqual([]);
+      expect(stored?.callerTools).toHaveLength(1);
+    });
+
     it("leaves a connection that lends tools with no scope to be granted", async () => {
       const agent = await agentOn(compiled, { policy: GRANTS_PERRY, keys: KEYS });
       const { connection } = await agent.connect("perry", { key: KEYS.perry });

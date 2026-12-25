@@ -249,8 +249,11 @@ export function createCallerToolRoutes(config: CallerToolRoutesConfig): CallerTo
     if (holdsScope(connection, "parent")) {
       return reply(409, NOT_WITH_PARENT);
     }
-    const kept = await store.saveCallerTools(connection.id, tools);
-    return kept ? reply(204, null) : reply(409, ALREADY_REGISTERED);
+    const saved = await store.saveCallerTools(connection.id, tools);
+    if (saved === "saved") {
+      return reply(204, null);
+    }
+    return reply(409, saved === "holdsScope" ? NOT_WITH_PARENT : ALREADY_REGISTERED);
   }
 
   /** The stored pause any of these ids names, left in the store. */

@@ -113,12 +113,16 @@ export type ConnectionStore = {
   /** The connection, or null when the id is unknown or the secret is wrong. */
   open(id: string, secret: string): Promise<StoredConnection | null>;
   saveMessages(id: string, messages: MessageJSON[]): Promise<void>;
-  /** Replaces the scopes the connection holds. */
-  saveScopes(id: string, scopes: Scope[]): Promise<void>;
-  /** Keeps the descriptions of the tools the caller lends. Returns false,
-   *  and keeps nothing, when the connection already has some: they are
-   *  registered once. */
-  saveCallerTools(id: string, tools: WireCallerTool[]): Promise<boolean>;
+  /** Replaces the scopes the connection holds, and returns the ones it
+   *  now holds. A connection that lends caller tools is given none: it
+   *  has caller tools or the `parent` scope, never both. The check and
+   *  the write are one step, so a request that waited on the owner cannot
+   *  get around it. */
+  saveScopes(id: string, scopes: Scope[]): Promise<Scope[]>;
+  /** Keeps the descriptions of the tools the caller lends, and says
+   *  whether it did. Nothing is kept when the connection already has
+   *  some, since they are registered once, or holds a scope. */
+  saveCallerTools(id: string, tools: WireCallerTool[]): Promise<CallerToolsSaved>;
   /** Keeps a paused run beside its connection. When that makes more than
    *  the store's limit, the oldest is removed. It also removes what a
    *  take that never finished left behind. */
@@ -170,6 +174,8 @@ function takenAt(name: string): number {
   const match = TAKEN_FILE.exec(name);
   return match ? Number(match[1]) : 0;
 }
+
+export type CallerToolsSaved = "saved" | "alreadyRegistered" | "holdsScope";
 
 export type ConnectionStoreOptions = {
   /** How many paused runs one connection may have waiting. Defaults to
@@ -301,16 +307,25 @@ export function fileConnectionStore(
     },
 
     async saveScopes(id, scopes) {
-      await update(id, (connection) => ({ ...connection, scopes }));
+      let held: Scope[] = [];
+      await update(id, (connection) => {
+        held = connection.callerTools.length > 0 ? [] : scopes;
+        return { ...connection, scopes: held };
+      });
+      return held;
     },
 
     async saveCallerTools(id, tools) {
-      let kept = false;
+      let saved: CallerToolsSaved = "saved";
       await update(id, (connection) => {
-        kept = connection.callerTools.length === 0;
-        return kept ? { ...connection, callerTools: tools } : connection;
+        if (connection.callerTools.length > 0) {
+          saved = "alreadyRegistered";
+        } else if (connection.scopes.length > 0) {
+          saved = "holdsScope";
+        }
+        return saved === "saved" ? { ...connection, callerTools: tools } : connection;
       });
-      return kept;
+      return saved;
     },
   };
 }

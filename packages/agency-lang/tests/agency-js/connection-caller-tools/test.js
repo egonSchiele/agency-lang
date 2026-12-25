@@ -88,6 +88,8 @@ for (const node of [
   "forged",
   "forgedArgs",
   "checkedShape",
+  "optionalArgument",
+  "asksPastTheLimit",
   "plainTool",
   "chatTurn",
   "withAScope",

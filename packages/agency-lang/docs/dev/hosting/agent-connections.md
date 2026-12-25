@@ -1783,6 +1783,10 @@ A `result` is `{ ok: true, value }` or `{ ok: false, error, rejected }`.
   pause as requests. One pause cannot yet hold both. `/caller-tools`
   refuses a connection that holds the scope, `/scopes` grants nothing to
   one that lends tools, and `connect` refuses both arguments together.
+  The store checks too, in `saveScopes` and `saveCallerTools`, where the
+  read and the write are one step. A scope request can wait on the owner
+  for a long time, and a caller could register tools meanwhile. The
+  owner's late approval then grants nothing.
 - **Tools are registered once per connection.** A second
   `/caller-tools` gets a 409. A paused run was offered tools built from
   the first list.
@@ -1804,8 +1808,16 @@ described. That suits a model, which reads the description.
 fails unless the caller's `inputSchema` and `returns` are the given
 shapes, and `_callerToolResult` checks each returned value against the
 return schema. `sameSchema` compares two JSON Schemas after dropping
-descriptions, the dialect line, key order, and a yes-or-no
-`additionalProperties`. It is an exact match and not subtyping.
+descriptions, the dialect line, key order, a yes-or-no
+`additionalProperties`, and `default`. It is an exact match and not
+subtyping.
+
+`default` is dropped because the two kinds of schema write an optional
+value differently. `schema(T)` writes `"default": null` on an optional
+property, and a function's schema writes none for an optional argument.
+Kept, no type could match a function that has one. A function
+`def counted(key: string, times: number = 1)` matches
+`{ key: string; times?: number }`.
 
 ### Limits
 
@@ -1815,10 +1827,19 @@ descriptions, the dialect line, key order, and a yes-or-no
 | One tool's description, as JSON | 16,384 characters | `CALLER_TOOL_MAX_CHARS` |
 | Requests in one reply | 64 | `CALLER_TOOL_BATCH_MAX` |
 | Requests in one call | 1,000 | `CALLER_TOOL_CALL_MAX` |
+| One round's answers, as JSON | 8 MB | `CALLER_TOOL_ANSWERS_MAX_BYTES` |
 
 A request past a limit is answered with a failure on the serving side.
-The calling side counts too, and fails the call when the other agent
-asks for more than 1,000.
+
+The calling side counts too. It checks before each round runs, so the
+round that would pass 1,000 runs no function, and the call fails.
+
+The answers of a round go in one request, and the listener takes 10 MB
+(`MAX_BODY_BYTES`). It closes the connection on more, which the calling
+side would read as an agent it cannot reach. So `answersThatFit` replaces
+the largest values with a failure, "The tool returned a value that is too
+large to send.", until the round is under 8 MB. The function has run by
+then. The serving run carries on with a failure its code can read.
 
 ### Subtleties
 

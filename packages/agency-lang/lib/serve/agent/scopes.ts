@@ -97,8 +97,10 @@ export function createScopeRequests(config: ScopeRequestsConfig): ScopeRequests 
     requested: Scope[];
     scopes: Scope[];
   }): Promise<AgentReply> {
-    const { connection, requested, scopes } = request;
-    await store.saveScopes(connection.id, scopes);
+    const { connection, requested } = request;
+    // What the store kept: none, when the caller registered caller tools
+    // while this request waited on the owner.
+    const scopes = await store.saveScopes(connection.id, request.scopes);
     const who = callerLabel(connection.caller);
     logger.info(
       `${who} asked for [${requested.join(", ")}] and was granted [${scopes.join(", ")}]`,

@@ -126,8 +126,15 @@ describe("the connection store", () => {
         idempotent: false,
         returns: null,
       });
-      expect(await store.saveCallerTools(made.id, [tool("lookup")])).toBe(true);
-      expect(await store.saveCallerTools(made.id, [tool("other")])).toBe(false);
+      expect(await store.saveCallerTools(made.id, [tool("lookup")])).toBe("saved");
+      expect(await store.saveCallerTools(made.id, [tool("other")])).toBe("alreadyRegistered");
+      // A connection has caller tools or a scope, never both, whichever
+      // of the two is asked for second.
+      expect(await store.saveScopes(made.id, ["parent"])).toEqual([]);
+      const scoped = await store.create(stranger, null);
+      expect(await store.saveScopes(scoped.id, ["parent"])).toEqual(["parent"]);
+      expect(await store.saveCallerTools(scoped.id, [tool("lookup")])).toBe("holdsScope");
+      expect((await store.open(scoped.id, scoped.secret))?.callerTools).toEqual([]);
       const opened = await store.open(made.id, made.secret);
       expect(opened?.callerTools.map((each) => each.name)).toEqual(["lookup"]);
       // Saving the conversation keeps them.

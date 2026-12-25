@@ -181,6 +181,13 @@ export type ErrorReply = z.infer<typeof errorReplySchema>;
 /** The effect a served program raises to ask its caller to run a tool. */
 export const CALLER_TOOL_EFFECT = "std::callerTool";
 
+/** The most bytes the calling side posts as one round's answers. The
+ *  listener takes 10 MB in one request (`MAX_BODY_BYTES` in
+ *  lib/serve/constants.ts) and closes the connection on more. This is
+ *  below it, so a result that is too large is a failure the other agent
+ *  can read and not a dropped connection. */
+export const CALLER_TOOL_ANSWERS_MAX_BYTES = 8 * 1024 * 1024;
+
 /** The most tools one connection may register. */
 export const CALLER_TOOLS_MAX = 64;
 

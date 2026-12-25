@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { AgencyFunction } from "../runtime/agencyFunction.js";
+import { CALLER_TOOL_ANSWERS_MAX_BYTES } from "../runtime/connections/messages.js";
 import { isFailure, isSuccess } from "../runtime/result.js";
+import { MAX_BODY_BYTES } from "../serve/constants.js";
 import {
   _callerTool,
   _callerToolAnswer,
   _callerToolRefused,
   _callerToolResult,
+  answersThatFit,
   describedCallerTools,
   lentFunctions,
   sameSchema,
@@ -92,6 +95,45 @@ describe("the answer to one request", () => {
   });
 });
 
+describe("answersThatFit", () => {
+  const answer = (id: string, size: number) => ({
+    id,
+    result: { ok: true as const, value: "x".repeat(size) },
+  });
+
+  it("leaves answers that fit as they are", () => {
+    const answers = [answer("int-1", 10), answer("int-2", 10)];
+    expect(answersThatFit(answers, 1_000)).toEqual(answers);
+  });
+
+  it("fails the largest values until the rest fit, and keeps the others", () => {
+    const fitted = answersThatFit(
+      [answer("int-1", 10), answer("int-2", 5_000), answer("int-3", 3_000)],
+      1_000,
+    );
+    expect(fitted[0]).toEqual(answer("int-1", 10));
+    for (const failed of [fitted[1], fitted[2]]) {
+      expect(failed.result).toEqual({
+        ok: false,
+        error: "The tool returned a value that is too large to send.",
+        rejected: false,
+      });
+    }
+    expect(fitted.map((each) => each.id)).toEqual(["int-1", "int-2", "int-3"]);
+  });
+
+  it("counts bytes, not characters", () => {
+    const wide = { id: "int-1", result: { ok: true as const, value: "é".repeat(400) } };
+    expect(answersThatFit([wide], 600)[0].result.ok).toBe(false);
+  });
+});
+
+describe("the limit on one round's answers", () => {
+  it("is below what the listener takes in one request", () => {
+    expect(CALLER_TOOL_ANSWERS_MAX_BYTES).toBeLessThan(MAX_BODY_BYTES);
+  });
+});
+
 describe("sameSchema", () => {
   const args = { type: "object", properties: { key: { type: "string" } }, required: ["key"] };
 
@@ -104,6 +146,17 @@ describe("sameSchema", () => {
       type: "object",
     };
     expect(sameSchema(args, described)).toBe(true);
+  });
+
+  it("looks past a default, which a type's schema writes on an optional property", () => {
+    const times = { anyOf: [{ type: "number" }, { type: "null" }] };
+    const lent = { type: "object", properties: { times }, required: [] };
+    const typed = {
+      type: "object",
+      properties: { times: { default: null, ...times } },
+      required: [],
+    };
+    expect(sameSchema(lent, typed)).toBe(true);
   });
 
   it("tells apart another type, another required list, and one more property", () => {

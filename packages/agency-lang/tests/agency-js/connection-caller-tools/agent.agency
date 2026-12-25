@@ -31,8 +31,16 @@ def lookup(prefix: string, key: string): Result<string> {
   return success("${prefix}:${key}")
 }
 
+// A function with an optional argument, for the checked form.
+def counted(key: string, times: number = 1): string {
+  """
+  Repeat a key.
+  """
+  return "${key} x${times}"
+}
+
 def lend(address: string) {
-  return connect(address, name: "perry", callerTools: [lookup.partial(prefix: "p")])
+  return connect(address, name: "perry", callerTools: [lookup.partial(prefix: "p"), counted])
 }
 
 def hawkTool(address: string, name: string) {
@@ -160,6 +168,26 @@ export node checkedShape(address: string) {
     const wrongShape = hawkTool(address, "wrongShape")?
     const wrong = wrongShape()?
     return "${right}; ${wrong}"
+  } with approve
+}
+
+// A type with an optional property matches a function with an optional
+// argument.
+export node optionalArgument(address: string) {
+  handle {
+    const countedShape = hawkTool(address, "countedShape")?
+    return countedShape()?
+  } with approve
+}
+
+// The agent asks for 64 tools in every reply. One call may ask for
+// 1,000: the function runs that many times, and the next request fails
+// on the agent's side with nothing sent.
+export node asksPastTheLimit(address: string) {
+  handle {
+    const untilRefused = hawkTool(address, "untilRefused")?
+    const answer = untilRefused()?
+    return "${answer}; ran ${ran} times"
   } with approve
 }
 

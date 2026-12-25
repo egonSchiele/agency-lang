@@ -1,6 +1,6 @@
 {
-  "whatConnectRaises": "std::connectWithCallerTools lending lookup",
-  "whatHawkWasTold": "served was told of lookup",
+  "whatConnectRaises": "std::connectWithCallerTools lending lookup,counted",
+  "whatHawkWasTold": "served was told of lookup, counted",
   "twoSteps": "p:a then p:p:a; ran 2 times",
   "atOnce": "[p:a][p:b][p:c]; ran 3 times",
   "functionFails": "failed: no such key",
@@ -23,6 +23,8 @@
     "ran": 0
   },
   "checkedShape": "found p:a; The caller's tool lookup does not take the arguments this program expects.",
+  "optionalArgument": "optional: matches, nullable: matches",
+  "asksPastTheLimit": "stopped in round 16: One call asks its caller for at most 1000 tools.; ran 1000 times",
   "plainTool": "plain",
   "chatTurn": "You said a. found p:a.",
   "withAScope": "failed: A connection cannot both lend caller tools and ask for a scope.",

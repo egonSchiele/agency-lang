@@ -19,6 +19,7 @@ import {
   _callerToolFor,
   _callerToolRefused,
   _callerToolResult,
+  _checkCallerToolCount,
   _lendsCallerTools,
   _startCallerToolCall,
  } from "agency-lang/stdlib-lib/callerTools.js"
@@ -550,12 +551,14 @@ export def _callAgentTool(
   while (!step.done) {
     const requests = step.requests
     asked = asked + requests.length
+    // Before the round runs: past the limit, none of it does.
+    const underLimit = try _checkCallerToolCount(connectionId, asked)?
     // `shared: true`: a lent function reads and writes this program's
     // globals, as it does when the program calls it.
     const answers = fork(requests, shared: true) as request {
       return runCallerTool(connectionId, request)
     }
-    step = try _answerCallerTools(connectionId, step.call, answers, asked)?
+    step = try _answerCallerTools(connectionId, step.call, answers)?
   }
   return success(step.value)
 }

@@ -13,6 +13,16 @@ type WrongArgs = {
   key: number
 }
 
+type CountedArgs = {
+  key: string;
+  times?: number
+}
+
+type CountedNullable = {
+  key: string;
+  times: number | null
+}
+
 /** Imported by agent.agency, so that the test runner compiles this file
  *  with that one. */
 export def servedProgramName(): string {
@@ -111,6 +121,30 @@ def forgedArgs() {
   return answer
 }
 
+// Asks for 64 tools at once, again and again, until one is refused.
+def untilRefused(lookup: (key: string) => any) {
+  """
+  Look keys up until a lookup fails.
+  """
+  let keys: string[] = []
+  for (index in range(64)) {
+    keys.push("k${index}")
+  }
+  let rounds = 0
+  while (rounds < 100) {
+    rounds = rounds + 1
+    const found = fork(keys) as key {
+      return lookup(key: key)
+    }
+    for (each in found) {
+      if (each is failure(reason)) {
+        return "stopped in round ${rounds}: ${reason}"
+      }
+    }
+  }
+  return "never refused"
+}
+
 def describeTools(names: string[]) {
   """
   List the caller tools this agent was told about.
@@ -137,12 +171,28 @@ public node tools(caller: Caller) {
     offered.push(atOnce.partial(lookup: lookupTool))
     offered.push(tryOnce.partial(lookup: lookupTool))
     offered.push(mixed.partial(lookup: lookupTool))
+    offered.push(untilRefused.partial(lookup: lookupTool))
   }
   // The checked form: the same tool, with the shape this code expects.
   const checked = callerTool(caller, "lookup", schema(LookupArgs), schema(string))
   if (checked is success(checkedTool)) {
     offered.push(tryOnce.partial(lookup: checkedTool).rename("checkedOnce"))
   }
+  // A function with an optional argument, against two ways to write it.
+  let shapes: string[] = []
+  const optional = callerTool(caller, "counted", schema(CountedArgs), schema(string))
+  if (optional is failure(reason)) {
+    shapes.push("optional: ${reason}")
+  } else {
+    shapes.push("optional: matches")
+  }
+  const nullable = callerTool(caller, "counted", schema(CountedNullable), schema(string))
+  if (nullable is failure(reason)) {
+    shapes.push("nullable: ${reason}")
+  } else {
+    shapes.push("nullable: matches")
+  }
+  offered.push(describeTools.partial(names: shapes).rename("countedShape"))
   const wrong = callerTool(caller, "lookup", schema(WrongArgs), schema(string))
   if (wrong is failure(reason)) {
     offered.push(describeTools.partial(names: [reason]).rename("wrongShape"))

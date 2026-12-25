@@ -17,6 +17,7 @@ import { checkedArgs } from "../runtime/connections/checkedArgs.js";
 import type { HeldConnection } from "../runtime/connections/heldConnections.js";
 import {
   CALLER_TOOLS_MAX,
+  CALLER_TOOL_ANSWERS_MAX_BYTES,
   CALLER_TOOL_CALL_MAX,
   CALLER_TOOL_EFFECT,
   CHAT_TOOL_NAME,
@@ -138,24 +139,58 @@ export async function _startCallerToolCall(
   return stepFrom(await startCall(depsOf(run), held, toolName, args));
 }
 
+/** Throws when a call has asked for more caller tools than one call may.
+ *  `asked` counts the round about to run, so that round runs nothing.
+ *  The other agent's paused run is left to be displaced. */
+export function _checkCallerToolCount(connectionId: string, asked: number): true {
+  if (asked > CALLER_TOOL_CALL_MAX) {
+    const { address } = heldOrThrow(currentRun(), connectionId);
+    throw new Error(
+      `The agent at \`${address}\` asked for more than ${CALLER_TOOL_CALL_MAX} caller tools in one call.`,
+    );
+  }
+  return true;
+}
+
+type CallerToolAnswer = { id: string; result: CallerToolResult };
+
+const TOO_LARGE = "The tool returned a value that is too large to send.";
+
+const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** The answers of one round, small enough to post. All of a round's
+ *  answers go in one request, and the other agent's listener closes the
+ *  connection on a request that is too large, which reads here as an
+ *  agent that cannot be reached. So while the answers are over the limit,
+ *  the largest value is replaced with a failure the other agent's code
+ *  can read. */
+export function answersThatFit(answers: CallerToolAnswer[], maxBytes: number): CallerToolAnswer[] {
+  const fitted = [...answers];
+  const sizes = fitted.map((answer) => sizeOf(answer));
+  const total = () => sizes.reduce((sum, size) => sum + size, 0);
+  while (total() > maxBytes) {
+    const largest = sizes.indexOf(Math.max(...sizes));
+    if (!fitted[largest].result.ok) {
+      // Only failures are left, and each is one sentence.
+      break;
+    }
+    fitted[largest] = _callerToolRefused(fitted[largest].id, TOO_LARGE);
+    sizes[largest] = sizeOf(fitted[largest]);
+  }
+  return fitted;
+}
+
 /** Posts the results of the tools a reply asked for, and returns how the
- *  call stands after the next reply. `asked` is how many tools the call
- *  has asked for so far: past the limit the call fails, and the other
- *  agent's paused run is left to be displaced. */
+ *  call stands after the next reply. */
 export async function _answerCallerTools(
   connectionId: string,
   call: string,
-  answers: { id: string; result: CallerToolResult }[],
-  asked: number,
+  answers: CallerToolAnswer[],
 ): Promise<CallerToolStep> {
   const run = currentRun();
   const held = heldOrThrow(run, connectionId);
-  if (asked > CALLER_TOOL_CALL_MAX) {
-    throw new Error(
-      `The agent at \`${held.address}\` asked for more than ${CALLER_TOOL_CALL_MAX} caller tools in one call.`,
-    );
-  }
-  return stepFrom(await answerCallerTools(depsOf(run), held, { call, answers }));
+  const body = { call, answers: answersThatFit(answers, CALLER_TOOL_ANSWERS_MAX_BYTES) };
+  return stepFrom(await answerCallerTools(depsOf(run), held, body));
 }
 
 /** The lent function a request names, and the request's arguments under
@@ -235,7 +270,12 @@ export function _callerToolAnswer(
  *  A yes-or-no `additionalProperties` is taken out too. A function's
  *  schema says `false`, because a function refuses an argument it does
  *  not take, and the schema of a type says nothing. Code written for the
- *  type sends only the type's own keys, so the two fit. */
+ *  type sends only the type's own keys, so the two fit.
+ *
+ *  `default` is taken out as well. The schema of a type writes
+ *  `"default": null` on an optional property, and a function's schema
+ *  writes no default for an optional argument, so with it no type could
+ *  match a function that has one. */
 function comparable(schema: unknown): unknown {
   if (Array.isArray(schema)) {
     return schema.map(comparable);
@@ -246,7 +286,7 @@ function comparable(schema: unknown): unknown {
   const source = schema as Record<string, unknown>;
   const kept: Record<string, unknown> = {};
   for (const key of Object.keys(source).sort()) {
-    if (key === "$schema" || key === "description" || key === "title") {
+    if (key === "$schema" || key === "description" || key === "title" || key === "default") {
       continue;
     }
     const value = source[key];

@@ -1,3 +1,11 @@
+## Dec 25 2026 — v0.61.2
+
+### Safe Bash
+
+- **In a sandbox, more lines with a `git worktree add` are refused before anything runs.** Before, a line was refused only if Safe Bash had a rule for every command in it, so `git worktree add .worktrees/x x; cp -R a b` still ran, failed, and could leave a new branch behind.
+- The refusal now says what to send instead, and keeps the line's order. For example, a `git fetch` before the worktree add stays with it, so the worktree isn't made from an old `origin/main`.
+- When a command is rejected as too complex, the agent is told to write simpler commands. It is no longer told to put the script in a file, which is the same script and no easier to review.
+
 ## Dec 25 2026 — v0.61.1
 
 This release fixes three problems in caller tools, which came out in v0.61.0.

@@ -114,6 +114,8 @@ node main(args: { cwd: string }): any {
     worktreeInFolder: ask("git -C . worktree add .worktrees/x x && pnpm install", cwd, "", false),
     // `sub/x` would be read from the wrong folder, so no call is quoted.
     worktreeAfterGroup: ask("(cd sub && ls) && git worktree add x x && pnpm install", cwd, "", false),
+    // Parentheses in a pattern are no group, so the call is quoted.
+    worktreeAndPattern: ask("git worktree add .worktrees/x x; grep -E '(a|b)' a.txt", cwd, "", false),
     // Alone, but with no rule: the refusal gives the reason, and never says
     // to send the same call again.
     worktreeNoBranch: ask("git worktree add .worktrees/x", cwd, "", false),

@@ -7767,6 +7767,17 @@ def isWorktreeAdd(command: SimpleCommand): boolean {
   return words.join(" ") == "worktree add"
 }
 
+/* Whether a command has a `( … )` group in it. */
+def hasGroup(command: Command): boolean {
+  return match(command) {
+    { tag: "simpleCommand" } => false
+    { tag: "pipeline", stages } => [stage for stage in stages if hasGroup(stage)].length > 0
+    { tag: "and", left, right } => hasGroup(left) || hasGroup(right)
+    { tag: "or", left, right } => hasGroup(left) || hasGroup(right)
+    { tag: "parens" } => true
+  }
+}
+
 /* A line's `git worktree add`s with the `cd`s before them, as one line, or
  "" when it has none. */
 def worktreeAddsAlone(commands: Command[]): Result<string> {
@@ -7800,7 +7811,7 @@ def worktreeRefusal(command: string, dir: string): string {
     }
     // A `cd` in a group doesn't move the commands after it, so the call
     // quoted for such a line could name the wrong folder.
-    if (command.includes("(")) {
+    if ([each for each in commands if hasGroup(each)].length > 0) {
       return worktreeFormsAdvice("")
     }
     return aloneRefusal(alone, dir)

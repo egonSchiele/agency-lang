@@ -321,6 +321,12 @@
       "hint": false,
       "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line stays in it. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. If neither fits, set outsideSandbox to the reason."
     },
+    "worktreeAndPattern": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `git worktree add .worktrees/x x`. Send the other commands after it."
+    },
     "worktreeNoBranch": {
       "questions": [],
       "failed": true,
@@ -523,6 +529,22 @@
     {
       "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
       "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
     },
     {
       "text": "git config --includes --show-scope --get-all core.sshCommand",
@@ -933,6 +955,23 @@
       "hint": false,
       "output": "ok: "
     },
+    "worktreeAndPattern": {
+      "questions": [
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::grep",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: a\n"
+    },
     "worktreeNoBranch": {
       "questions": [
         {
@@ -1170,6 +1209,18 @@
     },
     {
       "text": "pnpm install",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
       "sandboxed": false
     },
     {

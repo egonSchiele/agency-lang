@@ -7792,13 +7792,13 @@ def cdMayNotHold(command: Command): boolean {
 /* A command cut off after its last `git worktree add`. A group or a pipe
  is kept whole. */
 def cutAfterAdd(command: Command): Command {
-  if (command.tag != "and" && command.tag != "or") {
-    return command
+  if (command.tag == "and") {
+    return if (hasWorktreeAdd(command.right)) then { ...command, right: cutAfterAdd(command.right) } else cutAfterAdd(command.left)
   }
-  if (hasWorktreeAdd(command.right)) {
-    return { ...command, right: cutAfterAdd(command.right) }
+  if (command.tag == "or") {
+    return if (hasWorktreeAdd(command.right)) then { ...command, right: cutAfterAdd(command.right) } else cutAfterAdd(command.left)
   }
-  return cutAfterAdd(command.left)
+  return command
 }
 
 /* A line's commands up to its last `git worktree add`. */

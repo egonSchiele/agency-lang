@@ -11,7 +11,7 @@
       "nodeName": "judgeRejects",
       "description": "A confident refusal returns the judge's message, and no question is raised. This fails if the gate raises std::bash before judging, or turns the refusal into a question.",
       "input": "",
-      "expectedOutput": "{\"out\":\"This command is too complex to review safely: it runs a script through awk, perl, sed, or an interpreter where plain commands would do. Write simpler commands that do the same thing, or write the script to a file and run the file.\",\"raised\":[]}",
+      "expectedOutput": "{\"out\":\"This command is too complex to review safely: it runs a script through awk, perl, sed, or an interpreter where plain commands would do. Write simpler commands that do the same thing, each in a call of its own. If it is a script to look at some data, search and read the files instead, and do not move the script to a file.\",\"raised\":[]}",
       "evaluationCriteria": [{ "type": "exact" }],
       "useTestLLMProvider": true,
       "llmMocks": [

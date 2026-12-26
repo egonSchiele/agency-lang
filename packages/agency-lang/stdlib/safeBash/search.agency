@@ -185,11 +185,15 @@ static const PLAIN_SEARCH = "Write the search as one plain command: grep -rnE 'p
  which may be more than a search. */
 export type UnreadableSearch = "onlySearch" | "otherCommands" | "unparsed"
 
+/** What to do with a line that is too complex. It never says to put a script
+ in a file: that is the same script, and no easier to review. */
+export static const SIMPLER_COMMANDS = "Write simpler commands that do the same thing, each in a call of its own. If it is a script to look at some data, search and read the files instead, and do not move the script to a file."
+
 /** How to write such a line so that safeBash can read it. */
 export static const SEARCH_ADVICE: Record<UnreadableSearch, string> = {
   onlySearch: PLAIN_SEARCH,
   otherCommands: "Run the other commands in a line of their own. " + PLAIN_SEARCH,
-  unparsed: "Write simpler commands that do the same thing, or write the script to a file and run the file. " + PLAIN_SEARCH
+  unparsed: SIMPLER_COMMANDS + " " + PLAIN_SEARCH
 }
 
 export def unreadableLine(reason: string, advice: string): string {

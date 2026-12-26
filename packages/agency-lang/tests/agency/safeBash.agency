@@ -1676,6 +1676,14 @@ node rejectedGrepNamesTheTool() {
   return "UNEXPECTEDLY RAN"
 }
 
+node rejectedUnreadableSearchSaysHow() {
+  const result = safeBash("grep -rn hello {a,b}", cwd: FIXTURES)
+  if (result is failure(why)) {
+    return why
+  }
+  return "UNEXPECTEDLY RAN"
+}
+
 node grepOfIgnoredFolder() {
   // A lone grep of a folder .gitignore ignores runs the tool's search like a
   // grep of any other folder, because the tool searches a folder it is given

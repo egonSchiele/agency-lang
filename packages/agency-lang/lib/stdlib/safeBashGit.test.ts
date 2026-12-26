@@ -3,6 +3,7 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  _startsWithWorktreeAdd,
   _worktreeTarget,
   WORKTREE_EXISTS,
   WORKTREE_IN_GIT,
@@ -33,6 +34,28 @@ beforeAll(() => {
 
 afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe("_startsWithWorktreeAdd", () => {
+  it.each([
+    "git worktree add .worktrees/x x; ls {a,b}",
+    "  git worktree add -b x .worktrees/x\nls {a,b}",
+    "cd repo && git worktree add x x; ls {a,b}",
+    'cd "my repo" && git worktree add x x; ls {a,b}',
+    "git -C '../my repo' --no-pager worktree add x x; ls {a,b}",
+  ])("is true for %j", (line) => {
+    expect(_startsWithWorktreeAdd(line)).toBe(true);
+  });
+
+  it.each([
+    "git commit -m 'git worktree add docs'; ls {a,b}",
+    "echo git worktree add x; ls {a,b}",
+    "git worktree list; ls {a,b}",
+    "git worktree address; ls {a,b}",
+    "cat > notes <<'EOF'\ngit worktree add x\nEOF",
+  ])("is false for %j", (line) => {
+    expect(_startsWithWorktreeAdd(line)).toBe(false);
+  });
 });
 
 describe("_worktreeTarget", () => {

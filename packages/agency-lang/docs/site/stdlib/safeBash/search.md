@@ -27,6 +27,19 @@ export type UnreadableSearch = "onlySearch" | "otherCommands" | "unparsed"
 
 ## Constants
 
+### SIMPLER_COMMANDS
+
+What to do with a line that is too complex. It never says to put a script
+ in a file: that is the same script, and no easier to review.
+
+```ts
+/** What to do with a line that is too complex. It never says to put a script
+ in a file: that is the same script, and no easier to review. */
+export static const SIMPLER_COMMANDS = "Write simpler commands that do the same thing, each in a call of its own. If it is a script to look at some data, search and read the files instead, and do not move the script to a file."
+```
+
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L190))
+
 ### SEARCH_ADVICE
 
 How to write such a line so that safeBash can read it.
@@ -36,13 +49,13 @@ How to write such a line so that safeBash can read it.
 export static const SEARCH_ADVICE: Record<UnreadableSearch, string> = {
   onlySearch: PLAIN_SEARCH,
   otherCommands: "Run the other commands in a line of their own. ${PLAIN_SEARCH}",
-  unparsed: "Write simpler commands that do the same thing, or write the script to a file and run the file. ${PLAIN_SEARCH}"
+  unparsed: SIMPLER_COMMANDS + " ${PLAIN_SEARCH}"
 }
 ```
 
 **Type:** `Record<UnreadableSearch, string>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L189))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L193))
 
 ## Functions
 
@@ -117,7 +130,7 @@ The refusal of a line whose search safeBash cannot read.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L195))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L199))
 
 ### unapprovedFolder
 
@@ -135,7 +148,7 @@ The refusal of a search in a folder the policy does not approve.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L202))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L206))
 
 ### unapprovedFile
 
@@ -153,4 +166,4 @@ The refusal of a search whose line also reads or writes a file the policy does n
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L209))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/safeBash/search.agency#L213))

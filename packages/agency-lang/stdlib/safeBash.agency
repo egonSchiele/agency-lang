@@ -107,6 +107,7 @@ import {
  } from "./safeBash/actions.agency"
 import {
   SEARCH_ADVICE,
+  SIMPLER_COMMANDS,
   UnreadableSearch,
   isOnlySearch,
   isSearchProgram,
@@ -121,7 +122,7 @@ import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
 import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from "agency-lang/stdlib-lib/safeBashRemove.js"
 import { _gitHardeningFlags, _gitSubcommandFlags } from "agency-lang/stdlib-lib/git.js"
 import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder, _cloneHost } from "agency-lang/stdlib-lib/gitNames.js"
-import { _worktreeTarget, _cloneTarget, _gitFolderFacts } from "agency-lang/stdlib-lib/safeBashGit.js"
+import { _worktreeTarget, _cloneTarget, _gitFolderFacts, _startsWithWorktreeAdd, WORKTREE_EXISTS } from "agency-lang/stdlib-lib/safeBashGit.js"
 import { _ghParseTarget, _ghParseRepoFlag, _ghSearchQuery, _ghParseApiPath, _ghApiPath, _ghBodyPreview } from "agency-lang/stdlib-lib/safeBashGh.js"
 import { _jqProblem } from "agency-lang/stdlib-lib/jqCheck.js"
 import { _ghResolveRepo } from "agency-lang/stdlib-lib/github/repo.js"
@@ -7658,9 +7659,10 @@ static const GH_LEAVE_REASON = "gh needs the network and its login, which the sa
 static const NETWORK_LEAVE_REASON = "git needs the network to reach the remote, which the sandbox blocks."
 static const WORKTREE_LEAVE_REASON = "git worktree add writes git's own files, which the sandbox keeps read-only."
 
-// What a line is told when it holds a `git worktree add` and other commands
-// that keep it in the sandbox.
-static const WORKTREE_STAYS_IN = "Nothing ran. git worktree add can't work in the sandbox, and this line has other commands, which stay in it. Run git worktree add in a call of its own: it leaves the sandbox by itself."
+// What a line is told when it holds a `git worktree add` that would stay in
+// the sandbox (`worktreeRefusal`).
+static const WORKTREE_STAYS_IN = "Nothing ran. git worktree add can't work in the sandbox"
+static const WORKTREE_FORMS = "Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. If neither fits, set outsideSandbox to the reason."
 
 // The commands that may ride along when a line leaves by itself. `cd`
 // changes only the shell's folder. The filters read the pipe and raise
@@ -7755,6 +7757,79 @@ def isGhEffect(effect: Effect): boolean {
 def limitRefusalOf(plan: Plan, limits: FileLimits, dir: string): Result<string | null> {
   return try _accessesRefusal(accessesOf(plan.effects), limits, dir)
 }
+// Whether a command is `git worktree add`, past git's leading flags.
+def isWorktreeAdd(command: SimpleCommand): boolean {
+  const program = command.command
+  if (program == null || program.tag != "literal" || program.text != "git") {
+    return false
+  }
+  const words = [word.text for word in afterGitLead(command.args).slice(0, 2) if word.tag == "literal"]
+  return words.join(" ") == "worktree add"
+}
+
+/* A line's `git worktree add`s with the `cd`s before them, as one line, or
+ "" when it has none. */
+def worktreeAddsAlone(commands: Command[]): Result<string> {
+  let steps: Command[] = []
+  let upToAdd: Command[] = []
+  for (entry in flattenCommands(commands)) {
+    if (isWorktreeAdd(entry.command)) {
+      steps = [...steps, entry.command]
+      upToAdd = steps
+    } else if (asCd(entry.command) != null) {
+      steps = [...steps, entry.command]
+    }
+  }
+  const texts = [rebuild([step])? for step in upToAdd]
+  return success(texts.join(" && "))
+}
+
+// Why a line in the sandbox can't run its `git worktree add`, and what to
+// send in its place, or "" when the line may run. The advice has to work,
+// so the add is planned by itself: only one that would leave the sandbox is
+// quoted as the call to send. One whose folder exists runs, so that git's
+// own error reaches the model: a retry then reads that the branch exists.
+// What is missed is listed in "Leaving" in docs/dev/stdlib/safe-bash.md.
+@capabilities(fileRead, subprocess, env)
+def worktreeRefusal(command: string, dir: string): string {
+  const parsed = bashParser(command)
+  if (parsed is success(commands)) {
+    const alone = worktreeAddsAlone(commands) catch ""
+    if (alone == "") {
+      return ""
+    }
+    // A `cd` in a group doesn't move the commands after it, so the call
+    // quoted for such a line could name the wrong folder.
+    if (command.includes("(")) {
+      return worktreeFormsAdvice("")
+    }
+    return aloneRefusal(alone, dir)
+  }
+  return if (_startsWithWorktreeAdd(command)) then worktreeFormsAdvice("") else ""
+}
+
+@capabilities(fileRead, subprocess, env)
+def aloneRefusal(alone: string, dir: string): string {
+  const planned = resolvedPlan(planFor(alone, dir), alone, dir)
+  if (planned is failure(problem)) {
+    return worktreeFormsAdvice(problem)
+  }
+  const plan = planned.value
+  if (leaveReasonOf(plan) != "") {
+    return "${WORKTREE_STAYS_IN}, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `${alone}`. Send the other commands after it."
+  }
+  const why = if (plan.broadReason == null) then "" else plan.broadReason.detail
+  return if (why == WORKTREE_EXISTS) then "" else worktreeFormsAdvice(why)
+}
+
+/* The refusal that gives the forms that leave. `why` is why the add has no
+ rule, or "" when that isn't known. */
+def worktreeFormsAdvice(why: string): string {
+  if (why == "") {
+    return "${WORKTREE_STAYS_IN}, and this line stays in it. ${WORKTREE_FORMS}"
+  }
+  return "${WORKTREE_STAYS_IN}, and safeBash has no rule that lets this one leave it: ${why}. ${WORKTREE_FORMS}"
+}
 
 // Plan, refuse, and raise: everything safeBash and startJob do before a
 // command runs. Nothing runs until this returns success. `jobMs` is the
@@ -7835,11 +7910,13 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
 
   // A `git worktree add` that stays in the sandbox can only fail there. It
   // would leave its new branch behind, and the commands after it would run
-  // as if the worktree existed. Read from `plan`, like the limits: a job's
-  // plan of several commands names no git effect.
-  const worktreeAdds = [effect for effect in plan.effects if leaveKindOf(effect) == "worktree"]
-  if (inSandbox && worktreeAdds.length > 0) {
-    return failure(WORKTREE_STAYS_IN)
+  // as if the worktree existed. Read from the commands, not from the
+  // plan's effects: a broad line's plan names no git effect.
+  if (inSandbox) {
+    const refusal = worktreeRefusal(command, dir)
+    if (refusal != "") {
+      return failure(refusal)
+    }
   }
 
   // Leaving the sandbox is raised first, and only for a line that starts a
@@ -8494,7 +8571,7 @@ def judgeGate(command: string, reason: BroadReason, dir: string, limitMs: number
 }
 
 def judgeRejection(verdict: Verdict): string {
-  return "This command is too complex to review safely: ${VERDICT_SENTENCES[verdict]}. Write simpler commands that do the same thing, or write the script to a file and run the file."
+  return "This command is too complex to review safely: ${VERDICT_SENTENCES[verdict]}. ${SIMPLER_COMMANDS}"
 }
 
 /* What the debug event says about one plan: the decision and why. */

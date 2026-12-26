@@ -17,6 +17,21 @@ export const WORKTREE_IN_HOOKS =
 export const WORKTREE_IN_GIT_DIR =
   "`git worktree add` takes no path in the repository's git folder (git rev-parse --git-common-dir)";
 
+/** One folder name in a shell line, with or without quotes. */
+const FOLDER = `(?:'[^']*'|"[^"]*"|[^\\s;&|'"]+)`;
+const CD_FIRST = `(?:cd[ \\t]+${FOLDER}[ \\t]*&&\\s*)?`;
+const GIT_LEAD = `(?:(?:-C[ \\t]+${FOLDER}|--no-pager)[ \\t]+)*`;
+const WORKTREE_ADD_FIRST = new RegExp(
+  `^\\s*${CD_FIRST}git[ \\t]+${GIT_LEAD}worktree[ \\t]+add(?=\\s|$)`,
+);
+
+/** Whether a line starts with `git worktree add`, after at most a `cd`. For
+ *  a line the bash parser can't read. Only the start is looked at: further
+ *  in, the words can be text, as in a commit message. */
+export function _startsWithWorktreeAdd(command: string): boolean {
+  return WORKTREE_ADD_FIRST.test(command);
+}
+
 /** Why a new folder has no rule, in a command's own words. */
 type NewFolderProblems = {
   outside: string;

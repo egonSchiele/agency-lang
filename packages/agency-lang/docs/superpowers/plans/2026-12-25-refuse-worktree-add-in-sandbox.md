@@ -22,17 +22,24 @@ A line the parser can't read counts only when it starts with the add, after at m
 
 ## 2. Say what to send next
 
-The add, with the `cd`s before it, is planned by itself:
+The first of these that fits decides:
 
-| The add, by itself | What happens |
+| The line | What happens |
 |---|---|
-| leaves the sandbox | Refused, quoting that call |
-| stays in: `--force`, no branch, a path outside | Refused, with the reason and the forms that leave |
-| names a folder that exists | Runs, so Git's own error reaches the agent |
+| up to its last add, leaves the sandbox | Refused, quoting that much of the line |
+| has a `cd` in a group, in a pipe or beside `\|\|` | Refused, with the forms that leave |
+| its first add leaves by itself | Refused, quoting that add, and saying to send any earlier commands first |
+| is only an add, and its folder has files in it | Runs, so Git's own error reaches the agent |
+| anything else: `--force`, no branch, a path outside | Refused, with the reason and the forms that leave |
 
 The first version of this plan told every such line to "run git worktree add in a call of its own". A review found that wrong for a lone add with no rule: the agent would send the same call again and get the same refusal.
 
-An existing folder is let through for the retry. An agent that sends the same add twice reads Git's "a branch named 'x' already exists".
+A review of the code found two more problems, both fixed here:
+
+- **Earlier commands were dropped.** `git fetch origin main && git worktree add … origin/main && pnpm install` was answered with the add alone, "then the other commands". That makes the worktree from an old `origin/main`. Now the quoted call keeps the fetch.
+- **An existing folder let the whole line run.** A second add in the line would still leave its branch, and Git accepts an empty folder. Now only a lone add into a folder with files runs. An agent that sends the same add twice reads Git's "a branch named 'x' already exists".
+
+A job of several commands never leaves, so a job is told to send the quoted call in the foreground.
 
 ## 3. Stop advising a script file
 
@@ -42,7 +49,7 @@ An existing folder is let through for the retry. An agent that sends the same ad
 
 - **One check replaces the old one.** Every line the old one refused can be parsed, so the new one finds it.
 - **Nothing is approved that wasn't before.** The refusal is a plain failure before any question.
-- **A line with a `( … )` group gets no quoted call.** A `cd` in a group doesn't move the commands after it, so the call could name the wrong folder.
+- **A line with a `cd` in a group or a pipe, or beside `||`, gets no quoted add.** Such a `cd` may not move the commands after it, so the call could name the wrong folder.
 
 ## Tests
 

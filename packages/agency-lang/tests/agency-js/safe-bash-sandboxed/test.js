@@ -97,6 +97,8 @@ const cwd = realpathSync(mkdtempSync(join(tmpdir(), "sb-sandboxed-")));
 try {
   writeFileSync(join(cwd, "a.txt"), "a\n");
   mkdirSync(join(cwd, "sub"));
+  writeFileSync(join(cwd, "sub", "b.txt"), "b\n");
+  mkdirSync(join(cwd, "empty"));
   const sandbox = {
     writable: [cwd],
     protected: [],

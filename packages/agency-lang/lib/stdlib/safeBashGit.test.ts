@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   _startsWithWorktreeAdd,
   _worktreeTarget,
+  WORKTREE_EMPTY,
   WORKTREE_EXISTS,
   WORKTREE_IN_GIT,
   WORKTREE_IN_GIT_DIR,
@@ -24,7 +25,9 @@ beforeAll(() => {
   repo = path.join(root, "repo");
   fs.mkdirSync(path.join(repo, ".git", "hooks"), { recursive: true });
   fs.mkdirSync(path.join(repo, ".husky"));
+  fs.writeFileSync(path.join(repo, ".husky", "pre-commit"), "");
   fs.mkdirSync(path.join(repo, "existing"));
+  fs.mkdirSync(path.join(repo, ".worktrees", "old", "src"), { recursive: true });
   fs.mkdirSync(path.join(root, "elsewhere"));
   fs.symlinkSync(path.join(repo, ".git", "hooks"), path.join(repo, "h"));
   fs.symlinkSync(path.join(root, "elsewhere"), path.join(repo, "o"));
@@ -67,7 +70,9 @@ describe("_worktreeTarget", () => {
   });
 
   it.each([
-    ["existing", WORKTREE_EXISTS],
+    ["existing", WORKTREE_EMPTY],
+    [".husky/pre-commit", WORKTREE_EXISTS],
+    [".worktrees/old", WORKTREE_EXISTS],
     ["h", WORKTREE_IN_GIT],
     ["o", WORKTREE_OUTSIDE],
     ["d", WORKTREE_EXISTS],
@@ -108,7 +113,7 @@ describe("_worktreeTarget", () => {
     expect((await _worktreeTarget("gd/newdir", repo, "", gitDir)).problem).toBe(
       WORKTREE_IN_GIT_DIR,
     );
-    expect((await _worktreeTarget("gd/hooks", repo, "", gitDir)).problem).toBe(WORKTREE_EXISTS);
+    expect((await _worktreeTarget("gd/hooks", repo, "", gitDir)).problem).toBe(WORKTREE_EMPTY);
     expect((await _worktreeTarget(".worktrees/new", repo, "", gitDir)).problem).toBe("");
   });
 });

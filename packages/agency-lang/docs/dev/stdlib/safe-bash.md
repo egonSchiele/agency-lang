@@ -3582,21 +3582,31 @@ refused too, and a job is refused as a foreground line is. The file
 limits are checked first, so a worktree in a refused folder gets the
 limits' refusal, not this advice.
 
-The refusal says what to send next, and that call has to work. So the
-worktree add, with the `cd`s before it, is planned by itself:
+The refusal says what to send next. That call has to work, and has to
+keep the line's order. The first of these that fits decides:
 
-| The add, by itself | What happens |
+| The line | What happens |
 |---|---|
-| leaves by itself | Refused, quoting that call. |
-| stays in, as `--force`, a path outside the folder or no branch does | Refused, with the reason it has no rule and the forms that leave. |
-| names a folder that exists | The line runs. Git fails with its own error, and a retry reads that the branch exists. |
+| up to its last add, leaves by itself (`git fetch origin main && git worktree add …`) | Refused, quoting that much of the line. |
+| has a `cd` in a group, in a pipe or beside `\|\|` | Refused, with the forms that leave. The `cd` may not move the add, so no folder is quoted. |
+| its first add, with the `cd`s before it, leaves by itself | Refused, quoting that add. When other commands come before it (`git branch n main && …`), the refusal says to send them first. |
+| is only an add, whose folder exists and isn't empty | The line runs. Git fails with its own error, and a retry reads that the branch exists. |
+| anything else, as `--force`, a path outside the folder or no branch | Refused, with the reason the add has no rule and the forms that leave. |
+
+An existing folder lets a line run only when the add is all it does. A
+second add in the line would still leave its branch, and a command before
+the add could remove the folder first. Git accepts an empty folder, so
+that one is refused too (`WORKTREE_EMPTY`).
+
+A job of several commands never leaves by itself. So a job's refusal says
+to send the quoted call in the foreground.
 
 A line the parser can't read is refused only when it starts with the add,
 after at most `cd <folder> &&` (`_startsWithWorktreeAdd`). Further in, the
-words can be text, as in a commit message. It gets the forms, and so does
-a line with a `( … )` group, whose `cd` doesn't move the commands after it.
+words can be text, as in a commit message. It gets the forms.
 Of 678 lines agents sent, eleven mixed a worktree add with other commands
-in the sandbox. The check finds all eleven, and none of the others.
+in the sandbox. The check refuses all eleven, and no line that only
+mentions the words.
 
 These are missed, and still run in the sandbox:
 

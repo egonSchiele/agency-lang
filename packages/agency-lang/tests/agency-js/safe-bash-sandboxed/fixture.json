@@ -265,19 +265,168 @@
       "questions": [],
       "failed": true,
       "hint": false,
-      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line has other commands, which stay in it. Run git worktree add in a call of its own: it leaves the sandbox by itself."
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `git worktree add .worktrees/x x`. Send the other commands after it."
     },
     "worktreeCdInstall": {
       "questions": [],
       "failed": true,
       "hint": false,
-      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line has other commands, which stay in it. Run git worktree add in a call of its own: it leaves the sandbox by itself."
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `git worktree add .worktrees/manual-tool-results manual-tool-results`. Send the other commands after it."
     },
     "worktreeCdInstallJob": {
       "questions": [],
       "failed": true,
       "hint": false,
-      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line has other commands, which stay in it. Run git worktree add in a call of its own: it leaves the sandbox by itself."
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and a job of several commands stays in it. Send this in a call of its own, in the foreground and not as a job, and it leaves the sandbox by itself: `git worktree add .worktrees/manual-tool-results manual-tool-results`. Send the other commands after it."
+    },
+    "worktreeAlone": {
+      "questions": [
+        {
+          "effect": "std::bash::outsideSandbox",
+          "message": "Let this command run outside the sandbox? Its own approvals still follow.",
+          "reason": "git worktree add writes git's own files, which the sandbox keeps read-only.",
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeThenNoRule": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `git worktree add .worktrees/x x`. Send the other commands after it."
+    },
+    "worktreeUnreadable": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line stays in it. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. Send the commands before it first, and the rest after it. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreeInFolder": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `git -C . worktree add .worktrees/x x`. Send the other commands after it."
+    },
+    "worktreeAfterGroup": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line stays in it. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. Send the commands before it first, and the rest after it. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreeAndPattern": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `git worktree add .worktrees/x x`. Send the other commands after it."
+    },
+    "worktreeNoBranch": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and safeBash has no rule that lets this one leave it: `git worktree add` takes a path and a branch, or `-b <new>` and a path. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreeForce": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and safeBash has no rule that lets this one leave it: git worktree does not take `--force`. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreeAfterFetch": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send this in a call of its own, and it leaves the sandbox by itself: `git fetch origin main && git worktree add -b n .worktrees/n origin/main`. Send the other commands after it."
+    },
+    "worktreeAfterBranch": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and the other commands keep this line in it. Send the commands before it first. If the line would go on after them, then send this in a call of its own, and it leaves the sandbox by itself: `git worktree add .worktrees/n n`. Send the rest after it."
+    },
+    "worktreeExistsAfter": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and safeBash has no rule that lets this one leave it: `git worktree add` takes a path that does not exist yet. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. Send the commands before it first, and the rest after it. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreeAfterPipedCd": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and this line stays in it. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. Send the commands before it first, and the rest after it. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreePairJob": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and a job of several commands stays in it. Send this in a call of its own, in the foreground and not as a job, and it leaves the sandbox by itself: `git worktree add -b n .worktrees/n && git worktree add -b m .worktrees/m`."
+    },
+    "worktreePair": {
+      "questions": [
+        {
+          "effect": "std::bash::outsideSandbox",
+          "message": "Let this command run outside the sandbox? Its own approvals still follow.",
+          "reason": "git worktree add writes git's own files, which the sandbox keeps read-only.",
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeExists": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeExistsThenAdd": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and safeBash has no rule that lets this one leave it: `git worktree add` takes a path that does not exist yet. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. Send the commands before it first, and the rest after it. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreeEmptyFolder": {
+      "questions": [],
+      "failed": true,
+      "hint": false,
+      "output": "failed: Nothing ran. git worktree add can't work in the sandbox, and safeBash has no rule that lets this one leave it: `git worktree add` takes a path that does not exist yet, and this one is an empty folder. Send it in a call of its own in one of these forms, and it leaves by itself: `git worktree add <new folder> <branch>` or `git worktree add -b <new branch> <new folder>`, with the folder inside the one git runs in. If neither fits, set outsideSandbox to the reason."
+    },
+    "worktreeMentioned": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": true,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
     },
     "job": [
       {
@@ -408,6 +557,162 @@
     },
     {
       "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": true
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n'",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'm' '<cwd>/.worktrees/m'",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add -b x sub",
+      "sandboxed": true
+    },
+    {
+      "text": "echo git worktree add x; ls {a,b}",
       "sandboxed": true
     }
   ],
@@ -704,6 +1009,257 @@
       "hint": false,
       "output": "failed: no job in this test\nsafeBash could not ask a narrower question because it has no rule for one of the commands: a job runs its line whole, so only one command, or a `cd` and one command, gets narrow questions."
     },
+    "worktreeAlone": {
+      "questions": [
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeThenNoRule": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeUnreadable": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeInFolder": {
+      "questions": [
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeAfterGroup": {
+      "questions": [
+        {
+          "effect": "std::ls",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeAndPattern": {
+      "questions": [
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::grep",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: a\n"
+    },
+    "worktreeNoBranch": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeForce": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeAfterFetch": {
+      "questions": [
+        {
+          "effect": "std::git::fetch",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::exec",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeAfterBranch": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeExistsAfter": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeAfterPipedCd": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreePairJob": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": true,
+      "hint": false,
+      "output": "failed: no job in this test\nsafeBash could not ask a narrower question because it has no rule for one of the commands: a job runs its line whole, so only one command, or a `cd` and one command, gets narrow questions."
+    },
+    "worktreePair": {
+      "questions": [
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        },
+        {
+          "effect": "std::git::worktreeAdd",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeExists": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeExistsThenAdd": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeEmptyFolder": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
+    "worktreeMentioned": {
+      "questions": [
+        {
+          "effect": "std::bash",
+          "sandboxed": false,
+          "origin": "std::safeBash"
+        }
+      ],
+      "failed": false,
+      "hint": false,
+      "output": "ok: "
+    },
     "job": [
       {
         "effect": "std::exec",
@@ -837,6 +1393,154 @@
     },
     {
       "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add .worktrees/x x; cp -R a b",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add .worktrees/x x; ls {a,b}",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm install",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "ls",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/x' x",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm install",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add .worktrees/x",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add --force .worktrees/x x",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit fetch origin main",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n' origin/main",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm install",
+      "sandboxed": false
+    },
+    {
+      "text": "git branch n main && git worktree add .worktrees/n n && pnpm install",
+      "sandboxed": false
+    },
+    {
+      "text": "pnpm run clean && git worktree add -b x sub main && pnpm install",
+      "sandboxed": false
+    },
+    {
+      "text": "cd sub | cat; git worktree add -b x x; ls",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n'",
+      "sandboxed": false
+    },
+    {
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'm' '<cwd>/.worktrees/m'",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add -b x sub",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add sub x; git worktree add -b n .worktrees/n; ls",
+      "sandboxed": false
+    },
+    {
+      "text": "git worktree add -b x empty",
+      "sandboxed": false
+    },
+    {
+      "text": "echo git worktree add x; ls {a,b}",
       "sandboxed": false
     }
   ],

@@ -11,16 +11,35 @@ import { isContained } from "./isContained.js";
 
 export const WORKTREE_OUTSIDE = "`git worktree add` takes a path inside the folder it runs in";
 export const WORKTREE_EXISTS = "`git worktree add` takes a path that does not exist yet";
+/** Git accepts an empty folder, so it makes the branch there. */
+export const WORKTREE_EMPTY =
+  "`git worktree add` takes a path that does not exist yet, and this one is an empty folder";
 export const WORKTREE_IN_GIT = "`git worktree add` takes no path inside a `.git` folder";
 export const WORKTREE_IN_HOOKS =
   "`git worktree add` takes no path in the repository's hooks folder (core.hooksPath)";
 export const WORKTREE_IN_GIT_DIR =
   "`git worktree add` takes no path in the repository's git folder (git rev-parse --git-common-dir)";
 
+/** One folder name in a shell line, with or without quotes. */
+const FOLDER = `(?:'[^']*'|"[^"]*"|[^\\s;&|'"]+)`;
+const CD_FIRST = `(?:cd[ \\t]+${FOLDER}[ \\t]*&&\\s*)?`;
+const GIT_LEAD = `(?:(?:-C[ \\t]+${FOLDER}|--no-pager)[ \\t]+)*`;
+const WORKTREE_ADD_FIRST = new RegExp(
+  `^\\s*${CD_FIRST}git[ \\t]+${GIT_LEAD}worktree[ \\t]+add(?=\\s|$)`,
+);
+
+/** Whether a line starts with `git worktree add`, after at most a `cd`. For
+ *  a line the bash parser can't read. Only the start is looked at: further
+ *  in, the words can be text, as in a commit message. */
+export function _startsWithWorktreeAdd(command: string): boolean {
+  return WORKTREE_ADD_FIRST.test(command);
+}
+
 /** Why a new folder has no rule, in a command's own words. */
 type NewFolderProblems = {
   outside: string;
   exists: string;
+  empty: string;
   inGit: string;
   inHooks: string;
   inGitDir: string;
@@ -29,6 +48,7 @@ type NewFolderProblems = {
 const WORKTREE_PROBLEMS: NewFolderProblems = {
   outside: WORKTREE_OUTSIDE,
   exists: WORKTREE_EXISTS,
+  empty: WORKTREE_EMPTY,
   inGit: WORKTREE_IN_GIT,
   inHooks: WORKTREE_IN_HOOKS,
   inGitDir: WORKTREE_IN_GIT_DIR,
@@ -37,6 +57,7 @@ const WORKTREE_PROBLEMS: NewFolderProblems = {
 const CLONE_PROBLEMS: NewFolderProblems = {
   outside: "`git clone` takes a folder inside the folder it runs in",
   exists: "`git clone` takes a folder that does not exist yet",
+  empty: "`git clone` takes a folder that does not exist yet",
   inGit: "`git clone` takes no folder inside a `.git` folder",
   inHooks: "`git clone` takes no folder in the repository's hooks folder (core.hooksPath)",
   inGitDir:
@@ -136,8 +157,12 @@ async function newFolderTarget(args: {
   if (real.split(path.sep).some((step) => step.toLowerCase() === ".git")) {
     return refused(problems.inGit);
   }
-  if ((await files.stat(await files.root(path.dirname(real)), path.basename(real))) !== null) {
-    return refused(problems.exists);
+  const parent = await files.root(path.dirname(real));
+  const found = await files.stat(parent, path.basename(real));
+  if (found !== null) {
+    const isEmpty =
+      found.kind === "dir" && (await files.list(parent, path.basename(real))).length === 0;
+    return refused(isEmpty ? problems.empty : problems.exists);
   }
   // Compared in lower case, so a spelling in other letters can't get
   // around the hooks or git folder on a case-insensitive disk.

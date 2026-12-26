@@ -967,6 +967,23 @@
       ]
     },
     {
+      "nodeName": "rejectedUnreadableSearchSaysHow",
+      "description": "A rejected line that the parser can't read and that runs a search says to write simpler commands, and never to put a script in a file.",
+      "input": "",
+      "expectedOutput": "\"interrupt rejected\\nsafeBash could not ask a narrower question because the command could not be parsed: Unexpected input after commands: \\\"{a,b}\\\". Write simpler commands that do the same thing, each in a call of its own. If it is a script to look at some data, search and read the files instead, and do not move the script to a file. Write the search as one plain command: grep -rnE 'pattern' folder --include='*.ts'. Write real paths and patterns in place of variables and $(...). Use 'a|b' for several patterns, and name every folder to search. You may pipe it to grep, head, tail, sort, uniq, wc, tr or cut -d ':' -f 1.\"",
+      "interruptHandlers": [
+        {
+          "action": "reject",
+          "expectedMessage": "Are you sure you want to run this shell command?"
+        }
+      ],
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "grepOfIgnoredFolder",
       "description": "A lone grep of a folder .gitignore ignores runs the tool's search and asks std::grep, like a grep of any other folder.",
       "input": "",

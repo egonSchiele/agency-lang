@@ -73,7 +73,8 @@ def askJobOutput(line: string, cwd: string): any {
 
 // What an agent sent in a real trace: a worktree, then an install inside
 // it. `.worktrees` does not exist in the test's folder.
-static const WORKTREE_INSTALL = "git worktree add .worktrees/manual-tool-results manual-tool-results && cd .worktrees/manual-tool-results && pnpm install --frozen-lockfile > /tmp/perry-manual-tools-install.log 2>&1; tail -4 /tmp/perry-manual-tools-install.log"
+static const WORKTREE_PAIR = "git worktree add -b n .worktrees/n && git worktree add -b m .worktrees/m"
+static const WORKTREE_INSTALL ="git worktree add .worktrees/manual-tool-results manual-tool-results && cd .worktrees/manual-tool-results && pnpm install --frozen-lockfile > /tmp/perry-manual-tools-install.log 2>&1; tail -4 /tmp/perry-manual-tools-install.log"
 
 node main(args: { cwd: string }): any {
   const cwd = args.cwd
@@ -105,6 +106,40 @@ node main(args: { cwd: string }): any {
     // the line stops at the `cd`.
     worktreeCdInstall: ask(WORKTREE_INSTALL, cwd, "", false),
     worktreeCdInstallJob: askJobOutput(WORKTREE_INSTALL, cwd),
+    // The call that refusal quotes: it leaves by itself.
+    worktreeAlone: ask("git worktree add .worktrees/x x", cwd, "", false),
+    // Refused too when another command has no rule, or the line can't be
+    // read, or git is pointed at a folder.
+    worktreeThenNoRule: ask("git worktree add .worktrees/x x; cp -R a b", cwd, "", false),
+    worktreeUnreadable: ask("git worktree add .worktrees/x x; ls {a,b}", cwd, "", false),
+    worktreeInFolder: ask("git -C . worktree add .worktrees/x x && pnpm install", cwd, "", false),
+    // `sub/x` would be read from the wrong folder, so no call is quoted.
+    worktreeAfterGroup: ask("(cd sub && ls) && git worktree add x x && pnpm install", cwd, "", false),
+    // Parentheses in a pattern are no group, so the call is quoted.
+    worktreeAndPattern: ask("git worktree add .worktrees/x x; grep -E '(a|b)' a.txt", cwd, "", false),
+    // Alone, but with no rule: the refusal gives the reason, and never says
+    // to send the same call again.
+    worktreeNoBranch: ask("git worktree add .worktrees/x", cwd, "", false),
+    worktreeForce: ask("git worktree add --force .worktrees/x x", cwd, "", false),
+    // Commands before the add stay before it: in the quoted call when they
+    // leave too, and named first when they don't.
+    worktreeAfterFetch: ask("git fetch origin main && git worktree add -b n .worktrees/n origin/main && pnpm install", cwd, "", false),
+    worktreeAfterBranch: ask("git branch n main && git worktree add .worktrees/n n && pnpm install", cwd, "", false),
+    // The first command could have removed `sub`, so the line can't run.
+    worktreeExistsAfter: ask("pnpm run clean && git worktree add -b x sub main && pnpm install", cwd, "", false),
+    // A `cd` in a pipe doesn't move the add, so no folder is quoted.
+    worktreeAfterPipedCd: ask("cd sub | cat; git worktree add -b x x; ls", cwd, "", false),
+    // As a job, two adds stay in. In the foreground they leave.
+    worktreePairJob: askJobOutput(WORKTREE_PAIR, cwd),
+    worktreePair: ask(WORKTREE_PAIR, cwd, "", false),
+    // `sub` has a file in it, so git itself says it exists: the line runs.
+    // Not beside another add, and not when the folder is empty, where git
+    // would make the branch first.
+    worktreeExists: ask("git worktree add -b x sub", cwd, "", false),
+    worktreeExistsThenAdd: ask("git worktree add sub x; git worktree add -b n .worktrees/n; ls", cwd, "", false),
+    worktreeEmptyFolder: ask("git worktree add -b x empty", cwd, "", false),
+    // Only mentions the words.
+    worktreeMentioned: ask("echo git worktree add x; ls {a,b}", cwd, "", false),
     // A job runs in the sandbox as a foreground line does: its question
     // says so, a reason takes it out behind the leave question, and a gh
     // job leaves by itself.

@@ -1,6 +1,6 @@
 import { main, underPolicy, ghUnderPolicy } from "./agent.js";
 import { nodeHost, withSandboxRule } from "agency-lang/runtime";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 
@@ -77,7 +77,7 @@ async function oneRun(cwd, sandbox) {
   const calls = {};
   const JOBS = ["job", "jobLeaving", "jobGh"];
   // What the model reads is the point of these, so it is pinned whole.
-  const WHOLE = ["refused", "worktreeThenInstall", "worktreeCdInstall", "worktreeCdInstallJob"];
+  const isWhole = (name) => name === "refused" || name.startsWith("worktree");
   for (const [name, call] of Object.entries(out)) {
     if (JOBS.includes(name)) {
       calls[name] = shown(call);
@@ -87,7 +87,7 @@ async function oneRun(cwd, sandbox) {
       questions: shown(call.questions),
       failed: call.output.startsWith("failed"),
       hint: call.output.includes(HINT),
-      ...(WHOLE.includes(name) ? { output: call.output.replaceAll(cwd, "<cwd>") } : {}),
+      ...(isWhole(name) ?{ output: call.output.replaceAll(cwd, "<cwd>") } : {}),
     };
   }
   return { calls, runs };
@@ -96,6 +96,9 @@ async function oneRun(cwd, sandbox) {
 const cwd = realpathSync(mkdtempSync(join(tmpdir(), "sb-sandboxed-")));
 try {
   writeFileSync(join(cwd, "a.txt"), "a\n");
+  mkdirSync(join(cwd, "sub"));
+  writeFileSync(join(cwd, "sub", "b.txt"), "b\n");
+  mkdirSync(join(cwd, "empty"));
   const sandbox = {
     writable: [cwd],
     protected: [],

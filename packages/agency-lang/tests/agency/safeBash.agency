@@ -3338,6 +3338,45 @@ def repoRowIn(source: string, dir: string): any {
   return ["failed", resolved.error]
 }
 
+/** Set `config` in the repository the lookup pass reads, plan `source` after
+  the lookup, and give the row and whether the whole plan holds `secret`. */
+def configRow(config: string, source: string, secret: string): any {
+  makeRepoTree()
+  bash(config, cwd: REPO_ROOT) with approve
+  const row = repoRow(source)
+  const resolved = resolvedPlan(planFor(source, REPO_ROOT), source, REPO_ROOT)
+  return [row, JSON.stringify(resolved).includes(secret)]
+}
+
+/** The text a line runs as after the lookup pass, in the real repository. */
+def repoCommandText(source: string): string {
+  const resolved = resolvedPlan(planFor(source, REPO_ROOT), source, REPO_ROOT)
+  if (resolved is success(plan)) {
+    return bashTextOf(plan)
+  }
+  return "failed"
+}
+
+// A worktree add runs the filters the repository's config names, and a
+// conditional include can hide one until the new folder exists, so neither
+// has a rule. A push there still does. A token in the repository's config
+// never gets into the plan.
+node gitRepoConfigPrograms() {
+  const secret = "SECRETTOKEN"
+  const rows = [
+    configRow("git config filter.x.smudge /bin/${secret}", "git worktree add .worktrees/new b", secret),
+    configRow("git config 'includeIf.gitdir:**/worktrees/**.path' ${secret}.inc", "git worktree add .worktrees/new b", secret),
+    configRow("git config filter.x.smudge /bin/${secret}", "git push origin b", secret),
+    configRow("git config http.https://example.com/.extraheader ${secret}", "git push origin b", secret),
+    configRow("git config gpg.program /bin/${secret}", "git worktree add .worktrees/new b", secret),
+  ]
+  const proxied = "git config core.gitProxy evil && git config hook.x.command evil"
+  bash(proxied, cwd: REPO_ROOT) with approve
+  const text = repoCommandText("git fetch origin")
+  remove(REPO_TREE) with approve
+  return [rows, text.includes("-c protocol.git.allow=never"), text.includes("-c hook.x.enabled=false")]
+}
+
 // Every way past the worktree and remote checks a reviewer found with
 // real git, and the lines that must stay narrow.
 node gitAgainstARepo() {
@@ -3509,7 +3548,7 @@ static const LOOKUP_WITH_SSH: GhRepo = {
   branches: [],
   hooksPath: "",
   gitDir: "/repo/.git",
-  sshCommand: "ssh -i '/keys/work'"
+  configFlags: ["-c", "core.sshCommand=ssh -i '/keys/work'"]
 }
 
 // A push, fetch or clone runs with the user's own ssh command from the

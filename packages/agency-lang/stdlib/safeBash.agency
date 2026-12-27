@@ -3818,6 +3818,10 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found:
   if (facts != null) {
     hooksPath = facts.hooksPath ?? ""
     gitDir = facts.gitDir ?? ""
+    const problem = facts.worktreeProblem ?? ""
+    if (problem != "") {
+      return failure(problem)
+    }
   }
   const checked = try _worktreeTarget(args.names[0].text, cwd, hooksPath, gitDir)
   if (isFailure(checked)) {
@@ -3847,7 +3851,7 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found:
   const withPath: GitArgs = { ...args, names: [written, ...args.names.slice(1)] }
   return success({
     effects: [effect],
-    command: withoutImplicitBare(gitCommand(["worktree", "add"], withPath, "names", redirects))
+    command: withoutImplicitBare(gitCommand(["worktree", "add"], withPath, "names", redirects, configFlagsOf(facts)))
   })
 }
 
@@ -3921,7 +3925,7 @@ def gitPushRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo
   }
   return success({
     effects: [gitPushEffect({ cwd: cwd, remote: remote, branch: branch, setUpstream: setUpstream }, lookup)],
-    command: withoutImplicitBare(gitCommand(["push"], written, "names", redirects, userSshCommand(facts)))
+    command: withoutImplicitBare(gitCommand(["push"], written, "names", redirects, configFlagsOf(facts)))
   })
 }
 
@@ -3969,7 +3973,7 @@ def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
   }
   return success({
     effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: spec.ref, into: spec.into }, lookup)],
-    command: withoutImplicitBare(gitCommand(["fetch"], written, "names", redirects, userSshCommand(facts)))
+    command: withoutImplicitBare(gitCommand(["fetch"], written, "names", redirects, configFlagsOf(facts)))
   })
 }
 
@@ -4086,7 +4090,7 @@ def gitCloneRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
   const withPath: GitArgs = { ...args, names: [args.names[0], written] }
   return success({
     effects: [gitCloneEffect({ cwd: cwd, url: url, host: _cloneHost(url), path: path }, lookup)],
-    command: gitCommand(["clone"], withPath, "names", redirects, userSshCommand(facts))
+    command: gitCommand(["clone"], withPath, "names", redirects, configFlagsOf(facts))
   })
 }
 
@@ -4244,10 +4248,10 @@ static const END_OF_FLAGS_WORD: FlagWord = { tag: "flag", flagName: "--" }
 // with their quoting. The `--` is written whenever the words are refs or
 // paths, including when there are no paths: `git checkout main` runs as
 // `git checkout main --`.
-def gitCommand(subcommand: string[], args: GitArgs, kind: GitWords, redirects: Redirect[], sshCommand: string = ""): SimpleCommand {
+def gitCommand(subcommand: string[], args: GitArgs, kind: GitWords, redirects: Redirect[], configFlags: string[] = []): SimpleCommand {
   """
   Build the git command to run: the fixed flags, the subcommand, the checked flags, and the words in the order git reads them.
-  @param sshCommand - The user's own core.sshCommand for a command that reaches a remote, or empty for plain ssh.
+  @param configFlags - The extra flags the lookup found the repository's config calls for.
   """
   const separator: Word[] = if (kind == "names") then [] else [END_OF_FLAGS_WORD]
   return {
@@ -4255,7 +4259,8 @@ def gitCommand(subcommand: string[], args: GitArgs, kind: GitWords, redirects: R
     assignments: [],
     command: GIT_WORD,
     args: [
-      ...fixedFlagWords(sshCommand),
+      ...fixedFlagWords(),
+      ...[fixedWord(text) for text in configFlags],
       ...[literalWordOf(word) for word in subcommand],
       ...[fixedWord(text) for text in _gitSubcommandFlags(subcommand)],
       ...flagWords(args.plain, args.values),
@@ -4292,21 +4297,20 @@ def insideRepository(diff: SimpleCommand): Command {
 }
 
 /* The flags every git command starts with, the same list the git tools
-  use, as words. A repository's own core.sshCommand is always replaced:
-  by `sshCommand`, the user's own, when it isn't empty, else plain ssh. */
-def fixedFlagWords(sshCommand: string = ""): Word[] {
-  const flags: string[] = _gitHardeningFlags(sshCommand)
+  use, as words. */
+def fixedFlagWords(): Word[] {
+  const flags: string[] = _gitHardeningFlags()
   return [fixedWord(text) for text in flags]
 }
 
-/* The user's own core.sshCommand the lookup found, or "" before the
-  lookup. A push, fetch or clone runs with it, as the git tools do, so a
-  person's `ssh -i ~/.ssh/work_key` in ~/.gitconfig keeps working. */
-def userSshCommand(facts: GhRepo | null): string {
+/* The extra flags the lookup found, none before the lookup. They carry the
+  user's own programs, so a person's `ssh -i ~/.ssh/work_key` in
+  ~/.gitconfig keeps working. */
+def configFlagsOf(facts: GhRepo | null): string[] {
   if (facts == null) {
-    return ""
+    return []
   }
-  return facts.sshCommand ?? ""
+  return facts.configFlags ?? []
 }
 
 def fixedWord(text: string): Word {
@@ -7572,7 +7576,8 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
       branches: facts.value.branches,
       hooksPath: facts.value.hooksPath,
       gitDir: facts.value.gitDir,
-      sshCommand: facts.value.sshCommand
+      configFlags: facts.value.configFlags,
+      worktreeProblem: facts.value.worktreeProblem
     }
   }
   return success(planFor(source, cwd, found))

@@ -11,11 +11,6 @@ import {
   branchListArgs,
   remoteListArgs,
   blameArgs,
-  withSshCommand,
-  parseScopedConfig,
-  lastValueIn,
-  USER_CONFIG_SCOPES,
-  CONFIG_FILE_SCOPES,
   stashListArgs,
   addArgs,
   commitArgs,
@@ -70,6 +65,12 @@ describe("GIT_HARDENING_FLAGS", () => {
       "protocol.ext.allow=never",
       "-c",
       "protocol.file.allow=never",
+      "-c",
+      "diff.submodule=short",
+      "-c",
+      "submodule.recurse=false",
+      "-c",
+      "fetch.recurseSubmodules=false",
       "--no-optional-locks",
     ]);
   });
@@ -276,38 +277,5 @@ describe("argv builders — writes", () => {
       "a.ts",
     ]);
     expect(() => restoreArgs({ paths: ["-x"], staged: false })).toThrow(/path/);
-  });
-});
-
-describe("parseScopedConfig and lastValueIn", () => {
-  const output = "global\tssh -i /k\nlocal\tevil\ncommand\tssh\n";
-  it("reads each line as a scope and a value", () => {
-    expect(parseScopedConfig(output)).toEqual([
-      { scope: "global", value: "ssh -i /k" },
-      { scope: "local", value: "evil" },
-      { scope: "command", value: "ssh" },
-    ]);
-  });
-  it("keeps the last value from the scopes asked for", () => {
-    const values = parseScopedConfig(output);
-    expect(lastValueIn(values, USER_CONFIG_SCOPES)).toBe("ssh -i /k");
-    expect(lastValueIn(values, CONFIG_FILE_SCOPES)).toBe("evil");
-    expect(lastValueIn(parseScopedConfig(""), CONFIG_FILE_SCOPES)).toBe("");
-  });
-});
-
-describe("withSshCommand", () => {
-  it("keeps plain ssh when the user has none", () => {
-    expect(withSshCommand(GIT_HARDENING_FLAGS, "")).toEqual(GIT_HARDENING_FLAGS);
-    expect(withSshCommand(GIT_HARDENING_FLAGS, "  ")).toContain("core.sshCommand=ssh");
-  });
-  it("passes the user's command through and leaves the other flags alone", () => {
-    const flags = withSshCommand(GIT_HARDENING_FLAGS, "ssh -i /k");
-    expect(flags).toContain("core.sshCommand=ssh -i /k");
-    expect(flags).not.toContain("core.sshCommand=ssh");
-    expect(flags.length).toBe(GIT_HARDENING_FLAGS.length);
-    expect(flags.filter((flag) => !flag.startsWith("core.sshCommand="))).toEqual(
-      GIT_HARDENING_FLAGS.filter((flag) => !flag.startsWith("core.sshCommand=")),
-    );
   });
 });

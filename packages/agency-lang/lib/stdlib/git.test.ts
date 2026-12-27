@@ -23,8 +23,11 @@ import {
   parseBranchList,
   blameArgs,
   parseBlame,
-  readUserSshCommand,
+  readGitConfig,
+  stashListArgs,
+  stashPopArgs,
 } from "./git.js";
+import { type GitConfigEntry, configFlagsFor } from "./gitConfig.js";
 
 const pexec = promisify(execFile);
 
@@ -57,55 +60,318 @@ async function withSeedRepo(body: (repo: string) => Promise<void>): Promise<void
   }
 }
 
-describe("readUserSshCommand", () => {
-  // HOME and the system file point into a temp folder, so the machine's
-  // own config never decides the result.
-  function envFor(home: string): Record<string, string> {
-    return {
+// A repo with a home folder of its own, so no test reads or writes the
+// machine's ~/.gitconfig. Every planted program only makes a marker file
+// inside the temp folder, which is removed when the test ends.
+type IsolatedRepo = {
+  home: string;
+  repo: string;
+  env: Record<string, string>;
+};
+
+async function withIsolatedRepo(body: (isolated: IsolatedRepo) => Promise<void>): Promise<void> {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "gitconfig-")));
+  try {
+    const env = {
       PATH: process.env.PATH ?? "",
       HOME: home,
       XDG_CONFIG_HOME: path.join(home, "xdg"),
-      GIT_CONFIG_SYSTEM: path.join(home, "system-gitconfig"),
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_TERMINAL_PROMPT: "0",
     };
+    const repo = path.join(home, "repo");
+    await pexec("git", ["init", "-q", repo], { env });
+    const isolated = { home, repo, env };
+    await setGlobal(isolated, "user.email", "t@t.com");
+    await setGlobal(isolated, "user.name", "t");
+    await fs.writeFile(path.join(repo, "a.txt"), "one\n");
+    await plainGit(isolated, ["add", "a.txt"]);
+    await plainGit(isolated, ["commit", "-q", "-m", "seed"]);
+    await body(isolated);
+  } finally {
+    safeDeleteDirectoryWithin(os.tmpdir(), home);
   }
-  const sshConfig = (command: string) => `[core]\n\tsshCommand = ${command}\n`;
+}
 
-  it("returns the global value over the system one, and never the repo's", async () => {
-    const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "sshcmd-")));
-    try {
-      const env = envFor(home);
-      const repo = path.join(home, "repo");
-      await pexec("git", ["init", "-q", repo]);
-      await pexec("git", ["config", "core.sshCommand", "ssh -i /keys/repo"], { cwd: repo });
-      expect(await readUserSshCommand(host, repo, env)).toBe("");
-      await fs.writeFile(env.GIT_CONFIG_SYSTEM, sshConfig("ssh -i /keys/system"));
-      expect(await readUserSshCommand(host, repo, env)).toBe("ssh -i /keys/system");
-      await fs.writeFile(path.join(home, ".gitconfig"), sshConfig("ssh -i /keys/global"));
-      expect(await readUserSshCommand(host, repo, env)).toBe("ssh -i /keys/global");
-    } finally {
-      safeDeleteDirectoryWithin(os.tmpdir(), home);
-    }
-  });
+type GitOutput = { stdout: string; stderr: string };
 
-  it("follows an includeIf in the global config for the folder it reads in", async () => {
-    const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "sshcmd-")));
-    try {
-      const env = envFor(home);
-      const work = path.join(home, "work", "repo");
-      const personal = path.join(home, "personal", "repo");
-      await pexec("git", ["init", "-q", work]);
-      await pexec("git", ["init", "-q", personal]);
-      await fs.writeFile(path.join(home, "work.gitconfig"), sshConfig("ssh -i /keys/work"));
-      await fs.writeFile(
-        path.join(home, ".gitconfig"),
-        `[includeIf "gitdir:${home}/work/"]\n\tpath = ${home}/work.gitconfig\n`,
+function plainGit(isolated: IsolatedRepo, args: string[]): Promise<GitOutput> {
+  return pexec("git", args, { cwd: isolated.repo, env: isolated.env });
+}
+
+function hardenedGit(isolated: IsolatedRepo, args: string[]): Promise<string> {
+  return gitRunImpl(host, isolated.repo, args, { env: isolated.env, timeoutMs: 15_000 });
+}
+
+// For a git command that is meant to fail once the planted program ran.
+async function settled(command: Promise<unknown>): Promise<void> {
+  await command.catch(() => undefined);
+}
+
+async function setLocal(isolated: IsolatedRepo, key: string, value: string): Promise<void> {
+  await plainGit(isolated, ["config", "--local", "--add", key, value]);
+}
+
+async function setGlobal(isolated: IsolatedRepo, key: string, value: string): Promise<void> {
+  const file = path.join(isolated.home, ".gitconfig");
+  await pexec("git", ["config", "--file", file, "--add", key, value], { env: isolated.env });
+}
+
+type Planted = { command: string; ran: () => Promise<boolean> };
+
+// A program that adds a line to a marker file, then runs `body`. `ran` says
+// whether it ran since the last call, so one program serves the control and
+// the check.
+async function plant(isolated: IsolatedRepo, name: string, body: string): Promise<Planted> {
+  const command = path.join(isolated.home, `${name}.sh`);
+  const marker = path.join(isolated.home, `${name}-ran`);
+  await fs.writeFile(command, `#!/bin/sh\necho ran >> "${marker}"\n${body}\n`, { mode: 0o755 });
+  await fs.writeFile(marker, "");
+  let seen = 0;
+  const ran = async () => {
+    const { size } = await fs.stat(marker);
+    const grew = size > seen;
+    seen = size;
+    return grew;
+  };
+  return { command, ran };
+}
+
+const NO_REF_DIFF = diffArgs({ ref: "", ref2: "", staged: false, path: "" });
+
+describe("readGitConfig", () => {
+  it("gives each entry its scope, follows includeIf by folder, and reads outside a repo", () =>
+    withIsolatedRepo(async (isolated) => {
+      const { home, repo, env } = isolated;
+      const work = path.join(home, "work.gitconfig");
+      await fs.writeFile(work, "[core]\n\tsshCommand = ssh -i /keys/work\n");
+      await setGlobal(isolated, `includeIf.gitdir:${repo}/.path`, work);
+      await setLocal(isolated, "core.sshCommand", "evil");
+      const found = (await readGitConfig(host, repo, env)).filter(
+        (entry) => entry.key === "core.sshcommand",
       );
-      expect(await readUserSshCommand(host, work, env)).toBe("ssh -i /keys/work");
-      expect(await readUserSshCommand(host, personal, env)).toBe("");
-    } finally {
-      safeDeleteDirectoryWithin(os.tmpdir(), home);
-    }
-  });
+      expect(found).toEqual([
+        { scope: "global", key: "core.sshcommand", value: "ssh -i /keys/work" },
+        { scope: "local", key: "core.sshcommand", value: "evil" },
+      ]);
+      const outside: GitConfigEntry[] = await readGitConfig(host, home, env);
+      expect(outside.some((entry) => entry.key === "core.sshcommand")).toBe(false);
+    }));
+
+  it("fails with git's message for a config git can't read", () =>
+    withIsolatedRepo(async (isolated) => {
+      await fs.appendFile(path.join(isolated.repo, ".git", "config"), "[bad\n");
+      await expect(hardenedGit(isolated, statusArgs())).rejects.toThrow(/bad config line/);
+    }));
+});
+
+// Every case has a control: plain git runs the repo's program, so a check
+// that finds no marker means something.
+describe("gitRunImpl keeps a repo's config from choosing a program", () => {
+  type Signing = { name: string; key: string; settings: [string, string][] };
+  const signing: Signing[] = [
+    { name: "gpg.program", key: "gpg.program", settings: [] },
+    { name: "gpg.openpgp.program", key: "gpg.openpgp.program", settings: [] },
+    {
+      name: "gpg.ssh.program",
+      key: "gpg.ssh.program",
+      settings: [
+        ["gpg.format", "ssh"],
+        ["user.signingKey", "key::ssh-ed25519 AAAA"],
+      ],
+    },
+    { name: "gpg.x509.program", key: "gpg.x509.program", settings: [["gpg.format", "x509"]] },
+    {
+      name: "gpg.ssh.defaultKeyCommand",
+      key: "gpg.ssh.defaultKeyCommand",
+      settings: [["gpg.format", "ssh"]],
+    },
+  ];
+  for (const { name, key, settings } of signing) {
+    it(`${name}: the user's program runs in place of the repo's`, () =>
+      withIsolatedRepo(async (isolated) => {
+        const repos = await plant(isolated, "repos", "exit 1");
+        const users = await plant(isolated, "users", "exit 1");
+        await setLocal(isolated, "commit.gpgSign", "true");
+        for (const [setting, value] of settings) {
+          await setLocal(isolated, setting, value);
+        }
+        await setGlobal(isolated, key, users.command);
+        await setLocal(isolated, key, repos.command);
+        const commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+        await settled(plainGit(isolated, commit));
+        expect(await repos.ran()).toBe(true);
+        await settled(hardenedGit(isolated, commit));
+        expect(await repos.ran()).toBe(false);
+        expect(await users.ran()).toBe(true);
+      }));
+  }
+
+  // `git credential fill` asks the helpers with no network. gitRunImpl takes
+  // no input, so the flags it would use go on by hand.
+  async function fillCredential(isolated: IsolatedRepo, flags: string[]): Promise<void> {
+    const child = pexec("git", [...flags, "credential", "fill"], {
+      cwd: isolated.repo,
+      env: isolated.env,
+    });
+    child.child.stdin?.end("protocol=https\nhost=example.invalid\n\n");
+    await settled(child);
+  }
+  async function hardenedFlags({ repo, env }: IsolatedRepo): Promise<string[]> {
+    return [..._gitHardeningFlags(), ...configFlagsFor(await readGitConfig(host, repo, env))];
+  }
+
+  it("credential.helper: only the user's helpers run, in their order", () =>
+    withIsolatedRepo(async (isolated) => {
+      const url = "credential.https://example.invalid.helper";
+      const repos = await plant(isolated, "repos", "cat >/dev/null");
+      const reposUrl = await plant(isolated, "repos-url", "cat >/dev/null");
+      const cleared = await plant(isolated, "cleared", "cat >/dev/null");
+      const users = await plant(isolated, "users", "cat >/dev/null");
+      await setGlobal(isolated, "credential.helper", cleared.command);
+      // An empty entry clears the ones before it, as `gh auth setup-git` writes.
+      await setGlobal(isolated, url, "");
+      await setGlobal(isolated, url, users.command);
+      await setLocal(isolated, "credential.helper", repos.command);
+      await setLocal(isolated, url, reposUrl.command);
+      await fillCredential(isolated, []);
+      expect(await repos.ran()).toBe(true);
+      expect(await reposUrl.ran()).toBe(true);
+      expect(await users.ran()).toBe(true);
+      await fillCredential(isolated, await hardenedFlags(isolated));
+      expect(await repos.ran()).toBe(false);
+      expect(await reposUrl.ran()).toBe(false);
+      expect(await cleared.ran()).toBe(false);
+      expect(await users.ran()).toBe(true);
+    }));
+
+  it("core.askPass: the repo's program does not run", () =>
+    withIsolatedRepo(async (isolated) => {
+      const repos = await plant(isolated, "repos", "echo x");
+      await setLocal(isolated, "core.askPass", repos.command);
+      await fillCredential(isolated, []);
+      expect(await repos.ran()).toBe(true);
+      await fillCredential(isolated, await hardenedFlags(isolated));
+      expect(await repos.ran()).toBe(false);
+    }));
+
+  it("hook.<name>.command: the repo's hook does not run on commit", (context) =>
+    withIsolatedRepo(async (isolated) => {
+      const repos = await plant(isolated, "repos", "");
+      await setLocal(isolated, "hook.evil.command", repos.command);
+      await setLocal(isolated, "hook.evil.event", "pre-commit");
+      const commit = ["commit", "-q", "--allow-empty", "-m", "x"];
+      await plainGit(isolated, commit);
+      // Older git has no hooks in config, so there is nothing to turn off.
+      if (!(await repos.ran())) {
+        return context.skip();
+      }
+      await hardenedGit(isolated, commit);
+      expect(await repos.ran()).toBe(false);
+    }));
+
+  it("core.gitProxy: git log can't reach it through a missing object", () =>
+    withIsolatedRepo(async (isolated) => {
+      const repos = await plant(isolated, "repos", "exit 1");
+      await setLocal(isolated, "core.gitProxy", repos.command);
+      await setLocal(isolated, "remote.origin.url", "git://example.invalid/x");
+      await setLocal(isolated, "remote.origin.promisor", "true");
+      const blob = (await plainGit(isolated, ["rev-parse", "HEAD:a.txt"])).stdout.trim();
+      const objects = path.join(isolated.repo, ".git", "objects");
+      const file = path.join(objects, blob.slice(0, 2), blob.slice(2));
+      await fs.rename(file, path.join(isolated.home, "missing-object"));
+      const commands = [showArgs({ ref: "HEAD" }), ["ls-remote", "origin"]];
+      for (const args of commands) {
+        await settled(plainGit(isolated, args));
+        expect(await repos.ran()).toBe(true);
+        await expect(hardenedGit(isolated, args)).rejects.toThrow();
+        expect(await repos.ran()).toBe(false);
+      }
+    }));
+
+  it("a submodule's diff.external does not run on show", () =>
+    withIsolatedRepo(async (isolated) => {
+      const repos = await plant(isolated, "repos", "");
+      const inner = { ...isolated, repo: path.join(isolated.repo, "inner") };
+      await pexec("git", ["init", "-q", inner.repo], { env: isolated.env });
+      for (const text of ["one\n", "two\n"]) {
+        await fs.writeFile(path.join(inner.repo, "b.txt"), text);
+        await plainGit(inner, ["add", "b.txt"]);
+        await plainGit(inner, ["commit", "-q", "-m", "inner"]);
+        await plainGit(isolated, ["add", "inner"]);
+        await plainGit(isolated, ["commit", "-q", "-m", "outer"]);
+      }
+      await setLocal(inner, "diff.external", repos.command);
+      await setLocal(isolated, "diff.submodule", "diff");
+      const show = showArgs({ ref: "HEAD" });
+      await settled(plainGit(isolated, show));
+      expect(await repos.ran()).toBe(true);
+      await hardenedGit(isolated, show);
+      expect(await repos.ran()).toBe(false);
+    }));
+});
+
+describe("gitRunImpl refuses what it can't override", () => {
+  const add = ["add", "--", "a.txt"];
+
+  async function useFilter(isolated: IsolatedRepo): Promise<Planted> {
+    const filter = await plant(isolated, "filter", "cat");
+    await fs.writeFile(path.join(isolated.repo, ".gitattributes"), "a.txt filter=x\n");
+    await fs.writeFile(path.join(isolated.repo, "a.txt"), "changed\n");
+    return filter;
+  }
+
+  it("a filter only the repo has: file commands are refused, and nothing is staged", () =>
+    withIsolatedRepo(async (isolated) => {
+      const filter = await useFilter(isolated);
+      await setLocal(isolated, "filter.x.clean", filter.command);
+      await plainGit(isolated, NO_REF_DIFF);
+      expect(await filter.ran()).toBe(true);
+      const refused = [statusArgs(), add, NO_REF_DIFF, blameArgs({ path: "a.txt", ref: "" })];
+      for (const args of refused) {
+        await expect(hardenedGit(isolated, args)).rejects.toThrow(
+          /did not run: .*filter\.x\.clean/,
+        );
+      }
+      await hardenedGit(isolated, stashListArgs());
+      await hardenedGit(isolated, showArgs({ ref: "HEAD" }));
+      await hardenedGit(isolated, ["rev-parse", "--is-inside-work-tree"]);
+      expect(await filter.ran()).toBe(false);
+      const staged = await plainGit(isolated, ["diff", "--staged", "--name-only"]);
+      expect(staged.stdout).toBe("");
+    }));
+
+  it("the user's own filter runs, also when the repo repeats it (git-lfs)", () =>
+    withIsolatedRepo(async (isolated) => {
+      const filter = await useFilter(isolated);
+      await setGlobal(isolated, "filter.x.clean", filter.command);
+      await hardenedGit(isolated, add);
+      expect(await filter.ran()).toBe(true);
+      await setLocal(isolated, "filter.x.clean", filter.command);
+      await fs.writeFile(path.join(isolated.repo, "a.txt"), "changed again\n");
+      await hardenedGit(isolated, add);
+      expect(await filter.ran()).toBe(true);
+    }));
+
+  it("a merge driver only the repo has: stash pop is refused, stash list is not", () =>
+    withIsolatedRepo(async (isolated) => {
+      const driver = await plant(isolated, "driver", "exit 0");
+      const file = path.join(isolated.repo, "a.txt");
+      await fs.writeFile(path.join(isolated.repo, ".gitattributes"), "a.txt merge=x\n");
+      await plainGit(isolated, ["add", ".gitattributes"]);
+      await plainGit(isolated, ["commit", "-q", "-m", "attributes"]);
+      await setLocal(isolated, "merge.x.driver", `${driver.command} %A`);
+      await fs.writeFile(file, "stashed\n");
+      await plainGit(isolated, ["stash", "push", "-q"]);
+      await fs.writeFile(file, "committed\n");
+      await plainGit(isolated, ["commit", "-q", "-a", "-m", "conflict"]);
+      await expect(hardenedGit(isolated, stashPopArgs())).rejects.toThrow(/merge\.x\.driver/);
+      expect(await driver.ran()).toBe(false);
+      expect(await hardenedGit(isolated, stashListArgs())).toContain("stash@{0}");
+      // Control, last because it drops the stash.
+      await settled(plainGit(isolated, stashPopArgs()));
+      expect(await driver.ran()).toBe(true);
+    }));
 });
 
 describe("gitRunImpl ignores the repo's ssh command and transports that run a program", () => {

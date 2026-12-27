@@ -472,7 +472,7 @@
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks status",
       "sandboxed": true
     },
     {
@@ -504,19 +504,19 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks status",
       "sandboxed": true
     },
     {
@@ -536,175 +536,175 @@
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": true
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n'",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n'",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'm' '<cwd>/.worktrees/m'",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'm' '<cwd>/.worktrees/m'",
       "sandboxed": false
     },
     {
@@ -1292,7 +1292,7 @@
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks status",
       "sandboxed": false
     },
     {
@@ -1328,19 +1328,19 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit push origin refs/heads/fix/x:refs/heads/fix/x",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks status",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks status",
       "sandboxed": false
     },
     {
@@ -1360,15 +1360,15 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
       "sandboxed": false
     },
     {
@@ -1376,35 +1376,35 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/manual-tool-results' manual-tool-results",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/manual-tool-results' manual-tool-results",
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
       "sandboxed": false
     },
     {
@@ -1416,15 +1416,15 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
       "sandboxed": false
     },
     {
@@ -1432,11 +1432,11 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
@@ -1444,7 +1444,7 @@
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/x' x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/x' x",
       "sandboxed": false
     },
     {
@@ -1452,15 +1452,15 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add '<cwd>/.worktrees/x' x",
       "sandboxed": false
     },
     {
@@ -1472,19 +1472,19 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit fetch origin main",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit fetch origin main",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n' origin/main",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n' origin/main",
       "sandboxed": false
     },
     {
@@ -1504,27 +1504,27 @@
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git config --includes --show-scope --get-all core.sshCommand",
+      "text": "git config --includes --show-scope --null --list",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks branch --list --format=%(refname:short)",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks branch --list --format=%(refname:short)",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n'",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'n' '<cwd>/.worktrees/n'",
       "sandboxed": false
     },
     {
-      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'm' '<cwd>/.worktrees/m'",
+      "text": "git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks -c safe.bareRepository=explicit worktree add -b 'm' '<cwd>/.worktrees/m'",
       "sandboxed": false
     },
     {

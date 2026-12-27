@@ -1,12 +1,13 @@
 // What safeBash checks before a git command it lets leave the sandbox:
 // the folder a worktree add or a clone makes, and the facts the lookup
-// pass reads from the repository (its configured remotes and its
-// core.hooksPath) and the user's own core.sshCommand.
+// pass reads from the repository (its configured remotes, its
+// core.hooksPath, and what its config means for the command).
 import path from "#path";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
-import { gitRunImpl, readUserSshCommand } from "./git.js";
-import { CONFIG_FILE_SCOPES, lastValueIn, parseScopedConfig, scrubEnv } from "./gitCore.js";
+import { gitRunImpl, readGitConfig } from "./git.js";
+import { configFlagsFor, configProblem, lastConfigValue } from "./gitConfig.js";
+import { scrubEnv } from "./gitCore.js";
 import { isContained } from "./isContained.js";
 
 export const WORKTREE_OUTSIDE = "`git worktree add` takes a path inside the folder it runs in";
@@ -78,10 +79,15 @@ export type GitFolderFacts = {
   branches: string[];
   hooksPath: string;
   gitDir: string;
-  /** The user's own core.sshCommand here ("" when none), which a push,
-   *  fetch or clone runs with in place of plain `ssh`. Read also where git
-   *  finds no work tree, since a clone runs there. */
-  sshCommand: string;
+  /** The `-c` flags a push, fetch, clone or worktree add here needs beside
+   *  the hardening flags (`configFlagsFor`). Read also where git finds no
+   *  work tree, since a clone runs there. The config itself stays out of
+   *  this object: it becomes an Agency value, which checkpoints save, and a
+   *  config can hold a token. */
+  configFlags: string[];
+  /** Why a worktree add here could run a program the repository's config
+   *  names, or "". No config refuses a push, fetch or clone. */
+  worktreeProblem: string;
 };
 
 const NO_WORK_TREE: GitFolderFacts = {
@@ -90,7 +96,8 @@ const NO_WORK_TREE: GitFolderFacts = {
   branches: [],
   hooksPath: "",
   gitDir: "",
-  sshCommand: "",
+  configFlags: [],
+  worktreeProblem: "",
 };
 
 function refused(problem: string): WorktreeTarget {
@@ -198,23 +205,27 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const { ctx, stack } = getRuntimeContext();
   const host = ctx.host;
   const signal = ctx.getAbortSignal(stack);
-  const git = (args: string[]): Promise<string> => gitRunImpl(host, cwd, args, { signal });
-  const sshCommand = await readUserSshCommand(host, cwd, scrubEnv(host.env.all()), signal);
+  const config = await readGitConfig(host, cwd, scrubEnv(host.env.all()), signal);
+  const git = (args: string[]): Promise<string> => gitRunImpl(host, cwd, args, { signal, config });
+  const configFlags = configFlagsFor(config);
   const bare = await answerOrNull(git, ["rev-parse", "--is-bare-repository"], signal);
   const top = await answerOrNull(git, ["rev-parse", "--show-toplevel"], signal);
   if (bare === null || bare !== "false" || top === null) {
-    return { ...NO_WORK_TREE, sshCommand };
+    return { ...NO_WORK_TREE, configFlags };
   }
   const remotes = lines(await git(["remote"]));
   const branches = lines(await git(["branch", "--list", "--format=%(refname:short)"]));
-  const configured = await configuredHooksPath(git);
+  // The hooks folder the config files name, which plain git (a person's own
+  // terminal) runs hooks from.
+  const configured = lastConfigValue(config, "core.hookspath").trim();
   const expanded = configured.startsWith("~/")
     ? path.join(host.system.homeDir(), configured.slice(2))
     : configured;
   const hooksPath = configured === "" ? "" : await host.files.realDir(path.resolve(top, expanded));
   const commonDir = (await git(["rev-parse", "--git-common-dir"])).trim();
   const gitDir = await host.files.realDir(path.resolve(cwd, commonDir));
-  return { workTree: true, remotes, branches, hooksPath, gitDir, sshCommand };
+  const worktreeProblem = configProblem(config, "worktree add");
+  return { workTree: true, remotes, branches, hooksPath, gitDir, configFlags, worktreeProblem };
 }
 
 /** git's output, one trimmed entry per line that isn't empty. */
@@ -239,23 +250,5 @@ async function answerOrNull(
       throw error;
     }
     return null;
-  }
-}
-
-// The hooks folder the repository's config names, which plain git (a
-// person's own terminal) runs hooks from. The git tools' own
-// `-c core.hooksPath=/dev/null` shows up with the scope `command`, so only
-// values from config files count. `git config` exits 1 with nothing on
-// stderr when the key is unset. Any other failure is passed on, so a config
-// git can't read is not taken for "no hooks path".
-async function configuredHooksPath(git: (args: string[]) => Promise<string>): Promise<string> {
-  try {
-    const output = await git(["config", "--show-scope", "--get-all", "core.hooksPath"]);
-    return lastValueIn(parseScopedConfig(output), CONFIG_FILE_SCOPES);
-  } catch (error) {
-    if (error instanceof Error && error.message === "git exited with code 1") {
-      return "";
-    }
-    throw error;
   }
 }

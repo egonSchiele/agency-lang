@@ -2,7 +2,15 @@
 // Agency is refused, as a file failure in the test runner (the suite goes on
 // and the exit code is 1) and as exit 1 in run. Positive controls first.
 import { spawnSync } from "child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
@@ -380,6 +388,53 @@ try {
   safeDeleteDirectoryWithin(tmpdir(), planted);
 }
 
+// A symlink planted under a name the command writes beside the program. The
+// link leads to a file in a second temp folder, which must not change.
+function throughLink(linkName, args) {
+  const folder = mkdtempSync(join(tmpdir(), "agency-linked-"));
+  const outside = mkdtempSync(join(tmpdir(), "agency-outside-"));
+  try {
+    const target = join(outside, "kept.txt");
+    writeFileSync(target, "KEEP ME");
+    writeFileSync(join(folder, "program.agency"), "node main(): number {\n  return 1\n}\n");
+    const testCase = {
+      nodeName: "main",
+      input: "",
+      expectedOutput: "1",
+      evaluationCriteria: [{ type: "exact" }],
+    };
+    writeFileSync(
+      join(folder, "program.test.json"),
+      // Two cases, so a refused link must still be refused the second time.
+      JSON.stringify({ tests: [testCase, testCase] }),
+    );
+    if (linkName !== null) {
+      symlinkSync(target, join(folder, linkName));
+    }
+    const run = agency(args, folder);
+    return {
+      exitCode: run.exitCode,
+      targetKept: readFileSync(target, "utf8") === "KEEP ME",
+      saysSymlink: run.output.includes("is a symlink"),
+      casesPassed: run.output.includes("2/2 tests passed"),
+    };
+  } finally {
+    safeDeleteDirectoryWithin(tmpdir(), folder);
+    safeDeleteDirectoryWithin(tmpdir(), outside);
+  }
+}
+
+const RUN_PROGRAM = ["run", "--agency-only", "--reject", "*", "program.agency"];
+const TEST_PROGRAM = ["test", "run", "--agency-only", "--reject", "*", "program.test.json"];
+const linkedOutputs = {
+  runNoLink: throughLink(null, RUN_PROGRAM),
+  runCompiled: throughLink("program.js", RUN_PROGRAM),
+  testNoLink: throughLink(null, TEST_PROGRAM),
+  testCompiled: throughLink("program.js", TEST_PROGRAM),
+  testScript: throughLink("program.evaluate.js", TEST_PROGRAM),
+  testResult: throughLink("program.evaluate.json", TEST_PROGRAM),
+};
+
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -470,6 +525,7 @@ writeFileSync(
         passed: plantedTest.output.includes("1/2 tests passed"),
         walkBlocked: plantedTest.output.includes("EvalError"),
       },
+      linkedOutputs,
       plantedRemoves: { exitCode: plantedRemoves.exitCode, loaded: plantedRemoves.loaded },
       plantedSplice: { exitCode: plantedSplice.exitCode, loaded: plantedSplice.loaded },
       plantedEntry: {

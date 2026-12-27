@@ -25,6 +25,9 @@ import type { FetchMock } from "../runtime/fetchMock.js";
 import { writeFetchMocksTempFile } from "./fetchMockResolve.js";
 import { withRootCarriers, type RootCarriers } from "./childEnv.js";
 import { compiledOutputNodeArgs, compileToRun } from "./commands.js";
+// The synchronous file operations of nodeHost, not host.files: the CLI has
+// no run to take a host from.
+import { resolveUnder, root, writeText } from "@/host/node/nodeFiles.js";
 export async function promptForTarget(): Promise<{
   filename: string;
   nodeName: string;
@@ -283,8 +286,8 @@ export async function runAgencyNode({
   allowTestImports,
   configDir,
 }: RunAgencyNodeArgs): Promise<{ data: any; stdout: string; stderr: string; costUsd?: number }> {
-  let evaluateFile = "";
-  let resultsFile = "";
+  // Set once the script is written, so a refused name is never deleted.
+  let writtenFiles: string[] = [];
   try {
     const agencyOnly = rootCarriers?.agencyOnly ?? false;
     const distDir = agencyOnly ? undefined : config.distDir;
@@ -312,8 +315,8 @@ export async function runAgencyNode({
 
     const baseName = agencyFile.replace(".agency", "");
     const evaluateBase = scratchDir ? path.join(scratchDir, path.basename(baseName)) : baseName;
-    evaluateFile = `${evaluateBase}.evaluate.js`;
-    resultsFile = `${evaluateBase}.evaluate.json`;
+    const evaluateFile = `${evaluateBase}.evaluate.js`;
+    const resultsFile = `${evaluateBase}.evaluate.json`;
     // The template imports via "./${filename}", so compute a relative path
     // from the evaluate script's directory to the compiled module.
     const evaluateDir = fs.realpathSync(path.dirname(evaluateFile));
@@ -332,7 +335,8 @@ export async function runAgencyNode({
       ignoreScriptedApprovals: agencyOnly,
       resultsFilename: resultsFile,
     });
-    fs.writeFileSync(evaluateFile, evaluateScript);
+    writeEvaluateScript(evaluateFile, resultsFile, evaluateScript);
+    writtenFiles = [evaluateFile, resultsFile];
     // SIGKILL (not SIGTERM) for both the `timeout` AND `signal` paths:
     // these can be spinning subprocesses (`while(true)`) where SIGTERM
     // might be ignored. SIGKILL is uncatchable. Setting `killSignal`
@@ -364,8 +368,7 @@ export async function runAgencyNode({
       ...(typeof costUsd === "number" ? { costUsd } : {}),
     };
   } finally {
-    safeUnlink(evaluateFile);
-    safeUnlink(resultsFile);
+    writtenFiles.forEach(safeUnlink);
   }
 }
 
@@ -436,6 +439,16 @@ export async function executeNodeAsync({
     fetchMocksCleanup?.();
     agentHomeCleanup?.();
   }
+}
+
+/** Write the script that runs a compiled program, and check the name of the
+ *  file it will put the result in. Both can sit beside a program nobody
+ *  trusts, whose folder may hold a symlink with either name, so a symlink is
+ *  refused. The two files are in one folder. */
+function writeEvaluateScript(scriptFile: string, resultsFile: string, script: string): void {
+  const folder = root(path.dirname(scriptFile));
+  resolveUnder(folder, path.basename(resultsFile));
+  writeText(folder, path.basename(scriptFile), script);
 }
 
 export function safeUnlink(filePath: string) {
@@ -541,7 +554,7 @@ async function runAgencyJudge<TemplateData, RawResult>({
     resultsFilename: judgeResultsFile,
   });
 
-  fs.writeFileSync(judgeEvaluateFile, judgeScript);
+  writeEvaluateScript(judgeEvaluateFile, judgeResultsFile, judgeScript);
   try {
     const { stdout, stderr } = await execFileAsync(process.execPath, [judgeEvaluateFile], {
       maxBuffer: 10 * 1024 * 1024,

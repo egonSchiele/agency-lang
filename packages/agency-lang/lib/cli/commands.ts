@@ -37,7 +37,7 @@ import { parseAgency, replaceBlankLines } from "../parser.js";
 import { fileURLToPath, pathToFileURL } from "url";
 import { classifyInstall, installDirFromUrl, type InstallKind } from "./installLocation.js";
 import { findRecursively } from "@/utils/findRecursively.js";
-import { readFile } from "../compiler/buildSession.js";
+import { readFile, type CompileOptions } from "../compiler/buildSession.js";
 import { compile } from "../compiler/defaultSession.js";
 import { moduleTypeWarning } from "./moduleTypeWarning.js";
 
@@ -60,6 +60,46 @@ export function compiledOutputRegisterUrl(): string {
 // `agencyOnly` adds the flags for a program that is not trusted.
 export function compiledOutputNodeArgs(agencyOnly = false): string[] {
   return [`--import=${compiledOutputRegisterUrl()}`, ...agencyOnlyNodeFlags(agencyOnly)];
+}
+
+export type CompileToRunOptions = Pick<
+  CompileOptions,
+  "quiet" | "allowTestImports" | "configDir"
+> & {
+  /** `--agency-only`: the program is not trusted. */
+  agencyOnly: boolean;
+  /** Where the ordinary compiler writes. An untrusted program's output is
+   *  always written beside its source. */
+  outputFile?: string;
+};
+
+export type CompiledToRun = { ok: true; scriptPath: string } | { ok: false; error: string };
+
+/** Compile a program that is about to run. Under `--agency-only` nothing in
+ *  `config` is used, since it may come from an `agency.json` beside the
+ *  program, and that file can name JavaScript to load. */
+export function compileToRun(
+  config: AgencyConfig,
+  inputFile: string,
+  options: CompileToRunOptions,
+): CompiledToRun {
+  const { agencyOnly, outputFile, ...compileOptions } = options;
+  if (agencyOnly) {
+    const compiled = compileAgencyOnly(inputFile);
+    if (compiled.ok) {
+      return compiled;
+    }
+    const errors = compiled.errors.map((error) => `  ${error}`);
+    return { ok: false, error: ["agency-only compile refused:", ...errors].join("\n") };
+  }
+  const scriptPath = compile(config, inputFile, outputFile, {
+    ...compileOptions,
+    importStrategy: new RunStrategy(),
+  });
+  if (scriptPath === null) {
+    return { ok: false, error: "No output file generated." };
+  }
+  return { ok: true, scriptPath };
 }
 
 // Returns true if `agency-lang` resolves from a file inside the given
@@ -319,26 +359,12 @@ export function run(
   /** The run's title, its seed messages, and whether it starts detached. */
   launch?: RunLaunch,
 ): void {
-  let output: string;
-  if (compileMode.agencyOnly) {
-    const compiled = compileAgencyOnly(inputFile);
-    if (!compiled.ok) {
-      console.error("Error: agency-only compile refused:");
-      for (const error of compiled.errors) console.error(`  ${error}`);
-      process.exit(1);
-    }
-    output = compiled.scriptPath;
-  } else {
-    const compiledOutput = compile(config, inputFile, outputFile, {
-      importStrategy: new RunStrategy(),
-      configDir: compileMode.configDir,
-    });
-    if (compiledOutput === null) {
-      console.error("Error: No output file generated.");
-      process.exit(1);
-    }
-    output = compiledOutput;
+  const compiled = compileToRun(config, inputFile, { ...compileMode, outputFile });
+  if (!compiled.ok) {
+    console.error(`Error: ${compiled.error}`);
+    process.exit(1);
   }
+  const output = compiled.scriptPath;
 
   const moduleWarning = moduleTypeWarning(output);
   if (moduleWarning) console.error(moduleWarning);

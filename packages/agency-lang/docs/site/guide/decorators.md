@@ -76,7 +76,7 @@ What `call` contains:
 
 
 ::: warning
-The caller's tool context does not cross subprocess or MCP boundaries. A decorated export called through `runFunction` or a tool returned by `learn` sees `false`. An export invoked directly through `agency serve` over MCP also sees `false`.
+A subprocess knows whether it was started from inside a tool call. Suppose a tool calls `runFunction`, or the model calls a tool returned by `learn`. A decorated function in the subprocess then sees `true`. An MCP client's tool context does not come across: an export called through `agency serve` over MCP sees `false`.
 :::
 
 ## Changing the arguments

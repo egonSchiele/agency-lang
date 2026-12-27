@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { DIFFUSERS_VERSION, EDIT_ONLY_IMAGE_FAMILIES, imageServerScript } from "./localServe.js";
 import { MAX_STEPS } from "../stdlib/mlxImage.js";
+import { CURATED_LOCAL_MODELS } from "../stdlib/modelCatalog.js";
 import { LOCAL_IMAGE_FIELDS, localBodyBytes } from "../stdlib/localImageInputs.js";
 
 const rulesModule = path.join(path.dirname(imageServerScript()), "diffusersImageRules.py");
@@ -525,6 +526,33 @@ print(all(warm_up_mode(row) in WARM_UP_INPUTS for row in FAMILIES.values()))
 print(*sorted(name for name, row in FAMILIES.items() if "plain" not in row["pipelines"]))
 `);
     expect(out).toBe([...EDIT_ONLY_IMAGE_FAMILIES].sort().join(" "));
+  });
+
+  it("tags every catalog image model with what its family takes", () => {
+    const familyOfModel: Record<string, Family> = {
+      "z-image-turbo": "ZImagePipeline",
+      "chroma1-hd": "ChromaPipeline",
+      "qwen-image-2512": "QwenImagePipeline",
+      "flux2-klein-4b": "Flux2KleinPipeline",
+    };
+    const modesOfFamily: Record<string, string[]> = JSON.parse(
+      rules(`
+import json
+print(json.dumps({name: list(row["pipelines"]) for name, row in FAMILIES.items()}))
+`),
+    );
+    const tagOfMode: Record<string, string> = { reference: "edits", img2img: "redraws" };
+    const imageModels = Object.entries(CURATED_LOCAL_MODELS).filter(
+      ([, info]) => info.kind === "image",
+    );
+    const tagsInCatalog = Object.fromEntries(imageModels.map(([name, info]) => [name, info.tags]));
+    const tagsFromFamily = Object.fromEntries(
+      Object.entries(familyOfModel).map(([name, family]) => [
+        name,
+        modesOfFamily[family].filter((mode) => mode in tagOfMode).map((mode) => tagOfMode[mode]),
+      ]),
+    );
+    expect(tagsInCatalog).toEqual(tagsFromFamily);
   });
 
   it("names the family when its loaded class runs in no warm-up mode", () => {

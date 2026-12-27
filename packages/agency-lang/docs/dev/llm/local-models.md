@@ -87,7 +87,8 @@ Every local model has a kind: what it takes and returns. `ModelKind` in
 `lib/stdlib/modelKind.ts` is `chat`, `embedding`, `speech`, or `image`.
 The kind decides which server script `serve` starts, which route serves
 it, and which stdlib function calls it. What a model is good for
-(coding, reasoning) is a tag on its catalog entry, not a kind. An entry
+(coding, reasoning) is a tag on its catalog entry, not a kind, and so is
+what an image model does with a picture (`edits`, `redraws`). An entry
 has both, `kind` and `tags`. A remote catalog or an alias written before
 the split has one `category` field instead; `kindOfCategory` and
 `tagsOfCategory` in `localModels.ts` read it as both, so nothing needs

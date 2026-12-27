@@ -20,8 +20,9 @@ export type ModelCategory =
   | "speech" // returns audio, not text
   | "image"; // returns images, not text
 
-/** What a chat model is good for. Free-form words for the list and the
- *  picker, never for routing; the kind does that. */
+/** What a chat model is good for, or what an image model does with a picture
+ *  it is given. Free-form words for the list and the picker, never for
+ *  routing; the kind does that. */
 export type ModelTag = string;
 
 export type ModelInfo = {
@@ -37,8 +38,16 @@ export type ModelInfo = {
   sizeBytes: number;
   /** What the model takes and returns. Decides which server runs it. */
   kind: ModelKind;
-  /** What it is good for: "coding", "reasoning", "uncensored". Empty for a
-   *  general chat model and for every model that is not a chat model. */
+  /** For a chat model, what it is good for: "coding", "reasoning",
+   *  "uncensored". Empty for a general one.
+   *
+   *  For an image model, what it does with a picture, named for the
+   *  `generateImageLocal` parameter that takes it: "edits" follows an
+   *  instruction about the pictures in `images`, and "redraws" draws over
+   *  `startImage`. `diffusersImageRules.py` decides which a model takes,
+   *  and a test in `diffusersImageServer.test.ts` keeps the two in step.
+   *
+   *  Empty for every other kind. */
   tags: ModelTag[];
   /** One-line "what is it good for" — shown by `agency local alias list`. */
   description: string;
@@ -954,7 +963,7 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     params: "6B",
     sizeBytes: 32848305533,
     kind: "image",
-    tags: [],
+    tags: ["redraws"],
     contextWindow: 512,
     license: "apache-2.0",
     description:
@@ -966,7 +975,7 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     params: "8.9B",
     sizeBytes: 27493350519,
     kind: "image",
-    tags: [],
+    tags: ["redraws"],
     contextWindow: 512,
     license: "apache-2.0",
     description:
@@ -978,7 +987,7 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     params: "20B",
     sizeBytes: 57704574910,
     kind: "image",
-    tags: [],
+    tags: ["redraws"],
     contextWindow: 512,
     license: "apache-2.0",
     description:
@@ -990,7 +999,7 @@ export const CURATED_LOCAL_MODELS: Record<string, ModelInfo> = {
     params: "4B",
     sizeBytes: 15980131745,
     kind: "image",
-    tags: [],
+    tags: ["edits"],
     contextWindow: 512,
     license: "apache-2.0",
     description:

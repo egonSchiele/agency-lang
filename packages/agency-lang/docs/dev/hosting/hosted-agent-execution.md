@@ -49,12 +49,14 @@ So a host must **recompile at serve time** and pass `compiled.moduleId` (the id 
 
 ### The wire contract
 
-All routes return `RouteResult = { status, body }`. Bodies use a `{ success, ... }` envelope:
+All routes return `RouteResult = { status, body }`, plus three optional fields for a host that calls the handler in process: `usage`, `traceId`, and `interrupted`. The standalone HTTP server sends only `status` and `body`. Bodies use a `{ success, ... }` envelope:
 
 - **`GET /list`** → `{ functions: [{ name, description, parameters, destructive, idempotent, interruptEffects }], nodes: [{ name, parameters, interruptEffects }] }`. `parameters` is a list of names.
 - **`POST /function/:name`** (body = named args, e.g. `{ "a": 2, "b": 3 }`) → `{ success: true, value }` on success, or `{ success: false, error }` on a tool failure. **Note: failures come back with HTTP 200** — the adapter maps tool errors into the body, not the status, and sanitizes the message (the full error is logged server-side, never sent to the client).
 - **`POST /node/:name`** (body = named args) → same as function, **except** if the run raises an interrupt it returns `{ success: true, value: { interrupts: [...], state } }`. Each interrupt item is `{ type: "interrupt", effect, message }` (`effect` like `app::confirm`, `message` a human string).
 - **`POST /resume`** (body = `{ interrupts, responses }`) → resumes a paused run. `interrupts` is the array echoed from the previous response's `value.interrupts`; `responses` is one response per interrupt, each `{ type: "approve" | "reject", value? }`. The result is again either a final value or another interrupt, so a client loops until there are no more interrupts. **The run is stateless across requests** — the interrupt payload carries the run state, so `/resume` needs no server-side session.
+
+**Telling a pause from a return value.** A host should read `result.interrupted === true`, not the shape of `body.value`. A node can return an ordinary object like `{ interrupts: [...], state: "..." }`, and its body is then the same as a paused run's. Only the node and resume routes set the field, and only when the run paused. One case is still misread: a node that returns a bare, non-empty array whose items all have `type: "interrupt"`. The runtime reports a pause with exactly that value, so the adapter cannot tell the two apart.
 
 The interrupt/resume loop is exactly the ceremony a future `agency call` command would hide (see "Follow-ups").
 

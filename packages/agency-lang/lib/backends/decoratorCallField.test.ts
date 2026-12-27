@@ -53,7 +53,7 @@ describe("decorator call metadata", () => {
     expect(contextErrors.some((error) => /boolean/.test(error.message))).toBe(true);
   });
 
-  it("emits the supplied module identity and a tool-context presence check", () => {
+  it("emits the supplied module identity and asks the run's context about the tool call", () => {
     const program = programWithRecord("{ id: string, inToolCall: boolean }");
     const output = generateTypeScript(
       program,
@@ -63,7 +63,7 @@ describe("decorator call metadata", () => {
       "/elsewhere/built/tools.js",
     );
     expect(output).toContain('"id": "nested/tools.agency:f"');
-    expect(output).toContain('"inToolCall": __run.toolInvocationStack !== undefined');
+    expect(output).toContain('"inToolCall": __run.ctx.hasToolContext(__run)');
   });
 
   it("preserves metadata leaves through preprocessing and JSON output", () => {

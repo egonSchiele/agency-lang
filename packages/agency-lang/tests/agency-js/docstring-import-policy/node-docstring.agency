@@ -1,0 +1,10 @@
+// Only a node's docstring interpolates here.
+const label = "v1"
+
+print("top level ran")
+write("written.txt", "top level") with approve
+
+export node main(): string {
+  """Runs, ${label}."""
+  return "done"
+}

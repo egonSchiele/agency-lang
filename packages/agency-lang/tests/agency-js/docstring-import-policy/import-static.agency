@@ -1,0 +1,14 @@
+// A static is set once per process. If the load-time pass started this one,
+// its answer would stay for the real run.
+export static const saved = write("written.txt", "static") with approve
+
+export def tag(): string {
+  return "tag"
+}
+
+export def savedState(): string {
+  if (isSuccess(saved)) {
+    return "static write approved"
+  }
+  return "static write refused"
+}

@@ -1,0 +1,23 @@
+[
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "return": "handler done" },
+
+  { "toolCall": { "name": "agencyTool", "args": {} } },
+  { "return": "agency done" },
+
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "return": "person done" },
+
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "return": "rule done" },
+
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "return": "outer done" },
+
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "return": "nobody done" },
+
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "return": "approved done" }
+]

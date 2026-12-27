@@ -47,7 +47,7 @@ These are the same for both kinds of tool:
 - The turn does not stop.
 - A resume does not run the rejected call again or repeat its message.
 
-**When no handler answers.** An Agency function pauses the run so a person can answer. An MCP call does not pause. The model reads the "not approved by the policy" sentence and the run goes on, while the log shows the interrupt as `pending`. This happens in a TypeScript program or a served node that uses `std::mcp` with no handler. `agency agent` always has a handler.
+**When no handler answers.** An Agency function pauses the run so a person can answer. An MCP call does not pause. The model reads the "not approved by the policy" sentence and the run goes on, while the log shows the interrupt as `pending`. This happens in a TypeScript program or a served node that uses `std::mcp` with no handler. It also happens in the REPL of `agency agent`, which the first version of this plan got wrong; see "Found while building".
 
 ## Steps
 
@@ -58,7 +58,7 @@ These are the same for both kinds of tool:
 
 I tried steps 1 and 2 on a scratch copy of the build. The MCP tool then gave the same text as the Agency function in the rejection, repeat, and five-in-a-row cases, and the log showed `1 rejected` in both the rejected and the unanswered case. With a policy rule, the model read `Tool call rejected: A rule in the approval policy rejected this call.`
 
-**A reason a person types reaches the model exactly as it does for an Agency function.** At the agent's prompt a person rejects with "use the staging project", and the model reads `Tool call rejected: The user rejected this call and wrote you this message:` with their text on the next line. A test types the same reason for an Agency function and for an MCP tool, and expects the two messages to be equal.
+**A reason a person types reaches the model exactly as it does for an Agency function.** At a `cliPolicyHandler` prompt a person rejects with "use the staging project", and the model reads `Tool call rejected: The user rejected this call and wrote you this message:` with their text on the next line. A test types the same reason for an Agency function and for an MCP tool, and expects the two messages to be equal.
 
 ## Every caller of `gate()` and of the widened type
 
@@ -90,7 +90,15 @@ I checked that none of them treats the new failure as a successful string.
 
 - **Agency code that compares the old sentence will stop matching.** Nothing in this repo does. The changelog should mention it.
 - **A tool can now be removed.** Five rejections in a row of one MCP tool remove it for the rest of that `llm()` call. `maxToolRejections` changes the limit, as for any tool.
-- **A separate bug, not fixed here.** After any pause inside an `llm()` call, that call's MCP tools stop working, for the reason in the last decision above. In my run an Agency function paused, was approved, and the next MCP call failed with `It takes no arguments`. It gets its own issue.
+- **A separate bug, not fixed here (#1730).** After any pause inside an `llm()` call, that call's MCP tools stop working, for the reason in the last decision above. In my run an Agency function paused, was approved, and the next MCP call failed with `It takes no arguments`.
+
+## Found while building
+
+**The agent's REPL never asks a person about an MCP call.** I ran the built agent in a terminal with the fake MCP package, a scripted model, and no rule for `mcp::call`. The call was refused with no prompt. v0.61.2 does the same.
+
+While a REPL line runs, `cliPolicyHandler` leaves an undecided interrupt unanswered, so the run can pause, save the session, and then ask (`deferUndecided`). An MCP call cannot pause, so `gate()` refuses it. This pull request changes only the text the model reads there. A person can use MCP tools in the REPL by approving `mcp::call` in a policy.
+
+I tried one possible fix on the build and then removed it: in `answerByPolicy` (`stdlib/policy.agency`), do not defer `mcp::call`, and ask in place, as the handler already does for an interrupt a subprocess raised. The prompt appeared, and a typed reason reached the model. It changes when the approval handler asks, so it is left for the owner to decide.
 
 ## Files, largest diff first
 

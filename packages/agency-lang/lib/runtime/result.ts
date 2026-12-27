@@ -84,9 +84,10 @@ export type FailureOpts = {
    *  commits at entry) or a `destructive { }` region. */
   destructiveRan?: boolean;
   /** This failure is a rejected interrupt: a handler, policy, or user
-   *  said no. Its only producers are the interrupt codegen templates
-   *  (interruptReturn/interruptAssignment). The tool loop reads it to
-   *  tell "you may not do this" apart from "the tool broke". */
+   *  said no. Its producers are the interrupt codegen templates
+   *  (interruptReturn/interruptAssignment), and the stdlib code that raises
+   *  from TypeScript (raiseOrRefuse.ts, mcpGate.ts). The tool loop reads it
+   *  to tell "you may not do this" apart from "the tool broke". */
   rejected?: boolean;
   functionName?: string;
   args?: Record<string, any>;
@@ -122,7 +123,7 @@ export type ResultFailure = {
    *  boundaries OR the activation's flag in via stampFailureBoundary. */
   destructiveRan: boolean;
   /** This failure is a rejected interrupt (see FailureOpts.rejected).
-   *  Birth default false; set only by the interrupt codegen templates. */
+   *  Birth default false; its producers are listed there. */
   rejected: boolean;
   functionName: string | null;
   args: Record<string, any> | null;

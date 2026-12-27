@@ -42,6 +42,28 @@ def add(a: number, b: number): number {
 }
 ```
 
+A docstring can interpolate a constant from the same file. The constant must be a `const` or `static const` set to a string, number, or boolean:
+
+```ts
+const maxResults = 10
+
+def search(query: string): string[] {
+  """
+  Searches the notes. Returns at most ${maxResults} results.
+  """
+  return []
+}
+```
+
+Any other value is a compile error, because the description is fixed when the file is compiled. If the description depends on something you only know when the program runs, set it there with [`.describe()`](/guide/partial-application#custom-descriptions-with-describe):
+
+```ts
+node main(folder: string) {
+  const searchTool = search.describe("Searches the notes in ${folder}.")
+  return llm("Find my notes on pricing", tools: [searchTool])
+}
+```
+
 ## Default arguments, optional arguments, and variadic arguments
 
 Default arguments:

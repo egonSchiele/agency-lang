@@ -187,7 +187,40 @@ node main() {
 
   docStringParamInterpolation: `A function's doc string becomes the tool description sent to the LLM, and that description is fixed before any call happens — so a parameter's runtime value is not available to interpolate into it.
 
-**How to fix:** reference a global variable instead of a parameter, or reword the doc string to not depend on per-call values.`,
+**How to fix:** reword the doc string so it does not depend on the call. The model already sees each parameter's name, type, and \`@param\` text. To give a tool a different description at run time, use \`.describe(...)\`.`,
+
+  docStringNotConstant: `A function's doc string becomes the tool description sent to the LLM. That text is fixed when the file is compiled, so the compiler has to know the value. It knows a constant declared in the same file and set to a string, number, or boolean:
+
+\`\`\`agency
+const toolVersion = "2.0"
+
+def greet(name: string): string {
+  """
+  Greets someone. Version \${toolVersion}.
+  """
+  return "hello \${name}"
+}
+\`\`\`
+
+A function call, a \`let\`, an imported name, a calculation such as \`max * 2\`, a field such as \`config.version\`, and a duration or amount such as \`30s\` or \`$5\` are all refused.
+
+**How to fix:** declare a \`const\` with the value written out. If the value is only known when the program runs, build the description there with \`.describe(...)\`, and pass the new tool to the model:
+
+\`\`\`agency
+let userName = "Ada"
+
+def greet(name: string): string {
+  """
+  Greets someone.
+  """
+  return "hello \${name}"
+}
+
+node main() {
+  const greetTool = greet.describe("Greets someone on behalf of \${userName}.")
+  return llm("Greet Grace", tools: [greetTool])
+}
+\`\`\``,
 
   unionFieldNotOnEveryMember: `The value has a union type, and the field you accessed exists on some members of the union but not all. Reading it directly would be unsafe on the members that lack it.
 

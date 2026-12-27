@@ -44,16 +44,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the ? refusals run with the type checker off", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  test("a ? on the right of && exits with AG1021, never the codegen tripwire", () => {
-    const dir = writeTempDir({
-      "gate.agency":
-        "def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = true && g()?\n  return success(r)\n}\n\nnode main() {\n  return f()\n}\n",
-    });
+describe("tree refusals run with the type checker off", () => {
+  /** Compile `source` as `gate.agency`, which must be refused, and return
+   *  the file's path and what was printed. */
+  function refusal(source: string): { file: string; printed: string } {
+    const file = path.join(writeTempDir({ "gate.agency": source }), "gate.agency");
     const printed: string[] = [];
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       printed.push(args.map(String).join(" "));
@@ -63,16 +58,28 @@ describe("the ? refusals run with the type checker off", () => {
     }) as never);
     const session = createBuildSession();
     expect(() =>
-      session.compile(
-        { typechecker: { enabled: false } },
-        { entries: [path.join(dir, "gate.agency")], quiet: true },
-      ),
+      session.compile({ typechecker: { enabled: false } }, { entries: [file], quiet: true }),
     ).toThrow("exit");
     expect(exit).toHaveBeenCalledWith(1);
-    expect(printed.join("\n")).toContain("AG1021");
+    return { file, printed: printed.join("\n") };
+  }
+
+  test("a ? on the right of && exits with AG1021, never the codegen tripwire", () => {
+    const { file, printed } = refusal(
+      "def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = true && g()?\n  return success(r)\n}\n\nnode main() {\n  return f()\n}\n",
+    );
+    expect(printed).toContain("AG1021");
     // The `?` is on line 6, column 21 of gate.agency; the message must say so.
-    expect(printed.join("\n")).toContain(`${path.join(dir, "gate.agency")}:6:21 - `);
-    expect(printed.join("\n")).not.toContain("toolchain bug");
+    expect(printed).toContain(`${file}:6:21 - `);
+    expect(printed).not.toContain("toolchain bug");
+  });
+
+  test("a call in a docstring exits with AG6047 (#1101)", () => {
+    const { file, printed } = refusal(
+      'def tagOf(x: number): string {\n  return "v${x}"\n}\n\ndef described(): string {\n  """Version ${tagOf(1)}"""\n  return "ok"\n}\n\nnode main() {\n  print(described())\n}\n',
+    );
+    expect(printed).toContain("AG6047");
+    expect(printed).toContain(`${file}:6:`);
   });
 });
 

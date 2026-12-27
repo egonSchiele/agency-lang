@@ -979,14 +979,11 @@ export class TypescriptPreprocessor {
     }
 
     // Resolve scope on expressions inside function/node doc string
-    // interpolations. A FUNCTION docstring executes at module load time
-    // when its tool definition is constructed (typescriptBuilder emits it
-    // as the tool description), so it only sees top-level (global /
-    // static / imported) names, never parameters or locals. A NODE
-    // docstring never reaches generated code — its only consumers are
-    // `agency doc` and the interpolation-presence check in
-    // typescriptBuilder — but it gets the same resolution so those
-    // renderers see consistent scopes.
+    // interpolations. No docstring expression reaches generated code: the
+    // compiler writes a function's constants in as text
+    // (docStringConstants.ts), and a node's docstring is only read by
+    // `agency doc`. The scopes are set so every reader of the tree sees
+    // them, and only top-level names count, never parameters or locals.
     for (const node of this.program.nodes) {
       if (node.type !== "function" && node.type !== "graphNode") continue;
       if (!node.docString) continue;

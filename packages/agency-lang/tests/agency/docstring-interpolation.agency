@@ -1,8 +1,25 @@
+import { guarded } from "std::decorators"
+
 const toolVersion = "2.0"
 
 def versionedGreet(name: string): string {
   """
   Greets someone. Tool version: ${toolVersion}.
+  """
+  return "Hello, ${name}"
+}
+
+@guarded(time: 1m)
+def guardedGreet(name: string): string {
+  """
+  Greets under a guard. Tool version: ${toolVersion}.
+  """
+  return "Hello, ${name}"
+}
+
+expected def hostGreet(name: string): string {
+  """
+  Greets through the host. Tool version: ${toolVersion}.
   """
   return "Hello, ${name}"
 }

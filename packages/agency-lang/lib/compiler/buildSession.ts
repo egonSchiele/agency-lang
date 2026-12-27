@@ -31,6 +31,7 @@ import { formatErrors, formatDiagnosticsHint, typeCheck } from "@/typeChecker/in
 import { isPlatformDiagnostic } from "@/typeChecker/platformCheck.js";
 import { unwrapRefusals } from "@/typeChecker/unwrapChecks.js";
 import { asyncRefusals } from "@/typeChecker/asyncChecks.js";
+import { docStringRefusals } from "@/typeChecker/docStringConstants.js";
 import { gotoRefusals } from "@/typeChecker/gotoChecks.js";
 import { codeFromStringRefusals, namesOwnedBy } from "@/typeChecker/codeFromStrings.js";
 import { publicNodeRefusals } from "@/typeChecker/publicNodes.js";
@@ -732,7 +733,8 @@ function checkDecoratorsOrExit(
  *  AG1026 to AG1033 are the same kind of check for `async`: each marks a
  *  call the async lowering cannot take. AG1036 marks a `goto` inside a
  *  block, which would end only the block and then crash when the block
- *  releases its frame. AG4014 refuses `eval` and `Function`, which no
+ *  releases its frame. AG6002 and AG6047 mark what a docstring cannot
+ *  interpolate. AG4014 refuses `eval` and `Function`, which no
  *  program may name whatever its settings. AG4002 refuses a binding that
  *  would take the place of a function the compiler's own code calls. */
 function checkTreeRefusalsOrExit(
@@ -744,6 +746,7 @@ function checkTreeRefusalsOrExit(
     ...unwrapRefusals(program.nodes),
     ...asyncRefusals(program.nodes),
     ...gotoRefusals(program.nodes),
+    ...docStringRefusals(program.nodes),
     ...codeFromStringRefusals(program.nodes, namesOwnedBy(program.nodes, info)),
     ...publicNodeRefusals(program.nodes),
     ...compilerHelperRefusals(program.nodes, absPath),

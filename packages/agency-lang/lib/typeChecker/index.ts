@@ -28,6 +28,7 @@ import { decoratorLookup, desugarDecorators } from "../preprocessors/decoratorDe
 import { checkCastPositions } from "./castPositions.js";
 import { checkUnwraps } from "./unwrapChecks.js";
 import { asyncRefusals } from "./asyncChecks.js";
+import { docStringParamRefusals, docStringRefusals } from "./docStringConstants.js";
 import { gotoRefusals } from "./gotoChecks.js";
 import { buildFlowGraphs } from "./flowBuilder.js";
 import { checkScopes } from "./checker.js";
@@ -320,7 +321,11 @@ export class TypeChecker {
     this.checkValidatedParamReturns();
     this.checkExpectedFunctionReturns();
     this.checkParameterAliases();
-    this.checkDocStringParams();
+    // What a docstring interpolates (AG6002, AG6047). Tree-only, and called
+    // from the compile path too. A node's docstring never reaches generated
+    // code, so its parameter check runs only here.
+    this.errors.push(...docStringRefusals(ctx.programNodes));
+    this.errors.push(...Object.values(this.nodeDefs).flatMap(docStringParamRefusals));
 
     // Infer return types
     inferReturnTypes(ctx);
@@ -571,39 +576,6 @@ export class TypeChecker {
           def.loc ?? null,
         ),
       );
-    }
-  }
-
-  /** Doc strings must not interpolate function/node parameters. The
-   *  description is built when the tool object is constructed at module
-   *  load time — long before the function is ever called — so parameter
-   *  values are simply not bound yet. Catch the obvious case here:
-   *  `${param}` as a top-level interpolation expression. */
-  private checkDocStringParams(): void {
-    const checkOne = (def: FunctionDefinition | GraphNodeDefinition) => {
-      if (!def.docString) return;
-      const paramNames = def.parameters.map((p) => p.name);
-      for (const seg of def.docString.segments) {
-        if (
-          seg.type === "interpolation" &&
-          seg.expression.type === "variableName" &&
-          paramNames.includes(seg.expression.value)
-        ) {
-          this.errors.push(
-            diagnostic(
-              "docStringParamInterpolation",
-              { param: seg.expression.value },
-              seg.loc ?? def.docString.loc ?? null,
-            ),
-          );
-        }
-      }
-    };
-    for (const def of Object.values(this.functionDefs)) {
-      checkOne(def);
-    }
-    for (const def of Object.values(this.nodeDefs)) {
-      checkOne(def);
     }
   }
 

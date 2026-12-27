@@ -30,9 +30,10 @@ a `@param` line, a default, or both:
   (`lib/utils/paramDocs.ts`) takes each `@param` entry out of the
   docstring, and the text becomes that argument's `description` in the JSON
   schema. It finds entries the way `agency doc` and `.partial()` do, so an
-  `@param` line inside a fenced example is not an entry. An entry that
-  holds a `${...}` interpolation stays in the description, because its
-  text is not known at compile time. An entry for a name that is not a
+  `@param` line inside a fenced example is not an entry. An entry may
+  hold a `${...}`: a docstring can only interpolate a constant, and
+  `docStringWithConstants` (`lib/typeChecker/docStringConstants.ts`)
+  writes the constant's text in first. An entry for a name that is not a
   schema argument (a block parameter, a typo) stays too.
 - **Three sources are joined, in this order:** the `@param` text, a
   description a `@jsonSchema` tag put on the parameter's type, and

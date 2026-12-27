@@ -365,6 +365,50 @@ describe("compileAgencyOnly", () => {
     }
   });
 
+  test("refuses to write through a symlink named like an output", () => {
+    const outside = makeDir(".aoc-outside-");
+    try {
+      const target = path.join(outside, "kept.txt");
+      fs.writeFileSync(target, "KEEP ME");
+      // The entry is written last, so a link there must be found before the
+      // helper is written.
+      for (const linked of ["main.js", "helper.js"]) {
+        const dir = makeDir(".aoc-link-");
+        try {
+          fs.writeFileSync(path.join(dir, "helper.agency"), HELPER);
+          fs.writeFileSync(path.join(dir, "main.agency"), MAIN);
+          fs.symlinkSync(target, path.join(dir, linked));
+          const result = compileAgencyOnly(path.join(dir, "main.agency"));
+          expect(result.ok).toBe(false);
+          if (!result.ok) {
+            expect(result.errors.join("\n")).toMatch(`cannot write '${linked}'`);
+            expect(result.errors.join("\n")).toMatch(/is a symlink/);
+          }
+          expect(fs.readFileSync(target, "utf-8")).toBe("KEEP ME");
+          const other = linked === "main.js" ? "helper.js" : "main.js";
+          expect(fs.existsSync(path.join(dir, other))).toBe(false);
+        } finally {
+          cleanup(dir);
+        }
+      }
+    } finally {
+      cleanup(outside);
+    }
+  });
+
+  test("replaces the output of an earlier compile", () => {
+    const dir = makeDir(".aoc-again-");
+    try {
+      fs.writeFileSync(path.join(dir, "main.agency"), "node main(): number {\n  return 1\n}\n");
+      fs.writeFileSync(path.join(dir, "main.js"), "old output");
+      expect(compileAgencyOnly(path.join(dir, "main.agency")).ok).toBe(true);
+      expect(fs.readFileSync(path.join(dir, "main.js"), "utf-8")).not.toContain("old output");
+      expect(fs.readdirSync(dir).sort()).toEqual(["main.agency", "main.js"]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test("a refusal comes back as errors and writes nothing", () => {
     const dir = makeDir(".aoc-fs-");
     try {

@@ -150,5 +150,43 @@
     "loaded": [],
     "passed": true,
     "walkBlocked": true
+  },
+  "linkedOutputs": {
+    "runNoLink": {
+      "exitCode": 0,
+      "targetKept": true,
+      "saysSymlink": false,
+      "casesPassed": false
+    },
+    "runCompiled": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    },
+    "testNoLink": {
+      "exitCode": 0,
+      "targetKept": true,
+      "saysSymlink": false,
+      "casesPassed": true
+    },
+    "testCompiled": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    },
+    "testScript": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    },
+    "testResult": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    }
   }
 }

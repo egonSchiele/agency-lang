@@ -30,4 +30,31 @@ describe("runAgencyNode", () => {
     });
     expect(data).toBe(42);
   });
+
+  it.each(["linked.evaluate.js", "linked.evaluate.json"])(
+    "refuses to write through a symlink named %s, and leaves the link",
+    async (linkName) => {
+      const program = path.join(dir, "program");
+      const outside = path.join(dir, "outside");
+      fs.mkdirSync(program);
+      fs.mkdirSync(outside);
+      const target = path.join(outside, "kept.txt");
+      fs.writeFileSync(target, "KEEP ME");
+      const agencyFile = path.join(program, "linked.agency");
+      fs.writeFileSync(agencyFile, "node main() {\n  return 42\n}\n");
+      const link = path.join(program, linkName);
+      fs.symlinkSync(target, link);
+      const run = runAgencyNode({
+        config: {},
+        agencyFile,
+        nodeName: "main",
+        hasArgs: false,
+        argsString: "",
+        quietCompile: true,
+      });
+      await expect(run).rejects.toThrow(/is a symlink/);
+      expect(fs.readFileSync(target, "utf-8")).toBe("KEEP ME");
+      expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    },
+  );
 });

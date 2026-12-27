@@ -2,8 +2,10 @@ import * as readline from "readline";
 import process from "process";
 // The synchronous file operations of nodeHost, not host.files: the terminal UI is Node-only.
 import { wholePath, stat, readText, writeText, mkdir } from "../host/node/nodeFiles.js";
+import type { Host } from "../host/host.js";
 import { __call } from "../runtime/call.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
+import { withResumableScope } from "../runtime/resumableScope.js";
 import { processSlot } from "../runtime/processSlot.js";
 import { logReplTurn } from "./statelog.js";
 import { modifiers, RESET, styles } from "@/utils/termcolors.js";
@@ -1352,12 +1354,6 @@ function routeInputThroughRepl(
 // restore, and its first submit picks that turn up. It is submitted even
 // when empty, since the turn it picks up does not read the line. It is
 // kept outside the execution model, so the restore leaves it alone.
-//
-// The pick-up depends on `onSubmit` being the first Agency function the
-// REPL calls after it starts. The saved frames are handed to the next
-// frames pushed, so that call gets the saved frame of the line. A change
-// that calls `status`, or any other Agency callback, before the first
-// submit would hand it the line's frame.
 const replResubmit = processSlot<string | null>("agency.replResubmit", () => null);
 
 export function _setReplResubmit(line: string): void {
@@ -1378,18 +1374,15 @@ function writeUserBanner(line: string): void {
   process.stdout.write(color.bgBrightBlack.darkBlack(banner));
 }
 
-export async function _runLineRepl(
-  status: unknown,
-  onSubmit: unknown,
-  prompt: string,
+/** The readline interface the REPL reads lines with, holding the saved
+ *  history, and the full text of each paste the history shows as one line. */
+function openPrompt(
   historyFile: string,
   historyMax: number,
-  paletteCommands: unknown,
-  herdrName: string,
-): Promise<void> {
-  const run = currentRun();
+  palette: [string, string][],
+  host: Host,
+): { rl: readline.Interface; expansions: Record<string, string> } {
   const { entries: initialHistory, expansions } = loadHistory(historyFile, historyMax);
-  const palette = _slashPalette(paletteCommands);
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -1407,8 +1400,23 @@ export async function _runLineRepl(
     // Tab completes a slash command or an `@file` mention. Submitting a
     // bare `/` opens the `prompts.autocomplete` picker (see
     // `openSlashPalette`); Tab is the shell idiom for the same list.
-    completer: buildCompleter(palette, listDirUnder(run.ctx.host)),
+    completer: buildCompleter(palette, listDirUnder(host)),
   });
+  return { rl, expansions };
+}
+
+export async function _runLineRepl(
+  status: unknown,
+  onSubmit: unknown,
+  prompt: string,
+  historyFile: string,
+  historyMax: number,
+  paletteCommands: unknown,
+  herdrName: string,
+): Promise<unknown> {
+  const run = currentRun();
+  const palette = _slashPalette(paletteCommands);
+  const { rl, expansions } = openPrompt(historyFile, historyMax, palette, run.ctx.host);
 
   // Color the prompt + everything the user types in bright blue. The
   // SGR state set by the prompt persists through readline's
@@ -1476,143 +1484,161 @@ export async function _runLineRepl(
     held: () => replCtx.heldJobs,
     ended: jobLines.jobEnded,
   });
-  try {
-    while (true) {
-      let line: string;
-      const resubmitted = takeReplResubmit();
-      herdr.report("idle");
-      try {
-        editorKey.atPrompt(true);
-        jobLines.setOwner("prompt");
-        line = resubmitted ?? (await askLine(rl, coloredPrompt, prefill));
-        // The palette, `/paste`, or `$EDITOR` may own the terminal next.
-        jobLines.setOwner("other");
-        prefill = "";
-      } catch {
-        // Ctrl+D (EOT) or Ctrl+C at idle: readline emits `close`,
-        // we treat that as a clean exit. The color reset guards
-        // against leaving the user's shell in bright blue if we
-        // exited mid-prompt.
-        if (useColor) process.stdout.write(COLOR_RESET);
-        process.stdout.write("\n");
-        break;
-      }
-      // Reset SGR so the agent's reply prints in the default color;
-      // see comment on `USER_INPUT_COLOR` above for why.
+  /** One round: read a line, run it, print the reply. `stop` ends the REPL. */
+  const round = async (stop: () => void): Promise<void> => {
+    const lineRun = currentRun();
+    let line: string;
+    const resubmitted = takeReplResubmit();
+    herdr.report("idle");
+    try {
+      editorKey.atPrompt(true);
+      jobLines.setOwner("prompt");
+      line = resubmitted ?? (await askLine(rl, coloredPrompt, prefill));
+      // The palette, `/paste`, or `$EDITOR` may own the terminal next.
+      jobLines.setOwner("other");
+      prefill = "";
+    } catch {
+      // Ctrl+D (EOT) or Ctrl+C at idle: readline emits `close`,
+      // we treat that as a clean exit. The color reset guards
+      // against leaving the user's shell in bright blue if we
+      // exited mid-prompt.
       if (useColor) process.stdout.write(COLOR_RESET);
-      editorKey.atPrompt(false);
-      line = lineOrEdited(rl, editorKey, typedLine, line, expansions);
-      let trimmed = line.trim();
-      if (trimmed.length === 0 && resubmitted === null) continue;
-      // A recalled multi-line paste comes back as its one-line preview (that's
-      // all readline ever held for it); expand it to the full buffer so the
-      // turn and the banner see the original text. Storing the preview rather
-      // than the raw buffer is what keeps readline from ever recalling a
-      // multi-line line buffer — which it renders incorrectly, colliding with
-      // the banner.
-      if (Object.prototype.hasOwnProperty.call(expansions, line)) {
-        line = expansions[line];
-        trimmed = line.trim();
-      }
-      // A bare `/` (sent at once by `installSlashTrigger`) opens the palette.
-      if (trimmed === "/" && palette.length > 0) {
-        const outcome = await slashOutcome(rl, palette, slashHistoryMark, useTTY);
-        slashHistoryMark = -1;
-        prefill = outcome.prefill;
-        if (outcome.run == null) continue;
-        line = outcome.run;
-        trimmed = outcome.run;
-      }
-
-      // `/paste` (built-in, à la Node's `.editor`): open the multi-line
-      // editor and submit the whole buffer as one message. Requires an
-      // interactive TTY on BOTH ends: stdout so we can draw the editor,
-      // and **stdin** so there are keystrokes to drive it. If stdin is
-      // piped (even when stdout is still a TTY, as in a Unix pipeline),
-      // entering the editor would hang waiting for keys that never come,
-      // so fall through and let `/paste` reach the agent verbatim.
-      if (trimmed === "/paste" && useTTY && process.stdin.isTTY) {
-        typedLine.notTyped();
-        const buffer = await pastedBuffer(rl, useColor, expansions);
-        if (buffer === null) continue;
-        line = buffer;
-        trimmed = buffer;
-      }
-
-      if (resubmitted === null) writeUserBanner(line);
-
-      let reply: unknown;
-      // Snapshot wall-clock and the cumulative token counters before
-      // the turn so we can render input/output token deltas + elapsed
-      // in the footer. `readTokenSnapshot` is safe under failure —
-      // it returns zeros if the runtime context or token-stats slot
-      // is missing, so the footer never breaks a working turn.
-      const turnStartMs = Date.now();
-      const tokensBefore = readTokenSnapshot(run.ctx);
-      activeStopSpinner = startSpinner(useTTY);
-      herdr.report("working");
-      jobLines.setOwner("turn");
-
-      // Esc cancels the in-flight request. The watcher calls `ctx.cancel`,
-      // which aborts the active LLM fetch; an AgencyCancelledError then
-      // propagates out of `onSubmit` and is caught below. Torn down in the
-      // `finally` so idle-prompt Esc is unaffected.
-      const teardownCancelKey = installCancelKey(rl, useTTY, () => {
-        // Stop the spinner the instant Esc is pressed so the user gets
-        // immediate feedback, then abort the in-flight request. The
-        // AgencyCancelledError propagates out and the catch below prints
-        // "cancelled".
-        stopActiveSpinner();
-        // Esc is a recoverable interrupt: stop this turn's work and hand
-        // control back, but keep the REPL session alive (vs a terminal
-        // userKill from TS `cancel()`).
-        replCtx.cancel("cancelled by user", makeAbortCause({ kind: "userInterrupt" }));
-      });
-
-      try {
-        await logReplTurn(run, line);
-        reply = await callBridgeFn(run, onSubmit, line);
-      } catch (err: any) {
-        stopActiveSpinner();
-        const tokensAfter = readTokenSnapshot(run.ctx);
-        if (isAbortError(err)) {
-          // User pressed Esc: the turn was cancelled, not a real failure.
-          // The thread was already repaired in runPrompt; the abort
-          // controller is reset in the `finally` below. Just print a
-          // notice and reprompt.
-          process.stdout.write(`${DIM}cancelled${COLOR_RESET}\n`);
-        } else {
-          const msg = err?.message ?? String(err);
-          process.stdout.write(`Error: ${msg}\n`);
-        }
-        // Still print the footer so the user sees how long the turn ran
-        // and whether tokens flowed (useful on both cancel and error).
-        const stats = turnStats(turnStartMs, tokensBefore, tokensAfter);
-        await printFooter(run, status, useColor, stats);
-        continue;
-      } finally {
-        teardownCancelKey();
-        // Reset the abort controller whenever this turn left it aborted —
-        // covers both the cancelled-with-error path above AND the race
-        // where Esc fired but the turn finished before hitting a
-        // cancellation checkpoint. Without this, the next turn's first LLM
-        // call would see an already-aborted signal and fail immediately.
-        if (replCtx.aborted) replCtx.resetCancel();
-      }
-      stopActiveSpinner();
-      if (reply === false) break;
-      const shown = replyOutput(reply);
-      if (shown !== undefined) process.stdout.write(shown + "\n");
-      const tokensAfter = readTokenSnapshot(run.ctx);
-      // Per-turn footer (WL2). Reads the same `status` callback the
-      // TUI's status bar uses, plus our locally-tracked turn stats
-      // (elapsed + tokens up/down), so a future "the agent stopped
-      // mid-sentence" report can be diagnosed at a glance: `↓0`
-      // means our render pipeline ate it, non-zero means the LLM
-      // actually streamed nothing further.
-      const stats = turnStats(turnStartMs, tokensBefore, tokensAfter);
-      await printFooter(run, status, useColor, stats);
+      process.stdout.write("\n");
+      stop();
+      return;
     }
+    // Reset SGR so the agent's reply prints in the default color;
+    // see comment on `USER_INPUT_COLOR` above for why.
+    if (useColor) process.stdout.write(COLOR_RESET);
+    editorKey.atPrompt(false);
+    line = lineOrEdited(rl, editorKey, typedLine, line, expansions);
+    let trimmed = line.trim();
+    if (trimmed.length === 0 && resubmitted === null) return;
+    // A recalled multi-line paste comes back as its one-line preview (that's
+    // all readline ever held for it); expand it to the full buffer so the
+    // turn and the banner see the original text. Storing the preview rather
+    // than the raw buffer is what keeps readline from ever recalling a
+    // multi-line line buffer — which it renders incorrectly, colliding with
+    // the banner.
+    if (Object.prototype.hasOwnProperty.call(expansions, line)) {
+      line = expansions[line];
+      trimmed = line.trim();
+    }
+    // A bare `/` (sent at once by `installSlashTrigger`) opens the palette.
+    if (trimmed === "/" && palette.length > 0) {
+      const outcome = await slashOutcome(rl, palette, slashHistoryMark, useTTY);
+      slashHistoryMark = -1;
+      prefill = outcome.prefill;
+      if (outcome.run == null) return;
+      line = outcome.run;
+      trimmed = outcome.run;
+    }
+
+    // `/paste` (built-in, à la Node's `.editor`): open the multi-line
+    // editor and submit the whole buffer as one message. Requires an
+    // interactive TTY on BOTH ends: stdout so we can draw the editor,
+    // and **stdin** so there are keystrokes to drive it. If stdin is
+    // piped (even when stdout is still a TTY, as in a Unix pipeline),
+    // entering the editor would hang waiting for keys that never come,
+    // so fall through and let `/paste` reach the agent verbatim.
+    if (trimmed === "/paste" && useTTY && process.stdin.isTTY) {
+      typedLine.notTyped();
+      const buffer = await pastedBuffer(rl, useColor, expansions);
+      if (buffer === null) return;
+      line = buffer;
+      trimmed = buffer;
+    }
+
+    if (resubmitted === null) writeUserBanner(line);
+
+    let reply: unknown;
+    // Snapshot wall-clock and the cumulative token counters before
+    // the turn so we can render input/output token deltas + elapsed
+    // in the footer. `readTokenSnapshot` is safe under failure —
+    // it returns zeros if the runtime context or token-stats slot
+    // is missing, so the footer never breaks a working turn.
+    const turnStartMs = Date.now();
+    const tokensBefore = readTokenSnapshot(lineRun.ctx);
+    activeStopSpinner = startSpinner(useTTY);
+    herdr.report("working");
+    jobLines.setOwner("turn");
+
+    // Esc cancels the in-flight request. The watcher calls `ctx.cancel`,
+    // which aborts the active LLM fetch; an AgencyCancelledError then
+    // propagates out of `onSubmit` and is caught below. Torn down in the
+    // `finally` so idle-prompt Esc is unaffected.
+    const teardownCancelKey = installCancelKey(rl, useTTY, () => {
+      // Stop the spinner the instant Esc is pressed so the user gets
+      // immediate feedback, then abort the in-flight request. The
+      // AgencyCancelledError propagates out and the catch below prints
+      // "cancelled".
+      stopActiveSpinner();
+      // Esc is a recoverable interrupt: stop this turn's work and hand
+      // control back, but keep the REPL session alive (vs a terminal
+      // userKill from TS `cancel()`).
+      replCtx.cancel("cancelled by user", makeAbortCause({ kind: "userInterrupt" }));
+    });
+
+    try {
+      await logReplTurn(lineRun, line);
+      reply = await callBridgeFn(lineRun, onSubmit, line);
+    } catch (err: any) {
+      stopActiveSpinner();
+      const tokensAfter = readTokenSnapshot(lineRun.ctx);
+      if (isAbortError(err)) {
+        // User pressed Esc: the turn was cancelled, not a real failure.
+        // The thread was already repaired in runPrompt; the abort
+        // controller is reset in the `finally` below. Just print a
+        // notice and reprompt.
+        process.stdout.write(`${DIM}cancelled${COLOR_RESET}\n`);
+      } else {
+        const msg = err?.message ?? String(err);
+        process.stdout.write(`Error: ${msg}\n`);
+      }
+      // Still print the footer so the user sees how long the turn ran
+      // and whether tokens flowed (useful on both cancel and error).
+      const stats = turnStats(turnStartMs, tokensBefore, tokensAfter);
+      await printFooter(lineRun, status, useColor, stats);
+      return;
+    } finally {
+      teardownCancelKey();
+      // Reset the abort controller whenever this turn left it aborted —
+      // covers both the cancelled-with-error path above AND the race
+      // where Esc fired but the turn finished before hitting a
+      // cancellation checkpoint. Without this, the next turn's first LLM
+      // call would see an already-aborted signal and fail immediately.
+      if (replCtx.aborted) replCtx.resetCancel();
+    }
+    stopActiveSpinner();
+    if (reply === false) {
+      stop();
+      return;
+    }
+    const shown = replyOutput(reply);
+    if (shown !== undefined) process.stdout.write(shown + "\n");
+    const tokensAfter = readTokenSnapshot(lineRun.ctx);
+    // Per-turn footer (WL2). Reads the same `status` callback the
+    // TUI's status bar uses, plus our locally-tracked turn stats
+    // (elapsed + tokens up/down), so a future "the agent stopped
+    // mid-sentence" report can be diagnosed at a glance: `↓0`
+    // means our render pipeline ate it, non-zero means the LLM
+    // actually streamed nothing further.
+    const stats = turnStats(turnStartMs, tokensBefore, tokensAfter);
+    await printFooter(lineRun, status, useColor, stats);
+  };
+  try {
+    // One round is one step, the read of the line included. A program that
+    // restores a checkpoint taken inside a line starts the REPL again. The
+    // rounds that had finished are skipped without reading anything, and
+    // the round that paused runs again and takes the resubmitted line. A
+    // round returns nothing, so the scope's frame does not grow with the
+    // session. What the scope returns is passed on, because a stop between
+    // two rounds (a debugger, a guard trip) comes back as interrupts.
+    return await withResumableScope({ name: "repl" }, async (s) => {
+      while (!s.halted) {
+        await s.step(() => round(() => s.halt(undefined)));
+      }
+    });
   } finally {
     stopWatchingJobs();
     // Newest wrapper first: each restores the handler it wrapped.

@@ -7,9 +7,10 @@ import { isAborted } from "../runtime/abortedResult.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
 import { __call } from "../runtime/call.js";
 import { checkpointFor, getCheckpointFor } from "../runtime/checkpoint.js";
-import { hasInterrupts } from "../runtime/interrupts.js";
+import { hasInterrupts, type Interrupt } from "../runtime/interrupts.js";
 import { getModuleFingerprint } from "../runtime/moduleFingerprintRegistry.js";
 import { processSlot } from "../runtime/processSlot.js";
+import { withResumableScope } from "../runtime/resumableScope.js";
 import { Checkpoint } from "../runtime/state/checkpointStore.js";
 import { _saveSession, reportHerdrSession, type SessionRecord } from "./agentSessions.js";
 import { printAgentTrace } from "./agentToolTrace.js";
@@ -69,12 +70,46 @@ async function save(run: Run, target: SaveTarget, checkpoint: unknown): Promise<
   }
 }
 
+/** Runs one line through the agent's `dispatch`. `asks` says whether an
+ *  approval no rule decides is asked about, or left unanswered. */
+async function dispatchLine(hooks: Hooks, line: string, asks: boolean): Promise<unknown> {
+  const run = currentRun();
+  let reply: unknown;
+  _setDefersUndecided(!asks);
+  try {
+    reply = await call(run, hooks.onSubmit, line);
+  } finally {
+    // Outside a submitted line the handler asks, as it does at startup.
+    _setDefersUndecided(false);
+  }
+  // A cancelled line (Esc) comes back as a value. It is thrown on, as the
+  // error the REPL reports as "cancelled", and nothing is saved for it.
+  if (isAborted(reply)) throw reply.toError();
+  return reply;
+}
+
+type FinishedLine = { reply: unknown; target: SaveTarget };
+
+/** The line's two calls into the agent, each in a step of its own: a step
+ *  may make one call that can pause. Comes back as interrupts when either
+ *  one paused. */
+function runLine(hooks: Hooks, line: string, asks: boolean): Promise<FinishedLine | Interrupt[]> {
+  return withResumableScope({ name: "agentLine" }, async (s): Promise<FinishedLine> => {
+    const reply = await s.step(() => dispatchLine(hooks, line, asks));
+    // False ends the REPL.
+    if (reply === false) return { reply, target: null };
+    const target = await s.step(() => call(currentRun(), hooks.afterLine, line));
+    return { reply, target: target as SaveTarget };
+  });
+}
+
 /**
  * The REPL's `onSubmit` for the agent.
  *
- * A line that runs to its end is saved once its Agency frames have
- * returned, so the checkpoint is "the REPL waiting at its prompt". A
- * checkpoint taken inside the line would carry the line's own frame.
+ * A line that runs to its end is saved once its frames have returned, the
+ * scope of `runLine` included, so the checkpoint is "the REPL waiting at
+ * its prompt". A checkpoint taken inside the scope would carry the line,
+ * and a resume would print its reply a second time.
  *
  * While the line runs, an approval no rule decides is left unanswered. The
  * line then stops and comes back as its interrupts, the first of which
@@ -92,35 +127,22 @@ export async function _sessionOnSubmit(line: string): Promise<unknown> {
   const pickingUp = state.pickingUp;
   session.set({ ...state, pickingUp: false });
 
-  let reply: unknown;
-  _setDefersUndecided(!pickingUp);
-  try {
-    reply = await call(run, hooks.onSubmit, line);
-  } finally {
-    // Outside a submitted line the handler asks, as it does at startup.
-    _setDefersUndecided(false);
-  }
-  // A cancelled line (Esc) comes back as a value. It is thrown on, as the
-  // error the REPL reports as "cancelled", and nothing is saved for it.
-  if (isAborted(reply)) throw reply.toError();
-  // False ends the REPL.
-  if (reply === false) return reply;
-  if (hasInterrupts(reply)) {
+  const outcome = await runLine(hooks, line, pickingUp);
+  if (hasInterrupts(outcome)) {
     // The person was asked, and the line still stopped: the REPL says so.
     // Restoring again would ask the same thing forever.
-    if (pickingUp) return reply;
-    const checkpoint: unknown = reply[0].checkpoint;
-    if (checkpoint === undefined) return reply;
+    if (pickingUp) return outcome;
+    const checkpoint: unknown = outcome[0].checkpoint;
+    if (checkpoint === undefined) return outcome;
     await save(run, (await call(run, hooks.whileWaiting)) as SaveTarget, checkpoint);
     session.set({ ...session.get(), toRestore: checkpoint, pickingUp: true });
     _setReplResubmit(line);
     return false;
   }
-  const target = (await call(run, hooks.afterLine, line)) as SaveTarget;
-  if (target) {
-    await save(run, target, getCheckpointFor(run, await checkpointFor(run)));
+  if (outcome.target) {
+    await save(run, outcome.target, getCheckpointFor(run, await checkpointFor(run)));
   }
-  return reply;
+  return outcome.reply;
 }
 
 /** The checkpoint of a line that stopped on an approval, once, or null.

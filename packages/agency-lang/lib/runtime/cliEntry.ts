@@ -11,6 +11,7 @@ import {
 import { capOutput } from "./outputCap.js";
 import { takeLaunchSettings } from "./launchSettings.js";
 import { verifyCheckpointChecksum } from "./checkpointChecksum.js";
+import { assertCanRestore } from "./oldCheckpoint.js";
 import { exitProcessNow } from "./exitProcess.js";
 import type { ResumeOverrides } from "./resumeSetup.js";
 import { checkpointEditsSchema, type CheckpointEdit } from "./state/checkpointPatch/index.js";
@@ -126,6 +127,8 @@ export async function runCliEntry<T>(args: CliEntryArgs<T>): Promise<T> {
   if (!checkpoint) {
     throw new Error(`Checkpoint file "${filename}" does not contain a valid Agency checkpoint`);
   }
+  // Before the signature check, which such a checkpoint also fails.
+  assertCanRestore(checkpoint);
   if (
     checkpoint.signature !== undefined &&
     process.env[AGENCY_RESUME_FORCE] !== "1" &&

@@ -12,7 +12,7 @@ import {
   writerForRun,
   type KeptLogWriters,
 } from "../../statelog/threadMessages/writers.js";
-import { nativeTypeReplacer, nativeTypeReviver } from "../revivers/index.js";
+import { reviveNative } from "../revivers/index.js";
 import type { CoverageCollector } from "../coverageCollector.js";
 import { newCoverageCollector } from "#platform";
 import { AgencyCancelledError, makeAbortCause } from "../errors.js";
@@ -104,15 +104,6 @@ function getProcessCoverageCollector(host: Host): CoverageCollector | null {
     }
   });
   return collector;
-}
-
-/**
- * Round-trip `data` through JSON using the native-type replacer/reviver pair
- * so Sets/Maps/Dates/etc. inside a checkpoint payload come back as their
- * real classes instead of plain `{}` / `[]`.
- */
-function reviveNative<T>(data: T): T {
-  return JSON.parse(JSON.stringify(data, nativeTypeReplacer), nativeTypeReviver);
 }
 
 export type PendingArgOverrides = {
@@ -1011,7 +1002,7 @@ export class RuntimeContext<T> {
   stateToJSON() {
     return {
       stack: this.stateStack.toJSON(),
-      globals: this.globals.toJSON(),
+      globals: this.globals.toTaggedJSON(),
     };
   }
 

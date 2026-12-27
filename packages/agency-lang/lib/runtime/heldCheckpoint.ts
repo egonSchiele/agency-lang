@@ -8,7 +8,6 @@ import { AGENCY_MAX_COST, AGENCY_MAX_TIME, AGENCY_RUN_POLICY } from "../constant
 import type { Host, HostSettings } from "../host/host.js";
 import { agencyHomeDir } from "./agencyHome.js";
 import type { Interrupt } from "./interrupts.js";
-import { nativeTypeReplacer } from "./revivers/index.js";
 
 /** The folder under Agency's home that holds the files. */
 const HELD_DIR = "held";
@@ -59,10 +58,7 @@ export async function saveHeldCheckpoint(interrupts: Interrupt[], host: Host): P
   const policyName = `${run}.policy.json`;
   const policy = policyText === null ? null : await write(policyName, policyText);
   try {
-    // A surfaced checkpoint holds live values (a Date, a Set), which plain
-    // JSON would flatten. The replacer writes them in the form a resume
-    // revives.
-    const text = JSON.stringify(checkpoint, nativeTypeReplacer);
+    const text = JSON.stringify(checkpoint);
     return { checkpoint: await write(`${run}.json`, text), policy };
   } catch (error) {
     if (policy !== null) {

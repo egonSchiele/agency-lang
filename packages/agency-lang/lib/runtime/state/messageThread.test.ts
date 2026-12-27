@@ -514,6 +514,8 @@ describe("MessageThread hidden-tools function", () => {
   it("ignores a value that is not a function", () => {
     const json = { messages: [], hiddenToolsFunction: { name: "catalog" } } as any;
     expect(MessageThread.fromJSON(json).hiddenToolsFunction).toBeNull();
+    json.hiddenToolsFunction.__agencyFunction = true;
+    expect(MessageThread.fromJSON(json).hiddenToolsFunction).toBeNull();
   });
 
   it("is copied to a subthread and by adoptFrom", () => {

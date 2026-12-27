@@ -222,25 +222,28 @@ describe("a paused run its caller answers", () => {
   });
 
   // Review focus: an answer that comes after the program was recompiled.
-  it("fails with one sentence when the program's code changed, and is not put back", async () => {
-    const changed = new Error("Cannot resume: the code has changed");
-    changed.name = "CheckpointCodeChangedError";
-    const { store, connection, answerAll } = await setUp([changed]);
-    await store.savePausedRun(connection.id, {
-      id: "a",
-      call: { type: "tool", name: "greet" },
-      interrupts: [interrupt("a")],
-      pausedAt: 1,
-    });
-    const reply = await answerAll(["a"]);
-    expect(reply).toEqual({
-      status: 200,
-      stream: true,
-      body: { type: "result", reply: { success: false, error: UPDATED_WHILE_WAITING } },
-    });
-    expect(await store.countPausedRuns(connection.id)).toBe(0);
-    expect((await answerAll(["a"])).body).toEqual({ error: NO_LONGER_WAITING });
-  });
+  it.each(["CheckpointCodeChangedError", "OldCheckpointError"])(
+    "fails with one sentence on a %s, and is not put back",
+    async (name) => {
+      const changed = new Error("Cannot resume");
+      changed.name = name;
+      const { store, connection, answerAll } = await setUp([changed]);
+      await store.savePausedRun(connection.id, {
+        id: "a",
+        call: { type: "tool", name: "greet" },
+        interrupts: [interrupt("a")],
+        pausedAt: 1,
+      });
+      const reply = await answerAll(["a"]);
+      expect(reply).toEqual({
+        status: 200,
+        stream: true,
+        body: { type: "result", reply: { success: false, error: UPDATED_WHILE_WAITING } },
+      });
+      expect(await store.countPausedRuns(connection.id)).toBe(0);
+      expect((await answerAll(["a"])).body).toEqual({ error: NO_LONGER_WAITING });
+    },
+  );
 
   it("gets no parent from a listener that cannot stream", async () => {
     const { connection, parents, wait } = await setUp();

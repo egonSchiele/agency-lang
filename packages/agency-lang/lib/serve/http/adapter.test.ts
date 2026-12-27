@@ -10,7 +10,7 @@ import { returnedOutcome, threwOutcome, unusedPublicInvoke } from "../testOutcom
 import { createLogger } from "../../logger.js";
 import type { Logger } from "../../logger.js";
 import { GuardExceededError } from "../../runtime/guard.js";
-import { CheckpointCodeChangedError } from "../../runtime/errors.js";
+import { CheckpointCodeChangedError, OldCheckpointError } from "../../runtime/errors.js";
 import { testRun, withTestFrame } from "../../runtime/__tests__/testHelpers.js";
 
 // These tests call runtime functions that keep a value on the frame.
@@ -741,6 +741,17 @@ describe("root-budget trips surface as a typed budgetExceeded", () => {
     const result = await handler("POST", "/node/run", {});
     expect(result.status).toBe(200);
     expect(result.body).toEqual({ success: false, error: "Tool execution failed" });
+  });
+
+  it("maps the refusal of an older version's checkpoint to 409 with its message", async () => {
+    const handler = handlerFor(async () => {
+      throw new OldCheckpointError();
+    });
+    const result = await handler("POST", "/node/run", {});
+    expect(result.status).toBe(409);
+    expect((result.body as { error: string }).error).toContain(
+      "This run was saved by an older version of Agency",
+    );
   });
 
   it("maps a code-changed refusal to 409 with the module named", async () => {

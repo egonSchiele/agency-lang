@@ -107,6 +107,7 @@ export const globalStoreJSONSchema = z.object({
 // Checkpoint
 export const checkpointSchema = z.object({
   id: z.number(),
+  format: z.number().optional(),
   stack: stateStackJSONSchema,
   globals: globalStoreJSONSchema,
   nodeId: z.string(),

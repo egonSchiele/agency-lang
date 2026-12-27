@@ -167,8 +167,8 @@ export type AgencyFunctionOpts = {
   sourceFile?: string | null;
 };
 
-/** The marker and the label as own properties that survive a raw JSON copy
- *  and cannot be reassigned (strict mode throws) or redefined. */
+/** The marker and the label as own properties that cannot be reassigned
+ *  (strict mode throws) or redefined. */
 function defineLabel(
   target: AgencyFunction,
   label: {
@@ -194,10 +194,9 @@ export class AgencyFunction {
    *  object literal, through an `any` cast, or from JSON, and a copy of the
    *  object's properties does not carry it. */
   #brand = true;
-  /** The marker `isAgencyFunction` checks. An own enumerable property, so a
-   *  raw JSON copy of a function still reads as one and the registry can
-   *  rebuild it from `name` and `module` (`FunctionRefReviver`). Defined in
-   *  the constructor as non-writable and non-configurable, with the label. */
+  /** The marker `isAgencyFunction` checks. Unlike the brand, it is the same
+   *  in every copy of the runtime a process has loaded. Defined in the
+   *  constructor as non-writable and non-configurable, with the label. */
   declare readonly __agencyFunction: true;
   /** The label: the name, module, registered name, and source file that
    *  `toolRefs` turns into an import line. Own data properties that cannot
@@ -782,10 +781,16 @@ export class AgencyFunction {
 
   // Serialization handled by FunctionRefReviver — toJSON() would conflict with the replacer pattern.
 
-  /** Whether `value` reads as a function: an instance, or a raw copy of
-   *  one that the registry can rebuild. This is the runtime's own check. */
+  /** Whether `value` can be called as a function. This is the runtime's own
+   *  check, and it accepts an instance from another copy of the runtime. A
+   *  record made from JSON cannot pass, since JSON holds no `invoke`. */
   static isAgencyFunction(value: unknown): value is AgencyFunction {
-    return typeof value === "object" && value !== null && (value as any).__agencyFunction === true;
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      (value as any).__agencyFunction === true &&
+      typeof (value as any).invoke === "function"
+    );
   }
 
   /** Whether `value` is an instance this runtime built. Nothing made from

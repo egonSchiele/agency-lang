@@ -176,6 +176,18 @@ describe("runCliEntry", () => {
     ).resolves.toBe(1);
   });
 
+  it("tells the person what to do with an older checkpoint that holds a raw function", async () => {
+    delete process.env.AGENCY_CHECKPOINT_KEY;
+    const json = makeCheckpoint({ search: { __agencyFunction: true, name: "search" } }).toJSON();
+    process.env[AGENCY_RESUME_FILE] = writeCheckpoint(json);
+
+    const resume = vi.fn();
+    await expect(runCliEntry({ nodeNames: [], startNode: vi.fn(), resume })).rejects.toThrow(
+      "This run was saved by an older version of Agency",
+    );
+    expect(resume).not.toHaveBeenCalled();
+  });
+
   it("refuses a tampered signed checkpoint", async () => {
     process.env.AGENCY_CHECKPOINT_KEY = "a".repeat(32);
     const checkpoint = makeCheckpoint({ value: 1 });

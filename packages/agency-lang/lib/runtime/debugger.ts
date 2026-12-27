@@ -1,7 +1,6 @@
 import type { Interrupt } from "./interrupts.js";
 import { createDebugInterrupt } from "./interrupts.js";
 import { callHook, hasCallbackConsumer, isInsideCallback } from "./hooks.js";
-import { nativeTypeReplacer } from "./revivers/index.js";
 import { Checkpoint } from "./state/checkpointStore.js";
 import type { DebugSlot, RuntimeContext } from "./state/context.js";
 import type { LoopStopKind, SourceLocation } from "./state/sourceLocation.js";
@@ -111,15 +110,12 @@ export async function debugStep(
   if (!skipCheckpoint && onRootStack) {
     const cp = Checkpoint.fromContext(ctx, location);
     await ctx.writeCheckpointToTraceWriter(cp);
-    // The payload goes through nativeTypeReplacer so a scoped Agency
-    // callback becomes a function ref the host can store and the resume
-    // path can revive.
     if (hasCallbackConsumer(ctx, "onCheckpoint", stack)) {
       await callHook(run, {
         name: "onCheckpoint",
         data: {
           runId: ctx.getRunId(),
-          checkpoint: JSON.parse(JSON.stringify(cp.toJSON(), nativeTypeReplacer)),
+          checkpoint: JSON.parse(JSON.stringify(cp)),
         },
       });
     }

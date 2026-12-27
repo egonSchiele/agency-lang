@@ -5,8 +5,9 @@ import { signCheckpoint, verifyCheckpointChecksum } from "./checkpointChecksum.j
 import { removeHeldCheckpoint, resumeCommand, saveHeldCheckpoint } from "./heldCheckpoint.js";
 import { interrupt } from "./interrupts.js";
 import type { Interrupt } from "./interrupts.js";
-import { nativeTypeReplacer, nativeTypeReviver } from "./revivers/index.js";
+import { reviveNative, toTaggedJSON } from "./revivers/index.js";
 import { Checkpoint } from "./state/checkpointStore.js";
+import { deepClone } from "./utils.js";
 
 function held(traceId?: string, other: Record<string, unknown> = {}): Interrupt {
   return {
@@ -17,7 +18,7 @@ function held(traceId?: string, other: Record<string, unknown> = {}): Interrupt 
       stack: {
         stack: [],
         mode: "serialize",
-        other,
+        other: toTaggedJSON(other),
         deserializeStackLength: 0,
         nodesTraversed: [],
       },
@@ -45,32 +46,24 @@ describe("a held checkpoint's file", () => {
   });
 
   // A surfaced checkpoint has been through the copy `createReturnObject`
-  // makes, which leaves live values in it.
+  // makes.
   it("keeps a Date and a Set the program holds", async () => {
     const h = host();
     const when = new Date(86_400_000);
     const surfaced = held("trace-9", { when, seen: new Set(["a"]) });
-    surfaced.checkpoint = JSON.parse(
-      JSON.stringify(surfaced.checkpoint, nativeTypeReplacer),
-      nativeTypeReviver,
-    );
+    surfaced.checkpoint = deepClone(surfaced.checkpoint);
     const files = await saveHeldCheckpoint([surfaced], h);
     const saved = Checkpoint.fromJSON(JSON.parse(text(h, files.checkpoint)));
-    const other = JSON.parse(JSON.stringify(saved?.stack.other), nativeTypeReviver);
+    const other = reviveNative(saved?.stack.other)!;
     expect(other.when).toEqual(when);
     expect(other.seen).toEqual(new Set(["a"]));
   });
 
-  // The checksum is made over live values and checked over the saved
-  // form, so both must hash the same.
   it("still verifies after the save when it was signed, and not when a Set in it was edited", async () => {
     const h = host({ AGENCY_CHECKPOINT_KEY: "k".repeat(32) });
     const surfaced = held("trace-9", { when: new Date(86_400_000), seen: new Set(["a"]) });
     signCheckpoint(surfaced.checkpoint!, h.settings);
-    surfaced.checkpoint = JSON.parse(
-      JSON.stringify(surfaced.checkpoint, nativeTypeReplacer),
-      nativeTypeReviver,
-    );
+    surfaced.checkpoint = deepClone(surfaced.checkpoint);
     const files = await saveHeldCheckpoint([surfaced], h);
     const saved = text(h, files.checkpoint);
     const verifies = (json: string) =>

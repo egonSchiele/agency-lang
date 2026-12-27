@@ -1,8 +1,8 @@
 # A resumed call must get its own saved frame (issue #1726)
 
-**Goal.** After a resume, a call can take the saved frame of a different call. It then skips its own `raise` and runs with an approval given to something else. This plan makes a saved frame usable only by the call that made it, with the arguments it was saved with. Any other call gets an error.
+**Goal.** After a resume, a call can take the saved frame of a different call. It then skips its own `raise` and runs with an approval given to something else. This plan gives a saved frame only to the call that made it, with the arguments it was saved with, and raises an error when that is not possible.
 
-I ran everything below on main (`ffb42de83`). I built the fix as a throwaway prototype, tested it, and removed it.
+This is the second version. A [review](2026-12-27-leftover-frame-review.md) broke the first one. I built the new design as a throwaway prototype, ran the review's cases on it, and removed it. The appendix has the results.
 
 ## The problem
 
@@ -35,98 +35,156 @@ node main() {
 }
 ```
 
-A person approves both drafts. Main prints `WROTE draft 1`, then `WROTE secret`. The handler is never asked about `secret`, and draft 2 is never written. No host pause is needed.
+A person approves both drafts. Main prints `WROTE draft 1`, then `WROTE secret`. The handler is never asked about `secret`, and draft 2 is never written.
 
-1. The run stops inside `save("draft 2")`. The checkpoint holds that call's frame, with its `raise` marked done.
-2. On the resume, `Runner.whileLoop` checks `round < 2` again. It is false now, so the loop ends without going back into the round. The frame is left behind.
-3. `save("secret")` asks for a frame. `StateStack.getNewState` gives out saved frames in order, to whoever asks first. `claimFrameForScope` compares only the function's name and module, and both match.
-4. The generated code overwrites the saved argument with `"secret"`. The `raise` is already done, so the write runs.
+1. The run stops inside `save("draft 2")`. The checkpoint holds that call's frame, with its first `raise` marked done.
+2. On the resume, the loop checks `round < 2` again. It is false now, so the loop ends and the frame is left behind.
+3. `save("secret")` asks for a frame. `StateStack.getNewState` gives out saved frames in order and compares only the function's name and module. Both match, so the `raise` is skipped and the write runs.
 
-**The three shapes below share one cause.** The runtime assumes a resume makes the same calls, in the same order, with the same arguments. It checks only the function's name. The assumption fails in three ways:
+The runtime assumes that a resume makes the same calls, in the same order, with the same arguments. Each part of that can fail:
 
-| What differs on the resume | Smallest shape | On main |
-| --- | --- | --- |
-| A call is **not made** again | `while` whose condition is now false; `for` whose list got shorter | writes `secret` |
-| A call is **made again** | A TypeScript helper that calls `save` once per item; `ready && (save(a) == "x" \|\| save(b) == "x")` | writes `secret`; can also repeat a finished write |
-| The same call has **other arguments** | `for (item in items) { items = ["secret"]; save(item) }`; `save(target)` where `save` changes the global `target`; `fork(items)` where a branch changes `items` | writes `secret` |
-
-The third row is why checking the call site, step, and round is not enough. All three match there, and `secret` is still written.
-
-- **The `while` shape also writes `secret`** inside a tool, two tools at once, a `fork` branch, and a `race` branch.
-- **The helper shape needs** a host pause, or a helper that returns the interrupts it gets. A helper that ignores them loses the interrupt and writes nothing. I ran the `&&` shape with a host pause only.
-- **These are safe on main:** calls in sequence, `if`, a loop left by `break`, a `while` condition that calls a function, `map` from `std::array`, and a helper that uses `agency.withResumableScope`.
+| What differs on the resume | Example |
+| --- | --- |
+| A call is not made again | the `while` above; a `for` whose list got shorter |
+| A call is made again | a TypeScript helper that calls `save` once per item |
+| The same call has other arguments | `for (item in items) { items = ["secret"]; save(item) }` |
+| An answer returns to the wrong caller | a helper that writes when `confirm(item)` returns `true` |
 
 ## Outline
 
-All of this is one PR. The changes are in the runtime, so generated code and its fixtures stay the same.
+One PR. Generated code and its fixtures stay the same.
 
-- **1. A loop goes back into the round it paused in.** (Medium effort, high impact.) `Runner.loop` and `Runner.whileLoop` record on the frame that a round has started. A resume enters that round without checking the condition or the list's length. A `for` loop also saves the round's item. This makes the example finish correctly: draft 2 is written, then the handler is asked about `secret`.
-- **2. A resumed call keeps its saved arguments.** (Small effort, high impact.) If the new argument and the saved one have the same JSON, use the new one, so an object shared with the caller stays shared. Otherwise use the saved one. The `Runner` constructor does this, because it runs right after the arguments are stored. It covers functions, blocks, and `fork` branches.
-- **3. A saved frame is given only to the call that made it.** (Medium effort, high impact.) Each frame records `calledFrom: { stepPath, call }`: the caller's step, and how many calls that step had already made. On a resume, a call that does not match raises an error. Callbacks and handler functions are not counted, and never get a saved frame.
-- **4. A statement may not finish while a saved frame inside it is unused.** (Small effort, medium impact.) `Runner.setCounter` raises an error. Without this, an approved call can disappear with no message, such as when a helper finds its work queue empty on the resume.
-- **5. The REPL counts calls from zero for each line.** (One line, required.) `agency agent` resumes an approval by submitting the line again as the first call. Without this change, rule 3 broke the `agent-repl` test.
-- **6. Tests and docs.** (Medium effort.) See below.
+- **1. A loop goes back into the round it paused in.** (Medium effort, high impact.) The frame records that a round has started, and a `for` loop also saves that round's item. A resume enters the round without checking the condition or the list again. The example then finishes correctly: draft 2 is written, and the handler is asked about `secret`.
+- **2. A saved frame is found by the call that made it.** (Medium effort, high impact.) `Runner.runInScope` puts a call count on the `Run` it makes for each step. Every call the step makes shares that count, including calls through `Promise.all`, `agency.withCallsite`, and nested helpers. Each frame records `calledFrom`: the caller's frame, the step, and the call's number. A resumed call looks for the frame with the same three values. If the caller has a saved frame waiting and this call does not match it, the runtime raises an error.
+- **3. Arguments are checked too.** (Medium effort, high impact.)
+  - A call written in Agency keeps its saved arguments. If the new and saved values have the same JSON, the new one is used, so an object shared with the caller stays shared.
+  - A call made with `run.call` gets an error if its arguments differ from the saved ones. A helper can make its calls in another order on the resume, so its call number alone is not enough.
+  - `run.call` also gets an error if an argument is a value JSON cannot hold, such as a JavaScript function.
+- **4. A deliberate change to an argument wins, and the handler is asked again.** (Medium effort, high impact.) See the next section.
+- **5. Approved work cannot disappear.** (Small effort, medium impact.) A statement may not finish while a call it made is still waiting. A `fork` continues every branch it had started, even if its list is now shorter.
+- **6. Two callers in the standard library say what they mean.** (Small effort, required.) The REPL counts calls from zero for each line, because it resumes an approval by submitting the line again. `updateData` in `std::store` marks its block's argument as new on purpose. Its docs promise that the block sees the object as it is after the answer, and an existing test checks that.
+- **7. Tests and docs.** (Medium effort.) See below.
 
 ## Key decisions
 
-**Use all four rules together.** Each candidate ran against every shape:
+### How a deliberate change is told apart
 
-| Candidate | Unapproved writes | What is still wrong |
-| --- | --- | --- |
-| Main | yes | |
-| 1. Loops only | yes | helpers, `&&`/`\|\|`, changed arguments |
-| 3. Call identity only | yes | changed arguments; the example stops with an error |
-| Discard leftover frames only | none in the example | draft 2 was approved and is silently not written; I ran it on this shape only |
-| 2. Saved arguments only | none | `save("secret")` performs draft 2's write, and a stricter handler around a second `save("draft")` is never asked |
-| 1 + 2 + 3 + 4 | none | helpers that repeat a call get an error |
+The two kinds of change arrive by different paths. `restore(cp, { args })`, `agency resume --arg`, and a `setArg` edit all name the argument, and they come in through the checkpoint or `__takeArgOverrides`. A recomputed value comes only through the call itself. So the runtime marks the names that were changed on purpose, and the saved value does not overwrite those.
 
-Rules 2 and 3 make the class impossible for new checkpoints. Rule 1 keeps ordinary loops working. Rule 4 reports lost work.
+**Saved answers do not carry over to a changed argument.** Each frame records whether a question was raised in it, or in a call it made. If so, and its arguments were changed on purpose, the call starts again from its first step and every handler is asked again. If no question was raised, it continues from where it was, as it does today.
 
-**A mismatch is an error, not a second question.** I tried asking the handler again for a repeated call. It works once. If that repeated call pauses too, the checkpoint's frames are in the wrong order and the next resume crashes. The error should name the fix: `agency.withResumableScope`, or separate statements. On main these programs already write the wrong thing or repeat a write.
+**One edit is refused.** If the changed call has another call in progress inside it, starting again would throw that work away. The resume gives an error instead. For example, you could no longer change a node's argument while a function it called is waiting for an answer.
 
-**The error can become a failure value.** Like today's "Resume desync" error, it turns into a `Result` failure when it passes through a function. The call that was refused has still not run.
+**A changed local or global also counts.** If it changes what a paused call is given, that call starts again. If the function reads the changed value directly, after its question was answered, nobody is asked again. That gap exists on main and stays.
 
-**Old checkpoints resume, with most of the protection.** They have no `calledFrom`, so rule 3 falls back to the name check. Rules 1, 2, and 4 need nothing new in most cases, and no old checkpoint wrote `secret` in my runs. Two gaps:
-- If the pause was in the first statement of a loop body, the old checkpoint does not show that the round started. If the loop then exits, rule 4 raises an error.
-- An old `for` round has no saved item. If the list is now too short, the item came back undefined in the prototype. The build must raise an error there.
+### Old checkpoints: refuse them (recommended)
 
-**The cost is small.** Medians of three runs, main against the prototype: a million empty `while` rounds 1228 to 1354 ms, 300,000 `for` rounds 375 to 393 ms, and 100,000 calls 1033 to 1072 ms. Each saved frame grows by about 45 bytes, and each running `for` loop saves one item.
+| Option | What it costs users |
+| --- | --- |
+| **Refuse.** A checkpoint with no `calledFrom` gives an error that says to run the program again. | Every pause that is open during the upgrade ends, including safe ones. |
+| **Use the weaker check.** Match by order and name, and apply every other rule. | Nothing ends. An old checkpoint can still carry out a rejected write. |
+
+The second option is still unsafe. An Agency program with no helper wrote `secret` from an old checkpoint on the new prototype: `(confirm("secret") && put("secret")) || (confirm("draft") && put("draft"))`, stopped by a host pause.
+
+Users already meet the cost of refusing. A resume is refused today when the code of a paused module has changed, and `agency agent` already tells people when a saved session is too old to continue.
+
+### Is there a simpler rule?
+
+One candidate is to tie an approval to the interrupt's own effect and data, and ask again when a resumed `raise` has different data. It is simpler, but it does not cover this bug:
+
+- **In the example, the `raise` that matters had already finished.** The run is paused at the later `interrupt("sure?")`. The resume skips the finished `raise`, so there is no new data to compare. To compare it, the runtime would have to know the function's arguments had changed, which is step 3.
+- **An answer can return to the wrong caller with matching data.** The frame for `confirm("draft")` holds the right approval for `draft`. The mistake is that `confirm("secret")` receives its `true`.
+
+I recommend keeping "match the frame to its call and its arguments". The data check does fit a raise that has no saved frame, which is issue #1749.
+
+### Other choices
+
+- **A mismatch is an error, not a second question.** I tried asking the handler again. If the repeated call pauses too, the next resume crashes.
+- **The error names the function** and says that the statement calls it more than once and cannot be resumed. It suggests `agency.withResumableScope` only when a helper made the call. Some programs with no helper get this error too: `[...] as Asked[]!` when the validator pauses, and `save(a) catch save(b)`.
+- **Handler functions and callbacks are not counted**, never get a saved frame, and never trigger step 5.
+- **A rewind that changes a loop's list applies to the current round.** Any edit to a local drops the saved item and keeps the mark that the round had started.
+
+## What this does not fix
+
+- **Issue #1749 is out of scope.** `agency.interrupt()` in a loop through `run.call` also writes `secret`. It saves an interrupt id and no frame, so its fix is in another file. It should be fixed next, because it has the same result.
+- **A JavaScript value in a call the runtime makes itself is not checked.** The REPL passes its `onSubmit` function this way, and refusing it would break `agency agent`. A call written in Agency is less exposed: its arguments are saved first, so a JavaScript function did not survive the pause in my test.
+- **Two helper calls running at once with equal arguments** can swap answers.
+- #1746 and #1748 are separate.
 
 ## Tests
 
-A new `tests/agency-js/leftover-frame` records what each handler was asked and what was written. Each case below fails on main:
+A new `tests/agency-js/leftover-frame` records what each handler was asked and what was written.
 
-- The rejecting handler is asked about `secret` and `secret` is not written: in a node, in a tool, and in `fork` and `race` branches.
-- A TypeScript helper with a host pause, and one that returns interrupts: the resume gives the error, and nothing is written.
-- `for` with a shorter list, a changed list, a record, and a nested loop.
-- An argument read from a changed global, and a changed `fork` list.
-- Equal arguments under two different handlers: the second handler is asked.
-- A helper that makes no call on the resume gets the error from rule 4.
-- An old checkpoint: the example with the new fields removed.
+- The example in a node, a tool, and `fork` and `race` branches. `for` with a shorter list, a changed list, a record, and a nested loop.
+- `save` and `confirm` called by a helper: one at a time, with `Promise.all`, with `withCallsite`, nested, two at once in another order, and with an item taken from a queue.
+- A JavaScript function and a class with a private field, passed through `run.call`.
+- `restore(cp, { args })` with a plain parameter, before and after a question. `setArg` on a call, on a node, and on a call with another in progress. A rewind that changes a loop's list.
+- A handler and an `onThreadStart` callback that call a function while a frame is waiting.
+- A `fork` whose list gets shorter, a list cast whose validator pauses, and `save(a) catch save(b)`.
+- An old checkpoint is refused.
 
-Unit tests cover the checkpoint schema (which drops fields it does not name), the edit validator treating `calledFrom` as control data, and shared objects staying shared.
+Unit tests cover the checkpoint schema, which drops fields it does not name, and the edit validator, which must treat the new fields as control data. `bangParamOverride` must keep passing.
 
-With the prototype on, these existing tests passed: 4,363 unit tests, and 157 JS and Agency tests chosen for interrupts, loops, and resumes. In the 157, 1,090 saved frames were taken with no false error. Seven of the Agency files run no cases under the test model provider.
+Docs to change: `interrupts.md` (its section on checking a loop's condition again becomes wrong), `checkpoint-patch.md` (`setArg` now takes effect and asks again), `rewind.md`, `stateStack.md`, and `ts-helpers.md`. In `ts-helpers.md`, `fakeRepl` calls an Agency function once per line, so it needs a new form. The `Promise.all([run.call(a), run.call(b)])` example needs a note. The review says `twoPrompts` must change too. I did not run it.
 
 ## Risks and unknowns
 
-- **Helpers that call an Agency function in a loop will now fail on a resume.** The guide's `fakeRepl` and `twoPrompts` examples in `ts-helpers.md` have this shape. A third-party REPL that relies on "first call gets the saved frame" would break too.
-- **A live JavaScript object passed as an argument** and changed during the pause would be replaced by its saved JSON copy.
-- **Open PR #1735 edits `Runner.setCounter` too.** Its `lastRound` test expects the loop to skip its last round, so the second to merge needs an update. Its guard cases fail the same way on main and on the prototype.
-- **#1746 and #1748 are separate and not fixed here.** Fixing #1746 allows pauses in more places, so this should land first.
-- **Not tested:** the full Agency suite, the other packages, subprocess programs beyond the two existing tests, a helper that runs calls with `Promise.all`, and resuming a new checkpoint on an older version.
+- **Helpers that call an Agency function in a loop will fail on a resume** unless they use `agency.withResumableScope`. On main they resume with the wrong frame.
+- **An approved call can finish and the run can still end with an error.** With `Promise.all`, the approved write happened before the error.
+- **Open PR #1735 edits `Runner.setCounter` too.** Its `lastRound` test expects the loop to skip its last round, so the second to merge needs an update.
+- **Not tested:** the error for an old checkpoint (the prototype used the weaker check), a checkpoint made by a real older version, a changed global, `agency resume --arg` after a question was answered, handoff functions, the full Agency suite, and the other packages.
 
 ## Questions for the owner
 
-1. Is an error right for a helper that repeats a call, given that it ends runs that main lets continue?
-2. Should an old checkpoint resume with the name check, or be refused?
+1. Should old checkpoints be refused? I recommend yes.
+2. Is it right that a deliberate change to an argument asks every handler again, and is refused when that call has another in progress?
+3. Do you accept the gaps under "What this does not fix"?
 
 ## Files, largest diff first
 
 - `tests/agency-js/leftover-frame/` (new)
 - `lib/runtime/state/stateStack.ts` and its tests
 - `lib/runtime/runner.ts` and its tests
-- `docs/dev/runtime/interrupts.md`, `docs/misc/stateStack.md`, `docs/site/guide/ts-helpers.md`
-- `lib/runtime/state/schemas.ts`, `lib/runtime/state/checkpointPatch/fieldKinds.ts`
-- `lib/runtime/node.ts` (`setupFunction`), `lib/runtime/argOverrides.ts`
-- `lib/stdlib/agentReplSession.ts`, and the comment in `lib/stdlib/cli.ts`
+- The docs listed above
+- `lib/runtime/state/checkpointPatch/index.ts` and `fieldKinds.ts`
+- `lib/runtime/argOverrides.ts`, `lib/runtime/state/schemas.ts`
+- `lib/runtime/asyncContext.ts`, `agency.ts`, `runBatch.ts`, `resumableScope.ts`, `resumeSetup.ts`, `interrupts.ts`, `node.ts`
+- `lib/stdlib/agentReplSession.ts`, `lib/stdlib/store.ts`, and the comment in `lib/stdlib/cli.ts`
+
+## Appendix: what I ran
+
+Every program below has a handler that rejects `secret`, and a person approves the rest. "Error" means the resume was refused and `secret` was not written.
+
+| Case | Main | First design | New design |
+| --- | --- | --- | --- |
+| `confirm` helper, one at a time | writes `secret` | error | error |
+| `confirm` helper with `Promise.all` | writes `secret` | writes `secret` | error |
+| `confirm` helper with `withCallsite` | writes `secret` | writes `secret` | error |
+| Two calls at once, other order on the resume | writes `secret` | writes `secret` | error |
+| Nested helpers | writes `secret` | error | error |
+| Item taken from a queue | writes `secret` | writes `secret` | error |
+| JavaScript function, or class with a private field | writes `secret` | writes `secret` | error |
+| `restore(cp, { args })`, no question asked | uses the new value | **drops it** | uses the new value |
+| `restore(cp, { args })` to `secret`, after a question | writes `secret` | drops it | handler asked, rejects |
+| `setArg` on a plain call | ignored | used, nobody asked | used, asked again |
+| `setArg` on a node with a call in progress | used, not asked | used, not asked | error |
+| Rewind that changes the loop's list | uses the new item | uses the old item | uses the new item |
+| `fork` whose list gets shorter | loses a branch | loses a branch | finishes both |
+| Handler that calls a function while a frame waits | "Resume desync" | error in the handler | finishes, `secret` rejected |
+| `onThreadStart` callback in the same position | body does not run | body does not run | runs |
+| List cast whose validator pauses | asks the same question on every resume | error | error |
+| `save("secret") catch save("draft")` | writes `secret` | error | error |
+| Helper that makes no call on the resume | approved write lost, no message | error | error |
+| `agency.interrupt()` in a loop (#1749) | writes `secret` | writes `secret` | writes `secret` |
+
+The example, and `for` with a shorter or changed list, a record, nested loops, a tool, `fork`, `race`, and an argument read from a changed global all finish correctly on the new design.
+
+**Existing tests on the new design.** All 74 JS tests and 236 Agency test files I chose passed, and so did 7,792 unit tests. The choice covers interrupts, resumes, checkpoints, `run.call`, and validation, including `bangParamOverride`. Nine of the Agency files skip their only case. Those runs took 1,446 saved frames with no false error, and none passed an uncheckable value through `run.call`.
+
+**Cost.** Medians of three runs, main against the prototype:
+
+| Program | Main | New design |
+| --- | --- | --- |
+| 1,000,000 empty `while` rounds | 1286 ms | 1512 ms |
+| 300,000 `for` rounds | 419 ms | 436 ms |
+| 100,000 calls | 1069 ms | 1122 ms |

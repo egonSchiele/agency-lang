@@ -557,6 +557,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     const key = llmCallKey(which);
     let gateAttempt = 0;
     while (true) {
+      // A root budget over its limit also gets here, and the gate throws.
       if (stateStack.firstRaisableTrip() !== null) {
         // An approve at THIS gate may have queued feedback; it belongs
         // in the re-issued request, so drain before the body re-runs.

@@ -28,7 +28,7 @@ export function formatBudgetExceeded(cause: {
  *  Otherwise return so the caller handles it as an ordinary crash.
  *
  *  Detection is by CAUSE, not error class, because a root time trip can
- *  surface two ways: the runner's shouldSkip throws GuardExceededError, or
+ *  surface two ways: a runner step finds it and throws GuardExceededError, or
  *  an in-flight leaf op (sleep, fetch, LLM call) aborts first and throws
  *  AgencyCancelledError carrying the same guardTrip cause. Both must exit 3.
  *  Only a ROOT guard's trip reaches the compiled entry's catch — a user

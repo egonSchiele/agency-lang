@@ -812,9 +812,12 @@ export class StateStack {
    *  This is also the detection sibling the resumable-guards plan's
    *  PR 2 raise sites need. */
   /** Non-consuming probe for the runner's step-boundary raise: the
-   *  innermost unsuspended, non-root guard with a live trip to ask
-   *  about (Guard.raisableTripAtStep — in practice time guards only;
-   *  cost belongs to the PromptRunner gates). Unlike detectTrippedGuard
+   *  innermost unsuspended guard with a live trip
+   *  (Guard.raisableTripAtStep — in practice time guards only; cost
+   *  belongs to the PromptRunner gates). It can return a root budget,
+   *  which is never asked about: raiseGuardTripsUntilClear throws for it.
+   *  Without this clock check, a loop that waits on nothing starves the
+   *  root budget's timer and runs past --max-time. Unlike detectTrippedGuard
    *  this never calls check() (which consumes TimeGuard's one-shot
    *  latch); the raise machinery itself produces the error via the
    *  consuming walk once it commits. */
@@ -823,8 +826,7 @@ export class StateStack {
     // probe runs at every step boundary).
     return (
       this.guards.findLast(
-        (g) =>
-          !g.isRootBudget && !this.suspendedGuardIds.includes(g.guardId) && g.raisableTripAtStep(),
+        (g) => !this.suspendedGuardIds.includes(g.guardId) && g.raisableTripAtStep(),
       ) ?? null
     );
   }

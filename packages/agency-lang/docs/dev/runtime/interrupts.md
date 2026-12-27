@@ -465,7 +465,9 @@ them. PR 3 adds two raise surfaces and the join rule:
 - **`TimeGuard.check()` reads the clock**, not just the timer latch: a
   tight Agency loop is an unbroken microtask chain that starves the
   setTimeout macrotask, so busy loops used to escape time guards
-  entirely. The timer stays as the eager notifier that cancels
+  entirely. The step-boundary probe covers root budgets (`--max-time`) too:
+  `raiseGuardTripsUntilClear` throws for one before it asks any handler, so
+  the run ends with exit code 3. The timer stays as the eager notifier that cancels
   in-flight leaf ops.
 - **Mid-request cancellation is resumable:** when a non-root time trip
   aborts an in-flight LLM request, `_runPrompt` recognizes the

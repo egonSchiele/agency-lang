@@ -94,11 +94,11 @@ I checked that none of them treats the new failure as a successful string.
 
 ## Found while building
 
-**The agent's REPL never asks a person about an MCP call.** I ran the built agent in a terminal with the fake MCP package, a scripted model, and no rule for `mcp::call`. The call was refused with no prompt. v0.61.2 does the same.
+**The agent's REPL never asks a person about an MCP call (#1741).** I ran the built agent in a terminal with the fake MCP package, a scripted model, and no rule for `mcp::call`. The call was refused with no prompt. v0.61.2 does the same.
 
 While a REPL line runs, `cliPolicyHandler` leaves an undecided interrupt unanswered, so the run can pause, save the session, and then ask (`deferUndecided`). An MCP call cannot pause, so `gate()` refuses it. This pull request changes only the text the model reads there. A person can use MCP tools in the REPL by approving `mcp::call` in a policy.
 
-I tried one possible fix on the build and then removed it: in `answerByPolicy` (`stdlib/policy.agency`), do not defer `mcp::call`, and ask in place, as the handler already does for an interrupt a subprocess raised. The prompt appeared, and a typed reason reached the model. It changes when the approval handler asks, so it is left for the owner to decide.
+I tried one possible fix on the build and then removed it: in `answerByPolicy` (`stdlib/policy.agency`), do not defer `mcp::call`, and ask in place, as the handler already does for an interrupt a subprocess raised. The prompt appeared, and a typed reason reached the model. It changes when the approval handler asks, so it is not in this pull request.
 
 ## Files, largest diff first
 

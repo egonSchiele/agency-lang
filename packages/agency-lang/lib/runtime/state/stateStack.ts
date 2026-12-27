@@ -153,6 +153,7 @@ export class State {
     this.clearLocalsWithPrefix(`__condbranch_${subKey}.`);
     this.clearLocalsWithPrefix(`__substep_${subKey}.`);
     this.clearLocalsWithPrefix(`__iteration_${subKey}.`);
+    this.clearLocalsWithPrefix(`__round_${subKey}.`);
   }
 
   removeDebugFlags(): void {

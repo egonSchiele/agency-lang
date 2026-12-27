@@ -2,9 +2,11 @@
 
 **Problem.** After a resume, a call can take the saved frame of a different call. It skips its own `raise` and runs on an approval given to something else, so a handler is never asked. No checkpoint is edited, so signing a checkpoint does not help.
 
-**Fix.** Three rules in the runtime, shipped as two PRs. A loop goes back into the round it paused in. A saved frame is given only to the call that made it. A resumed function keeps the arguments it paused with. No caller is exempt from any of them.
+**Fix.** Three rules in the runtime, shipped as three PRs, each based on main: the loop rule (PR 1, #1751), then rule 3 with `updateData`, then rule 2 with the other callers. A loop goes back into the round it paused in. A saved frame is given only to the call that made it. A resumed function keeps the arguments it paused with. No caller is exempt from any of them.
 
-This is the fourth version. It answers the review of the third (`2026-12-27-leftover-frame-review.md`). The review's three must-fix items were all correct, and each one changed the design below.
+This is the fourth version, with the corrections from its review (`2026-12-27-leftover-frame-review.md`) applied. The review of the third version is `2026-12-27-leftover-frame-review-v3.md`.
+
+PR 1 does not close #1726. `save(a) catch save(b)` carries out a rejected call on main with no loop, and it waits for rule 2.
 
 ## What goes wrong today
 
@@ -75,7 +77,9 @@ The new tracking locals are named so `clearIterationLocals` clears them, as `int
 
 A rewind that changes the loop's list takes effect from the next round. The round in progress keeps its item. `rewind.md` will say so.
 
-## PR 2: frames and arguments
+## PRs 2 and 3: arguments, then frames
+
+Rule 3 ships first, with `updateData`. It fixes `exec` on main, it is small, and it does not depend on the REPL change. Rule 2 ships after it with the REPL, `walkMarkdown`, the validators and the guide.
 
 ### Rule 2. A saved frame is given only to the call that made it
 
@@ -89,7 +93,7 @@ Every call is made under the `Run` of one step, and that `Run` carries a `callsi
 
 On a resume, a call takes a saved frame only when a frame is waiting whose `calledFrom` names this caller, this step path and this number. Two rules cover everything else:
 
-- **A call that matches no waiting frame, while a frame called from the same step is waiting, is an error.** The error names the function and says the step makes more than one call that can pause.
+- **A call that matches no waiting frame, while a frame called from the same step is waiting, is an error.** The error names both functions and says what to do: "`save` paused, and this step called `stamp` before it. Move the first call to its own line."
 - **A frame that returns while a saved frame called from it is still waiting is the same error.** Without this, a helper that skips the paused call on the resume would end as a success with the approved work never done.
 
 The first frame of a fork branch or a tool call has its caller on another stack. Those are matched by their branch key, as today.
@@ -99,10 +103,14 @@ What becomes an error. All of these take the wrong frame, or run finished work t
 | Shape | Example |
 | --- | --- |
 | A helper that calls Agency functions more than once in one step | a helper looping over `run.call(save, item)` |
-| A call in a position that may not run | `save(a) catch save(b)`, `ready && save(b)`, `x ?? save(b)` |
-| A pause the type checker cannot see, in a second call | a guard trip or a debugger stop |
+| A step that makes another call before the one that paused | `save(a) catch save(b)`, `save("x ${cached ?? stamp()}")` |
+| A pause the type checker cannot see, in a call that is not the first of its step | a guard trip or a debugger stop |
 
-**The error can come after a person has approved.** The review suggested refusing at the raise. I am not doing that: with `Promise.all` in a helper, a second call that pauses is legitimate when the first is paused too, and the raise cannot tell the two cases apart.
+`ready && save(b)` is the only call of its step, so it resumes correctly today and still does. It is a test that must keep passing.
+
+A resumable scope takes a frame, so it counts as a call. A handler's calls are told apart by `StateStack.executingHandlerEntries`, which exists.
+
+**A pause that can never be resumed is refused at the raise.** The step's `Run` also counts the frames that have returned. When a call that is not the first of its step raises an interrupt no handler settles, and an earlier call of the step has already returned, the raise becomes a rejection with the message above. The handlers are still asked first. This saves a person an approval that cannot be used. When the earlier call is still running (`Promise.all`), the raise goes ahead, because the resume works if that call pauses too. A debugger stop or `pauseSignal` cannot be refused this way and gets the error on the resume.
 
 ### Rule 3. A resumed function keeps the arguments it paused with
 
@@ -128,11 +136,11 @@ The new rule, per argument, when a call takes a saved frame: if the passed value
 | A resume that overrides an argument (`overrides.args`, `agency resume --arg`, `setArg`) | the old value | the new value | saved |
 | `gather([])` after `found.push("seen")` | `[]` | `["seen"]` | saved |
 | `addTo(tasks)`, where `addTo` pushes after the pause | the caller's list | an equal copy | passed, so the push reaches the caller |
-| A JavaScript function as an argument | the function | its marker | passed |
+| A value the checkpoint cannot bring back whole (a JavaScript function, a class instance) | the value | a marker or a plain object | passed, always |
 
 `restore(cp, { args })` is applied after this, as today.
 
-The check moves out of generated code into `claimFrameForScope` in the runtime, which every function already calls on entry. Generated code passes it the arguments and uses what it returns.
+The check moves out of generated code into `claimFrameForScope` in the runtime, which every function already calls on entry. Generated code passes it the arguments and uses what it returns. A block has a preamble of its own that writes its arguments the same way, and it changes too.
 
 **Why a difference is not an error.** The third version made it one, to catch a helper that passes a different item on the resume. Two reasons to drop that:
 
@@ -153,7 +161,8 @@ Each depends on behaviour that is going away, and each changes with tools any us
 
 - **The REPL** (`lib/stdlib/cli.ts`). I read the loop. It holds the readline interface, the spinner, the Esc key, the palette and the footer in TypeScript variables, so moving the loop into Agency means rebuilding all of that after a restore in a new process. It stays in TypeScript, inside a resumable scope, with **the whole round as one `s.step`, including the read of the line**. After a restore the REPL starts again. The rounds before the paused one are skipped without reading anything, and the paused round runs again and takes the resubmitted line. The step returns only whether to stop.
 - **`s.step` no longer stores a result that is `undefined`.** Without this, a session's frame would grow by one entry per line.
-- **`_sessionOnSubmit`** (`lib/stdlib/agentReplSession.ts`) calls `dispatch` and then `recordTurn`. Each becomes a step.
+- **`_sessionOnSubmit`** (`lib/stdlib/agentReplSession.ts`) calls `dispatch`, and then `whileWaiting` or `recordTurn`. Each becomes a step. The session's checkpoint is taken after the scope has returned. Taken inside it, every saved session would carry the scope's frame, and `agency agent --continue` would print the last reply twice.
+- **The REPL round returns nothing unless it is stopping**, so nothing is stored for it. The comment above `replResubmit` goes.
 - **`updateData`** (`lib/stdlib/store.ts`). The read, the block and `commit` are three steps. The block resumes with the object it paused with. Before the write, the helper reads the file again and fails with "this key changed while the update waited for an answer" when it differs.
 - **`walkMarkdown`** (`lib/stdlib/markdown.ts`). One step per node, so a pause in the block for the third node resumes there and the first two are not run again.
 - **Validators.** A parameter check already fails with a message when its validator raises an interrupt (`lib/runtime/paramChecks.ts`). A cast gets the same behaviour. This is one runtime rule for every validator, with no type checker change. `casts/castValidatorOnce.agency` and `cast-validator-resume` are rewritten.
@@ -161,8 +170,9 @@ Each depends on behaviour that is going away, and each changes with tools any us
 
 ## Decisions
 
-- **Old checkpoints are refused by a format number on the checkpoint.** A node's frame has no caller, so a missing `calledFrom` cannot be the test. `resumeSession`'s existing check (`_checkpointFitsThisCode`) treats an old format the way it treats changed code, so `agency agent --continue` prints its one line and starts fresh. Every saved session ends with this release.
-- **A package compiled by an older compiler** gets rules 1 and 2 from the runtime and keeps today's argument behaviour until it is compiled again.
+- **A validator that pauses in a cast is a removed feature.** It goes in the changelog with the note about saved sessions. The parameter check's message stops advising a cast.
+- **Old checkpoints are refused by a format number on the checkpoint, checked at the restore.** A trace file written before this release still opens in `agency logs` and the debugger. A node's frame has no caller, so a missing `calledFrom` cannot be the test. `resumeSession`'s existing check (`_checkpointFitsThisCode`) treats an old format the way it treats changed code, so `agency agent --continue` prints its one line and starts fresh. Every saved session ends with this release.
+- **A package compiled by an older compiler** gets rules 1 and 2 from the runtime and keeps today's argument behaviour until it is compiled again. The published packages in this repo are recompiled in the same release.
 - **`Promise.all` in a helper is documented, not prevented**, as agreed.
 - **Frame addresses for checkpoint edits are left alone.**
 

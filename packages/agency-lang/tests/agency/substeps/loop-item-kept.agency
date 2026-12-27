@@ -66,3 +66,54 @@ node forRecordReplaced() {
   }
   return seen
 }
+
+// A round that pauses twice. The change between the two pauses, and the
+// one after the second, both reach the list.
+node twoPauses() {
+  let tasks = [{ name: "a", log: [] }]
+  for (task in tasks) {
+    interrupt("first?")
+    task.log.push("one")
+    interrupt("second?")
+    task.log.push("two")
+  }
+  return tasks
+}
+
+// The same for the value at a record's key.
+node twoPausesRecord() {
+  let boxes = { red: { log: [] } }
+  for (name, box in boxes) {
+    interrupt("first?")
+    box.log.push("one")
+    interrupt("second?")
+    box.log.push("two")
+  }
+  return boxes
+}
+
+// A change before the pause and another after it. A version that copied
+// the item when the round starts would lose the second.
+node changeBeforeAndAfter() {
+  let tasks = [{ name: "a", log: [] }]
+  for (task in tasks) {
+    task.log.push("started")
+    interrupt("sure?")
+    task.log.push("done")
+  }
+  return tasks
+}
+
+// A `while` inside a `for`, pausing in every round of the inner loop.
+node whileInFor() {
+  let out: string[] = []
+  for (ch in ["a", "b"]) {
+    let n = 0
+    while (n < 2) {
+      n = n + 1
+      interrupt("${ch}${n}?")
+      out.push("${ch}${n}")
+    }
+  }
+  return out
+}

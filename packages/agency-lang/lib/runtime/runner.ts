@@ -1140,7 +1140,10 @@ export class Runner {
           resuming && isRecord && !sameInCheckpointForm(liveSecond, saved?.second)
             ? saved?.second
             : liveSecond;
-        if (!resuming) this.frame.locals[roundKey] = { item, second };
+        // Stored every round, and again on a resume, so that a round which
+        // pauses twice saves the item the body was given and not the copy
+        // that came back from the first checkpoint.
+        this.frame.locals[roundKey] = { item, second };
         await this.runInScope(run, (stepRun) => callback(item, second, this, stepRun));
       } finally {
         this.path.pop();

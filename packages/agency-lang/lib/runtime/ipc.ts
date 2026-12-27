@@ -1530,6 +1530,7 @@ async function invokeSubprocess(args: {
         ...(args.cappedMaxDepth !== undefined ? { maxDepth: args.cappedMaxDepth } : {}),
         trustedModules: args.trustedModules,
         underPolicy: isUnderPolicy(args.branchRun),
+        inToolCall: args.ctx.hasToolContext(args.branchRun),
         sendLog: logReceivers(args.ctx).length > 0,
         hostFunctions: providedHostFunctions(args.ctx),
         capabilities: args.ctx.host.capabilities,

@@ -3,7 +3,7 @@ import http from "http";
 import { AddressInfo } from "net";
 import { createHttpHandler, startHttpServer } from "./adapter.js";
 import { AgencyFunction } from "../../runtime/agencyFunction.js";
-import { interrupt } from "../../runtime/interrupts.js";
+import { hasInterrupts, interrupt } from "../../runtime/interrupts.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
 import type { ServedExportedItem } from "../types.js";
 import { returnedOutcome, threwOutcome, unusedPublicInvoke } from "../testOutcome.js";
@@ -333,6 +333,38 @@ describe("HTTP adapter", () => {
       responses: [{ type: "approve" }],
     });
     expect(resumed.usage).toEqual(breakdownUsage);
+  });
+
+  it("marks a paused node and a paused resume as interrupted, and nothing else", async () => {
+    const pause = [makeInterrupt("id-1")];
+    const lookalike = { interrupts: pause, state: JSON.stringify(pause) };
+    const { exports } = makeExports();
+    const mainNode = exports.find((item) => item.kind === "node")!;
+    // The route results of a node and a resume that both return `data`.
+    const resultsFor = async (data: unknown) => {
+      mainNode.invokeServed = async () => returnedOutcome(data);
+      const handler = createHttpHandler({
+        exports,
+        logger: createLogger("error"),
+        hasInterrupts,
+        respondToInterrupts: async () => returnedOutcome({ data }),
+      });
+      const resumeBody = { interrupts: pause, responses: [{ type: "approve" }] };
+      return [
+        await handler("POST", "/node/main", {}),
+        await handler("POST", "/resume", resumeBody),
+      ];
+    };
+
+    const paused = await resultsFor(pause);
+    const returned = await resultsFor(lookalike);
+
+    // The bodies are the same, so only the field tells the two apart.
+    expect(paused.map((result) => result.body)).toEqual(returned.map((result) => result.body));
+    expect(paused.map((result) => result.interrupted)).toEqual([true, true]);
+    for (const result of returned) {
+      expect(result).not.toHaveProperty("interrupted");
+    }
   });
 
   it("POST /resume takes edits only when the host allows them, and only well-formed ones", async () => {

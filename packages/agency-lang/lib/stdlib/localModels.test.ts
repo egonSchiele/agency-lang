@@ -6,6 +6,7 @@ import * as path from "path";
 import { createHash } from "node:crypto";
 import { startFakeHub } from "./__tests__/fakeHub.js";
 import type { DownloadEvent } from "./hubDownload.js";
+import type { ModelKind } from "./modelKind.js";
 import { readMlxModelRecord, writeMlxModelRecord, isMlxModelComplete } from "./mlxModelRecord.js";
 import {
   CURATED_LOCAL_MODELS,
@@ -96,7 +97,10 @@ describe("name resolution", () => {
 describe("curated catalog shape", () => {
   it("every entry has a non-empty uri, params, description, a kind, and tags", () => {
     const validKinds = new Set(["chat", "embedding", "speech", "image", "vision", "controlnet"]);
-    const validTags = new Set(["coding", "reasoning", "writing", "science", "uncensored"]);
+    const validTags: Partial<Record<ModelKind, string[]>> = {
+      chat: ["coding", "reasoning", "writing", "science", "uncensored"],
+      image: ["edits", "redraws"],
+    };
     // Every license the catalog accepts. A new one fails here until someone
     // adds it and says whether it restricts who may use the model.
     const knownLicenses: Record<string, "permissive" | "restricted"> = {
@@ -113,12 +117,9 @@ describe("curated catalog shape", () => {
       expect(info.sizeBytes, `${name}.sizeBytes`).toBeGreaterThan(0);
       expect(info.contextWindow, `${name}.contextWindow`).toBeGreaterThan(0);
       expect(validKinds.has(info.kind), `${name}.kind=${info.kind}`).toBe(true);
+      // A kind with no row above has no tags.
       for (const tag of info.tags) {
-        expect(validTags.has(tag), `${name}.tags has ${tag}`).toBe(true);
-      }
-      // Only a chat model is good for something in particular.
-      if (info.kind !== "chat") {
-        expect(info.tags, `${name}.tags`).toEqual([]);
+        expect(validTags[info.kind] ?? [], `${name}.tags has ${tag}`).toContain(tag);
       }
       const licenseKind = knownLicenses[info.license];
       expect(licenseKind, `${name}.license=${info.license}`).toBeDefined();

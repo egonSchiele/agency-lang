@@ -43,6 +43,10 @@ export type SubprocessRunInfo = {
   /** Whether the parent's run is under a policy (`isUnderPolicy`), whose
    * handlers also answer this child's questions. */
   underPolicy?: boolean;
+  /** Whether the parent started this child from inside a tool call. Only
+   * `hasToolContext` reads it: the tool call itself is in the parent, so
+   * the child has no tool invocation to mark. */
+  inToolCall?: boolean;
   /** Whether anyone above this child gets its log lines. The child writes
    * its log file itself, so it sends the lines only when this is true. */
   sendLog?: boolean;
@@ -84,6 +88,8 @@ export type SubprocessIdentity = {
   trustedModules?: TrustedModules[];
   /** Whether the parent's run is under a policy (`isUnderPolicy`). */
   underPolicy?: boolean;
+  /** Whether the parent's run is inside a tool call (`hasToolContext`). */
+  inToolCall?: boolean;
   /** Whether the parent's run has anyone to give a log line to
    *  (`logReceivers`). */
   sendLog?: boolean;

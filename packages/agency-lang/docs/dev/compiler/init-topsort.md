@@ -604,9 +604,9 @@ bugs.
     `tests/agency/topsort/cycles/` and are driven by the vitest
     runner in
     [`lib/runtime/topsortCycleErrors.test.ts`](../../../lib/runtime/topsortCycleErrors.test.ts) —
-    The agency test framework has no "expected compile error"
-    assertion, so these go through vitest's interception of
-    `process.exit` and `console.error`.
+    They call `compile` from `lib/compiler/defaultSession.ts`, which
+    prints the errors and exits, so the tests intercept `process.exit`
+    and `console.error`.
   - **Plan-driven assertions** live in
     [`lib/compiler/compileClosure.test.ts`](../../../lib/compiler/compileClosure.test.ts).
     Add a test here whenever you change `phasePlanFor` /

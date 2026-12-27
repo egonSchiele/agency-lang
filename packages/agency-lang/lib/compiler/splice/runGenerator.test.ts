@@ -77,6 +77,15 @@ describe("runGenerator", () => {
     expect((result.value.nodes[0] as { functionName?: string }).functionName).toBe("greet");
   }, 60_000);
 
+  it("reports a generator that does not compile, and does not end the process", () => {
+    const { splice, generator } = generatorReturning(`  eval("1")\n  return [| 1 + 2 |]`);
+    const result = runGenerator(splice, generator, dir);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.diagnostic.diagnostic).toBe("spliceGeneratorFailed");
+    expect(JSON.stringify(result.diagnostic.params)).toContain("AG4014");
+  }, 60_000);
+
   it("runs under a config that has a trusted modules list", () => {
     const { splice, generator } = generatorReturning(`  return [| 1 + 2 |]`);
     const config = { sandbox: { trustedModules: [{ source: "src", compiled: "dist" }] } };

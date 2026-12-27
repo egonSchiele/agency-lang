@@ -148,6 +148,7 @@ type CommaListPolicy = {
 | `IMPORT_NAME_LIST` | `import { a, b }` | one-or-more | allow |
 | `IMPORT_NODE_LIST` | `import node { a, b }` | one-or-more | **reject** |
 | `EXPORT_NAME_LIST` | `export { a, b } from` | one-or-more | allow |
+| `HANDLER_NAME_LIST` | `with (first, second)`, which refuses comments | one-or-more | allow |
 | `ARRAY_PATTERN_LIST` | array binding and match patterns | zero-or-more | **reject** |
 | `OBJECT_PATTERN_LIST` | object binding and match patterns | zero-or-more | **reject** |
 

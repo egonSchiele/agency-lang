@@ -151,11 +151,10 @@ The test framework validates:
 
 2. **`lib/cli/util.ts`**:
    - Modified `executeNode()` to accept optional `interruptHandlers` parameter
-   - Passes handlers to the evaluate template
+   - Passes handlers to the child process as JSON
 
-3. **`lib/templates/cli/evaluate.mustache`**:
+3. **`lib/cli/nodeCall.ts`**, which runs in the child process:
    - Added interrupt handling loop
-   - Imports the interrupt response helpers
    - Validates interrupt messages against `expectedMessage`
    - Applies handlers in sequence
    - Throws errors for mismatches or missing handlers

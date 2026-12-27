@@ -3,29 +3,26 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 
-// Mock compile to avoid needing the full pipeline
-vi.mock("@/compiler/defaultSession.js", () => ({
-  compile: vi.fn(),
-  resetCompilationCache: vi.fn(),
-}));
-
-// Mock chokidar — use vi.hoisted so mocks are available in the hoisted vi.mock factory
-const { mockOn, mockClose, mockWatch } = vi.hoisted(() => {
+// Mock the compile, to avoid needing the full pipeline, and chokidar. Use
+// vi.hoisted so mocks are available in the hoisted vi.mock factories.
+const { mockOn, mockClose, mockWatch, mockCompile } = vi.hoisted(() => {
   const mockOn = vi.fn().mockReturnThis();
   const mockClose = vi.fn().mockResolvedValue(undefined);
   const mockWatch = vi.fn(() => ({
     on: mockOn,
     close: mockClose,
   }));
-  return { mockOn, mockClose, mockWatch };
+  return { mockOn, mockClose, mockWatch, mockCompile: vi.fn() };
 });
+vi.mock("@/compiler/buildSession.js", () => ({
+  createBuildSession: () => ({ compile: mockCompile }),
+}));
 vi.mock("chokidar", () => ({
   default: { watch: mockWatch },
   watch: mockWatch,
 }));
 
 import { watchAndCompile } from "./watch.js";
-import { compile } from "@/compiler/defaultSession.js";
 import chokidar from "chokidar";
 
 describe("watchAndCompile", () => {
@@ -37,6 +34,7 @@ describe("watchAndCompile", () => {
     mockOn.mockReturnThis();
     mockClose.mockResolvedValue(undefined);
     mockWatch.mockReturnValue({ on: mockOn, close: mockClose });
+    mockCompile.mockReturnValue({ ok: true, scriptPath: null });
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agency-watch-test-"));
     fs.writeFileSync(path.join(tmpDir, "test.agency"), "node main() {}");
   });
@@ -49,7 +47,7 @@ describe("watchAndCompile", () => {
   it("should do an initial compile of all inputs", async () => {
     await watchAndCompile({}, [tmpDir], { ts: false });
 
-    expect(compile).toHaveBeenCalledWith({}, tmpDir, undefined, { ts: false });
+    expect(mockCompile).toHaveBeenCalledWith({}, { entries: [tmpDir], ts: false });
   });
 
   it("should set up a chokidar watcher on inputs", async () => {
@@ -89,13 +87,11 @@ describe("watchAndCompile", () => {
     const changeHandler = changeCall![1];
 
     // Simulate a change event
-    vi.mocked(compile).mockClear();
+    mockCompile.mockClear();
     changeHandler("test.agency");
     vi.advanceTimersByTime(150);
 
-    expect(compile).toHaveBeenCalledWith({}, "test.agency", undefined, {
-      ts: false,
-    });
+    expect(mockCompile).toHaveBeenCalledWith({}, { entries: ["test.agency"], ts: false });
   });
 
   it("should recompile on add events", async () => {
@@ -105,46 +101,37 @@ describe("watchAndCompile", () => {
     expect(addCall).toBeDefined();
     const addHandler = addCall![1];
 
-    vi.mocked(compile).mockClear();
+    mockCompile.mockClear();
     addHandler("new-file.agency");
     vi.advanceTimersByTime(150);
 
-    expect(compile).toHaveBeenCalledWith({}, "new-file.agency", undefined, {
-      ts: false,
-    });
+    expect(mockCompile).toHaveBeenCalledWith({}, { entries: ["new-file.agency"], ts: false });
   });
 
-  it("should survive process.exit calls from compile", async () => {
+  it("prints a failed compile and recompiles on the next change", async () => {
     await watchAndCompile({}, [tmpDir], { ts: false });
+    const changeHandler = mockOn.mock.calls.find((c) => c[0] === "change")![1];
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const changeCall = mockOn.mock.calls.find((c) => c[0] === "change");
-    const changeHandler = changeCall![1];
-
-    // Simulate compile calling process.exit (e.g. strict typecheck failure)
-    vi.mocked(compile).mockImplementation(() => {
-      process.exit(1);
-    });
-
-    changeHandler("strict-fail.agency");
-    expect(() => vi.advanceTimersByTime(150)).not.toThrow();
-    // process.exit should be restored after compile
-    expect(process.exit).toBe(process.exit);
-  });
-
-  it("should survive compilation errors", async () => {
-    await watchAndCompile({}, [tmpDir], { ts: false });
-
-    const changeCall = mockOn.mock.calls.find((c) => c[0] === "change");
-    const changeHandler = changeCall![1];
-
-    // Make compile throw
-    vi.mocked(compile).mockImplementation(() => {
-      throw new Error("parse error");
-    });
-
-    // Should not throw — advance timers to trigger the debounced compile
+    mockCompile.mockReturnValue({ ok: false, errors: ["bad.agency:1:1 - error: nope"] });
     changeHandler("bad.agency");
-    expect(() => vi.advanceTimersByTime(150)).not.toThrow();
+    vi.advanceTimersByTime(150);
+    expect(printed).toHaveBeenCalledWith("bad.agency:1:1 - error: nope");
+    expect(said).not.toHaveBeenCalled();
+
+    mockCompile.mockReturnValue({ ok: true, scriptPath: "bad.js" });
+    changeHandler("bad.agency");
+    vi.advanceTimersByTime(150);
+    expect(said).toHaveBeenCalledWith(expect.stringContaining("Recompiled bad.agency"));
+  });
+
+  it("starts the watcher when the first compile fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockCompile.mockReturnValue({ ok: false, errors: ["nope"] });
+    await watchAndCompile({}, [tmpDir], { ts: false });
+    expect(mockWatch).toHaveBeenCalled();
+    expect(mockOn).toHaveBeenCalledWith("change", expect.any(Function));
   });
 
   it("should return a close function", async () => {

@@ -87,7 +87,7 @@ import {
 } from "@/types/binop.js";
 import { expressionToString } from "@/utils/node.js";
 import { Keyword } from "@/types/keyword.js";
-import { HandleBlock } from "@/types/handleBlock.js";
+import { type HandleBlock, writtenHandleBlock } from "@/types/handleBlock.js";
 import { FinalizeBlock } from "@/types/finalizeBlock.js";
 import { GuardBlock } from "@/types/guardBlock.js";
 import { Tag, isDecoratorTag } from "@/types/tag.js";
@@ -2111,25 +2111,28 @@ export class AgencyGenerator {
   }
 
   protected processHandleBlock(node: HandleBlock): string {
+    const { body, handlers } = writtenHandleBlock(node);
     this.increaseIndent();
-    const bodyCodeStr = this.renderBody(node.body);
+    const bodyCodeStr = this.renderBody(body);
     this.decreaseIndent();
 
-    let handlerStr: string;
-    if (node.handler.kind === "inline") {
-      const handlerBang = node.handler.param.validated ? "!" : "";
-      const paramStr = node.handler.param.typeHint
-        ? `${node.handler.param.name}: ${this.renderTypeSource(node.handler.param.typeHint)}${handlerBang}`
-        : node.handler.param.name;
-      this.increaseIndent();
-      const handlerBodyStr = this.renderBody(node.handler.body);
-      this.decreaseIndent();
-      handlerStr = `(${paramStr}) {\n${handlerBodyStr}${this.indentStr("}")}`;
-    } else {
-      handlerStr = node.handler.functionName;
-    }
-
+    const rendered = handlers.map((handler) => this.renderHandler(handler));
+    const handlerStr = rendered.length > 1 ? `(${rendered.join(", ")})` : rendered[0];
     return this.indentStr(`handle {\n${bodyCodeStr}${this.indentStr("}")} with ${handlerStr}`);
+  }
+
+  private renderHandler(handler: HandleBlock["handler"]): string {
+    if (handler.kind === "functionRef") {
+      return handler.functionName;
+    }
+    const handlerBang = handler.param.validated ? "!" : "";
+    const paramStr = handler.param.typeHint
+      ? `${handler.param.name}: ${this.renderTypeSource(handler.param.typeHint)}${handlerBang}`
+      : handler.param.name;
+    this.increaseIndent();
+    const handlerBodyStr = this.renderBody(handler.body);
+    this.decreaseIndent();
+    return `(${paramStr}) {\n${handlerBodyStr}${this.indentStr("}")}`;
   }
 
   /** Canonical form: no parens, and the binder prints through the same

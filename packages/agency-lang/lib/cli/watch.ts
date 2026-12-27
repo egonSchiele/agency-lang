@@ -1,4 +1,4 @@
-import { compile, resetCompilationCache } from "@/compiler/defaultSession.js";
+import { createBuildSession } from "@/compiler/buildSession.js";
 import { AgencyConfig } from "@/config/config.js";
 import { color } from "@/utils/termcolors.js";
 import chokidar from "chokidar";
@@ -53,31 +53,23 @@ export async function watchAndCompile(
     console.error(color.red(`Watcher error: ${msg}`));
   });
 
-  const safeCompile = (target: string) => {
-    // Intercept process.exit so compilation errors don't kill the watcher
-    const originalExit = process.exit;
-    let exitCalled = false;
-    process.exit = ((code?: number) => {
-      exitCalled = true;
-      throw new Error(`Compilation failed (exit code ${code ?? 1})`);
-    }) as never;
-    try {
-      compile(config, target, undefined, { ts: options.ts, configDir: options.configDir });
-    } finally {
-      process.exit = originalExit;
+  // A failed compile is printed, and the watcher keeps running. Each compile
+  // gets a fresh session, because a session assumes the files do not change.
+  const safeCompile = (target: string): boolean => {
+    const compiled = createBuildSession().compile(config, {
+      entries: [target],
+      ts: options.ts,
+      configDir: options.configDir,
+    });
+    if (!compiled.ok) {
+      console.error(color.red(`Error compiling ${target}:`));
+      console.error(compiled.errors.join("\n"));
     }
-    if (exitCalled) return false;
-    return true;
+    return compiled.ok;
   };
 
-  // Initial compile — errors are caught so the watcher still starts
   for (const input of inputs) {
-    try {
-      safeCompile(input);
-    } catch (err) {
-      console.error(color.red(`Error compiling ${input}:`));
-      console.error(err instanceof Error ? err.message : err);
-    }
+    safeCompile(input);
   }
 
   const recompile = (filePath: string) => {
@@ -86,14 +78,8 @@ export async function watchAndCompile(
       clearTimeout(debounceTimers[filePath]);
     }
     debounceTimers[filePath] = setTimeout(() => {
-      try {
-        resetCompilationCache();
-        if (safeCompile(filePath)) {
-          console.log(color.green(`Recompiled ${filePath}`));
-        }
-      } catch (err) {
-        console.error(color.red(`Error compiling ${filePath}:`));
-        console.error(err instanceof Error ? err.message : err);
+      if (safeCompile(filePath)) {
+        console.log(color.green(`Recompiled ${filePath}`));
       }
       delete debounceTimers[filePath];
     }, DEBOUNCE_MS);

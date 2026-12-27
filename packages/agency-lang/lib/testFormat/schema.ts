@@ -172,6 +172,39 @@ const sandboxFileSchema = z
     }
   });
 
+const INPUT_IS_NOT_JSON =
+  'input must be JSON values separated by commas, such as "10, \\"alice\\"". ' +
+  'To pass arguments by name, use args: { "n": 10 }';
+
+/** The values in an `input` string, or null when it is anything other than
+ *  JSON values separated by commas. */
+function inputValues(input: string): unknown[] | null {
+  try {
+    return JSON.parse(`[${input}]`);
+  } catch {
+    // Not JSON. The schema turns null into the error the author sees.
+    return null;
+  }
+}
+
+/** A case's arguments, as data: by name from `args`, or in parameter order
+ *  from the older `input`. */
+export function caseArgs(testCase: FullTestCase): Record<string, unknown> | unknown[] {
+  if (testCase.args !== undefined) {
+    return testCase.args;
+  }
+  const values = inputValues(testCase.input ?? "");
+  if (values === null) {
+    throw new Error(INPUT_IS_NOT_JSON);
+  }
+  return values;
+}
+
+/** The same arguments as text, for the output and the report. */
+export function caseArgsText(testCase: FullTestCase): string {
+  return testCase.args === undefined ? (testCase.input ?? "") : JSON.stringify(testCase.args);
+}
+
 /** Default rule shared with the CLI runner: `<basename>.agency` beside the
  *  json when no explicit sourceFile is declared. */
 export function resolveSourceFile(declared: string | undefined, jsonFilename: string): string {
@@ -248,12 +281,17 @@ const fullCriteriaSchema = z
   )
   .min(1, { message: "evaluationCriteria must name at least one criterion" });
 
-const fullCaseSchema = z.strictObject({
+const inputSchema = z
+  .string()
+  .refine((input) => inputValues(input) !== null, { message: INPUT_IS_NOT_JSON });
+
+const fullCaseObject = z.strictObject({
   nodeName: z.string().min(1),
-  /** A JavaScript argument list pasted into the generated runner (#881).
-   *  Optional so a no-argument case can omit it and stay valid in the
-   *  sandbox profile too, which refuses this field. */
-  input: z.string().optional(),
+  /** Arguments by parameter name, as in the sandbox profile. */
+  args: z.record(z.string(), z.unknown()).optional(),
+  /** The older form of `args`: JSON values in parameter order, separated by
+   *  commas. The sandbox profile refuses this field. */
+  input: inputSchema.optional(),
   expectedOutput: z.string(),
   evaluationCriteria: fullCriteriaSchema,
   interruptHandlers: z.array(fullInterruptSchema).optional(),
@@ -274,6 +312,11 @@ const fullCaseSchema = z.strictObject({
   fetchMocks: z.array(z.unknown()).optional(),
   fakeClock: z.boolean().optional(),
 });
+
+const fullCaseSchema = fullCaseObject.refine(
+  (testCase) => testCase.args === undefined || testCase.input === undefined,
+  { message: "a case takes args or input, not both" },
+);
 
 const fullFileSchema = z.strictObject({
   sourceFile: z.string().optional(),

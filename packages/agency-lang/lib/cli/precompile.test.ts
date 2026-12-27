@@ -135,8 +135,7 @@ describe("groupTestSources", () => {
         "main.agency": "this does not even parse {{{",
         "main.test.json": JSON.stringify({ expectedCompileError: "AG2001" }),
       },
-      // Presence must be enough: precompiling this in-process would
-      // process.exit(1) and end the suite; the runner rejects the type.
+      // Presence must be enough: the runner rejects the type.
       mistyped: {
         "main.agency": "this does not even parse {{{",
         "main.test.json": JSON.stringify({ expectedCompileError: null }),
@@ -171,13 +170,13 @@ describe("groupTestSources", () => {
         "agency.json": '{"observability": true, "verbose": false}',
       },
     });
-    expect(() =>
+    expect(
       precompileTestSources(
         {},
         [path.join(root, "a/main.test.json"), path.join(root, "b/main.test.json")],
         { quiet: true },
       ),
-    ).not.toThrow();
+    ).toEqual({});
   });
 
   test("a dir with only agency.local.json becomes its own group", () => {
@@ -217,13 +216,25 @@ describe("groupTestSources", () => {
         "agency.local.json": '{"verbose": false}',
       },
     });
-    expect(() =>
+    expect(
       precompileTestSources(
         {},
         [path.join(root, "a/main.test.json"), path.join(root, "b/main.test.json")],
         { quiet: true },
       ),
-    ).not.toThrow();
+    ).toEqual({});
+  });
+
+  test("a dir whose agency.json is malformed is left to the runner", () => {
+    const root = writeTree({
+      bad: { "main.agency": TRIVIAL, "main.test.json": TEST_JSON, "agency.json": "{ not json" },
+      good: { "main.agency": TRIVIAL, "main.test.json": TEST_JSON },
+    });
+    const groups = groupTestSources({}, [
+      path.join(root, "bad/main.test.json"),
+      path.join(root, "good/main.test.json"),
+    ]);
+    expect(groups.map((group) => group.files)).toEqual([[path.join(root, "good/main.agency")]]);
   });
 
   test("test files without a sibling .agency are excluded", () => {
@@ -251,7 +262,7 @@ describe("precompileTestSources", () => {
     expect(fs.existsSync(path.join(root, "shared/helper.js"))).toBe(true);
   });
 
-  test("throws when a module is reachable from entries with differing configs", () => {
+  test("fails the entries when a module is reachable from differing configs", () => {
     const root = writeTree({
       shared: { "helper.agency": HELPER },
       plain: { "main.agency": IMPORTS_HELPER, "main.test.json": TEST_JSON },
@@ -261,15 +272,16 @@ describe("precompileTestSources", () => {
         "agency.json": JSON.stringify({ verbose: true }),
       },
     });
-    expect(() =>
-      precompileTestSources({}, [
-        path.join(root, "plain/main.test.json"),
-        path.join(root, "custom/main.test.json"),
-      ]),
-    ).toThrow(/helper\.agency/);
+    const failures = precompileTestSources({}, [
+      path.join(root, "plain/main.test.json"),
+      path.join(root, "custom/main.test.json"),
+    ]);
+    const sources = [path.join(root, "plain/main.agency"), path.join(root, "custom/main.agency")];
+    expect(Object.keys(failures).sort()).toEqual(sources.sort());
+    expect(failures[sources[0]][0]).toContain("helper.agency");
   });
 
-  test("throws when two folders with the same trusted list share a module", () => {
+  test("fails the entries when two folders with the same trusted list share a module", () => {
     // The configs have the same text, and each list is read against its
     // own folder, so the shared module would bake two different lists.
     const trusting = JSON.stringify({
@@ -280,12 +292,13 @@ describe("precompileTestSources", () => {
       one: { "main.agency": IMPORTS_HELPER, "main.test.json": TEST_JSON, "agency.json": trusting },
       two: { "main.agency": IMPORTS_HELPER, "main.test.json": TEST_JSON, "agency.json": trusting },
     });
-    expect(() =>
-      precompileTestSources({}, [
-        path.join(root, "one/main.test.json"),
-        path.join(root, "two/main.test.json"),
-      ]),
-    ).toThrow(/helper\.agency/);
+    const failures = precompileTestSources({}, [
+      path.join(root, "one/main.test.json"),
+      path.join(root, "two/main.test.json"),
+    ]);
+    const sources = [path.join(root, "one/main.agency"), path.join(root, "two/main.agency")];
+    expect(Object.keys(failures).sort()).toEqual(sources.sort());
+    expect(failures[sources[0]][0]).toContain("helper.agency");
   });
 
   test("compiles test-only imports (allowTestImports)", () => {

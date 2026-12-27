@@ -107,8 +107,37 @@ codegen, and emit (their per-module check sits before the closure build in
 
 `std::agency` (all its compile/run functions are in-memory `compileSource`
 calls — sandboxed agent code can neither read nor poison the manifest),
-the LSP (it never calls `compile()`), the test runner's precompile, and
-run/coverage paths (via the `importStrategy` rule above).
+the test runner's precompile, and the run, coverage, and splice generator
+paths (via the `importStrategy` rule above). The LSP reaches `BuildSession`
+only through a splice generator.
+
+## When a compile fails
+
+```ts
+const compiled = createBuildSession().compile(config, { entries: ["a.agency"] });
+// { ok: false, errors: ["/project/a.agency:2:10 - error AG4014: ..."] }
+```
+
+`BuildSession.compile` returns a failure and never exits. It catches every
+exception, because the compiler raises a plain `Error` for many mistakes in
+a program, such as a `goto` to a node that does not exist. The text of a
+`TypeError`, `RangeError`, or `ReferenceError` includes the stack, since that
+may be a compiler bug.
+
+A command that compiles before its real work starts calls `compile` from
+`lib/compiler/defaultSession.ts`, which prints the errors and exits 1. A
+caller with more to do after a failure, such as the test runner or watch
+mode, uses the session.
+
+A failed compile saves the manifest entries of the files that did compile.
+The session then drops its import graph, because the next compile may follow
+an edit.
+
+`compileGroups`, which the test runner uses, returns the errors of each
+failed file and compiles the rest. When a group's shared import graph cannot
+be built, it splits the group into halves until it finds the broken files.
+When two groups with different configs share a module, the files that import
+that module fail.
 
 ## Recovery
 

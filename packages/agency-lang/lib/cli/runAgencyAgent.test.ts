@@ -81,8 +81,7 @@ describe("runAgencyAgent", () => {
       },
       agencyFile: agentPath,
       nodeName: "main",
-      hasArgs: true,
-      argsString: '"hello"',
+      args: { value: "hello" },
       timeoutMs: 1234,
       maxBufferBytes: 2048,
       llmMocks,
@@ -138,7 +137,7 @@ describe("runAgencyAgent", () => {
     const call = executeNodeAsync.mock.calls[0]?.[0];
     expect(call).toBeDefined();
     if (!call) throw new Error("executeNodeAsync was not called");
-    expect(call.argsString).toBe('"hello"');
+    expect(call.args).toEqual({ value: "hello" });
 
     await expect(
       runAgencyAgent(

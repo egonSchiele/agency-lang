@@ -11,9 +11,9 @@
  * recursive `compile()` cascade that used to re-enter per file is gone —
  * the closure is built once, in one place.
  *
- * Errors surface as exceptions of type `CompileClosureError`. The CLI
- * path turns them into stderr + `process.exit(1)`; the in-memory path
- * returns them as `CompileFailure`.
+ * Errors surface as exceptions of type `CompileClosureError`.
+ * `BuildSession.compile` returns them as errors; the in-memory path returns
+ * them as `CompileFailure`.
  */
 
 import * as fs from "fs";
@@ -97,7 +97,7 @@ export type CompiledClosure = {
  * Parse + analyze the entry's full import closure. Throws
  * `CompileClosureError` for parse failures, cycle errors, or
  * static-references-global violations. The caller decides how to
- * surface the error (CLI: exit; in-memory: collect).
+ * surface the error.
  */
 export function buildCompiledClosure(
   entryFile: string | string[],

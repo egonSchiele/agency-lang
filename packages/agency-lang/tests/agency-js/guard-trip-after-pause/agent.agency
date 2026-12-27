@@ -1,0 +1,108 @@
+import { now } from "std::date"
+
+import { clockMs } from "./clock.mjs"
+
+// A guard's trip, answered or found after the run paused and resumed. The
+// resume runs the node again from its first step, and the guard's trip must
+// wait until the resume is back in the frame that paused (issue #1694).
+//
+// Every loop here runs far longer than its guard allows and ends by itself,
+// so a broken guard fails the test and does not hang it.
+
+def spin(ms: number): number {
+  const started = now()
+  let rounds = 0
+  while (now() - started < ms) {
+    rounds += 1
+  }
+  return rounds
+}
+
+def writeReport(): string {
+  saveDraft("the first half")
+  spin(5000)
+  return "the whole report"
+}
+
+def publish(): string {
+  interrupt("publish the report?")
+  return "published"
+}
+
+def describe(report: Result): string {
+  if (isFailure(report)) {
+    return "stopped: ${report.data.type}"
+  }
+  return report.value
+}
+
+// The person's rejection gives the block its saved draft. The draft is on
+// writeReport's frame, so this also fails if the rejection is applied in an
+// outer frame.
+node withDraft(): string {
+  const report = guard(time: 300ms, label: "report") {
+    return writeReport()
+  }
+  return describe(report)
+}
+
+node withoutDraft(): string {
+  const report = guard(time: 300ms, label: "report") {
+    spin(5000)
+    return "finished"
+  }
+  return describe(report)
+}
+
+// Each branch of a fork replays on its own stack.
+node inBranches(): string[] {
+  return fork(["left", "right"]) as name {
+    const report = guard(time: 300ms, label: name) {
+      return writeReport()
+    }
+    return "${name}: ${describe(report)}"
+  }
+}
+
+const asked = []
+
+// The run pauses at publish(). The test then puts the saved guard over its
+// limit, so the trip is found on the resume. The handler around the guard
+// must be asked about it, and not the person.
+node handlerIsAsked() {
+  handle {
+    const report = guard(time: 60s, label: "report") {
+      return publish()
+    }
+    return { report: describe(report), asked: asked }
+  } with (e) {
+    if (e.effect == "std::guard") {
+      asked.push(e.data.label)
+      return reject()
+    }
+    return pass()
+  }
+}
+
+// The run pauses in the loop's last round. On the resume the condition is
+// already false, so nothing goes back into publish(), and the resume never
+// reaches the frame that paused. The guard must still stop the work after
+// the loop.
+node lastRound(): string {
+  const report = guard(time: 1s, label: "report") {
+    let round = 0
+    while (round < 2) {
+      round += 1
+      publish()
+    }
+    // Written out here, because an Agency call would try to claim the frame
+    // publish() left behind.
+    const started = clockMs()
+    let steps = 0
+    while (clockMs() - started < 5000) {
+      steps += 1
+    }
+    return "finished"
+  }
+  return describe(report)
+}

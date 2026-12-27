@@ -1,0 +1,19 @@
+{
+  "withDraft": {
+    "value": "the first half",
+    "person": ["std::guard"]
+  },
+  "withoutDraft": {
+    "value": "stopped: timeoutFailure",
+    "person": ["std::guard"]
+  },
+  "inBranches": {
+    "value": ["left: the first half", "right: the first half"],
+    "person": ["std::guard", "std::guard"]
+  },
+  "handlerIsAsked": {
+    "value": { "report": "stopped: timeoutFailure", "asked": ["report"] },
+    "person": ["unknown"]
+  },
+  "lastRound": ["unknown", "unknown", "std::guard"]
+}

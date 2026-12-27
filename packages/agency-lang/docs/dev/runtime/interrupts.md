@@ -450,9 +450,9 @@ them. PR 3 adds two raise surfaces and the join rule:
   on `stack.detectStepRaisableTrip()`, the non-consuming sibling of the
   gate's detector. Then: approve applies
   and the step body runs; reject throws exactly what shouldSkip would
-  have thrown; unanswered checkpoints AT THIS STEP and halts —
-  replay-safe because the resumed boundary re-detects and applies the
-  recorded answer before the body runs. The probe is
+  have thrown; unanswered checkpoints AT THIS STEP and halts. The resume
+  applies the recorded answer at the first step of the frame that paused
+  (see "A guard's trip during a resume" below). The probe is
   `Guard.raisableTripAtStep()`: cost guards always decline (cost only
   ripens at paid actions, which sit behind the gates; raising it at
   arbitrary steps would re-ask settled questions and deliver a reject
@@ -490,6 +490,53 @@ them. PR 3 adds two raise surfaces and the join rule:
   not charged to the guard. And after the block, a clock crossing its
   limit cannot raise a question about work that is already done, and a
   late timer cannot turn a computed success into a failure.
+
+### A guard's trip during a resume
+
+A resume runs the node again from its first step and skips what is done. A
+restored guard may already be over its limit, and every step looks for a
+trip. So the trip is held back until the resume has claimed the last saved
+frame, which is the frame that paused (`StateStack.isHeldForReplay`). Here
+is why:
+
+```
+node main() {
+  const title = "Q3"
+  handle {
+    const report = guard(time: 5m, label: "report") {
+      return writeReport(title)     // the run paused in here
+    }
+  } with (e) {
+    return reject()
+  }
+}
+```
+
+Without the hold, the trip would be found at `const title`:
+
+- The `handle` block has not been entered again, so its handler is not
+  registered. The person, or a root policy, would answer in its place.
+- The step is outside the guard's block. A rejection would leave the node as
+  an abort, and `report` would never get its failure.
+
+With the hold, the trip is found at the first step of `writeReport`. By then
+every handler that may answer for the guard is registered: such a handler
+was registered outside the guard, so its `handle` block was entered before
+the guard's own frame. The answer is applied at the first step of the paused
+frame, which may be earlier than the step that asked. That is safe because
+drafts are saved on frames and a guard's block has a frame of its own, so
+any step of the paused frame is inside the block. Do not rely on the exact
+step.
+
+Two rules end or skip the hold:
+
+- **A root budget is never held.** It asks nobody and needs no boundary.
+- **The hold ends when a statement finishes while saved frames are still
+  waiting** (`StateStack.statementFinished`, called by the runner). The
+  resume has then gone past the paused call. For example, `while (round < 2)`
+  that paused in its last round finds its condition false on the resume and
+  does not enter the body again. Without this rule, no guard on the stack
+  would trip for the rest of the run.
 
 ## Time limits and stops
 

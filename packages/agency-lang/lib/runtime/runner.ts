@@ -221,7 +221,9 @@ export class Runner {
     return this.frame.locals[`__substep_${this.key()}`] ?? 0;
   }
 
+  /** Record that the statement before `val` finished. */
   private setCounter(val: number): void {
+    this.stack?.statementFinished();
     if (this.path.length === 0) this.frame.step = val;
     else this.frame.locals[`__substep_${this.key()}`] = val;
   }
@@ -553,9 +555,12 @@ export class Runner {
     // non-resumable path. Raising here first turns a detectable trip
     // into a question; approve re-arms and the step proceeds, reject
     // throws exactly what shouldSkip would have thrown, and an
-    // unanswered trip halts with a checkpoint at THIS step — which is
-    // replay-safe by construction, because on resume the same boundary
-    // re-raises and applies the recorded answer before the body runs.
+    // unanswered trip halts with a checkpoint at THIS step. On the resume
+    // the answer is applied at the first step of the frame that paused,
+    // not at this step: the trip is held back until that frame is claimed
+    // (StateStack.isHeldForReplay). Every frame has its own saved draft
+    // and the guard's block has its own frame, so any step of the paused
+    // frame is inside the block.
     if (await this.maybeRaiseGuardTrip(id, run)) return;
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);

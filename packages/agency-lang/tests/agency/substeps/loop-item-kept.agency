@@ -1,0 +1,68 @@
+// A loop round that paused resumes with what it paused with (issue #1726).
+
+// The body empties the queue before it pauses in the last round.
+node queueWhile() {
+  let queue = ["a", "b"]
+  let done: string[] = []
+  while (queue.length > 0) {
+    const item = queue.shift() ?? ""
+    interrupt("take ${item}?")
+    done.push(item)
+  }
+  return done
+}
+
+// The round's item is still the list's own object after a resume, so a
+// change the body makes reaches the list.
+node forAliasPush() {
+  let tasks = [{ name: "a", log: [] }, { name: "b", log: [] }]
+  for (task in tasks) {
+    if (task.name == "b") {
+      interrupt("sure?")
+    }
+    task.log.push("done")
+  }
+  return tasks
+}
+
+// The list is replaced before the pause. The round keeps its item.
+node forListReplaced() {
+  let items = ["a", "b"]
+  let seen: string[] = []
+  for (item in items) {
+    if (item == "b") {
+      items = ["x", "y"]
+      interrupt("see ${item}?")
+    }
+    seen.push(item)
+  }
+  return seen
+}
+
+// The list got shorter before the pause. The round still runs.
+node forListShorter() {
+  let items = ["a", "b"]
+  let seen: string[] = []
+  for (item in items) {
+    if (item == "b") {
+      items = []
+      interrupt("see ${item}?")
+    }
+    seen.push(item)
+  }
+  return seen
+}
+
+// A record's round keeps the value it paused with.
+node forRecordReplaced() {
+  let prices = { apple: 1, pear: 2 }
+  let seen: string[] = []
+  for (name, price in prices) {
+    if (name == "pear") {
+      prices = { apple: 5, pear: 7 }
+      interrupt("see ${name}?")
+    }
+    seen.push("${name}=${price}")
+  }
+  return seen
+}

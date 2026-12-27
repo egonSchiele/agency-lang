@@ -27,6 +27,7 @@ import type { ThreadStore } from "./state/threadStore.js";
 import type { RunHandlerFn } from "./types.js";
 import { matchValName } from "../matchVal.js";
 import { classifyIterable } from "../utils/iteration.js";
+import { sameInCheckpointForm } from "./utils.js";
 
 /** Options bag for the new `Runner.thread(id, method, opts, callback)`
  *  signature. All fields are optional; emitter passes only the ones
@@ -1032,6 +1033,8 @@ export class Runner {
     this.frame.clearLocalsWithPrefix(`__substep_${pathPrefix}`);
     this.frame.clearLocalsWithPrefix(`__condbranch_${pathPrefix}`);
     this.frame.clearLocalsWithPrefix(`__iteration_${pathPrefix}`);
+    // The mark that a round has started, and a `for` round's item.
+    this.frame.clearLocalsWithPrefix(`__round_${pathPrefix}`);
     // An interrupt id left behind would hand this round's answer to the next
     // round without asking. An `interrupt` statement's id is named by its path
     // in the enclosing function, but in a block this runner's path starts at
@@ -1106,11 +1109,16 @@ export class Runner {
       iterable = [];
     }
 
-    for (let i = 0; i < iterable.length; i++) {
-      if (this.halted) return;
+    // A round that paused is entered again on a resume, with the item it
+    // paused with. See "A loop goes back into the round it paused in" in
+    // docs/dev/runtime/interrupts.md.
+    const roundKey = iterKey.replace("__iteration_", "__round_");
+    const saved = this.frame.locals[roundKey] as { item: any; second: any } | undefined;
+    const resumeAt = saved ? this.frame.locals[iterKey] : -1;
 
-      // Skip to resume iteration
-      if (i < this.frame.locals[iterKey]) continue;
+    // Finished rounds are skipped by starting after them.
+    for (let i = this.frame.locals[iterKey]; i < iterable.length || i === resumeAt; i++) {
+      if (this.halted) return;
 
       this._break = false;
       this._continue = false;
@@ -1119,8 +1127,20 @@ export class Runner {
         // `for (item, second in x)`: for arrays the second variable is the
         // numeric index; for records it is the value at the current key. The
         // first callback arg is the element (array) or the key (record).
-        const item = iterable[i];
-        const second = isRecord ? (items_ as Record<string, any>)[item] : i;
+        //
+        // The saved item is a copy. The body gets the list's own item when
+        // the two are equal, so a change the body makes still reaches the
+        // list, and the saved one when the list has changed or got shorter.
+        const resuming = i === resumeAt;
+        const useSaved =
+          resuming && !(i < iterable.length && sameInCheckpointForm(iterable[i], saved?.item));
+        const item = useSaved ? saved?.item : iterable[i];
+        const liveSecond = isRecord ? (items_ as Record<string, any>)[item] : i;
+        const second =
+          resuming && isRecord && !sameInCheckpointForm(liveSecond, saved?.second)
+            ? saved?.second
+            : liveSecond;
+        if (!resuming) this.frame.locals[roundKey] = { item, second };
         await this.runInScope(run, (stepRun) => callback(item, second, this, stepRun));
       } finally {
         this.path.pop();
@@ -1168,15 +1188,20 @@ export class Runner {
       this.path.length === 0 ? `__iteration_${id}` : `__iteration_${this.key()}.${id}`;
 
     this.frame.locals[iterKey] = this.frame.locals[iterKey] ?? 0;
-    let currentIter = 0;
+    // Finished rounds are skipped by starting after them, so their
+    // conditions are not asked again.
+    let currentIter: number = this.frame.locals[iterKey];
+    // A round that paused is entered again on a resume without asking the
+    // condition, the way `ifElse` keeps the branch it took. The body may have
+    // changed what the condition reads before it paused.
+    const roundKey = iterKey.replace("__iteration_", "__round_");
+    let resuming = this.frame.locals[roundKey] === true;
 
-    while (await this.runInScope(run, async (stepRun) => condition(stepRun))) {
+    while (resuming || (await this.runInScope(run, async (stepRun) => condition(stepRun)))) {
       if (this.halted) return;
 
-      if (currentIter < this.frame.locals[iterKey]) {
-        currentIter++;
-        continue;
-      }
+      resuming = false;
+      this.frame.locals[roundKey] = true;
 
       this._break = false;
       this._continue = false;

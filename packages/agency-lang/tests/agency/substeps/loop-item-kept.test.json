@@ -1,0 +1,93 @@
+{
+  "tests": [
+    {
+      "nodeName": "queueWhile",
+      "description": "A while that empties its queue before pausing finishes the round",
+      "input": "",
+      "expectedOutput": "[\"a\",\"b\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "take a?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "take b?"
+        }
+      ]
+    },
+    {
+      "nodeName": "forAliasPush",
+      "description": "A change to a for item after a resume reaches the list",
+      "input": "",
+      "expectedOutput": "[{\"name\":\"a\",\"log\":[\"done\"]},{\"name\":\"b\",\"log\":[\"done\"]}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "sure?"
+        }
+      ]
+    },
+    {
+      "nodeName": "forListReplaced",
+      "description": "A for round keeps its item when the list is replaced",
+      "input": "",
+      "expectedOutput": "[\"a\",\"b\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "see b?"
+        }
+      ]
+    },
+    {
+      "nodeName": "forListShorter",
+      "description": "A for round still runs when the list got shorter",
+      "input": "",
+      "expectedOutput": "[\"a\",\"b\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "see b?"
+        }
+      ]
+    },
+    {
+      "nodeName": "forRecordReplaced",
+      "description": "A record round keeps its key and value",
+      "input": "",
+      "expectedOutput": "[\"apple=1\",\"pear=2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "see pear?"
+        }
+      ]
+    }
+  ]
+}

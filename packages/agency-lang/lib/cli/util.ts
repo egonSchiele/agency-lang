@@ -305,7 +305,7 @@ export async function runAgencyNode({
         configDir,
       });
       if (!compiled.ok) {
-        throw new Error(compiled.error);
+        throw new Error(compiled.errors.join("\n"));
       }
       compiledPath = compiled.scriptPath;
     }
@@ -526,7 +526,8 @@ async function runAgencyJudge<TemplateData, RawResult>({
   stdout: string;
   stderr: string;
 }> {
-  compile({}, judgeAgencyFile);
+  // quiet: under `agency test --json`, stdout holds one JSON document.
+  compile({}, judgeAgencyFile, undefined, { quiet: true });
   const judgeCompiledFile = judgeAgencyFile.replace(".agency", ".js");
   const judgeEvaluateFile = `${agencyFileBaseName}.judge_evaluate.js`;
   const judgeResultsFile = `${agencyFileBaseName}.judge_evaluate.json`;

@@ -247,9 +247,9 @@ function importSpecifier(fromDir: string, target: string): string {
  * Compile the runner from a real path. `compileSource` writes to its own
  * temp dir, where the generator's relative import cannot resolve.
  *
- * The typechecker is off here because `compileEntry` reports a type error
- * with `process.exit(1)`, which would kill the user's build instead of
- * reporting AG8008.
+ * The typechecker is off here: the runner is generated code, and the
+ * generator module gets its type errors reported when its own file is
+ * checked.
  */
 function compileRunner(
   runnerPath: string,
@@ -266,22 +266,21 @@ function compileRunner(
     typechecker: { enabled: false },
     sandbox: { ...config.sandbox, trustedModules: undefined },
   };
-  try {
-    const outputFile = createBuildSession().compile(runnerConfig, {
-      entries: [runnerPath],
-      importStrategy: new RunStrategy(),
-      quiet: true,
-    });
-    if (outputFile === null) {
-      return {
-        ok: false,
-        diagnostic: failed(splice, generator, "the generator module could not be compiled"),
-      };
-    }
-    return { ok: true, value: outputFile };
-  } catch (err) {
-    return { ok: false, diagnostic: failed(splice, generator, messageOf(err)) };
+  const compiled = createBuildSession().compile(runnerConfig, {
+    entries: [runnerPath],
+    importStrategy: new RunStrategy(),
+    quiet: true,
+  });
+  if (!compiled.ok) {
+    return { ok: false, diagnostic: failed(splice, generator, compiled.errors.join("\n")) };
   }
+  if (compiled.scriptPath === null) {
+    return {
+      ok: false,
+      diagnostic: failed(splice, generator, "the generator module could not be compiled"),
+    };
+  }
+  return { ok: true, value: compiled.scriptPath };
 }
 
 /** The child writes to a file, not stdout: a generator may print, and that

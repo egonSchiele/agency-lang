@@ -160,6 +160,19 @@ File-level fields (siblings of `tests`):
 - `defaultTimeoutMs` (optional) — file-level default timeout, overridden by per-test `timeoutMs`
 - `expectedCompileError` (optional) — assert that the sibling `.agency` file **fails to compile**, and that the failure text contains this substring. A file that sets it has no `tests` array: the compile is the test. See below.
 
+### Files that do not compile
+
+A test file whose source does not compile is reported as failed, and the
+other files still run:
+
+```
+  ✗ tests/broken.test.json: did not compile
+    Failed to parse tests/broken.agency: Line 1, col 11: ...
+```
+
+Every case in the file counts as failed, and the command exits 1. The same
+happens when the `agency.json` beside a test cannot be read.
+
 ### Expected compile errors
 
 Some things are supposed to be rejected at compile time — a program with an
@@ -192,8 +205,8 @@ Two things to know:
   Type-error fixtures need `typechecker.strict`, and the diagnostic must
   be error severity — strict mode only refuses to compile on errors, not
   warnings.
-- These files are skipped by the up-front precompile pass, which is what
-  lets a deliberately-broken source sit in the tree without ending the run.
+- These files are skipped by the up-front precompile pass, which would
+  otherwise report the deliberately-broken source as a failure.
   Keep them in a directory of their own, and add that directory to
   `coverage.exclude` in `agency.json` so `--coverage` does not try to
   compile them for a source map.

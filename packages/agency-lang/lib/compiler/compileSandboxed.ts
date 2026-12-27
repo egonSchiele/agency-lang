@@ -10,6 +10,7 @@ import { CompileResult } from "./compile.js";
 import { ClosureEntry, ClosureValidationError, validateClosure } from "./closureValidator.js";
 import { compileValidatedClosure } from "./compileValidatedClosure.js";
 import type { TrustedModules } from "./trustedModules.js";
+import type { CompiledToRun } from "./compiledToRun.js";
 
 export { compileValidatedClosure } from "./compileValidatedClosure.js";
 
@@ -46,12 +47,10 @@ export function compileSandboxed(args: CompileSandboxedArgs): CompileResult {
   }
 }
 
-export type AgencyOnlyCompile = { ok: true; scriptPath: string } | { ok: false; errors: string[] };
-
 /** `--agency-only`: compile `sourceFile` through the validator and write the
  *  result beside the sources, `<name>.js` next to each `<name>.agency`, the
  *  same layout `compile()` produces. A refusal is returned, not thrown. */
-export function compileAgencyOnly(sourceFile: string): AgencyOnlyCompile {
+export function compileAgencyOnly(sourceFile: string): CompiledToRun {
   const absolute = path.resolve(sourceFile);
   const dir = path.dirname(absolute);
   const result = compileSandboxed({

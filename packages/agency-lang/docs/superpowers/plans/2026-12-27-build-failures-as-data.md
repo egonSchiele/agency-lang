@@ -135,7 +135,7 @@ return compiled.ok;
 
 - **More manifest writes.** An exit used to skip saving the build manifest, and now a failed build saves it. A file is recorded only after its imports compile and its own output is written. A test covers it.
 - **Stale `.js` files.** A file that compiled last week and fails today still has its old `.js`. `runTestFile` and `runTsTestDir` must return before running anything. Tests cover both.
-- **The cost of splitting a group.** Parsed files are cached, so I expect a few seconds on a large suite. I will time it on `tests/agency` before opening the PR.
+- **The cost of splitting a group.** Compiling the 1,192 sources under `tests/agency` took 22.7s and 31.3s in two runs. With one broken file added it took 36.7s in one run, so the broken file cost roughly 5 to 14 seconds.
 - **Small text changes.** `agency run --agency-only` loses its `Error: ` prefix on a refusal.
 
 ## Files, largest diff first
@@ -145,7 +145,7 @@ return compiled.ok;
 3. `lib/cli/test.ts`, `lib/cli/precompile.ts`, `lib/cli/commands.ts`
 4. `lib/cli/watch.ts`, `lib/compiler/compiledToRun.ts`, `lib/compiler/defaultSession.ts`
 5. `lib/compiler/compileSandboxed.ts`, `lib/compiler/prepareProgram.ts`, `lib/compiler/splice/runGenerator.ts`, `lib/eval/run/seed.ts`, `lib/cli/workflow/runDriver.ts`, `lib/cli/coverage.ts`, `lib/cli/pack.ts`, `lib/cli/util.ts`, `lib/symbolTable.ts`, `scripts/agency.ts`
-6. `tests/agency-js/test-cli-json`, `tests/agency-js/test-cli-js-broken`, and the docs
+6. `tests/agency-js/test-cli-json`, `tests/agency-js/test-cli-broken-files`, and the docs
 
 ## Tests
 

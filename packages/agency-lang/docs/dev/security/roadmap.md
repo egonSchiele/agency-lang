@@ -186,6 +186,15 @@ raise, so the parent's policy or handlers decide it
 (`tests/agency/subprocess/handler-reject-child-top-level.agency`).
 Test: `tests/agency-js/policy-top-level` pins both policy sources against a
 top-level `with approve`.
+That fix covered the run's own setup and missed a second path. A file with a
+docstring that interpolates a value, such as `"""Version ${toolVersion}."""`,
+also ran its top-level code once while it loaded, before any run existed. A
+top-level `write(...) with approve` wrote its file at that moment under
+`--reject '*'` and under `--agency-only`, and when `agency serve` started.
+Fixed: `runWhileModuleLoads` (`lib/runtime/asyncContext.ts`) gives that pass a
+run that can start nothing. The fix is in the runtime, so it also covers files
+compiled by an older version. Test: `tests/agency-js/docstring-import-policy`,
+which looks for the written file from outside the process.
 Residual: `rewindFrom` (`lib/runtime/rewind.ts`) installs neither the policy
 handler nor the root budget, yet runs user code (`__initAllRegisteredCallbacks`
 and the replay itself) — the same bypass class. Reachable only from the local

@@ -73,7 +73,7 @@ export {
   currentRun,
   callPlain,
   runInTestContext,
-  runInBootstrapFrame,
+  runWhileModuleLoads as runInBootstrapFrame,
   withRun,
   withChildRun,
   detachedRun,

@@ -102,18 +102,33 @@ await runner.whileLoop(7, async () => condition, async (runner) => {
 });
 ```
 
-`Runner.whileLoop` uses two tracking locals:
+`Runner.whileLoop` uses three tracking locals:
 
-- `__iteration_<key>` — which iteration we are on. It lives in `frame.locals` and survives serialization.
+- `__iteration_<key>` — how many rounds have finished. It lives in `frame.locals` and survives serialization.
+- `__round_<key>` — set when a round starts and cleared when it ends. For a `for` loop it also holds that round's item and second variable.
 - `__substep_<key>` — which statement within the current iteration, maintained by the body's `runner.step` calls.
 
 ### How iteration skipping works
 
-`currentIter` is a plain local that starts at 0 every time the loop runs, including on resume. On each turn of the loop, if `currentIter < __iteration_<key>`, that iteration already completed. The runner increments `currentIter` and `continue`s past it. When the two are equal we are at the iteration where the interrupt happened, and the substep counter guides execution to the exact statement.
+On a resume the loop starts after the rounds that finished: `currentIter` starts at `__iteration_<key>`. The conditions of finished rounds are not asked again.
 
-### Why we re-evaluate the loop condition on skipped iterations
+### A loop goes back into the round it paused in
 
-The condition still runs during skipped iterations. It has to: the loop variable is restored from serialized locals, and it must satisfy the condition for the loop to be entered at all. The condition is cheap, and evaluating it keeps the resume correct.
+When `__round_<key>` is set, a round was in progress when the program paused. The runner enters that round without asking the condition, the way `ifElse` keeps the branch it took. The substep counter then guides execution to the exact statement.
+
+The condition cannot be trusted here, because the body may have changed what it reads before it paused:
+
+```
+while (round < 2) {
+  round = round + 1
+  save("draft ${round}")
+}
+save("secret")
+```
+
+A pause inside `save("draft 2")` saves `round` as 2. If the runner asked `round < 2` again, the loop would be skipped, and `save("secret")` would be the next call to ask for a saved frame. It would take the frame of `save("draft 2")`, skip its own raise, and run on an approval given to something else (issue #1726).
+
+A `for` loop has the same problem with its list, so it also saves the round's item. The saved item is a copy, like every value that comes back from a checkpoint. On a resume the body gets the list's own item when the two are equal in the form a checkpoint stores (`sameInCheckpointForm` in `lib/runtime/utils.ts`), so a change the body makes to the item still reaches the list. It gets the saved item when the list has changed or is now too short. The rounds after the paused one read the list as it is at the resume.
 
 ### How end-of-iteration reset works
 
@@ -125,11 +140,12 @@ At the end of each iteration the runner does three things:
 
 **The reset is critical for correctness.** Without it, tracking locals from a previous iteration would persist into the next one. A `__condbranch_` value cached in iteration 0, where `x == 0`, would stop the condition being re-evaluated in iteration 3, where `x == 3`.
 
-`clearLocalsWithPrefix` is a method on the `State` class in `lib/runtime/state/stateStack.ts`. It walks every key in `frame.locals` and deletes those starting with the given prefix. `loop()` and `whileLoop()` both call `clearIterationLocals`, which clears nine prefixes:
+`clearLocalsWithPrefix` is a method on the `State` class in `lib/runtime/state/stateStack.ts`. It walks every key in `frame.locals` and deletes those starting with the given prefix. `loop()` and `whileLoop()` both call `clearIterationLocals`, which clears ten prefixes:
 
 - `__substep_<path>` — substep counters from nested blocks
 - `__condbranch_<path>` — cached branch decisions from if/else and match blocks
 - `__iteration_<path>` — iteration counters from nested loops
+- `__round_<path>` — this loop's mark that a round has started, and the same mark from nested loops
 - `__interruptId_` — the saved id of each `interrupt` or `raise` statement. If an id is not cleared, the next round finds it and takes the previous round's answer, so one approval covers every later round. This clears every id on the frame, not only the ones under the loop's path, because the two paths can differ. The compiler names the id by the path in the enclosing function, joined with underscores, as in `__interruptId_2_0_0`. A block, such as the body of a `guard` or of a decorated function, has its own runner, whose path starts at the block. Clearing them all is safe. When a round ends, each id on the frame was answered in that round or belongs to a step that has finished. Blocks and fork branches keep their ids on their own frames.
 - `__interrupt_<path>` — the same id for an interrupt raised from TypeScript with `agency.interrupt()` (`lib/runtime/agencyInterrupt.ts`). The runner's own path names this one, so the prefix matches in a block too.
 - `__race_winner_<path>` — which branch of a nested `race` won. If it is not cleared, the next round tries to resume that branch, which no longer exists, and fails.

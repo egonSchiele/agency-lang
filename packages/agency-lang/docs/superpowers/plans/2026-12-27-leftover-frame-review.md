@@ -2,7 +2,7 @@
 
 Plan reviewed: `2026-12-27-leftover-frame.md`, at commit `4c2fb33ed`.
 
-**The plan is not ready to build.** The diagnosis is right, and rule 1 fixes the example in the issue. With all five rules on, I still got `secret` written after the handler had rejected it, in four kinds of program. Two of them use helper shapes that the guide shows. The rules also break `restore(cp, { args })`, and an existing test fails because of it.
+**The plan is not ready to build.** The diagnosis is right, and rule 1 fixes the example in the issue. With all five rules on, I still got `secret` written after the handler had rejected it, in five kinds of program: a helper that uses `Promise.all`, a helper that uses `withCallsite`, a JavaScript value that JSON cannot hold, an old checkpoint, and a helper that raises its own interrupt. The guide shows the first two. The rules also break `restore(cp, { args })`, and an existing test fails because of it.
 
 The largest hole has a small fix, which I tried and which worked (must-fix 1).
 
@@ -109,7 +109,7 @@ No saved frame is involved, so a separate fix is reasonable. **Proposed change:*
 
 A handler can run while saved frames are still waiting, for example when a helper raises an interrupt and then calls a function that paused. Rule 4 sees the waiting frame when the handler's first statement finishes, and raises an error in the handler. An `onThreadStart` callback that calls a function hits the same error, and its body does not run.
 
-Nothing was written in any of these runs, because the handler's own error ended the run. The programs are correct, though, and main also fails on them with "Resume desync".
+No unapproved write happened in any of these runs. In the handler cases, the handler's own error ended the run. In the callback case, the run went on without the callback's work. The programs are correct, though. Main also fails on them, with "Resume desync".
 
 **Proposed change:** skip rule 4 while a handler or a callback is running, as rule 3 already does. I tried this for handlers. All three handler programs then finished, the handler rejected `secret` again, and only the draft was written.
 

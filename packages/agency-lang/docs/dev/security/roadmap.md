@@ -377,6 +377,21 @@ A fix has to tell an approved path from any other after a pause, a fork join,
 and a trip to a child process, and it changes what a TypeScript caller may
 pass to a node.
 
+### C10. A test file or a file name could run JavaScript (#881) — FIXED
+
+<https://github.com/egonSchiele/agency-lang/issues/881>. `agency test` pasted a
+case's `nodeName` and `input`, and the tested file's name, into the script it
+ran. So a `.test.json` could run JavaScript under `--agency-only --reject '*'`.
+Two more ways in did not need the paste. An extra argument landed in the
+node's options and replaced the policy. An import such as
+`./evil.js?x.agency` was checked as one file and loaded by Node as another,
+which worked in `agency run` as well.
+Fixed: the script gets the case as JSON, the arguments are checked against the
+node's parameters, and `--agency-only` refuses a path that Node would load as a
+different file. See "Test files and file names are data" in
+`docs/dev/cli/test-cli-sandbox.md`. Tests: `injected.mjs` in
+`tests/agency-js/test-cli-agency-only`.
+
 ## D. Hosted execution (statelog)
 
 Statelog compiles uploads with plain `compileSource` and imports the result
@@ -542,6 +557,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | C7 a child ignores its parent's capabilities and shell sandbox | none | fixed; a custom `network` is open |
 | C8 a child's `llm()` can send data to any server | none | fixed, behind `sandbox.restrictChildModelCalls` |
 | C9 a hand-written attachment is sent with no question | none | open, except behind `sandbox.restrictChildModelCalls` |
+| C10 test files and file names ran as JavaScript | #881 | fixed |
 | D statelog hosted execution | statelog #11 (containment only) | open |
 | F1 refuse `eval`/`Function` everywhere | #991 | done |
 | F2 bind-check default-on (warning first) | #992 | open |

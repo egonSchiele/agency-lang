@@ -52,9 +52,9 @@ const CASES = {
   },
 };
 
-/** Runs `cases` in a folder of their own. For each: whether it passed, and
- *  the first line of the reason. */
-function run(cases, flags = []) {
+/** Runs `cases` in a folder of their own, and returns the report on the file.
+ *  `extra` holds more files for the folder, or other text for the usual ones. */
+function reportOn(cases, flags = [], extra = {}) {
   // Beside this file, because the compiled program imports agency-lang.
   const folder = mkdtempSync(join(here, "run-"));
   try {
@@ -67,24 +67,46 @@ function run(cases, flags = []) {
         tests: Object.entries(cases).map(([description, c]) => ({ ...c, description })),
       }),
     );
+    for (const [file, text] of Object.entries(extra)) {
+      writeFileSync(join(folder, file), text);
+    }
     let stdout;
     try {
-      const args = [cli, "test", "run", "--json", ...flags, "main.test.json"];
-      stdout = execFileSync(process.execPath, args, { cwd: folder, stdio: "pipe" });
+      const args = [cli, "test", "run", "--json", ...flags, join(folder, "main.test.json")];
+      stdout = execFileSync(process.execPath, args, { cwd: here, stdio: "pipe" });
     } catch (error) {
       stdout = error.stdout;
     }
-    const report = JSON.parse(stdout.toString());
-    return Object.fromEntries(
-      report.files[0].cases.map((c) => [
-        c.description,
-        c.status === "passed" ? "passed" : `failed: ${(c.feedback ?? "").split("\n")[0]}`,
-      ]),
-    );
+    return JSON.parse(stdout.toString()).files[0];
   } finally {
     safeDeleteDirectoryWithin(here, folder);
   }
 }
+
+/** For each case: whether it passed, and the first line of the reason. */
+function run(cases, flags = []) {
+  return Object.fromEntries(
+    reportOn(cases, flags).cases.map((c) => [
+      c.description,
+      c.status === "passed" ? "passed" : `failed: ${(c.feedback ?? "").split("\n")[0]}`,
+    ]),
+  );
+}
+
+/** For a file whose cases never ran: its status, how its cases count, and
+ *  whether its error holds `text`. */
+function notRun(text, cases, flags, extra) {
+  const { status, error, cases: reported } = reportOn(cases, flags, extra);
+  return { status, holdsText: error.includes(text), cases: reported.map((c) => c.status) };
+}
+
+// The compile error holds the expected text, and an earlier compile left a
+// program behind that would fail with that text too.
+const expectsEval = { broken: { nodeName: "main", expectedError: "eval" } };
+const broken = {
+  "main.agency": 'node main() {\n  return eval("1")\n}\n',
+  "main.js": 'throw new Error("eval");\n',
+};
 
 const { control, rejectedButNotNamed } = CASES;
 const readsEnv = { nodeName: "readsEnv", expectedError: TEXT };
@@ -95,6 +117,11 @@ const overBudget = run(
 ).slow;
 
 const results = {
+  doesNotCompile: notRun("eval", expectsEval, [], broken),
+  doesNotCompileAgencyOnly: notRun("eval", expectsEval, ["--agency-only"], broken),
+  // Refused as the files are read, before any compile.
+  badConfig: notRun("agency.json", { control }, [], { "agency.json": "{ not json" }),
+  emptyExpectedError: notRun("must not be empty", { empty: { ...control, expectedError: "" } }),
   ordinary: run(CASES),
   // The run's own budget, which prints the same words as a guard's trip.
   // The figure after "spent" differs from run to run.

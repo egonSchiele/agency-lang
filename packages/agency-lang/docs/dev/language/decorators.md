@@ -114,7 +114,7 @@ Before this, every tag took the static argument grammar: literals, identifiers, 
 The type checker is off by default (`typechecker.enabled`, `docs/dev/runtime/config.md`), so a diagnostic only it emits is invisible to most users. `decoratorProblems` lists every mistake below, and two places turn the list into errors:
 
 - `prepareProgram` (`lib/compiler/prepareProgram.ts`) reports it as a `"decorators"` pipeline stage beside `"lift"`. Its callers are `compileSource`, `agency typecheck`, the LSP, and `agency interrupts`.
-- The CLI build (`lib/compiler/buildSession.ts`, behind `agency run` and `agency compile`) does not go through `prepareProgram`, so `checkDecoratorsOrExit` runs the same check right after the compilation unit is built and stops the build. The first version of this feature missed this path: a typo in a decorator name compiled and failed at runtime, and a decorator on a node was dropped without a word. `tests/agency/decorators/compile-errors/` pins each mistake through `agency compile` with the checker off.
+- The CLI build (`lib/compiler/buildSession.ts`, behind `agency run` and `agency compile`) does not go through `prepareProgram`, so `checkDecoratorsOrThrow` runs the same check right after the compilation unit is built and stops the build. The first version of this feature missed this path: a typo in a decorator name compiled and failed at runtime, and a decorator on a node was dropped without a word. `tests/agency/decorators/compile-errors/` pins each mistake through `agency compile` with the checker off.
 
 The mistakes:
 
@@ -178,7 +178,7 @@ Part 1 found that a `destructive { }` region inside a block argument lost its `d
 - `lib/parsers/parsers.ts` and `lib/typeChecker/paramDefaultOrder.ts`: the ordering check over `orderCheckedParameters`; `lib/symbolTable.ts` stores `withDecoratorTypes` on every function symbol; `lib/backends/agencyGenerator.ts` prints the marker through `markerKeywordsOf`.
 - `lib/typeChecker/index.ts`, `lib/preprocessors/typescriptPreprocessor.ts`: the two call sites.
 - `lib/compiler/prepareProgram.ts`: `DecoratorFailure` and the check; `lib/lsp/diagnostics.ts`, `lib/compiler/typecheck.ts`.
-- `lib/compiler/buildSession.ts`: `checkDecoratorsOrExit`, the same check for `agency run` and `agency compile`.
+- `lib/compiler/buildSession.ts`: `checkDecoratorsOrThrow`, the same check for `agency run` and `agency compile`.
 - `lib/preprocessors/prunePreludeShadows.ts`: a local type or an import shadows a prelude name such as `Call`.
 - `lib/analysis/effects.ts`: `decoratorNamesByDef`.
 - `lib/backends/agencyGenerator.ts`: `formatTag`, `decoratorLines`.

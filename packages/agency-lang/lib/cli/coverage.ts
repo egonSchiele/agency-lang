@@ -3,7 +3,7 @@ import * as path from "path";
 import { pathToFileURL } from "url";
 import picomatch from "picomatch";
 import { AgencyConfig } from "../config/config.js";
-import { compile } from "@/compiler/defaultSession.js";
+import { createBuildSession, type BuildSession } from "@/compiler/buildSession.js";
 import { RunStrategy } from "../importStrategy.js";
 import { ttyColor } from "../utils/termcolors.js";
 import renderCoverageHtml from "../templates/cli/coverageReport.js";
@@ -72,17 +72,23 @@ function loadCoverageData(outDir: string): CoverageData {
 }
 
 async function getSourceMap(
+  session: BuildSession,
   config: AgencyConfig,
   agencyFile: string,
   configDir: string | undefined,
 ): Promise<SourceMap | null> {
   try {
-    const compiled = compile(config, agencyFile, undefined, {
+    const compiled = session.compile(config, {
+      entries: [agencyFile],
       importStrategy: new RunStrategy(),
       configDir,
     });
-    if (!compiled) return null;
-    const absPath = path.resolve(compiled);
+    if (!compiled.ok) {
+      console.warn(compiled.errors.join("\n"));
+      return null;
+    }
+    if (compiled.scriptPath === null) return null;
+    const absPath = path.resolve(compiled.scriptPath);
     // Dynamically import the compiled module to read its `__sourceMap` export
     // (mirrors lib/cli/debug.ts). pathToFileURL handles platform-specific
     // file URL formatting; the cache-busting query forces a fresh import on
@@ -194,9 +200,10 @@ export async function generateReport(
     (f) => !isExcluded(f),
   );
 
+  const session = createBuildSession();
   const results: FileCoverage[] = [];
   for (const file of agencyFiles) {
-    const sourceMap = await getSourceMap(config, file, opts?.configDir);
+    const sourceMap = await getSourceMap(session, config, file, opts?.configDir);
     if (!sourceMap) {
       console.warn(`Warning: could not compile ${file}, skipping`);
       continue;

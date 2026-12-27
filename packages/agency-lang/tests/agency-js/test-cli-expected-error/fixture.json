@@ -1,4 +1,30 @@
 {
+  "doesNotCompile": {
+    "status": "compile-failed",
+    "holdsText": true,
+    "cases": [
+      "failed"
+    ]
+  },
+  "doesNotCompileAgencyOnly": {
+    "status": "compile-failed",
+    "holdsText": true,
+    "cases": [
+      "failed"
+    ]
+  },
+  "badConfig": {
+    "status": "error",
+    "holdsText": true,
+    "cases": [
+      "failed"
+    ]
+  },
+  "emptyExpectedError": {
+    "status": "error",
+    "holdsText": true,
+    "cases": []
+  },
   "ordinary": {
     "control": "passed",
     "succeeded": "failed: The run succeeded, but was expected to fail with: n must be positive",

@@ -179,7 +179,8 @@ when the run succeeds, even if the value it returns contains the text.
 
 `expectedError` is about a program that compiles and then fails. For a file
 that should not compile, use `expectedCompileError`, below. If the file of a
-case with `expectedError` does not compile, the case fails.
+case with `expectedError` does not compile, nothing runs and the case fails,
+whatever the compile error says.
 
 | What happened | Text that is matched |
 |---|---|
@@ -210,6 +211,19 @@ other case. `testFile()` in `std::agency` and eval harnesses refuse the field.
 
 The rules are in `lib/cli/expectedError.ts`. How a run ended comes from the
 report that `runNodeCall` in `lib/cli/nodeCall.ts` writes.
+
+### Files that do not compile
+
+A test file whose source does not compile is reported as failed, and the
+other files still run:
+
+```
+  ✗ tests/broken.test.json: did not compile
+    Failed to parse tests/broken.agency: Line 1, col 11: ...
+```
+
+Every case in the file counts as failed, and the command exits 1. The same
+happens when the `agency.json` beside a test cannot be read.
 
 ### Expected compile errors
 
@@ -243,8 +257,8 @@ Two things to know:
   Type-error fixtures need `typechecker.strict`, and the diagnostic must
   be error severity — strict mode only refuses to compile on errors, not
   warnings.
-- These files are skipped by the up-front precompile pass, which is what
-  lets a deliberately-broken source sit in the tree without ending the run.
+- These files are skipped by the up-front precompile pass, which would
+  otherwise report the deliberately-broken source as a failure.
   Keep them in a directory of their own, and add that directory to
   `coverage.exclude` in `agency.json` so `--coverage` does not try to
   compile them for a source map.

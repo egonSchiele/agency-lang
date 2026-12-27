@@ -418,7 +418,7 @@ function describeSource(source: string, visited: string[], sourcePath?: string):
   const effects =
     sourcePath === undefined
       ? getEffectsFromSource(effectsSource)
-      : getEffectsFromSourceAt(effectsSource, sourcePath, { refuseSplices: true });
+      : getEffectsFromSourceAt(effectsSource, sourcePath);
   const generator = new AgencyGenerator();
   const aliases = aliasTableFrom(program.nodes);
   const exports: ExportInfo[] = [];

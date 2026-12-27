@@ -8,6 +8,7 @@ import { safeDeleteDirectory } from "../utils.js";
 import { walkNodesArray } from "../utils/node.js";
 import {
   describeDiagnostic,
+  isSpliceRefusal,
   prepareProgram,
   throwImportFailures,
   type PrepareOptions,
@@ -220,7 +221,8 @@ describe("prepareProgram", () => {
   });
 
   describe("splices", () => {
-    // `refuseSplices` fails every splice before its generator is looked up.
+    // A refusal, the default, fails every splice before its generator is
+    // looked up.
     // gen.agency still has to exist, or its import fails as well.
     beforeEach(() => {
       write("gen.agency", `export def makeGreet(): number {\n  return 1\n}\n`);
@@ -228,19 +230,14 @@ describe("prepareProgram", () => {
 
     const host = `import { makeGreet } from "./gen.agency"\n\n$( makeGreet() )\n\nnode main() {\n  print(1)\n}\n`;
 
-    it("stops at a splice that will not expand", () => {
-      const result = prepareProgram(host, write("host.agency", host), { refuseSplices: true });
+    it("refuses a splice by default, and stops there", () => {
+      const result = prepare("host.agency", host);
       expect(result.ok).toBe(false);
-      expect(stages(result)).toEqual(["splice"]);
+      expect(result.diagnostics.map(isSpliceRefusal)).toEqual([true]);
     });
 
     it("keeps the unexpanded program under keepGoing", () => {
-      const result = prepareProgram(
-        host,
-        write("host.agency", host),
-        { refuseSplices: true },
-        { keepGoing: true },
-      );
+      const result = prepare("host.agency", host, { keepGoing: true });
       expect(result.ok).toBe(true);
       expect(stages(result)).toEqual(["splice"]);
     });

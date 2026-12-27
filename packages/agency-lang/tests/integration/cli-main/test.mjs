@@ -523,6 +523,64 @@ def f(): string {
 `,
   );
   const tcDirOut = runAgency("28a-tc-dir", ["tc", "tc-clean"]);
+
+  // tc: a file with a splice is refused, not run, and the rest of the
+  // folder is still checked. The hint under the refusal sends the user to
+  // `compile`, so the second half keeps that advice true: with
+  // typechecker.strict, compile runs the generator, reports a type error
+  // that involves a generated type, and accepts a variable with no type.
+  const tcSpliceDir = join(dir, "tc-splice");
+  mkdirSync(tcSpliceDir, { recursive: true });
+  const usesSplice = (body) => `import { makeGreeter } from "./gen.agency"
+
+$( makeGreeter() )
+
+node main() {
+${body}
+}
+`;
+  const spliceFiles = {
+    "gen.agency": `import { Code } from "std::agency"
+
+export def makeGreeter(): Code {
+  return [|
+    type Greeting = string
+
+    def greet(): Greeting {
+      return "hi"
+    }
+  |]
+}
+`,
+    "ok.agency": usesSplice("  let words = greet()\n  print(words)"),
+    "wrong.agency": usesSplice("  const count: number = greet()\n  print(count)"),
+    "plain.agency": `node main() {
+  const count: number = "three"
+  print(count)
+}
+`,
+    "strict.json": JSON.stringify({ typechecker: { strict: true } }),
+  };
+  for (const [name, text] of Object.entries(spliceFiles)) {
+    writeFileSync(join(tcSpliceDir, name), text);
+  }
+  const tcSplice = stripAnsi(
+    runAgency("28a3-tc-splice", ["tc", "tc-splice"], { expectedStatus: 1, combined: true }),
+  );
+  assertIncludes(tcSplice, "AG8016: `ok.agency` contains a splice");
+  assertIncludes(tcSplice, "AG8016: `wrong.agency` contains a splice");
+  assertIncludes(tcSplice, "AG2001");
+  assertIncludes(tcSplice, "`agency compile` runs them");
+  assert(!tcSplice.includes("Greeting"), "tc should not report on code a refused splice generates");
+  const spliceStrict = ["-c", "tc-splice/strict.json", "compile"];
+  runAgency("28a4-compile-splice-ok", [...spliceStrict, "tc-splice/ok.agency"]);
+  const compileWrong = stripAnsi(
+    runAgency("28a5-compile-splice-wrong", [...spliceStrict, "tc-splice/wrong.agency"], {
+      expectedStatus: 1,
+      combined: true,
+    }),
+  );
+  assertIncludes(compileWrong, "Type 'Greeting' is not assignable to type 'number'");
   assert(
     (tcDirOut.match(/No type errors found\./g) || []).length >= 2,
     "tc on a directory should type check every .agency file in it",

@@ -16,7 +16,11 @@ import { CompilationUnit } from "../compilationUnit.js";
 import { buildSemanticIndex, type SemanticIndex } from "./semantics.js";
 import type { ScopeInfo } from "../typeChecker/types.js";
 import { EDITOR_WALL_CLOCK_MS } from "../compiler/splice/runGenerator.js";
-import { prepareProgram, type PipelineDiagnostic } from "../compiler/prepareProgram.js";
+import {
+  isSpliceRefusal,
+  prepareProgram,
+  type PipelineDiagnostic,
+} from "../compiler/prepareProgram.js";
 import { repeatsDecoratorStage } from "../preprocessors/decoratorDesugar.js";
 import { ImportResolutionError } from "../importResolutionError.js";
 import { toTypeCheckError } from "../compiler/splice/report.js";
@@ -91,7 +95,8 @@ export function runDiagnostics(
 ): DiagnosticsResult {
   const source = doc.getText();
 
-  // Analysis-only path (the LSP never executes anything):
+  // Nothing here runs the program. The editor does run splice generators,
+  // which `agency mcp` turns off through its config (see lib/mcp/tools.ts).
   //  - `applyTemplate: false` keeps positions in the buffer's own coordinates.
   //  - `allowTestImports` honors `import test` so migrated test files keep full
   //    editor support instead of dying on a single 0:0 error.
@@ -104,6 +109,7 @@ export function runDiagnostics(
     applyTemplate: false,
     allowTestImports: true,
     keepGoing: true,
+    refuseSplices: false,
     spliceWallClockMs: EDITOR_WALL_CLOCK_MS,
     symbolTable,
   });
@@ -123,7 +129,11 @@ export function runDiagnostics(
   // offsets index straight into `source`. That is what the linter needs.
   const { program, info, parsed: lintProgram } = prepared;
 
-  const { errors, scopes, interruptEffectsByFunction } = typeCheck(program, config, info);
+  const checked = typeCheck(program, config, info);
+  const { scopes, interruptEffectsByFunction } = checked;
+  // Past a refused splice, every name it was going to generate would be
+  // reported as undefined. `agency tc` skips the check for the same reason.
+  const errors = prepared.diagnostics.some(isSpliceRefusal) ? [] : checked.errors;
 
   // The decorator stage already reported a decorator in the wrong shape, a
   // tag on a plain def, and a decorator missing its keyword; the checker's

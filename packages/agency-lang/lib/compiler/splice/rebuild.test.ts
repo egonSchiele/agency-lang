@@ -68,7 +68,7 @@ function writeGenerator(body: string): void {
 
 /** Expand the host file and return the generated function's body text. */
 function expandAndRead(hostPath: string): string {
-  const result = expandSplices(parse(HOST), hostPath, {});
+  const result = expandSplices(parse(HOST), hostPath, {}, { refuseSplices: false });
   if (!result.ok) {
     throw new Error(`expansion failed: ${result.diagnostic.diagnostic}`);
   }
@@ -121,7 +121,7 @@ describe("rebuilding a file with a splice", () => {
     const expand = (): string => {
       const parsed = parseAgency(source, {}, false, false);
       if (!parsed.success) throw new Error("parse failed");
-      const result = expandSplices(parsed.result, hostPath, {});
+      const result = expandSplices(parsed.result, hostPath, {}, { refuseSplices: false });
       if (!result.ok) throw new Error(`expansion failed: ${result.diagnostic.diagnostic}`);
       return JSON.stringify(result.value);
     };

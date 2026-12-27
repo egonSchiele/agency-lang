@@ -878,7 +878,7 @@ export const DIAGNOSTICS = {
     code: "AG8016",
     severity: "error",
     message:
-      "`{file}` contains a splice, and generator execution was declined for this check, so `{name}` was not run.",
+      "`{file}` contains a splice, and its generator `{name}` was not run, so the file was not fully checked.",
   },
   // Decorator forms of the call and return mismatches. A decorator tag lowers
   // to a call, so these sites are the ordinary ones (see mismatch.ts); the

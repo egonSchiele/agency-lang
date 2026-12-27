@@ -687,13 +687,13 @@ function parseFileOrExit(
 
 /** Expand compile-time splices, or stop the build. A splice that cannot
  *  expand leaves a program that cannot compile, so it exits the way a
- *  parse failure does. */
+ *  parse failure does. A build runs generators unless the config refuses. */
 function expandSplicesOrExit(
   program: AgencyProgram,
   absPath: string,
   config: AgencyConfig,
 ): AgencyProgram {
-  const expanded = expandSplices(program, absPath, config);
+  const expanded = expandSplices(program, absPath, config, { refuseSplices: false });
   if (!expanded.ok) {
     console.error(formatSpliceDiagnostic(expanded.diagnostic, absPath));
     process.exit(1);

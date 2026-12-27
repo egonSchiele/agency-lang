@@ -102,7 +102,7 @@ import { parseAgency } from "@/parser.js";
 import { parseTarget } from "@/agentTarget.js";
 import { TypescriptPreprocessor } from "@/preprocessors/typescriptPreprocessor.js";
 import { buildCompilationUnit } from "@/compilationUnit.js";
-import { describeDiagnostic, prepareProgram } from "@/compiler/prepareProgram.js";
+import { describeDiagnostic, isSpliceRefusal, prepareProgram } from "@/compiler/prepareProgram.js";
 import { repeatsDecoratorStage } from "@/preprocessors/decoratorDesugar.js";
 import { withSourcePath } from "@/compiler/typecheck.js";
 import { SymbolTable } from "@/symbolTable.js";
@@ -277,6 +277,12 @@ function parsePlatform(value: string): Platform {
 /** One spelling of `--refuse-splices` for every command that offers it. */
 const DESC_REFUSE_SPLICES =
   "Refuse to compile a file containing a compile-time splice `$( ... )`, instead of running its generator";
+
+/** What `typecheck` prints under a refused splice. It names no flag that
+ *  would run the generator: every built-in approval policy approves
+ *  `agency tc` with any arguments, so an agent could add one unasked. */
+const SPLICE_REFUSED_HINT =
+  'Type checking does not run splice generators. `agency compile` runs them, and it reports type errors when agency.json sets "typechecker": { "strict": true }.';
 
 function defaultResolveMcpCommand(): string[] {
   return ["agency", "mcp"];
@@ -2034,156 +2040,155 @@ export function createProgram(deps: CliDependencies = {}): Command {
     .description("Type check .agency file(s) (reads from stdin if no input)")
     .argument("[inputs...]", "Paths to .agency input files")
     .option("--strict", "Enable strict types (untyped variables are errors)")
-    .option("--refuse-splices", DESC_REFUSE_SPLICES)
+    // This command always refuses splices. The flag is still accepted so
+    // that scripts written when it was needed keep working.
+    .addOption(new Option("--refuse-splices", DESC_REFUSE_SPLICES).hideHelp())
     .option("--platform <platform>", DESC_PLATFORM, parsePlatform)
-    .action(
-      async (
-        inputs: string[],
-        opts: { strict?: boolean; refuseSplices?: boolean; platform?: Platform },
-      ) => {
-        // `strictTypes`, not `strict`: this command computes its own exit code
-        // and never reaches the compile-path gate, so `strict` would be inert
-        // here — and an inert setting that looks meaningful is a trap. Applied
-        // before runTypeCheck closes over `config`, since applyCliFlags copies.
-        const config = applyCliFlags(getConfig(), {
-          strictTypes: opts.strict,
-          refuseSplices: opts.refuseSplices,
-          platform: opts.platform,
-        });
-        let hasErrors = false;
-        // Files that reach the same bad import repeat its error.
-        const printed: string[] = [];
-        const reportOnce = (line: string): void => {
-          if (!printed.includes(line)) {
-            console.error(line);
-          }
-          printed.push(line);
-          hasErrors = true;
-        };
-        const runTypeCheck = (contents: string, filePath?: string, symbolTable?: SymbolTable) => {
-          // Stdin has no path, so it is checked at a temporary one. Its
-          // relative imports cannot resolve there; std:: imports can.
-          const absPath = filePath ? path.resolve(filePath) : undefined;
-          // `keepGoing`: a bad import is reported and the rest of the file is
-          // still checked. Nothing here runs the program, so `import test` is
-          // honored the way the editor honors it.
-          const { prepared, problems } = withSourcePath(contents, absPath, (sourcePath) => {
-            const prepared = prepareProgram(contents, sourcePath, config, {
-              symbolTable,
-              keepGoing: true,
-              allowTestImports: true,
-              // Nothing piped in can resolve `./helper.agency`, so reporting it
-              // would fail a file that passes when named on the command line.
-              ignoreRelativeImports: absPath === undefined,
-            });
-            // Stdin is checked at a temporary path. An import error carries
-            // that path, and it means nothing to the reader.
-            const problems = prepared.diagnostics
-              .map((found) => describeDiagnostic(found, absPath))
-              .map((line) => (absPath ? line : line.replaceAll(sourcePath, "<stdin>")));
-            return { prepared, problems };
+    .action(async (inputs: string[], opts: { strict?: boolean; platform?: Platform }) => {
+      // `strictTypes`, not `strict`: this command computes its own exit code
+      // and never reaches the compile-path gate, so `strict` would be inert
+      // here — and an inert setting that looks meaningful is a trap. Applied
+      // before runTypeCheck closes over `config`, since applyCliFlags copies.
+      const config = applyCliFlags(getConfig(), {
+        strictTypes: opts.strict,
+        platform: opts.platform,
+      });
+      let hasErrors = false;
+      // Files that reach the same bad import repeat its error.
+      const printed: string[] = [];
+      const reportOnce = (line: string): void => {
+        if (!printed.includes(line)) {
+          console.error(line);
+        }
+        printed.push(line);
+        hasErrors = true;
+      };
+      const runTypeCheck = (contents: string, filePath?: string, symbolTable?: SymbolTable) => {
+        // Stdin has no path, so it is checked at a temporary one. Its
+        // relative imports cannot resolve there; std:: imports can.
+        const absPath = filePath ? path.resolve(filePath) : undefined;
+        // `keepGoing`: a bad import is reported and the rest of the file is
+        // still checked. Nothing here runs the program, so `import test` is
+        // honored the way the editor honors it.
+        const { prepared, problems } = withSourcePath(contents, absPath, (sourcePath) => {
+          const prepared = prepareProgram(contents, sourcePath, config, {
+            symbolTable,
+            keepGoing: true,
+            allowTestImports: true,
+            // Nothing piped in can resolve `./helper.agency`, so reporting it
+            // would fail a file that passes when named on the command line.
+            ignoreRelativeImports: absPath === undefined,
           });
-          problems.forEach(reportOnce);
-          // Checking past a splice that did not expand would report every name
-          // it was going to generate as undefined.
-          const spliceFailed = prepared.diagnostics.some((found) => found.stage === "splice");
-          if (!prepared.ok || spliceFailed) {
-            return;
-          }
-          const { program: parsedProgram, info } = prepared;
-          // The decorator stage was reported above; the checker repeats its
-          // three decorator mistakes, and printing them again would be the
-          // same error twice.
-          const stageReported = prepared.diagnostics.some((found) => found.stage === "decorators");
-          const checked = typeCheck(parsedProgram, config, info).errors.filter(
-            (error) => !(stageReported && repeatsDecoratorStage(error.name)),
-          );
-          // Stdin was checked at a temporary path, which is gone by now, and
-          // which no relative import could ever resolve against. Reporting one
-          // would fail a file that passes when named on the command line.
-          const errors = absPath
-            ? checked
-            : checked
-                .filter(
-                  (error) =>
-                    typeof error.params.module !== "string" ||
-                    importKind(error.params.module) !== "local",
-                )
-                .map((error) => ({ ...error, file: undefined }));
-          if (errors.length > 0) {
-            console.error(formatErrors(errors));
-            const hint = formatDiagnosticsHint(errors);
-            if (hint) console.error(hint);
-            if (errors.some((e) => e.severity === "error")) {
-              hasErrors = true;
-            }
-          } else if (problems.length === 0) {
-            console.log("No type errors found.");
-          }
-        };
-        const sources = resolveInputSources(inputs);
-        if (sources === null) {
+          // Stdin is checked at a temporary path. An import error carries
+          // that path, and it means nothing to the reader.
+          const problems = prepared.diagnostics
+            .map((found) => describeDiagnostic(found, absPath))
+            .map((line) => (absPath ? line : line.replaceAll(sourcePath, "<stdin>")));
+          return { prepared, problems };
+        });
+        problems.forEach(reportOnce);
+        if (prepared.diagnostics.some(isSpliceRefusal) && config.refuseSplices !== true) {
+          reportOnce(SPLICE_REFUSED_HINT);
+        }
+        // Checking past a splice that did not expand would report every name
+        // it was going to generate as undefined.
+        const spliceFailed = prepared.diagnostics.some((found) => found.stage === "splice");
+        if (!prepared.ok || spliceFailed) {
           return;
         }
-        // Build one SymbolTable seeded from EVERY file source, not just the
-        // first. `SymbolTable.build` accepts an array of entrypoints and crawls
-        // reachable files (imports + stdlib) from each, deduping via its visited
-        // set. Seeding from only the first file leaves files whose imports are
-        // unreachable from it unable to resolve those imports: the imported
-        // functions/types become `any` (unresolved agency imports are fail-open),
-        // so real cross-file type errors are SILENTLY MISSED, and interrupt-effect
-        // metadata is dropped. Seeding from every file makes typechecking of the
-        // whole directory complete. The symbol table stays file-keyed, so adding
-        // more entrypoints never merges or pollutes across files.
-        const filePaths = sources.filter((s) => s.kind === "file").map((s) => path.resolve(s.path));
-        // A bad import (a re-export of a name the source lacks, an uninstalled
-        // pkg::) is a user error: print its message once, not a stack trace.
-        const reportImportError = (error: unknown, file?: string): void => {
-          if (!(error instanceof ImportResolutionError)) throw error;
-          reportOnce(formatImportResolutionError(error, file));
-        };
-        // One shared table for every file. When an input file's own imports
-        // break the build, that file is reported and dropped, and the table is
-        // rebuilt for the rest. When the bad import is in a file the inputs only
-        // reach through imports, the shared build cannot succeed, so each file
-        // builds its own table; the ones that reach the bad file repeat the
-        // same error, which is printed once.
-        const dropped: string[] = [];
-        let remaining = filePaths;
-        let sharedTable: SymbolTable | undefined;
-        while (remaining.length > 0 && sharedTable === undefined) {
-          try {
-            sharedTable = SymbolTable.build(remaining, config);
-          } catch (error) {
-            reportImportError(error);
-            const bad = (error as ImportResolutionError).file;
-            if (bad === undefined || !remaining.includes(bad)) {
-              break;
-            }
-            dropped.push(bad);
-            remaining = remaining.filter((file) => file !== bad);
+        const { program: parsedProgram, info } = prepared;
+        // The decorator stage was reported above; the checker repeats its
+        // three decorator mistakes, and printing them again would be the
+        // same error twice.
+        const stageReported = prepared.diagnostics.some((found) => found.stage === "decorators");
+        const checked = typeCheck(parsedProgram, config, info).errors.filter(
+          (error) => !(stageReported && repeatsDecoratorStage(error.name)),
+        );
+        // Stdin was checked at a temporary path, which is gone by now, and
+        // which no relative import could ever resolve against. Reporting one
+        // would fail a file that passes when named on the command line.
+        const errors = absPath
+          ? checked
+          : checked
+              .filter(
+                (error) =>
+                  typeof error.params.module !== "string" ||
+                  importKind(error.params.module) !== "local",
+              )
+              .map((error) => ({ ...error, file: undefined }));
+        if (errors.length > 0) {
+          console.error(formatErrors(errors));
+          const hint = formatDiagnosticsHint(errors);
+          if (hint) console.error(hint);
+          if (errors.some((e) => e.severity === "error")) {
+            hasErrors = true;
           }
+        } else if (problems.length === 0) {
+          console.log("No type errors found.");
         }
-        for (const src of sources) {
-          if (src.kind === "stdin") {
-            runTypeCheck(await readSource(src));
-            continue;
+      };
+      const sources = resolveInputSources(inputs);
+      if (sources === null) {
+        return;
+      }
+      // Build one SymbolTable seeded from EVERY file source, not just the
+      // first. `SymbolTable.build` accepts an array of entrypoints and crawls
+      // reachable files (imports + stdlib) from each, deduping via its visited
+      // set. Seeding from only the first file leaves files whose imports are
+      // unreachable from it unable to resolve those imports: the imported
+      // functions/types become `any` (unresolved agency imports are fail-open),
+      // so real cross-file type errors are SILENTLY MISSED, and interrupt-effect
+      // metadata is dropped. Seeding from every file makes typechecking of the
+      // whole directory complete. The symbol table stays file-keyed, so adding
+      // more entrypoints never merges or pollutes across files.
+      const filePaths = sources.filter((s) => s.kind === "file").map((s) => path.resolve(s.path));
+      // A bad import (a re-export of a name the source lacks, an uninstalled
+      // pkg::) is a user error: print its message once, not a stack trace.
+      const reportImportError = (error: unknown, file?: string): void => {
+        if (!(error instanceof ImportResolutionError)) throw error;
+        reportOnce(formatImportResolutionError(error, file));
+      };
+      // One shared table for every file. When an input file's own imports
+      // break the build, that file is reported and dropped, and the table is
+      // rebuilt for the rest. When the bad import is in a file the inputs only
+      // reach through imports, the shared build cannot succeed, so each file
+      // builds its own table; the ones that reach the bad file repeat the
+      // same error, which is printed once.
+      const dropped: string[] = [];
+      let remaining = filePaths;
+      let sharedTable: SymbolTable | undefined;
+      while (remaining.length > 0 && sharedTable === undefined) {
+        try {
+          sharedTable = SymbolTable.build(remaining, config);
+        } catch (error) {
+          reportImportError(error);
+          const bad = (error as ImportResolutionError).file;
+          if (bad === undefined || !remaining.includes(bad)) {
+            break;
           }
-          const filePath = path.resolve(src.path);
-          if (dropped.includes(filePath)) {
-            continue;
-          }
-          const contents = await readSource(src);
-          try {
-            const table = sharedTable ?? SymbolTable.build([filePath], config);
-            runTypeCheck(contents, src.path, table);
-          } catch (error) {
-            reportImportError(error, src.path);
-          }
+          dropped.push(bad);
+          remaining = remaining.filter((file) => file !== bad);
         }
-        if (hasErrors) process.exit(1);
-      },
-    );
+      }
+      for (const src of sources) {
+        if (src.kind === "stdin") {
+          runTypeCheck(await readSource(src));
+          continue;
+        }
+        const filePath = path.resolve(src.path);
+        if (dropped.includes(filePath)) {
+          continue;
+        }
+        const contents = await readSource(src);
+        try {
+          const table = sharedTable ?? SymbolTable.build([filePath], config);
+          runTypeCheck(contents, src.path, table);
+        } catch (error) {
+          reportImportError(error, src.path);
+        }
+      }
+      if (hasErrors) process.exit(1);
+    });
 
   program
     .command("explain")

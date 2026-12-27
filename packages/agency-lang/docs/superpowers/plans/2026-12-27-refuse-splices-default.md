@@ -120,7 +120,7 @@ These fail on main:
 These pass on main and catch a build or an editor that loses its opt-in, or advice that stops being true:
 
 - `compileSource` still expands. `tests/agency/splices` compiles through `BuildSession`, so it does not cover this.
-- `runDiagnostics` still expands with an empty config.
+- `runDiagnostics` does not refuse with an empty config. The test uses a generator that is turned away for importing JavaScript, so nothing runs and the editor's 3-second limit cannot make it flaky.
 - `agency compile` with `typechecker.strict` accepts a splice file with an untyped variable, and reports a type error that involves a generated type (`cli-main`).
 
 One PR, based on main.

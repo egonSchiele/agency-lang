@@ -48,9 +48,14 @@ import type { SpliceDiagnostic, SpliceResult } from "../compiler/splice/types.js
 /** Files currently being expanded, for the re-entry guard below. */
 const inProgress: Record<string, true> = Object.create(null);
 
-/** Per-call overrides. Only the editor sets these, to keep a runaway
- *  generator from freezing a single-threaded language server. */
 export type ExpandOptions = {
+  /** Refuse a splice instead of running its generator. Default true, so a
+   *  caller that only reads or checks code never executes it. A caller that
+   *  builds code in order to run it passes false, and then the
+   *  `refuseSplices` config setting decides. */
+  refuseSplices?: boolean;
+  /** Only the editor sets this, to keep a runaway generator from freezing a
+   *  single-threaded language server. */
   wallClockMs?: number;
   /** The caller's symbol table, so the effect check does not crawl and parse
    *  every reachable file again at each splice site. Callers that have one
@@ -91,7 +96,8 @@ export function expandSplices(
   // an unrelated import problem (AG8005) in preference to this refusal.
   // `calleeName` reads the callee straight off the syntax, so the message
   // still names the generator without opening its file.
-  if (config.refuseSplices === true) {
+  const refuse = (options.refuseSplices ?? true) || config.refuseSplices === true;
+  if (refuse) {
     const splice = splices[0];
     return {
       ok: false,

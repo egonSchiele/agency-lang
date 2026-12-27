@@ -11,7 +11,7 @@ In order:
 1. **Parse** the text.
 2. **Vet** the program as written, if the caller passed a `vet` function.
 3. **Build the symbol table**, unless the caller passed one.
-4. **Expand splices.** A generator returns declarations, and they have to be in the program before anything looks names up in it.
+4. **Expand splices**, or refuse them, which is the default (see `refuseSplices` below). A generator returns declarations, and they have to be in the program before anything looks names up in it.
 5. **Vet again.** A generator can emit import lines of its own, and those never went through step 2.
 6. **Add the prelude import**, only when the text was parsed without the template (see `applyTemplate` below), and never for `index.agency` or `array.agency`, the two stdlib files the build itself leaves un-templated. They declare the very names the prelude imports.
 7. **Prune shadowed prelude names.** A file may declare its own `map`. The build drops `map` from the prelude import, so the checker must do the same or it reports a clash the build has already settled.
@@ -30,6 +30,7 @@ Each option is a difference between callers that someone chose. If a caller need
 | `applyTemplate: !isNonTemplatedStdlib(path)` | `agency interrupts` | It checks every file in the closure, including the stdlib files that are parsed without the template. |
 | `allowTestImports: true` | the editor, `agency tc`, `agency interrupts` | They never run the program, so honoring `import test` is safe and keeps test files checkable. Anything that compiles code to run it leaves this false. |
 | `keepGoing: true` | the editor, `agency tc`, `agency interrupts`, `typeCheckSource` | Report a broken splice or import and check the rest of the file. A build stops at the first one. |
+| `refuseSplices: false` | `compileSource`, `runDiagnostics` | Refusing is the default, so a caller that only checks code never runs a generator. A build has to run them. `runDiagnostics` serves the editor, which runs them, and `agency mcp`, which refuses through its config. With `false`, the `refuseSplices` config setting decides. |
 | `spliceWallClockMs` | the editor | A runaway generator must not freeze a single-threaded language server. |
 | `symbolTable` | anyone who already has one | `agency tc` shares one table across every input file. |
 | `vet` | `compileSource` | The import policy. It refuses disallowed source before any generator runs. |

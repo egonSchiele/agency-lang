@@ -171,6 +171,8 @@ export function compileSource(source: string, config: CompileSourceOptions): Com
     const policy = config.imports;
     const prepared = prepareProgram(compiledSource, syntheticPath, config, {
       vet: policy ? (program) => importPolicyViolations(program, policy) : undefined,
+      // This is a build, so it runs generators unless the config refuses.
+      refuseSplices: false,
     });
     if (!prepared.ok) {
       throwImportFailures(prepared.diagnostics);

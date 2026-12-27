@@ -21,6 +21,10 @@ language. For anything it does not cover, read the bundled docs.
 
 - Typecheck every Agency file you write or change.
 - Fix the cause of each error. Do not "fix" an error by deleting a test. If you cannot fix an issue, tell the user and explain why.
+- AG8016 means the file has a splice and was not checked. It is not an
+  error to fix, so leave the splice in place. To confirm that the file
+  compiles, use the shell and the project's own Agency, such as
+  `pnpm exec agency compile foo.agency`, which runs the splice's generator.
 - Agency tests are `.test.json` files, and `testFile` runs them. Save
   the source files first, because it compiles them from disk.
 - When the project has its own Agency (`node_modules/agency-lang`), check

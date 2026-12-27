@@ -94,9 +94,9 @@ export interface AgencyConfig {
    * someone inspecting a freshly cloned repository, say.
    *
    * The refusal names the file and the generator, so you can decide whether
-   * to compile again without it. Off by default; sandboxed compilation
-   * (`compileSandboxed`) refuses splices unconditionally and does not need
-   * it.
+   * to compile again without it. Off by default. It matters to builds and
+   * to the editor: commands that only check code refuse splices whatever
+   * this says, and so does sandboxed compilation (`compileSandboxed`).
    */
   refuseSplices?: boolean;
   /**
@@ -945,7 +945,8 @@ export type CliFlags = {
  *                      setting is a trap. Same flag name, narrower meaning,
  *                      which is why it is a separate field, not a branch.
  *   --refuse-splices → refuseSplices=true (refuse to compile a file with a
- *                      splice rather than running its generator)
+ *                      splice rather than running its generator). `typecheck`
+ *                      always refuses, so it ignores the flag.
  *   --platform <p>   → platform=<p>: check the program against that
  *                      platform's capabilities
  *   --model <m>      → client.defaultModel=<m> and client.defaultProvider

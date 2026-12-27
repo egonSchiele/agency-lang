@@ -15,6 +15,7 @@ import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import { safeDeleteDirectoryWithin } from "../../../dist/lib/utils.js";
+import { runInjected } from "./injected.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, "../../../dist/scripts/agency.js");
@@ -435,6 +436,9 @@ const linkedOutputs = {
   testResult: throughLink("program.evaluate.json", TEST_PROGRAM),
 };
 
+// JavaScript carried by a test file, a file name, or an import path.
+const injected = runInjected(agency);
+
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -535,6 +539,7 @@ writeFileSync(
         helperWritten,
       },
       plantedCoverage: { exitCode: plantedCoverage.exitCode, loaded: plantedCoverage.loaded },
+      injected,
     },
     null,
     2,

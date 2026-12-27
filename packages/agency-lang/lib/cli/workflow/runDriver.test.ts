@@ -35,7 +35,7 @@ describe("runDriver", () => {
     };
     expect(await runDriver(call(), run)).toEqual({ ok: true, data: { answer: 1 } });
     expect(received[0].nodeName).toBe("wfCheckNode");
-    expect(received[0].argsString).toBe(`"addOne", ${JSON.stringify(dir)}`);
+    expect(received[0].args).toEqual(["addOne", dir]);
     expect(received[0].config.refuseSplices).toBe(true);
     expect(leftovers()).toEqual([]);
   });

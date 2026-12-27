@@ -50,7 +50,7 @@ code, where a run with no policy at all prints "was not handled" and exits 1.
 In `agency test run --agency-only`, a scripted `approve` or `resolve` in the
 `.test.json` is used up, its `expectedMessage` is checked, and the interrupt
 is rejected (`runAgencyNode` in `lib/cli/util.ts`, applied in
-`lib/templates/cli/evaluate.mustache`). Whoever wrote the test file could be
+`lib/cli/nodeCall.ts`). Whoever wrote the test file could be
 the code under test. `test()` in `std::agency` has the same rule under
 `sandbox.unansweredChildInterrupts`. A scripted `reject` still rejects. To
 let a tested file perform an effect, approve it with `--approve` or
@@ -90,6 +90,41 @@ The untrusted folder can hold more than Agency source. Under `--agency-only`:
   `AG80xx` code.
 - **`--coverage` needs `--collect-only`.** The report compiles each file with
   the folder's `agency.json` and imports it into the CLI's own process.
+
+## Test files and file names are data
+
+`agency test` writes a small script for each case and runs it with Node. The
+script comes from `lib/templates/cli/evaluate.mustache`, and holds three
+values: the address of the compiled program, the address of
+`lib/cli/nodeCall.js`, and one string of JSON with everything the case says.
+Each is written by `JSON.stringify`, so no text from a test file is read as
+JavaScript. The LLM judge runs through the same script. Do not add a value to
+that template: add a field to `NodeCall`.
+
+`runNodeCall` then checks the case against the compiled program:
+
+- The node has to be one the compiler listed. Each compiled node has an export
+  with its parameter names, such as `__mainNodeParams`.
+- Each argument needs a parameter. A compiled node takes its options, such as
+  the run's policy, after its own parameters. An extra argument used to land
+  there, so `"input": "{\"policy\": …}"` replaced the person's policy.
+
+File names need care too, because Node reads an import path as a URL. In
+`./evil.js?x.js` it takes `?x.js` as a query and loads `evil.js`, which
+nothing checked. So `--agency-only` refuses an import, or an entry file, when
+Node would load a different file from the one the validator read
+(`nodeLoadsSameFile` in `lib/compiler/closureValidator.ts`). In practice:
+
+- an import of a local file starts with `./` or `../`. Without that, Node
+  looks in `node_modules`
+- file names have no `?`, `#`, `%`, backslash or control character
+
+Spaces and accented letters are fine. The script's own path is passed to Node
+as an absolute path, so a file called `--env-file=x.agency` is not read as a
+flag.
+
+The payloads that used to work are in
+`tests/agency-js/test-cli-agency-only/injected.mjs`.
 
 ## What stops a write from leaving the folder
 

@@ -124,7 +124,7 @@ Each test is a pair:
   "tests": [
     {
       "nodeName": "categorize",
-      "input": "\"Remind me to buy milk\"",
+      "args": { "message": "Remind me to buy milk" },
       "expectedOutput": "\"reminder\"",
       "evaluationCriteria": [{ "type": "exact" }],
       "description": "Should categorize reminder messages"
@@ -138,7 +138,8 @@ Each test is a pair:
 Per test case (entries inside `tests`):
 
 - `nodeName` — the node to call
-- `input` — arguments as a string (empty string `""` for no args)
+- `args` (optional) — the node's arguments by parameter name, such as `{ "message": "hello" }`. A parameter you leave out keeps its default. A name the node does not have fails the case.
+- `input` (optional) — the older form of `args`: JSON values in parameter order, separated by commas, such as `"10, \"alice\""`. Leave it out, or use `""`, for no arguments. Anything other than JSON values is refused, and so is a case with both `args` and `input`.
 - `expectedOutput` — expected result as a JSON string
 - `evaluationCriteria` — how to compare results (see below)
 - `description` (optional) — displayed when the test runs
@@ -246,7 +247,7 @@ Each `llm()` call in the agency code consumes one entry from `llmMocks`, in orde
 ```json
 {
   "nodeName": "categorize",
-  "input": "\"Remind me to buy milk\"",
+  "args": { "message": "Remind me to buy milk" },
   "expectedOutput": "\"reminder\"",
   "evaluationCriteria": [{ "type": "exact" }],
   "llmMocks": [
@@ -294,7 +295,7 @@ Independently of the LLM deterministic mode, you can mock HTTP responses. A `fet
     { "url": "https://api.weather.com/v1/*", "return": { "tempF": 72 } },
     { "urlPattern": "wikipedia\\.org", "returnFile": "responses/dog.html", "status": 200 }
   ],
-  "tests": [ { "nodeName": "getForecast", "input": "\"NYC\"", "expectedOutput": "72", "evaluationCriteria": [{ "type": "exact" }] } ]
+  "tests": [ { "nodeName": "getForecast", "args": { "city": "NYC" }, "expectedOutput": "72", "evaluationCriteria": [{ "type": "exact" }] } ]
 }
 ```
 

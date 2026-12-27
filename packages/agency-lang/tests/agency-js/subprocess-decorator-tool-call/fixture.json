@@ -1,0 +1,6 @@
+{
+  "reply": "done",
+  "outsideTool": [false, false],
+  "insideTool": [true, true],
+  "questions": ["Look it up again?", "Look it up again?"]
+}

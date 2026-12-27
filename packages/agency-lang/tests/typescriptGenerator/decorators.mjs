@@ -608,7 +608,7 @@ __stack.locals.__call_0 = {
             "x": __stack.args.x
           },
           "id": "decorators.agency:plainTwin",
-          "inToolCall": __run.toolInvocationStack !== undefined
+          "inToolCall": __run.ctx.hasToolContext(__run)
         };
       });
       await runner.step(2, __run, async (runner, __run) => {
@@ -942,7 +942,7 @@ __stack.locals.__call_0 = {
             "maxCost": __stack.args.maxCost
           },
           "id": "decorators.agency:researcher",
-          "inToolCall": __run.toolInvocationStack !== undefined
+          "inToolCall": __run.ctx.hasToolContext(__run)
         };
       });
       await runner.step(2, __run, async (runner, __run) => {
@@ -1243,7 +1243,7 @@ __stack.locals.__call_0 = {
             "a": __stack.args.a
           },
           "id": "decorators.agency:positionalAndNamed",
-          "inToolCall": __run.toolInvocationStack !== undefined
+          "inToolCall": __run.ctx.hasToolContext(__run)
         };
       });
       await runner.step(2, __run, async (runner, __run) => {

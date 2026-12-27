@@ -1,0 +1,39 @@
+import { now } from "std::date"
+
+// The guard's limit passes while a callback runs. The callback stops, and so
+// must the block: the guard reports its trip once, so a trip lost in the
+// callback would let the block run to its end. Each loop runs far longer
+// than the guard allows and ends by itself.
+
+def spin(): number {
+  const started = now()
+  let rounds = 0
+  while (now() - started < 3000) {
+    rounds += 1
+  }
+  return rounds
+}
+
+def quick(): string {
+  return "quick"
+}
+
+node main() {
+  callback("onFunctionStart") as data {
+    if (data.functionName == "quick") {
+      spin()
+    }
+  }
+  handle {
+    const report = guard(time: 300ms, label: "report") {
+      quick()
+      return "the block ran on"
+    }
+    if (isFailure(report)) {
+      return report.data.type
+    }
+    return report.value
+  } with (e) {
+    return reject()
+  }
+}

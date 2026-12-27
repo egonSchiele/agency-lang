@@ -10,6 +10,7 @@ import {
   executeNode,
   executeNodeAsync,
   InterruptHandler,
+  jsonOrString,
   pickANode,
   promptForArgs,
   promptForTarget,
@@ -35,6 +36,8 @@ import { resolveFetchMocks, writeFetchMocksTempFile } from "./fetchMockResolve.j
 import { checkCapabilityLog } from "./capabilityCheck.js";
 import { CAPABILITY_LOG_SETTING, parseCapabilityLog } from "../runtime/capabilityLog.js";
 import {
+  caseArgs,
+  caseArgsText,
   parseTestFileFull,
   resolveSourceFile,
   type FullTestCase,
@@ -188,7 +191,7 @@ function readFile(filename: string): string {
 function writeTestCase(
   agencyFilename: string,
   nodeName: string,
-  input: string,
+  args: Record<string, unknown>,
   expectedOutput: string,
   evaluationCriteria: Criteria[],
   interruptHandlers?: InterruptHandler[],
@@ -202,7 +205,7 @@ function writeTestCase(
   }
   const testCase: TestCase = {
     nodeName,
-    input,
+    ...(Object.keys(args).length > 0 ? { args } : {}),
     expectedOutput,
     evaluationCriteria,
   };
@@ -257,15 +260,14 @@ export async function fixtures(config: AgencyConfig, target?: string) {
 
   // Find the selected node and prompt for args
   const selectedNode = nodes.find((n) => n.nodeName === nodeName)!;
-  const { hasArgs, argsString } = await promptForArgs(selectedNode);
+  const args = await promptForArgs(selectedNode);
 
   console.log("Running program from entrypoint", nodeName);
   let json = executeNode({
     config,
     agencyFile: filename,
     nodeName,
-    hasArgs,
-    argsString,
+    args,
     allowTestImports: true,
   });
 
@@ -312,11 +314,7 @@ export async function fixtures(config: AgencyConfig, target?: string) {
         console.log("Interrupt handling cancelled.");
         return;
       }
-      try {
-        handler.resolvedValue = JSON.parse(resolveResponse.value);
-      } catch {
-        handler.resolvedValue = resolveResponse.value;
-      }
+      handler.resolvedValue = jsonOrString(resolveResponse.value);
     }
 
     interruptHandlers.push(handler);
@@ -326,8 +324,7 @@ export async function fixtures(config: AgencyConfig, target?: string) {
       config,
       agencyFile: filename,
       nodeName,
-      hasArgs,
-      argsString,
+      args,
       allowTestImports: true,
       interruptHandlers,
     });
@@ -403,11 +400,10 @@ export async function fixtures(config: AgencyConfig, target?: string) {
     ];
   }
 
-  const inputStr = hasArgs ? argsString : "";
   const testFilePath = writeTestCase(
     filename,
     nodeName,
-    inputStr,
+    args,
     expectedOutput,
     criteria,
     interruptHandlers.length > 0 ? interruptHandlers : undefined,
@@ -540,7 +536,6 @@ async function runSingleTest(
   log: Logger,
   options: TestRunOptions,
 ): Promise<CaseOutcome> {
-  const hasArgs = testCase.input !== undefined && testCase.input !== "";
   const relativeSourceFilePath = sourceFilePath;
   const capabilityLog = options.checkCapabilities ? newCapabilityLogFile() : null;
   try {
@@ -559,8 +554,7 @@ async function runSingleTest(
         config,
         agencyFile: relativeSourceFilePath,
         nodeName: testCase.nodeName,
-        hasArgs,
-        argsString: testCase.input ?? "",
+        args: caseArgs(testCase),
         allowTestImports: true,
         sandboxAgentHome: true,
         // The precompile pass in test() already compiled this source (with
@@ -601,7 +595,7 @@ async function runSingleTest(
 
     let testPassed = true;
     const feedback: string[] = [];
-    const baseName = relativeSourceFilePath.replace(".agency", "");
+    const baseName = relativeSourceFilePath.replace(/\.agency$/, "");
     if (capabilityLog) {
       const { uncovered, outside } = checkCapabilityLog(
         parseCapabilityLog(readCapabilityLog(capabilityLog)),
@@ -1097,7 +1091,7 @@ async function runCases(args: {
   const describeCase = (c: TestCase): Pick<TestCaseReport, "node" | "description" | "input"> => ({
     node: c.nodeName,
     ...(c.description === undefined ? {} : { description: c.description }),
-    ...(c.input === undefined || c.input === "" ? {} : { input: c.input }),
+    ...(caseArgsText(c) === "" ? {} : { input: caseArgsText(c) }),
   });
 
   let i = 0;
@@ -1115,7 +1109,7 @@ async function runCases(args: {
       : "";
     const testNum = color.cyan(`Test ${i + 1}/${total}:`);
     log(
-      `\n${testNum} node=${testCase.nodeName} input=${testCase.input || "(none)"}${interruptInfo}`,
+      `\n${testNum} node=${testCase.nodeName} input=${caseArgsText(testCase) || "(none)"}${interruptInfo}`,
     );
     if (testCase.description) {
       log(color.cyan("Description:", testCase.description) + "\n");

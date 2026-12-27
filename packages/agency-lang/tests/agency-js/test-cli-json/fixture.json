@@ -49,6 +49,22 @@
     "filesFailed": 1,
     "passed": 1
   },
+  "badInput": {
+    "exitCode": 1,
+    "stdoutLines": 1,
+    "fileStatuses": ["error", "ran"],
+    "badCases": [],
+    "filesFailed": 1,
+    "passed": 1
+  },
+  "badInputAgencyOnly": {
+    "exitCode": 1,
+    "stdoutLines": 1,
+    "fileStatuses": ["error", "ran"],
+    "badCases": [],
+    "filesFailed": 1,
+    "passed": 1
+  },
   "verbose": {
     "stdoutLines": 1,
     "passed": 1

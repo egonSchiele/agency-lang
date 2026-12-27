@@ -1,7 +1,7 @@
 // `agency test --json`: stdout is exactly one parseable document; every
 // human line (including the shard line and the summary) is on stderr.
 // Also pins the edges of that contract: a file that does not compile, or
-// whose agency.json is malformed, is an entry in the document and the other
+// whose agency.json or `input` is malformed, is an entry in the document and the other
 // files still run, with and without --agency-only; a verbose config prints
 // nothing on stdout; and --coverage is refused alongside --json.
 import { execFileSync, spawn } from "child_process";
@@ -88,6 +88,8 @@ const configured = resolve(here, "configured");
 let badConfig;
 let badConfigAgencyOnly;
 let verbose;
+let badInput;
+let badInputAgencyOnly;
 try {
   mkdirSync(configured, { recursive: true });
   copyFileSync(resolve(here, "two.agency"), resolve(configured, "two.agency"));
@@ -97,6 +99,23 @@ try {
   badConfigAgencyOnly = badAndGood(["--agency-only", "configured/two.test.json", "two.test.json"]);
   writeFileSync(resolve(configured, "agency.json"), '{"verbose": true}');
   verbose = summarize(agencyTest(["configured/two.test.json"]));
+  // A test file the runner refuses to load: its `input` is not JSON values.
+  writeFileSync(
+    resolve(configured, "input.test.json"),
+    JSON.stringify({
+      sourceFile: "two.agency",
+      tests: [
+        {
+          nodeName: "main",
+          input: "(1, 2",
+          expectedOutput: "1",
+          evaluationCriteria: [{ type: "exact" }],
+        },
+      ],
+    }),
+  );
+  badInput = badAndGood(["configured/input.test.json", "two.test.json"]);
+  badInputAgencyOnly = badAndGood(["--agency-only", "configured/input.test.json", "two.test.json"]);
 } finally {
   safeDeleteDirectoryWithin(here, configured);
 }
@@ -152,6 +171,8 @@ writeFileSync(
       ranOldOutput,
       badConfig,
       badConfigAgencyOnly,
+      badInput,
+      badInputAgencyOnly,
       verbose: { stdoutLines: verbose.lines.length, passed: verbose.doc?.passed ?? null },
       withCoverage: {
         exitCode: withCoverage.exitCode,

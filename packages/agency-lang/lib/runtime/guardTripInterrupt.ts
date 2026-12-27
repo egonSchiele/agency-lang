@@ -339,7 +339,8 @@ export function throwRetryForResumableTrip(
  *  at step entry (before shouldSkip's consuming walk) when
  *  `stack.firstRaisableTrip()` found an over-budget armed guard —
  *  PR 3's time trips, which unlike cost trips become detectable at
- *  arbitrary step boundaries. Approve applies and execution continues
+ *  arbitrary step boundaries. A root budget's trip throws from here with
+ *  no question. Approve applies and execution continues
  *  into the step; reject throws the trip (identical unwind to the old
  *  shouldSkip throw); unanswered checkpoints at THIS step and halts the
  *  runner (the agency.interrupt dance — the caller returns without

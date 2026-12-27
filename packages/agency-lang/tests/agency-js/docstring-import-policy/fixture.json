@@ -1,0 +1,11 @@
+{
+  "noPolicy": { "exitCode": 0, "written": true, "topLevelRuns": 1 },
+  "runRejects": { "exitCode": 0, "written": false, "topLevelRuns": 1 },
+  "runAgencyOnly": { "exitCode": 0, "written": false, "topLevelRuns": 1 },
+  "inImportedFile": { "exitCode": 0, "written": false, "topLevelRuns": 1 },
+  "inNodeDocstring": { "exitCode": 0, "written": false, "topLevelRuns": 1 },
+  "testAgencyOnly": { "exitCode": 0, "written": false },
+  "served": { "written": false, "topLevelRuns": 0, "listedTools": true },
+  "staticNoPolicy": { "written": true, "approved": true },
+  "staticRejected": { "written": false, "refused": true }
+}

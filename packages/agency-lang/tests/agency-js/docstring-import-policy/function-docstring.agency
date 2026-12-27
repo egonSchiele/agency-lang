@@ -1,0 +1,16 @@
+// The docstring's `${label}` makes this file run its top-level code once
+// while it loads, before the run's policy exists. That pass must not be able
+// to write, print, or call anything.
+const label = "v1"
+
+print("top level ran")
+write("written.txt", "top level") with approve
+
+export def greet(name: string): string {
+  """Greets someone, ${label}."""
+  return "hello ${name}"
+}
+
+export node main(): string {
+  return greet("Ada")
+}

@@ -35,7 +35,7 @@ Otherwise more text follows on the same line, and there are two cases.
 
 `textAfterStatementMessage` picks the message for case 1. The general one, `TEXT_AFTER_STATEMENT_MESSAGE`, tells the author to add a `;`. Two mistakes get their own, because a `;` would not help:
 
-- **`with` after a statement that cannot take it** (`WITH_NOT_ALLOWED_HERE_MESSAGE`). `foo() with myHandler` and `match(x) { ... } with approve` both used to run with no handler: the words after the statement were read as bare names. The message says what `with` accepts and shows the `handle` block.
+- **`with` after a statement that cannot take it** (`WITH_NOT_ALLOWED_HERE_MESSAGE`). `foo() with myHandler` and `match(x) { ... } with approve` both used to run with no handler: the words after the statement were read as bare names. The message says what `with` accepts and shows the `handle` block. `foo() with (first, second)` gets this message too, although `with (first, second)` does not read as statements.
 - **A bare name before a statement** (`NAME_BEFORE_STATEMENT_MESSAGE`). In `global let x = 1` the author meant `global` as a keyword. The message names the word.
 
 ## What it does not catch

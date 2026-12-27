@@ -8,12 +8,19 @@ import {
   withRun,
   runInBootstrapFrame,
   runInTestContext,
+  runWhileModuleLoads,
   withCallsite,
+  withChildRun,
   withPushedHandler,
   lineageOf,
+  type Run,
 } from "./asyncContext.js";
+import { __call } from "./call.js";
+import { interruptWithHandlers } from "./interrupts.js";
+import { __awaitGlobalsInit, __awaitStaticInit } from "./crossModuleInitRegistry.js";
 import { BootstrapThreadStore } from "./state/bootstrapThreadStore.js";
 import { RuntimeContext } from "./state/context.js";
+import * as compiledFileApi from "./index.js";
 import { StateStack } from "./state/stateStack.js";
 import { ThreadStore } from "./state/threadStore.js";
 
@@ -195,6 +202,52 @@ describe("runInBootstrapFrame", () => {
     const seed = makeStore();
     const out = await runInBootstrapFrame(seed.ctx, async () => 42);
     expect(out).toBe(42);
+  });
+});
+
+describe("runWhileModuleLoads", () => {
+  // Each line is something generated top-level code can start.
+  const attempts: Record<string, (run: Run, started: () => void) => Promise<unknown>> = {
+    "a call": (run, started) => __call(run, started, { type: "positional", args: [] }),
+    "an interrupt": (run) => interruptWithHandlers(run, "std::write", "Write?", {}, "std::index"),
+    "a child run": async (run, started) => withChildRun(run, {}, "its call", started),
+    "an imported file's globals": (run) => __awaitGlobalsInit("other.agency", run),
+    "an imported file's statics": (run) => __awaitStaticInit("other.agency", run),
+  };
+
+  for (const [name, attempt] of Object.entries(attempts)) {
+    it(`stops at ${name}, keeping what ran before it`, async () => {
+      const seed = makeStore();
+      const seen: string[] = [];
+      // An approving handler, as a top-level `with approve` registers.
+      seed.ctx.pushHandler(
+        async () => {
+          seen.push("asked a handler");
+          return { type: "approve" };
+        },
+        [],
+        null,
+      );
+      await runWhileModuleLoads(seed.ctx, async (run) => {
+        run.globals.set("a.agency", "label", "v1");
+        await attempt(run, () => seen.push("started"));
+        seen.push("went on");
+      });
+      expect(seen).toEqual([]);
+      expect(seed.ctx.globals.get("a.agency", "label")).toBe("v1");
+    });
+  }
+
+  it("passes on an error of the program's own", async () => {
+    const seed = makeStore();
+    const failing = runWhileModuleLoads(seed.ctx, async () => {
+      throw new Error("bad config");
+    });
+    await expect(failing).rejects.toThrow("bad config");
+  });
+
+  it("is what compiled files get under the name runInBootstrapFrame", () => {
+    expect(compiledFileApi.runInBootstrapFrame).toBe(runWhileModuleLoads);
   });
 });
 

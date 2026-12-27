@@ -42,6 +42,79 @@ node main() {
 }
 `;
 
+// The time is spent in statements, with nothing that waits, so the limit's
+// timer never gets to run. The user's guard has plenty of budget, and the
+// handler approves everything: neither may let the run past --max-time. Every
+// loop here ends by itself after 5 seconds, so a broken limit fails the test
+// and does not hang it.
+const BUSY_LOOP = `
+import { now } from "std::date"
+
+def spin(): number {
+  const started = now()
+  let rounds = 0
+  while (now() - started < 5000) {
+    rounds += 1
+  }
+  return rounds
+}
+
+node main() {
+  handle {
+    const inner = guard(time: 60s) {
+      return spin()
+    }
+    print("LOOP_ENDED")
+  } with approve
+}
+`;
+
+// A fork branch holds its own copy of the limit.
+const BUSY_BRANCHES = `
+import { now } from "std::date"
+
+node main() {
+  const rounds = fork([1, 2]) as branch {
+    const started = now()
+    let count = 0
+    while (now() - started < 5000) {
+      count += 1
+    }
+    return count
+  }
+  print("LOOP_ENDED")
+}
+`;
+
+// The limit passes inside a callback. The loop after it must not run on.
+const BUSY_CALLBACK = `
+import { now } from "std::date"
+
+def spin(): number {
+  const started = now()
+  let rounds = 0
+  while (now() - started < 5000) {
+    rounds += 1
+  }
+  return rounds
+}
+
+def quick(): string {
+  return "quick"
+}
+
+node main() {
+  callback("onFunctionStart") as data {
+    if (data.functionName == "quick") {
+      spin()
+    }
+  }
+  quick()
+  spin()
+  print("LOOP_ENDED")
+}
+`;
+
 // The time is spent in a child process that run() started. The child sleeps
 // for 12 seconds and then returns, so a broken limit makes the run finish
 // late with CHILD_ENDED instead of hanging the test.
@@ -225,6 +298,26 @@ describe.skipIf(!cliIsBuilt)("root budget (end-to-end)", () => {
       removeTempDir(dir);
     }
   }, 90_000);
+
+  it.each([
+    ["a loop that waits on nothing, whatever a handler approves", BUSY_LOOP],
+    ["the same loop in the branches of a fork", BUSY_BRANCHES],
+    ["a run whose limit passes inside a callback", BUSY_CALLBACK],
+  ])(
+    "--max-time stops %s",
+    async (_name, fixture) => {
+      const dir = makeDir(fixture);
+      try {
+        const r = await runCli(dir, ["--max-time", "1s"]);
+        expect(r.stdout).not.toMatch(/LOOP_ENDED/);
+        expect(r.stderr).toMatch(/Exceeded time limit/);
+        expect(r.code).toBe(3);
+      } finally {
+        removeTempDir(dir);
+      }
+    },
+    90_000,
+  );
 
   it("--max-time stops a run() child: exit 3, and the child does not run on", async () => {
     const dir = makeDir(SLEEPING_CHILD);

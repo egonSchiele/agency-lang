@@ -15,99 +15,112 @@ After the change, git gets `-c gpg.program=<the value from your ~/.gitconfig, or
 
 ## Steps
 
-1. **Read the config once, with scopes** (small effort, high impact). Replace `readUserSshCommand` with a function that runs `git config --includes --show-scope --null --list` and returns every entry. If the read fails, the tool fails with git's message. It takes about 12 ms, measured, and now runs on every git tool call instead of only the remote ones.
-2. **Add one table of settings that can run a program** (medium effort, high impact), in `gitCore.ts`, with two pure functions over it. One returns the `-c` flags. The other returns the reason to refuse a subcommand, or `""`.
-3. **Use both in `gitRunImpl`** (small effort, high impact). The flags go after `GIT_HARDENING_FLAGS`, and git uses the last value, so `withSshCommand` and `REMOTE_SUBCOMMANDS` can be deleted.
-4. **Use both in safeBash's push, fetch, clone and worktree add** (medium effort, medium impact). These already wait for `_gitFolderFacts`. Its `sshCommand` field becomes the config entries, and the rules call the same two functions.
-5. **Update the docs** (small effort, low impact): the fixed-flags list and the "What git itself can run" table in `safe-bash.md`, and the comment on `GIT_HARDENING_FLAGS`.
-
-The smallest version that works is steps 1 to 3, which cover the git tools. Step 4 is included because the lookup already exists.
+1. **Read the config once, with scopes** (small effort, high impact). `readGitConfig` replaces `readUserSshCommand`. It runs `git config --includes --show-scope --null --list`, which takes about 13 ms, on every git tool call. If the read fails, the tool fails with git's message.
+2. **Add one table of settings that can run a program** (medium effort, high impact), `PROGRAM_SETTINGS` in a new pure file, `lib/stdlib/gitConfig.ts`. One function returns the `-c` flags. The other returns the reason to refuse a command, or `""`.
+3. **Use both in `gitRunImpl`** (small effort, high impact). The flags go after `GIT_HARDENING_FLAGS`, and git uses the last value.
+4. **Add three fixed flags** (small effort, high impact): `diff.submodule=short`, `submodule.recurse=false` and `fetch.recurseSubmodules=false`. They stop most commands from starting a git inside a submodule, where the submodule's own config names the programs.
+5. **Use both functions in safeBash's push, fetch, clone and worktree add** (medium effort, medium impact). `_gitFolderFacts` works out the flags and the worktree refusal in TypeScript and returns only those.
+6. **Update the docs** (small effort, low impact).
 
 ## The table
 
-| Setting | What we do |
+A row applies when the repo's config has a non-empty value that the user's own config doesn't have for the same key.
+
+| Setting | What each git tool does |
 |---|---|
-| `core.sshCommand` | Pass the user's value, or `ssh` |
-| `gpg.program` and `gpg.openpgp.program` (two names for one setting, so one row) | Pass the user's value, or `gpg` |
-| `gpg.ssh.program`, `gpg.x509.program`, `gpg.ssh.defaultKeyCommand` | Pass the user's value, or `ssh-keygen`, `gpgsm`, empty |
-| `credential.helper`, `credential.<url>.helper` | Pass an empty `credential.helper`, which clears the list, then each of the user's helpers under its own key |
-| `hook.<name>.command` | Pass `hook.<name>.enabled=false` for every name |
-| `filter.<name>.clean`, `.smudge`, `.process` | Refuse, except for subcommands that never read or write work tree files |
-| `merge.<name>.driver` | Refuse only for subcommands that can merge. Of the git tools, that is `stash` |
-| `core.gitProxy`, `core.askPass`, `core.alternateRefsCommand`, `gc.recentObjectsHook` | Refuse, except for subcommands that only read refs, commits or config |
+| `core.sshCommand` | Passes the user's value, or `ssh` |
+| `gpg.program` and `gpg.openpgp.program` (two names for one setting) | Passes the user's value, or `gpg` |
+| `gpg.ssh.program`, `gpg.x509.program`, `gpg.ssh.defaultKeyCommand` | Passes the user's value, or `ssh-keygen`, `gpgsm`, empty |
+| `core.askPass`, `core.alternateRefsCommand` | Passes the user's value, or empty, `true` |
+| `credential.helper`, `credential.<url>.helper` | Clears the list, then passes the user's helpers in order, empty ones included |
+| `hook.<name>.command` | Passes `hook.<name>.enabled=false` |
+| `core.gitProxy` | Passes `protocol.git.allow=never`, so a `git://` remote fails |
+| `gc.recentObjectsHook` | Passes `maintenance.auto=false`, so no cleanup starts after a commit or fetch |
+| `filter.<name>.clean`, `.smudge`, `.process` | Refuses, except for a list of commands that never read or write work tree files |
+| `merge.<name>.driver` | Refuses `stash pop` |
+| `includeIf.<condition>.path` | Refuses `worktree add` (safeBash only), whatever the user's config has |
 
-"Refuse" applies when the repo's config has a non-empty value that is not among the user's own values for the same key. Each "refuse" row lists the subcommands that are allowed. A subcommand added later is refused until someone adds it to the list.
-
-Five of these are not in the issue: `gpg.ssh.defaultKeyCommand`, `merge.<name>.driver`, `core.askPass`, `core.alternateRefsCommand` and `gc.recentObjectsHook`. I set each one in a repo's config, and each one ran a program.
+Refused for a filter: `gitStatus`, `gitDiff`, `gitBlame`, `gitAdd`, `gitCommit`, `gitCheckout`, `gitSwitch`, `gitRestore`, `gitStashPush`, `gitStashPop`, and safeBash's worktree add. Still allowed: `gitLog`, `gitShow`, `gitBranchList`, `gitBranchCreate`, `gitBranchDelete`, `gitRemoteList`, `gitStashList`, and safeBash's push, fetch and clone. A command added later is refused until someone adds it to the list.
 
 ## Key decisions
 
-**Filters: refuse (approach b).** The other approach replaces a repo's filter with `cat`. In a git-crypt repo, whose filter lives in `.git/config`, that commits the secret in plain text with no warning. I confirmed this: `git add` with `-c filter.crypt.clean=cat` staged the word `password` unencrypted. Refusing also needs no `-c` flag with a repo-chosen name in it.
+**Filters: refuse.** The other approach replaces a repo's filter with `cat`. In a git-crypt repo, whose filter lives in `.git/config`, that commits the secret in plain text with no warning. I confirmed this: `git add` with `-c filter.crypt.clean=cat` staged the word `password` unencrypted.
 
 What a git-lfs user sees:
 
 - After `git lfs install`, the usual setup, nothing changes. The filter is in `~/.gitconfig`.
-- After only `git lfs install --local`, `gitStatus`, `gitAdd`, `gitDiff`, `gitCommit`, `gitSwitch` and `gitStashList` fail. `gitLog`, `gitShow` and `gitBranchList` still work. The message says how to fix it:
+- After only `git lfs install --local`, the refused tools above fail with this message:
 
   ```
-  git: this repository's config sets filter.lfs.clean to a program your own
-  git config doesn't have, so git status was not run. If you trust it, add
-  the same setting to ~/.gitconfig (for git-lfs, run `git lfs install`).
+  git status did not run: this repository's config sets filter.lfs.clean,
+  filter.lfs.smudge, filter.lfs.process, which names a program your own git
+  config doesn't have. If you trust it, add the same settings to your
+  ~/.gitconfig (for git-lfs, run `git lfs install`).
   ```
 
   Once `git lfs install` has run, both files hold the same values and the tools work again.
 
-**Pass the user's value on every call, even when the repo sets nothing.** Git hands `-c` flags down to the git it starts in a submodule. I confirmed this with `core.fsmonitor`. So this should also cover a submodule's own `credential.helper` during a fetch, which I did not test.
+**Only refuse where nothing else works.** The first version of this plan also refused `core.gitProxy`, `core.askPass`, `core.alternateRefsCommand` and `gc.recentObjectsHook` except for commands that read commits. The review showed that reading a commit can reach the network: in a partial clone, `git show` fetches a missing object and runs `core.gitProxy`. `-c` works for the second and third. For the other two, another setting stops the program: `protocol.git.allow=never` and `maintenance.auto=false`. So none of the four needs a list of commands.
 
-**The user's config is every scope except `local`, `worktree` and `command`.** Apple's git reports its built-in `credential.helper=osxkeychain` with the scope `unknown`. `USER_CONFIG_SCOPES` lists only `system` and `global`, so reusing it would turn off the keychain for Mac users.
+**Pass a value only when the repo sets one.** The first version passed the user's values on every call, to cover submodules. The three fixed flags cover those now. A repo that names no program gets no extra flags, and the user's credential helpers stay out of safeBash's command text. `core.sshCommand` is the exception, because a fixed flag already replaces it.
 
-**`core.gitProxy` and `gc.recentObjectsHook` are refused because `-c` can't override them.** Git uses the first `core.gitProxy` it reads, and runs every `gc.recentObjectsHook`. The issue lists `core.gitProxy` as fixable with `-c`. I tested it, and the repo's program still ran.
+**The user's own config hooks still run.** The first version turned off every config hook. Only the repo's are turned off now, by the same rule as every other row.
+
+**The user's scopes are `system`, `global` and `unknown`.** Apple's git reports its built-in `credential.helper=osxkeychain` with the scope `unknown`. Every other scope counts as the repo's.
 
 **Rejected: `-c include.path=~/.gitconfig`.** It restores every user setting with one flag, but it also overrides a repo's own `user.email`.
 
+## The review
+
+I reproduced every must-fix finding, and 5, 6, 7, 8 and the empty names in 10, in throwaway repos. None was rejected. What differs from the review's suggestions:
+
+- **1:** `core.gitProxy` is turned off with `protocol.git.allow=never`. The review suggested a list of allowed commands.
+- **8:** `lfs.extension.<name>.clean` went to the follow-up issue #1724.
+- **10, `gpg.ssh.defaultKeyCommand`:** it is passed only when the repo sets it, like every other row.
+
 ## Risks and unknowns
 
-- **Config hooks already run on the installed git, 2.54.** `core.hooksPath=/dev/null` does not stop `hook.<name>.command`, so #1652 has a gap today. `hook.<name>.enabled=false` does stop it.
-- **A name with `=` in it breaks `-c`.** Git splits `-c hook.a=b.enabled=false` at the first `=`, and the hook ran. The function that builds flags refuses the command when a key contains `=`.
-- **safeBash's other git commands stay uncovered**: `status`, `diff`, `add`, `commit`, `checkout`, `switch`, `stash`, `restore`, `blame`, `log`, `show`. They run with no lookup. In a host with a shell sandbox, the program runs inside the sandbox. `agency run` has no sandbox. Adding a lookup to all of them is a bigger change, because a line gets one lookup folder, so `git -C a status && git -C b status` would stop having a rule. See the question below.
-- **Nested repos stay uncovered for filters.** `git status`, `diff` and `add -A` run a filter from a submodule's own config, which the outer repo's config doesn't show. `--ignore-submodules=dirty` stops it for `status` and `diff`. I found no flag for `add`. This needs its own issue.
-- **git-lfs has program settings of its own**, such as `lfs.customtransfer.<name>.path`. Git doesn't run those, so this plan doesn't cover them.
-- **The user's helpers appear in safeBash's command text**, as `core.sshCommand` does now. A helper with a password written inside it would show up in logs.
+- **Config hooks already run on git 2.54.** `core.hooksPath=/dev/null` does not stop `hook.<name>.command`, so #1652 had a gap.
+- **A name with `=` in it breaks `-c`.** Git splits `-c hook.a=b.enabled=false` at the first `=`, and the hook ran. The function that builds flags throws when a key contains `=`.
+- **A repo's own `credential.helper` is now ignored with no message.** Someone who set one for a single repo sees a login failure.
+- **A user who turned on `submodule.recurse` or `diff.submodule`** doesn't get it through these tools.
+- **Not covered:** safeBash's local git commands (#1723), and filters in a nested repo's own config and git-lfs's own settings (#1724).
 
 ## Files, largest diff first
 
 1. `lib/stdlib/git.test.ts`
-2. `lib/stdlib/gitCore.ts`: the table and its two functions
-3. `lib/stdlib/gitCore.test.ts`
-4. `stdlib/safeBash.agency`: the four rules and `fixedFlagWords`
-5. `docs/dev/stdlib/safe-bash.md`
-6. `lib/stdlib/git.ts`
-7. `lib/stdlib/safeBashGit.ts`, `stdlib/safeBash/actions.agency`
-8. `tests/agency/safeBash.agency` and its `.test.json`
-9. `stdlib/git.agency`: one line in the module doc about the refusal
+2. `lib/stdlib/gitConfig.ts` and `gitConfig.test.ts`, both new
+3. `docs/dev/stdlib/safe-bash.md`
+4. `lib/stdlib/git.ts`, `gitCore.ts`, `safeBashGit.ts`
+5. `stdlib/safeBash.agency`, `stdlib/safeBash/actions.agency`, `stdlib/git.agency`
+6. `tests/agency/safeBash.agency`, its `.test.json`, and the `safe-bash-sandboxed` fixture
 
 ## Tests
 
-In `git.test.ts`, with real git, a temporary `HOME`, and a marker file each program creates. Each test first runs plain git to show that the program does run.
+In `git.test.ts`, with real git and planted programs that write to a marker file. Each test first runs plain git to show that the program does run.
 
-- One case per table row: the repo's program does not run through `gitRunImpl`. This is the bug.
-- A user's `gpg.program`, `credential.helper` and `credential.<url>.helper` still run. This is what a plain `-c` would break.
-- A filter in the user's config still runs on `add`, also when the repo's config has the same value. This is the git-lfs case.
-- A repo-only filter: `status` and `add` are refused, `log` and `rev-parse` work, and nothing is staged. This guards the git-crypt case and `gitIsRepo`.
-- The config hook case is skipped when plain git doesn't run the hook, because older git has no config hooks.
+- Each signing setting, `credential.helper` and `core.askPass`: the repo's program doesn't run, and the user's does.
+- `hook.<name>.command`, `core.gitProxy` through `git show` with a missing object, and a submodule's `diff.external` through `git show`: they don't run. The hook test is skipped on a git with no config hooks.
+- A repo-only filter: file commands are refused, `show`, `stash list` and `rev-parse` work, and nothing is staged.
+- The user's own filter still runs, also when the repo repeats it. This is the git-lfs case.
+- A repo-only merge driver: `stash pop` is refused and `stash list` works.
 
-In `gitCore.test.ts`, on plain data:
+In `gitConfig.test.ts`, on plain data: parsing, every row of the table, the `unknown` scope, names that are empty or hold a `=`, and that a refusal never contains a value.
 
-- An `unknown` scope counts as the user's. This guards the Mac keychain on Linux CI.
-- A key containing `=` is refused.
-- A value with a newline, and a key with no value, parse correctly.
+In `tests/agency/safeBash.agency`: a worktree add has no rule in a repo with a filter or a conditional include, a push there still does, and a token in the repo's config never gets into the plan.
 
-In `tests/agency/safeBash.agency`: a push carries the user's credential helper, quoted, and a worktree add in a repo with its own filter has no rule. These cover step 4.
+`gc.recentObjectsHook` and `core.alternateRefsCommand` have plain-data tests only. A real one needs thousands of loose objects, or a remote on disk that the fixed flags block. I checked both by hand.
+
+Test safety: every test sets `HOME` and the git config environment to a temporary folder, so no test reads or writes the real `~/.gitconfig` or a real repo. Each planted program only creates a marker file inside that temporary folder. The folder is deleted with `safeDeleteDirectoryWithin`. Tests through `gitRunImpl` still read the machine's system config, because it removes `GIT_CONFIG*`.
 
 ## PR
 
-One PR, based on main.
+One PR, based on main. It is not merged until the owner has read it, because of the trade-off below.
 
-## Question for the owner
+## For the owner to read before merge
 
-Should safeBash's local git commands (`git status`, `git commit` and so on) be covered in this PR, or in a follow-up issue? I recommend a follow-up, because it changes how a line with git commands in two folders is handled.
+- **Refusing filters costs some users their git tools.** git-crypt always keeps its filter in the repo's own config, so in a git-crypt repo `gitStatus`, `gitAdd`, `gitDiff`, `gitCommit` and the other tools that touch files fail until the person copies the filter setting to `~/.gitconfig`. The same holds after `git lfs install --local`. `nbstripout --install`, git-annex and transcrypt also keep a filter there, according to the reviewer, who did not test them. The alternative that fits the language better is to raise an interrupt that names the program and let the policy decide, which needs a new effect. This plan refuses, because it is the smaller change and it fails safe. The PR description states the trade-off.
+
+## Decided without the owner
+
+- **safeBash's local git commands (`git status`, `git commit` and so on) are not covered here.** Covering them changes how a line with git commands in two folders is handled. #1723 covers them. #1724 covers filters in a nested repo's own config and git-lfs's own settings.

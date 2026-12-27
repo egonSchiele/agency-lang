@@ -39,7 +39,7 @@ The splice part of path 2, and path 3, need `agency-lang` to be findable from th
 
 - **Add the failing tests first.** Effort: small. Impact: high.
 - **Close path 1.** Effort: small. Impact: high.
-  - Two call sites each decide which compiler to use, and they disagree. Add one function, `compileToRun`, in `lib/cli/commands.ts`. It takes the config, the file, and the compile options with `agencyOnly`. It calls `compileAgencyOnly` or `compile`, and returns `AgencyOnlyCompile` for both.
+  - Two call sites each decide which compiler to use, and they disagree. Add one function, `compileToRun`, in `lib/cli/commands.ts`. It takes the config, the file, and the compile options with `agencyOnly`. It calls `compileAgencyOnly` or `compile`, and returns the path of the compiled file or one error message.
   - `runAgencyNode` and `run()` call it. `run()` has the same if/else written out today.
   - `runTestFile` keeps calling `compileAgencyOnly`. It compiles there only under the flag, since `precompileTestSources` has already done the ordinary compile, so it has nothing to choose.
 - **Close path 2.** Under the flag, `runExpectedCompileError` compiles with `compileSandboxed` and compares its errors with the expected text. `compileSandboxed` takes nothing from `agency.json`, refuses splices, and writes nothing beside the sources. The deletes of the entry's `.js` stay with the ordinary compile, which is the one that writes it. Effort: small. Impact: high.
@@ -80,10 +80,11 @@ The splice part of path 2, and path 3, need `agency-lang` to be findable from th
 - **`tests/agency-js/test-cli-agency-only`**. This test already writes a folder of planted JavaScript to the temp directory and records which marker files appear. Every planted module only writes a marker.
   - Add `client.providerModules` to the planted `agency.json`. The existing `run` and `test run` checks then cover #968 from the command line.
   - Add one `agency run` without the flag, which must load the provider. Without this control, a mistake in the planted files would look like a pass.
+  - Add a test file whose first case deletes its own compiled file, with `--approve std::remove`. The second case must load nothing. This covers path 1. Fails on main.
   - Add an `expectedCompileError` file with a splice and `allowNonAgencyGenerators: true`. The generator's marker must not appear. Fails on main.
   - Add an `expectedCompileError` file whose entry compiles without errors and imports a helper. The helper must have no `.js` afterwards. Fails on main, and does not depend on timing.
   - Run `agency test run --agency-only --coverage`. It must exit 2 and load nothing. Fails on main.
-- **`lib/cli/util.test.ts`**. Call `runAgencyNode` with `agencyOnly`, no compiled file, and a config that names a provider module. The node returns its value and the marker does not appear. This covers path 1 and fails on main. A second case imports a JavaScript file and must be refused.
+- **`lib/cli/util.test.ts`**. Call `runAgencyNode` with `agencyOnly` and no compiled file, on a source that imports a JavaScript file. It must be refused. Fails on main.
 - **`lib/compiler/compileSandboxed.test.ts`**. Call `compileAgencyOnly` on a file beside an `agency.json` that names a provider module. The compiled text must not contain `providerModules`. This one is fast and points at the exact function if #969 breaks the rule.
 
 Run the two unit test files and `pnpm run agency test js tests/agency-js/test-cli-agency-only` after `make`, plus `pnpm run typecheck` and `pnpm run lint:structure`. CI runs the full suite.

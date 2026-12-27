@@ -77,6 +77,19 @@ The untrusted folder can hold more than Agency source. Under `--agency-only`:
 - **`distDir` in `agency.json` is ignored.** It names a folder of compiled
   JavaScript, which nothing has checked (`runAgencyNode` for `agency test`,
   `compileChoice` for `agency debug`).
+- **`client.providerModules` in `agency.json` is ignored.** It names JavaScript
+  files that load before any handler exists. The program is compiled with no
+  settings from an `agency.json`, including one passed with `-c`
+  (`compileValidatedClosure`). `compileToRun` in `lib/cli/commands.ts` picks
+  the compiler for a program that is about to run. To use a provider module,
+  set `AGENCY_PROVIDER_MODULES` in the environment.
+- **An `expectedCompileError` file is compiled in the sandbox too.** A plain
+  `agency compile` would read the folder's `agency.json`, run splice
+  generators, and write a `.js` for each imported file. A splice is refused
+  with "contains a compile-time splice", so expect that text and not an
+  `AG80xx` code.
+- **`--coverage` needs `--collect-only`.** The report compiles each file with
+  the folder's `agency.json` and imports it into the CLI's own process.
 
 ## Programs the program starts
 

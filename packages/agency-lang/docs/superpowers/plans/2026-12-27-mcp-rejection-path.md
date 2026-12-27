@@ -53,10 +53,24 @@ These are the same for both kinds of tool:
 
 1. **Return the rejection from `gate()`** (small effort, high impact). Approval stays the only branch that calls the server. A handler's rejection returns `runtimeFailure(response.value ?? "interrupt rejected", { rejected: true })`, the same expression the interrupt templates use.
 2. **Give an unanswered call the same shape** (small effort, medium impact). It returns a rejection with the text the runtime already uses for a call that cannot pause: `Nobody approved "mcp::call", and this call cannot pause to ask.` That text comes from `nobodyToAsk` in `interrupts.ts`, which needs an `export`. `gate()` also logs `interruptResolved` with the outcome `rejected`. Without that event, the log shows the tool as "awaiting interrupt response" in a run that has moved on. `gate()` reads `currentRun()` on its first line, because `currentRun()` throws after an `await`.
-3. **Widen one parameter type** (small effort, no behavior change). `mcpToolToAgencyFunction` accepts a function returning `Promise<unknown>`. `McpCallTool` keeps `Promise<string>`, because the package exports it as `CallTool`. A function returning `Promise<string>` still fits, so the package compiles as it does now.
+3. **Widen one parameter type** (small effort, no behavior change). `mcpToolToAgencyFunction` accepts a function returning `Promise<string | ResultFailure>`. `McpCallTool` keeps `Promise<string>`, because the package exports it as `CallTool`. A function returning `Promise<string>` still fits, so the package compiles as it does now.
 4. **Tests and docs** (medium effort). See below.
 
 I tried steps 1 and 2 on a scratch copy of the build. The MCP tool then gave the same text as the Agency function in the rejection, repeat, and five-in-a-row cases, and the log showed `1 rejected` in both the rejected and the unanswered case. With a policy rule, the model read `Tool call rejected: A rule in the approval policy rejected this call.`
+
+**A reason a person types reaches the model exactly as it does for an Agency function.** At the agent's prompt a person rejects with "use the staging project", and the model reads `Tool call rejected: The user rejected this call and wrote you this message:` with their text on the next line. A test types the same reason for an Agency function and for an MCP tool, and expects the two messages to be equal.
+
+## Every caller of `gate()` and of the widened type
+
+I checked that none of them treats the new failure as a successful string.
+
+- **`gate()`** has two callers, both in `lib/stdlib/mcp.ts`: `_loadMcpToolsForServer` and `toServerState`. Each passes the gated function straight to `mcpToolToAgencyFunction` and never calls it. Every loader in `std::mcp` goes through one of the two: `_loadMcpTools`, `_loadMcpToolsWithStatus`, `_connectMcpServers`, `_mcpServerStates`, `_finishMcpLogin`, and `_reconnectMcpServer`.
+- **`mcpToolToAgencyFunction`** has four callers:
+  - The two above. It returns the result as it came. `AgencyFunction.invoke` passes a well-formed failure through unchanged.
+  - `mcp()` in `packages/mcp/src/mcp.ts`. It passes the manager's own `callTool`, which returns strings and raises no interrupt, so it never sees the new failure.
+  - `mcpShapedTool` in `lib/runtime/promptTestHelpers.ts`, a test helper that returns strings.
+  - Tests: `lib/runtime/mcpTool.test.ts` and `packages/mcp/tests/mcp.integration.test.ts`. Both pass functions that return strings.
+- **Who calls the finished tools.** In `agency agent`, `getMcpTools()` puts them in the coordinator's tool list, so only the tool loop calls them, and it checks for a rejected failure before anything else. The agent's trace (`lib/trace.agency`) checks for a failure and prints its text. The `/mcp` menu reads only their names and descriptions. A user's own program gets a failure, as from any Agency function.
 
 ## Decisions and trade-offs
 
@@ -76,7 +90,7 @@ I tried steps 1 and 2 on a scratch copy of the build. The MCP tool then gave the
 
 - **Agency code that compares the old sentence will stop matching.** Nothing in this repo does. The changelog should mention it.
 - **A tool can now be removed.** Five rejections in a row of one MCP tool remove it for the rest of that `llm()` call. `maxToolRejections` changes the limit, as for any tool.
-- **A separate bug, not fixed here.** After any pause inside an `llm()` call, that call's MCP tools stop working, for the reason in the last decision above. In my run an Agency function paused, was approved, and the next MCP call failed with `It takes no arguments`. I found no issue for it.
+- **A separate bug, not fixed here.** After any pause inside an `llm()` call, that call's MCP tools stop working, for the reason in the last decision above. In my run an Agency function paused, was approved, and the next MCP call failed with `It takes no arguments`. It gets its own issue.
 
 ## Files, largest diff first
 
@@ -98,9 +112,11 @@ I tried steps 1 and 2 on a scratch copy of the build. The MCP tool then gave the
   - The handler receives the same effect, message, data, and origin as today.
 - **`tests/agency-js/mcp-tool-rejection`.** This runs the real tool loop with a scripted model and the existing `lib/agents/agency-agent/tests/fakeMcpPackage.mjs`, found through `AGENCY_MCP_PATH`. It needs no MCP server and no real model.
   - A rejected call shows the model the reason. The identical call is refused, and the handler is asked once.
+  - A person types a reason at the `cliPolicyHandler` prompt, once for an Agency function and once for the MCP tool. The model reads the same text for both.
+  - An inner approval with an outer rejection reaches the model as the outer rejection.
   - A `cliPolicyHandler` reject rule shows the model the policy text, which proves existing policies still match.
   - The statelog has a rejected interrupt and no `toolCall` event for the call. This is the test the issue asks for.
   - An approved call still returns the server's text.
 - **Not repeated here:** removal after five rejections, and a rejection beside a paused call. `tests/agency-js/tool-rejection` covers both, and the loop handles them the same way once it receives a rejection.
 
-One pull request, based on main.
+One pull request, based on main. The owner decided that a call no handler answers stays refused and is reported as a rejection (step 2). The pull request says so in a section for the owner to read before merge.

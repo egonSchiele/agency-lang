@@ -1,0 +1,5 @@
+// The js test runner compiles one .agency file before it runs test.js. This
+// test drives the CLI over folders it writes itself.
+node main(): number {
+  return 1
+}

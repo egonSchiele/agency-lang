@@ -27,10 +27,9 @@ import {
 import { safeDeleteFile } from "@/utils.js";
 import { AgencyConfig } from "@/config/config.js";
 import path from "path";
-import { mergeFixture, mergeFixtureConfig } from "./commands.js";
-import { compile } from "@/compiler/defaultSession.js";
+import { mergeFixture } from "./commands.js";
+import { createBuildSession, type CompileFailures } from "@/compiler/buildSession.js";
 import { precompileTestSources } from "./precompile.js";
-import { CompileClosureError } from "../compiler/compileClosure.js";
 import type { LLMMock, ScopedLLMMocks } from "../runtime/deterministicClient.js";
 import type { FetchMock } from "../runtime/fetchMock.js";
 import { resolveFetchMocks, writeFetchMocksTempFile } from "./fetchMockResolve.js";
@@ -935,6 +934,8 @@ async function runTestFile(
   testFile: string,
   suite: SuiteContext,
   options: TestRunOptions,
+  /** The sources the shared compile could not compile. */
+  compileFailures: CompileFailures,
 ): Promise<TestFileReport> {
   const logger = createBufferedLogger(options.output);
   const log = logger.log;
@@ -946,13 +947,6 @@ async function runTestFile(
     log(color.yellow(`Running tests for ${testFile}...`));
 
     const tests: Tests = loadTests(testFile);
-
-    // Merge the config files beside the .test.json over the project config,
-    // so fixtures can opt into config-driven features.
-    // The same anchor precompile groups by (lib/cli/precompile.ts), so a
-    // declared sourceFile elsewhere never runs JS compiled under one config
-    // against another.
-    config = mergeFixtureConfig(config, path.dirname(testFile));
 
     const cases = Array.isArray(tests.tests) ? tests.tests : [];
     const total = cases.length;
@@ -982,6 +976,25 @@ async function runTestFile(
       };
     }
 
+    // Merge the config files beside the .test.json over the project config,
+    // so fixtures can opt into config-driven features.
+    // The same anchor precompile groups by (lib/cli/precompile.ts), so a
+    // declared sourceFile elsewhere never runs JS compiled under one config
+    // against another.
+    const merged = mergeFixture(config, undefined, path.dirname(testFile));
+    if (!merged.ok) {
+      log(color.red(`  ✗ ${merged.error}`));
+      suite.completed.push(testFile);
+      return fileFailureReport({
+        file: testFile,
+        sourceFile,
+        status: "error",
+        error: merged.error,
+        caseNodes: cases.map((c) => c.nodeName),
+      });
+    }
+    config = merged.config;
+
     // After the skip check — a skipped file is skipped no matter what
     // else it declares — and before any per-case machinery, because a
     // file in this mode has no cases: the compile is the test.
@@ -1009,22 +1022,24 @@ async function runTestFile(
       });
     }
 
-    // A refusal is this file's failure; the suite continues. The compiled
-    // sibling .js is what the cases run (preferCompiled).
-    if (options.agencyOnly) {
-      const compiled = compileAgencyOnly(sourceFile);
-      if (!compiled.ok) {
-        log(color.red(`  ✗ ${testFile}: agency-only compile refused`));
-        for (const error of compiled.errors) log(color.red(`    ${error}`));
-        suite.completed.push(testFile);
-        return fileFailureReport({
-          file: testFile,
-          sourceFile,
-          status: "compile-failed",
-          error: compiled.errors.join("\n"),
-          caseNodes: cases.map((c) => c.nodeName),
-        });
-      }
+    // A failed compile is this file's failure; the suite continues. The
+    // cases run the compiled sibling .js (preferCompiled), and one from an
+    // earlier compile may still be there, so no case may start.
+    const compileErrors = options.agencyOnly
+      ? agencyOnlyErrors(sourceFile)
+      : (compileFailures[path.resolve(sourceFile)] ?? []);
+    if (compileErrors.length > 0) {
+      const what = options.agencyOnly ? "agency-only compile refused" : "did not compile";
+      log(color.red(`  ✗ ${testFile}: ${what}`));
+      for (const error of compileErrors) log(color.red(`    ${error}`));
+      suite.completed.push(testFile);
+      return fileFailureReport({
+        file: testFile,
+        sourceFile,
+        status: "compile-failed",
+        error: compileErrors.join("\n"),
+        caseNodes: cases.map((c) => c.nodeName),
+      });
     }
 
     const { aborted, caseReports } = await runCases({
@@ -1051,6 +1066,11 @@ async function runTestFile(
     suite.inFlight.delete(testFile);
     logger.flush();
   }
+}
+
+function agencyOnlyErrors(sourceFile: string): string[] {
+  const compiled = compileAgencyOnly(sourceFile);
+  return compiled.ok ? [] : compiled.errors;
 }
 
 /** Run a file's cases in order. On a suite abort the remaining cases are
@@ -1216,24 +1236,15 @@ export async function test(
 
   // Compile every unique source exactly once, up front (grouped by merged
   // config). Test cases then run with `preferCompiled: true` and reuse the
-  // sibling `.js` instead of recompiling per case. Parse/typecheck failures
-  // exit here, matching the old per-case compile behavior (those compiles
-  // ran in this process and exited too).
-  try {
-    // --agency-only compiles each file itself, through the validator.
-    if (!options.agencyOnly) {
-      precompileTestSources(config, testFiles, {
+  // sibling `.js` instead of recompiling per case. runTestFile reports a
+  // file that failed here. --agency-only compiles each file itself, through
+  // the validator.
+  const compileFailures = options.agencyOnly
+    ? {}
+    : precompileTestSources(config, testFiles, {
         quiet: output.kind === "json",
         configDir: options.configDir,
       });
-    }
-  } catch (e) {
-    if (e instanceof CompileClosureError) {
-      output.line(color.red(e.message), "stderr");
-      process.exit(1);
-    }
-    throw e;
-  }
 
   const suite = createSuiteContext(testFiles);
 
@@ -1262,7 +1273,7 @@ export async function test(
     results = await runWithConcurrency(
       testFiles,
       sanitizeParallel(parallel),
-      (testFile) => runTestFile(config, testFile, suite, options),
+      (testFile) => runTestFile(config, testFile, suite, options, compileFailures),
       (testFile, error) => {
         const message = `Test file error: ${testFile}: ${error}`;
         output.line(color.red(`  ✗ ${message}`), "stderr");
@@ -1354,13 +1365,17 @@ async function runTsTestDir(
 
     const agencyPath = path.join(dir, agencyFile);
     const merged = mergeFixture(config, configDir, dir);
-    try {
-      compile(merged.config, agencyPath, undefined, {
-        allowTestImports: true,
-        configDir: merged.configDir,
-      });
-    } catch (e) {
-      log(color.red(`  ✗ Compilation failed: ${e}`));
+    if (!merged.ok) {
+      log(color.red(`  ✗ ${merged.error}`));
+      return { success: false, dir };
+    }
+    const compiled = createBuildSession().compile(merged.config, {
+      entries: [agencyPath],
+      allowTestImports: true,
+      configDir: merged.configDir,
+    });
+    if (!compiled.ok) {
+      log(color.red(`  ✗ Compilation failed: ${compiled.errors.join("\n")}`));
       return { success: false, dir };
     }
 

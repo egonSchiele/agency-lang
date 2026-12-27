@@ -231,20 +231,18 @@ resolved, so a child's behavior never comes from a parent shell or an outer
   `agency test run --reject '*' x.test.json`. `run` is the default
   subcommand and owns these options, so the parser refuses
   `agency test --reject …`, the same way it already refused `--shard` there.
-- Under `--agency-only` a refusal is a **file failure**, not a process exit:
-  the file's cases are reported failed with the diagnostics, the suite goes
-  on, and the command exits 1 at the end. "The agent's code does not compile"
-  is an ordinary grading outcome. The exit code follows `filesFailed` as
-  well as `failed`, so a refused file that declared no cases still fails
-  the command.
-- Without `--agency-only`, sources are compiled by the shared precompile
-  pass (`lib/cli/precompile.ts`), which goes through `BuildSession` and
-  calls `process.exit(1)` on a parse or type error. Under `--json` that
-  means **no document at all**: exit 1, diagnostics on stderr, empty
-  stdout. A consumer must treat a missing document as a failure, and the
-  eval grader does. The document is only guaranteed for invocations that
-  reach the run phase. Lifting this needs a non-exiting `BuildSession`, which is
-  a separate change.
+- A file that does not compile is a **file failure**, with or without
+  `--agency-only`: its status is `compile-failed`, its cases are reported
+  failed with the diagnostics, the suite goes on, and the command exits 1 at
+  the end. "The agent's code does not compile" is an ordinary grading
+  outcome. The exit code follows `filesFailed` as well as `failed`, so a
+  refused file that declared no cases still fails the command.
+- A malformed `agency.json` beside a test is a file failure too, with status
+  `error`. So is a test file that does not load, such as one whose `input` is
+  not JSON values.
+- A command that never starts the suite prints no document. An unknown flag
+  or a malformed `agency.json` for the whole project are examples. A consumer
+  must treat a missing document as a failure, and the eval grader does.
 - `--json` refuses `--coverage` unless `--collect-only` is also given: the
   coverage report prints to stdout, which `--json` reserves for the document.
 - A suite abort keeps every file and case in the document. Ctrl+C and the

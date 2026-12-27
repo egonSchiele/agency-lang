@@ -146,9 +146,9 @@ agreement test in `hoistPositions.test.ts` runs the real pass over it.
 
 AG1021 to AG1025 need no types, only the tree, so `unwrapRefusals` reports
 them and the compile path runs it before codegen whether or not the type
-checker is on (`checkUnwrapsOrExit` in `lib/compiler/buildSession.ts`, beside
-the decorator check that exists for the same reason). One of them exits the
-compile. The type checker is off by default, and even when it is on its
+checker is on (`checkTreeRefusalsOrThrow` in `lib/compiler/buildSession.ts`,
+beside the decorator check that exists for the same reason). One of them
+fails the compile. The type checker is off by default, and even when it is on its
 errors are warnings unless `typechecker.strict` is set; either way a `?` the
 pass would leave in place must never reach codegen.
 

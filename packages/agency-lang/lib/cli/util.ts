@@ -328,7 +328,7 @@ export async function runAgencyNode({
         configDir,
       });
       if (!compiled.ok) {
-        throw new Error(compiled.error);
+        throw new Error(compiled.errors.join("\n"));
       }
       compiledPath = compiled.scriptPath;
     }
@@ -525,7 +525,8 @@ export async function executeJudgeAsync(
 }> {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const judgeAgencyFile = path.resolve(currentDir, "../agents/eval/judge.agency");
-  compile({}, judgeAgencyFile);
+  // quiet: under `agency test --json`, stdout holds one JSON document.
+  compile({}, judgeAgencyFile, undefined, { quiet: true });
   // Absolute, as in runAgencyNode: both names come from the tested file's.
   const evaluateFile = path.resolve(`${agencyFileBaseName}.judge_evaluate.js`);
   const resultsFile = path.resolve(`${agencyFileBaseName}.judge_evaluate.json`);

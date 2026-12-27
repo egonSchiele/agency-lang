@@ -142,6 +142,13 @@
     "builds-code": "blocked by the Node flag",
     "compiles-another": "returned refused"
   },
+  "plantedControl": {
+    "exitCode": 0,
+    "loaded": [
+      "package",
+      "provider"
+    ]
+  },
   "plantedRun": {
     "exitCode": 0,
     "loaded": []
@@ -188,5 +195,23 @@
       "saysSymlink": true,
       "casesPassed": false
     }
+  },
+  "plantedRemoves": {
+    "exitCode": 0,
+    "loaded": []
+  },
+  "plantedSplice": {
+    "exitCode": 0,
+    "loaded": []
+  },
+  "plantedEntry": {
+    "exitCode": 1,
+    "compiled": true,
+    "loaded": [],
+    "helperWritten": false
+  },
+  "plantedCoverage": {
+    "exitCode": 2,
+    "loaded": []
   }
 }

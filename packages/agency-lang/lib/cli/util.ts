@@ -24,7 +24,7 @@ import type { LLMMock, ScopedLLMMocks } from "../runtime/deterministicClient.js"
 import type { FetchMock } from "../runtime/fetchMock.js";
 import { writeFetchMocksTempFile } from "./fetchMockResolve.js";
 import { withRootCarriers, type RootCarriers } from "./childEnv.js";
-import { compiledOutputNodeArgs } from "./commands.js";
+import { compiledOutputNodeArgs, compileToRun } from "./commands.js";
 // The synchronous file operations of nodeHost, not host.files: the CLI has
 // no run to take a host from.
 import { resolveUnder, root, writeText } from "@/host/node/nodeFiles.js";
@@ -301,12 +301,16 @@ export async function runAgencyNode({
       // instead of recompiling the same unchanging source every call.
       compiledPath = siblingJs;
     } else {
-      compiledPath = compile(config, agencyFile, undefined, {
-        importStrategy: new RunStrategy(),
+      const compiled = compileToRun(config, agencyFile, {
+        agencyOnly,
         quiet: quietCompile,
         allowTestImports,
         configDir,
-      })!;
+      });
+      if (!compiled.ok) {
+        throw new Error(compiled.error);
+      }
+      compiledPath = compiled.scriptPath;
     }
 
     const baseName = agencyFile.replace(".agency", "");

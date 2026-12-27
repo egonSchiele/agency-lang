@@ -409,6 +409,23 @@ describe("compileAgencyOnly", () => {
     }
   });
 
+  test("takes no provider module from the agency.json beside the file", () => {
+    const dir = makeDir(".aoc-config-");
+    try {
+      const config = { client: { providerModules: ["./provider.mjs"] } };
+      fs.writeFileSync(path.join(dir, "agency.json"), JSON.stringify(config));
+      fs.writeFileSync(
+        path.join(dir, "main.agency"),
+        "export node main(): number {\n  return 1\n}\n",
+      );
+      const result = compileAgencyOnly(path.join(dir, "main.agency"));
+      expect(result.ok).toBe(true);
+      expect(fs.readFileSync(path.join(dir, "main.js"), "utf-8")).not.toContain("providerModules");
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test("a refusal comes back as errors and writes nothing", () => {
     const dir = makeDir(".aoc-fs-");
     try {

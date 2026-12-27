@@ -57,4 +57,29 @@ describe("runAgencyNode", () => {
       expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     },
   );
+
+  // A test run compiles the file before its cases start, and an earlier case
+  // can delete the result. Running one is covered from the command line in
+  // tests/agency-js/test-cli-agency-only, because the flag's resolver needs the
+  // built package.
+  it("compiles through the validator under --agency-only when there is no compiled file", async () => {
+    fs.writeFileSync(path.join(dir, "helper.mjs"), "export function helped() { return 1 }\n");
+    const agent = path.join(dir, "imports.agency");
+    fs.writeFileSync(
+      agent,
+      'import { helped } from "./helper.mjs"\nnode main() {\n  return helped()\n}\n',
+    );
+    const run = runAgencyNode({
+      config: {},
+      agencyFile: agent,
+      nodeName: "main",
+      hasArgs: false,
+      argsString: "",
+      scratchDir: dir,
+      quietCompile: true,
+      preferCompiled: true,
+      rootCarriers: { agencyOnly: true },
+    });
+    await expect(run).rejects.toThrow(/not Agency source/);
+  });
 });

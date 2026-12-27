@@ -100,6 +100,9 @@ export function compileValidatedClosure(
     // program's `compile` shares this code and leaves all of this off, because
     // its child programs may name JS globals.
     const jsGlobalsCheck = options.enforceJsGlobals ? SANDBOX_NAME_CHECKS : {};
+    // No setting from an agency.json is passed here. One beside an untrusted
+    // program could name JavaScript in `client.providerModules`, which loads
+    // before any handler exists.
     const sandboxOptions = {
       typechecker: { enabled: true, ...jsGlobalsCheck },
       // Belt on top of validation: the mirror contains only validated

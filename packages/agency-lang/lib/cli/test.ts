@@ -43,7 +43,7 @@ import {
 } from "../testFormat/schema.js";
 import { exactVerdict } from "../testFormat/verdict.js";
 import type { ResolvedRunPolicy } from "./runPolicy.js";
-import { compileAgencyOnly } from "@/compiler/compileSandboxed.js";
+import { compileAgencyOnly, compileSandboxed } from "@/compiler/compileSandboxed.js";
 import {
   buildTestReport,
   fileFailureReport,
@@ -818,6 +818,37 @@ async function compileInSubprocess(
   }
 }
 
+/** Compile a file nobody trusts, and report what happened. A plain `agency compile` would read the
+ *  `agency.json` beside it, run its splice generators, and write a `.js` for
+ *  each imported file that another test could load. This does none of those. */
+function compileUntrusted(sourcePath: string): CompileAttempt {
+  const compiled = compileSandboxed({
+    entry: { file: path.basename(sourcePath) },
+    dir: path.dirname(sourcePath),
+    enforceJsGlobals: true,
+  });
+  return compiled.success
+    ? { exitCode: 0, output: "" }
+    : { exitCode: 1, output: compiled.errors.join("\n") };
+}
+
+/** Compile in a child process, and leave no `.js` for the file behind. */
+async function compileAndDiscard(
+  sourcePath: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+  refuseSplices: boolean,
+): Promise<CompileAttempt> {
+  const siblingJs = sourcePath.replace(/\.agency$/, ".js");
+  // Any .js here is from an earlier run, and these sources exist to be
+  // broken — preferCompiled (lib/cli/util.ts) would happily execute one.
+  // safeDeleteFile no-ops quietly when there is nothing to delete.
+  safeDeleteFile(siblingJs, false);
+  const attempt = await compileInSubprocess(sourcePath, timeoutMs, signal, refuseSplices);
+  safeDeleteFile(siblingJs, false);
+  return attempt;
+}
+
 /**
  * Run a `.test.json` whose `expectedCompileError` is set. The file counts
  * as exactly one test so suite totals and sharding stay honest.
@@ -827,13 +858,12 @@ async function runExpectedCompileError(
   testFile: string,
   suite: SuiteContext,
   log: (msg: string) => void,
-  refuseSplices: boolean,
+  compileMode: { agencyOnly: boolean; refuseSplices: boolean },
 ): Promise<TestFileReport> {
   const expected = tests.expectedCompileError;
   // Absolute, because the child runs with cwd set to the fixture's
   // directory — a runner-relative path would no longer resolve there.
   const sourcePath = path.resolve(resolveTestSourcePath(tests, testFile));
-  const siblingJs = sourcePath.replace(/\.agency$/, ".js");
 
   log(color.cyan(`Expecting compile to fail with: ${expected}`));
   if (tests.description) {
@@ -880,17 +910,14 @@ async function runExpectedCompileError(
     );
   }
 
-  // Any .js here is from an earlier run, and these sources exist to be
-  // broken — preferCompiled (lib/cli/util.ts) would happily execute one.
-  // safeDeleteFile no-ops quietly when there is nothing to delete.
-  safeDeleteFile(siblingJs, false);
-  const attempt = await compileInSubprocess(
-    sourcePath,
-    resolveTimeoutMs(undefined, tests),
-    suite.abortController.signal,
-    refuseSplices,
-  );
-  safeDeleteFile(siblingJs, false);
+  const attempt = compileMode.agencyOnly
+    ? compileUntrusted(sourcePath)
+    : await compileAndDiscard(
+        sourcePath,
+        resolveTimeoutMs(undefined, tests),
+        suite.abortController.signal,
+        compileMode.refuseSplices,
+      );
 
   // Matches the per-case path: a file that ran to a verdict is completed,
   // pass or fail. Only an abort leaves it off the list.
@@ -965,13 +992,10 @@ async function runTestFile(
     // else it declares — and before any per-case machinery, because a
     // file in this mode has no cases: the compile is the test.
     if (tests.expectedCompileError !== undefined) {
-      return await runExpectedCompileError(
-        tests,
-        testFile,
-        suite,
-        log,
-        config.refuseSplices === true,
-      );
+      return await runExpectedCompileError(tests, testFile, suite, log, {
+        agencyOnly: options.agencyOnly ?? false,
+        refuseSplices: config.refuseSplices === true,
+      });
     }
 
     // Neither cases nor a compile expectation: the file is malformed.

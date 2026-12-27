@@ -329,7 +329,8 @@ export class Runner {
 
   /** Step-boundary guard-trip raise (resumable-guards PR 3). The fast
    *  path is one sync array scan; the raise machinery only engages when
-   *  an unsuspended, non-root guard is over budget and armed. NOT
+   *  an unsuspended guard is over budget and armed. For a root budget it
+   *  throws and asks nobody. NOT
    *  skipped inside tool-call windows (unlike the debugger hook): a
    *  trip mid-tool rides the same in-tool interrupt path as an input()
    *  inside a tool, and on approve the tool continues where it paused

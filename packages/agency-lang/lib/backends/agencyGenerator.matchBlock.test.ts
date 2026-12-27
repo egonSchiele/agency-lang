@@ -156,6 +156,46 @@ describe("agencyGenerator - match block arm printing", () => {
   });
 });
 
+describe("wrapped pipe chains", () => {
+  it("indents the `|>` lines of a match arm past the arm patterns", () => {
+    const src = `node main() {
+  return match(name) {
+    "echo" => success(target)
+    "git" => literalArgs(command)
+    |> gitEffects.partial(settings: { flags: flags, cwd: cwd })
+    |> withRedirect.partial(redirect: redirect.value)
+    _ => failure("no rule")
+  }
+}
+`;
+    const formatted = `node main() {
+  return match(name) {
+    "echo" => success(target)
+    "git" => literalArgs(command)
+      |> gitEffects.partial(settings: {
+        flags: flags,
+        cwd: cwd
+      })
+      |> withRedirect.partial(redirect: redirect.value)
+    _ => failure("no rule")
+  }
+}
+`;
+    expect(formatSource(src)).toBe(formatted);
+    expect(formatSource(formatted)).toBe(formatted);
+  });
+
+  it("keeps the `|>` lines of an ordinary statement at the statement's own level", () => {
+    const src = `node main() {
+  const chopped = literalArgs(command)
+  |> gitEffects.partial(flags: flags, cwd: cwd)
+  |> withRedirect.partial(redirect: redirect.value)
+}
+`;
+    expect(formatSource(src)).toBe(src);
+  });
+});
+
 describe("type pattern formatting", () => {
   it("round-trips every type-pattern spelling", () => {
     const src = `type Person = {

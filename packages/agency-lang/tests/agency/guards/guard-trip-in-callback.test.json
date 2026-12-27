@@ -1,0 +1,11 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "input": "",
+      "expectedOutput": "\"timeoutFailure\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "description": "A guard whose limit passes inside a callback still fails its block"
+    }
+  ]
+}

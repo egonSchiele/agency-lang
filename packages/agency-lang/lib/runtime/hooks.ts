@@ -12,6 +12,7 @@ import {
   type TypescriptOnlyCallback,
 } from "../types/function.js";
 import type { LLMRetryReason } from "./llmRetry.js";
+import { isAborted } from "./abortedResult.js";
 import { AgencyFunction } from "./agencyFunction.js";
 import { assertUsable, callPlain, RunInUseError, withChildRun, type Run } from "./asyncContext.js";
 import { CALLBACK_PAYLOAD_LIMIT, sendCallbackToParent } from "./callbackForwarding.js";
@@ -323,12 +324,17 @@ async function invokeCallback(
     // branch's frame chain must be discovered via the branch's stack.
     const af = fn as AgencyFunction;
     const desc = { type: "positional" as const, args: [data] };
-    if (stateStack) {
-      await withChildRun(run, { stack: stateStack }, "a callback", (branchRun) =>
-        af.invoke(branchRun, desc),
-      );
-    } else {
-      await af.invoke(run, desc);
+    const result = stateStack
+      ? await withChildRun(run, { stack: stateStack }, "a callback", (branchRun) =>
+          af.invoke(branchRun, desc),
+        )
+      : await af.invoke(run, desc);
+    // A callback's return value is ignored, except for this one. A compiled
+    // body that a guard trip or a cancel stops returns an AbortedResult and
+    // does not throw. The guard reports its trip once, so dropping it here
+    // would let the run go on past its limit.
+    if (isAborted(result)) {
+      throw result.toError();
     }
     return;
   }

@@ -254,6 +254,36 @@ function reportFailureDataError(
 }
 
 /**
+ * `try llm(...)` where a Result of something other than text is expected. The
+ * generic message says `Result<string>` does not fit, but not why the call is
+ * text or how to get a typed one. Called only once the value is known not to
+ * fit. Returns true when it reported.
+ */
+function reportTryLlmError(
+  expected: VariableType,
+  loc: SourceLocation | undefined,
+  ctx: TypeCheckerContext,
+  expr: AgencyNode | undefined,
+): boolean {
+  const isTryLlm =
+    expr?.type === "tryExpression" &&
+    expr.call.type === "functionCall" &&
+    expr.call.functionName === "llm";
+  const target = safeResolveType(expected, ctx.getTypeAliases());
+  if (!isTryLlm || target.type !== "resultType") {
+    return false;
+  }
+  ctx.errors.push(
+    diagnostic(
+      "tryLlmReturnsText",
+      { expected: formatTypeHint(expected), success: formatTypeHint(target.successType) },
+      loc ?? null,
+    ),
+  );
+  return true;
+}
+
+/**
  * The single "X is not assignable to Y" diagnostic construction site. No-op
  * when `actual` is `any` or already assignable to `expected`; otherwise pushes
  * the standard assignability error, or the entry `entryFor` picks. Shared by
@@ -272,6 +302,7 @@ export function emitAssignabilityError(
   if (isAnyType(actual)) return;
   if (isAssignable(actual, expected, ctx.getTypeAliases())) return;
   if (reportFailureDataError(actual, expected, loc, ctx, expr)) return;
+  if (reportTryLlmError(expected, loc, ctx, expr)) return;
   const entry = entryFor({
     actual: formatTypeHint(actual),
     expected: formatTypeHint(expected),

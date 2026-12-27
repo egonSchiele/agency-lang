@@ -42,7 +42,8 @@ describe("a guard's trip during a resume", () => {
 
   it("is found at once for a root budget, which asks nobody", () => {
     const stack = restoredOverLimit({ isRootBudget: true });
-    expect(stack.detectTrippedGuard()).not.toBeNull();
+    expect(stack.detectStepRaisableTrip()).not.toBeNull();
+    expect(restoredOverLimit({ isRootBudget: true }).detectTrippedGuard()).not.toBeNull();
   });
 
   it("is found once a statement finishes with frames still unclaimed", () => {

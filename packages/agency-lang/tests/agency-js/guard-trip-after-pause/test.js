@@ -1,5 +1,6 @@
 import * as agent from "./agent.js";
 import { writeFileSync } from "fs";
+import { asked } from "./helpers.mjs";
 
 // Rejects a guard trip and approves anything else, as the person would.
 function answer(interrupt) {
@@ -48,12 +49,34 @@ function spendTheBudget(saved) {
   }
 }
 
+// The run's own limit, as --max-time sets it, and the guard inside it are
+// both spent when the run resumes. Returns how the run ended and every
+// effect the handler was asked about, before and after the pause.
+async function rootLimitWhileHeld() {
+  const options = { hostConfig: { budget: { maxTime: "10m" } } };
+  const paused = await agent.rootLimitWhileHeld(options);
+  const saved = JSON.parse(JSON.stringify(paused.data));
+  for (const guard of saved[0].checkpoint.stack.guards) {
+    guard.elapsedMs = guard.timeLimit + 1;
+  }
+  try {
+    const result = await agent.respondToInterrupts(saved, [agent.approve()], {
+      invocation: options,
+    });
+    return { value: result.data, asked };
+  } catch (error) {
+    const { kind, dimension, limit } = error.agencyCause;
+    return { endedBy: `${kind}: ${dimension} limit ${limit}`, asked };
+  }
+}
+
 const results = {
   withDraft: await run("withDraft"),
   withoutDraft: await run("withoutDraft"),
   inBranches: await run("inBranches"),
   handlerIsAsked: await run("handlerIsAsked", spendTheBudget),
   lastRound: await askedInLastRound(),
+  rootLimitWhileHeld: await rootLimitWhileHeld(),
 };
 
 writeFileSync("__result.json", JSON.stringify(results, null, 2));

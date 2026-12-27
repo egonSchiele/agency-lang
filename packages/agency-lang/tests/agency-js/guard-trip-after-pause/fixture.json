@@ -15,5 +15,9 @@
     "value": { "report": "stopped: timeoutFailure", "asked": ["report"] },
     "person": ["unknown"]
   },
-  "lastRound": ["unknown", "unknown", "std::guard"]
+  "lastRound": ["unknown", "unknown", "std::guard"],
+  "rootLimitWhileHeld": {
+    "endedBy": "guardTrip: time limit 600000",
+    "asked": ["unknown"]
+  }
 }

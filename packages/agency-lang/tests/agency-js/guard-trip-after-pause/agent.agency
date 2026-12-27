@@ -1,6 +1,6 @@
 import { now } from "std::date"
 
-import { clockMs } from "./clock.mjs"
+import { clockMs, grantAndRecord } from "./helpers.mjs"
 
 // A guard's trip, answered or found after the run paused and resumed. The
 // resume runs the node again from its first step, and the guard's trip must
@@ -82,6 +82,21 @@ node handlerIsAsked() {
     }
     return pass()
   }
+}
+
+// The run pauses at publish(). The test then puts both this guard and the
+// run's own --max-time limit over their limits. The run's limit must end the
+// run at the resume's first step, while this guard's trip is still held
+// back. The handler would grant any guard more time, so it must be asked
+// about neither trip. It is a TypeScript function because an Agency one could
+// be stopped by the run's limit before it recorded anything.
+node rootLimitWhileHeld(): string {
+  handle {
+    const report = guard(time: 60s, label: "report") {
+      return publish()
+    }
+    return describe(report)
+  } with grantAndRecord
 }
 
 // The run pauses in the loop's last round. On the resume the condition is

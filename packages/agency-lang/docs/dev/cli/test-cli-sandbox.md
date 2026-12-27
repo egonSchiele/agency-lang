@@ -126,6 +126,21 @@ flag.
 The payloads that used to work are in
 `tests/agency-js/test-cli-agency-only/injected.mjs`.
 
+## What stops a write from leaving the folder
+
+These commands write files beside the program:
+
+- the compiled `<name>.js` of the program and of each file it imports
+- for each case of `agency test`, `<name>.evaluate.js` and `<name>.evaluate.json`
+- for an LLM judge, `<name>.judge_evaluate.js` and `<name>.judge_evaluate.json`
+
+The folder could already hold a symlink with one of those names, leading to any
+file you can write. Such a name is refused, and the error says which file it
+was. `compileAgencyOnly` checks every compiled file before it writes the first.
+`writeEvaluateScript` in `lib/cli/util.ts` checks the other four, with or without
+the flag. Both use the write in `lib/host/node/nodeFiles.ts` that the standard
+library uses (`docs/dev/stdlib/contained-files.md`).
+
 ## Programs the program starts
 
 A program can compile and run another with `std::agency`. Child programs get

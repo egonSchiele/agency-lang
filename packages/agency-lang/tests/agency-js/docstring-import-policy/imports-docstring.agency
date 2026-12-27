@@ -1,0 +1,7 @@
+// This file has no docstring of its own. The one that interpolates is in
+// the imported file.
+import { greet } from "./function-docstring.agency"
+
+export node main(): string {
+  return greet("Ada")
+}

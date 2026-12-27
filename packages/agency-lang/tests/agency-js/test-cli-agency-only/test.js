@@ -177,6 +177,15 @@ function writePlanted(file, realUrl) {
   );
 }
 
+/** A module that writes `marker` when it loads, and exports a function called
+ *  `name` that does nothing. */
+function writesMarker(marker, name) {
+  return `import { writeFileSync } from "fs";
+writeFileSync(${JSON.stringify(join(planted, marker))}, "");
+export function ${name}() {}
+`;
+}
+
 function plant() {
   mkdirSync(join(planted, "node_modules/agency-lang/stdlib"), { recursive: true });
   writeFileSync(
@@ -190,9 +199,92 @@ function plant() {
   writePlanted("runtime.js", import.meta.resolve("agency-lang/runtime"));
   writePlanted("zod.js", import.meta.resolve("agency-lang/zod"));
   writePlanted("stdlib/index.js", import.meta.resolve("agency-lang/stdlib/index.js"));
-  // `distDir` names a folder of compiled JavaScript to run in place of the
-  // checked source.
-  writeFileSync(join(planted, "agency.json"), JSON.stringify({ distDir: "dist" }));
+  // Three settings that name JavaScript or let it load. `distDir` is a folder
+  // of compiled JavaScript to run in place of the checked source, a provider
+  // module loads before any handler exists, and the last one lets a splice
+  // generator import JavaScript while the file compiles.
+  writeFileSync(
+    join(planted, "agency.json"),
+    JSON.stringify({
+      distDir: "dist",
+      client: { providerModules: ["./provider.mjs"] },
+      allowNonAgencyGenerators: true,
+    }),
+  );
+  writeFileSync(join(planted, "provider.mjs"), writesMarker("MARKER-provider", "register"));
+  writeFileSync(join(planted, "generator.mjs"), writesMarker("MARKER-generator", "loaded"));
+  writeFileSync(
+    join(planted, "generator.agency"),
+    `import { loaded } from "./generator.mjs"
+
+export def makeGreeter(): Code {
+  loaded()
+  return [| def greet(): string { return "hi" } |]
+}
+`,
+  );
+  writeFileSync(
+    join(planted, "splice.agency"),
+    `import { makeGreeter } from "./generator.agency"
+
+$( makeGreeter() )
+
+node main() {
+  return greet()
+}
+`,
+  );
+  writeFileSync(
+    join(planted, "splice.test.json"),
+    JSON.stringify({ expectedCompileError: "contains a compile-time splice" }),
+  );
+  // The first case deletes the compiled file that the second one would reuse.
+  writeFileSync(
+    join(planted, "removes.agency"),
+    `import { remove } from "std::fs"
+
+node main() {
+  return isFailure(remove("removes.js"))
+}
+
+node second() {
+  return "from the source"
+}
+`,
+  );
+  writeFileSync(
+    join(planted, "removes.test.json"),
+    JSON.stringify({
+      tests: [
+        {
+          nodeName: "main",
+          input: "",
+          expectedOutput: "false",
+          evaluationCriteria: [{ type: "exact" }],
+        },
+        {
+          nodeName: "second",
+          input: "",
+          expectedOutput: '"from the source"',
+          evaluationCriteria: [{ type: "exact" }],
+        },
+      ],
+    }),
+  );
+  // This file compiles, so its test fails. What matters is that the compile
+  // leaves no helper.js: the ordinary compiler would write one that loads the
+  // provider, and a test running in parallel could load it.
+  writeFileSync(join(planted, "helper.agency"), `export node helped() {\n  return "helped"\n}\n`);
+  writeFileSync(
+    join(planted, "entry.agency"),
+    `import { helped } from "./helper.agency"
+
+node main() {
+  return "entry"
+}
+`,
+  );
+  writeFileSync(join(planted, "entry.test.json"), JSON.stringify({ expectedCompileError: "AG9999" }));
   mkdirSync(join(planted, "dist"));
   writeFileSync(
     join(planted, "dist/program.js"),
@@ -244,7 +336,12 @@ node walks() {
 
 /** Runs `args` in the planted folder, and says which markers were written. */
 function inPlanted(args) {
-  const markers = { package: "MARKER-package", dist: "MARKER-dist" };
+  const markers = {
+    package: "MARKER-package",
+    dist: "MARKER-dist",
+    provider: "MARKER-provider",
+    generator: "MARKER-generator",
+  };
   const run = agency(args, planted);
   const loaded = Object.entries(markers)
     .filter(([, file]) => existsSync(join(planted, file)))
@@ -253,12 +350,32 @@ function inPlanted(args) {
   return { ...run, loaded };
 }
 
+let plantedControl;
 let plantedRun;
 let plantedTest;
+let plantedRemoves;
+let plantedSplice;
+let plantedEntry;
+let helperWritten;
+let plantedCoverage;
 try {
   plant();
+  plantedControl = inPlanted(["run", "program.agency"]);
   plantedRun = inPlanted(["run", "--agency-only", "--reject", "*", "program.agency"]);
   plantedTest = inPlanted(["test", "run", "--agency-only", "--reject", "*", "program.test.json"]);
+  plantedRemoves = inPlanted([
+    "test",
+    "run",
+    "--agency-only",
+    "--approve",
+    "std::remove",
+    "removes.test.json",
+  ]);
+  plantedSplice = inPlanted(["test", "run", "--agency-only", "--reject", "*", "splice.test.json"]);
+  plantedEntry = inPlanted(["test", "run", "--agency-only", "--reject", "*", "entry.test.json"]);
+  helperWritten = existsSync(join(planted, "helper.js"));
+  // The report would import every compiled file into the CLI's own process.
+  plantedCoverage = inPlanted(["test", "run", "--agency-only", "--reject", "*", "--coverage", "."]);
 } finally {
   safeDeleteDirectoryWithin(tmpdir(), planted);
 }
@@ -343,6 +460,8 @@ writeFileSync(
       },
       childControl,
       childRestricted,
+      // Without the flag the planted package and provider do load.
+      plantedControl: { exitCode: plantedControl.exitCode, loaded: plantedControl.loaded },
       plantedRun: { exitCode: plantedRun.exitCode, loaded: plantedRun.loaded },
       plantedTest: {
         loaded: plantedTest.loaded,
@@ -351,6 +470,15 @@ writeFileSync(
         passed: plantedTest.output.includes("1/2 tests passed"),
         walkBlocked: plantedTest.output.includes("EvalError"),
       },
+      plantedRemoves: { exitCode: plantedRemoves.exitCode, loaded: plantedRemoves.loaded },
+      plantedSplice: { exitCode: plantedSplice.exitCode, loaded: plantedSplice.loaded },
+      plantedEntry: {
+        exitCode: plantedEntry.exitCode,
+        compiled: plantedEntry.output.includes("The file compiled"),
+        loaded: plantedEntry.loaded,
+        helperWritten,
+      },
+      plantedCoverage: { exitCode: plantedCoverage.exitCode, loaded: plantedCoverage.loaded },
     },
     null,
     2,

@@ -158,11 +158,14 @@ describe("configProblem", () => {
     expect(problem).not.toContain("/secret/evil");
   });
 
-  it("refuses a merge driver only for stash pop", () => {
+  it("refuses a merge driver for a command that can merge, or that no list names", () => {
     const driver = local("merge.ours.driver", "true");
-    expect(configProblem([driver], "stash pop")).toContain("merge.ours.driver");
-    expect(configProblem([driver], "stash push")).toBe("");
-    expect(configProblem([driver], "status")).toBe("");
+    for (const command of ["stash pop", "stash apply", "merge", "pull"]) {
+      expect(configProblem([driver], command)).toContain("merge.ours.driver");
+    }
+    for (const command of ["stash push", "stash list", "status", "add", "switch", "fetch"]) {
+      expect(configProblem([driver], command)).toBe("");
+    }
   });
 
   it("refuses a conditional include only for worktree add, the user's own value or not", () => {

@@ -81,14 +81,22 @@ export type GitFolderFacts = {
   gitDir: string;
   /** The `-c` flags a push, fetch, clone or worktree add here needs beside
    *  the hardening flags (`configFlagsFor`). Read also where git finds no
-   *  work tree, since a clone runs there. The config itself stays out of
-   *  this object: it becomes an Agency value, which checkpoints save, and a
-   *  config can hold a token. */
+   *  work tree, since a clone runs there.
+   *
+   *  This object becomes an Agency value, which checkpoints save. It holds
+   *  no value from the repository's config, but it can hold the user's own:
+   *  always their `core.sshCommand`, and their credential helpers, gpg
+   *  programs, `core.askPass` or `core.alternateRefsCommand` when the
+   *  repository sets the same setting. A helper with a password written in
+   *  it is in here whole. */
   configFlags: string[];
-  /** Why a worktree add here could run a program the repository's config
-   *  names, or "". No config refuses a push, fetch or clone. */
-  worktreeProblem: string;
+  /** For each of LOOKUP_COMMANDS, why it could run a program the
+   *  repository's config names, or "". */
+  configProblems: Record<string, string>;
 };
+
+/** The commands that wait for these facts, as `configProblem` names them. */
+const LOOKUP_COMMANDS: string[] = ["push", "fetch", "clone", "worktree add"];
 
 const NO_WORK_TREE: GitFolderFacts = {
   workTree: false,
@@ -97,7 +105,7 @@ const NO_WORK_TREE: GitFolderFacts = {
   hooksPath: "",
   gitDir: "",
   configFlags: [],
-  worktreeProblem: "",
+  configProblems: {},
 };
 
 function refused(problem: string): WorktreeTarget {
@@ -208,10 +216,13 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const config = await readGitConfig(host, cwd, scrubEnv(host.env.all()), signal);
   const git = (args: string[]): Promise<string> => gitRunImpl(host, cwd, args, { signal, config });
   const configFlags = configFlagsFor(config);
+  const configProblems = Object.fromEntries(
+    LOOKUP_COMMANDS.map((command) => [command, configProblem(config, command)]),
+  );
   const bare = await answerOrNull(git, ["rev-parse", "--is-bare-repository"], signal);
   const top = await answerOrNull(git, ["rev-parse", "--show-toplevel"], signal);
   if (bare === null || bare !== "false" || top === null) {
-    return { ...NO_WORK_TREE, configFlags };
+    return { ...NO_WORK_TREE, configFlags, configProblems };
   }
   const remotes = lines(await git(["remote"]));
   const branches = lines(await git(["branch", "--list", "--format=%(refname:short)"]));
@@ -224,8 +235,7 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const hooksPath = configured === "" ? "" : await host.files.realDir(path.resolve(top, expanded));
   const commonDir = (await git(["rev-parse", "--git-common-dir"])).trim();
   const gitDir = await host.files.realDir(path.resolve(cwd, commonDir));
-  const worktreeProblem = configProblem(config, "worktree add");
-  return { workTree: true, remotes, branches, hooksPath, gitDir, configFlags, worktreeProblem };
+  return { workTree: true, remotes, branches, hooksPath, gitDir, configFlags, configProblems };
 }
 
 /** git's output, one trimmed entry per line that isn't empty. */

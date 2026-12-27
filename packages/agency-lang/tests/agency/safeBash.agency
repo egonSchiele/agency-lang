@@ -3562,6 +3562,28 @@ node gitUserSshCommand() {
   ]
 }
 
+/** The outcome of a push, a fetch, a clone and a worktree add when the
+  lookup found `problems` with the repository's config. */
+def outcomesWith(problems: Record<string, string>): string[] {
+  const facts: GhRepo = { ...LOOKUP_WITH_SSH, gitFolder: WORKTREE_ROOT, configProblems: problems }
+  const lines = ["git push origin b", "git fetch origin", "git clone https://example.com/o/r.git", "git worktree add .worktrees/n b"]
+  return [outcomeOf(planFor(line, WORKTREE_ROOT, facts)) for line in lines]
+}
+
+// Each command that waits for the lookup has no rule when the lookup found a
+// problem for it. The others keep theirs.
+node gitConfigProblems() {
+  makeWorktreeTree()
+  const rows = [
+    outcomesWith({ "push": "refused" }),
+    outcomesWith({ "fetch": "refused" }),
+    outcomesWith({ "clone": "refused" }),
+    outcomesWith({ "worktree add": "refused" }),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
+}
+
 // A `test` or `[` command as the parser will give it: tarsec 0.6.1 can't
 // parse a `[`, a `!` or a `!=` yet. `-x` is a flag word and `$X` a
 // variable.

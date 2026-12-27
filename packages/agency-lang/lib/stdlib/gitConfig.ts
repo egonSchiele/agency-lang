@@ -88,6 +88,23 @@ const NO_WORK_TREE_FILES: string[] = [
   "clone",
 ];
 
+/** Commands that never merge file contents, so git runs no merge driver for
+ *  them. `checkout -m` and `switch -m` do merge, and the git tools don't
+ *  pass `-m`. */
+const NO_MERGE: string[] = [
+  ...NO_WORK_TREE_FILES,
+  "status",
+  "diff",
+  "blame",
+  "add",
+  "commit",
+  "restore",
+  "checkout",
+  "switch",
+  "stash push",
+  "worktree add",
+];
+
 const notInUserConfig = (keys: string) =>
   `this repository's config sets ${keys}, which names a program your own git config doesn't have. ` +
   "If you trust it, add the same settings to your ~/.gitconfig (for git-lfs, run `git lfs install`)";
@@ -149,7 +166,8 @@ const PROGRAM_SETTINGS: ProgramSetting[] = [
     flagFor: () => ({ key: "protocol.git.allow", value: "never" }),
   },
   // Git runs every gc.recentObjectsHook. The git tools only start a gc
-  // through the automatic maintenance after a commit or a fetch.
+  // through the automatic maintenance after a commit or a fetch. Every git
+  // with this hook (2.42 and later) knows maintenance.auto (2.30).
   {
     key: /^gc\.recentobjectshook$/,
     action: "turnOff",
@@ -164,7 +182,7 @@ const PROGRAM_SETTINGS: ProgramSetting[] = [
   {
     key: /^merge\..*\.driver$/,
     action: "refuse",
-    only: ["stash pop"],
+    except: NO_MERGE,
     problem: notInUserConfig,
   },
   // Git lists the include but not what it would add in the new folder.

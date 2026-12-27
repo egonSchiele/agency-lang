@@ -3818,11 +3818,8 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found:
   if (facts != null) {
     hooksPath = facts.hooksPath ?? ""
     gitDir = facts.gitDir ?? ""
-    const problem = facts.worktreeProblem ?? ""
-    if (problem != "") {
-      return failure(problem)
-    }
   }
+  configAllows("worktree add", facts)?
   const checked = try _worktreeTarget(args.names[0].text, cwd, hooksPath, gitDir)
   if (isFailure(checked)) {
     return checked
@@ -3912,6 +3909,7 @@ def gitPushRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo
   if (facts != null) {
     remote = configuredRemote(remote, facts)?
   }
+  configAllows("push", facts)?
   const lookup = if (facts == null) then cwd else null
   const branch = plainBranchName(args.names[1].text)?
   const setUpstream = hasAny(args.plain, SET_UPSTREAM_FLAGS)
@@ -3961,6 +3959,7 @@ def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
   if (facts != null) {
     remote = configuredRemote(remote, facts)?
   }
+  configAllows("fetch", facts)?
   const lookup = if (facts == null) then cwd else null
   let spec: FetchRefspec = { ref: "", into: "" }
   let written = args
@@ -4071,6 +4070,7 @@ def gitCloneRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
   cloneFlagValuesFit(args.values)?
   const named = if (args.names.length == 2) then args.names[1].text else _cloneDefaultFolder(url)
   const facts = cloneFactsFor(cwd, found)?
+  configAllows("clone", facts)?
   let hooksPath = ""
   let gitDir = ""
   if (facts != null) {
@@ -4301,6 +4301,20 @@ def insideRepository(diff: SimpleCommand): Command {
 def fixedFlagWords(): Word[] {
   const flags: string[] = _gitHardeningFlags()
   return [fixedWord(text) for text in flags]
+}
+
+/* Fails with the reason when the lookup found that the repository's config
+  could run a program through `command`. Nothing is known before the
+  lookup, so the first plan passes. */
+def configAllows(command: string, facts: GhRepo | null): Result {
+  if (facts != null) {
+    const problems = facts.configProblems ?? {}
+    const problem = problems[command] ?? ""
+    if (problem != "") {
+      return failure(problem)
+    }
+  }
+  return success(null)
 }
 
 /* The extra flags the lookup found, none before the lookup. They carry the
@@ -7577,7 +7591,7 @@ def resolvedPlan(first: Plan, source: string, cwd: string): Result<Plan> {
       hooksPath: facts.value.hooksPath,
       gitDir: facts.value.gitDir,
       configFlags: facts.value.configFlags,
-      worktreeProblem: facts.value.worktreeProblem
+      configProblems: facts.value.configProblems
     }
   }
   return success(planFor(source, cwd, found))

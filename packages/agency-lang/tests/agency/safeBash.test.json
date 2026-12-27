@@ -2016,6 +2016,17 @@
       ]
     },
     {
+      "nodeName": "gitConfigProblems",
+      "description": "A push, fetch, clone or worktree add has no rule when the lookup found that the repository's config refuses that command. The other three stay narrow.",
+      "input": "",
+      "expectedOutput": "[[\"broad\",\"narrow\",\"narrow\",\"narrow\"],[\"narrow\",\"broad\",\"narrow\",\"narrow\"],[\"narrow\",\"narrow\",\"broad\",\"narrow\"],[\"narrow\",\"narrow\",\"narrow\",\"broad\"]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "gitUserSshCommand",
       "description": "A push or fetch runs with the user's own core.sshCommand from the lookup pass, quoted as one word, after the fixed plain ssh, since git uses the last value. A command that reaches no remote keeps plain ssh.",
       "input": "",

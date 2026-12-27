@@ -19,7 +19,7 @@ After the change, git gets `-c gpg.program=<the value from your ~/.gitconfig, or
 2. **Add one table of settings that can run a program** (medium effort, high impact), `PROGRAM_SETTINGS` in a new pure file, `lib/stdlib/gitConfig.ts`. One function returns the `-c` flags. The other returns the reason to refuse a command, or `""`.
 3. **Use both in `gitRunImpl`** (small effort, high impact). The flags go after `GIT_HARDENING_FLAGS`, and git uses the last value.
 4. **Add three fixed flags** (small effort, high impact): `diff.submodule=short`, `submodule.recurse=false` and `fetch.recurseSubmodules=false`. They stop most commands from starting a git inside a submodule, where the submodule's own config names the programs.
-5. **Use both functions in safeBash's push, fetch, clone and worktree add** (medium effort, medium impact). `_gitFolderFacts` works out the flags and the worktree refusal in TypeScript and returns only those.
+5. **Use both functions in safeBash's push, fetch, clone and worktree add** (medium effort, medium impact). `_gitFolderFacts` works out the flags and a refusal for each of the four commands in TypeScript and returns only those.
 6. **Update the docs** (small effort, low impact).
 
 ## The table
@@ -37,7 +37,7 @@ A row applies when the repo's config has a non-empty value that the user's own c
 | `core.gitProxy` | Passes `protocol.git.allow=never`, so a `git://` remote fails |
 | `gc.recentObjectsHook` | Passes `maintenance.auto=false`, so no cleanup starts after a commit or fetch |
 | `filter.<name>.clean`, `.smudge`, `.process` | Refuses, except for a list of commands that never read or write work tree files |
-| `merge.<name>.driver` | Refuses `stash pop` |
+| `merge.<name>.driver` | Refuses, except for a list of commands that never merge. Of the git tools, that refuses `gitStashPop` |
 | `includeIf.<condition>.path` | Refuses `worktree add` (safeBash only), whatever the user's config has |
 
 Refused for a filter: `gitStatus`, `gitDiff`, `gitBlame`, `gitAdd`, `gitCommit`, `gitCheckout`, `gitSwitch`, `gitRestore`, `gitStashPush`, `gitStashPop`, and safeBash's worktree add. Still allowed: `gitLog`, `gitShow`, `gitBranchList`, `gitBranchCreate`, `gitBranchDelete`, `gitRemoteList`, `gitStashList`, and safeBash's push, fetch and clone. A command added later is refused until someone adds it to the list.
@@ -120,6 +120,7 @@ One PR, based on main. It is not merged until the owner has read it, because of 
 ## For the owner to read before merge
 
 - **Refusing filters costs some users their git tools.** git-crypt always keeps its filter in the repo's own config, so in a git-crypt repo `gitStatus`, `gitAdd`, `gitDiff`, `gitCommit` and the other tools that touch files fail until the person copies the filter setting to `~/.gitconfig`. The same holds after `git lfs install --local`. `nbstripout --install`, git-annex and transcrypt also keep a filter there, according to the reviewer, who did not test them. The alternative that fits the language better is to raise an interrupt that names the program and let the policy decide, which needs a new effect. This plan refuses, because it is the smaller change and it fails safe. The PR description states the trade-off.
+- **The user's own credential helper can reach Agency values.** When a repo sets `credential.helper`, safeBash's push, fetch and clone carry the user's own helper in the command text, in checkpoints and in logs. A helper with a password written in it is then there in plain text. The PR description has a reproduction and three options. The PR review raised this, and the behaviour is unchanged until the owner decides.
 
 ## Decided without the owner
 

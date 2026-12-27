@@ -2367,7 +2367,7 @@ repository has a value the user doesn't have for the same key:
 | `core.gitProxy` | `protocol.git.allow=never`, so a `git://` remote fails |
 | `gc.recentObjectsHook` | `maintenance.auto=false`, so no cleanup starts after a commit or fetch |
 | `filter.<name>.clean`, `.smudge`, `.process` | a command that reads or writes files in the work tree is refused |
-| `merge.<name>.driver` | `git stash pop` is refused |
+| `merge.<name>.driver` | a command that can merge is refused. Today that is `git stash pop` |
 | `includeIf.<condition>.path` | `git worktree add` is refused, whatever the user's config has |
 
 - **Filters are refused, and are not replaced with `cat`.** git-crypt
@@ -2382,10 +2382,16 @@ repository has a value the user doesn't have for the same key:
 - **A conditional include hides settings.** `git config --list` shows the
   include, but not the filter it would add in the new folder. Git then
   runs that filter while it fills the folder.
-- **The config itself stays in TypeScript.** `_gitFolderFacts` returns the
-  flags and the refusal. Its result becomes an Agency value, which a
-  checkpoint saves, and a config can hold a token
-  (`http.<url>.extraheader`).
+- **The repository's config values stay in TypeScript.** They can hold a
+  token (`http.<url>.extraheader`), and the result of `_gitFolderFacts`
+  becomes an Agency value, which a checkpoint saves. It returns the flags
+  and one refusal message for each command.
+- **The user's own values do reach Agency.** The flags hold their
+  `core.sshCommand`, and also their credential helpers, gpg programs,
+  `core.askPass` or `core.alternateRefsCommand` when the repository sets
+  the same setting. safeBash writes them into the command it runs, so a
+  helper with a password written in it is in the command text. The flags
+  of the git tools never leave TypeScript.
 
 Not covered: a filter in the config of a nested repository, which `git
 status`, `diff` and `add` run inside it, and the programs git-lfs runs
@@ -2645,7 +2651,7 @@ same pass reads what a git push, fetch or worktree add needs
 `--show-toplevel`, `git remote`, `git branch --list`, `git rev-parse
 --git-common-dir`, and one read of the whole config), and the answers ride
 on the same value into the second plan and every step's check. The config
-gives `core.hooksPath`, the extra flags and the worktree refusal. It is
+gives `core.hooksPath`, the extra flags and the refusals. It is
 read without the hardening flags, which set `core.hooksPath=/dev/null`, so
 the check sees the folder the config names. Plain git in a person's
 terminal still runs hooks from it.

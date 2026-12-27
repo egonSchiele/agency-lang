@@ -138,6 +138,21 @@ The test framework validates:
 2. **Missing handlers**: If an interrupt occurs but no handler is provided, the test fails
 3. **Message matching**: If `expectedMessage` is specified, the actual interrupt message must match exactly
 
+## Testing a rejection
+
+When an interrupt is rejected, the node returns a failure. A case can expect
+that with `expectedError`, which has to contain the words `interrupt rejected`:
+
+```json
+{
+  "nodeName": "deleteAll",
+  "interruptHandlers": [{ "action": "reject", "value": "not today" }],
+  "expectedError": "interrupt rejected: not today"
+}
+```
+
+See "Expected errors" in [TESTING.md](./TESTING.md).
+
 ## Implementation Details
 
 ### Files Modified

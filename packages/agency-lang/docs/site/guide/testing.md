@@ -65,9 +65,9 @@ A `.test.json` file has a top-level `tests` array, where each entry is one test 
 {
   "tests": [
     {
-      "nodeName": "main",
-      "input": "",
-      "expectedOutput": "\"hello world\"",
+      "nodeName": "greet",
+      "args": { "name": "Ada" },
+      "expectedOutput": "\"hello Ada\"",
       "evaluationCriteria": [{ "type": "exact" }]
     }
   ]
@@ -77,12 +77,14 @@ A `.test.json` file has a top-level `tests` array, where each entry is one test 
 Required:
 
 - **`nodeName`** — the node to run.
-- **`input`** — the input passed to the node.
 - **`expectedOutput`** — the expected return value, JSON-encoded as a string.
 - **`evaluationCriteria`** — how to compare the result to `expectedOutput` (see below).
 
+For a run that should fail, use [`expectedError`](#expected-errors) in place of the last two.
+
 Optional:
 
+- **`args`** — the node's arguments, by parameter name. A parameter you leave out keeps its default. Older test files have `input` instead, a string such as `"\"Ada\", 2"` with the values in parameter order.
 - **`description`** — a human-readable description.
 - **`skip`** — set to `true` to skip this test.
 - **`skipOnCI`** — skip only when running in CI (i.e. when the `CI` env var is set). Handy for tests that depend on a developer machine, like macOS-only builtins or interactive prompts.
@@ -115,6 +117,33 @@ Actual output matches the `expectedOutput` exactly.
 ```
 
 Ask an LLM to judge the result. `judgePrompt` is a string that describes what a correct result looks like. An LLM judge will see how close the actual output is to the expected output and give a score between 1 and 100. The desired accuracy is the minimum score required.
+
+### Expected errors
+
+Use `expectedError` to test that a node fails, and fails for the right reason:
+
+```json
+{
+  "nodeName": "greet",
+  "args": { "name": "Ada", "times": -1 },
+  "expectedError": "times must be positive"
+}
+```
+
+The test passes when the node throws or returns a `failure`, and the error contains this text.
+
+If an [interrupt](/guide/interrupts) is rejected, the node fails too. That counts only when you say so. Put the words `interrupt rejected` in the text:
+
+```json
+"interruptHandlers": [{ "action": "reject", "value": "not today" }],
+"expectedError": "interrupt rejected: not today"
+```
+
+`expectedError` is for a program that compiles and then fails. To test that a file does not compile, use `expectedCompileError` at the top level of the test file, with no `tests`:
+
+```json
+{ "expectedCompileError": "AG2001" }
+```
 
 ### Interrupt handlers
 

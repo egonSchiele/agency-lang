@@ -96,8 +96,14 @@ BY NAME, `evaluationCriteria` must be exactly one `exact`, and
 `expectedOutput` parses to a value at parse time. The two entry points are
 `parseTestFileFull` and `parseTestFileSandbox`. Cases in the sandbox
 profile give their arguments as a named object (`"args": { "n": 10 }`), the
-shape `run()` takes; the CLI's `input` string (a JavaScript argument list
-pasted into generated code, see #881) is refused with a hint.
+shape `run()` takes. The CLI accepts `args` too, with the same meaning, so a
+`tool.test.json` from `std::toolbox` runs under both. The sandbox profile
+refuses the CLI's older `input` string with a hint, and refuses
+`expectedError`.
+
+`bindNodeArgs` in `lib/runtime/nodeArgs.ts` matches arguments to parameters
+for `agency test` and for `run()`. A name the node does not have is an error
+in both.
 
 `testFile` gates BEFORE the read, the `typecheckFile` idiom: a `std::read`
 interrupt for the JSON, then the TS read+parse+convert of the whole file.

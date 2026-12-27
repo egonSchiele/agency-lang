@@ -2,7 +2,7 @@
 
 Issues: #881 and #656. Two PRs, each based on main:
 
-- **PR 1, the security fix (#881).** Text from a `.test.json`, and the name of a file, can run JavaScript under `--agency-only --reject '*'`. After this PR they are only data. Built on the branch `test-input-as-data`.
+- **PR 1, the security fix (#881).** Merged as #1742. Text from a `.test.json`, and the name of a file, can run JavaScript under `--agency-only --reject '*'`. After this PR they are only data. Built on the branch `test-input-as-data`.
 - **PR 2, the rest (#881 and #656).** Cases can say "this run should fail with error X". The files that pass arguments move to the new `args` form. Planned here, to be opened after PR 1 merges.
 
 The first version of this plan was reviewed in `2026-12-27-test-args-and-failures-review.md`. I reproduced all five must-fix findings and rejected none.
@@ -70,6 +70,11 @@ The other CLI templates with `{{{` are for `serve`, coverage, deploy and optimiz
 - **The path check applies to everything `validateClosure` checks**, which includes programs an agent compiles with `std::agency`. An import written `"helper.agency"` is now refused there with a message that says to add `./`.
 - **`run()` still ignores an argument name the node does not have.** `agency test` now refuses one. PR 2 makes them agree.
 
+### What merged differently
+
+- #1731 merged first. The evaluate script now goes through `writeEvaluateScript`, which refuses a symlink.
+- `agency test fixtures` already writes `args`, so PR 2 has nothing to do there.
+
 ### Tests
 
 - `tests/agency-js/test-cli-agency-only/injected.mjs` runs each payload above, except the judge's, through the real command. It has four controls that pass ordinary arguments and imports. On main every payload writes its marker.
@@ -77,6 +82,14 @@ The other CLI templates with `{{{` are for `serve`, coverage, deploy and optimiz
 - The 28 files that pass arguments run unchanged.
 
 ## PR 2: `expectedError` and the migration
+
+Changes made while building it:
+
+- **A rejected interrupt has to be named.** It counts only when `expectedError` contains `interrupt rejected`. The runtime marks such a failure with `rejected: true`, and the runner looks for the words too, for a program that puts the rejection in its own error.
+- **Errors thrown in the program are matched on their message.** The child catches them and reports them. Only a process that stops outside the call is matched on stderr.
+- **27 files migrated, not 28.** `node-param-defaults.test.json` stays on `input`, with 2 cases, to keep that form tested.
+- **The matching code is not shared with `expectedCompileError`.** The two agree on one line, `text.includes(expected)`, and differ in everything around it.
+- **#1743** reports a file that does not compile as `compile-failed`. `expectedError` never applies to such a file.
 
 ```json
 {
@@ -100,8 +113,10 @@ A case has either `expectedError`, or `expectedOutput` with `evaluationCriteria`
 
 | What happened | Does `expectedError` match it? |
 |---|---|
-| The node threw, returned `failure(...)`, had an interrupt rejected, or hit a guard in the program | yes, on the failure's `error` |
-| Top-level code threw, or the program called `process.exit(9)` | yes, on stderr only |
+| The node threw, returned `failure(...)`, or hit a guard in the program | yes, on the error's message |
+| An interrupt was rejected | only when the text contains `interrupt rejected` |
+| Top-level Agency code threw | yes, on the error's message |
+| Imported JavaScript threw while loading, or the program called `process.exit(9)` | yes, on stderr only |
 | An interrupt nobody answered | no. The message says the run paused |
 | A wrong or left-over scripted answer, an unknown node, an unknown argument | no |
 | The `--max-cost` or `--max-time` budget ran out | no |
@@ -116,9 +131,9 @@ Stdout is not searched. Otherwise a program that prints the expected text and th
 - `Resume desync`, the test #656 asked for: `flag && asks(first())`, where `asks` pauses, with one scripted approval.
 - `expectedError` with `--check-capabilities`.
 
-### Unknown
+### The schema
 
-The schema needs two case shapes chosen by whether `expectedError` is present. I have not checked that zod keeps the current per-field messages for this. If it does not, a small function picks the shape first.
+Both fields are optional in one case shape, and a check after parsing requires the right combination. zod keeps its per-field messages this way.
 
 ## Left open by both
 

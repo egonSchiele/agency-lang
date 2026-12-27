@@ -14,7 +14,9 @@ import {
   pickANode,
   promptForArgs,
   promptForTarget,
+  type NodeRunError,
 } from "./util.js";
+import type { NodeCallReport } from "./nodeCall.js";
 import { parseTarget } from "@/agentTarget.js";
 import { findRecursively } from "@/utils/findRecursively.js";
 import { color } from "@/utils/termcolors.js";
@@ -24,6 +26,7 @@ import {
   judgeCompileAttempt,
   type CompileAttempt,
 } from "./expectedCompileError.js";
+import { judgeExpectedError, reportOfExit } from "./expectedError.js";
 import { safeDeleteFile } from "@/utils.js";
 import { AgencyConfig } from "@/config/config.js";
 import path from "path";
@@ -39,8 +42,10 @@ import { CAPABILITY_LOG_SETTING, parseCapabilityLog } from "../runtime/capabilit
 import {
   caseArgs,
   caseArgsText,
+  expectedResult,
   parseTestFileFull,
   resolveSourceFile,
+  type ExpectedResult,
   type FullTestCase,
   type FullTestFile,
 } from "../testFormat/schema.js";
@@ -60,7 +65,7 @@ import { humanOutput, type TestOutput } from "./testOutput.js";
 // format; these aliases only narrow the mock/handler payloads to the types
 // their executors take. Mock internals are validated by their owners
 // (deterministicClient, fetchMock) at use time.
-type Criteria = FullTestCase["evaluationCriteria"][number];
+type Criteria = NonNullable<FullTestCase["evaluationCriteria"]>[number];
 type TestCase = Omit<FullTestCase, "llmMocks" | "fetchMocks" | "interruptHandlers"> & {
   llmMocks?: LLMMock[] | ScopedLLMMocks;
   fetchMocks?: FetchMock[];
@@ -548,9 +553,10 @@ async function runSingleTest(
   }
 
   async function runCaseOnce(capabilityLog: string | null): Promise<CaseOutcome> {
-    let result: { data: any; stdout: string; stderr: string };
+    const expected = expectedResult(testCase);
+    let report: NodeCallReport;
     try {
-      result = await executeNodeAsync({
+      const run = await executeNodeAsync({
         ...(capabilityLog ? { env: { [CAPABILITY_LOG_SETTING]: capabilityLog } } : {}),
         config,
         agencyFile: relativeSourceFilePath,
@@ -576,8 +582,8 @@ async function runSingleTest(
           budget: options.budget,
         },
       });
-      if (result.stdout) log(result.stdout.trimEnd());
-      if (result.stderr) log(result.stderr.trimEnd(), "stderr");
+      logChildOutput(run, log);
+      report = { ended: run.paused ? "paused" : "returned", result: { data: run.data } };
     } catch (e) {
       if (isAbortError(e)) {
         // Don't print a failure — the suite-abort summary will explain.
@@ -589,89 +595,121 @@ async function runSingleTest(
         return { status: "failed", feedback };
       }
       exitIfSignal(e);
-      const feedback = `Test execution error: ${e}`;
-      log(color.red(`  ✗ ${feedback}`));
-      return { status: "failed", feedback };
+      const exited = expected.kind === "error" ? reportOfExit(e as NodeRunError) : null;
+      if (exited === null) {
+        const feedback = `Test execution error: ${e}`;
+        log(color.red(`  ✗ ${feedback}`));
+        return { status: "failed", feedback };
+      }
+      logChildOutput(e as NodeRunError, log);
+      report = exited;
     }
 
-    let testPassed = true;
-    const feedback: string[] = [];
-    const baseName = relativeSourceFilePath.replace(/\.agency$/, "");
-    if (capabilityLog) {
-      const { uncovered, outside } = checkCapabilityLog(
-        parseCapabilityLog(readCapabilityLog(capabilityLog)),
-      );
-      for (const note of outside) {
-        log(color.yellow(`  ⚠ ${note}`));
-      }
-      if (uncovered.length === 0) {
-        log(color.green("  ✓ Capability tags cover every host use"));
-      } else {
-        for (const problem of uncovered) {
-          log(color.red(`  ✗ ${problem}`));
-        }
-        feedback.push(...uncovered);
-        testPassed = false;
-      }
+    const problems = [
+      ...(capabilityLog ? capabilityProblems(capabilityLog, log) : []),
+      ...(expected.kind === "error"
+        ? errorProblems(expected.error, report, log)
+        : await outputProblems(expected, report, relativeSourceFilePath, log)),
+    ];
+    return problems.length === 0
+      ? { status: "passed" }
+      : { status: "failed", feedback: problems.join("\n") };
+  }
+}
+
+function logChildOutput(child: { stdout?: string; stderr?: string }, log: Logger): void {
+  if (child.stdout) log(child.stdout.trimEnd());
+  if (child.stderr) log(child.stderr.trimEnd(), "stderr");
+}
+
+// Each of the next three prints what it found, and returns the failures for
+// the report. No failures means that part of the case passed.
+
+function capabilityProblems(capabilityLog: string, log: Logger): string[] {
+  const { uncovered, outside } = checkCapabilityLog(
+    parseCapabilityLog(readCapabilityLog(capabilityLog)),
+  );
+  for (const note of outside) {
+    log(color.yellow(`  ⚠ ${note}`));
+  }
+  if (uncovered.length === 0) {
+    log(color.green("  ✓ Capability tags cover every host use"));
+  }
+  for (const problem of uncovered) {
+    log(color.red(`  ✗ ${problem}`));
+  }
+  return uncovered;
+}
+
+function errorProblems(expected: string, report: NodeCallReport, log: Logger): string[] {
+  const verdict = judgeExpectedError(expected, report);
+  if (verdict.ok) {
+    log(color.green("  ✓ Failed with the expected error"));
+    return [];
+  }
+  log(color.red(`  ✗ ${verdict.reason}`));
+  return [verdict.reason];
+}
+
+async function outputProblems(
+  expected: Extract<ExpectedResult, { kind: "output" }>,
+  report: NodeCallReport,
+  sourceFilePath: string,
+  log: Logger,
+): Promise<string[]> {
+  const data = report.ended === "stopped" ? undefined : report.result.data;
+  const problems: string[] = [];
+  for (const criterion of expected.criteria) {
+    const problem =
+      criterion.type === "exact"
+        ? exactProblem(data, expected.output, log)
+        : await judgeProblem(data, expected.output, criterion, sourceFilePath, log);
+    if (problem !== null) problems.push(problem);
+  }
+  return problems;
+}
+
+function exactProblem(data: any, expectedOutput: string, log: Logger): string | null {
+  const verdict = exactVerdict(data, expectedOutput, { rawStringFallback: true, colorize: true });
+  if (verdict.pass) {
+    log(color.green("  ✓ Exact match passed"));
+    return null;
+  }
+  log(color.red("  ✗ Exact match failed"));
+  log(verdict.feedback);
+  // The same diff without terminal colors, for the report.
+  const plain = exactVerdict(data, expectedOutput, { rawStringFallback: true });
+  return plain.pass ? "Exact match failed" : plain.feedback;
+}
+
+async function judgeProblem(
+  data: any,
+  expectedOutput: string,
+  criterion: Extract<Criteria, { type: "llmJudge" }>,
+  sourceFilePath: string,
+  log: Logger,
+): Promise<string | null> {
+  const actual = JSON.stringify(data) || "undefined";
+  try {
+    const judgeResult = await executeJudgeAsync(sourceFilePath.replace(/\.agency$/, ""), {
+      actualOutput: actual,
+      expectedOutput,
+      judgePrompt: criterion.judgePrompt,
+    });
+    logChildOutput(judgeResult, log);
+    const score = `(score: ${judgeResult.score}/${criterion.desiredAccuracy})`;
+    if (judgeResult.score >= criterion.desiredAccuracy) {
+      log(color.green(`  ✓ LLM Judge passed ${score}`));
+      log(`    Reasoning: ${judgeResult.reasoning}`);
+      return null;
     }
-    for (const criterion of testCase.evaluationCriteria) {
-      if (criterion.type === "exact") {
-        const verdict = exactVerdict(result.data, testCase.expectedOutput, {
-          rawStringFallback: true,
-          colorize: true,
-        });
-        if (verdict.pass) {
-          log(color.green("  ✓ Exact match passed"));
-        } else {
-          log(color.red("  ✗ Exact match failed"));
-          log(verdict.feedback);
-          // The same diff without terminal colors, for the report.
-          const plain = exactVerdict(result.data, testCase.expectedOutput, {
-            rawStringFallback: true,
-          });
-          if (!plain.pass) feedback.push(plain.feedback);
-          testPassed = false;
-        }
-      } else if (criterion.type === "llmJudge") {
-        const actual = JSON.stringify(result.data) || "undefined";
-        try {
-          const judgeResult = await executeJudgeAsync(baseName, {
-            actualOutput: actual,
-            expectedOutput: testCase.expectedOutput,
-            judgePrompt: criterion.judgePrompt,
-          });
-          if (judgeResult.stdout) log(judgeResult.stdout.trimEnd());
-          if (judgeResult.stderr) log(judgeResult.stderr.trimEnd(), "stderr");
-          const passed = judgeResult.score >= criterion.desiredAccuracy;
-          if (passed) {
-            log(
-              color.green(
-                `  ✓ LLM Judge passed (score: ${judgeResult.score}/${criterion.desiredAccuracy})`,
-              ),
-            );
-            log(`    Reasoning: ${judgeResult.reasoning}`);
-          } else {
-            log(
-              color.red(
-                `  ✗ LLM Judge failed (score: ${judgeResult.score}/${criterion.desiredAccuracy})`,
-              ),
-            );
-            log(`    Reasoning: ${judgeResult.reasoning}`);
-            log(`    Actual Output:\n${actual}`);
-            feedback.push(
-              `LLM Judge failed (score: ${judgeResult.score}/${criterion.desiredAccuracy}): ${judgeResult.reasoning}`,
-            );
-            testPassed = false;
-          }
-        } catch (e) {
-          log(color.red(`  ✗ LLM Judge error: ${e}`));
-          feedback.push(`LLM Judge error: ${e}`);
-          testPassed = false;
-        }
-      }
-    }
-    if (testPassed) return { status: "passed" };
-    return { status: "failed", feedback: feedback.join("\n") };
+    log(color.red(`  ✗ LLM Judge failed ${score}`));
+    log(`    Reasoning: ${judgeResult.reasoning}`);
+    log(`    Actual Output:\n${actual}`);
+    return `LLM Judge failed ${score}: ${judgeResult.reasoning}`;
+  } catch (e) {
+    log(color.red(`  ✗ LLM Judge error: ${e}`));
+    return `LLM Judge error: ${e}`;
   }
 }
 
@@ -1119,7 +1157,7 @@ async function runCases(args: {
     // failure.
     if (
       (process.env.AGENCY_USE_TEST_LLM_PROVIDER || testCase.useTestLLMProvider) &&
-      testCase.evaluationCriteria.some((c) => c.type === "llmJudge")
+      testCase.evaluationCriteria?.some((c) => c.type === "llmJudge")
     ) {
       log(color.yellow(`  ⊘ Skipped (LLM-as-judge requires real client)`));
       caseReports.push({ ...describeCase(testCase), status: "skipped", durationMs: 0 });

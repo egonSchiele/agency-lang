@@ -292,8 +292,11 @@ const fullCaseObject = z.strictObject({
   /** The older form of `args`: JSON values in parameter order, separated by
    *  commas. The sandbox profile refuses this field. */
   input: inputSchema.optional(),
-  expectedOutput: z.string(),
-  evaluationCriteria: fullCriteriaSchema,
+  expectedOutput: z.string().optional(),
+  evaluationCriteria: fullCriteriaSchema.optional(),
+  /** Text in the error of a run that should fail, in place of the two fields
+   *  above. Empty text would match every error. */
+  expectedError: z.string().min(1, { message: "expectedError must not be empty" }).optional(),
   interruptHandlers: z.array(fullInterruptSchema).optional(),
   description: z.string().optional(),
   retry: z.number().optional(),
@@ -313,15 +316,37 @@ const fullCaseObject = z.strictObject({
   fakeClock: z.boolean().optional(),
 });
 
-const fullCaseSchema = fullCaseObject.refine(
-  (testCase) => testCase.args === undefined || testCase.input === undefined,
-  { message: "a case takes args or input, not both" },
-);
+const OUTPUT_FIELDS = ["expectedOutput", "evaluationCriteria"] as const;
+
+const fullCaseSchema = fullCaseObject.superRefine((testCase, ctx) => {
+  if (testCase.args !== undefined && testCase.input !== undefined) {
+    ctx.addIssue({ code: "custom", message: "a case takes args or input, not both" });
+  }
+  for (const field of OUTPUT_FIELDS) {
+    if (testCase.expectedError !== undefined && testCase[field] !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message: "cannot be combined with expectedError, because a failed run has no output",
+      });
+    }
+    if (testCase.expectedError === undefined && testCase[field] === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message: "required, unless the case has expectedError",
+      });
+    }
+  }
+});
 
 const fullFileSchema = z.strictObject({
   sourceFile: z.string().optional(),
   tests: z.array(fullCaseSchema).optional(),
-  expectedCompileError: z.string().optional(),
+  expectedCompileError: z
+    .string()
+    .min(1, { message: "expectedCompileError must not be empty" })
+    .optional(),
   description: z.string().optional(),
   fetchMocks: z.array(z.unknown()).optional(),
   skip: z.boolean().optional(),
@@ -333,6 +358,22 @@ const fullFileSchema = z.strictObject({
 
 export type FullTestCase = z.infer<typeof fullCaseSchema>;
 export type FullTestFile = z.infer<typeof fullFileSchema>;
+
+/** What a case expects: an error, or an output and how to compare it. */
+export type ExpectedResult =
+  | { kind: "error"; error: string }
+  | { kind: "output"; output: string; criteria: NonNullable<FullTestCase["evaluationCriteria"]> };
+
+export function expectedResult(testCase: FullTestCase): ExpectedResult {
+  const { expectedError, expectedOutput, evaluationCriteria } = testCase;
+  if (expectedError !== undefined) {
+    return { kind: "error", error: expectedError };
+  }
+  if (expectedOutput === undefined || evaluationCriteria === undefined) {
+    throw new Error(`The case for ${testCase.nodeName} has no expected result.`);
+  }
+  return { kind: "output", output: expectedOutput, criteria: evaluationCriteria };
+}
 
 export function parseTestFileFull(jsonText: string, jsonFilename: string): FullTestFile {
   const raw = parseJsonOrThrow(jsonText, jsonFilename);
@@ -357,6 +398,7 @@ const EVAL_HARNESS_REFUSED_FILE_FIELDS = [
   "expectedCompileError",
 ] as const;
 const EVAL_HARNESS_REFUSED_CASE_FIELDS = [
+  "expectedError",
   "interruptHandlers",
   "llmMocks",
   "fetchMocks",
@@ -402,7 +444,7 @@ export function parseTestFileEvalHarness(
       }
     }
     const criteria = testCase.evaluationCriteria;
-    if (criteria.length !== 1 || criteria[0].type !== "exact") {
+    if (criteria?.length !== 1 || criteria[0].type !== "exact") {
       refuse(
         `${where}: evaluationCriteria must be exactly [{ "type": "exact" }] in an eval harness`,
       );

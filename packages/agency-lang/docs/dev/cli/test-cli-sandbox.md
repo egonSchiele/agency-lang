@@ -105,7 +105,8 @@ that template: add a field to `NodeCall`.
 
 - The node has to be one the compiler listed. Each compiled node has an export
   with its parameter names, such as `__mainNodeParams`.
-- Each argument needs a parameter. A compiled node takes its options, such as
+- Each argument needs a parameter (`bindNodeArgs` in
+  `lib/runtime/nodeArgs.ts`, which `run()` uses too). A compiled node takes its options, such as
   the run's policy, after its own parameters. An extra argument used to land
   there, so `"input": "{\"policy\": …}"` replaced the person's policy.
 

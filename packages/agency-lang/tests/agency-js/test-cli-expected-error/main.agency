@@ -1,0 +1,45 @@
+// The programs run by cases.test.json. test.js runs that file and records
+// which cases failed. The js test runner compiles this file first.
+import { sayThenThrow } from "./say.mjs"
+import { _env } from "agency-lang/stdlib-lib/system.js"
+
+effect test::ask { }
+
+def ask(): string {
+  interrupt test::ask("May I?", {})
+  return "yes"
+}
+
+node main(n: number = 1) {
+  if (n < 0) {
+    return failure("n must be positive")
+  }
+  return "n must be positive"
+}
+
+node asks() {
+  return ask()
+}
+
+node wraps() {
+  const answer: any = ask()
+  if (isFailure(answer)) {
+    return failure("could not ask: ${answer.error}")
+  }
+  return answer
+}
+
+node saysThenThrows() {
+  return sayThenThrow("n must be positive", "disk full")
+}
+
+node slow() {
+  sleep(20s)
+  return 1
+}
+
+// Reads the environment through JavaScript, with no @capabilities tag.
+node readsEnv() {
+  const home = _env("HOME")
+  return failure("n must be positive")
+}

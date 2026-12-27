@@ -28,7 +28,8 @@ import { compiledOutputNodeArgs, compileToRun } from "./commands.js";
 // The synchronous file operations of nodeHost, not host.files: the CLI has
 // no run to take a host from.
 import { resolveUnder, root, writeText } from "@/host/node/nodeFiles.js";
-import type { InterruptHandler, NodeArgs, NodeCall } from "./nodeCall.js";
+import type { InterruptHandler, NodeCall, NodeCallReport } from "./nodeCall.js";
+import type { NodeArgs } from "../runtime/nodeArgs.js";
 
 export type { InterruptHandler, NodeArgs };
 export async function promptForTarget(): Promise<{
@@ -282,6 +283,26 @@ export type RunAgencyNodeArgs = {
   configDir?: string;
 };
 
+/** A node call that ran to its end. */
+export type NodeRun = {
+  data: any;
+  /** True when the node stopped at an interrupt that nobody answered. `data`
+   *  then holds the interrupts. */
+  paused?: boolean;
+  stdout: string;
+  stderr: string;
+  costUsd?: number;
+};
+
+/** What `runAgencyNode` throws when the child process exits with an error.
+ *  `report` is what the child wrote about it, if it got that far. */
+export type NodeRunError = Error & {
+  code?: unknown;
+  stdout?: string;
+  stderr?: string;
+  report?: NodeCallReport;
+};
+
 /**
  * General-purpose runner: compile/resolve the agent, render the evaluate
  * script, spawn `node`, and parse the results. No test-LLM coupling — callers
@@ -305,7 +326,7 @@ export async function runAgencyNode({
   preferCompiled,
   allowTestImports,
   configDir,
-}: RunAgencyNodeArgs): Promise<{ data: any; stdout: string; stderr: string; costUsd?: number }> {
+}: RunAgencyNodeArgs): Promise<NodeRun> {
   // Set once the script is written, so a refused name is never deleted.
   let writtenFiles: string[] = [];
   try {
@@ -360,19 +381,25 @@ export async function runAgencyNode({
     // `--agency-only` it must not find a copy beside the program.
     const nodeFlags = agencyOnly ? compiledOutputNodeArgs(true) : [];
     const nodeArgs = [...nodeFlags, evaluateFile, ...(argv ?? [])];
-    const { stdout, stderr } = await execFileAsync(process.execPath, nodeArgs, {
+    const child = execFileAsync(process.execPath, nodeArgs, {
       maxBuffer: maxBufferBytes ?? 10 * 1024 * 1024,
       ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
       ...(signal !== undefined ? { signal } : {}),
       ...(wantsKill ? { killSignal: "SIGKILL" as const } : {}),
       env: withRootCarriers({ ...process.env, ...env }, rootCarriers ?? {}),
     });
-    const results = JSON.parse(readFileSync(resultsFile, "utf-8"));
+    const { stdout, stderr } = await child.catch((error: NodeRunError) => {
+      // Read now, because the file is deleted below.
+      error.report = readReportIfAny(resultsFile);
+      throw error;
+    });
+    const { result, paused } = readNodeResult(resultsFile);
     // The subprocess reports its own LLM spend in the results file
     // (`usage.cost.totalCost`); surface it so callers can account for it.
-    const costUsd = results.usage?.cost?.totalCost;
+    const costUsd = result.usage?.cost?.totalCost;
     return {
-      data: results.data,
+      data: result.data,
+      paused,
       stdout,
       stderr,
       ...(typeof costUsd === "number" ? { costUsd } : {}),
@@ -399,7 +426,7 @@ export async function executeNodeAsync({
   sandboxAgentHome,
   env: callerEnv,
   ...rest
-}: ExecuteNodeArgs): Promise<{ data: any; stdout: string; stderr: string; costUsd?: number }> {
+}: ExecuteNodeArgs): Promise<NodeRun> {
   const useDeterministic = !!process.env.AGENCY_USE_TEST_LLM_PROVIDER || !!useTestLLMProvider;
   // The caller's entries (policy, budget) come first; the mock entries this
   // wrapper owns are added on top.
@@ -454,11 +481,32 @@ export async function executeNodeAsync({
 /** Write the script that runs a compiled program, and check the name of the
  *  file it will put the result in. Both can sit beside a program nobody
  *  trusts, whose folder may hold a symlink with either name, so a symlink is
- *  refused. The two files are in one folder. */
+ *  refused. The two files are in one folder. A result left by an earlier run
+ *  is deleted, so it cannot be read as this one's. */
 function writeEvaluateScript(scriptFile: string, resultsFile: string, script: string): void {
   const folder = root(path.dirname(scriptFile));
   resolveUnder(folder, path.basename(resultsFile));
+  safeUnlink(resultsFile);
   writeText(folder, path.basename(scriptFile), script);
+}
+
+/** The result of a call whose process exited normally. */
+function readNodeResult(resultsFile: string): { result: any; paused: boolean } {
+  const report: NodeCallReport = JSON.parse(readFileSync(resultsFile, "utf-8"));
+  if (report.ended === "stopped") {
+    throw new Error(report.error);
+  }
+  return { result: report.result, paused: report.ended === "paused" };
+}
+
+/** The report of a call whose process exited with an error. It may have
+ *  stopped before it wrote one, or while it was writing. */
+function readReportIfAny(resultsFile: string): NodeCallReport | undefined {
+  try {
+    return JSON.parse(readFileSync(resultsFile, "utf-8"));
+  } catch {
+    return undefined;
+  }
 }
 
 export function safeUnlink(filePath: string) {
@@ -498,7 +546,7 @@ export function executeNode(args: ExecuteNodeArgs): {
   });
   fs.writeFileSync(evaluateFile, evaluateScript);
   execFileSync(process.execPath, [evaluateFile], { stdio: "inherit" });
-  return JSON.parse(readFileSync(resultsFile, "utf-8"));
+  return readNodeResult(resultsFile).result;
 }
 
 // Re-exported for backward compatibility. The implementation lives in
@@ -542,7 +590,7 @@ export async function executeJudgeAsync(
     const { stdout, stderr } = await execFileAsync(process.execPath, [evaluateFile], {
       maxBuffer: 10 * 1024 * 1024,
     });
-    const { score, reasoning } = JSON.parse(readFileSync(resultsFile, "utf-8")).data;
+    const { score, reasoning } = readNodeResult(resultsFile).result.data;
     return { score, reasoning, stdout, stderr };
   } finally {
     safeUnlink(evaluateFile);

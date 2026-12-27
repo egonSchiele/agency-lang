@@ -1,0 +1,114 @@
+// `expectedError` in a .test.json: the runs that must not count as the
+// expected error. They cannot sit in tests/agency, because each one is a case
+// that fails. The runs that do count are in tests/agency/expectedError.
+import { execFileSync } from "child_process";
+import { mkdtempSync, copyFileSync, writeFileSync } from "fs";
+import { dirname, join, resolve } from "path";
+import { fileURLToPath } from "url";
+import { safeDeleteDirectoryWithin } from "../../../dist/lib/utils.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const cli = resolve(here, "../../../dist/scripts/agency.js");
+
+const TEXT = "n must be positive";
+const reject = { action: "reject" };
+const approve = { action: "approve" };
+
+const CASES = {
+  control: { nodeName: "main", args: { n: -1 }, expectedError: TEXT },
+  succeeded: { nodeName: "main", expectedError: TEXT },
+  otherError: { nodeName: "main", args: { n: -1 }, expectedError: "disk full" },
+  onlyOnStdout: { nodeName: "saysThenThrows", expectedError: TEXT },
+  unknownArgument: { nodeName: "main", args: { typo: 1 }, expectedError: "typo" },
+  unknownNode: { nodeName: "missing", expectedError: "missing" },
+  timedOut: { nodeName: "slow", timeoutMs: 1500, expectedError: "timeout" },
+
+  paused: { nodeName: "asks", expectedError: "May I?" },
+  wrongMessage: {
+    nodeName: "asks",
+    interruptHandlers: [{ ...approve, expectedMessage: "Other?" }],
+    expectedError: "May I?",
+  },
+  leftOverAnswer: {
+    nodeName: "main",
+    args: { n: -1 },
+    interruptHandlers: [approve],
+    expectedError: "interrupts",
+  },
+  rejectedButNotNamed: {
+    nodeName: "asks",
+    interruptHandlers: [{ ...reject, value: "not allowed here" }],
+    expectedError: "not allowed",
+  },
+  wrappedButNotNamed: {
+    nodeName: "wraps",
+    interruptHandlers: [reject],
+    expectedError: "could not ask",
+  },
+  wrappedAndNamed: {
+    nodeName: "wraps",
+    interruptHandlers: [reject],
+    expectedError: "could not ask: interrupt rejected",
+  },
+};
+
+/** Runs `cases` in a folder of their own. For each: whether it passed, and
+ *  the first line of the reason. */
+function run(cases, flags = []) {
+  // Beside this file, because the compiled program imports agency-lang.
+  const folder = mkdtempSync(join(here, "run-"));
+  try {
+    for (const file of ["main.agency", "say.mjs"]) {
+      copyFileSync(join(here, file), join(folder, file));
+    }
+    writeFileSync(
+      join(folder, "main.test.json"),
+      JSON.stringify({
+        tests: Object.entries(cases).map(([description, c]) => ({ ...c, description })),
+      }),
+    );
+    let stdout;
+    try {
+      const args = [cli, "test", "run", "--json", ...flags, "main.test.json"];
+      stdout = execFileSync(process.execPath, args, { cwd: folder, stdio: "pipe" });
+    } catch (error) {
+      stdout = error.stdout;
+    }
+    const report = JSON.parse(stdout.toString());
+    return Object.fromEntries(
+      report.files[0].cases.map((c) => [
+        c.description,
+        c.status === "passed" ? "passed" : `failed: ${(c.feedback ?? "").split("\n")[0]}`,
+      ]),
+    );
+  } finally {
+    safeDeleteDirectoryWithin(here, folder);
+  }
+}
+
+const { control, rejectedButNotNamed } = CASES;
+const readsEnv = { nodeName: "readsEnv", expectedError: TEXT };
+
+const overBudget = run(
+  { slow: { nodeName: "slow", expectedError: "exceeded its time budget" } },
+  ["--max-time", "500ms"],
+).slow;
+
+const results = {
+  ordinary: run(CASES),
+  // The run's own budget, which prints the same words as a guard's trip.
+  // The figure after "spent" differs from run to run.
+  overBudget: overBudget.replace(/ spent .*/, ""),
+  // A rejection from the person's policy is a rejection like any other.
+  rejectedByPolicy: run(
+    {
+      notNamed: { nodeName: "wraps", expectedError: "could not ask" },
+      named: { nodeName: "asks", expectedError: "interrupt rejected" },
+    },
+    ["--reject", "*"],
+  ),
+  // The expected error does not excuse a missing capability tag.
+  checkCapabilities: run({ control, readsEnv }, ["--check-capabilities"]),
+};
+
+writeFileSync("__result.json", JSON.stringify(results, null, 2));

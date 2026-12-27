@@ -4,14 +4,12 @@
  * the program and calls `runNodeCall` with parsed JSON, so nothing a test
  * file says is ever read as JavaScript.
  *
- * This file imports nothing from the runtime. The program may be running on
- * its own copy of `agency-lang`, so the interrupt functions come from the
- * program's exports.
+ * The program may be running on its own copy of `agency-lang`, so the
+ * interrupt functions come from the program's exports. The one runtime file
+ * imported here has no imports and no state.
  */
 import { writeFileSync } from "fs";
-
-/** A node's arguments: by parameter name, or a list in parameter order. */
-export type NodeArgs = Record<string, unknown> | unknown[];
+import { bindNodeArgs, type NodeArgs } from "../runtime/nodeArgs.js";
 
 export type InterruptHandler = {
   action: "approve" | "reject" | "resolve";
@@ -33,6 +31,24 @@ export type NodeCall = {
 
 type NodeResult = { data: any };
 
+/** How the call ended, as the child writes it to `resultsFile`. No file means
+ *  the process stopped before it got here: JavaScript the program imports
+ *  threw while loading, or something called `process.exit`. */
+export type NodeCallReport =
+  /** `paused`: the node stopped at an interrupt that nobody answered. */
+  | { ended: "returned" | "paused"; result: NodeResult }
+  | { ended: "stopped"; by: StoppedBy; error: string };
+
+/** What stopped the call:
+ *  - `program`: the program threw.
+ *  - `runner`: a check in this file failed. Its message can repeat text from
+ *    the test file, so it must not count as an error of the program.
+ *  - `budget`: the `--max-cost` or `--max-time` of the whole run ran out. */
+export type StoppedBy = "program" | "runner" | "budget";
+
+/** A check of the test runner's failed. */
+class RunnerError extends Error {}
+
 /** The exports of a compiled program that this file uses. */
 export type CompiledProgram = {
   hasInterrupts: (data: unknown) => boolean;
@@ -45,30 +61,8 @@ export type CompiledProgram = {
 const PARAMS_EXPORT = /^__(.+)NodeParams$/;
 
 const SCRIPTED_APPROVAL_REFUSED =
-  "A scripted approval in a test file does not count under --agency-only. " +
+  "interrupt rejected: a scripted approval in a test file does not count under --agency-only. " +
   "Approve the effect with --approve or --policy.";
-
-/** One value per parameter, in order. A parameter the call leaves out is
- *  `undefined`, which is what makes its default apply. Throws on a value
- *  that no parameter takes. */
-export function bindNodeArgs(nodeName: string, params: string[], args: NodeArgs): unknown[] {
-  if (Array.isArray(args)) {
-    if (args.length > params.length) {
-      throw new Error(
-        `Node "${nodeName}" takes ${params.length} argument(s), but the call passes ${args.length}.`,
-      );
-    }
-    return params.map((_param, position) => args[position]);
-  }
-  for (const name of Object.keys(args)) {
-    if (!params.includes(name)) {
-      const known =
-        params.length === 0 ? "It takes none" : `Its parameters are: ${params.join(", ")}`;
-      throw new Error(`Node "${nodeName}" has no parameter "${name}". ${known}.`);
-    }
-  }
-  return params.map((param) => (Object.hasOwn(args, param) ? args[param] : undefined));
-}
 
 /** The parameter names the compiler exported for a node. Requiring them also
  *  means no other export of the program can be called by name. */
@@ -76,7 +70,7 @@ function paramsOf(program: CompiledProgram, nodeName: string): string[] {
   const params = program[`__${nodeName}NodeParams`];
   if (!Array.isArray(params) || typeof program[nodeName] !== "function") {
     const nodes = Object.keys(program).flatMap((name) => PARAMS_EXPORT.exec(name)?.[1] ?? []);
-    throw new Error(
+    throw new RunnerError(
       `There is no node "${nodeName}" in the compiled program. ` +
         (nodes.length > 0
           ? `Its nodes are: ${nodes.join(", ")}.`
@@ -103,7 +97,7 @@ function answerFor(
     case "reject":
       return program.reject(handler.value);
     default:
-      throw new Error(`Unknown interrupt action: ${handler.action}`);
+      throw new RunnerError(`Unknown interrupt action: ${handler.action}`);
   }
 }
 
@@ -123,12 +117,12 @@ async function answerInterrupts(
       const handler = handlers[used];
       used++;
       if (handler === undefined) {
-        throw new Error(
+        throw new RunnerError(
           `Unexpected interrupt #${used}: "${interrupt.message}". No handler provided.`,
         );
       }
       if (handler.expectedMessage !== undefined && interrupt.message !== handler.expectedMessage) {
-        throw new Error(
+        throw new RunnerError(
           `Interrupt #${used} message mismatch.\n` +
             `  Expected: "${handler.expectedMessage}"\n` +
             `  Actual: "${interrupt.message}"`,
@@ -139,26 +133,46 @@ async function answerInterrupts(
     result = await program.respondToInterrupts(interrupts, responses);
   }
   if (used < handlers.length) {
-    throw new Error(`Expected ${handlers.length} interrupts but only ${used} occurred.`);
+    throw new RunnerError(`Expected ${handlers.length} interrupts but only ${used} occurred.`);
   }
   return result;
 }
 
-/** Calls the node and writes its result to `call.resultsFile`. */
-export async function runNodeCall(program: CompiledProgram, call: NodeCall): Promise<void> {
-  const args = bindNodeArgs(call.nodeName, paramsOf(program, call.nodeName), call.args);
+async function callNode(program: CompiledProgram, call: NodeCall): Promise<NodeResult> {
+  const bound = bindNodeArgs(call.nodeName, paramsOf(program, call.nodeName), call.args);
+  if ("error" in bound) {
+    throw new RunnerError(bound.error);
+  }
   const node = program[call.nodeName] as (...args: unknown[]) => Promise<NodeResult>;
   // A compiled node takes its options, such as the run's policy, after its
   // own parameters. They are always given here, so that no argument can land
   // in their place.
-  let result = await node(...args, {});
-  if (call.interruptHandlers !== undefined) {
-    result = await answerInterrupts(
-      program,
-      result,
-      call.interruptHandlers,
-      call.ignoreScriptedApprovals,
-    );
+  const result = await node(...bound.args, {});
+  if (call.interruptHandlers === undefined) {
+    return result;
   }
-  writeFileSync(call.resultsFile, JSON.stringify(result, null, 2));
+  return answerInterrupts(program, result, call.interruptHandlers, call.ignoreScriptedApprovals);
+}
+
+function stoppedBy(error: any): StoppedBy {
+  if (error instanceof RunnerError) {
+    return "runner";
+  }
+  // Only the run's own budget gets this far. A guard() in the program turns
+  // its trip into a Failure. `instanceof` cannot be used, because the program
+  // may have its own copy of the runtime.
+  return error?.agencyCause?.kind === "guardTrip" ? "budget" : "program";
+}
+
+/** Calls the node, and writes how that ended to `call.resultsFile`. An error
+ *  is thrown again, so the process still prints it and exits with 1. */
+export async function runNodeCall(program: CompiledProgram, call: NodeCall): Promise<void> {
+  const write = (report: NodeCallReport) =>
+    writeFileSync(call.resultsFile, JSON.stringify(report, null, 2));
+  const result = await callNode(program, call).catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    write({ ended: "stopped", by: stoppedBy(error), error: message });
+    throw error;
+  });
+  write({ ended: program.hasInterrupts(result.data) ? "paused" : "returned", result });
 }

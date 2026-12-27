@@ -142,6 +142,7 @@ Per test case (entries inside `tests`):
 - `input` (optional) — the older form of `args`: JSON values in parameter order, separated by commas, such as `"10, \"alice\""`. Leave it out, or use `""`, for no arguments. Anything other than JSON values is refused, and so is a case with both `args` and `input`.
 - `expectedOutput` — expected result as a JSON string
 - `evaluationCriteria` — how to compare results (see below)
+- `expectedError` — text in the error of a run that should fail. It takes the place of the two fields above. See [Expected errors](#expected-errors).
 - `description` (optional) — displayed when the test runs
 - `interruptHandlers` (optional) — see [Interrupt Testing](./INTERRUPT_TESTING.md)
 - `retry` (optional) — how many times to retry a failing test before declaring failure
@@ -161,6 +162,55 @@ File-level fields (siblings of `tests`):
 - `defaultTimeoutMs` (optional) — file-level default timeout, overridden by per-test `timeoutMs`
 - `expectedCompileError` (optional) — assert that the sibling `.agency` file **fails to compile**, and that the failure text contains this substring. A file that sets it has no `tests` array: the compile is the test. See below.
 
+### Expected errors
+
+`expectedError` says that a run should fail, and with what error:
+
+```json
+{
+  "nodeName": "greet",
+  "args": { "name": "Ada", "times": -1 },
+  "expectedError": "times must be positive"
+}
+```
+
+The case passes when the run fails and the error contains the text. It fails
+when the run succeeds, even if the value it returns contains the text.
+
+`expectedError` is about a program that compiles and then fails. For a file
+that should not compile, use `expectedCompileError`, below. If the file of a
+case with `expectedError` does not compile, the case fails.
+
+| What happened | Text that is matched |
+|---|---|
+| The node threw, or returned a `failure` | the error message |
+| A `guard()` in the program tripped | the guard's message |
+| An interrupt was rejected | `interrupt rejected`, or `interrupt rejected: <reason>` |
+| Top-level Agency code threw | the error message |
+| Imported JavaScript threw while loading, or something called `process.exit` | everything the process wrote to stderr |
+
+**Rejected interrupts.** A rejection counts only when `expectedError` contains
+the words `interrupt rejected`. Without that rule, a case that expects
+`not allowed` from the program's own check would also pass when a handler or a
+policy said no with the reason `not allowed`. The same holds when the program
+puts the rejection in an error of its own, such as
+`could not save: interrupt rejected`. There is one gap: if the program drops
+those words, the runner sees an ordinary error and cannot tell.
+
+These never count as the expected error, whatever their text:
+
+- a timeout
+- the run's own `--max-cost` or `--max-time` running out
+- an interrupt nobody answered
+- a check of the test runner, such as an `expectedMessage` that differs, a
+  scripted answer left over, or an argument the node does not take
+
+Mocks, `interruptHandlers`, `retry` and `--check-capabilities` work as in any
+other case. `testFile()` in `std::agency` and eval harnesses refuse the field.
+
+The rules are in `lib/cli/expectedError.ts`. How a run ended comes from the
+report that `runNodeCall` in `lib/cli/nodeCall.ts` writes.
+
 ### Expected compile errors
 
 Some things are supposed to be rejected at compile time — a program with an
@@ -175,7 +225,7 @@ A `.test.json` can assert that:
 ```
 
 The test passes when compiling the sibling `.agency` file fails **and** the
-failure text contains the substring. Substring rather than exact match,
+failure text contains the substring, which cannot be empty. Substring rather than exact match,
 because compiler output carries absolute paths and line numbers that differ
 by machine; the diagnostic code is the stable part. Parse errors carry no
 code, so those tests pin a phrase from the message instead

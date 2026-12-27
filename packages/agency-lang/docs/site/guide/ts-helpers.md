@@ -456,12 +456,14 @@ type ResumableScope = {
   getLocal<T>(key: string): T | undefined;
   setLocal<T>(key: string, value: T): void;
   halt(result: unknown): void;
+  readonly halted: boolean;
 };
 ```
 
-- **`s.step(fn)`** — each call gets an auto-incrementing id (0, 1, 2, ...) tied to call order. On resume, the body re-runs only if not already completed; cached return values are returned without re-executing.
+- **`s.step(fn)`** — each call gets an auto-incrementing id (0, 1, 2, ...) tied to call order. On resume, the body re-runs only if not already completed; cached return values are returned without re-executing. A step whose function returns interrupts halts the scope, and the scope returns those interrupts.
 - **`s.getLocal` / `s.setLocal`** — frame-local storage that survives resume. Use these for state you want available across step boundaries (counters, retry accumulators).
 - **`s.halt(result)`** — sets the underlying runner's halt flag and makes the scope return `result`. Subsequent `s.step(...)` calls short-circuit. Useful for bubbling out an interrupt response that a step body has already handled. **Does not throw** and **is not an interrupt** — for that, use Agency-level `interrupt(...)`.
+- **`s.halted`** — whether the scope has stopped, because of `s.halt(...)`, a step that paused, or a cancelled run. Check it in a loop that has no other end: `while (!s.halted) { await s.step(...) }`.
 
 ### `ResumableScopeOpts`
 

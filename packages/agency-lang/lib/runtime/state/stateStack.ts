@@ -113,6 +113,10 @@ export class State {
    *  Keyed by the compile-time moduleId (the cwd-relative input path). */
   moduleId: string | null = null;
 
+  /** Live-only: this frame came from a checkpoint, and a call has taken
+   *  it. `__storeArguments` reads it to tell a resumed call from a new one. */
+  resumed = false;
+
   constructor(
     opts: {
       args?: Record<string, any>;
@@ -1091,6 +1095,7 @@ export class StateStack {
         );
       }
       this.stack.push(item);
+      item.resumed = true;
       return item;
     }
     throw new Error(`Invalid mode: ${this.mode}`);

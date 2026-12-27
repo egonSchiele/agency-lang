@@ -373,7 +373,8 @@ Every argument is stored in the preamble, before any step, so a
 checkpoint taken at function entry (a pause requested while the function
 is being entered, or a guard trip at hook 0) holds a complete frame for
 the debugger, the logs viewer, and `restore(cp, { args })`. A plain
-parameter is stored on every entry. A `!` parameter is stored only when
+parameter is stored on every entry, by the rules in "The arguments of a
+resumed call" in `docs/misc/stateStack.md`. A `!` parameter is stored only when
 the frame has no slot for it yet, because a check can change the value:
 zod drops unknown keys, so `{ "type": "daily", "extra": 1 }` becomes
 `{ "type": "daily" }` in step 0. A fresh frame is empty, so the first

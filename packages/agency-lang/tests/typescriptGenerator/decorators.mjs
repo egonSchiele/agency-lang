@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -205,8 +205,10 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["call"] = call;
-  __stack.args["block"] = block;
+  __storeArguments(__stack, {
+    call: call,
+    block: block
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["call", "block"]);
   if (__overridden !== undefined) {
     call = __stack.args["call"];
@@ -389,9 +391,11 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["times"] = times;
-  __stack.args["call"] = call;
-  __stack.args["block"] = block;
+  __storeArguments(__stack, {
+    times: times,
+    call: call,
+    block: block
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["times", "call", "block"]);
   if (__overridden !== undefined) {
     times = __stack.args["times"];
@@ -574,9 +578,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  if (!Object.hasOwn(__stack.args, "x")) {
-    __stack.args["x"] = x;
-  }
+  __storeArguments(__stack, {
+    x: x
+  }, ["x"])
   const __overridden = __takeArgOverrides(__ctx, __stack, ["x"]);
   if (__overridden !== undefined) {
     x = __stack.args["x"];
@@ -627,9 +631,7 @@ const __bframe___block_0 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_0", "decorators.agency", __run.log);
-
-__bstack.args["__args"] = __args;
-
+__storeArguments(__bstack, { "__args": __args,  });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "decorators.agency", scopeName: "__block_0", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -773,7 +775,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["x"] = x;
+  __storeArguments(__stack, {
+    x: x
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["x"]);
   if (__overridden !== undefined) {
     x = __stack.args["x"];
@@ -902,12 +906,10 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  if (!Object.hasOwn(__stack.args, "task")) {
-    __stack.args["task"] = task;
-  }
-  if (!Object.hasOwn(__stack.args, "maxCost")) {
-    __stack.args["maxCost"] = (maxCost === __UNSET ? (2) : (maxCost));
-  }
+  __storeArguments(__stack, {
+    task: task,
+    maxCost: (maxCost === __UNSET ? (2) : (maxCost))
+  }, ["task", "maxCost"])
   const __overridden = __takeArgOverrides(__ctx, __stack, ["task", "maxCost"]);
   if (__overridden !== undefined) {
     task = __stack.args["task"];
@@ -961,9 +963,7 @@ const __bframe___block_1 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_1", "decorators.agency", __run.log);
-
-__bstack.args["__args"] = __args;
-
+__storeArguments(__bstack, { "__args": __args,  });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "decorators.agency", scopeName: "__block_1", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -1005,9 +1005,7 @@ const __bframe___block_2 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_2", "decorators.agency", __run.log);
-
-__bstack.args["__args"] = __args;
-
+__storeArguments(__bstack, { "__args": __args,  });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "decorators.agency", scopeName: "__block_2", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -1209,9 +1207,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  if (!Object.hasOwn(__stack.args, "a")) {
-    __stack.args["a"] = a;
-  }
+  __storeArguments(__stack, {
+    a: a
+  }, ["a"])
   const __overridden = __takeArgOverrides(__ctx, __stack, ["a"]);
   if (__overridden !== undefined) {
     a = __stack.args["a"];
@@ -1263,9 +1261,7 @@ const __bframe___block_3 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_3", "decorators.agency", __run.log);
-
-__bstack.args["__args"] = __args;
-
+__storeArguments(__bstack, { "__args": __args,  });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "decorators.agency", scopeName: "__block_3", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {

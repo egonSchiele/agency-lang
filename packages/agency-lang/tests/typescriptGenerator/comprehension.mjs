@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -230,9 +230,7 @@ const __bframe___block_0 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_0", "comprehension.agency", __run.log);
-
-__bstack.args["n"] = n;
-
+__storeArguments(__bstack, { "n": n,  });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "comprehension.agency", scopeName: "__block_0", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -289,9 +287,7 @@ const __bframe___block_1 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_1", "comprehension.agency", __run.log);
-
-__bstack.args["n"] = n;
-
+__storeArguments(__bstack, { "n": n,  });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "comprehension.agency", scopeName: "__block_1", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -348,9 +344,7 @@ const __bframe___block_2 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_2", "comprehension.agency", __run.log);
-
-__bstack.args["n"] = n;
-
+__storeArguments(__bstack, { "n": n,  });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "comprehension.agency", scopeName: "__block_2", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {

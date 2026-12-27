@@ -76,6 +76,37 @@ node's own body. Inside a block, the block's frame sits above the node's, and
 the `goto` would end the block and leave the node running. The compiler
 refuses a `goto` inside a block (AG1036, `lib/typeChecker/gotoChecks.ts`).
 
+## The arguments of a resumed call
+
+On a resume, the paused step runs again from its start. It works out the
+arguments of its call again too, and they can come out different:
+
+```agency
+def countDown(left: number): number {
+  left = left - 1
+  interrupt("go on?")
+  return left
+}
+```
+
+`countDown(3)` pauses with `left` at 2, and the resume calls it with 3. A
+function and a block both store their arguments with `__storeArguments`
+(`lib/runtime/storeArguments.ts`), which decides for each argument by itself:
+
+- The passed value equals the saved one: use the passed value. For a list or
+  an object it is the one the caller holds, so a function that changes it
+  still changes the caller's.
+- They differ: keep the saved value. It is what the finished steps used.
+- A checkpoint could not have kept the value whole, such as a JavaScript
+  function, a class instance or a block: use the passed value.
+
+"Equal" means equal once written to a checkpoint (`sameInCheckpointForm`).
+An override given with `restore(cp, { args })` or `agency resume --arg` is
+written after this.
+
+A package compiled before this rule stores its arguments itself. It keeps
+overwriting the saved ones until it is compiled again.
+
 ## Serialization and deserialization
 ### Serialization
 All the state for a function or node is being tracked in one of the frames of the stack.

@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -199,8 +199,10 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["sleepTime"] = sleepTime;
-  __stack.args["value"] = value;
+  __storeArguments(__stack, {
+    sleepTime: sleepTime,
+    value: value
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["sleepTime", "value"]);
   if (__overridden !== undefined) {
     sleepTime = __stack.args["sleepTime"];
@@ -380,8 +382,7 @@ claimFrameForScope(__bstack, "__block_0", "asyncUnassigned.agency", __run.log);
 // (emitted by interrupt/checkpoint templates) crash with
 // "__stateStack2 is not a function".
 const __arm_0 = __forkItem;
-
-__bstack.args["__arm_0"] = __forkItem;
+__storeArguments(__bstack, { "__arm_0": __forkItem });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "asyncUnassigned.agency", scopeName: "__block_0", stack: __run.stack, threads: __run.threads });
 try {
 await runner.ifElse(0, __run, [
@@ -441,10 +442,7 @@ claimFrameForScope(__bstack, "__block_1", "asyncUnassigned.agency", __run.log);
 // (emitted by interrupt/checkpoint templates) crash with
 // "__stateStack2 is not a function".
 const __arm_1 = __forkItem;
-
-Object.assign(__bstack.args, __parentForkArgs);
-
-__bstack.args["__arm_1"] = __forkItem;
+__storeArguments(__bstack, { ...__parentForkArgs, "__arm_1": __forkItem });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "asyncUnassigned.agency", scopeName: "__block_1", stack: __run.stack, threads: __run.threads });
 try {
 await runner.ifElse(0, __run, [

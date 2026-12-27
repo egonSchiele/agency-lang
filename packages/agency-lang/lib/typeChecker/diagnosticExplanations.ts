@@ -228,6 +228,22 @@ def loadConfig(path: string): Result<string, ParseFailure | null> {
 }
 \`\`\``,
 
+  tryLlmReturnsText: `An \`llm()\` call takes its output type from the place its value goes, such as a declared variable or a function's return type. \`try\` stands between the call and that place, so \`try llm(...)\` asks the model for text and gives a \`Result<string>\`, whatever type you declare.
+
+**How to fix:** put the \`llm()\` call in a function that returns the type you want, and use \`try\` on that function.
+
+\`\`\`agency
+type Count = { n: number }
+
+def countToThree(): Count {
+  return llm("Count to three.")
+}
+
+node main() {
+  const result: Result<Count> = try countToThree()
+}
+\`\`\``,
+
   resultDataNotObject: `A \`Result\`'s second type parameter is the failure's structured data, which callers read as \`.data.someField\`. That only makes sense for an object. The failure's message is always a string and is never named in the type, so \`Result<T, string>\` says "fails with string data", which no \`failure()\` call can produce.
 
 **How to fix:** drop the second parameter if the failure carries no data, or name an object type.

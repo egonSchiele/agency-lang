@@ -1668,7 +1668,12 @@ export class AgencyGenerator {
     guardCode: string,
   ): string {
     const stmt = caseNode.body[0];
-    let stmtCode = this.processNode(stmt).trim();
+    // The `|>` lines of a long chain go one level past the arm, so they do
+    // not read as arms of their own.
+    let stmtCode =
+      stmt.type === "binOpExpression"
+        ? this.processBinOpExpression(stmt, true, 1)
+        : this.processNode(stmt).trim();
     // `=> { ... }` is always parsed as a block, never an object literal
     // (JS-arrow rule — see matchArmBlockParser). An inline arm whose
     // sole statement is an object literal must therefore stay
@@ -2176,7 +2181,13 @@ export class AgencyGenerator {
     return this.indentStr(`skill "${node.filepath}"`);
   }
 
-  protected processBinOpExpression(node: BinOpExpression, assigned: boolean = false): string {
+  /** `pipeIndent` is how many levels past the current one the `|>` lines of a
+   *  wrapped chain go. */
+  protected processBinOpExpression(
+    node: BinOpExpression,
+    assigned: boolean = false,
+    pipeIndent: number = 0,
+  ): string {
     const op = node.operator;
 
     // Unary prefix operators: !x, -x, typeof x, void x
@@ -2204,21 +2215,23 @@ export class AgencyGenerator {
 
     // For pipe chains, break into multiple lines if the inline version is too long
     if (op === "|>" && inline.length > 80) {
-      const segments = this.flattenPipeChain(node);
-      const multiline = segments.join(`\n${this.indent()}|> `);
+      const segments = this.flattenPipeChain(node, pipeIndent);
+      const multiline = segments.join(`\n${this.indent(this.indentLevel + pipeIndent)}|> `);
       return assigned ? multiline : this.indentStr(multiline);
     }
 
     return assigned ? inline : this.indentStr(inline);
   }
 
-  private flattenPipeChain(node: BinOpExpression): string[] {
+  private flattenPipeChain(node: BinOpExpression, pipeIndent: number): string[] {
     const segments: string[] = [];
     let current: BinOpArgument = node;
+    this.indentLevel += pipeIndent;
     while (current.type === "binOpExpression" && current.operator === "|>") {
       segments.unshift(this.processNode(current.right).trim());
       current = current.left;
     }
+    this.indentLevel -= pipeIndent;
     segments.unshift(this.processNode(current).trim());
     return segments;
   }

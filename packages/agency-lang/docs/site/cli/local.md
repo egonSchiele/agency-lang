@@ -369,7 +369,10 @@ An object alias can also say what kind of model it is. `kind` is one of
 pick the server, so an alias for an embedding model should say
 `"kind": "embedding"`. `tags` is a list of words for what the model is good
 at, such as `["reasoning", "coding"]`, and shows in the TAGS column of
-`agency local list`. Both are optional. A kind that is not one of the four, or
+`agency local list`. The catalog tags an image model by the pictures it takes
+in `generateImageLocal`: `edits` for one that follows an instruction about the
+pictures in `images`, and `redraws` for one that draws over a `startImage`.
+Both fields are optional. A kind that is not one of the four, or
 tags that are not a list of strings, is an error when the config is read. A
 catalog you host through `modelCatalogUrl` uses the same two fields.
 

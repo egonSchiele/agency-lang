@@ -1136,11 +1136,8 @@ export class TypeScriptBuilder {
     if (node.field === "id") {
       return ts.str(`${this.moduleId}:${node.functionName}`);
     }
-    return ts.binOp(
-      $(ts.runtime.run).prop("toolInvocationStack").done(),
-      "!==",
-      ts.id("undefined"),
-    );
+    const context = ts.prop(ts.runtime.run, "ctx");
+    return ts.call(ts.prop(context, "hasToolContext"), [ts.runtime.run]);
   }
 
   private processAgencyObject(node: AgencyObject): TsNode {

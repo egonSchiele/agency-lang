@@ -133,8 +133,8 @@ On the parent side, `_run` — a `runBatch` adopter with a single child (`subpro
 
 **Parent → Subprocess:**
 ```typescript
-{ type: "run", scriptPath, node, args, input?, ipcPayload?, configOverrides?, runId?, subprocessSessionId?, spanContext?, depth?, maxDepth? }
-{ type: "resume", scriptPath, node, checkpoint, interrupts, responses, ipcPayload?, configOverrides?, runId?, subprocessSessionId?, spanContext?, depth?, maxDepth? }
+{ type: "run", scriptPath, node, args, input?, ipcPayload?, configOverrides?, runId?, subprocessSessionId?, spanContext?, depth?, maxDepth?, inToolCall? }
+{ type: "resume", scriptPath, node, checkpoint, interrupts, responses, ipcPayload?, configOverrides?, runId?, subprocessSessionId?, spanContext?, depth?, maxDepth?, inToolCall? }
 { type: "decision", interruptId, outcome: HandlerChainOutcome }
 { type: "lockGranted", ... }
 { type: "hostResult", requestId, value?, error? }
@@ -151,6 +151,7 @@ the nesting cap down the tree.
 ## Statelog identity
 
 - The child is told **whether the parent is under a policy** (`underPolicy`, from `isUnderPolicy` in `lib/runtime/underPolicy.ts`), because the parent's handlers answer its questions too. A grandchild gets the answer through the child.
+- The child is told **whether it was started from inside a tool call** (`inToolCall`, from `RuntimeContext.hasToolContext`), so that a decorator in it reads the right `call.inToolCall`. A grandchild gets the answer through the child. The tool call itself stays in the parent: the child has no `toolInvocationStack`.
 - The child **inherits the parent's runId** (`subprocessRunInfo.ts`, seeded by the bootstrap before the module import; `runNode` uses it instead of minting). One trace spans both processes and all pause/resume segments — matching the in-process convention that runIds persist across resumes.
 - The parent wraps each subprocess segment in a `subprocessRun` span and passes its id as `spanContext`; the child's statelog client adopts it as an external root (`adoptExternalParentSpan`), so child spans nest under the parent's span tree.
 - `subprocessSessionId` (minted at first fork, echoed through the `interrupted` payload, reused on resume) correlates all segments of one logical child run and distinguishes concurrent subprocesses. It is a protocol/payload-level correlator, not a per-event wire field — statelog-level correlation rides on the shared runId + span nesting.

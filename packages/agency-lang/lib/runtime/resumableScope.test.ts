@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { agency } from "./agency.js";
-import { currentRun } from "./asyncContext.js";
 import { interrupt } from "./interrupts.js";
 import { RESULT_ENTRY_LABEL } from "./state/checkpointStore.js";
 import { ThreadStore } from "./state/threadStore.js";
+import { currentRun } from "./asyncContext.js";
 import { makeMockCtx } from "./__tests__/testHelpers.js";
 
 // `withResumableScope` calls `setupFunction()`, which itself reads
@@ -17,6 +17,24 @@ function inFrame<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 describe("withResumableScope — basic flow", () => {
+  it("starts each step's count of calls again", async () => {
+    const calls: unknown[] = [];
+    await inFrame(() =>
+      agency.withResumableScope({ name: "counts" }, async (s) => {
+        for (const _ of [0, 1]) {
+          await s.step(() => {
+            const { stepPath, count } = currentRun().calls;
+            calls.push({ stepPath, count });
+          });
+        }
+      }),
+    );
+    expect(calls).toEqual([
+      { stepPath: "0", count: 0 },
+      { stepPath: "1", count: 0 },
+    ]);
+  });
+
   it("runs sequential steps and returns the body's result", async () => {
     const result = await inFrame(() =>
       agency.withResumableScope({ name: "basic" }, async (s) => {
@@ -343,23 +361,5 @@ describe("withResumableScope — a step that pauses", () => {
         expect(stored.filter((key) => key.startsWith("__scope_step_"))).toEqual(["__scope_step_1"]);
       }),
     );
-  });
-
-  it("starts each step's count of calls again", async () => {
-    const calls: unknown[] = [];
-    await inFrame(() =>
-      agency.withResumableScope({ name: "counts" }, async (s) => {
-        for (const _ of [0, 1]) {
-          await s.step(() => {
-            const { stepPath, count } = currentRun().calls;
-            calls.push({ stepPath, count });
-          });
-        }
-      }),
-    );
-    expect(calls).toEqual([
-      { stepPath: "0", count: 0 },
-      { stepPath: "1", count: 0 },
-    ]);
   });
 });

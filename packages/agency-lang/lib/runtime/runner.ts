@@ -215,8 +215,7 @@ export class Runner {
    *  check sees that. A scope that is pausing again has yet to reach the
    *  call. Generated code calls this at the end of every body. */
   refuseSkippedCalls(run: Run): void {
-    const paused = this.nodeContext ? this.haltResult?.data : this.haltResult;
-    if (!(this.halted && hasInterrupts(paused))) {
+    if (!(this.halted && this.isPaused())) {
       this.refuseSkippedCall(run);
     }
   }
@@ -267,6 +266,12 @@ export class Runner {
   halt(result: any): void {
     this.halted = true;
     this.haltResult = result;
+    this.frame.paused = this.isPaused();
+  }
+
+  /** Whether the scope stopped on interrupts, and not on a result. */
+  private isPaused(): boolean {
+    return hasInterrupts(this.nodeContext ? this.haltResult?.data : this.haltResult);
   }
 
   /** Resume any paused guards on the active stack. Idempotent — a
@@ -369,6 +374,7 @@ export class Runner {
     if (!this.stack) return false;
     if (this.stack.firstRaisableTrip() === null) return false;
     return raiseGuardTripsAtStep({
+      frame: this.frame,
       run,
       ctx: this.ctx,
       stack: this.stack,

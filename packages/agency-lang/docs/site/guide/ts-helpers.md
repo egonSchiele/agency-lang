@@ -144,7 +144,7 @@ Two calls can be in flight through one handle at once:
 const [first, second] = await Promise.all([run.call(a), run.call(b)]);
 ```
 
-Do this only with calls that cannot pause. If `a` finishes and `b` pauses, the resume runs both again, and it ends in an error. Give each call its own step when either one can pause.
+Do this only with calls that cannot pause. If `a` has finished when `b` asks the user something, the question is rejected without being shown. If `a` is still running, the user is asked, and whatever `a` does after that happens a second time on the resume. Give each call its own step when either one can pause.
 
 A handle stays usable after your helper returns. By then the run may have moved on, so work that outlives its helper should not expect to raise interrupts or see new thread messages.
 
@@ -543,7 +543,13 @@ export async function saveAll(save, items: string[]) {
 }
 ```
 
-Say the call for the second item pauses. The resume runs the helper again from its start, so it calls `save` for the first item, which was already saved. The run stops with an error that begins ``Cannot resume: `save` paused, and this step calls `save` more than once``.
+Say `save` for the second item asks the user something. After the answer, the helper would run again from its start and save the first item a second time. So the runtime rejects the question without showing it, and `save` returns a failure that begins:
+
+```
+`save` paused, and this step called `save` before it.
+```
+
+An interrupt that a handler approves does not pause, so it works as usual.
 
 Give each call a step:
 
@@ -676,7 +682,7 @@ describe("greetingPrompt", () => {
 
 - **Calling `agency.*` after an `await`.** It throws. Take `agency.current()` on the first line and use the handle.
 - **Calling thread builtins from module-init scope.** Module top-level code runs inside a bootstrap frame whose `ThreadStore` is a sentinel — every method throws. If you have setup work that needs the thread, defer it into the first node body.
-- **Two calls that can pause in one step.** The resume ends in an error. Give each call its own `s.step(...)`.
+- **Two calls in one step, when a later one can pause.** Its question is rejected without being shown. Give each call its own `s.step(...)`.
 - **Non-determinism inside `s.step` bodies.** `Math.random`, `Date.now`, reading mutable module-level state — all break the resume contract. Capture those values into a `s.step(() => Date.now())` so the captured value is cached and re-used on resume.
 - **Mutating module-level state from inside steps without `s.setLocal`.** Frame-locals are serialized into the checkpoint and restored on resume. Module-level mutations are not. Use `s.setLocal` for anything that needs to survive resume.
 - **Passing `tools` to `agency.llm`.** The option doesn't exist. If you need tool dispatch from a TS helper, define a small Agency `def` that issues the `llm(...)` call (with `tools`) and invoke that `def` from TS.

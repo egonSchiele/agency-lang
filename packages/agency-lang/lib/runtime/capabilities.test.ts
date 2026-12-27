@@ -168,6 +168,7 @@ describe("a call refused on a resume", () => {
     const stack = new StateStack();
     const main = stack.getNewState();
     const runIt = stack.getNewState({ frame: main, stepPath: "1", number: 0 });
+    runIt.locals.where = "runIt";
     stack.getNewState({ frame: runIt, stepPath: "0", number: 0 });
     const restored = StateStack.fromJSON(stack.toJSON());
     restored.deserializeMode();
@@ -181,7 +182,7 @@ describe("a call refused on a resume", () => {
     const result = await enterCallable(run, "runIt", ["fileRead"], async () => "ran");
     expect(isFailure(result)).toBe(true);
     expect(stack.toJSON().stack).toHaveLength(1);
-    expect(stack.getNewState({ frame: main, stepPath: "2", number: 0 }).resumed).toBe(false);
+    expect(stack.getNewState({ frame: main, stepPath: "2", number: 0 }).locals).toEqual({});
   });
 
   it("leaves the frames of another step's call alone", async () => {
@@ -189,6 +190,8 @@ describe("a call refused on a resume", () => {
     const main = stack.getNewState();
     const run = makeRun(stack, countCalls(main, "0"));
     await enterCallable(run, "exists", ["fileRead"], async () => "ran");
-    expect(stack.getNewState({ frame: main, stepPath: "1", number: 0 }).resumed).toBe(true);
+    expect(stack.getNewState({ frame: main, stepPath: "1", number: 0 }).locals).toEqual({
+      where: "runIt",
+    });
   });
 });

@@ -21,6 +21,9 @@ export type CalledFrom = {
    *  handler or a callback made. Those are not counted, and such a frame is
    *  never resumed, because a handler and a callback never pause. */
   number: number | null;
+  /** Live-only: the count this call belongs to. Absent on a saved frame
+   *  that no call has taken yet. */
+  calls?: CallCounter;
 };
 
 /** `CalledFrom` in a checkpoint, where `frame` is the caller's position on
@@ -29,22 +32,30 @@ export type CalledFromJSON = { frame: number | null; stepPath: string; number: n
 
 /** Counts the calls one step makes. The step's run holds it, and every run
  *  made from that one shares it, so `run.call` in a helper and a direct call
- *  are counted together. `count` is null where calls are not counted. */
-export type CallCounter = { frame: State | null; stepPath: string; count: number | null };
+ *  are counted together. */
+export type CallCounter = {
+  frame: State | null;
+  stepPath: string;
+  /** Null where calls are not counted. */
+  count: number | null;
+  /** The frame of the earliest call that has finished. A call that paused
+   *  has not finished. */
+  finished: State | null;
+};
 
 export function countCalls(frame: State, stepPath: string): CallCounter {
-  return { frame, stepPath, count: 0 };
+  return { frame, stepPath, count: 0, finished: null };
 }
 
 /** For a run with no calling frame on its stack: the first run of a
  *  program, and the run of a branch. */
 export function countRootCalls(): CallCounter {
-  return { frame: null, stepPath: "", count: 0 };
+  return { frame: null, stepPath: "", count: 0, finished: null };
 }
 
 /** For a handler or a callback. Its calls start afresh every time. */
 export function uncountedCalls(): CallCounter {
-  return { frame: null, stepPath: "", count: null };
+  return { frame: null, stepPath: "", count: null, finished: null };
 }
 
 /** Where the next call under `calls` is made from. Counts it. */
@@ -53,7 +64,32 @@ export function nextCall(calls: CallCounter): CalledFrom {
   if (calls.count !== null) {
     calls.count += 1;
   }
-  return { frame: calls.frame, stepPath: calls.stepPath, number };
+  return { frame: calls.frame, stepPath: calls.stepPath, number, calls };
+}
+
+/** Whether `a` is a counted call that its step made before `b`. */
+function madeBefore(a: State, b: State): boolean {
+  const first = a.calledFrom?.number ?? null;
+  const second = b.calledFrom?.number ?? null;
+  return first !== null && second !== null && first < second;
+}
+
+/** Record that the call `frame` belongs to has finished. */
+export function noteFinished(frame: State): void {
+  const calls = frame.calledFrom?.calls;
+  if (calls === undefined || calls.count === null) {
+    return;
+  }
+  if (calls.finished === null || madeBefore(frame, calls.finished)) {
+    calls.finished = frame;
+  }
+}
+
+/** The call that finished, in the same step, before the call `frame`
+ *  belongs to was made. Null when there is none. */
+export function finishedBefore(frame: State): State | null {
+  const finished = frame.calledFrom?.calls?.finished ?? null;
+  return finished !== null && madeBefore(finished, frame) ? finished : null;
 }
 
 /** Whether two counted calls were made in one step. */
@@ -80,20 +116,15 @@ function shownName(scopeName: string | null): string {
   return isBlockName(scopeName) ? "a block" : `\`${scopeName}\``;
 }
 
-const ONE_CALL_PER_STEP =
-  "A resume runs the paused step again from its start, so a step may make one call that can pause. " +
-  "In Agency code, move each call to its own line. In a TypeScript helper, give each call its own " +
-  "s.step(...) in agency.withResumableScope.";
-
-/** The error for a call that arrived where another call had paused. */
-export function wrongCallMessage(paused: State, called: string): string {
-  const name = shownName(paused.scopeName);
-  const other = shownName(called);
-  const what =
-    name === other
-      ? `${name} paused, and this step calls ${name} more than once.`
-      : `${name} paused, and this step also calls ${other}.`;
-  return `Cannot resume: ${what} ${ONE_CALL_PER_STEP}`;
+/** The message for a step that made another call before the one that
+ *  paused. A resume runs the step again from its start, so it would make the
+ *  first call a second time. */
+export function earlierCallMessage(paused: string | null, earlier: string | null): string {
+  return (
+    `${shownName(paused)} paused, and this step called ${shownName(earlier)} before it. ` +
+    "Move the first call to its own line. In a TypeScript helper, give each call its own " +
+    "s.step(...) in agency.withResumableScope."
+  );
 }
 
 /** The error for a caller that went on without making the paused call. */

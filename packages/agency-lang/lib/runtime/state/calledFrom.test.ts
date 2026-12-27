@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { countCalls, nextCall, uncountedCalls, type CalledFrom } from "./calledFrom.js";
+import {
+  countCalls,
+  countRootCalls,
+  nextCall,
+  uncountedCalls,
+  type CalledFrom,
+} from "./calledFrom.js";
 import { claimFrameForScope, State, StateStack } from "./stateStack.js";
 import { stateStackJSONSchema } from "./schemas.js";
 
@@ -26,8 +32,8 @@ describe("counting a step's calls", () => {
   it("numbers each call of the step in turn", () => {
     const frame = new State();
     const calls = countCalls(frame, "2.1");
-    expect(nextCall(calls)).toEqual({ frame, stepPath: "2.1", number: 0 });
-    expect(nextCall(calls)).toEqual({ frame, stepPath: "2.1", number: 1 });
+    expect(nextCall(calls)).toMatchObject({ frame, stepPath: "2.1", number: 0 });
+    expect(nextCall(calls)).toMatchObject({ frame, stepPath: "2.1", number: 1 });
   });
 
   it("does not number a handler's calls", () => {
@@ -43,13 +49,14 @@ describe("the frame a resumed call gets", () => {
     const main = enter(stack, "main");
     const save = enter(stack, "save", from(main, "3"));
     const ask = enter(stack, "ask", from(save, "1"));
+    save.locals.where = "save";
     ask.locals.where = "ask";
 
     const resumed = restored(stack);
     const main2 = enter(resumed, "main");
-    expect(enter(resumed, "log", from(main2, "2")).resumed).toBe(false);
+    expect(enter(resumed, "log", from(main2, "2")).locals).toEqual({});
     const save2 = enter(resumed, "save", from(main2, "3"));
-    expect(save2.resumed).toBe(true);
+    expect(save2.locals).toEqual({ where: "save" });
     expect(enter(resumed, "ask", from(save2, "1")).locals).toEqual({ where: "ask" });
   });
 
@@ -96,14 +103,14 @@ describe("the frame a resumed call gets", () => {
   it("is a new one for a handler, which leaves the saved frame for its owner", () => {
     const stack = new StateStack();
     const main = enter(stack, "main");
-    enter(stack, "save", from(main, "3"));
+    enter(stack, "save", from(main, "3")).locals.where = "save";
 
     const resumed = restored(stack);
     const main2 = enter(resumed, "main");
     const inHandler = enter(resumed, "save", nextCall(uncountedCalls()));
-    expect(inHandler.resumed).toBe(false);
+    expect(inHandler.locals).toEqual({});
     resumed.release(inHandler);
-    expect(enter(resumed, "save", from(main2, "3")).resumed).toBe(true);
+    expect(enter(resumed, "save", from(main2, "3")).locals).toEqual({ where: "save" });
   });
 
   it("is never one a handler was using when the checkpoint was taken", () => {
@@ -131,14 +138,14 @@ describe("a resume that makes another call", () => {
   it("names both functions when another call of the step comes first", () => {
     const { stack, main } = pausedInSave();
     expect(() => enter(stack, "stamp", from(main, "3", 0))).toThrow(
-      /Cannot resume: `save` paused, and this step also calls `stamp`\. .*its own line/s,
+      /^`save` paused, and this step called `stamp` before it\. Move the first call to its own line\./,
     );
   });
 
   it("says a step called one function twice", () => {
     const { stack, main } = pausedInSave();
     expect(() => enter(stack, "save", from(main, "3", 0))).toThrow(
-      /`save` paused, and this step calls `save` more than once/,
+      /`save` paused, and this step called `save` before it/,
     );
   });
 
@@ -162,5 +169,57 @@ describe("a resume that makes another call", () => {
     const { stack, main } = pausedInSave();
     stack.release(main);
     expect(stack.toJSON().stack).toEqual([]);
+  });
+});
+
+describe("whether a pause could be resumed", () => {
+  function step(caller: State, stack: StateStack) {
+    const calls = countCalls(caller, "1");
+    return (name: string) => enter(stack, name, nextCall(calls));
+  }
+
+  it("could, for the only call of its step", () => {
+    const stack = new StateStack();
+    const save = step(enter(stack, "main"), stack)("save");
+    expect(stack.whyPauseCannotResume(save)).toBe(null);
+  });
+
+  it("could not, once an earlier call of the step has finished", () => {
+    const stack = new StateStack();
+    const call = step(enter(stack, "main"), stack);
+    stack.release(call("stamp"));
+    expect(stack.whyPauseCannotResume(call("save"))).toMatch(
+      /^`save` paused, and this step called `stamp` before it\./,
+    );
+  });
+
+  it("looks at every caller, and at the caller of a branch", () => {
+    const stack = new StateStack();
+    const call = step(enter(stack, "main"), stack);
+    stack.release(call("stamp"));
+    const outer = call("saveAll");
+    const branch = new StateStack();
+    branch.holder = { frame: outer, stack };
+    const inner = enter(branch, "save", nextCall(countRootCalls()));
+    expect(branch.whyPauseCannotResume(inner)).toMatch(/`saveAll` paused.*called `stamp`/);
+  });
+
+  it("could, while the earlier call is running, and after it has paused", () => {
+    const stack = new StateStack();
+    const call = step(enter(stack, "main"), stack);
+    const first = call("first");
+    const second = call("second");
+    expect(stack.whyPauseCannotResume(second)).toBe(null);
+    first.paused = true;
+    stack.release(first);
+    expect(stack.whyPauseCannotResume(second)).toBe(null);
+  });
+
+  it("is not changed by a later call that has finished", () => {
+    const stack = new StateStack();
+    const call = step(enter(stack, "main"), stack);
+    const first = call("first");
+    stack.release(call("second"));
+    expect(stack.whyPauseCannotResume(first)).toBe(null);
   });
 });

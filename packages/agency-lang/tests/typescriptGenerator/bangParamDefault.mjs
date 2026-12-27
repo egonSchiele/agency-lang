@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -199,9 +199,7 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __storeArguments(__stack, {
-    value: value
-  })
+  __stack.args["value"] = value;
   const __overridden = __takeArgOverrides(__ctx, __stack, ["value"]);
   if (__overridden !== undefined) {
     value = __stack.args["value"];
@@ -349,10 +347,10 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __storeArguments(__stack, {
-    label: label,
-    when: (when === __UNSET ? (`2026-10-16T09:00:00`) : (when))
-  }, ["when"])
+  __stack.args["label"] = label;
+  if (!Object.hasOwn(__stack.args, "when")) {
+    __stack.args["when"] = (when === __UNSET ? (`2026-10-16T09:00:00`) : (when));
+  }
   const __overridden = __takeArgOverrides(__ctx, __stack, ["label", "when"]);
   if (__overridden !== undefined) {
     label = __stack.args["label"];

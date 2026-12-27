@@ -223,6 +223,9 @@ writeFileSync(
 );
 const continued = sitting("--continue");
 await started(continued);
+// The conversation is printed on a resume, each reply once.
+const repliesOnContinue =
+  stripAnsi(continued.printed).split("> hello again").at(-1).split("stub reply").length - 1;
 const beforeOwnPolicyWrite = continued.printed.length;
 type(continued, "write the note");
 const askedUnderItsOwnPolicy = await printedSince(
@@ -269,6 +272,7 @@ writeFileSync(
       afterFifth,
       noteAfterTheFlag,
       policyFilesLeft,
+      repliesOnContinue,
       askedUnderItsOwnPolicy,
       wroteUnderSavedPolicy,
       askedUnderSavedPolicy,

@@ -23,6 +23,7 @@
   "afterFifth": [{ "title": "smoke test", "turns": 8, "runFormat": "checkpoint" }],
   "noteAfterTheFlag": "write the note again",
   "policyFilesLeft": [],
+  "repliesOnContinue": 1,
   "askedUnderItsOwnPolicy": true,
   "wroteUnderSavedPolicy": true,
   "askedUnderSavedPolicy": false

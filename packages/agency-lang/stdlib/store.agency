@@ -84,10 +84,9 @@ import {
     another process.
   - **Ask before `updateData`, not inside its block.** When the block
     raises an interrupt and the run waits for an answer, nothing is
-    written and other updates go on. After the answer, the block goes on
-    with the object it was given. If the key changed in the meantime,
-    nothing is saved and `updateData` returns a failure that says so. Call
-    it again to work from what is there now.
+    written and other updates go on. After the answer, the block carries
+    on with the object as it is then, and a change the block made before
+    it asked is lost.
   - **An update or a remove inside the block of `updateData` fails,**
     whatever its key. Of the same key it would wait for itself, and of
     another key two requests could each wait for the other. Change one key
@@ -126,7 +125,8 @@ export idempotent def readData(store: string, key: string): Result raises <std::
 }
 
 // A trailing block can only be given to an Agency function, so this one
-// stands between `updateData` and the TypeScript that does the work.
+// stands between `updateData` and the TypeScript that does the work. It
+// must stay a single call: see `_updateStore`.
 def updateThrough(
   store: string,
   file: string,
@@ -159,8 +159,9 @@ export def updateData(
     store: place.store,
     key: key
   })
-  // `_updateStore` reads, calls `block`, and calls the block below only to
-  // write, so a failure before that leaves this function's failure clean.
+  // The read, the call of `block` and the write are one TypeScript call:
+  // see `_updateStore`. It calls the block below only to write, so a
+  // failure before that leaves this function's failure clean.
   return updateThrough(place.store, place.file, block) as text {
     destructive {
       return try _writeStoreFile(place.store, place.file, text)

@@ -395,6 +395,7 @@ function startInvoke<T>(
     .runInBranchContext(parentSpanStack, (spans) =>
       runInBranchAlsFrame(
         opts.run,
+        { frame: opts.parentFrame, stack: opts.parentStack },
         t.branch,
         shareGlobals,
         shareThreads,
@@ -456,6 +457,7 @@ function branchLog(parent: Run, globals: GlobalStore, spans: SpanContext[]): Sta
 
 function runInBranchAlsFrame<T>(
   parent: Run,
+  holder: { frame: State; stack: StateStack },
   branch: BranchState,
   shareGlobals: boolean,
   shareThreads: boolean,
@@ -502,6 +504,7 @@ function runInBranchAlsFrame<T>(
       ? parent.threads.restoreBranchView(branch.activeStack, log)
       : parent.threads.forkBranchView(log, branchLog(parent, parent.globals, spans));
 
+  branch.stack.holder = holder;
   return withRun(
     {
       ctx: parent.ctx,
@@ -986,6 +989,7 @@ async function runRaceResume<T>(
     value = await ctx.statelogClient.runInBranchContext(parentSpanStack, (spans) =>
       runInBranchAlsFrame(
         opts.run,
+        { frame: parentFrame, stack: parentStack },
         branch,
         shareGlobals,
         shareThreads,

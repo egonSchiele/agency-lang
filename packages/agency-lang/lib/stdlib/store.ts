@@ -1,12 +1,10 @@
 import path from "#path";
 import type { Host, Root } from "../host/host.js";
-import { isAborted } from "../runtime/abortedResult.js";
-import { currentRun, type Run } from "../runtime/asyncContext.js";
+import { currentRun } from "../runtime/asyncContext.js";
 import { __call } from "../runtime/call.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { hasInterrupts } from "../runtime/isInterrupt.js";
 import { failure, isFailure, isSuccess, success } from "../runtime/result.js";
-import { withResumableScope } from "../runtime/resumableScope.js";
 import type { StateStack } from "../runtime/state/stateStack.js";
 import { isPlainObject } from "../utils/isPlainObject.js";
 
@@ -137,19 +135,17 @@ async function withFileLock<T>(
 const NESTED =
   "A store cannot be updated from inside the block of updateData. Finish that update first: change one key after the other, or make both changes to one key in one block.";
 
-const CHANGED =
-  "This key changed while the update waited for an answer, so nothing was saved. Call updateData again to work from what is there now.";
-
 /**
  * Read a key's object, hand it to `block`, and write what the block
  * returns, with no other update of the key in between.
  *
- * The read, the block and the write are three steps of one scope. An
- * interrupt in the block pauses the scope and releases the lock, so another
- * run can change the key before the answer comes. The resume does not read
- * again: the block goes on from the line it stopped at, with the object it
- * was given. So the last step reads the file once more, and refuses to
- * write over a change.
+ * The lock, the read, the call of the block and the write must stay in
+ * this one TypeScript function. After an interrupt in the block is
+ * answered, a TypeScript function runs again from its start, so it reads
+ * the file again and the block carries on with the object as it is then.
+ * An Agency function skips the statements it already finished: written in
+ * Agency, the read would not run again, and the write would erase what
+ * another request wrote while the block waited.
  *
  * `commit` is the wrapper's own block, which does the write inside a
  * destructive region. It is called only once the block's result has
@@ -162,60 +158,36 @@ export async function _updateStore(
   block: unknown,
   commit: unknown,
 ): Promise<unknown> {
-  return withResumableScope({ name: "updateData" }, async (s) => {
-    const { ctx, stack } = currentRun();
-    const root = await ctx.host.files.fixedRoot(store);
-    if (insideAnUpdate(stack)) {
-      return failure(NESTED);
+  const run = currentRun();
+  const host = run.ctx.host;
+  const root = await host.files.fixedRoot(store);
+  if (insideAnUpdate(run.stack)) {
+    return failure(NESTED);
+  }
+  return withFileLock({ host, root, file, stack: run.stack }, async () => {
+    const current = await readObject(host, root, file);
+    const returned = await __call(run, block, { type: "positional", args: [current] });
+    if (hasInterrupts(returned) || isFailure(returned)) {
+      // Nothing is written. The interrupts pause the run, and the failure
+      // is the caller's to read: a failure is an object, and must never be
+      // saved as the key's data.
+      return returned;
     }
-    const read = async () => JSON.stringify(await readObject(ctx.host, root, file));
-    return withFileLock({ host: ctx.host, root, file, stack }, async () => {
-      // Kept as text: the block may change the object it is given.
-      const before = await s.step(read);
-      const changed = await s.step(async () => {
-        const returned = await callBlock(currentRun(), block, JSON.parse(before));
-        return hasInterrupts(returned) || isFailure(returned) ? returned : textToKeep(returned);
-      });
-      if (s.halted || typeof changed !== "string") {
-        return changed;
-      }
-      return s.step(async () => {
-        const run = currentRun();
-        if ((await read()) !== before) {
-          return failure(CHANGED);
-        }
-        const written = await callBlock(run, commit, changed);
-        return isFailure(written) ? written : success(JSON.parse(changed));
-      });
-    });
+    // What is checked, written and returned is the object as JSON keeps
+    // it. A `Date` is an object to JavaScript and a string to JSON: checked
+    // before the round trip, it would be saved as a string, and no later
+    // update could read the key. The round trip also makes the returned
+    // object the one the next read gives.
+    const text = jsonOf(isSuccess(returned) ? returned.value : returned);
+    const kept: unknown = text === undefined ? undefined : JSON.parse(text);
+    if (text === undefined || !isPlainObject(kept)) {
+      return failure(
+        "The block of updateData must return an object that JSON can keep. To keep one value, put it in a field.",
+      );
+    }
+    const written = await __call(run, commit, { type: "positional", args: [text] });
+    return isFailure(written) ? written : success(kept);
   });
-}
-
-/** Call one of the wrapper's blocks. An abort that stopped the block stops
- *  the update too, and is not an object to save. */
-async function callBlock(run: Run, block: unknown, arg: unknown): Promise<unknown> {
-  const returned = await __call(run, block, { type: "positional", args: [arg] });
-  if (isAborted(returned)) {
-    throw returned.toError();
-  }
-  return returned;
-}
-
-/** What the block returned, as the text to write, or a failure.
- *
- *  What is checked, written and returned is the object as JSON keeps it. A
- *  `Date` is an object to JavaScript and a string to JSON: checked before
- *  the round trip, it would be saved as a string, and no later update could
- *  read the key. The round trip also makes the returned object the one the
- *  next read gives. */
-function textToKeep(returned: unknown): unknown {
-  const text = jsonOf(isSuccess(returned) ? returned.value : returned);
-  if (text === undefined || !isPlainObject(JSON.parse(text))) {
-    return failure(
-      "The block of updateData must return an object that JSON can keep. To keep one value, put it in a field.",
-    );
-  }
-  return text;
 }
 
 /** The value as JSON text, or undefined for one JSON cannot hold, such as

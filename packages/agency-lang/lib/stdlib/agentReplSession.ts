@@ -88,18 +88,39 @@ async function dispatchLine(hooks: Hooks, line: string, asks: boolean): Promise<
   return reply;
 }
 
-type FinishedLine = { reply: unknown; target: SaveTarget };
+/** What came of running a line. `waiting` holds the interrupts of a line
+ *  that stopped on an approval and is to be picked up again. */
+type Dispatched = { reply: unknown; waiting: Interrupt[] | null };
 
-/** The line's two calls into the agent, each in a step of its own: a step
- *  may make one call that can pause. Comes back as interrupts when either
- *  one paused. */
-function runLine(hooks: Hooks, line: string, asks: boolean): Promise<FinishedLine | Interrupt[]> {
-  return withResumableScope({ name: "agentLine" }, async (s): Promise<FinishedLine> => {
-    const reply = await s.step(() => dispatchLine(hooks, line, asks));
+type LineOutcome = Dispatched & { target: SaveTarget };
+
+/** The line's calls into the agent, each in a step of its own: a step may
+ *  make one call that can pause. Comes back as interrupts when a call
+ *  stopped and is not to be picked up. */
+function runLine(hooks: Hooks, line: string, asks: boolean): Promise<LineOutcome | Interrupt[]> {
+  return withResumableScope({ name: "agentLine" }, async (s): Promise<LineOutcome> => {
+    const dispatched = await s.step(async (): Promise<Dispatched | Interrupt[]> => {
+      const reply = await dispatchLine(hooks, line, asks);
+      if (!hasInterrupts(reply)) {
+        return { reply, waiting: null };
+      }
+      // When the person was asked and the line still stopped, the interrupts
+      // are returned as they are, which stops this scope too.
+      return asks ? reply : { reply: null, waiting: reply };
+    });
+    if (hasInterrupts(dispatched)) {
+      // The scope returns the interrupts, whatever is returned here.
+      return { reply: null, waiting: dispatched, target: null };
+    }
+    const { reply, waiting } = dispatched as Dispatched;
     // False ends the REPL.
-    if (reply === false) return { reply, target: null };
-    const target = await s.step(() => call(currentRun(), hooks.afterLine, line));
-    return { reply, target: target as SaveTarget };
+    if (reply === false) {
+      return { reply, waiting, target: null };
+    }
+    const target = await s.step(() =>
+      waiting ? call(currentRun(), hooks.whileWaiting) : call(currentRun(), hooks.afterLine, line),
+    );
+    return { reply, waiting, target: target as SaveTarget };
   });
 }
 
@@ -108,8 +129,8 @@ function runLine(hooks: Hooks, line: string, asks: boolean): Promise<FinishedLin
  *
  * A line that runs to its end is saved once its frames have returned, the
  * scope of `runLine` included, so the checkpoint is "the REPL waiting at
- * its prompt". A checkpoint taken inside the scope would carry the line,
- * and a resume would print its reply a second time.
+ * its prompt". A checkpoint taken inside the scope would hold the finished
+ * line, and a resume would go back into it.
  *
  * While the line runs, an approval no rule decides is left unanswered. The
  * line then stops and comes back as its interrupts, the first of which
@@ -128,21 +149,22 @@ export async function _sessionOnSubmit(line: string): Promise<unknown> {
   session.set({ ...state, pickingUp: false });
 
   const outcome = await runLine(hooks, line, pickingUp);
-  if (hasInterrupts(outcome)) {
-    // The person was asked, and the line still stopped: the REPL says so.
-    // Restoring again would ask the same thing forever.
-    if (pickingUp) return outcome;
-    const checkpoint: unknown = outcome[0].checkpoint;
-    if (checkpoint === undefined) return outcome;
-    await save(run, (await call(run, hooks.whileWaiting)) as SaveTarget, checkpoint);
+  // The REPL says that the line stopped. Restoring again would ask the same
+  // thing forever.
+  if (hasInterrupts(outcome)) return outcome;
+  const { reply, waiting, target } = outcome;
+  if (waiting) {
+    const checkpoint: unknown = waiting[0].checkpoint;
+    if (checkpoint === undefined) return waiting;
+    await save(run, target, checkpoint);
     session.set({ ...session.get(), toRestore: checkpoint, pickingUp: true });
     _setReplResubmit(line);
     return false;
   }
-  if (outcome.target) {
-    await save(run, outcome.target, getCheckpointFor(run, await checkpointFor(run)));
+  if (target) {
+    await save(run, target, getCheckpointFor(run, await checkpointFor(run)));
   }
-  return outcome.reply;
+  return reply;
 }
 
 /** The checkpoint of a line that stopped on an approval, once, or null.

@@ -19,6 +19,14 @@ export async function saveEach(save, items) {
   return saved;
 }
 
+/** Two calls in flight in one step. */
+export async function bothAtOnce(first, second) {
+  const run = agency.current();
+  const results = await Promise.all([run.call(first, "a"), run.call(second, "b")]);
+  const interrupts = results.filter(Array.isArray).flat();
+  return interrupts.length > 0 ? interrupts : results;
+}
+
 /** Right: a step for each call. */
 export async function saveEachInSteps(save, items) {
   return agency.withResumableScope({ name: "saveEachInSteps" }, async (s) => {

@@ -13,7 +13,9 @@ import {
   fromSameStep,
   isSameCall,
   skippedCallMessage,
-  wrongCallMessage,
+  earlierCallMessage,
+  finishedBefore,
+  noteFinished,
   type CalledFrom,
   type CalledFromJSON,
 } from "./calledFrom.js";
@@ -126,14 +128,14 @@ export class State {
    *  frame of a fork branch, which have no caller on their stack. */
   calledFrom: CalledFrom | null = null;
 
-  /** Live-only: this frame came from a checkpoint, and its call has taken
-   *  it. `takeArguments` reads it to tell a resumed call from a new one. */
-  resumed = false;
-
   /** Live-only: the saved frame another call of the same step is waiting
    *  for. Set on the frame `getNewState` gives a call that is not that one.
    *  The claim that follows, which knows the call's name, throws. */
   insteadOf?: State;
+
+  /** Live-only: the scope running on this frame has stopped on interrupts.
+   *  Its frame is released like any other, and its call has not finished. */
+  paused = false;
 
   constructor(
     opts: {
@@ -422,7 +424,7 @@ export function claimFrameForScope(
   log: StatelogClient | undefined,
 ): void {
   if (frame.insteadOf !== undefined) {
-    failResume(log, wrongCallMessage(frame.insteadOf, scopeName), scopeName);
+    failResume(log, earlierCallMessage(frame.insteadOf.scopeName, scopeName), scopeName);
   }
   if (!scopeName) return;
   if (frame.scopeName === null || frame.scopeName === undefined) {
@@ -605,6 +607,11 @@ export class StateStack {
    *  starts empty.
    *  See docs/superpowers/specs/2026-07-19-issue-616-no-pause-inside-handlers-design.md */
   executingHandlerEntries: HandlerEntry[] = [];
+
+  /** Live-only: for the stack of a branch, the frame that holds the branch
+   *  and the stack that frame is on. `runBatch` sets it on every branch it
+   *  starts. */
+  holder?: { frame: State; stack: StateStack };
 
   /** Snapshot the parent mark into this branch stack. runBatch calls
    *  this alongside guard rehydration for every branch it starts: a
@@ -1128,7 +1135,7 @@ export class StateStack {
     if (saved !== undefined) {
       this.removeWaiting(saved);
       this.stack.push(saved);
-      saved.resumed = true;
+      saved.calledFrom = from;
       return saved;
     }
     const frame = new State();
@@ -1230,6 +1237,28 @@ export class StateStack {
     }
     this.stack.splice(index, 1);
     this.dropCallsOf(frame);
+    if (!frame.paused) {
+      noteFinished(frame);
+    }
+  }
+
+  /**
+   * Why a pause in `frame` could never be resumed, or null when it could.
+   *
+   * A resume runs the step in progress again in every frame up to the root.
+   * When one of those steps had finished a call before the one it is in, the
+   * resume would make that call a second time, and stop with an error. This
+   * looks for one, so that a raise can be refused before a person is asked.
+   */
+  whyPauseCannotResume(frame: State | null): string | null {
+    if (frame === null) {
+      return this.holder ? this.holder.stack.whyPauseCannotResume(this.holder.frame) : null;
+    }
+    const finished = finishedBefore(frame);
+    if (finished !== null) {
+      return earlierCallMessage(frame.scopeName, finished.scopeName);
+    }
+    return this.whyPauseCannotResume(frame.calledFrom?.frame ?? null);
   }
 
   lastFrame(): State {
@@ -1324,8 +1353,9 @@ export class StateStack {
 
   private calledFromJSON(calledFrom: CalledFrom | null): CalledFromJSON | null {
     if (calledFrom === null) return null;
-    const position = calledFrom.frame === null ? -1 : this.stack.indexOf(calledFrom.frame);
-    return { ...calledFrom, frame: position === -1 ? null : position };
+    const { frame, stepPath, number } = calledFrom;
+    const position = frame === null ? -1 : this.stack.indexOf(frame);
+    return { frame: position === -1 ? null : position, stepPath, number };
   }
 
   toJSON(): StateStackJSON {

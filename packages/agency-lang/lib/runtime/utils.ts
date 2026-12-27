@@ -13,14 +13,6 @@ export function deepClone<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj, nativeTypeReplacer), nativeTypeReviver);
 }
 
-/** Whether two values are equal in the form a checkpoint stores. A value
- *  that came back from a checkpoint is a copy, so this is how to tell that
- *  the copy and a live value are still the same thing. */
-export function sameInCheckpointForm(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  return JSON.stringify(a, nativeTypeReplacer) === JSON.stringify(b, nativeTypeReplacer);
-}
-
 /** Keep a JSON copy of a value only when it round-trips through JSON and the
  *  given schema. The reply
  *  message's usage, cost, thinking, and logprobs are validated by smoltalk's fromJSON

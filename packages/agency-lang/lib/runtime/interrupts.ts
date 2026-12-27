@@ -43,7 +43,7 @@ import {
 import { Checkpoint } from "./state/checkpointStore.js";
 import { RuntimeContext } from "./state/context.js";
 import { GlobalStore, GlobalStoreJSON } from "./state/globalStore.js";
-import { StateStack, StateStackJSON } from "./state/stateStack.js";
+import { StateStack, type State, StateStackJSON } from "./state/stateStack.js";
 import { Approved, GraphState, Rejected, RunNodeCoreResult, RunNodeResult } from "./types.js";
 import type { HandlerEntry, HandlerFn, RunHandlerFn } from "./types.js";
 import { tokenStatsOf, unwrapWithUsage, type ServedInvocationOutcome } from "./invocationUsage.js";
@@ -626,16 +626,22 @@ function nobodyToAsk(effect: string): string {
  *  child's own chain did not settle is sent here, and this process reports
  *  its chain's outcome for the child to merge. "No answer" from both
  *  sides means the child pauses and hands its interrupts back, and a run
- *  that cannot pause has nowhere to put them. Reporting a rejection makes
+ *  that cannot pause has nowhere to put them. The same goes for a run that
+ *  could pause and never be resumed. Reporting a rejection makes
  *  it final in the child, at the raise, which is what `renderVerdict` does
  *  for a raise in this process. */
 export function outcomeForRunThatCannotPause(
-  ctx: { cannotPause: boolean },
+  run: Run,
   effect: string,
   outcome: HandlerChainOutcome,
 ): HandlerChainOutcome {
-  const unsettled = outcome.kind === "noResponse" || outcome.kind === "propagated";
-  return ctx.cannotPause && unsettled ? { kind: "rejected", value: nobodyToAsk(effect) } : outcome;
+  if (outcome.kind !== "noResponse" && outcome.kind !== "propagated") {
+    return outcome;
+  }
+  const refusal = run.ctx.cannotPause
+    ? nobodyToAsk(effect)
+    : run.stack.whyPauseCannotResume(run.calls.frame);
+  return refusal === null ? outcome : { kind: "rejected", value: refusal };
 }
 
 /** What a raise at the top level of a child program is told when the
@@ -662,6 +668,7 @@ function renderVerdict(
   interruptId: string,
   interruptObj: InterruptInfo,
   resolvedBy: "ipc" | "handler",
+  cannotResume: string | null,
 ): Interrupt[] | Approved | Rejected {
   const ctx = run.ctx;
   const { effect, message, data, origin } = interruptObj;
@@ -758,6 +765,17 @@ function renderVerdict(
     });
     return { type: "reject", value: nobodyToAsk(effect) };
   }
+  // A resume from here would stop with an error, so an approval could never
+  // be used. Say so now, before a person is asked.
+  if (cannotResume !== null) {
+    run.log.interruptResolved({
+      interruptId,
+      outcome: "rejected",
+      resolvedBy,
+      interrupt: summary,
+    });
+    return { type: "reject", value: cannotResume };
+  }
   // propagated or noResponse — surface to the user. The prompt runner, a
   // batch, and the guard gate log checkpointCreated with this interrupt when
   // they take the checkpoint. An `interrupt` statement's own checkpoint
@@ -808,13 +826,15 @@ export async function interruptWithHandlers<T = any>(
   // registered inside the tripped guard cannot adjudicate it); skipped
   // handlers emit no statelog decision, exactly as if they were not
   // registered. `stack` is the stack the handlers are recorded on while
-  // they run, and defaults to the run's own. `unanswered` is
+  // they run, and defaults to the run's own. `frame` is the frame that would
+  // pause to ask, and defaults to the one whose step raises. `unanswered` is
   // `InterruptInfo.unanswered`.
   opts?: {
     expectsValue?: boolean;
     unanswered?: string;
     eligible?: (entry: HandlerEntry) => boolean;
     stack?: StateStack;
+    frame?: State;
   },
 ): Promise<Interrupt<T>[] | Approved | Rejected> {
   assertUsable(run, "raise an interrupt");
@@ -838,7 +858,14 @@ export async function interruptWithHandlers<T = any>(
     interruptId,
     opts?.eligible,
   );
-  return renderVerdict(run, outcome, interruptId, interruptObj, parentDecided ? "ipc" : "handler");
+  return renderVerdict(
+    run,
+    outcome,
+    interruptId,
+    interruptObj,
+    parentDecided ? "ipc" : "handler",
+    stack.whyPauseCannotResume(opts?.frame ?? run.calls.frame),
+  );
 }
 
 // A resume batch, validated before it can reach interrupt-resume execution.

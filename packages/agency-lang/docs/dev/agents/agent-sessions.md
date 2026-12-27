@@ -76,9 +76,10 @@ interrupt and the user's policy is not asked about it.
 ## When a session is saved
 
 The REPL's `onSubmit` is `_sessionOnSubmit` in `agentReplSession.ts`. It
-calls the agent's `dispatch` for the line and then `recordTurn`. Either can
-pause, so each is a step of the resumable scope in `runLine`. Then it saves
-in one of two ways.
+calls the agent's `dispatch` for the line. Then it calls `recordTurn` after a
+line that ran to its end, or `waitingTarget` for one that stopped at an
+approval. Each call is a step of the resumable scope in `runLine`. After the
+scope has ended it saves, in one of two ways.
 
 **After a line that ran to its end.** When `recordTurn` returns a target,
 it takes a checkpoint of the run and writes it. The scope of `runLine` has
@@ -105,8 +106,8 @@ the record as it was before the turn (`waitingTarget`). Then:
    skipped without reading anything. The round that stopped runs again, and
    takes the resubmitted line (`_setReplResubmit` in `cli.ts`) where it
    would have read one. The submit gets the frames of the line that stopped.
-   The text of the resubmitted line does not matter, because the saved
-   frames keep the arguments they paused with.
+   A session picked up in a new process resubmits an empty line. That is
+   fine, because `dispatch` had already read the line it stopped on.
 4. This time the handler asks the person, because `_sessionOnSubmit`
    turned the deferring off for a submit that picks a line up. The turn
    goes on from the answer.

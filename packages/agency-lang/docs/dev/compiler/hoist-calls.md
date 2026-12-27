@@ -21,7 +21,7 @@ Each statement is a runner step, and step results live on `__stack.locals`, whic
 
 The statement in progress at a pause runs again from its start on the resume. In `llm(msg, llmOptions(...))`, a pause inside `llm` would run `llmOptions` a second time. If `llmOptions` spends money or writes a file, it does that twice.
 
-The runtime refuses such a resume. A saved frame goes only to the call that made it, and a step that calls something else while a frame of that step waits is an error. See "Which saved frame a call gets" in `docs/misc/stateStack.md`. So without this pass, ordinary code like the example above could not resume at all.
+The runtime does not allow such a pause. When a step has finished one call and a later one raises an interrupt no handler settles, the interrupt is rejected. See "Refusing a pause that could not be resumed" in `docs/misc/stateStack.md`. So without this pass, ordinary code like the example above could not ask a person anything.
 
 The full position analysis lives in the header comment of `lib/utils/expressionSlots.ts`, next to the table it describes.
 
@@ -128,13 +128,13 @@ A statement the pass leaves whole can still make two calls. There are four such 
 const saved = save(first) catch save(second)
 ```
 
-If `save(second)` pauses, the resume runs `save(first)` again and stops with
+Say `save(first)` fails and `save(second)` raises an interrupt that no handler settles. A resume would run `save(first)` again, so the interrupt is rejected and nobody is asked. The rejection says
 
 ```
-Cannot resume: `save` paused, and this step calls `save` more than once.
+`save` paused, and this step called `save` before it. Move the first call to its own line.
 ```
 
-The rest of the message tells the user to move each call to its own line. The runtime also logs a statelog `runtimeError` event. The event is needed as well as the throw, because a throw becomes a failure at a function's boundary and the code after it can drop the failure.
+A pause that is not a raise, such as a debugger stop, is not refused. There the resume stops with the same message as an error, and logs a statelog `runtimeError` event. The event is needed as well as the throw, because a throw becomes a failure at a function's boundary and the code after it can drop the failure.
 
 Every frame also records its owner's scope name and module when it is claimed. A frame claimed by a function with another name throws
 

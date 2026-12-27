@@ -725,9 +725,10 @@ resume the helper's completed step is skipped and its value read back
 from the frame instead of recomputed.
 
 The pass does not reach every shape, and it does not see TypeScript
-helpers. A step that makes two calls, one of which paused, is stopped on
-the resume with an error that begins "Cannot resume". See "Which saved
-frame a call gets" in `docs/misc/stateStack.md`.
+helpers, so a step can still make two calls. When the first has finished
+and the second raises an interrupt no handler settles, the raise is
+rejected and nobody is asked. See "Refusing a pause that could not be
+resumed" in `docs/misc/stateStack.md`.
 
 ## Code fingerprints on resume
 

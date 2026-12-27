@@ -66,6 +66,14 @@ node edited() {
   return greet("Ada")
 }
 
+// An edit of the caller's local is seen by the caller's later lines, and
+// not by `greet`, which has already started.
+node callerEdited() {
+  const name = "Ada"
+  const greeting = greet(name)
+  return "${greeting}, says ${name}"
+}
+
 def greetTwice(name: string): string {
   const cp = checkpoint()
   if (name == "Ada") {

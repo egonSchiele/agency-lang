@@ -59,6 +59,15 @@
     "did": [],
     "ended": "hello Grace"
   },
+  "callerEdited": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "hello Ada, says Grace"
+  },
   "restored": {
     "asked": [
       [

@@ -43,6 +43,9 @@ try {
   results.edited = await play(agent.edited, {
     edits: [{ op: "setArg", frame: { scope: "greet" }, name: "name", value: "Grace" }],
   });
+  results.callerEdited = await play(agent.callerEdited, {
+    edits: [{ op: "setLocal", frame: { scope: "callerEdited" }, name: "name", value: "Grace" }],
+  });
   results.restored = await play(agent.restored);
 
   writeVisits({ n: 1 });

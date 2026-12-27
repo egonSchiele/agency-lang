@@ -104,6 +104,13 @@ function and a block both store their arguments with `__storeArguments`
 An override given with `restore(cp, { args })` or `agency resume --arg` is
 written after this.
 
+So a change to the caller's local does not reach a function that is already
+paused. Take a caller with `const name = "Ada"` that calls `greet(name)`, and
+`greet` pauses. Setting `name` to "Grace" in the caller changes what the
+caller's later lines see. `greet` goes on with "Ada". To change what `greet`
+sees, edit its own argument with `setArg`
+(`docs/dev/runtime/checkpoint-patch.md`).
+
 A package compiled before this rule stores its arguments itself. It keeps
 overwriting the saved ones until it is compiled again.
 

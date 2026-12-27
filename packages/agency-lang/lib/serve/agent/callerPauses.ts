@@ -184,13 +184,14 @@ function answersProblem(interrupts: Interrupt[], answers: WireHeldAnswer[]): str
 }
 
 /** A resume fails this way when the program was compiled again after the
- *  run paused. Told by name: the compiled program has its own copy of the
- *  runtime's error classes. */
+ *  run paused, or paused under another version of Agency. Told by name: the
+ *  compiled program has its own copy of the runtime's error classes. */
 function codeChanged(outcome: NodeOutcome): boolean {
-  return (
-    outcome.status === "threw" &&
-    (outcome.error as { name?: unknown } | null)?.name === "CheckpointCodeChangedError"
-  );
+  if (outcome.status !== "threw") {
+    return false;
+  }
+  const name = (outcome.error as { name?: unknown } | null)?.name;
+  return name === "CheckpointCodeChangedError" || name === "CheckpointFormatError";
 }
 
 /** `POST /answers`: a caller answers a paused run it is the parent of. */

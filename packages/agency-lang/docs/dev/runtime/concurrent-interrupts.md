@@ -418,7 +418,7 @@ When a tool's body contains `fork`, that's the most-nested case the runtime supp
 3. The search function returns the fork's interrupt array. `runPrompt`'s tool loop (via `PromptRunner.parallel` → `runBatch`) surfaces the interrupts up through the BranchRunner, `runBatch` stamps the tool-level shared checkpoint (capturing the runPrompt-frame slice with its `branches` populated), and the runPrompt body returns the array.
 4. The calling node's runner halts; `runNode` returns the array as `result.data`.
 
-On resume, the user's responses are matched by `interruptId`. Each layer's `setupFunction` consumes saved frames in order (StateStack `deserializeMode`); each layer's branches map back to the resumed sub-branches; each layer's invoke re-enters the saved stack; the innermost interrupt site reads its saved `__interruptId_N`, finds the response, continues.
+On resume, the user's responses are matched by `interruptId`. Each layer's `setupFunction` takes the saved frame of its own call; each layer's branches map back to the resumed sub-branches; each layer's invoke re-enters the saved stack; the innermost interrupt site reads its saved `__interruptId_N`, finds the response, continues.
 
 ---
 
@@ -480,7 +480,7 @@ ALS would make `ctx.aborted` magically branch-aware without any call-site change
 
 During the re-run:
 
-- Every `setupFunction`/`setupNode` call to `getNewState()` consumes a saved frame from the front of the deserialise queue.
+- Every `setupFunction`/`setupNode` call to `getNewState()` takes the saved frame of the same call, when one is waiting. See "Which saved frame a call gets" in `docs/misc/stateStack.md`.
 - Each runner step counter (`frame.step` for top-level, `__substep_X` for nested) skips already-completed steps.
 - Each interrupt site reads its saved `__interruptId_N` from `__self.locals` and consults `ctx.getInterruptResponse(id)`.
 - Concurrent sites (fork/race/runPrompt tool loop) re-enter `runBatch` which finds the `branches` map already populated: cached results short-circuit, interrupted branches re-run `invoke`.

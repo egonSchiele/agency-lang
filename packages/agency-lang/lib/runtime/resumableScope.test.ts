@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { agency } from "./agency.js";
+import { currentRun } from "./asyncContext.js";
+import { interrupt } from "./interrupts.js";
 import { RESULT_ENTRY_LABEL } from "./state/checkpointStore.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { makeMockCtx } from "./__tests__/testHelpers.js";
@@ -304,5 +306,60 @@ describe("withResumableScope — nested scopes", () => {
     );
     expect(r).toBe("axy");
     expect(calls).toEqual(["o1", "o2", "i1", "i2"]);
+  });
+});
+
+describe("withResumableScope — a step that pauses", () => {
+  const question = () => [
+    interrupt({ effect: "test::ask", message: "ok?", data: {}, origin: "t", runId: "r" }),
+  ];
+
+  it("halts the scope and returns the interrupts", async () => {
+    let laterSteps = 0;
+    const asked = question();
+    const seen: unknown[] = [];
+    const result = await inFrame(() =>
+      agency.withResumableScope({ name: "asks" }, async (s) => {
+        while (!s.halted) {
+          seen.push(await s.step(() => asked));
+        }
+        await s.step(() => (laterSteps += 1));
+        return "not returned";
+      }),
+    );
+    expect(result).toBe(asked);
+    expect(seen).toEqual([asked]);
+    expect(laterSteps).toBe(0);
+  });
+
+  it("stores nothing for a step that returns nothing", async () => {
+    const ctx = makeMockCtx();
+    const stack = ctx.stateStack;
+    await agency.withTestContext({ ctx, stack, threads: new ThreadStore() }, () =>
+      agency.withResumableScope({ name: "lines" }, async (s) => {
+        await s.step(() => undefined);
+        await s.step(() => "kept");
+        const stored = Object.keys(stack.lastFrame().locals);
+        expect(stored.filter((key) => key.startsWith("__scope_step_"))).toEqual(["__scope_step_1"]);
+      }),
+    );
+  });
+
+  it("starts each step's count of calls again", async () => {
+    const calls: unknown[] = [];
+    await inFrame(() =>
+      agency.withResumableScope({ name: "counts" }, async (s) => {
+        for (const _ of [0, 1]) {
+          await s.step(() => {
+            const { stepPath, count } = currentRun().calls;
+            calls.push({ stepPath, count });
+          });
+        }
+      }),
+    );
+    expect(calls).toEqual([
+      { stepPath: "0", count: 0 },
+      { stepPath: "1", count: 0 },
+    ]);
   });
 });

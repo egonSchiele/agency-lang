@@ -10,12 +10,11 @@ const {{{frameVar}}} = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, {{{scopeName}}}, {{{moduleId}}}, __run.log);
-{{#params}}
-__bstack.args[{{{this.paramNameQuoted}}}] = {{{this.paramName}}};
-{{/params}}
+__storeArguments(__bstack, { {{#params}}{{{this.paramNameQuoted}}}: {{{this.paramName}}}, {{/params}} });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: {{{moduleId}}}, scopeName: {{{scopeName}}}, stack: __run.stack, threads: __run.threads });
 {{{finalizeDecl}}}try {
 {{{body}}}
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } catch (__blockError) {
 // An abort stopped this block. Like a function, the block returns an

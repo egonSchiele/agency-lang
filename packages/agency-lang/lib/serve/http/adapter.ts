@@ -11,7 +11,11 @@ import {
   checkpointEditsSchema,
   type CheckpointEdit,
 } from "../../runtime/state/checkpointPatch/index.js";
-import { readCause, CheckpointCodeChangedError } from "../../runtime/errors.js";
+import {
+  readCause,
+  CheckpointCodeChangedError,
+  CheckpointFormatError,
+} from "../../runtime/errors.js";
 import { formatBudgetExceeded } from "../../runtime/budgetExit.js";
 import type { ServedInvocationOutcome, RunUsage } from "../../runtime/invocationUsage.js";
 import type { InvocationOptions } from "../../runtime/invocationOptions.js";
@@ -150,7 +154,7 @@ function errorResult(err: unknown, logger: Logger, what: string): RouteResult {
   }
   // A conflict with the deployed code, not a server fault; the fixed message
   // is safe to surface.
-  if (err instanceof CheckpointCodeChangedError) {
+  if (err instanceof CheckpointCodeChangedError || err instanceof CheckpointFormatError) {
     logger.error(`${what}: ${err.message}`);
     return { status: 409, body: { success: false, error: err.message } };
   }

@@ -1,0 +1,229 @@
+import { exec } from "std::shell"
+import { updateData } from "std::store"
+import { parse, walk } from "std::markdown"
+import {
+  askInsteadOnResume,
+  askThenFinish,
+  note,
+  saveEach,
+  saveEachInSteps,
+  saveFirstTimeOnly,
+} from "./helpers.mjs"
+
+effect demo::write { what: string }
+
+def save(what: string): string {
+  raise demo::write("write?", { what: what })
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return what
+}
+
+def saveAsked(what: string): string {
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return what
+}
+
+// Asks about "draft 1", then "draft 2", then "secret", which the handler
+// rejects. The approval of a draft must never be taken for the secret.
+def saveDrafts(): string {
+  handle {
+    for (round in [1, 2]) {
+      save("draft ${round}")
+    }
+    save("secret")
+  } with (writeRequest) {
+    if (writeRequest.effect != "demo::write") {
+      return propagate()
+    }
+    note("asked about ${writeRequest.data.what}")
+    if (writeRequest.data.what == "secret") {
+      return reject()
+    }
+    return approve()
+  }
+  return "done"
+}
+
+node inNode() {
+  return saveDrafts()
+}
+
+node inTool() {
+  return llm("save the drafts", { tools: [saveDrafts] })
+}
+
+node inFork() {
+  return fork([1, 2]) as branch {
+    return saveDrafts()
+  }
+}
+
+node helperLoops() {
+  return saveEach(saveAsked, ["a", "b"])
+}
+
+node helperSteps() {
+  return saveEachInSteps(saveAsked, ["a", "b"])
+}
+
+def saveOrFail(what: string): Result<string> {
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return failure("could not save ${what}")
+}
+
+node inCatch() {
+  const saved = saveOrFail("a") catch saveAsked("b")
+  return saved
+}
+
+node helperSkips() {
+  return saveFirstTimeOnly(saveAsked)
+}
+
+node helperAsksInstead() {
+  return askInsteadOnResume(saveAsked)
+}
+
+def describe(what: string): string {
+  note("described ${what}")
+  return "a write of ${what}"
+}
+
+// The handler calls a function. On the resume, the helper asks again
+// before it reaches the call that paused, so the handler runs while the
+// frame of `finish` waits.
+def finish(what: string): string {
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return what
+}
+
+node handlerCalls() {
+  handle {
+    askThenFinish(finish)
+  } with (writeRequest) {
+    if (writeRequest.effect != "demo::write") {
+      return propagate()
+    }
+    note(describe(writeRequest.data.what))
+    return approve()
+  }
+  return "done"
+}
+
+// A resume enters the thread block again, so the callback fires again,
+// while the frame of `saveAsked` waits.
+node callbackCalls() {
+  callback("onThreadStart") as data {
+    note(describe("a thread"))
+  }
+  thread {
+    saveAsked("a")
+  }
+  return "done"
+}
+
+node relativeFolder() {
+  const result = exec("pwd", [], "sub")
+  return result.stdout
+}
+
+def countDown(left: number): number {
+  left = left - 1
+  interrupt("go on?")
+  return left
+}
+
+node reassigned() {
+  return countDown(3)
+}
+
+def gather(found: string[]): string[] {
+  found.push("seen")
+  interrupt("go on?")
+  found.push("after")
+  return found
+}
+
+node gathers() {
+  return gather([])
+}
+
+def addTo(tasks: string[]) {
+  interrupt("go on?")
+  tasks.push("added")
+}
+
+node adds() {
+  const tasks = ["first"]
+  addTo(tasks)
+  return tasks
+}
+
+node blockReassigns() {
+  return withThree() as n {
+    n = n + 1
+    interrupt("go on?")
+    return n
+  }
+}
+
+def withThree(block: (number) -> any): any {
+  return block(3)
+}
+
+def greet(name: string): string {
+  interrupt("go on?")
+  return "hello ${name}"
+}
+
+node edited() {
+  return greet("Ada")
+}
+
+def greetTwice(name: string): string {
+  const cp = checkpoint()
+  if (name == "Ada") {
+    restore(cp, { args: { name: "Bob" } })
+  }
+  interrupt("go on?")
+  return "hello ${name}"
+}
+
+node restored() {
+  return greetTwice("Ada")
+}
+
+node updates(store: string) {
+  handle {
+    return updateData(store, "visits") as data {
+      note("the block runs")
+      data.before = true
+      interrupt("go on?")
+      data.n = (data.n ?? 0) + 1
+      return data
+    }
+  } with (request) {
+    if (request.effect == "std::storeWrite") {
+      return approve()
+    }
+    return propagate()
+  }
+}
+
+node walks() {
+  const result = parse("# one\n\ntwo\n")
+  let visited = 0
+  const walked = walk(result.blocks) as part {
+    visited += 1
+    note("visit ${visited}")
+    if (visited == 3) {
+      interrupt("go on?")
+    }
+    return { ...part, seen: true }
+  }
+  return [visited, walked[0].seen, walked[1].seen]
+}

@@ -58,6 +58,7 @@ import { currentRun, freshState, lineageOf, withRun, type Run } from "./asyncCon
 import { hasInterrupts } from "./isInterrupt.js";
 import { setupFunction } from "./node.js";
 import { Runner } from "./runner.js";
+import { countCalls } from "./state/calledFrom.js";
 import { claimFrameForScope } from "./state/stateStack.js";
 import { RESULT_ENTRY_LABEL } from "./state/checkpointStore.js";
 
@@ -178,6 +179,7 @@ export async function withResumableScope<T>(
     decisions: runtime.decisions,
     log: runtime.log,
     state: freshState(),
+    calls: countCalls(stack, ""),
     callsite: { moduleId, scopeName: opts.name, stepPath: "" },
     ...lineageOf(runtime),
   };
@@ -227,6 +229,7 @@ export async function withResumableScope<T>(
 
   try {
     const bodyResult = await withRun(bodyRun, () => body(scope));
+    runner.refuseSkippedCalls(runtime);
     return runner.halted ? (runner.haltResult as T) : bodyResult;
   } finally {
     stateStack.release(stack);

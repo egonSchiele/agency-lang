@@ -7,6 +7,7 @@
 // `runNode`, which `ATTACHED_AGENT_END` on the resume's metadata says.
 import { freshState, logOf, withRun, type Lineage } from "./asyncContext.js";
 import { callHook } from "./hooks.js";
+import { countRootCalls } from "./state/calledFrom.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { ThreadStore } from "./state/threadStore.js";
 import type { GraphState, RunNodeCoreResult } from "./types.js";
@@ -39,6 +40,7 @@ export async function fireAgentEnd(
       stack: execCtx.stateStack,
       threads,
       globals: execCtx.globals,
+      calls: countRootCalls(),
       log: logOf(execCtx, execCtx.globals),
       state: freshState(),
       ...lineage,

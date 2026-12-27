@@ -1,4 +1,5 @@
 import { withChildRun, type Run } from "./asyncContext.js";
+import { uncountedCalls } from "./state/calledFrom.js";
 import type { HandlerEntry } from "./types.js";
 
 /**
@@ -45,7 +46,7 @@ export function runAsHandler<T>(
   const frame = run;
   return withChildRun(
     frame,
-    { executingHandlers: [...frame.executingHandlers, entry] },
+    { executingHandlers: [...frame.executingHandlers, entry], calls: uncountedCalls() },
     "a handler function",
     fn,
   );

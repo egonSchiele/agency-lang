@@ -11,7 +11,7 @@ import { hasInterrupts, type Interrupt } from "../runtime/interrupts.js";
 import { getModuleFingerprint } from "../runtime/moduleFingerprintRegistry.js";
 import { processSlot } from "../runtime/processSlot.js";
 import { withResumableScope } from "../runtime/resumableScope.js";
-import { Checkpoint } from "../runtime/state/checkpointStore.js";
+import { Checkpoint, CHECKPOINT_FORMAT } from "../runtime/state/checkpointStore.js";
 import { _saveSession, reportHerdrSession, type SessionRecord } from "./agentSessions.js";
 import { printAgentTrace } from "./agentToolTrace.js";
 import { _setReplResubmit } from "./cli.js";
@@ -168,13 +168,17 @@ export function _pickUpOnResume(): void {
 }
 
 /** Whether the code loaded now can go on from a saved checkpoint. A
- *  checkpoint records a hash of the generated code of each module it is
- *  paused in, and the runtime refuses to restore when one differs. This is
- *  the same comparison, made before the saved conversation is printed. */
+ *  checkpoint records its format and a hash of the generated code of each
+ *  module it is paused in, and the runtime refuses to restore when one
+ *  differs. This is the same comparison, made before the saved conversation
+ *  is printed. */
 export function _checkpointFitsThisCode(checkpoint: unknown): boolean {
-  const fingerprints = Checkpoint.fromJSON(checkpoint)?.moduleFingerprints ?? {};
-  return Object.entries(fingerprints).every(([moduleId, saved]) => {
+  const saved = Checkpoint.fromJSON(checkpoint);
+  if (saved?.format !== CHECKPOINT_FORMAT) {
+    return false;
+  }
+  return Object.entries(saved.moduleFingerprints ?? {}).every(([moduleId, fingerprint]) => {
     const now = getModuleFingerprint(moduleId)?.hash;
-    return now === undefined || now === saved.hash;
+    return now === undefined || now === fingerprint.hash;
   });
 }

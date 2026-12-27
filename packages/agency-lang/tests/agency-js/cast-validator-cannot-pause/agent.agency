@@ -1,0 +1,22 @@
+effect test::check { n: number }
+
+let validatorRuns = 0
+
+def askFirst(value: number): Result<number> {
+  validatorRuns += 1
+  interrupt test::check("ok?", { n: value })
+  return success(value)
+}
+
+@validate(askFirst)
+type Asked = number
+
+// Nothing answers the validator's question. A validator cannot pause, so
+// the cast fails and the run goes on to its end.
+node main() {
+  const asked = 6 as Asked!
+  if (isFailure(asked)) {
+    return [asked.error, validatorRuns]
+  }
+  return "the cast did not fail"
+}

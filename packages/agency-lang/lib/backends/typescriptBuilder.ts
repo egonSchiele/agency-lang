@@ -2422,36 +2422,35 @@ export class TypeScriptBuilder {
    * For Result-returning functions: emit a pinned checkpoint at function entry
    * and a preamble that applies arg overrides on restore (for result.retry()).
    */
-  /** `paramStore`, skipped when the frame already holds the slot. A fresh
-   *  frame is empty, so the first entry stores the argument as given. A
-   *  resume re-enters with the saved frame, whose slot may hold something
-   *  else that the argument as given must not overwrite: for a `!`
-   *  parameter, the checked value step 0 wrote (a zod check drops unknown
-   *  keys, so the two can differ); for every parameter of a decorated
-   *  function, the value its decorator rebound with `block(record)`
-   *  (docs/dev/language/decorators.md). */
-  private firstEntryParamStore(param: FunctionParameter): TsNode {
-    const hasSlot = ts.methodCall(ts.id("Object"), "hasOwn", [
-      ts.stack("args"),
-      ts.str(param.name),
-    ]);
-    return ts.if(ts.not(hasSlot), ts.statements([this.paramStore(param)]));
+  /** `__storeArguments(__stack, { "name": name }, ["name"])`: puts the
+   *  arguments on the frame. The runtime decides, on a resume, which of the
+   *  passed and the saved value to keep (lib/runtime/storeArguments.ts). */
+  private storeArguments(parameters: FunctionParameter[], storeOnFirstEntry: boolean): TsNode[] {
+    if (parameters.length === 0) return [];
+    const firstEntryOnly = parameters.filter((param) => storeOnFirstEntry || isCheckedParam(param));
+    const passed = Object.fromEntries(
+      parameters.map((param) => [param.name, this.argumentOrDefault(param)]),
+    );
+    return [
+      ts.call(ts.id("__storeArguments"), [
+        ts.id("__stack"),
+        ts.obj(passed),
+        ...(firstEntryOnly.length > 0
+          ? [ts.arr(firstEntryOnly.map((param) => ts.str(param.name)))]
+          : []),
+      ]),
+    ];
   }
 
-  /** `__stack.args["name"] = name`, with the default applied when the
-   *  argument was left unset. */
-  private paramStore(param: FunctionParameter): TsNode {
-    const stackTarget = $(ts.stack("args")).index(ts.str(param.name)).done();
+  /** `name`, with the default applied when the argument was left unset. */
+  private argumentOrDefault(param: FunctionParameter): TsNode {
     if (!param.defaultValue) {
-      return ts.assign(stackTarget, ts.id(param.name));
+      return ts.id(param.name);
     }
-    return ts.assign(
-      stackTarget,
-      ts.ternary(
-        ts.binOp(ts.id(param.name), "===", ts.id("__UNSET")),
-        this.processNode(param.defaultValue),
-        ts.id(param.name),
-      ),
+    return ts.ternary(
+      ts.binOp(ts.id(param.name), "===", ts.id("__UNSET")),
+      this.processNode(param.defaultValue),
+      ts.id(param.name),
     );
   }
 
@@ -2653,17 +2652,8 @@ export class TypeScriptBuilder {
     ];
 
     // Every parameter is stored here, before any step, so a checkpoint
-    // taken at function entry has a complete frame. A plain parameter is
-    // stored on every entry. A `!` parameter is stored on the first entry
-    // only: step 0 replaces the slot with the checked value, and a resume
-    // keeps the checked value the frame was saved with.
-    for (const param of parameters) {
-      setupStmts.push(
-        isCheckedParam(param) || opts.storeOnFirstEntry
-          ? this.firstEntryParamStore(param)
-          : this.paramStore(param),
-      );
-    }
+    // taken at function entry has a complete frame.
+    setupStmts.push(...this.storeArguments(parameters, !!opts.storeOnFirstEntry));
     setupStmts.push(...this.takeArgOverrides(parameters));
 
     // Create runner for step execution. `threads` is read directly from
@@ -2725,6 +2715,7 @@ export class TypeScriptBuilder {
             threads: $(ts.id("__setupData")).prop("threads").done(),
             body: [...onFunctionStartHook, ...bodyCode],
           }),
+          ts.raw("runner.refuseSkippedCalls(__run);"),
           // if (runner.halted) { if (isFailure(runner.haltResult)) { <stamp>; }
           //   return runner.haltResult; }
           // The stamp expression comes from DestructiveTracking; the halt
@@ -3552,6 +3543,7 @@ export class TypeScriptBuilder {
           threads: $(ts.id("__setupData")).prop("threads").done(),
           body: [this.nodeStartHook(nodeName, parameters), ...bodyCode],
         }),
+        ts.raw("runner.refuseSkippedCalls(__run);"),
         ts.raw("if (runner.halted) return runner.haltResult;"),
         ts.runnerHookStep({
           id: onNodeEndId,

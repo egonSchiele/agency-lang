@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -202,7 +202,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["c"] = c;
+  __storeArguments(__stack, {
+    c: c
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["c"]);
   if (__overridden !== undefined) {
     c = __stack.args["c"];
@@ -359,6 +361,7 @@ runner.halt(0)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -536,6 +539,7 @@ runner.halt({
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(6, __run, async (__run) => {
 await callHook(__run, {

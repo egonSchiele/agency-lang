@@ -3,6 +3,7 @@ import type { ToolChange } from "smoltalk";
 import { withChildRun, type Run } from "./asyncContext.js";
 import { hasInterrupts } from "./isInterrupt.js";
 import { isFailure } from "./result.js";
+import { uncountedCalls } from "./state/calledFrom.js";
 import type { MessageThread } from "./state/messageThread.js";
 import { expiryOf } from "./state/messageMetadata.js";
 import { callFromOutside, invokeOnFreshThreadStore } from "./toolInvocation.js";
@@ -56,7 +57,7 @@ export async function readHiddenCatalog(
   const result = await invokeOnFreshThreadStore(run, (inner) =>
     withChildRun(
       inner,
-      { activeCallbacks: [...inner.activeCallbacks, fn] },
+      { activeCallbacks: [...inner.activeCallbacks, fn], calls: uncountedCalls() },
       "a hidden-tools function",
       (callbackRun) => fn.invoke(callbackRun, callFromOutside({})),
     ),

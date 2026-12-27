@@ -3,9 +3,11 @@ import { enterCallable, refusalAtEntry } from "./capabilities.js";
 import { AgencyFunction } from "./agencyFunction.js";
 import { isFailure } from "./result.js";
 import { RuntimeContext } from "./state/context.js";
-import { State, StateStack } from "./state/stateStack.js";
+import { countCalls, type CallCounter } from "./state/calledFrom.js";
+import { StateStack } from "./state/stateStack.js";
 import { memoryHost } from "../host/memoryHost.js";
-import { inFrameOf, withTestFrame } from "./__tests__/testHelpers.js";
+import type { Run } from "./asyncContext.js";
+import { inFrameOf, testRun, withTestFrame } from "./__tests__/testHelpers.js";
 import type { Capability, Host } from "../host/host.js";
 
 const it = withTestFrame(baseIt);
@@ -155,40 +157,38 @@ describe("AgencyFunction and its capabilities", () => {
   });
 });
 
-describe("discardPausedChainFor", () => {
-  function frames(...names: string[]): State[] {
-    return names.map((name) => {
-      const frame = new State();
-      frame.scopeName = name;
-      return frame;
-    });
+describe("a call refused on a resume", () => {
+  function makeRun(stack: StateStack, calls: CallCounter): Run {
+    return { ...testRun(), ctx: makeCtx([]), stack, calls };
   }
 
-  it("drops the refused call's frame and everything below it on a resume", () => {
-    const [main, runIt, inner] = frames("main", "runIt", "inner");
-    const stack = new StateStack([main, runIt, inner]);
-    stack.deserializeMode();
-    expect(stack.getNewState()).toBe(main);
-    stack.discardPausedChainFor("runIt");
-    const next = stack.getNewState();
-    expect(next).not.toBe(runIt);
-    expect(next).not.toBe(inner);
-    expect(next.scopeName).toBe(null);
-  });
-
-  it("leaves the frames alone when the next one belongs to another call", () => {
-    const [main, other] = frames("main", "other");
-    const stack = new StateStack([main, other]);
-    stack.deserializeMode();
-    stack.getNewState();
-    stack.discardPausedChainFor("runIt");
-    expect(stack.getNewState()).toBe(other);
-  });
-
-  it("does nothing outside a resume", () => {
+  /** `main` paused inside `runIt`, called from its step 1, which had
+   *  paused inside `inner`. Restored. */
+  function pausedInside(): StateStack {
     const stack = new StateStack();
-    const first = stack.getNewState();
-    stack.discardPausedChainFor("runIt");
-    expect(stack.lastFrame()).toBe(first);
+    const main = stack.getNewState();
+    const runIt = stack.getNewState({ frame: main, stepPath: "1", number: 0 });
+    stack.getNewState({ frame: runIt, stepPath: "0", number: 0 });
+    const restored = StateStack.fromJSON(stack.toJSON());
+    restored.deserializeMode();
+    return restored;
+  }
+
+  it("drops its saved frame and the frames of the calls it had made", async () => {
+    const stack = pausedInside();
+    const main = stack.getNewState();
+    const run = makeRun(stack, countCalls(main, "1"));
+    const result = await enterCallable(run, "runIt", ["fileRead"], async () => "ran");
+    expect(isFailure(result)).toBe(true);
+    expect(stack.toJSON().stack).toHaveLength(1);
+    expect(stack.getNewState({ frame: main, stepPath: "2", number: 0 }).resumed).toBe(false);
+  });
+
+  it("leaves the frames of another step's call alone", async () => {
+    const stack = pausedInside();
+    const main = stack.getNewState();
+    const run = makeRun(stack, countCalls(main, "0"));
+    await enterCallable(run, "exists", ["fileRead"], async () => "ran");
+    expect(stack.getNewState({ frame: main, stepPath: "1", number: 0 }).resumed).toBe(true);
   });
 });

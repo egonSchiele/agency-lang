@@ -12,6 +12,7 @@
 import { requireCapabilities, UnsupportedOnHostError, type Capability } from "../host/host.js";
 import type { Run } from "./asyncContext.js";
 import { runtimeFailure, type ResultFailure } from "./result.js";
+import { nextCall } from "./state/calledFrom.js";
 
 /**
  * Run `body` if the run's host has every capability in `capabilities`,
@@ -45,9 +46,9 @@ export async function enterCallable<T>(
   const failure = refusalAtEntry(run, name, capabilities);
   if (failure !== null) {
     // On a resume, the saved frames of this call and everything below it
-    // are for a body that will not run. Drop them, or the next call would
-    // claim them. See StateStack.discardPausedChainFor.
-    run.stack.discardPausedChainFor(name);
+    // are for a body that will not run, so drop them. The refused call
+    // counts as one of its step's calls, as it did when it ran.
+    run.stack.discardPausedCall(nextCall(run.calls));
     return refused(run, failure);
   }
   const report = run.ctx.host.onCallable;

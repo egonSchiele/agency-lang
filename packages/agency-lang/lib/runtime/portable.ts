@@ -186,6 +186,7 @@ export type { FetchMock } from "./fetchMock.js";
 export {
   CheckpointError,
   CheckpointCodeChangedError,
+  CheckpointFormatError,
   RestoreSignal,
   PauseSignal,
   RunControlSignal,
@@ -273,6 +274,7 @@ export { __coarseTypeTest } from "./typeTest.js";
 export { __checkParams, __descriptorCheck, __schemaCheck } from "./paramChecks.js";
 export { __paramSchema } from "./paramSchema.js";
 export { __takeArgOverrides } from "./argOverrides.js";
+export { __storeArguments } from "./storeArguments.js";
 export { __rebindParameters, __releaseRebind } from "./rebind.js";
 export type { RebindSpec } from "./rebind.js";
 export type { CheckOutcome, ParamCheck, ParamChecks } from "./paramChecks.js";

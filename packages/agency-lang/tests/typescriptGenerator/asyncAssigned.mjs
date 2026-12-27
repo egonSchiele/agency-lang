@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -199,7 +199,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["val"] = val;
+  __storeArguments(__stack, {
+    val: val
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["val"]);
   if (__overridden !== undefined) {
     val = __stack.args["val"];
@@ -244,6 +246,7 @@ runner.halt(__stack.args.val * 2)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -376,8 +379,7 @@ claimFrameForScope(__bstack, "__block_0", "asyncAssigned.agency", __run.log);
 // (emitted by interrupt/checkpoint templates) crash with
 // "__stateStack2 is not a function".
 const __arm_0 = __forkItem;
-
-__bstack.args["__arm_0"] = __forkItem;
+__storeArguments(__bstack, { "__arm_0": __forkItem });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "asyncAssigned.agency", scopeName: "__block_0", stack: __run.stack, threads: __run.threads });
 try {
 await runner.ifElse(0, __run, [
@@ -439,10 +441,7 @@ claimFrameForScope(__bstack, "__block_1", "asyncAssigned.agency", __run.log);
 // (emitted by interrupt/checkpoint templates) crash with
 // "__stateStack2 is not a function".
 const __arm_1 = __forkItem;
-
-Object.assign(__bstack.args, __parentForkArgs);
-
-__bstack.args["__arm_1"] = __forkItem;
+__storeArguments(__bstack, { ...__parentForkArgs, "__arm_1": __forkItem });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "asyncAssigned.agency", scopeName: "__block_1", stack: __run.stack, threads: __run.threads });
 try {
 await runner.ifElse(0, __run, [
@@ -487,6 +486,7 @@ return;
   },
 
 ]);
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } finally {
 // This branch's own frame, by identity (StateStack.release).
@@ -543,6 +543,7 @@ return;
   },
 
 ]);
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } finally {
 // This branch's own frame, by identity (StateStack.release).
@@ -605,6 +606,7 @@ runner.halt({
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(7, __run, async (__run) => {
 await callHook(__run, {

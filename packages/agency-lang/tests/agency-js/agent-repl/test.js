@@ -176,11 +176,18 @@ const secondNote = noteNow();
 const goodbyeAfterResume = await close(third);
 const afterThird = record();
 
-// The fourth sitting is closed with another approval on screen. The fifth
-// continues it with `--reject std::write`: the flag given now decides the
+// The fourth sitting is closed with another approval on screen, on its
+// third line. The fifth goes on from the third line and does not run the
+// two before it again, so the session gains three turns in all. It is
+// continued with `--reject std::write`: the flag given now decides the
 // write that was waiting, so nothing is asked and nothing is written.
 const fourth = sitting("--continue");
 await started(fourth);
+for (const line of ["how are you", "and now"]) {
+  const before = fourth.printed.length;
+  type(fourth, line);
+  await printedSince(fourth, before, "stub reply");
+}
 type(fourth, "write the note once more");
 await printedSince(fourth, 0, "approval needed");
 fourth.child.kill("SIGKILL");
@@ -190,6 +197,7 @@ const refusedByTheFlag = await printedSince(fifth, 0, "the write was refused");
 const askedDespiteTheFlag = stripAnsi(fifth.printed).includes("approval needed");
 const noteAfterTheFlag = noteNow();
 await close(fifth);
+const afterFifth = record();
 
 // Started with `--policy minimal` and closed before any turn: the session
 // is never saved, so the policy file it was started with is gone too.
@@ -258,6 +266,7 @@ writeFileSync(
       afterThird,
       refusedByTheFlag,
       askedDespiteTheFlag,
+      afterFifth,
       noteAfterTheFlag,
       policyFilesLeft,
       askedUnderItsOwnPolicy,

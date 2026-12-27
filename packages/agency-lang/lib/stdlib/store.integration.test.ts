@@ -455,7 +455,7 @@ describe("std::store", () => {
   });
 
   describe("a block that asks", () => {
-    it("writes nothing while it waits, and keeps a change made meanwhile", async () => {
+    it("saves nothing over a change made while it waited, and says so", async () => {
       const paused = await program.asking(store, "ada");
       expect(program.hasInterrupts(paused.data)).toBe(true);
       expect(fs.existsSync(fileOf("ada"))).toBe(false);
@@ -464,8 +464,16 @@ describe("std::store", () => {
       await program.setTo(store, "ada", { n: 10, other: "kept" });
 
       const done = await program.respondToInterrupts(paused.data, [program.approve()]);
-      expect(valueOf(done)).toEqual({ n: 11, other: "kept" });
-      expect(kept("ada")).toEqual({ n: 11, other: "kept" });
+      expect(done.data.success).toBe(false);
+      expect(done.data.error).toContain("This key changed while the update waited for an answer");
+      expect(kept("ada")).toEqual({ n: 10, other: "kept" });
+    });
+
+    it("goes on from the line it asked at, and keeps what it changed before it", async () => {
+      const paused = await program.asking(store, "ada");
+      const done = await program.respondToInterrupts(paused.data, [program.approve()]);
+      expect(valueOf(done)).toEqual({ before: true, n: 1 });
+      expect(kept("ada")).toEqual({ before: true, n: 1 });
     });
 
     it("writes nothing when a handler rejects its question", async () => {

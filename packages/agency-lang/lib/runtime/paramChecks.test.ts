@@ -4,7 +4,6 @@ import { __checkParams, __descriptorCheck, __schemaCheck } from "./paramChecks.j
 import type { ParamChecks } from "./paramChecks.js";
 import { failure, isFailure, success } from "./result.js";
 import { __validateType } from "./schema.js";
-import { interrupt } from "./interrupts.js";
 import type { Run } from "./asyncContext.js";
 import { AbortedResult } from "./abortedResult.js";
 import { AgencyAbort, AgencyCancelledError, makeAbortCause } from "./errors.js";
@@ -130,26 +129,6 @@ describe("__checkParams", () => {
     };
     await __checkParams(run, runner, frame, "see", checks, ["value"]);
     expect(seen).toEqual([run]);
-  });
-
-  it("halts with a failure when a validator raised an interrupt", async () => {
-    const runner = stubRunner();
-    const frame = { args: { when: "09:00" } };
-    const interrupts = [
-      interrupt({ effect: "test::check", message: "ok?", data: {}, origin: "t", runId: "r" }),
-    ];
-    const checks: ParamChecks = {
-      when: {
-        typeText: "Stamp",
-        validate: () => interrupts,
-      },
-    };
-    await __checkParams(run, runner, frame, "schedule", checks, ["when"]);
-    const halted = runner.halts[0];
-    expect(isFailure(halted) && halted.error).toContain(
-      'Argument "when" of schedule could not be checked: a validator for Stamp raised an interrupt',
-    );
-    expect(frame.args).toEqual({ when: "09:00" });
   });
 
   it("halts with a plain failure when a validator returns something that is not a Result", async () => {

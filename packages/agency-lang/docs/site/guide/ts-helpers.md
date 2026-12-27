@@ -91,12 +91,18 @@ node main(name: string) {
 import { agency } from "agency-lang/runtime";
 
 export async function fakeRepl(onSubmit, lines: string[]) {
-  const run = agency.current();
-  for (const line of lines) {
-    await run.call(onSubmit, line);
-  }
+  return agency.withResumableScope({ name: "fakeRepl" }, async (s) => {
+    for (const line of lines) {
+      await s.step(() => {
+        const run = agency.current();
+        return run.call(onSubmit, line);
+      });
+    }
+  });
 }
 ```
+
+Each line gets a step of its own because `onSubmit` may stop to ask the user something. See [One pausing call per step](#one-pausing-call-per-step).
 
 | On the handle | What it does |
 | --- | --- |
@@ -111,21 +117,34 @@ A helper raises one interrupt per call. A second `run.interrupt` on the same han
 `run.call` is how a helper reaches the rest of `agency.*` after an `await`. It calls the function with the run current again, so the function's own first line can use `agency.*`:
 
 ```ts
-export async function twoPrompts(question: string) {
+export async function promptFromFile(path: string) {
   const run = agency.current();
-  const brief = await agency.llm("Be brief: " + question);
-  const longer = await run.call(() => agency.llm("Now elaborate: " + question));
-  return { brief, longer };
+  const question = await readFile(path, "utf8");
+  return run.call(() => agency.llm("Be brief: " + question));
 }
 ```
 
-The first `agency.llm` is before any `await`, so it works directly. The second is after one, so it goes through `run.call`.
+`agency.llm` comes after an `await`, so it goes through `run.call`.
+
+A helper that makes two calls gives each one a step. Each step's function starts with the run current, so `agency.llm` works there directly:
+
+```ts
+export async function twoPrompts(question: string) {
+  return agency.withResumableScope({ name: "twoPrompts" }, async (s) => {
+    const brief = await s.step(() => agency.llm("Be brief: " + question));
+    const longer = await s.step(() => agency.llm("Now elaborate: " + question));
+    return { brief, longer };
+  });
+}
+```
 
 Two calls can be in flight through one handle at once:
 
 ```ts
 const [first, second] = await Promise.all([run.call(a), run.call(b)]);
 ```
+
+Do this only with calls that cannot pause. If `a` finishes and `b` pauses, the resume runs both again, and it ends in an error. Give each call its own step when either one can pause.
 
 A handle stays usable after your helper returns. By then the run may have moved on, so work that outlives its helper should not expect to raise interrupts or see new thread messages.
 
@@ -345,12 +364,15 @@ Install a `CostGuard` / `TimeGuard` on the active branch's stack for the duratio
 These install the exact same runtime guards the Agency `guard(...) { }` construct does, and their trips are just as resumable. One difference: they are invisible to the static `raises` analysis. The construct marks its containing function as raising `std::guard`; a guard installed from TypeScript cannot, the same way any interrupt raised from TypeScript is invisible to `raises`. The runtime is the backstop, as everywhere at the TS boundary.
 
 ```ts
-const run = agency.current();
-await agency.withCostGuard(0.05, async () => {
-  await agency.llm("Be brief: " + question);
-  await run.call(() => agency.llm("Now elaborate slightly: " + question));
-});
+await agency.withCostGuard(0.05, () =>
+  agency.withResumableScope({ name: "twoPrompts" }, async (s) => {
+    await s.step(() => agency.llm("Be brief: " + question));
+    await s.step(() => agency.llm("Now elaborate slightly: " + question));
+  }),
+);
 ```
+
+A guard that trips can pause the run, so each prompt has a step of its own.
 
 The callback is not handed a handle of its own. Its first `agency.*` call works directly, and a call after an `await` goes through a handle taken earlier.
 
@@ -456,12 +478,14 @@ type ResumableScope = {
   getLocal<T>(key: string): T | undefined;
   setLocal<T>(key: string, value: T): void;
   halt(result: unknown): void;
+  readonly halted: boolean;
 };
 ```
 
-- **`s.step(fn)`** — each call gets an auto-incrementing id (0, 1, 2, ...) tied to call order. On resume, the body re-runs only if not already completed; cached return values are returned without re-executing.
+- **`s.step(fn)`** — each call gets an auto-incrementing id (0, 1, 2, ...) tied to call order. On resume, the body re-runs only if not already completed; cached return values are returned without re-executing. A step whose function returns interrupts halts the scope, and the scope returns those interrupts.
 - **`s.getLocal` / `s.setLocal`** — frame-local storage that survives resume. Use these for state you want available across step boundaries (counters, retry accumulators).
 - **`s.halt(result)`** — sets the underlying runner's halt flag and makes the scope return `result`. Subsequent `s.step(...)` calls short-circuit. Useful for bubbling out an interrupt response that a step body has already handled. **Does not throw** and **is not an interrupt** — for that, use Agency-level `interrupt(...)`.
+- **`s.halted`** — whether the scope has stopped, because of `s.halt(...)`, a step that paused, or a cancelled run. Check it in a loop that has no other end: `while (!s.halted) { await s.step(...) }`.
 
 ### `ResumableScopeOpts`
 
@@ -484,6 +508,7 @@ The rules:
 1. **Step bodies must be pure with respect to inputs.** On resume, the in-flight step's body re-runs from scratch — any non-pure work (`Date.now`, `Math.random`, cumulative I/O) will diverge from the pre-interrupt run.
 2. **All I/O that should run exactly once must live inside a `s.step(...)` body.**
 3. **Step calls MUST be issued in a stable order across the original run and every resume.** Don't put `s.step(...)` behind a condition whose outcome could change between runs (random branching, wall-clock, external state). Straight-line code, loops with deterministic bounds, and conditions over stable inputs are all fine.
+4. **A step may make one call that can pause.** The section below explains why.
 
 ```ts
 // ❌ Wrong: condition over wall-clock — outcome may differ on resume
@@ -504,6 +529,62 @@ await agency.withResumableScope({ name: "good" }, async (s) => {
 });
 ```
 
+### One pausing call per step {#one-pausing-call-per-step}
+
+This helper breaks when `save` asks the user something:
+
+```ts
+// ❌ Wrong: every call is in the same step
+export async function saveAll(save, items: string[]) {
+  const run = agency.current();
+  for (const item of items) {
+    await run.call(save, item);
+  }
+}
+```
+
+Say the call for the second item pauses. The resume runs the helper again from its start, so it calls `save` for the first item, which was already saved. The run stops with an error that begins ``Cannot resume: `save` paused, and this step calls `save` more than once``.
+
+Give each call a step:
+
+```ts
+// ✓ Right: finished steps are skipped on the resume
+export async function saveAll(save, items: string[]) {
+  return agency.withResumableScope({ name: "saveAll" }, async (s) => {
+    for (const item of items) {
+      await s.step(() => agency.current().call(save, item));
+    }
+  });
+}
+```
+
+Things that can pause are a function that raises an interrupt, an `llm` call whose tools raise one, and any call under a guard that can trip. A resumable scope counts as a call too, so a step should hold one scope at most.
+
+The code before a pausing call also runs again on the resume. It has to give the same result the second time:
+
+```ts
+// ❌ Wrong: the resume takes the next item off the queue
+export async function writeNext(confirm) {
+  const run = agency.current();
+  const item = queue.shift();
+  const ok = await run.call(confirm);
+  if (ok) write(item);
+}
+```
+
+The user approves the first item, and the resume writes the second. Nothing reports an error, because the runtime cannot see that `item` changed. Put the read in a step, which runs once:
+
+```ts
+// ✓ Right: the item is kept across the pause
+export async function writeNext(confirm) {
+  return agency.withResumableScope({ name: "writeNext" }, async (s) => {
+    const item = await s.step(() => queue.shift());
+    const ok = await s.step(() => agency.current().call(confirm));
+    if (ok) await s.step(() => write(item));
+  });
+}
+```
+
 ### Pairing with `agency.llm` and interrupts
 
 `agency.llm` calls inside a `s.step(...)` body inherit the scope's resumability. If the LLM call interrupts (cost-guard trip, future cancellation, etc.), the scope serializes its frame and on resume picks up at the same step:
@@ -513,14 +594,15 @@ return agency.withResumableScope({ name: "analyze" }, async (s) => {
   const claims = await s.step(() =>
     agency.llm("Extract claims from: " + doc, { schema: ClaimList }),
   );
-  const verified = await s.step(() =>
-    Promise.all(claims.map((c) => verifyClaim(c))),
-  );
+  const verified = [];
+  for (const claim of claims) {
+    verified.push(await s.step(() => verifyClaim(claim)));
+  }
   return verified;
 });
 ```
 
-If `verifyClaim` itself issues `agency.llm` calls and the third one trips a cost guard, only that one re-runs on resume — the extracted claims are cached, the first two verifications are cached, and the resume picks up at the third.
+If `verifyClaim` itself issues an `agency.llm` call and the third one trips a cost guard, only that one re-runs on resume — the extracted claims are cached, the first two verifications are cached, and the resume picks up at the third.
 
 ### Side-by-side: Agency vs TS
 
@@ -544,13 +626,16 @@ export async function analyzeDocument(doc: string): Promise<Verified> {
     const claims = await s.step(() =>
       agency.llm("Extract claims from: " + doc, { schema: ClaimList }),
     );
-    const verified = await s.step(() =>
-      Promise.all(claims.map((c) => verifyClaim(c))),
-    );
+    const verified = [];
+    for (const claim of claims) {
+      verified.push(await s.step(() => verifyClaim(claim)));
+    }
     return verified;
   });
 }
 ```
+
+The TypeScript version verifies the claims one after another. The Agency version verifies them at the same time, because each branch of `parallel` can pause and resume by itself.
 
 Pick whichever reads better for the task. Agency wins when the workflow uses named args, blocks, `match`, or first-class function semantics. TS wins when you need complex data wrangling, TS-only libraries, or gradual migration of an existing TS codebase.
 
@@ -591,6 +676,7 @@ describe("greetingPrompt", () => {
 
 - **Calling `agency.*` after an `await`.** It throws. Take `agency.current()` on the first line and use the handle.
 - **Calling thread builtins from module-init scope.** Module top-level code runs inside a bootstrap frame whose `ThreadStore` is a sentinel — every method throws. If you have setup work that needs the thread, defer it into the first node body.
+- **Two calls that can pause in one step.** The resume ends in an error. Give each call its own `s.step(...)`.
 - **Non-determinism inside `s.step` bodies.** `Math.random`, `Date.now`, reading mutable module-level state — all break the resume contract. Capture those values into a `s.step(() => Date.now())` so the captured value is cached and re-used on resume.
 - **Mutating module-level state from inside steps without `s.setLocal`.** Frame-locals are serialized into the checkpoint and restored on resume. Module-level mutations are not. Use `s.setLocal` for anything that needs to survive resume.
 - **Passing `tools` to `agency.llm`.** The option doesn't exist. If you need tool dispatch from a TS helper, define a small Agency `def` that issues the `llm(...)` call (with `tools`) and invoke that `def` from TS.

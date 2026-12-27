@@ -26,13 +26,11 @@ claimFrameForScope(__bstack, {{{scopeName}}}, {{{moduleId}}}, __run.log);
 // (emitted by interrupt/checkpoint templates) crash with
 // "__stateStack2 is not a function".
 const {{{paramName:string}}} = __forkItem;
-{{#isNested}}
-Object.assign(__bstack.args, __parentForkArgs);
-{{/isNested}}
-__bstack.args[{{{paramNameQuoted}}}] = __forkItem;
+__storeArguments(__bstack, { {{#isNested}}...__parentForkArgs, {{/isNested}}{{{paramNameQuoted}}}: __forkItem });
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: {{{moduleId}}}, scopeName: {{{scopeName}}}, stack: __run.stack, threads: __run.threads });
 try {
 {{{body}}}
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } finally {
 // This branch's own frame, by identity (StateStack.release).

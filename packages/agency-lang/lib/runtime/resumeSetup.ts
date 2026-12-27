@@ -5,14 +5,23 @@ import {
   __initAllRegisteredStatics,
 } from "./crossModuleInitRegistry.js";
 import { composeCallbacks, type AgencyCallbacks } from "./hooks.js";
-import { CheckpointEditError, CheckpointError, type RestoreSignal } from "./errors.js";
+import {
+  CheckpointEditError,
+  CheckpointError,
+  CheckpointFormatError,
+  type RestoreSignal,
+} from "./errors.js";
 import type { Policy } from "./policy.js";
 import { loadConfiguredProviders } from "#platform";
 import { assertCodeUnchanged } from "./referencedModules.js";
 import { installRootBudget, reinstallRootBudget } from "./rootBudget.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
 import { freezeRuntimeForAgencyOnly } from "./agencyFunction.js";
-import type { Checkpoint, CheckpointJSON } from "./state/checkpointStore.js";
+import {
+  CHECKPOINT_FORMAT,
+  type Checkpoint,
+  type CheckpointJSON,
+} from "./state/checkpointStore.js";
 import type { PendingArgOverrides, RuntimeContext } from "./state/context.js";
 import { GlobalStore } from "./state/globalStore.js";
 import type { StateStack } from "./state/stateStack.js";
@@ -149,6 +158,12 @@ export function applyRestoreOverrides(
   }
 }
 
+function assertCurrentFormat(checkpoint: Checkpoint): void {
+  if (checkpoint.format !== CHECKPOINT_FORMAT) {
+    throw new CheckpointFormatError();
+  }
+}
+
 /** React to a `restore(cp)` the program made mid-run: count it against
  *  `maxRestores`, put the checkpoint's state back, and return the node to run
  *  next. Every run loop goes through here, so the limit holds on a fresh run,
@@ -169,6 +184,7 @@ export function applyRestoreSignal(
     );
   }
   const cp = signal.checkpoint;
+  assertCurrentFormat(cp);
   execCtx.rootLog.checkpointRestored({
     checkpointId: cp.id,
     restoreCount: execCtx._restoreCount,
@@ -233,6 +249,7 @@ export async function restoreForResume(
     { overrides: request.overrides, edits: request.edits, at: request.at },
     settings,
   );
+  assertCurrentFormat(checkpoint);
   assertCodeUnchanged(checkpoint.moduleFingerprints);
   installRunPolicyHandler(execCtx, request.policy);
   // Layer 3: freeze the runtime's reachable classes on a resume too, so a

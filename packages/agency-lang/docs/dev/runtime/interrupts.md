@@ -718,15 +718,16 @@ the tree the user wrote.
 Resume replay re-runs the statement that was in progress at the pause.
 Before 2026-07, that replay also re-executed helper calls inside that
 statement which had already completed — `llm(msg, llmOptions(...))`
-re-ran `llmOptions()` — and each re-run consumed a saved frame from the
-positional restore queue that belonged to a still-live function. The
+re-ran `llmOptions()`. The
 `hoistCalls` preprocessor pass (docs/dev/compiler/hoist-calls.md) rewrites every
 such helper into its own `const __hoist_N = ...` statement, so on
 resume the helper's completed step is skipped and its value read back
-from the frame instead of recomputed. As a backstop, frames are stamped
-with their owner's scope name at claim time, and a mismatched claim on
-replay throws a "Resume desync" error instead of silently corrupting
-state.
+from the frame instead of recomputed.
+
+The pass does not reach every shape, and it does not see TypeScript
+helpers. A step that makes two calls, one of which paused, is stopped on
+the resume with an error that begins "Cannot resume". See "Which saved
+frame a call gets" in `docs/misc/stateStack.md`.
 
 ## Code fingerprints on resume
 

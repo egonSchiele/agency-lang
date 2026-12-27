@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -199,8 +199,10 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["x"] = x;
-  __stack.args["y"] = y;
+  __storeArguments(__stack, {
+    x: x,
+    y: y
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["x", "y"]);
   if (__overridden !== undefined) {
     x = __stack.args["x"];
@@ -253,6 +255,7 @@ runner.halt(__stack.locals.result)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -358,7 +361,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["name"] = name;
+  __storeArguments(__stack, {
+    name: name
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["name"]);
   if (__overridden !== undefined) {
     name = __stack.args["name"];
@@ -406,6 +411,7 @@ runner.halt(__stack.locals.message)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -503,8 +509,10 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["count"] = count;
-  __stack.args["label"] = label;
+  __storeArguments(__stack, {
+    count: count,
+    label: label
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["count", "label"]);
   if (__overridden !== undefined) {
     count = __stack.args["count"];
@@ -554,6 +562,7 @@ runner.halt(__stack.locals.output)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -658,7 +667,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["items"] = items;
+  __storeArguments(__stack, {
+    items: items
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["items"]);
   if (__overridden !== undefined) {
     items = __stack.args["items"];
@@ -706,6 +717,7 @@ runner.halt(__stack.locals.result)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -803,7 +815,9 @@ let __functionCompleted = false;
     await __initializeGlobals(__run)
   }
   let __funcStartTime: number = performance.now();
-  __stack.args["value"] = value;
+  __storeArguments(__stack, {
+    value: value
+  })
   const __overridden = __takeArgOverrides(__ctx, __stack, ["value"]);
   if (__overridden !== undefined) {
     value = __stack.args["value"];
@@ -851,6 +865,7 @@ runner.halt(__stack.locals.result)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -987,6 +1002,7 @@ runner.halt({
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(3, __run, async (__run) => {
 await callHook(__run, {
@@ -1145,6 +1161,7 @@ if (isAborted(__stack.locals.flexResult)) {
           }
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(7, __run, async (__run) => {
 await callHook(__run, {

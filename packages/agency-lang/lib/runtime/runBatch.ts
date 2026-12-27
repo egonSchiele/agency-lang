@@ -66,6 +66,7 @@ import type { DecisionCollector, DecisionScope } from "./decision/collector.js";
 import { AgencyCancelledError, makeAbortCause } from "./errors.js";
 import { isAborted } from "./abortedResult.js";
 import { hasInterrupts, type Interrupt } from "./interrupts.js";
+import { countRootCalls } from "./state/calledFrom.js";
 import type { RuntimeContext } from "./state/context.js";
 import { GlobalStore } from "./state/globalStore.js";
 import type { BranchState, State, StateStack } from "./state/stateStack.js";
@@ -512,6 +513,9 @@ function runInBranchAlsFrame<T>(
       // that installs none (a tool-dispatch batch) inherits the outer
       // frame's scope, so its tools keep registering under this arm.
       decisions: decisions ?? parent.decisions,
+      // The branch's stack starts empty, so its first call has no caller on
+      // it. The branch key is what brings a resume back to this stack.
+      calls: countRootCalls(),
       log,
       state: freshState(),
       ...lineageOf(parent),

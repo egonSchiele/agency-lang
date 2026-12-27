@@ -80,6 +80,14 @@ export const stateJSONSchema = z.object({
   branches: z.record(z.string(), branchStateJSONSchema).optional(),
   scopedCallbacks: z.array(z.object({ name: z.string(), fn: z.any() })).optional(),
   savedDraft: z.object({ value: z.any() }).optional(),
+  calledFrom: z
+    .object({
+      frame: z.number().nullable(),
+      stepPath: z.string(),
+      number: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 // StateStackJSON
@@ -107,6 +115,7 @@ export const globalStoreJSONSchema = z.object({
 // Checkpoint
 export const checkpointSchema = z.object({
   id: z.number(),
+  format: z.number().optional(),
   stack: stateStackJSONSchema,
   globals: globalStoreJSONSchema,
   nodeId: z.string(),

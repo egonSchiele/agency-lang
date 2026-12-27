@@ -125,7 +125,9 @@ inside a cast, which a unary operator is.
 A checked cast to a type with no `@validate` tags compiles to
 `__validateType`, a synchronous schema check that cannot pause. A checked
 cast to a tagged type runs the validators, and a validator is an Agency
-function that can raise an interrupt.
+function that can raise an interrupt. A handler may answer that interrupt.
+When none does, the cast fails, because a validator cannot pause (see "A
+validator cannot pause" in `docs/dev/language/validation-annotations.md`).
 
 A declaration bang is always its own statement. A cast is not:
 
@@ -133,8 +135,8 @@ A declaration bang is always its own statement. A cast is not:
 greet(x as Asked!, fetchThing())
 ```
 
-If the validator pauses here, the resume must not run the validator again
-and must not call `fetchThing()` twice. The hoist pass gives calls that
+If `greet` pauses here, the resume must not run the validator again and must
+not call `fetchThing()` twice. The hoist pass gives calls that
 guarantee by lifting each into a temp on its own line, and it now does the
 same for a checked cast. See `docs/dev/compiler/hoist-calls.md`. A hoisted
 cast lands immediately before its original statement in the same block, so
@@ -142,8 +144,8 @@ it stays inside every `handle` block that enclosed it, and those handlers
 are consulted when its validator raises. `tests/agency/casts/` tests that
 directly.
 
-Where the pass does not lift, the type checker refuses a cast that can
-pause. `lib/preprocessors/hoistPositions.ts` models the three layers that
+Where the pass does not lift, the type checker refuses a cast that runs
+validators. `lib/preprocessors/hoistPositions.ts` models the three layers that
 decide where the pass lifts from:
 
 1. Which top-level nodes it enters: `function` and `graphNode` bodies only.
@@ -175,9 +177,9 @@ a handler body is `handlerBody` and gets AG1020, below.
 
 `typeRunsValidators` in `validationDescriptor.ts` is the one answer to "does
 validating this type run validators?". The builder's `validateExpr` asks it
-to pick the emit path, and the check asks it to decide whether a cast can
-pause. If the two asked the question differently, the check could stay
-silent while codegen emitted the pausing path.
+to pick the emit path, and the check asks it to decide whether to refuse a
+cast. If the two asked the question differently, the check could stay
+silent while codegen emitted a call to a validator.
 
 The refusal covers tagged casts only. The most common use of a checked cast
 is `raw as Person! catch fallback`, and the left side of `catch` is opaque.

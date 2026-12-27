@@ -18,6 +18,7 @@ import {
 import { __call } from "./call.js";
 import { interruptWithHandlers } from "./interrupts.js";
 import { __awaitGlobalsInit, __awaitStaticInit } from "./crossModuleInitRegistry.js";
+import { countRootCalls } from "./state/calledFrom.js";
 import { BootstrapThreadStore } from "./state/bootstrapThreadStore.js";
 import { RuntimeContext } from "./state/context.js";
 import * as compiledFileApi from "./index.js";
@@ -37,6 +38,7 @@ function makeStore() {
     stack,
     threads,
     globals: ctx.globals,
+    calls: countRootCalls(),
     log: logOf(ctx, ctx.globals),
     state: freshState(),
     ...lineageOf(undefined),

@@ -1,0 +1,287 @@
+{
+  "inNode": {
+    "asked": [
+      [
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "asked about secret"
+    ],
+    "ended": "done"
+  },
+  "inTool": {
+    "asked": [
+      [
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "asked about secret"
+    ],
+    "ended": "saved"
+  },
+  "inFork": {
+    "asked": [
+      [
+        "sure about draft 1?",
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?",
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "asked about draft 1",
+      "WROTE draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "WROTE draft 2",
+      "asked about secret",
+      "asked about secret"
+    ],
+    "ended": [
+      "done",
+      "done"
+    ]
+  },
+  "helperLoops": {
+    "asked": [
+      [
+        "sure about a?"
+      ],
+      [
+        "sure about b?"
+      ]
+    ],
+    "did": [
+      "WROTE a"
+    ],
+    "ended": {
+      "failed": "Cannot resume: `saveAsked` paused, and this step calls `saveAsked` more than once. A resume runs the paused step again from its start, so a step may make one call that can pause. In Agency code, move each call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope."
+    }
+  },
+  "helperSteps": {
+    "asked": [
+      [
+        "sure about a?"
+      ],
+      [
+        "sure about b?"
+      ]
+    ],
+    "did": [
+      "WROTE a",
+      "WROTE b"
+    ],
+    "ended": [
+      "a",
+      "b"
+    ]
+  },
+  "inCatch": {
+    "asked": [
+      [
+        "sure about a?"
+      ],
+      [
+        "sure about b?"
+      ]
+    ],
+    "did": [
+      "WROTE a"
+    ],
+    "ended": {
+      "failed": "Cannot resume: `saveAsked` paused, and this step also calls `saveOrFail`. A resume runs the paused step again from its start, so a step may make one call that can pause. In Agency code, move each call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope."
+    }
+  },
+  "helperSkips": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [],
+    "ended": {
+      "failed": "Cannot resume: `saveAsked` paused, and on the resume the code that had called it did not call it again. What it was doing when it paused would be lost. Code that runs before a call that can pause must make the same decisions on a resume. In a TypeScript helper, put anything that can change between the two runs in an s.step(...) of agency.withResumableScope."
+    }
+  },
+  "helperAsksInstead": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [],
+    "ended": {
+      "failed": "Cannot resume: `saveAsked` paused, and on the resume the code that had called it did not call it again. What it was doing when it paused would be lost. Code that runs before a call that can pause must make the same decisions on a resume. In a TypeScript helper, put anything that can change between the two runs in an s.step(...) of agency.withResumableScope."
+    }
+  },
+  "handlerCalls": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [
+      "described a",
+      "a write of a",
+      "described a",
+      "a write of a",
+      "WROTE a"
+    ],
+    "ended": "done"
+  },
+  "callbackCalls": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [
+      "described a thread",
+      "a write of a thread",
+      "described a thread",
+      "a write of a thread",
+      "WROTE a"
+    ],
+    "ended": "done"
+  },
+  "relativeFolder": {
+    "asked": [
+      [
+        "Are you sure you want to run this command?"
+      ]
+    ],
+    "did": [],
+    "ended": "sub"
+  },
+  "reassigned": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": 2
+  },
+  "gathers": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": [
+      "seen",
+      "after"
+    ]
+  },
+  "adds": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": [
+      "first",
+      "added"
+    ]
+  },
+  "blockReassigns": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": 4
+  },
+  "edited": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "hello Grace"
+  },
+  "restored": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "hello Bob"
+  },
+  "oldCheckpoint": "CheckpointFormatError: Cannot resume: this checkpoint was saved by another version of Agency, and this version can't go on from it. Run the program again from the start.",
+  "updates": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [
+      "the block runs"
+    ],
+    "ended": {
+      "__type": "resultType",
+      "success": true,
+      "value": {
+        "n": 2,
+        "before": true
+      }
+    }
+  },
+  "updatesAfterAChange": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [
+      "the block runs"
+    ],
+    "ended": {
+      "failed": "This key changed while the update waited for an answer, so nothing was saved. Call updateData again to work from what is there now."
+    }
+  },
+  "walks": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [
+      "visit 1",
+      "visit 2",
+      "visit 3",
+      "visit 4"
+    ],
+    "ended": [
+      4,
+      true,
+      true
+    ]
+  }
+}

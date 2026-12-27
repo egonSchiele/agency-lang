@@ -15,6 +15,7 @@ import { makeScrubReplacer, statelogScrubRules } from "./redactForStatelog.js";
 import { runBatch } from "./runBatch.js";
 import { DecisionCollector } from "./decision/collector.js";
 import { repairReopenedThread } from "./threadRepair.js";
+import { countCalls } from "./state/calledFrom.js";
 import type { SourceLocationOpts } from "./state/checkpointStore.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { BranchState, State } from "./state/stateStack.js";
@@ -163,31 +164,61 @@ export class Runner {
    *  `stack`, and `threads`, the callsite of the current step, and this
    *  Runner. `run` is the run the step was called under, and it must be the
    *  current one. The child keeps everything else `run` had: its globals,
-   *  its tool invocation stack, its decision scope, and its lineage.
+   *  its tool invocation stack, its decision scope, and its lineage. The
+   *  child counts the calls of this step from zero.
    *
    *  A Runner built without a stack or a thread store (some unit tests)
    *  makes no child, and `fn` runs under `run` itself. */
-  private runInScope<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
-    if (this.stack && this.threads) {
-      assertUsable(run, "run a step");
-      return withChildRun(
+  private async runInScope<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
+    if (!this.stack || !this.threads) {
+      return fn(run);
+    }
+    assertUsable(run, "run a step");
+    const stepPath = this.path.join(".");
+    try {
+      const result = await withChildRun(
         run,
         {
           ctx: this.ctx,
           stack: this.stack,
           threads: this.threads,
-          callsite: {
-            moduleId: this.moduleId,
-            scopeName: this.scopeName,
-            stepPath: this.path.join("."),
-          },
+          calls: countCalls(this.frame, stepPath),
+          callsite: { moduleId: this.moduleId, scopeName: this.scopeName, stepPath },
           runner: this,
         },
-        `step ${this.path.join(".")} of ${this.scopeName}`,
+        `step ${stepPath} of ${this.scopeName}`,
         fn,
       );
+      this.refuseSkippedCall(run, stepPath);
+      return result;
+    } catch (error) {
+      // A helper that raises an interrupt of its own ends its step this way.
+      // Any other error is the step's own, and is the one to report.
+      if (error instanceof HaltSignal) {
+        this.refuseSkippedCall(run, stepPath);
+      }
+      throw error;
     }
-    return fn(run);
+  }
+
+  /** Throw when the step at `stepPath` ended on a resume without making the
+   *  call it had paused in. A cancelled branch stops where it is, so it may
+   *  have ended before the call. */
+  private refuseSkippedCall(run: Run, stepPath?: string): void {
+    if (this.stack && !this.stack.abortSignal?.aborted) {
+      this.stack.refuseSkippedCall(this.frame, run.log, stepPath);
+    }
+  }
+
+  /** The same for the whole scope, once its body has returned. A resumed
+   *  loop that ends early skips the step that had paused, and no step's own
+   *  check sees that. A scope that is pausing again has yet to reach the
+   *  call. Generated code calls this at the end of every body. */
+  refuseSkippedCalls(run: Run): void {
+    const paused = this.nodeContext ? this.haltResult?.data : this.haltResult;
+    if (!(this.halted && hasInterrupts(paused))) {
+      this.refuseSkippedCall(run);
+    }
   }
 
   /** Whether this runner is driving a graph-node body (vs. a function or

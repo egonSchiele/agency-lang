@@ -20,6 +20,7 @@ The core API has three functions:
 ```typescript
 class Checkpoint {
   id: number;               // incrementing numeric ID
+  format?: number;          // which version of this shape it was saved in
   stack: StateStackJSON;    // serialized call stack (frames, locals, step counters, threads)
   globals: GlobalStoreJSON; // serialized global variables per module
   nodeId: string;           // which graph node was active when the checkpoint was taken
@@ -43,6 +44,8 @@ the shape the runtime mints is trusted, since it names a trace file. A rewind
 trace.
 
 A checkpoint is a deep clone of the `StateStack` and `GlobalStore` at the moment it was created, so checkpoint data is always JSON-serializable.
+
+**The format number.** `format` is `CHECKPOINT_FORMAT` at the time the checkpoint was saved. Every restore compares it first (`assertCurrentFormat` in `lib/runtime/resumeSetup.ts`) and throws `CheckpointFormatError` when it differs. The message asks the user to run the program again from the start. A served agent answers with HTTP 409, as it does for changed code. A checkpoint from before the field has no number and is refused too. Raise `CHECKPOINT_FORMAT` when a change to what a checkpoint holds means an older one cannot be resumed correctly. Raising it ends every saved `agency agent` session.
 
 The three source-location fields identify where in the program the checkpoint was taken. `getLocation()` renders them as `moduleId:scopeName#stepPath`, which is the key the per-location restore cap uses.
 

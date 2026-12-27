@@ -20,6 +20,7 @@
   "afterThird": [{ "title": "smoke test", "turns": 5, "runFormat": "checkpoint" }],
   "refusedByTheFlag": true,
   "askedDespiteTheFlag": false,
+  "afterFifth": [{ "title": "smoke test", "turns": 8, "runFormat": "checkpoint" }],
   "noteAfterTheFlag": "write the note again",
   "policyFilesLeft": [],
   "askedUnderItsOwnPolicy": true,

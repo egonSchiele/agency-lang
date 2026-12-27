@@ -1,4 +1,4 @@
-import { Checkpoint } from "../checkpointStore.js";
+import { Checkpoint, CHECKPOINT_FORMAT } from "../checkpointStore.js";
 import type { GlobalStoreJSON } from "../globalStore.js";
 import type { StateJSON, StateStackJSON } from "../stateStack.js";
 
@@ -93,6 +93,7 @@ export function agentShapedCheckpoint(): Checkpoint {
   ];
   return new Checkpoint({
     id: 0,
+    format: CHECKPOINT_FORMAT,
     stack,
     globals: makeGlobalsJSON({ mod: { x: 1 } }),
     nodeId: "main",

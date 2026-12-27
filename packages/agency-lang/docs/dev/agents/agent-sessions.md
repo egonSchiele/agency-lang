@@ -46,7 +46,9 @@ records a hash of the generated code of each module it is paused in
 (`docs/dev/runtime/checkpoint-code-fingerprints.md`), and a saved session
 is paused in `agent.agency`, `lib/repl.agency` and `std::ui/cli`. A
 release that changes one of those ends the sessions saved before it.
-`resumeSession` checks this before it prints anything
+So does a release that changes the checkpoint format number
+(`docs/dev/runtime/checkpointing.md`), which ends every saved session.
+`resumeSession` checks both before it prints anything
 (`_checkpointFitsThisCode`) and gives the same line.
 
 The file I/O is TypeScript (`lib/stdlib/agentSessions.ts` and
@@ -74,11 +76,13 @@ interrupt and the user's policy is not asked about it.
 ## When a session is saved
 
 The REPL's `onSubmit` is `_sessionOnSubmit` in `agentReplSession.ts`. It
-calls the agent's `dispatch` for the line, and then saves in one of two
-ways.
+calls the agent's `dispatch` for the line and then `recordTurn`. Either can
+pause, so each is a step of the resumable scope in `runLine`. Then it saves
+in one of two ways.
 
-**After a line that ran to its end.** It calls `recordTurn`, and when
-that returns a target it takes a checkpoint of the run and writes it.
+**After a line that ran to its end.** When `recordTurn` returns a target,
+it takes a checkpoint of the run and writes it. The scope of `runLine` has
+ended by then, so the checkpoint does not hold the line.
 The line's Agency frames have returned by then, so the checkpoint is
 "the REPL waiting at its prompt". `recordTurn` returns a target after a
 turn, and after `/rename` and `/fork`. A `/model` or `/preset` change is
@@ -96,9 +100,13 @@ the record as it was before the turn (`waitingTarget`). Then:
 2. `startInteractive` in `repl.agency` sees there is a checkpoint to
    restore (`_takeCheckpointToRestore`) and restores it. The run is back
    at the approval, inside the `repl()` call, which starts again.
-3. The REPL submits once without reading a line (`_setReplResubmit` in
-   `cli.ts`). That call picks up the frames of the line that stopped. The
-   line in the call is not read: the saved frames have their own.
+3. The REPL runs its rounds in a resumable scope, one step for each round.
+   A round reads a line and submits it. The rounds that had finished are
+   skipped without reading anything. The round that stopped runs again, and
+   takes the resubmitted line (`_setReplResubmit` in `cli.ts`) where it
+   would have read one. The submit gets the frames of the line that stopped.
+   The text of the resubmitted line does not matter, because the saved
+   frames keep the arguments they paused with.
 4. This time the handler asks the person, because `_sessionOnSubmit`
    turned the deferring off for a submit that picks a line up. The turn
    goes on from the answer.
@@ -124,10 +132,10 @@ resume in a new process. Three things follow from it:
 - **An approval a subprocess raises is asked in place**, and has no saved
   checkpoint (`approval-policies.md`, "A program that saves a checkpoint
   when it has to ask").
-- **The pick-up depends on `onSubmit` being the first Agency function the
-  REPL calls after it starts.** The saved frames are handed to the next
-  frames pushed. A change to `repl()` that calls `status`, or any Agency
-  callback, before the first submit would hand it the line's frame.
+- **A round makes one call that can pause, the submit.** The REPL also calls
+  `status`, for the footer, in the same step. That works because the footer
+  comes after the submit and does not ask the user anything. A second call
+  in the round that can pause needs a step of its own.
 
 **A cancelled line** (Esc) saves nothing. The call comes back as an
 `AbortedResult`, which `_sessionOnSubmit` throws on as the error the REPL

@@ -79,9 +79,10 @@ A store keeps data a program reads by its key.
     another process.
   - **Ask before `updateData`, not inside its block.** When the block
     raises an interrupt and the run waits for an answer, nothing is
-    written and other updates go on. After the answer, the block carries
-    on with the object as it is then, and a change the block made before
-    it asked is lost.
+    written and other updates go on. After the answer, the block goes on
+    with the object it was given. If the key changed in the meantime,
+    nothing is saved and `updateData` returns a failure that says so. Call
+    it again to work from what is there now.
   - **An update or a remove inside the block of `updateData` fails,**
     whatever its key. Of the same key it would wait for itself, and of
     another key two requests could each wait for the other. Change one key
@@ -99,7 +100,7 @@ effect std::storeRead {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L97))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L98))
 
 ### std::storeWrite
 
@@ -111,7 +112,7 @@ effect std::storeWrite {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L103))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L104))
 
 ## Functions
 
@@ -140,7 +141,7 @@ Read the object kept under a key in a store. A key with nothing kept reads as an
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L112))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L113))
 
 ### updateData
 
@@ -200,4 +201,4 @@ Removing a key that has nothing kept succeeds.
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L174))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/store.agency#L173))

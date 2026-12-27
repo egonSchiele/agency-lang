@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { agency } from "./agency.js";
 import { currentRunOrNone, freshState, lineageOf, withRun } from "./asyncContext.js";
 import { RuntimeContext } from "./state/context.js";
+import { countRootCalls } from "./state/calledFrom.js";
 import { StateStack } from "./state/stateStack.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { RestoreSignal } from "./errors.js";
@@ -104,6 +105,7 @@ describe("agency.global", () => {
         stack: env.stack,
         threads: env.threads,
         globals: branchClone,
+        calls: countRootCalls(),
         log: env.ctx.statelogClient.logFor(branchClone),
         state: freshState(),
         ...lineageOf(undefined),

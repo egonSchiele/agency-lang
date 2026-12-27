@@ -49,7 +49,7 @@ Effort is relative. "Small" is under about 40 changed lines.
 | `(f1, f2) { ... }` | An error: a handler function takes one parameter. |
 | Anything else that starts with `(` | An error: `HANDLER_LIST_MESSAGE`. |
 
-After `with (`, the parser tries the inline handler first. If that does not match, it checks for several parameters followed by a `{`. Then it tries the list, and reports `HANDLER_LIST_MESSAGE` if the list does not match either. Every refused form therefore gets a message of its own, wherever the mistake is in the list.
+After `with (`, the parser tries the inline handler first. If that does not match, it checks for several parameters followed by a `{`. Then it tries the list, and reports `HANDLER_LIST_MESSAGE` if the list does not match either. Every refused form therefore gets a clear message, wherever the mistake is in the list.
 
 Refusing `(f1)` protects an author who forgot the body of `with (intr) { ... }`. If it were accepted, it would register a handler named `intr`, and nothing would report the mistake until the first interrupt. The existing message gains one sentence: to use a function you already have, write its name without parentheses.
 
@@ -150,7 +150,7 @@ The guide's sentence that "every single handler up the chain gets executed" is w
 - A list inside a list stays that way.
 - A list over several lines becomes one line, and a comment after the `)` is kept.
 - Hand-written nested blocks stay nested. (Guard.)
-- Trees edited by hand print as nested blocks, so nothing is dropped: one with an extra statement beside a marked block, and one with an inline outer handler. (Guard.)
+- Lists whose tree was edited after parsing print as nested blocks, so nothing is dropped: one with an extra statement beside a marked block, and one with an inline outer handler.
 
 **Execution**, in `handle-list.agency`, with no model calls:
 

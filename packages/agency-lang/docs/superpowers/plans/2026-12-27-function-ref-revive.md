@@ -47,7 +47,7 @@ This affects a host that inspects the state of a paused run in the same process,
 |---|---|---|
 | A tool whose schema has a property named `__nativeType` makes every checkpoint throw | Yes, for `createTool` and `.withParamSchema` | The first design is dropped. A checkpoint is stored as tags at creation, as the review proposed, and functions get no `toJSON()`. |
 | Resume edits and overrides still turn a record into a function | Yes, on main | Edits write through `toTaggedJSON`. |
-| Old checkpoints fail in confusing ways | Yes | `format` field and `OldCheckpointError`. |
+| Old checkpoints fail in confusing ways | By reading | `format` field and `OldCheckpointError`. |
 | `restoreCreatedTool` and `registerTools` accept a marker-only record | Yes. On main `registerTools([record])` replaces the real function, and the next checkpoint throws. | `isAgencyFunction` requires a callable `invoke`. Both call it. |
 | A function from a second copy of the runtime should fail when it is stored | By reading | **Rejected.** On main such a program breaks only if it calls that function after a resume. Throwing when it is stored would break every fork and checkpoint in the program. The limit is documented instead. |
 

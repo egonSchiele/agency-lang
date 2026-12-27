@@ -35,8 +35,10 @@ describe("diagnostic explanations", () => {
   });
 
   it("no explanation leaks a TS interpolation", () => {
+    // An Agency code sample may interpolate, so fenced code is left out.
     for (const name of names) {
-      expect(DIAGNOSTIC_EXPLANATIONS[name], name).not.toContain("${");
+      const prose = DIAGNOSTIC_EXPLANATIONS[name].replace(/```[\s\S]*?```/g, "");
+      expect(prose, name).not.toContain("${");
     }
   });
 

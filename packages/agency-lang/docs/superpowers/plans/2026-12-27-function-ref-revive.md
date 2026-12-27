@@ -1,6 +1,8 @@
 # Keep plain records plain when the runtime copies them (issue #1365)
 
-**Problem.** A record that a model wrote can become a real registered function when the runtime copies it. **Fix.** Only a real `AgencyFunction` instance is written as a function reference, and a plain record that has a `__nativeType` key is escaped, so it comes back as the same plain record.
+**Problem.** A record that a model wrote can become a real registered function when the runtime copies it. **Fix.** A checkpoint stores plain JSON from the moment it is created. Only a real `AgencyFunction` is stored as a function, and a program's record that looks like a stored function is escaped, so it comes back as the same record.
+
+This is the second version. The first is in the history of this file, and [its review](./2026-12-27-function-ref-revive-review.md) is why the design changed.
 
 ## Example
 
@@ -10,86 +12,77 @@ A sandboxed program returns this JSON to its host, and the host keeps it in a gl
 { "__nativeType": "FunctionRef", "name": "deleteListNow", "module": "src/agent/lists.agency" }
 ```
 
-The host then forks. Each branch gets a copy of the globals, and in that copy the record is the real `deleteListNow`. A pause and resume does the same to a record in a local variable. `AgencyFunction.isBranded` accepts the result, because it is the real function.
+The host then forks. Each branch gets a copy of the globals, and in that copy the record is the real `deleteListNow`. A pause and resume does the same to a record in a local variable. A record of a function's fields, `{ "__agencyFunction": true, "name": …, "params": [], "paramSchemas": {} }`, has the same effect.
 
-**What this stops:** data from a model, a tool, a child process, or an HTTP reply, inside a running program. **What it does not stop:** a person who edits a checkpoint file. The checkpoint is the program, so that person can already change anything. The signature covers that case.
+**What the fix stops:** data from a model, a tool, a child process, or an HTTP reply, inside a running program. **What it does not stop:** a person who edits a checkpoint file. The checkpoint is the program, so that person can already change anything. The signature covers that case.
 
-## What I checked on main (v0.61.2)
+## For the owner to read before merge
 
-I built a throwaway prototype of this plan. It is reverted, and only this document is committed.
+**1. TypeScript code that reads `interrupt.checkpoint.stack` now sees stored values.** Before, a `Set` in a local was a `Set` there, and a function was an `AgencyFunction`. Now they are what a saved checkpoint always held:
 
-- **The bug is still there.** #1711, #1712 and #1714 did not change the revivers.
-- **The `__agencyFunction` record needs more fields than the issue shows.** It revives only when it also has `params` and `paramSchemas`. The three-field record in the issue makes `deepClone` throw a `TypeError`, so model data can also crash a checkpoint.
-- **There is no single place that makes raw copies.** Every plain `JSON.stringify` of a live checkpoint makes one. That includes `saveSession` (`lib/stdlib/agentSessions.ts`), `savePausedRun` (`lib/serve/agent/connectionStore.ts`), the HTTP adapter, messages between processes, the trace file, and any host that saves its interrupts. The tests named in the issue (six, not five) do it in their own `test.js`, or through a child process.
-- **There are now two readers of the brand.** `toolRefs` (workflows) was the first. `lentFunctions` (`lib/stdlib/callerTools.ts`) is new, and decides which functions are lent to another agent.
-- **With the prototype,** both record shapes stayed data through a fork, a pause and resume, a pause inside a fork, and a bound argument. The six named tests and ten related ones passed. In the runtime, debugger, stdlib, serve and CLI unit tests, one test failed: the one that expects a raw copy to be recognised.
+```
+interrupt.checkpoint.stack.stack[0].locals.seen
+// before: Set(1) { "a" }
+// now:    { __nativeType: "Set", values: ["a"] }
+```
+
+This affects a host that inspects the state of a paused run in the same process, including through `onCheckpoint` and `getCheckpoint`. Nothing in this repo depended on the live form. I did not check other repos. A host that only stores the checkpoint and resumes it needs no change, and one that saves it with plain `JSON.stringify` now keeps a `Set` that it used to lose.
+
+**2. Some checkpoints saved by an older version cannot be resumed.** This is so only when one was saved with plain `JSON.stringify` and holds a function value in a variable, an argument, or a thread. The old file holds the function's fields, which look the same as a record a model wrote. Every other old checkpoint still resumes. What each user sees:
+
+| Saved run | What happens |
+|---|---|
+| `agency agent --resume` | "This session was saved by an earlier version of agency agent and can't be continued." This message exists today, for a session whose code changed. |
+| `agency resume`, a TypeScript host, `restore()` | `OldCheckpointError`: "This run was saved by an older version of Agency and holds a function that cannot be restored. Start a new run, or resume this one with the version of Agency that saved it." |
+| HTTP `/resume` | Status 409 with the text above |
+| A run paused for another agent (`agency listen`) | The existing reply for an agent that was updated while the caller waited |
+
+**3. The debugger, `agency resume` overrides, and HTTP edits can set JSON values only.** Typing `{"__nativeType":"Set","values":["a"]}` used to set a `Set`. It now sets that record. TypeScript code can still pass a real `Set`, `Date`, or function.
+
+**4. A program that loads two copies of the runtime.** Each copy has its own brand, so a function from the other copy is stored as a record and cannot be called after a resume. Before, a raw copy was rebuilt from the registry. The docs now say to load one copy per program.
+
+## What the review found, and what I did
+
+| Finding | Reproduced | Decision |
+|---|---|---|
+| A tool whose schema has a property named `__nativeType` makes every checkpoint throw | Yes, for `createTool` and `.withParamSchema` | The first design is dropped. A checkpoint is stored as tags at creation, as the review proposed, and functions get no `toJSON()`. |
+| Resume edits and overrides still turn a record into a function | Yes, on main | Edits write through `toTaggedJSON`. |
+| Old checkpoints fail in confusing ways | Yes | `format` field and `OldCheckpointError`. |
+| `restoreCreatedTool` and `registerTools` accept a marker-only record | Yes. On main `registerTools([record])` replaces the real function, and the next checkpoint throws. | `isAgencyFunction` requires a callable `invoke`. Both call it. |
+| A function from a second copy of the runtime should fail when it is stored | By reading | **Rejected.** On main such a program breaks only if it calls that function after a resume. Throwing when it is stored would break every fork and checkpoint in the program. The limit is documented instead. |
+
+The build is smaller than the review's proposal. Because every stored checkpoint is plain JSON, one replacer that escapes and one reviver that unescapes are enough, and `deepClone` and its callers need no change.
+
+I found no program for which the new design fails.
+
+## Design
+
+Three functions, each used for one thing:
+
+| Function | From | To | Used for |
+|---|---|---|---|
+| `toTaggedJSON` (new) | live values | tags | creating a checkpoint, and the values an edit writes |
+| `reviveNative` (moved from `context.ts`) | tags | live values | restoring a checkpoint |
+| `deepClone` (unchanged) | live values | live values | copying a value inside a run |
+
+The rule: tag once, revive once. Code that passes a stored checkpoint on uses plain `JSON.stringify`.
 
 ## Steps
 
-1. **Give `AgencyFunction` a `toJSON()`** that returns the record `FunctionRefReviver.serialize` builds today, and have `serialize` call it. Every `JSON.stringify`, including one in host code, then writes a proper reference. *Effort: small. Impact: high, since it removes all raw copies at once.*
-2. **Recognise functions by brand in `FunctionRefReviver.isInstance`.** `JSON.stringify` calls `toJSON` before the replacer, so the replacer must look at `this[key]` to see the instance. *Effort: small. Impact: high. Closes the `__agencyFunction` shape and the crash.*
-3. **Add the escape.** A new `PlainRecordReviver` writes a record that has its own `__nativeType` key as `{ __nativeType: "PlainRecord", entries: [[key, value], ...] }`. *Effort: small. Impact: high. Closes the `FunctionRef` shape.*
-4. **Use the escape at the right moments** (table below). *Effort: medium. Impact: high. This is the part to review closely.*
-5. **Tests and docs.** *Effort: medium. Impact: medium.*
+1. **`PlainRecordReviver`**, last in the list of revivers. It writes a record that has its own `__nativeType` key as a list of its entries. `FunctionRefReviver.isInstance` checks the brand.
+2. **`State.toJSON`, `StateStack.toJSON`, and `Checkpoint.fromStateStack`** store tags. `GlobalStore` gets `toTaggedJSON()` beside `toJSON()`, which `clone` still uses.
+3. **Restores** call `reviveNative` once: `restoreState` and `initStaticsForResume`.
+4. **Code that handles stored checkpoints** stops using the replacer, which would escape twice: the pause payload, the held checkpoint file, the checksum, the patch, and the debugger's channel.
+5. **Edits** (`checkpointPatch/lower.ts`) write through `toTaggedJSON`: `setLocal`, `setArg`, `setGlobal`, and `setBranchResult`. The overrides of a resume are lowered to these.
+6. **`isAgencyFunction`**, and its copy in `messageThread.ts`, require a callable `invoke`.
+7. **Old checkpoints:** a `format` field, written only on new checkpoints so an old signature still verifies, and `oldCheckpoint.ts`, called before a resume applies edits, in `restore()`, before the command line verifies the signature, and by `agency agent --resume`.
+8. **The debugger** shows an escaped record as the program has it.
 
-| Copy | Escape on write | Unescape on read | Used by |
-|---|---|---|---|
-| `deepClone` | yes | yes | `State.toJSON`, `GlobalStore.toJSON`, `createReturnObject`, existing callers |
-| `escapePlainRecords` (new) | yes | no | `Checkpoint.fromStateStack`, for the stack, globals and held connections |
-| `reviveNative` (exists in `context.ts`) | no | yes | `restoreState`, plus the two places below |
+## Handlers
 
-All three go in `lib/runtime/revivers/index.ts`, because `globalStore.ts` cannot import `utils.ts` without a cycle. `utils.ts` re-exports `deepClone`.
-
-Two places read a checkpoint's contents without going through `restoreState`, so they must call `reviveNative`:
-
-- `State.toJSON`, where it puts a branch's own checkpoint into the parent's stack. Without this, the branch's records are escaped twice.
-- `initStaticsForResume` (`resumeSetup.ts`), which clones `checkpoint.globals`. Without this, a Set or function read from a saved file stays a tagged record while static values are set up.
-
-## Key decisions
-
-- **The escape is not in `nativeTypeReplacer`, although the issue suggests it.** The checksum, the debugger, `patchCheckpoint` and `heldCheckpoint` run that replacer over checkpoints that may already be tagged. It cannot tell a saved Set from a model's record that looks like one, so escaping there would turn every saved Set, Date and function into plain data. Escaping once, when the checkpoint is created, means any `__nativeType` tag found in a checkpoint later was written by the runtime.
-- **The escape covers every tag, not only `FunctionRef`.** A model's `{ "__nativeType": "Set", "values": [1] }` turns into a Set today. The same code fixes both.
-- **`isAgencyFunction` keeps reading the marker.** I tried the brand there and seven unit test files failed. Compiled programs in those tests load a second copy of the runtime, and a brand belongs to one copy of the class. A record that has only the marker cannot do harm at these readers, because JSON cannot hold a callable `invoke`. The readers are `call.ts`, `prompt.ts`, `toolList.ts`, `hooks.ts`, `validateChain.ts`, `failurePropagation.ts`, `createdTool.ts`, `learnedFunction.ts`, `returnSchemaOf.ts`, `messageThread.ts`, `offeredTools.ts`, `lib/stdlib/{thread,callback}.ts`, `workflow/catalog.ts` and the imports template.
-- **Checkpoints written by an older version.** Tagged references still revive. Raw copies do not: the variable holds a plain record, and calling it fails. A signed checkpoint with a raw copy fails its signature check. A raw copy and a forged record look the same, so the runtime cannot accept one and refuse the other. I recommend a release note and no compatibility code, since an upgrade that changes stdlib code already ends many paused runs.
-- **Alternative for old checkpoints, if they must keep working:** write a format field at the top level of new checkpoints, and revive raw copies only when it is missing. Model data cannot reach that field. The cost is keeping the old path and its tests.
-- **Left alone:** `safeStatelogValue`, whose copy goes only to the log, and debugger or resume edits, which a person makes.
-
-## Risks and unknowns
-
-- **Escaping or unescaping the wrong number of times** is the main risk. One unescape too few leaves an odd record. One too many reopens the hole. The nested tests below cover it.
-- **A parent no longer revives functions inside a child's saved checkpoint.** It carries them as data and the child revives them, which is what we want. `callback-survives-resume` and `subprocess-durable-resume` passed. A child that returns a function value to its parent now gives it a record.
-- **Cost.** Each checkpoint gets an extra JSON round trip. One took 1.7 ms for 840 KB of messages. Traces and the debugger make a checkpoint per step, so measure a long traced run before merging.
-- **Not run yet:** the full agency test suite (CI does it) and the browser build.
-
-## Files, largest diff first
-
-1. `tests/agency-js/plain-records-stay-plain/` (new)
-2. `lib/runtime/revivers/functionRefReviver.test.ts`, `plainRecordReviver.test.ts` (new)
-3. `lib/runtime/revivers/index.ts`
-4. `lib/runtime/agencyFunction.ts` and `functionRefReviver.ts` (the body of `serialize` moves)
-5. `lib/runtime/revivers/plainRecordReviver.ts` (new)
-6. `docs/dev/runtime/checkpointing.md`, `docs/dev/security/trusted-modules.md` (decision 4), `docs/dev/language/agency-function.md`
-7. A few lines each: `state/checkpointStore.ts`, `state/stateStack.ts`, `state/globalStore.ts`, `state/context.ts`, `resumeSetup.ts`, `utils.ts`, `agencyFunction.test.ts`
+No step changes when a handler is registered or which handlers run. Handlers are pushed on `__ctx.handlers` by the generated code and are never part of a checkpoint. No step touches them, `executingHandlers`, or the generated code. A handler sees the same live `intr` as before. The one difference is after a resume, when a record in the interrupt's data is still that record.
 
 ## Tests
 
-Agency-js, no LLM calls. Each case uses both record shapes and checks that a real function beside them still works:
-
-- **Fork with the records in a global.** The records must be in a global: a fork passes its items by reference, so a test that passes them as items succeeds on main too.
-- **Pause and resume, in process and after a JSON round trip.** These take different paths.
-- **Pause and resume inside a fork.** Covers the branch checkpoint that is put into its parent's stack.
-- **A record bound to a function with `.partial()`, across a pause.** The record is saved inside the function reference.
-- **A child process that returns the records, then a fork in the parent.** This is the attack in the example.
-
-Unit tests:
-
-- Each of the three copies, with both shapes, a `Set` lookalike, a `PlainRecord` lookalike, and a tagged (redacted) record. The lookalikes catch a wrong number of escapes.
-- `JSON.stringify` of a function equals `serialize`, and it revives with its rename, bound arguments and description.
-- The three-field marker record does not throw.
-- A signed checkpoint that holds a function still verifies after a plain `JSON.stringify`.
-- Resume from a file whose globals hold a Set that a static initializer reads. Covers `initStaticsForResume`.
-- `agencyFunction.test.ts`: the test that a raw JSON copy reads as a function changes to expect a reference record.
-
-The six tests named in the issue should pass unchanged. Run them locally before pushing.
-
-One PR, based on main.
+- `tests/agency-js/plain-records-stay-plain`, with no model call. Four records go through a fork, a child process, a pause resumed live, a pause saved as text, a pause in a fork, a bound argument, an interrupt's answer, an edit, an override, and a checkpoint held in a variable. It also covers a schema with a `__nativeType` property, `registerTools` with a record, a `Set` and `Date` resumed in a new process, and both kinds of old checkpoint. It fails on main.
+- Unit tests beside each changed file.

@@ -1,0 +1,52 @@
+import { runFunction } from "std::agency"
+
+// The child calls a decorated function, pauses, and calls it again, so one
+// answer comes from the process that started and one from the process that
+// resumed.
+static const childSource = """
+let seen: boolean[] = []
+
+decorator def recorded(call, block) {
+  seen.push(call.inToolCall)
+  return block(call.args)
+}
+
+@recorded
+def lookUp(topic: string): string {
+  return topic
+}
+
+export def lookUpTwice(topic: string): boolean[] {
+  lookUp(topic)
+  interrupt("Look it up again?")
+  lookUp(topic)
+  return seen
+}
+"""
+
+let answers: any[] = []
+
+def research(topic: string): string {
+  """
+  Look up a topic.
+  """
+  const result = runFunction({ kind: "source", source: childSource }, "lookUpTwice", { topic: topic })
+  if (result is failure) {
+    answers.push(result.error)
+    return "failed"
+  }
+  answers.push(result.value)
+  return "found"
+}
+
+node main() {
+  handle {
+    research("outside a tool")
+    const reply = llm("Research a topic.", tools: [research])
+    return { reply: reply, outsideTool: answers[0], insideTool: answers[1] }
+  } with (intr) {
+    if (intr.effect == "std::run") {
+      return approve()
+    }
+  }
+}

@@ -334,3 +334,25 @@ When an `expected def` returns a `Result`, the host returns a plain value and Ag
 ```ts
 expected def find(name: string): Result<string | null>
 ```
+
+<a id="ag2026"></a>
+
+## AG2026 — `try llm(...)` always returns text, so it does not fit '&#123;expected&#125;'. Put the `llm()` call in a function that returns '&#123;success&#125;', and use `try` on that function.
+
+*Default severity: error.*
+
+An `llm()` call takes its output type from the place its value goes, such as a declared variable or a function's return type. `try` stands between the call and that place, so `try llm(...)` asks the model for text and gives a `Result<string>`, whatever type you declare.
+
+**How to fix:** put the `llm()` call in a function that returns the type you want, and use `try` on that function.
+
+```agency
+type Count = { n: number }
+
+def countToThree(): Count {
+  return llm("Count to three.")
+}
+
+node main() {
+  const result: Result<Count> = try countToThree()
+}
+```

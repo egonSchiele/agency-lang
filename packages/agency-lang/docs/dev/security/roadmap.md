@@ -284,13 +284,19 @@ without the flag still finds the project's own version first.
 It is now ignored under the flag. Tests for both:
 `tests/agency-js/test-cli-agency-only`.
 
-### C2. `agency.json` in the untrusted tree loads provider modules (#968)
+### C2. `agency.json` in the untrusted tree loads provider modules (#968) — FIXED
 
 <https://github.com/egonSchiele/agency-lang/issues/968>. Config is found by
 walking up from cwd; `client.providerModules` is a list of JS files loaded
-with a dynamic import at bootstrap. Fix: under `--agency-only`, never load
-provider modules named by a config discovered under the tree being run;
-longer term, find a pattern for provider modules that is not "a JS path in
+with a dynamic import at bootstrap.
+Fixed: under `--agency-only`, no program is compiled with settings from an
+`agency.json`, so none can name a provider module. `agency test` still used
+the ordinary compiler in three places: a case whose compiled file was gone, an
+`expectedCompileError` file, and the `--coverage` report. The first two now use
+the sandbox compile, and the report is refused. A run without the flag still
+loads provider modules. Tests: `tests/agency-js/test-cli-agency-only`.
+
+Longer term, find a pattern for provider modules that is not "a JS path in
 project config". The runtime twin, `std::llm::registerProviderModule(path)`,
 is gated (#1021): it raises `std::llm::registerProvider` with the real path
 before the load, and no built-in policy approves it.
@@ -533,7 +539,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | B2a child process approves itself under a run policy | none | fixed, behind `sandbox.unansweredChildInterrupts` |
 | B3 sandbox flags imply no policy | #970 | fixed |
 | C1 `node_modules` shadowing | #967 | fixed |
-| C2 provider modules from tree config | #968 | open |
+| C2 provider modules from tree config | #968 | fixed |
 | `registerProviderModule` at runtime, gated by `std::llm::registerProvider` | #1021 | done |
 | C3 `llm()` redirect; `--agency-only` ignores config | #969 | open |
 | C4 child env allowlist | #990 | open |

@@ -1054,6 +1054,12 @@ export const DIAGNOSTICS = {
     message:
       "The expected function '{name}' returns a union with a `Result` in it, so Agency cannot tell whether to wrap what the host returns in a success. Put the union inside the `Result`.",
   },
+  tryLlmReturnsText: {
+    code: "AG2026",
+    severity: "error",
+    message:
+      "`try llm(...)` always returns text, so it does not fit '{expected}'. Put the `llm()` call in a function that returns '{success}', and use `try` on that function.",
+  },
 } as const;
 
 export type DiagnosticName = keyof typeof DIAGNOSTICS;

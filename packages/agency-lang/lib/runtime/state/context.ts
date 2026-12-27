@@ -801,6 +801,19 @@ export class RuntimeContext<T> {
     return this._toolCallDepth > 0;
   }
 
+  /** What `call.inToolCall` says for a decorated call made in `run`: true
+   *  inside a tool call of this run, and in a child process whose parent
+   *  says it was started from inside one. A parent in turn asks this of its
+   *  own run, so the answer reaches any depth.
+   *
+   *  `isInsideToolCall` is a different question. It counts the tool bodies
+   *  running anywhere in this context, so a `fork` branch outside the tool
+   *  call reads true while another branch runs one. It is false in the
+   *  child, which has no reply to attach anything to. */
+  hasToolContext(run: Run): boolean {
+    return run.toolInvocationStack !== undefined || getSubprocessRunInfo().inToolCall === true;
+  }
+
   get aborted(): boolean {
     return this.abortController.signal.aborted;
   }

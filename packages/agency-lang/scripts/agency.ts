@@ -1814,6 +1814,14 @@ export function createProgram(deps: CliDependencies = {}): Command {
           );
           process.exit(2);
         }
+        if (opts.agencyOnly && opts.coverage && !opts.collectOnly) {
+          // The report compiles every file with the folder's agency.json and
+          // imports the result into this process, where no policy applies.
+          console.error(
+            "Error: --agency-only cannot be combined with --coverage unless --collect-only is also given (the coverage report would load the tested code into this process)",
+          );
+          process.exit(2);
+        }
         let runOptions: TestRunOptions = { output };
         try {
           runOptions = {

@@ -29,7 +29,7 @@ const __call_0 = {
   name: "greet",
   args: { name: __stack.args["name"] },
   id: "tools.agency:greet",
-  inToolCall: __run.toolInvocationStack !== undefined,
+  inToolCall: __run.ctx.hasToolContext(__run),
 };
 ```
 
@@ -69,7 +69,7 @@ The `lookup` both callers pass comes from `decoratorLookup(functionDefinitions, 
 
    Two other layouts were weighed and set aside before the keyword: `call` first would put tag arguments one slot off from the parameter list; `call` and the block first would break the rule that a block binds to the last parameter. Detecting a decorator by a parameter named `call` was the shape before the keyword; it let a plain def with that name in that slot skip the ordering and arity checks, and a renamed parameter silently turned a decorator into a plain function.
 
-   **The `call` record** is `{ name, args, id, inToolCall }`. It holds the decorated function's name, its parameters by name, its runtime identity, and whether the invocation began inside an `llm()` tool call in the same run. Block-typed parameters are left out because a block cannot be stored in a record. It is passed by name, `<record slot>: __call_N`, after the tag's own arguments.
+   **The `call` record** is `{ name, args, id, inToolCall }`. It holds the decorated function's name, its parameters by name, its runtime identity, and whether the invocation began inside an `llm()` tool call, in this run or in the parent of this subprocess. Block-typed parameters are left out because a block cannot be stored in a record. It is passed by name, `<record slot>: __call_N`, after the tag's own arguments.
 
    The record is built in its own `const` statement right before the decorator call, from the parameters as they are at that moment. That statement is its own step. A resume replays the step that calls the decorator, so building the record there would read parameters the decorator has since rebound. The const's local is restored from the checkpoint instead (`tests/agency/decorators/rebind-call-args-after-resume.agency`). This also preserves `id` and `inToolCall`. `type Call` is in the prelude (`stdlib/index.agency`, listed in `PRELUDE_NAMES`).
 
@@ -97,7 +97,9 @@ The `lookup` both callers pass comes from `decoratorLookup(functionDefinitions, 
 
 The ID uses the function registry's module-and-original-name key. `TypeScriptBuilder` supplies the final module ID, including a generated ID or `fingerprintModuleId` from `compileSource`. Output relocation and bundling preserve the emitted string. Treat the ID as opaque. It has no promised path format or stability across builds.
 
-`inToolCall` captures whether the current run has `toolInvocationStack` when the decorated invocation begins. This covers tool calls made by `llm()` and their nested calls and branches in the same run. It does not distinguish direct from indirect calls. Tool context does not propagate across subprocess or `serve` boundaries.
+`inToolCall` captures what `RuntimeContext.hasToolContext(run)` says when the decorated invocation begins. It is true when the run has a `toolInvocationStack`, which covers tool calls made by `llm()` and their nested calls and branches in the same run. It does not distinguish direct from indirect calls.
+
+It is also true in a subprocess started from inside a tool call. The parent sends the same answer as `inToolCall` on the run and resume instructions, so it holds after a pause and reaches a grandchild. The child gets only this flag, never a `toolInvocationStack`: `endTurn`, `handBack`, and the fetch cache read that stack and need a real tool call in the same process. Tool context does not cross `serve` boundaries.
 
 Stacked decorators share the same ID and captured tool context. Inner records copy `__call_0.inToolCall` so a decorator that runs its block in a branch cannot change the reported context. Their arguments still come from the preceding rebind.
 

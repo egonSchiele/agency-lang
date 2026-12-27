@@ -30,7 +30,7 @@
     {
       "nodeName": "loopInIf",
       "description": "A TypeScript helper called in a loop inside an if asks in every round",
-      "input": "true",
+      "args": { "yes": true },
       "expectedOutput": "[\"yes\",\"rejected\",\"yes again\"]",
       "evaluationCriteria": [
         {

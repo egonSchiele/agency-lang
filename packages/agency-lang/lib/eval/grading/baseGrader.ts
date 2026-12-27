@@ -69,6 +69,12 @@ export abstract class BaseGrader {
     return this.options.needsWorkdirToItself ?? false;
   }
 
+  /** True for a grader that reads what only the agent's own statelog records
+   *  (see `GraderOptions.needsAgentStatelog`). */
+  needsAgentStatelog(): boolean {
+    return this.options.needsAgentStatelog ?? false;
+  }
+
   /** Orchestration: run `_run` k times, aggregate by score kind. */
   async run(input: GraderInput): Promise<Grade> {
     const samples = this.options.samples ?? 1;

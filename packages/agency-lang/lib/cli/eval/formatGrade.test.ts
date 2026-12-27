@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { TestStatistics } from "@/eval/batchStatistics.js";
 import type { EvalRunGrading } from "@/eval/runTypes.js";
 
 import { formatGradeResult } from "./formatGrade.js";
@@ -247,6 +248,41 @@ describe("formatGradeResult with trial batches", () => {
       "batch b2",
       "fib  score 0.000 ± 0.000 (2 trials, $0.00 each)",
       "accuracy 0.000 ± 0.000 over 1 test × 2 trials, $0.00",
+    ]);
+  });
+
+  it("says the cost is unknown for a batch made with --no-agent-statelog", () => {
+    const test: TestStatistics = {
+      testId: "a",
+      trials: 2,
+      mean: 1,
+      standardError: 0,
+      meanCostUsd: 0,
+      usageUnknown: true,
+      meanDurationMs: 0,
+    };
+    const lines = formatGradeResult({
+      runs: [],
+      judgeCostUsd: 0,
+      mean: 1,
+      gatesPassed: true,
+      batches: [
+        {
+          batch: "b",
+          tests: [test],
+          trials: 2,
+          accuracy: 1,
+          standardError: 0,
+          totalCostUsd: 0,
+          usageUnknown: true,
+          totalDurationMs: 0,
+        },
+      ],
+      incompleteBatches: [],
+    }).map(stripAnsi);
+    expect(lines).toEqual([
+      expect.stringMatching(/^a .*\(2 trials, cost unknown\)$/),
+      expect.stringMatching(/^accuracy .* 1 test × 2 trials, cost unknown$/),
     ]);
   });
 });

@@ -38,15 +38,16 @@ function formatBatch(batch: BatchStatistics, headed: boolean): string[] {
     ...batch.tests.map(formatTestStatistics),
     `accuracy ${withStandardError(accuracy, batch.standardError)} over ` +
       `${batch.tests.length} ${plural(batch.tests.length, "test")} × ${batch.trials} trials, ` +
-      `$${batch.totalCostUsd.toFixed(2)}`,
+      (batch.usageUnknown === true ? "cost unknown" : `$${batch.totalCostUsd.toFixed(2)}`),
   ];
 }
 
 function formatTestStatistics(test: TestStatistics): string {
   const mean = test.mean === null ? "no scores" : formatScore(test.mean);
+  const cost = test.usageUnknown === true ? "cost unknown" : `$${test.meanCostUsd.toFixed(2)} each`;
   return (
     `${ttyColor.green(test.testId)}  score ${withStandardError(mean, test.standardError)} ` +
-    `(${test.trials} trials, $${test.meanCostUsd.toFixed(2)} each)`
+    `(${test.trials} trials, ${cost})`
   );
 }
 

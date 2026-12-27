@@ -79,6 +79,54 @@ describe("grading one trace (through gradeRun on a directory of one)", () => {
     expect(grades[1].grade.score).toEqual({ kind: "scalar", value: 1 });
   });
 
+  it("a grader that reads what the harness cannot know ends the pass and says how to fix it", async () => {
+    const runDir = makeRun({ output: "x", agentStatelog: false });
+    const cost = grader(({ record }) => record.metrics.costUsdTotal < 1, { name: "cheap" });
+
+    const attempt = gradeRun(runDir, ctx([cost]));
+
+    await expect(attempt).rejects.toThrow(
+      /^a: grader cheap read record\.metrics\.costUsdTotal, which is unknown/,
+    );
+    await expect(attempt).rejects.toThrow(/needsAgentStatelog: true/);
+  });
+
+  it("does not leave a command grader running when another grader ends the pass", async () => {
+    const runDir = makeRun({ output: "x", agentStatelog: false });
+    let finished = false;
+    const slow = grader(
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        finished = true;
+        return 1;
+      },
+      { name: "slow", needsWorkdirToItself: true },
+    );
+    const events = grader(({ record }) => record.events.length, { name: "events" });
+
+    await expect(gradeRun(runDir, ctx([slow, events]))).rejects.toThrow(/record\.events/);
+    expect(finished).toBe(true);
+  });
+
+  it("times, outputs, and errors stay readable without the agent's own statelog", async () => {
+    const runDir = makeRun({ output: "x", agentStatelog: false });
+    const [seconds] = buildGraders([
+      { kind: "number", name: "seconds", measure: "agentSeconds", max: 60 },
+    ]);
+    const reads = grader(
+      ({ record }) =>
+        record.durationMs >= 0 &&
+        record.startedAtMs > 0 &&
+        record.evalOutputs[0].value === "x" &&
+        record.errors.length === 0,
+      { name: "reads" },
+    );
+
+    const card = await gradeRun(runDir, ctx([seconds, reads]));
+
+    expect(card.objective()).toBe(1);
+  });
+
   it("a must-pass grader that throws fails its gate", async () => {
     const runDir = makeRun({ output: "x" });
     const brokenGate = grader(

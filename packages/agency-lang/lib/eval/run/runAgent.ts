@@ -18,9 +18,11 @@ import {
   copyFiles,
   filesToCopy,
   seedFromAgentFile,
+  testFilesToCopy,
   type AgentSeed,
 } from "./seed.js";
 import { outputTail, runShell } from "../shellCommand.js";
+import { runCommandWithoutStatelog } from "./harnessStatelog.js";
 import { runCommandInSpawn } from "./spawnRunner.js";
 import {
   costCapFromConfig,
@@ -162,7 +164,7 @@ class AgentRunner {
       const commandHint =
         this.target.kind === "command"
           ? " If your command passes --log, remove it — the harness sets the statelog path itself. " +
-            "If the command is not an Agency CLI, it cannot produce the statelog eval requires."
+            "If the command is not an Agency program, add --no-agent-statelog."
           : "";
       return this.fail(
         "run completed but wrote no statelog (or it landed somewhere unexpected)." + commandHint,
@@ -221,11 +223,15 @@ class AgentRunner {
   }
 
   /** Put every needed file in place and, for file targets, compile the agent
-   *  inside the workdir. Command targets seed the input's files plus the
-   *  invoking cwd's config files and compile nothing (compiledPath null). */
+   *  inside the workdir. Command targets compile nothing (compiledPath null):
+   *  they get the test's files, and an Agency command also gets the invoking
+   *  cwd's config files. */
   private seedWorkdir(): string | null {
-    if (this.target.kind === "command") {
-      const files = commandFilesToCopy(this.options.seedFiles);
+    if (this.target.kind !== "file") {
+      const files =
+        this.target.kind === "command"
+          ? commandFilesToCopy(this.options.seedFiles)
+          : testFilesToCopy(this.options.seedFiles);
       copyFiles(this.paths.workdirPath, files);
       applyOverlay(this.paths.workdirPath, this.options.overlayFiles);
       this.seededFiles = Object.keys(files).sort();
@@ -260,9 +266,12 @@ class AgentRunner {
   private buildJob(compiledEntryPath: string | null): EvalRunnerJob {
     const cwd = this.paths.workdirPath;
     const statelogPath = this.paths.statelogPath;
-    if (this.target.kind === "command") {
+    if (this.target.kind !== "file") {
       const argv = substituteInput(this.target.tokens, this.input);
-      return { kind: "command", argv, traceId: this.options.traceId, cwd, statelogPath };
+      const command = { argv, traceId: this.options.traceId, cwd, statelogPath };
+      return this.target.kind === "command"
+        ? { kind: "command", ...command }
+        : { kind: "commandWithoutStatelog", input: this.input, ...command };
     }
     if (compiledEntryPath === null || this.seededAgentEntry === null) {
       throw new Error("A file target must be seeded and compiled before its job is built.");
@@ -280,7 +289,8 @@ class AgentRunner {
   }
 
   /** The injected test runner when present; otherwise fork for file jobs,
-   *  spawn for command jobs, under the config's limits and cost cap. */
+   *  spawn for command jobs, under the config's limits. The cost cap reads
+   *  what the agent logs, so it cannot apply to a command that logs nothing. */
   private makeRunner(): EvalInputRunner {
     if (this.deps.runner !== undefined) {
       return this.deps.runner;
@@ -288,10 +298,16 @@ class AgentRunner {
     const pipeOutput = this.options.pipeOutput ?? true;
     const limits = limitsFromConfig(this.options.config, this.options.timeoutSec);
     const maxCostUsd = costCapFromConfig(this.options.config);
-    return (job: EvalRunnerJob) =>
-      job.kind === "command"
-        ? runCommandInSpawn({ ...job, pipeOutput, limits, maxCostUsd })
-        : makeSubprocessRunner(pipeOutput, limits, maxCostUsd)(job);
+    return (job: EvalRunnerJob) => {
+      switch (job.kind) {
+        case "command":
+          return runCommandInSpawn({ ...job, pipeOutput, limits, maxCostUsd });
+        case "commandWithoutStatelog":
+          return runCommandWithoutStatelog({ ...job, pipeOutput, limits });
+        case "file":
+          return makeSubprocessRunner(pipeOutput, limits, maxCostUsd)(job);
+      }
+    };
   }
 
   /** The eval record for the run's trace, read from the statelog. Undefined

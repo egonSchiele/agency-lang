@@ -75,12 +75,7 @@ export function filesToCopy(seed: AgentSeed): Record<string, SeedEntry> {
       ],
     ),
   ]);
-  const testEntries: Record<string, SeedEntry> = Object.fromEntries(
-    (seed.filesDir ? listFilesRecursive(seed.filesDir) : []).map((rel): [string, SeedEntry] => [
-      rel,
-      { sourceAbs: path.join(seed.filesDir as string, rel), origin: "test files" },
-    ]),
-  );
+  const testEntries = testFilesToCopy(seed.filesDir);
 
   // Object.hasOwn, not a truthiness lookup: a fixture file named "toString"
   // must not collide with Object.prototype's inherited members.
@@ -111,13 +106,21 @@ export function commandFilesToCopy(filesDir: string | undefined): Record<string,
       ],
     ),
   );
-  const testEntries: Record<string, SeedEntry> = Object.fromEntries(
-    (filesDir ? listFilesRecursive(filesDir) : []).map((rel): [string, SeedEntry] => [
+  return { ...configEntries, ...testFilesToCopy(filesDir) };
+}
+
+/** The test's own files: all that a command which is not an Agency program
+ *  gets. The project's `agency.json` and `.env` mean nothing to it. */
+export function testFilesToCopy(filesDir: string | undefined): Record<string, SeedEntry> {
+  if (filesDir === undefined) {
+    return {};
+  }
+  return Object.fromEntries(
+    listFilesRecursive(filesDir).map((rel): [string, SeedEntry] => [
       rel,
-      { sourceAbs: path.join(filesDir as string, rel), origin: "test files" },
+      { sourceAbs: path.join(filesDir, rel), origin: "test files" },
     ]),
   );
-  return { ...configEntries, ...testEntries };
 }
 
 /** Copy them. The only filesystem writes in seeding. */

@@ -105,9 +105,7 @@ export function formatRunsList(listing: RunsListing, cwd: string = process.cwd()
     summary.startedAt === null ? "" : summary.startedAt.slice(0, 16).replace("T", " "),
     summary.ended,
     formatDuration(summary.durationMs),
-    `$${summary.costUsd.toFixed(2)}`,
-    String(summary.llmCalls),
-    String(summary.toolCalls),
+    ...usageCells(summary),
     summary.latestScore === null ? "" : summary.latestScore.toFixed(2),
     summary.gradingPasses === 0 ? "" : String(summary.gradingPasses),
     summary.hasNotes ? "yes" : "",
@@ -115,6 +113,14 @@ export function formatRunsList(listing: RunsListing, cwd: string = process.cwd()
     summary.input === null ? "" : oneLine(summary.input, 60),
   ]);
   return `${formatTextTable(HEADER, rows)}\n${footer}`;
+}
+
+/** The COST, LLM and TOOLS cells: blank when the run's usage is unknown. */
+function usageCells(summary: RunSummary): string[] {
+  if (summary.usageUnknown === true) {
+    return ["", "", ""];
+  }
+  return [`$${summary.costUsd.toFixed(2)}`, String(summary.llmCalls), String(summary.toolCalls)];
 }
 
 /** `/home/me/proj/test.agency:main` reads `test.agency:main` when run from

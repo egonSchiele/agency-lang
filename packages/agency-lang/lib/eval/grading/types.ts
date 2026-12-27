@@ -45,6 +45,10 @@ export type GraderOptions = {
    *  not run beside another grader that does. Graders with this set run
    *  one after another, in the order they are listed. */
   needsWorkdirToItself?: boolean;
+  /** The grader reads LLM calls, tool calls, cost, or anything else only the
+   *  agent's own statelog records. `eval run --no-agent-statelog` refuses a
+   *  suite holding one, because its counts would all be 0. */
+  needsAgentStatelog?: boolean;
 };
 
 /** What a grader's `_run` receives. */

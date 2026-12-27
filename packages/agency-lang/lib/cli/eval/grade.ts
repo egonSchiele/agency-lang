@@ -7,13 +7,22 @@ import {
   type IncompleteBatch,
 } from "@/eval/batchStatistics.js";
 import { gradeSuite } from "@/eval/grading/gradeSuite.js";
-import type { EvalRunGrading, SuiteTestResult } from "@/eval/runTypes.js";
+import type { EvalRunGrading, SuiteTestResult, Test } from "@/eval/runTypes.js";
 import { findRunDirectories, uniqueRunDirectories } from "@/runDirectory/findRuns.js";
-import { summarizeRunDirectory } from "@/runDirectory/list.js";
-import { readAnnotations, type Annotation } from "@/runDirectory/annotations.js";
+import { summarizeRunDirectory, testIdOf } from "@/runDirectory/list.js";
+import {
+  ranWithoutAgentStatelog,
+  readAnnotations,
+  type Annotation,
+} from "@/runDirectory/annotations.js";
 import { readRunDirectory, runDirPaths } from "@/runDirectory/runDir.js";
 
-import type { GraderSource } from "@/eval/grading/gradeRun.js";
+import {
+  gradersNeedingAgentStatelog,
+  refuseGradersNeedingAgentStatelog,
+  type TestGradersNeed,
+} from "@/eval/grading/agentStatelog.js";
+import { makeGraderModuleCache, type GraderSource } from "@/eval/grading/gradeRun.js";
 
 import { mapInParallel } from "@/utils/parallelMap.js";
 
@@ -119,6 +128,9 @@ export async function evalGrade(
   const config = opts.config ?? {};
   const runDirs = gradableRunDirs(validateGradeTarget(targets, opts));
   const graders = graderSourceFor(opts, config);
+  if (graders.kind === "suite") {
+    await refuseUnknownUsage(runDirs, graders.tests, config);
+  }
 
   // Each directory is one gradeSuite call (its own grading pass id and its
   // own judge-cost meter); mapInParallel keeps the report in walk order.
@@ -141,6 +153,41 @@ export async function evalGrade(
     fs.writeFileSync(opts.out, JSON.stringify(result, null, 2));
   }
   return result;
+}
+
+/** Before any run is graded: refuse when the suite now gives a run made with
+ *  `--no-agent-statelog` a grader that needs what that run cannot have.
+ *  `eval run` made the same check on the graders each run stored. */
+async function refuseUnknownUsage(
+  runDirs: string[],
+  tests: Test[],
+  config: AgencyConfig,
+): Promise<void> {
+  const testIds = runDirs.flatMap(testIdsWithUnknownUsage);
+  const load = makeGraderModuleCache(config);
+  const needs: TestGradersNeed[] = [];
+  for (const test of tests) {
+    if (test.id === undefined || test.graders === undefined || !testIds.includes(test.id)) {
+      continue;
+    }
+    const graders = gradersNeedingAgentStatelog(await load(test.graders));
+    needs.push({ testId: test.id, graders });
+  }
+  refuseGradersNeedingAgentStatelog(
+    needs,
+    "Nothing was graded. Remove these graders from the suite, or leave these runs out.",
+  );
+}
+
+/** The test a run directory records, when its usage is unknown. */
+function testIdsWithUnknownUsage(dir: string): string[] {
+  return readAnnotations(runDirPaths(dir).annotations, () => {}).flatMap((row) => {
+    if (row.kind !== "run" || !ranWithoutAgentStatelog(row)) {
+      return [];
+    }
+    const testId = testIdOf(row);
+    return testId === null ? [] : [testId];
+  });
 }
 
 /** The run directories `eval grade` will grade: all but those made with

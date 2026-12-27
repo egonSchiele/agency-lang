@@ -54,6 +54,32 @@ function makeRunDir(output: string): string {
 }
 
 describe("evalGrade", () => {
+  it("--suite refuses a grader that needs LLM counts for a run without them, before grading any run", async () => {
+    const graders = writeGraders(
+      `export default [grader(() => 1, { name: "calls", needsAgentStatelog: true })];`,
+    );
+    const suite = path.join(path.dirname(graders), "suite.json");
+    fs.writeFileSync(
+      suite,
+      JSON.stringify({ inputs: ["blind", "seen"].map((id) => ({ id, input: "t", graders })) }),
+    );
+    const seen = writeRunDirectory({ test: lenTest("seen"), output: "hello" });
+    const blind = writeRunDirectory({ test: lenTest("blind"), output: "x", agentStatelog: false });
+    dirs.push(seen, blind);
+
+    await expect(evalGrade([seen, blind], { suite, config: {} })).rejects.toThrow(
+      /blind: calls\nNothing was graded/,
+    );
+    const scored = readRunDirectory(seen, { reportWarning: () => {} }).annotationRows.filter(
+      (row) => row.kind === "score",
+    );
+    expect(scored).toEqual([]);
+
+    // An Agency run of the same suite is still graded by it.
+    const result = await evalGrade([seen], { suite, config: {} });
+    expect(result.mean).toBe(1);
+  });
+
   it("scores a run directory and records one complete grading pass", async () => {
     const runDir = makeRunDir("hello");
 

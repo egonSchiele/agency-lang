@@ -1178,8 +1178,13 @@ export function createProgram(deps: CliDependencies = {}): Command {
     .option(
       "--agent-cmd <command>",
       "Run this command as the agent instead of an agent file; {input} is replaced with each test's input. " +
-        "Agency CLIs only — the command's process must write the statelog the harness points it at, " +
-        "and it must run headless and one-shot (e.g. agency agent --policy approve-all -p -- {input})",
+        "The command must run headless and one-shot (e.g. agency agent --policy approve-all -p -- {input}). " +
+        "Add --no-agent-statelog when it is not an Agency program",
+    )
+    .option(
+      "--no-agent-statelog",
+      "The --agent-cmd command is not an Agency program and writes no statelog: record its input, stdout, and time instead. " +
+        "Its LLM calls and cost are unknown, so graders that need them are refused",
     )
     .option(
       "--suite <source>",
@@ -1228,6 +1233,7 @@ export function createProgram(deps: CliDependencies = {}): Command {
         agent: string | undefined,
         opts: {
           agentCmd?: string;
+          agentStatelog?: boolean;
           suite?: string;
           input?: string;
           test?: string[];
@@ -1245,14 +1251,17 @@ export function createProgram(deps: CliDependencies = {}): Command {
         // errored test is a `run` row that grades 0, not a reason to stop.
         // Agent config (strict types, tool-loop caps) comes from agency.json
         // beside the agent, not from eval flags.
-        const result = await evalRun({ agent, ...opts, config: getConfig() });
+        const result = await evalRun({ agent, ...opts, config: getConfig() }).catch(
+          failProjectCommand,
+        );
         console.log(`Run completed: ${result.okCount}/${result.tests.length} tests ok`);
         for (const test of result.tests) {
           if (test.status === "error") {
             console.log(`  ${ttyColor.red(`${test.testId} error:`)} ${test.errorMessage ?? ""}`);
           }
         }
-        console.log(`total LLM cost: $${result.costUsd.toFixed(2)}`);
+        const cost = result.usageUnknown === true ? "unknown" : `$${result.costUsd.toFixed(2)}`;
+        console.log(`total LLM cost: ${cost}`);
         if (result.batchCostCapExceeded) {
           console.log(
             ttyColor.red("batch cost cap exceeded") +

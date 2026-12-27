@@ -239,9 +239,32 @@ the other half existed, and one where none started would pass gates
 vacuously.
 
 **A successful run with no recorded output still grades, with `output:
-null`.** Command agents emit no output event, and for terminal-bench-style
+null`.** A command agent may record no output, and for terminal-bench-style
 tests the deliverable is the FILESYSTEM — graders read the workdir. Graders
 that need the output fail on their own terms.
+
+**A score always means the same thing.** For a run made with
+`--no-agent-statelog`, every count of LLM calls, tool calls, and cost is 0
+whatever the agent did, so a grader that reads one would give free marks.
+Leaving that grader out would make the run's score come from fewer graders
+than an Agency agent's. The grader is refused instead, whether or not it is
+`mustPass` (`lib/eval/grading/agentStatelog.ts`):
+
+- **Before a run.** A grader says it needs the agent's own statelog with the
+  `needsAgentStatelog` option. The snapshot carries the names of those
+  graders, and `runSuite` refuses the suite, naming every test and grader,
+  before it creates a directory. `eval grade --suite` makes the same check
+  before it grades any run.
+- **While grading.** Nothing says what a `graders.ts` function reads. Its
+  `record` throws `AgentStatelogNeeded` when it reads an unknown field.
+  `runGrader` lets that error through, so the pass ends with nothing recorded.
+  Any other error from a grader is still a failed grade.
+
+The fields that throw are `events`, `threads`, `interrupts`, and `incomplete`,
+and in `metrics` everything but `promptWaitMs`. Times, outputs, and `errors`
+stay readable. The two tables in `agentStatelog.ts` are keyed by the record's
+own fields, so adding a field to `EvalRecord` or `Metrics` does not compile
+until it has an entry.
 
 **Every grading pass is recorded as annotations.** `gradeSuite` reads one
 snapshot, grades it, converts each grade to a `ScoreDraft`, and calls

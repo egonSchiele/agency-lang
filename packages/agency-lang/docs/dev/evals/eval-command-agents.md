@@ -12,12 +12,13 @@ the bundled `agency agent` is benchmarked. This page is the architecture; user-f
 ```ts
 type EvalTarget =
   | { kind: "file"; agentFile: string; node: string; label: string }
-  | { kind: "command"; tokens: string[]; label: string };
+  | { kind: "command" | "commandWithoutStatelog"; tokens: string[]; label: string };
 ```
 
 "What runs and what evidence it produces" is a property of the target
-kind. A future non-Agency variant (no statelog, output-only grading) would
-be a third kind — that is the extension point, deliberately unbuilt.
+kind. `command` is an Agency CLI, which writes its own statelog.
+`commandWithoutStatelog` is any other program, chosen with
+`--no-agent-statelog` (see "Commands that write no statelog" below).
 
 Commands come ONLY from the CLI flag, never from suite content: suites can
 be remote git sources, and a suite that named its own agent command would
@@ -41,6 +42,11 @@ unclosed quote, so `commandLine.ts` uses `quotedString` behind a
 first-char guard instead. And `spawnRunner.ts` caps the argv byte total
 before spawning, because the OS's own failure is an opaque E2BIG.
 
+The input is inert to the harness, but the command can still read an argument
+that starts with `-` as an option. `inputsReadAsOptions` finds such inputs
+when no `--` comes before `{input}`, and `runSuite` prints a warning. It does
+not refuse, because only the command knows how it reads its arguments.
+
 ## One pipeline, two runners
 
 `runAgent` (`lib/eval/run/runAgent.ts`) serves both kinds; only two steps
@@ -48,6 +54,9 @@ branch. Seeding: command targets copy the input's `files` plus the
 invoking cwd's `agency.json`/`.env` (`commandFilesToCopy`) and compile
 nothing. Execution: file jobs fork over IPC (`makeSubprocessRunner`),
 command jobs spawn (`runCommandInSpawn`, `lib/eval/run/spawnRunner.ts`).
+A `commandWithoutStatelog` gets the input's `files` alone
+(`testFilesToCopy`) and runs through `runCommandWithoutStatelog`. Both
+command runners share `runCommand`, which owns the process.
 Extraction, salvage, and error-writing are one shared path — that is the
 reason to branch inside one pipeline rather than fork a parallel runner
 class.
@@ -99,6 +108,49 @@ The Agency agent does this in `oneShotAgent` (`agent.agency`), which also
 keeps the recorded output clean — the `Session cost` trailer is printed
 after the reply is recorded.
 
+## Commands that write no statelog
+
+`runCommandWithoutStatelog` (`lib/eval/run/harnessStatelog.ts`) writes the
+statelog for a program that cannot. It uses `StatelogClient` and existing
+event types: `agentStart` with the input, `evalOutputRecorded` with stdout,
+`debug` with the end of stderr, `error` for a failure, and `agentEnd`. A trace
+therefore exists, and storing the workdir, grading, labeling, listing, and
+uploading need no special case. A `runMetadata` tag,
+`written-by-eval-harness`, marks the file for anyone who reads it away from
+its run directory.
+
+- **A user says so with a flag.** The harness does not detect it. An Agency
+  agent run with a stray `--log` also leaves no statelog, and it must not be
+  graded without its cost and tool calls.
+- **A command that never started leaves no statelog.** `agentStart` waits for
+  the child's `spawn` event. With `gradeWhenAgentFails`, a trace would send
+  the graders to a workdir no agent touched.
+- **Stdout keeps its end.** `extractEvalRecord` keeps the *start* of a value
+  over `EVAL_MAX_VALUE_BYTES`, counted as JSON. `keepEnd` cuts to that same
+  limit first (`lib/eval/valueCap.ts` holds both), so graders see the final
+  answer.
+- **The environment is the caller's, without the caller's run.**
+  `withoutCallerRun` (`lib/config/config.ts`) removes the trace id, the config
+  overrides, and the IPC variables, as `std::spawn` does. An `agency` program
+  the agent starts then cannot write into this run. There is no
+  `NODE_OPTIONS` heap cap.
+
+The trace has no LLM calls, tool calls, tokens, or cost, so every count in it
+is 0 whatever the agent did. The `run` row says so with
+`flags.agentStatelog: false`, and `ranWithoutAgentStatelog`
+(`lib/runDirectory/annotations.ts`) is the one function that reads it. The
+summary then carries `usageUnknown: true`. Graders that need a count are
+refused; `eval-grading.md` has the rules.
+
+The `run` row's `reported` field is a different thing. It holds the usage and
+times an importer read from another harness, for a run with no trace.
+`withReported` (`lib/runDirectory/list.ts`) ignores it once a run has any
+events. Reading cost from a tool's own output would mean writing it to
+`reported` and changing `withReported`.
+
+`agency logs traces` and `agency logs outline` still show "0 calls" for these
+runs, because they read the statelog alone.
+
 ## Process-group lifecycle (the part that bites)
 
 The spawned command is `detached: true` — its own process group — and
@@ -106,6 +158,19 @@ every kill is a GROUP kill (`kill(-pid)`): wall clock, cost cap, and
 signal forwarding. The bug this fixed: killing only the direct child left
 the CLI wrapper's grandchild (the actual agent) running and spending for 8
 more minutes, holding the harness's pipes open so `close` never fired.
+
+A run does not wait for `close` to settle, because a process in another group
+can hold the pipes for good:
+
+- At a limit, `runCommand` sends SIGTERM, waits five seconds, sends SIGKILL,
+  and settles.
+- When the command itself exits, it waits one second for the rest of the
+  output, kills what is left in the group, and settles with the command's own
+  exit code. A background process the agent left behind does not turn a
+  finished run into a timeout.
+
+A process that moved to its own group survives the kill and can outlive the
+run.
 
 Detaching removes the tree from the terminal's foreground group, so the
 harness's forwarding IS the delivery mechanism: SIGINT, SIGTERM, and
@@ -125,8 +190,8 @@ overrides it), enforced by a SIGTERM-then-SIGKILL timer. Memory from
 `eval.limits.memoryMb` (default 512) via
 `NODE_OPTIONS --max-old-space-size`, so every Node process the agent
 starts inherits the same cap — V8 heap of Node processes only,
-weaker than the fork sandbox, acceptable because command targets are
-Agency (Node) CLIs. Stdout is drained always (an unread pipe blocks a
+weaker than the fork sandbox, acceptable because `command` targets are
+Agency (Node) CLIs. A `commandWithoutStatelog` has no memory limit. Stdout is drained always (an unread pipe blocks a
 chatty agent at ~64KB) and capped for display only — a deliberate
 divergence from the fork runner, which FAILS the run at its stdout limit;
 a benchmark must not zero a chatty-but-correct agent.
@@ -141,6 +206,8 @@ the spawn runner tails the statelog (`makeStatelogCostTailer`,
 `lib/eval/run/costTail.ts` — promptCompletion events carry per-call cost).
 The same tailer feeds the parallel status board's live cost column.
 Enforcement lags by one LLM call; it is an accident stopper, not a budget.
+A `commandWithoutStatelog` has no feed, so neither this cap nor
+`maxBatchCostUsd` can stop it, and `runSuite` says so before the first test.
 The fork runner stops its child with `stopChild`, so the child exits by
 its own code and kills the commands it is running ("Stopping a child" in
 `docs/dev/runtime/subprocess-ipc.md`).

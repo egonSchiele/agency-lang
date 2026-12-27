@@ -2,10 +2,12 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { EvalTarget } from "@/agentTarget.js";
+import { extractEvalRecord } from "@/eval/extract.js";
 import { finishedTraceLines } from "@/runDirectory/testFixtures.js";
+import { readTraces } from "@/runDirectory/traces.js";
 import { failure } from "@/runtime/result.js";
 
 import { runAgent } from "./runAgent.js";
@@ -261,6 +263,60 @@ describe("runAgent", () => {
     ).toEqual([]);
   });
 
+  it("commands without a statelog: input and output are kept however the command ends", async () => {
+    const script = `
+      const [mode] = process.argv.slice(1);
+      console.log("got " + mode);
+      if (mode === "fail") process.exit(3);
+      if (mode === "hang") setInterval(() => {}, 1000);
+    `;
+    const target = {
+      kind: "commandWithoutStatelog" as const,
+      tokens: ["node", "-e", script, "{input}"],
+      label: "node script {input}",
+    };
+    for (const [input, status] of [
+      ["finish", "success"],
+      ["fail", "error"],
+      ["hang", "error"],
+    ]) {
+      const run = await runAgent(target, input, {
+        runDir: path.join(tmp(), "run"),
+        traceId: "trace-plain",
+        config: {},
+        pipeOutput: false,
+        timeoutSec: 2,
+      });
+
+      expect(run.status).toBe(status);
+      const { traces } = readTraces(run.statelogPath as string);
+      const record = extractEvalRecord(traces[0].events, "test");
+      expect(record.evalOutputs.map((entry) => entry.value)).toEqual([`got ${input}`]);
+      expect(traces[0].events[0].data).toMatchObject({ type: "agentStart", input });
+    }
+  }, 20_000);
+
+  it("commands without a statelog get the test's files and none of the project's", async () => {
+    const project = tmp();
+    fs.writeFileSync(path.join(project, ".env"), "KEY=secret");
+    fs.writeFileSync(path.join(project, "agency.json"), "{}");
+    const filesDir = tmp();
+    fs.writeFileSync(path.join(filesDir, "data.txt"), "fixture");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
+    const runDir = path.join(tmp(), "run");
+    try {
+      await runAgent(
+        { kind: "commandWithoutStatelog", tokens: ["x", "{input}"], label: "x {input}" },
+        "t",
+        { runDir, traceId: "trace-files", config: {}, seedFiles: filesDir },
+        { runner: async () => ({ ok: true }) },
+      );
+    } finally {
+      cwd.mockRestore();
+    }
+    expect(fs.readdirSync(path.join(runDir, "workdir"))).toEqual(["data.txt"]);
+  });
+
   it("command targets: a missing statelog error names the --log clobber cause", async () => {
     const target = { kind: "command" as const, tokens: ["x", "{input}"], label: "x {input}" };
     const run = await runAgent(
@@ -279,6 +335,7 @@ describe("runAgent", () => {
     expect(run.status).toBe("error");
     if (run.status === "error") {
       expect(run.errorMessage).toMatch(/If your command passes --log, remove it/);
+      expect(run.errorMessage).toMatch(/not an Agency program, add --no-agent-statelog/);
     }
   });
 

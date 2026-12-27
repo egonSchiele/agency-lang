@@ -7,7 +7,7 @@ I checked each issue against main at `e99be0c47` (v0.61.2). Four are still open 
 ## #1160: tag the image models that edit or redraw
 
 - **Fix:** In `CURATED_LOCAL_MODELS`, give `flux2-klein-4b` the tags `["edits"]`. Give `z-image-turbo`, `chroma1-hd`, and `qwen-image-2512` the tags `["redraws"]`. The TAGS column of `agency local list` then shows them.
-- **No JSON change:** `data/model-catalog.json` has no image models in it, so there is nothing to tag there. Adding them is a separate choice, listed at the end.
+- **No JSON change:** `data/model-catalog.json` has no image models in it, so there is nothing to tag there. The owner decided not to add them.
 - **Files:** `lib/stdlib/modelCatalog.ts` (the tags, and the comments on `ModelTag` and `ModelInfo.tags`, which say only chat models have tags), `lib/stdlib/localModels.test.ts`, `lib/cli/diffusersImageServer.test.ts`, and the `tags` paragraph in `docs/site/cli/local.md`.
 - **Test 1:** The catalog shape test requires empty tags on every model that is not a chat model. Change it to allow `edits` and `redraws` on image models only.
 - **Test 2:** In `diffusersImageServer.test.ts`, a four-row table names each catalog image model's family, such as `"z-image-turbo": "ZImagePipeline"`. The test reads `FAMILIES` through the existing `rules()` helper. It expects `edits` for a family with a `reference` pipeline and `redraws` for one with an `img2img` pipeline. It also expects the table to name every image model in the catalog, so a new model cannot be missed.
@@ -16,8 +16,9 @@ I checked each issue against main at `e99be0c47` (v0.61.2). Four are still open 
 ## #1339: `call.inToolCall` in a subprocess
 
 - **Fix:** Add `inToolCall?: boolean` to `SubprocessIdentity`, next to `underPolicy`. Both `RunInstruction` and `ResumeInstruction` include that type, so the value also survives a pause in the child. The issue names only `RunInstruction`, which would lose it on resume.
-- **How it travels:** `invokeSubprocess` sends true when its run has a `toolInvocationStack`, or when its own parent sent true. The bootstrap stores it in `SubprocessRunInfo`. `RuntimeContext` copies it to `parentInToolCall`, the way it copies `depth` to `subprocessDepth`. The generated record becomes `__run.toolInvocationStack !== undefined || __run.ctx.parentInToolCall`. The child never gets a `toolInvocationStack`.
-- **Why a context field:** A helper function would need a new import in all 92 generated fixtures. This way only `decorators.mjs` changes.
+- **How it travels:** The bootstrap stores the value in `SubprocessRunInfo`. A new method on the run's context, `hasToolContext(run)`, answers true when the run has a `toolInvocationStack` or when the parent sent true. The generated record becomes `__run.ctx.hasToolContext(__run)`, and `invokeSubprocess` sends the same answer to the child. The child never gets a `toolInvocationStack`.
+- **Why a method on the context:** The decision lives in one place, and generated files reach it through `__run` with no new import. Only `decorators.mjs` changes among the fixtures.
+- **Why not `isInsideToolCall`:** That method on the context counts the tool bodies running anywhere in the program right now. A `fork` branch that calls a decorated function while another branch runs a tool would read true. It also decides whether `attachToReply` has a reply to attach to, so it must stay false in the child.
 - **Files:** `lib/runtime/subprocessRunInfo.ts`, `lib/runtime/ipc.ts`, `lib/runtime/subprocess-bootstrap.ts`, `lib/runtime/state/context.ts`, `lib/backends/typescriptBuilder.ts`, `lib/backends/decoratorCallField.test.ts`, `tests/typescriptGenerator/decorators.mjs` (from `make fixtures`).
 - **Docs:** `docs/site/guide/decorators.md` and `docs/dev/language/decorators.md` (only the subprocess half of each statement; MCP and `serve` still report false, which is #1340), and the message shapes in `docs/dev/runtime/subprocess-ipc.md`.
 - **Test:** One new agency-js test, `tests/agency-js/subprocess-decorator-tool-call`, with a scripted model. A tool calls `runFunction` on an exported function that calls a decorated function, pauses on an interrupt, and calls the decorated function again. Both calls must see `true`, which covers the run and the resume. The same `runFunction` call made outside a tool must see `false`.
@@ -35,11 +36,11 @@ I checked each issue against main at `e99be0c47` (v0.61.2). Four are still open 
 
 - **Already fixed:** #712 stopped `agency fmt` from collapsing block arms. An arm written as a block now stays a block, including one that holds a single `raise` or `if`. I ran the built CLI on both and the output was correct. The `[first] =>` arm after an expression arm, also mentioned in the issue, formats correctly too.
 - **Still broken:** the `|>` lines of a long chain print at the same column as the arm patterns.
-- **Fix:** In the `|>` branch of `lib/backends/agencyGenerator.ts`, print each `|>` line one level deeper. `flattenPipeChain` must also format every segment after the first at that deeper level, so a multi-line argument lines up with its own `|>`. This is about five lines.
-- **Scope:** This indents every wrapped chain, including `const chopped = validated("greeting")` followed by `|>` lines. Indenting only the chains in match arms would need the printer to know it is inside an arm.
-- **Files:** `lib/backends/agencyGenerator.ts`, `lib/backends/agencyGenerator.matchBlock.test.ts`, and `tests/formatter/roundtrip.agency`, which holds one chain in the old style.
-- **Test:** Format the issue's `"git" =>` example with one multi-line argument in the chain. Check the exact text, and check that formatting it again changes nothing.
-- **Risk:** Users' files with wrapped chains change the next time they run `agency fmt`. Only spaces change, and the parser already accepts the deeper form.
+- **Fix:** `renderInlineMatchArm` in `lib/backends/agencyGenerator.ts` asks `processBinOpExpression` for one more level on the `|>` lines. `flattenPipeChain` formats every segment after the first at that level too, so a multi-line argument lines up with its own `|>`.
+- **Scope:** Only a chain that is the whole body of a match arm. Ordinary statements keep their style, so `tests/formatter/roundtrip.agency` does not change.
+- **Files:** `lib/backends/agencyGenerator.ts` and `lib/backends/agencyGenerator.matchBlock.test.ts`.
+- **Test:** Format the issue's `"git" =>` example with one multi-line argument in the chain. Check the exact text, and check that formatting it again changes nothing. Check that a chain in an ordinary statement does not move.
+- **Risk:** Files with a wrapped chain in a match arm change the next time they are formatted. Only spaces change.
 
 ## #1400: explain `try llm(...)` with a declared `Result<T>`
 
@@ -61,7 +62,7 @@ Commit in this order: #1160, #824, #1400, #708, #1339. The last one has the most
 
 The PR closes all five issues. None of them needs to come out of this batch.
 
-## For the owner to decide
+## Decided
 
-1. **#708:** Should every wrapped `|>` chain be indented, or only the ones in match arms? This plan indents all of them. The current style for ordinary statements is written into `tests/formatter/roundtrip.agency`, so it may have been chosen on purpose.
-2. **#1160:** Should the image models be added to `data/model-catalog.json`? None of them are there today, and neither are the vision and ControlNet models or ten of the MLX models. This plan does not add them.
+1. **#708:** Only the chains in match arms are indented. Indenting every wrapped chain would be a style change for all files.
+2. **#1160:** The image models are not added to `data/model-catalog.json`.

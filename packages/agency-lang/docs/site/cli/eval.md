@@ -243,7 +243,7 @@ be graded again.
 The unknown fields are `record.events`, `record.threads`,
 `record.interrupts`, `record.errors`, `record.incomplete`, and everything in
 `record.metrics` but `promptWaitMs`. To check how the run ended, read `ended`
-and `error` (see [Custom graders](#custom-graders)). Those two are known for
+and `error` (see [Pass and fail](#pass-and-fail)). Those two are known for
 every run.
 
 **Long output keeps its end.** Graders see about the last 100,000 bytes of

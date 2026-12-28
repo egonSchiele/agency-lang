@@ -98,8 +98,10 @@ BY NAME, `evaluationCriteria` must be exactly one `exact`, and
 profile give their arguments as a named object (`"args": { "n": 10 }`), the
 shape `run()` takes. The CLI accepts `args` too, with the same meaning, so a
 `tool.test.json` from `std::toolbox` runs under both. The sandbox profile
-refuses the CLI's older `input` string with a hint, and refuses
-`expectedError`.
+refuses the CLI's older `input` string with a hint. It refuses
+`expectedError` before it checks anything else in the file, so the message
+is one sentence: `test 1 (main): expectedError is not supported in sandboxed
+test files`.
 
 `bindNodeArgs` in `lib/runtime/nodeArgs.ts` matches arguments to parameters
 for `agency test` and for `run()`. A name the node does not have is an error

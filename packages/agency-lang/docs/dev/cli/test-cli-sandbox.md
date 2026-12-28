@@ -101,7 +101,8 @@ Each is written by `JSON.stringify`, so no text from a test file is read as
 JavaScript. The LLM judge runs through the same script. Do not add a value to
 that template: add a field to `NodeCall`.
 
-`runNodeCall` then checks the case against the compiled program:
+`runNodeCall` then checks the case against the compiled program. A check that
+fails prints one line and the process exits with 1:
 
 - The node has to be one the compiler listed. Each compiled node has an export
   with its parameter names, such as `__mainNodeParams`.

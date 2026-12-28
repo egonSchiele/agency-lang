@@ -363,7 +363,10 @@ describe("parseTestFileFull", () => {
 
   test("testFile() and eval harnesses refuse expectedError by name", () => {
     const text = JSON.stringify({ tests: [{ nodeName: "n", expectedError: "x" }] });
-    expect(() => parseTestFileSandbox(text, "x.test.json")).toThrow(/expectedError/);
+    // The whole message. The case has no expectedOutput, which is not the problem.
+    expect(() => parseTestFileSandbox(text, "x.test.json")).toThrow(
+      /^x\.test\.json: test 1 \(n\): expectedError is not supported in sandboxed test files$/,
+    );
     expect(() => parseTestFileEvalHarness(text, "x.test.json", "x.agency")).toThrow(
       /expectedError is not allowed in an eval harness/,
     );
@@ -385,6 +388,20 @@ describe("parseTestFileFull", () => {
     const sandboxed = parseTestFileSandbox(text, "tool.test.json").cases[0];
     expect(caseArgs(full)).toEqual({ request: { city: "Oslo" } });
     expect(sandboxed.args).toEqual(caseArgs(full));
+  });
+
+  test("an argument named __proto__ is refused, not dropped", () => {
+    const text = `{"tests":[{"nodeName":"n","args":{"__proto__":1,"a":2},"expectedError":"x"}]}`;
+    expect(() => parseTestFileFull(text, "x.test.json")).toThrow(
+      /tests\.0\.args: an argument cannot be named "__proto__"/,
+    );
+    const sandboxed = text.replace(
+      `"expectedError":"x"`,
+      `"expectedOutput":"1","evaluationCriteria":[{"type":"exact"}]`,
+    );
+    expect(() => parseTestFileSandbox(sandboxed, "x.test.json")).toThrow(
+      /tests\.0\.args: an argument cannot be named "__proto__"/,
+    );
   });
 
   test("a case with both args and input is refused", () => {

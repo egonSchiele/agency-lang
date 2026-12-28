@@ -138,7 +138,7 @@ Each test is a pair:
 Per test case (entries inside `tests`):
 
 - `nodeName` — the node to call
-- `args` (optional) — the node's arguments by parameter name, such as `{ "message": "hello" }`. A parameter you leave out keeps its default. A name the node does not have fails the case.
+- `args` (optional) — the node's arguments by parameter name, such as `{ "message": "hello" }`. A parameter you leave out keeps its default. If it has no default, the node gets `null` for it, and a parameter marked `!` fails the run with `Argument "n" of main must be number, but received null.` A name the node does not have fails the case, and so does the name `__proto__`.
 - `input` (optional) — the older form of `args`: JSON values in parameter order, separated by commas, such as `"10, \"alice\""`. Leave it out, or use `""`, for no arguments. Anything other than JSON values is refused, and so is a case with both `args` and `input`.
 - `expectedOutput` — expected result as a JSON string
 - `evaluationCriteria` — how to compare results (see below)
@@ -205,12 +205,36 @@ These never count as the expected error, whatever their text:
 - an interrupt nobody answered
 - a check of the test runner, such as an `expectedMessage` that differs, a
   scripted answer left over, or an argument the node does not take
+- a complaint from a mock in the test file, such as `No fetchMock matched GET
+  …` or `no mock provided for llm() call #1`
+
+A mock runs inside the program, so its complaint comes back as the program's
+error. The runner knows one by the words `fetchMock` or `DeterministicClient:`
+in the error. An error of the program's own that holds either of them is
+taken for a mock's complaint too.
 
 Mocks, `interruptHandlers`, `retry` and `--check-capabilities` work as in any
 other case. `testFile()` in `std::agency` and eval harnesses refuse the field.
 
+When the error is another one, the case fails and shows both:
+
+```
+✗ The run failed, but not with the expected error.
+Expected the error to contain: times must be positive
+The error was: disk full
+```
+
+When a case passes, the runner does not print what the program wrote to
+stderr, because that is the error the case expected.
+
 The rules are in `lib/cli/expectedError.ts`. How a run ended comes from the
-report that `runNodeCall` in `lib/cli/nodeCall.ts` writes.
+file that `recordNodeCall` in `lib/cli/nodeCall.ts` writes. A case that
+expects an output reads that file too, so a check of the test runner fails
+either kind of case with the same line:
+
+```
+✗ The test runner stopped the case: Node "main" has no parameter "typo". Its parameters are: n.
+```
 
 ### Files that do not compile
 

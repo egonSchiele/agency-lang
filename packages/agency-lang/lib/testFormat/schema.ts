@@ -53,6 +53,19 @@ const fullInterruptSchema = z.strictObject({
   resolvedValue: z.unknown().optional(),
 });
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** A case's arguments by parameter name. zod leaves a key named `__proto__`
+ *  out of a record without a word, so that name is refused first. */
+const argsSchema = z
+  .unknown()
+  .refine((args) => !isObject(args) || !Object.hasOwn(args, "__proto__"), {
+    message: 'an argument cannot be named "__proto__"',
+  })
+  .pipe(z.record(z.string(), z.unknown()));
+
 const positiveMs = (field: string) =>
   z.number().positive({ message: `${field} must be a positive number of milliseconds` });
 
@@ -136,7 +149,7 @@ const sandboxCriteriaSchema = z.array(z.unknown()).superRefine((criteria, ctx) =
 const sandboxCaseSchema = z
   .strictObject({
     nodeName: z.string({ message: "nodeName must be a string" }).min(1),
-    args: z.record(z.string(), z.unknown()).optional(),
+    args: argsSchema.optional(),
     expectedOutput: z.string({ message: "expectedOutput must be a string" }),
     evaluationCriteria: sandboxCriteriaSchema,
     interruptHandlers: z.array(sandboxInterruptSchema).optional(),
@@ -212,8 +225,23 @@ export function resolveSourceFile(declared: string | undefined, jsonFilename: st
   return path.basename(jsonFilename).replace(/\.test\.json$/, "") + ".agency";
 }
 
+/** Refuses `expectedError` before the schema runs. A case that has it has no
+ *  `expectedOutput`, and the schema would report that first. */
+function refuseExpectedError(raw: unknown, jsonFilename: string): void {
+  const tests = isObject(raw) && Array.isArray(raw.tests) ? raw.tests : [];
+  tests.forEach((testCase, i) => {
+    if (isObject(testCase) && testCase.expectedError !== undefined) {
+      throw new Error(
+        `${jsonFilename}: test ${i + 1} (${String(testCase.nodeName)}): ` +
+          "expectedError is not supported in sandboxed test files",
+      );
+    }
+  });
+}
+
 export function parseTestFileSandbox(jsonText: string, jsonFilename: string): ParsedTestFile {
   const raw = parseJsonOrThrow(jsonText, jsonFilename);
+  refuseExpectedError(raw, jsonFilename);
   const result = sandboxFileSchema.safeParse(raw);
   if (!result.success) {
     throw new Error(`${jsonFilename}: ${formatZodError(result.error)}`);
@@ -288,7 +316,7 @@ const inputSchema = z
 const fullCaseObject = z.strictObject({
   nodeName: z.string().min(1),
   /** Arguments by parameter name, as in the sandbox profile. */
-  args: z.record(z.string(), z.unknown()).optional(),
+  args: argsSchema.optional(),
   /** The older form of `args`: JSON values in parameter order, separated by
    *  commas. The sandbox profile refuses this field. */
   input: inputSchema.optional(),

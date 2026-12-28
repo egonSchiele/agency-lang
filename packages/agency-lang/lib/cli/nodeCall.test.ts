@@ -2,10 +2,10 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runNodeCall, type CompiledProgram, type NodeCall } from "./nodeCall.js";
+import { recordNodeCall, type CompiledProgram, type NodeCall } from "./nodeCall.js";
 import { safeDeleteDirectoryWithin } from "../utils.js";
 
-describe("runNodeCall", () => {
+describe("recordNodeCall", () => {
   let dir: string;
   let resultsFile: string;
   beforeEach(() => {
@@ -33,17 +33,17 @@ describe("runNodeCall", () => {
   };
 
   async function call(overrides: Partial<NodeCall>): Promise<unknown> {
-    await runNodeCall(program, {
+    await recordNodeCall(program, {
       nodeName: "asks",
       args: {},
       ignoreScriptedApprovals: false,
       resultsFile,
       ...overrides,
     });
-    return report().result.data;
+    return ending().result.data;
   }
 
-  const report = () => JSON.parse(fs.readFileSync(resultsFile, "utf-8"));
+  const ending = () => JSON.parse(fs.readFileSync(resultsFile, "utf-8"));
 
   it("always passes empty options after the node's own parameters", async () => {
     expect(await call({ nodeName: "echo", args: { a: 1, b: 2 } })).toEqual([1, 2, {}]);
@@ -54,7 +54,7 @@ describe("runNodeCall", () => {
       'There is no node "notANode" in the compiled program. Its nodes are: echo, asks.',
     );
     await expect(call({ nodeName: "approve" })).rejects.toThrow(/There is no node "approve"/);
-    expect(report()).toEqual({
+    expect(ending()).toEqual({
       ended: "stopped",
       by: "runner",
       error: expect.stringContaining('There is no node "approve"'),
@@ -84,14 +84,14 @@ describe("runNodeCall", () => {
     );
   });
 
-  it("reports a node that returned, and one that paused", async () => {
+  it("records a node that returned, and one that paused", async () => {
     await call({ nodeName: "echo" });
-    expect(report().ended).toBe("returned");
+    expect(ending().ended).toBe("returned");
     await call({});
-    expect(report().ended).toBe("paused");
+    expect(ending().ended).toBe("paused");
   });
 
-  it("reports what stopped the call, and still throws", async () => {
+  it("records what stopped the call, and still throws", async () => {
     const overBudget = Object.assign(new Error("over budget"), {
       agencyCause: { kind: "guardTrip" },
     });
@@ -102,12 +102,12 @@ describe("runNodeCall", () => {
     const stop = (args: unknown[]) => call({ nodeName: "stops", args });
 
     await expect(stop([new Error("kaboom")])).rejects.toThrow("kaboom");
-    expect(report()).toEqual({ ended: "stopped", by: "program", error: "kaboom" });
+    expect(ending()).toEqual({ ended: "stopped", by: "program", error: "kaboom" });
     await expect(stop([overBudget])).rejects.toThrow("over budget");
-    expect(report()).toEqual({ ended: "stopped", by: "budget", error: "over budget" });
+    expect(ending()).toEqual({ ended: "stopped", by: "budget", error: "over budget" });
     await expect(stop([1, 2])).rejects.toThrow("takes 1 argument(s)");
-    expect(report().by).toBe("runner");
+    expect(ending().by).toBe("runner");
     await expect(call({ interruptHandlers: [] })).rejects.toThrow("Unexpected interrupt");
-    expect(report().by).toBe("runner");
+    expect(ending().by).toBe("runner");
   });
 });

@@ -1,7 +1,7 @@
 // `expectedError` in a .test.json: the runs that must not count as the
 // expected error. They cannot sit in tests/agency, because each one is a case
 // that fails. The runs that do count are in tests/agency/expectedError.
-import { execFileSync } from "child_process";
+import { spawnSync } from "child_process";
 import { mkdtempSync, copyFileSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
@@ -20,8 +20,27 @@ const CASES = {
   otherError: { nodeName: "main", args: { n: -1 }, expectedError: "disk full" },
   onlyOnStdout: { nodeName: "saysThenThrows", expectedError: TEXT },
   unknownArgument: { nodeName: "main", args: { typo: 1 }, expectedError: "typo" },
+  // The same mistake in a case that expects an output.
+  unknownArgumentForOutput: {
+    nodeName: "main",
+    args: { typo: 1 },
+    expectedOutput: '"n must be positive"',
+    evaluationCriteria: [{ type: "exact" }],
+  },
   unknownNode: { nodeName: "missing", expectedError: "missing" },
   timedOut: { nodeName: "slow", timeoutMs: 1500, expectedError: "timeout" },
+  // The mocks complain, and their complaints hold the expected text.
+  fetchMockNeverUsed: {
+    nodeName: "fetches",
+    fetchMocks: [{ url: "https://api.example.com/v1/forecast", status: 503, return: {} }],
+    expectedError: "forecast",
+  },
+  noLlmMock: {
+    nodeName: "asksModel",
+    useTestLLMProvider: true,
+    llmMocks: [],
+    expectedError: "llm()",
+  },
 
   paused: { nodeName: "asks", expectedError: "May I?" },
   wrongMessage: {
@@ -52,9 +71,10 @@ const CASES = {
   },
 };
 
-/** Runs `cases` in a folder of their own, and returns the report on the file.
- *  `extra` holds more files for the folder, or other text for the usual ones. */
-function reportOn(cases, flags = [], extra = {}) {
+/** Runs `cases` in a folder of their own, and returns what the command
+ *  printed. `extra` holds more files for the folder, or other text for the
+ *  usual ones. */
+function outputOf(cases, flags = [], extra = {}) {
   // Beside this file, because the compiled program imports agency-lang.
   const folder = mkdtempSync(join(here, "run-"));
   try {
@@ -70,27 +90,46 @@ function reportOn(cases, flags = [], extra = {}) {
     for (const [file, text] of Object.entries(extra)) {
       writeFileSync(join(folder, file), text);
     }
-    let stdout;
-    try {
-      const args = [cli, "test", "run", "--json", ...flags, join(folder, "main.test.json")];
-      stdout = execFileSync(process.execPath, args, { cwd: here, stdio: "pipe" });
-    } catch (error) {
-      stdout = error.stdout;
-    }
-    return JSON.parse(stdout.toString()).files[0];
+    const result = spawnSync(
+      process.execPath,
+      [cli, "test", "run", ...flags, join(folder, "main.test.json")],
+      { cwd: here, encoding: "utf-8" },
+    );
+    return { stdout: result.stdout, all: result.stdout + result.stderr };
   } finally {
     safeDeleteDirectoryWithin(here, folder);
   }
 }
 
+/** The `--json` report on the file that holds `cases`. */
+function reportOn(cases, flags = [], extra = {}) {
+  return JSON.parse(outputOf(cases, ["--json", ...flags], extra).stdout).files[0];
+}
+
 /** For each case: whether it passed, and the first line of the reason. */
-function run(cases, flags = []) {
+function summaryOf(report) {
   return Object.fromEntries(
-    reportOn(cases, flags).cases.map((c) => [
+    report.cases.map((c) => [
       c.description,
       c.status === "passed" ? "passed" : `failed: ${(c.feedback ?? "").split("\n")[0]}`,
     ]),
   );
+}
+
+function run(cases, flags = []) {
+  return summaryOf(reportOn(cases, flags));
+}
+
+/** What a person sees for one case that expects `expectedError`: whether the
+ *  child's own error output is printed above the verdict. */
+function printed(testCase) {
+  const { all } = outputOf({ only: testCase });
+  return {
+    passed: all.includes("Failed with the expected error"),
+    whatTheProgramPrinted: all.includes(TEXT),
+    crashOfTheNode: all.includes("crashed"),
+    stackTrace: /^ +at /m.test(all),
+  };
 }
 
 /** For a file whose cases never ran: its status, how its cases count, and
@@ -116,13 +155,23 @@ const overBudget = run(
   ["--max-time", "500ms"],
 ).slow;
 
+const ordinary = reportOn(CASES);
+
 const results = {
   doesNotCompile: notRun("eval", expectsEval, [], broken),
   doesNotCompileAgencyOnly: notRun("eval", expectsEval, ["--agency-only"], broken),
   // Refused as the files are read, before any compile.
   badConfig: notRun("agency.json", { control }, [], { "agency.json": "{ not json" }),
   emptyExpectedError: notRun("must not be empty", { empty: { ...control, expectedError: "" } }),
-  ordinary: run(CASES),
+  ordinary: summaryOf(ordinary),
+  // The whole reason, which goes into the report as it is printed.
+  otherErrorInFull: ordinary.cases.find((c) => c.description === "otherError").feedback,
+  colourCodesInTheReport: ordinary.cases.some((c) => (c.feedback ?? "").includes("\u001b")),
+  // A node that throws makes the runtime print the error and its stack. That
+  // is noise in a case that expected the error, and wanted in one that fails.
+  printedWhenTheErrorWasExpected: printed({ nodeName: "saysThenThrows", expectedError: "disk full" }),
+  printedWhenItWasNot: printed(CASES.onlyOnStdout),
+  printedWhenTheRunnerStoppedTheCase: printed(CASES.unknownArgument),
   // The run's own budget, which prints the same words as a guard's trip.
   // The figure after "spent" differs from run to run.
   overBudget: overBudget.replace(/ spent .*/, ""),

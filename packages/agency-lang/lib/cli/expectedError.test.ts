@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { DeterministicClient } from "../runtime/deterministicClient.js";
+import { fetchMock } from "../runtime/fetchMock.js";
 import { failure } from "../runtime/result.js";
-import { judgeExpectedError, reportOfExit } from "./expectedError.js";
-import type { NodeCallReport, StoppedBy } from "./nodeCall.js";
+import { judgeExpectedError, endingOfExit } from "./expectedError.js";
+import type { NodeCallEnding, StoppedBy } from "./nodeCall.js";
 
-const returned = (data: unknown): NodeCallReport => ({ ended: "returned", result: { data } });
-const stopped = (by: StoppedBy, error: string): NodeCallReport => ({ ended: "stopped", by, error });
+const returned = (data: unknown): NodeCallEnding => ({ ended: "returned", result: { data } });
+const stopped = (by: StoppedBy, error: string): NodeCallEnding => ({ ended: "stopped", by, error });
 
-function reasonOf(expected: string, report: NodeCallReport): string {
-  const verdict = judgeExpectedError(expected, report);
-  if (verdict.ok) throw new Error("expected the case to fail");
+function reasonOf(expected: string, ending: NodeCallEnding): string {
+  const verdict = judgeExpectedError(expected, ending);
+  if (verdict.ok) {
+    throw new Error("expected the case to fail");
+  }
   return verdict.reason;
 }
 
@@ -24,13 +28,35 @@ describe("judgeExpectedError", () => {
     expect(reasonOf("positive", stopped("program", "disk full"))).toMatch(/disk full/);
   });
 
+  it("says what was expected and what the error was, in plain text", () => {
+    expect(reasonOf("positive", returned(failure("disk full")))).toBe(
+      "The run failed, but not with the expected error.\n" +
+        "Expected the error to contain: positive\n" +
+        "The error was: disk full",
+    );
+  });
+
+  it("fails on a complaint from a mock in the test file, whatever its text", async () => {
+    const complaintOf = (call: Promise<unknown>) => call.then(() => "no complaint", String);
+    const unused = fetchMock([{ url: "https://api.example.com/v1/forecast", return: {} }]);
+    const noFetchMock = await complaintOf(unused("https://api.example.com/v2/forecast"));
+    const noLlmMock = await complaintOf(new DeterministicClient([]).text({ messages: [] }));
+    expect(noFetchMock).toContain("forecast");
+    expect(noLlmMock).toContain("llm()");
+
+    expect(reasonOf("forecast", returned(failure(noFetchMock)))).toMatch(/mock in the test file/);
+    expect(reasonOf("llm()", returned(failure(noLlmMock)))).toMatch(/mock in the test file/);
+    expect(reasonOf("forecast", stopped("program", noFetchMock))).toMatch(/mock in the test file/);
+    expect(reasonOf("fetchMock", returned(failure(noFetchMock)))).toMatch(/mock in the test file/);
+  });
+
   it("fails on a run that succeeded, even when its value holds the text", () => {
     expect(reasonOf("positive", returned("positive"))).toMatch(/The run succeeded.*positive/);
     expect(reasonOf("positive", returned(undefined))).toMatch(/The run succeeded/);
   });
 
   it("fails on a run that paused", () => {
-    const paused: NodeCallReport = { ended: "paused", result: { data: [{ message: "Really?" }] } };
+    const paused: NodeCallEnding = { ended: "paused", result: { data: [{ message: "Really?" }] } };
     expect(reasonOf("Really?", paused)).toMatch(/paused at an interrupt nobody answered/);
   });
 
@@ -68,22 +94,22 @@ describe("judgeExpectedError", () => {
   });
 });
 
-describe("reportOfExit", () => {
-  it("uses what the child reported", () => {
-    const report = stopped("runner", "no such node");
-    expect(reportOfExit({ code: 1, stderr: "Error: no such node", report })).toBe(report);
+describe("endingOfExit", () => {
+  it("uses what the child wrote", () => {
+    const ending = stopped("runner", "no such node");
+    expect(endingOfExit({ code: 1, stderr: "Error: no such node", ending })).toBe(ending);
   });
 
   it("falls back to stderr when the process stopped before or after the call", () => {
-    expect(reportOfExit({ code: 9, stderr: "quitting" })).toEqual(stopped("program", "quitting"));
-    expect(reportOfExit({ code: 9, stderr: "late", report: returned(1) })).toEqual(
+    expect(endingOfExit({ code: 9, stderr: "quitting" })).toEqual(stopped("program", "quitting"));
+    expect(endingOfExit({ code: 9, stderr: "late", ending: returned(1) })).toEqual(
       stopped("program", "late"),
     );
   });
 
   it("says nothing about a process that was killed or never started", () => {
-    expect(reportOfExit({ code: null, stderr: "kaboom" })).toBeNull();
-    expect(reportOfExit({ code: "ENOENT" })).toBeNull();
-    expect(reportOfExit({})).toBeNull();
+    expect(endingOfExit({ code: null, stderr: "kaboom" })).toBeNull();
+    expect(endingOfExit({ code: "ENOENT" })).toBeNull();
+    expect(endingOfExit({})).toBeNull();
   });
 });

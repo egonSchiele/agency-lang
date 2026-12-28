@@ -84,7 +84,7 @@ For a run that should fail, use [`expectedError`](#expected-errors) in place of 
 
 Optional:
 
-- **`args`** — the node's arguments, by parameter name. A parameter you leave out keeps its default. Older test files have `input` instead, a string such as `"\"Ada\", 2"` with the values in parameter order.
+- **`args`** — the node's arguments, by parameter name. A parameter you leave out keeps its default, or is `null` if it has none. Older test files have `input` instead, a string such as `"\"Ada\", 2"` with the values in parameter order.
 - **`description`** — a human-readable description.
 - **`skip`** — set to `true` to skip this test.
 - **`skipOnCI`** — skip only when running in CI (i.e. when the `CI` env var is set). Handy for tests that depend on a developer machine, like macOS-only builtins or interactive prompts.

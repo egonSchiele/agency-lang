@@ -34,7 +34,7 @@ type NodeResult = { data: any };
 /** How the call ended, as the child writes it to `resultsFile`. No file means
  *  the process stopped before it got here: JavaScript the program imports
  *  threw while loading, or something called `process.exit`. */
-export type NodeCallReport =
+export type NodeCallEnding =
   /** `paused`: the node stopped at an interrupt that nobody answered. */
   | { ended: "returned" | "paused"; result: NodeResult }
   | { ended: "stopped"; by: StoppedBy; error: string };
@@ -165,14 +165,30 @@ function stoppedBy(error: any): StoppedBy {
 }
 
 /** Calls the node, and writes how that ended to `call.resultsFile`. An error
- *  is thrown again, so the process still prints it and exits with 1. */
-export async function runNodeCall(program: CompiledProgram, call: NodeCall): Promise<void> {
-  const write = (report: NodeCallReport) =>
-    writeFileSync(call.resultsFile, JSON.stringify(report, null, 2));
+ *  is thrown again. */
+export async function recordNodeCall(program: CompiledProgram, call: NodeCall): Promise<void> {
+  const write = (ending: NodeCallEnding) =>
+    writeFileSync(call.resultsFile, JSON.stringify(ending, null, 2));
   const result = await callNode(program, call).catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     write({ ended: "stopped", by: stoppedBy(error), error: message });
     throw error;
   });
   write({ ended: program.hasInterrupts(result.data) ? "paused" : "returned", result });
+}
+
+/** What the generated script calls. The process exits with 1 on any error.
+ *  Node prints an error of the program's with its stack. A failed check of
+ *  this file's prints one line, because its stack only shows this file. */
+export async function runNodeCall(program: CompiledProgram, call: NodeCall): Promise<void> {
+  try {
+    await recordNodeCall(program, call);
+  } catch (error) {
+    if (!(error instanceof RunnerError)) {
+      throw error;
+    }
+    // Exit once the line is written. A program can leave timers behind that
+    // would keep the process alive.
+    process.stderr.write(`${error.message}\n`, () => process.exit(1));
+  }
 }

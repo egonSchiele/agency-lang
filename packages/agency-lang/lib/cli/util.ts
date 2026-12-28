@@ -28,7 +28,7 @@ import { compiledOutputNodeArgs, compileToRun } from "./commands.js";
 // The synchronous file operations of nodeHost, not host.files: the CLI has
 // no run to take a host from.
 import { resolveUnder, root, writeText } from "@/host/node/nodeFiles.js";
-import type { InterruptHandler, NodeCall, NodeCallReport } from "./nodeCall.js";
+import type { InterruptHandler, NodeCall, NodeCallEnding } from "./nodeCall.js";
 import type { NodeArgs } from "../runtime/nodeArgs.js";
 
 export type { InterruptHandler, NodeArgs };
@@ -295,12 +295,12 @@ export type NodeRun = {
 };
 
 /** What `runAgencyNode` throws when the child process exits with an error.
- *  `report` is what the child wrote about it, if it got that far. */
+ *  `ending` is what the child wrote about it, if it got that far. */
 export type NodeRunError = Error & {
   code?: unknown;
   stdout?: string;
   stderr?: string;
-  report?: NodeCallReport;
+  ending?: NodeCallEnding;
 };
 
 /**
@@ -390,7 +390,7 @@ export async function runAgencyNode({
     });
     const { stdout, stderr } = await child.catch((error: NodeRunError) => {
       // Read now, because the file is deleted below.
-      error.report = readReportIfAny(resultsFile);
+      error.ending = readEndingIfAny(resultsFile);
       throw error;
     });
     const { result, paused } = readNodeResult(resultsFile);
@@ -492,16 +492,16 @@ function writeEvaluateScript(scriptFile: string, resultsFile: string, script: st
 
 /** The result of a call whose process exited normally. */
 function readNodeResult(resultsFile: string): { result: any; paused: boolean } {
-  const report: NodeCallReport = JSON.parse(readFileSync(resultsFile, "utf-8"));
-  if (report.ended === "stopped") {
-    throw new Error(report.error);
+  const ending: NodeCallEnding = JSON.parse(readFileSync(resultsFile, "utf-8"));
+  if (ending.ended === "stopped") {
+    throw new Error(ending.error);
   }
-  return { result: report.result, paused: report.ended === "paused" };
+  return { result: ending.result, paused: ending.ended === "paused" };
 }
 
-/** The report of a call whose process exited with an error. It may have
- *  stopped before it wrote one, or while it was writing. */
-function readReportIfAny(resultsFile: string): NodeCallReport | undefined {
+/** How a call ended whose process exited with an error. The process may have
+ *  stopped before it wrote that, or while it was writing. */
+function readEndingIfAny(resultsFile: string): NodeCallEnding | undefined {
   try {
     return JSON.parse(readFileSync(resultsFile, "utf-8"));
   } catch {

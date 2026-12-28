@@ -2,6 +2,7 @@
 // which cases failed. The js test runner compiles this file first.
 import { sayThenThrow } from "./say.mjs"
 import { _env } from "agency-lang/stdlib-lib/system.js"
+import { fetchJSON } from "std::http"
 
 effect test::ask { }
 
@@ -31,6 +32,16 @@ node wraps() {
 
 node saysThenThrows() {
   return sayThenThrow("n must be positive", "disk full")
+}
+
+// The case's mock is for /v1/forecast, so nothing answers this.
+node fetches() {
+  return fetchJSON("https://api.example.com", "/v2/forecast") with approve
+}
+
+node asksModel() {
+  const reply: string = llm("Say hi")
+  return reply
 }
 
 node slow() {

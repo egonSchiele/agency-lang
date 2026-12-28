@@ -6,9 +6,9 @@ import { raiseGuardTripsAtStep } from "./guardTripInterrupt.js";
 import { debugStep } from "./debugger.js";
 import { RunControlSignal, readCause } from "./errors.js";
 import { HaltSignal } from "./haltSignal.js";
-import { hasCallbackConsumer, invokeCallbacks, isInsideCallback } from "./hooks.js";
+import { hasCallbackConsumer, invokeCallbacks } from "./hooks.js";
 import { checkpointInterrupts, hasInterrupts } from "./interrupts.js";
-import { pauseAtStep, throwIfPauseTaken } from "./pause.js";
+import { canStopHere, pauseAtStep, throwIfPauseTaken } from "./pause.js";
 import { __pipeBind } from "./result.js";
 import { nativeTypeReplacer, nativeTypeReviver } from "./revivers/index.js";
 import { makeScrubReplacer, statelogScrubRules } from "./redactForStatelog.js";
@@ -277,8 +277,8 @@ export class Runner {
    *  stopped: a handler or a callback can run on the way there. */
   private completeStatement(id: number, run: Run): void {
     this.setCounter(id + 1);
-    if (this.canStopHere(run)) {
-      this.stack?.noteStatementCompleted();
+    if (this.stack && canStopHere(run, this.stack)) {
+      this.stack.noteStatementCompleted();
     }
   }
 
@@ -417,27 +417,6 @@ export class Runner {
     });
   }
 
-  /** Whether the run can stop at a statement of this runner and go on from
-   *  there later. A host's pause and a debugger's stop both ask this. They
-   *  cannot stop:
-   *  - in a handler or callback body, which has no step address a resume can
-   *    re-enter;
-   *  - in a `finalize` block, whose value goes into an abort that no
-   *    checkpoint saves;
-   *  - while a guard is suspended, because the suspension is not saved
-   *    either. The guard would come back free to trip, at a statement where
-   *    nothing turns the trip into the guard's result.
-   *  See "Statements that cannot take a pause" in docs/dev/runtime/pause.md. */
-  private canStopHere(run: Run): boolean {
-    return (
-      this.stack !== undefined &&
-      !this.stack.hasExecutingHandlers() &&
-      !isInsideCallback(run) &&
-      !run.inFinalize &&
-      !this.stack.hasSuspendedGuard()
-    );
-  }
-
   /** Cancel wins over a pause; otherwise honour a pending pause request at
    *  this step. The flag stays set, and the next step that can take it
    *  does, when this step is:
@@ -461,7 +440,7 @@ export class Runner {
     if (!stack || stack !== this.ctx.stateStack || this.ctx.isInsideToolCall()) {
       return;
     }
-    if (!this.canStopHere(run) || stack.isReentering()) {
+    if (!canStopHere(run, stack) || stack.isReentering()) {
       return;
     }
     if (stack.whyPauseCannotResume(this.frame) !== null) {
@@ -511,7 +490,7 @@ export class Runner {
     // does not stop: runBatch copies the handler mark into every branch it
     // starts.
     const stack = this.stack;
-    if (stack === undefined || !this.canStopHere(run)) {
+    if (stack === undefined || !canStopHere(run, stack)) {
       return false;
     }
 

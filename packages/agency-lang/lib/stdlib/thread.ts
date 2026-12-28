@@ -847,7 +847,7 @@ export async function _runGuarded(ids: string[], block: unknown): Promise<Result
   // fire, flip a computed success into a failure. The guards are popped at
   // the very next step. A hold is never serialized, so no checkpoint to
   // resume from may be taken at that step: a pause and a debugger stop both
-  // wait until the guards are popped (Runner.canStopHere).
+  // wait until the guards are popped (`canStopHere`).
   stack.holdGuards(ids);
   return result;
 }

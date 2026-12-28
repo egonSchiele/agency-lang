@@ -151,7 +151,9 @@ through the same path a tool's own interrupt takes, so it lands inside a
 branch: the tool loop records it on the branch, the join stamps the shared
 checkpoint, and the resume re-enters the branch. Four of the rules apply to it:
 a handler, a callback, a suspended guard, and a `finalize` block. Both ask
-`Runner.canStopHere`. The other rules do not apply to it. See `docs/dev/cli/debugger.md`.
+`canStopHere` (`lib/runtime/pause.ts`). The debugger's stops in the tool loop,
+before a model request or a tool call, ask it as well. The other rules do not
+apply to it. See `docs/dev/cli/debugger.md`.
 
 ## Resume
 

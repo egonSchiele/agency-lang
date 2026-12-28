@@ -1,6 +1,7 @@
 import type { Interrupt } from "./interrupts.js";
 import { createDebugInterrupt } from "./interrupts.js";
-import { callHook, hasCallbackConsumer, isInsideCallback } from "./hooks.js";
+import { callHook, hasCallbackConsumer } from "./hooks.js";
+import { canStopHere } from "./pause.js";
 import { Checkpoint } from "./state/checkpointStore.js";
 import type { DebugSlot, RuntimeContext } from "./state/context.js";
 import type { LoopStopKind, SourceLocation } from "./state/sourceLocation.js";
@@ -31,10 +32,10 @@ let nextWaitToken = 1;
  *  is shown while it is open. The wait goes on the module's debug slot
  *  with or without a debugger, and is reported when it opens and when
  *  it closes, however the body leaves: a return, a throw, or a bail-out.
- *  A handler's or a callback's body runs plain, as `maybeDebugHook` and
- *  `PromptRunner.debugStop` skip them: neither has a step a stop could
- *  show. Reporting never claims the debugger (`DebuggerState.showsRun`
- *  is read-only); a run takes it at its first stop and nowhere else. */
+ *  Where the run cannot stop (`canStopHere`), such as in a handler's body,
+ *  the body runs plain, because there is no step a stop could show.
+ *  Reporting never claims the debugger (`DebuggerState.showsRun` is
+ *  read-only); a run takes it at its first stop and nowhere else. */
 export async function whileBusy<T>(
   run: Run,
   stack: StateStack,
@@ -43,7 +44,7 @@ export async function whileBusy<T>(
 ): Promise<T> {
   const slot: DebugSlot | undefined = run.ctx.debugSlot;
   // A context built by hand in a test has no slot.
-  if (slot === undefined || stack.hasExecutingHandlers() || isInsideCallback(run)) {
+  if (slot === undefined || !canStopHere(run, stack)) {
     return await body();
   }
   const open = {

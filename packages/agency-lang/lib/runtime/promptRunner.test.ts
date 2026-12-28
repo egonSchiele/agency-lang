@@ -3,6 +3,8 @@ import { PromptRunner, PromptBailout, llmCallKey, type BranchRunner } from "./pr
 import { State, StateStack } from "./state/stateStack.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { runInTestContext, type Run } from "./asyncContext.js";
+import { AbortedResult } from "./abortedResult.js";
+import { TimeGuard } from "./guard.js";
 import { DebuggerState } from "../debugger/debuggerState.js";
 import { makeMockCtx } from "./__tests__/testHelpers.js";
 
@@ -640,6 +642,55 @@ describe("PromptRunner.llmCall and beforeToolCall", () => {
         snapshotMessages: () => [],
       });
       ctx.stateStack.executingHandlerEntries.push({ fn: async () => undefined, liveGuardIds: [] });
+      await runner.llmCall({ first: true }, async () => {
+        bodyRuns++;
+      });
+    });
+    expect(bodyRuns).toBe(1);
+  });
+
+  it("does not stop inside a finalize block", async () => {
+    const dbg = new DebuggerState(10);
+    dbg.stepping();
+    const ctx = makeMockCtx({ debuggerState: dbg });
+    let bodyRuns = 0;
+    await runInTestContext(ctx, ctx.stateStack, new ThreadStore(), (run) =>
+      AbortedResult.runFinalizeBody(run, async (finalizeRun) => {
+        const runner = new PromptRunner({
+          self: {},
+          ctx,
+          run: finalizeRun,
+          log: stubStatelogClient() as any,
+          stateStack: ctx.stateStack,
+          checkpointInfo,
+          snapshotMessages: () => [],
+        });
+        await runner.llmCall({ first: true }, async () => {
+          bodyRuns++;
+        });
+      }),
+    );
+    expect(bodyRuns).toBe(1);
+  });
+
+  it("does not stop while a guard is held", async () => {
+    const dbg = new DebuggerState(10);
+    dbg.stepping();
+    const ctx = makeMockCtx({ debuggerState: dbg });
+    const guard = new TimeGuard(1000);
+    ctx.stateStack.pushGuard(guard);
+    ctx.stateStack.holdGuards([guard.guardId]);
+    let bodyRuns = 0;
+    await runInTestContext(ctx, ctx.stateStack, new ThreadStore(), async (run) => {
+      const runner = new PromptRunner({
+        self: {},
+        ctx,
+        run,
+        log: stubStatelogClient() as any,
+        stateStack: ctx.stateStack,
+        checkpointInfo,
+        snapshotMessages: () => [],
+      });
       await runner.llmCall({ first: true }, async () => {
         bodyRuns++;
       });

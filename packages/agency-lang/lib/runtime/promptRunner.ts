@@ -1,7 +1,7 @@
 import type { Run } from "./asyncContext.js";
 import type { StatelogClient } from "../statelogClient.js";
 import { debugStep, whileBusy, type StopLocation } from "./debugger.js";
-import { isInsideCallback } from "./hooks.js";
+import { canStopHere } from "./pause.js";
 import type { MessageJSON } from "smoltalk";
 import type { MessageThreadJSON } from "./state/messageThread.js";
 import { checkpointInterrupts, hasInterrupts, type Interrupt } from "./interrupts.js";
@@ -354,22 +354,20 @@ export class PromptRunner {
     throw new PromptBailout(interrupts);
   }
 
-  /** The debugger's stop before a step's body, when a debugger is
-   *  attached. Works like `Runner.maybeDebugHook`: it skips a handler
-   *  body and a callback body, which have no step address a resume could
-   *  re-enter; and a flag in the runPrompt frame's locals is set before
-   *  the hook fires, so a resume that re-enters the same step finds it
-   *  and skips the stop; `stepWithStop` clears it once the body
+  /** The debugger's stop before a step's body, when a debugger is attached.
+   *  Works like `Runner.maybeDebugHook`: it skips the places the run cannot
+   *  stop at (`canStopHere`), and a flag in the runPrompt frame's locals is
+   *  set before the hook fires, so a resume that re-enters the same step
+   *  finds it and skips the stop; `stepWithStop` clears it once the body
    *  completes. The stop is located under the `llm()` statement, in its
    *  module and scope, at the statement's path plus the step's key, and
-   *  marked `loopStop`, which is how the debugger knows it has no source
-   *  line of its own. It runs on the runPrompt frame, one call deeper
-   *  than the statement, so `next` at the statement runs the whole call
-   *  and `next` at a stop moves to the loop's next stop over a tool's
-   *  body. */
+   *  marked `loopStop`, which is how the debugger knows it has no source line
+   *  of its own. It runs on the runPrompt frame, one call deeper than the
+   *  statement, so `next` at the statement runs the whole call and `next` at
+   *  a stop moves to the loop's next stop over a tool's body. */
   private async debugStop(key: string, stop: LoopStop): Promise<Interrupt[] | undefined> {
     if (!this.opts.ctx.hasDebugger()) return undefined;
-    if (this.opts.stateStack.hasExecutingHandlers() || isInsideCallback(this.opts.run)) {
+    if (!canStopHere(this.opts.run, this.opts.stateStack)) {
       return undefined;
     }
     const flag = debugFlagKey(key);

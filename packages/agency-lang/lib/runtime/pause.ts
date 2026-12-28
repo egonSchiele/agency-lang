@@ -1,4 +1,6 @@
+import type { Run } from "./asyncContext.js";
 import { PauseSignal } from "./errors.js";
+import { isInsideCallback } from "./hooks.js";
 import type { StatelogClient } from "../statelogClient.js";
 import type { Checkpoint, SourceLocationOpts } from "./state/checkpointStore.js";
 import type { RuntimeContext } from "./state/context.js";
@@ -40,6 +42,26 @@ export async function pausedReturnObject(
   });
   await execCtx.pauseTraceWriter();
   return returnObject;
+}
+
+/** Whether the run can stop at this point on `stack` and go on from it
+ *  later. A host's pause asks this, and so does every stop of the
+ *  debugger, at a statement or in the tool loop. The run cannot stop:
+ *  - in a handler or callback body, which has no step address a resume can
+ *    re-enter;
+ *  - in a `finalize` block, whose value goes into an abort that no
+ *    checkpoint saves;
+ *  - while a guard is suspended, because the suspension is not saved
+ *    either. The guard would come back free to trip, at a statement where
+ *    nothing turns the trip into the guard's result.
+ *  See "Statements that cannot take a pause" in docs/dev/runtime/pause.md. */
+export function canStopHere(run: Run, stack: StateStack): boolean {
+  return (
+    !stack.hasExecutingHandlers() &&
+    !isInsideCallback(run) &&
+    !run.inFinalize &&
+    !stack.hasSuspendedGuard()
+  );
 }
 
 /** Throw the pause this run has already taken, if it has taken one. A cancel

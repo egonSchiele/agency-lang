@@ -1,0 +1,311 @@
+{
+  "inNode": {
+    "asked": [
+      [
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "asked about secret"
+    ],
+    "ended": "done"
+  },
+  "inTool": {
+    "asked": [
+      [
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "asked about secret"
+    ],
+    "ended": "saved"
+  },
+  "inFork": {
+    "asked": [
+      [
+        "sure about draft 1?",
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?",
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "asked about draft 1",
+      "WROTE draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "WROTE draft 2",
+      "asked about secret",
+      "asked about secret"
+    ],
+    "ended": [
+      "done",
+      "done"
+    ]
+  },
+  "helperLoops": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [
+      "WROTE a"
+    ],
+    "ended": [
+      "a",
+      {
+        "__type": "resultType",
+        "success": false,
+        "error": "`saveAsked` paused, and this step called `saveAsked` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope.",
+        "data": {},
+        "checkpoint": null,
+        "neverStarted": false,
+        "destructiveRan": false,
+        "rejected": true,
+        "functionName": null,
+        "args": null,
+        "skippedFunctions": []
+      }
+    ]
+  },
+  "helperSteps": {
+    "asked": [
+      [
+        "sure about a?"
+      ],
+      [
+        "sure about b?"
+      ]
+    ],
+    "did": [
+      "WROTE a",
+      "WROTE b"
+    ],
+    "ended": [
+      "a",
+      "b"
+    ]
+  },
+  "inCatch": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [
+      "WROTE a"
+    ],
+    "ended": {
+      "failed": "`saveAsked` paused, and this step called `saveOrFail` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope."
+    }
+  },
+  "inArgument": {
+    "asked": [],
+    "did": [
+      "stamped"
+    ],
+    "ended": {
+      "failed": "`saveAsked` paused, and this step called `stamp` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope."
+    }
+  },
+  "helperCallsThenAsks": {
+    "asked": [],
+    "did": [
+      "stamped"
+    ],
+    "ended": "rejected: This step called `stamp` and then raised an interrupt. A resume would call `stamp` again. Give the call and the interrupt each its own s.step(...) in agency.withResumableScope."
+  },
+  "helperAsksHandler": {
+    "asked": [],
+    "did": [
+      "stamped"
+    ],
+    "ended": "approved"
+  },
+  "callInMessage": {
+    "asked": [
+      [
+        "save today?"
+      ]
+    ],
+    "did": [
+      "stamped",
+      "SAVED"
+    ],
+    "ended": "done"
+  },
+  "afterAnd": {
+    "asked": [
+      [
+        "sure about b?"
+      ]
+    ],
+    "did": [
+      "WROTE b"
+    ],
+    "ended": "b"
+  },
+  "handlerFirst": {
+    "asked": [],
+    "did": [
+      "stamped",
+      "asked about x today"
+    ],
+    "ended": {
+      "failed": "`save` paused, and this step called `stamp` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope."
+    }
+  },
+  "onePauses": {
+    "asked": [
+      [
+        "sure about b?"
+      ]
+    ],
+    "did": [
+      "stamped a",
+      "WROTE b",
+      "stamped a"
+    ],
+    "ended": [
+      "a",
+      "b"
+    ]
+  },
+  "inBranchesOfSecondCall": {
+    "asked": [],
+    "did": [
+      "stamped"
+    ],
+    "ended": [
+      {
+        "__type": "resultType",
+        "success": false,
+        "error": "`saveInBranches` paused, and this step called `stamp` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope.",
+        "data": {},
+        "checkpoint": null,
+        "neverStarted": false,
+        "destructiveRan": false,
+        "rejected": true,
+        "functionName": null,
+        "args": null,
+        "skippedFunctions": []
+      },
+      {
+        "__type": "resultType",
+        "success": false,
+        "error": "`saveInBranches` paused, and this step called `stamp` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope.",
+        "data": {},
+        "checkpoint": null,
+        "neverStarted": false,
+        "destructiveRan": false,
+        "rejected": true,
+        "functionName": null,
+        "args": null,
+        "skippedFunctions": []
+      }
+    ]
+  },
+  "helperSkips": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [],
+    "ended": {
+      "failed": "Cannot resume: `saveAsked` paused, and on the resume the code that had called it did not call it again. What it was doing when it paused would be lost. Code that runs before a call that can pause must make the same decisions on a resume. In a TypeScript helper, put anything that can change between the two runs in an s.step(...) of agency.withResumableScope."
+    }
+  },
+  "helperAsksInstead": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [],
+    "ended": {
+      "failed": "Cannot resume: `saveAsked` paused, and on the resume the code that had called it did not call it again. What it was doing when it paused would be lost. Code that runs before a call that can pause must make the same decisions on a resume. In a TypeScript helper, put anything that can change between the two runs in an s.step(...) of agency.withResumableScope."
+    }
+  },
+  "handlerCalls": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [
+      "described a",
+      "a write of a",
+      "described a",
+      "a write of a",
+      "WROTE a"
+    ],
+    "ended": "done"
+  },
+  "handlerChangesItsMind": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [],
+    "ended": {
+      "failed": "Cannot resume: `finish` paused, and on the resume the code that had called it did not call it again. What it was doing when it paused would be lost. Code that runs before a call that can pause must make the same decisions on a resume. In a TypeScript helper, put anything that can change between the two runs in an s.step(...) of agency.withResumableScope."
+    }
+  },
+  "callbackCalls": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [
+      "described a thread",
+      "a write of a thread",
+      "described a thread",
+      "a write of a thread",
+      "WROTE a"
+    ],
+    "ended": "done"
+  },
+  "oldCheckpoint": "CheckpointFormatError: Cannot resume: this checkpoint was saved by another version of Agency, and this version can't go on from it. Run the program again from the start.",
+  "walks": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [
+      "visit 1",
+      "visit 2",
+      "visit 3",
+      "visit 4"
+    ],
+    "ended": [
+      4,
+      true,
+      true
+    ]
+  }
+}

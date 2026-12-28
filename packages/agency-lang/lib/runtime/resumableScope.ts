@@ -38,7 +38,13 @@
  *  - Step return values are persisted to `frame.locals` under a
  *    reserved `__scope_step_${id}` key. On resume, when the substep
  *    counter short-circuits the callback, the cached value is
- *    returned — matching the value the original execution observed.
+ *    returned — matching the value the original execution observed. A
+ *    step that returns `undefined` stores nothing, so a scope that takes
+ *    a step per line of a session does not grow its frame with each one.
+ *  - A step whose function returns interrupts halts the scope, the way a
+ *    call that returns interrupts halts a generated function body. The
+ *    steps after it wait for the resume, and `withResumableScope`
+ *    returns the interrupts.
  *  - User-managed scope locals live under `frame.locals.__userLocals`
  *    to avoid colliding with codegen-emitted keys (`__substep_*`,
  *    `__scope_step_*`, etc.) and with user-chosen TS variable names
@@ -49,8 +55,10 @@
  *    frame, which may not be the top one (StateStack.release).
  */
 import { currentRun, freshState, lineageOf, withRun, type Run } from "./asyncContext.js";
+import { hasInterrupts } from "./isInterrupt.js";
 import { setupFunction } from "./node.js";
 import { Runner } from "./runner.js";
+import { countCalls } from "./state/calledFrom.js";
 import { claimFrameForScope } from "./state/stateStack.js";
 import { RESULT_ENTRY_LABEL } from "./state/checkpointStore.js";
 
@@ -104,6 +112,12 @@ export type ResumableScope = {
    *  and does NOT raise an interrupt to the caller — for the
    *  latter, see the planned `agency.interrupt()` helper. */
   halt(result: unknown): void;
+
+  /** Whether the scope has stopped: `halt` was called, a step paused on
+   *  an interrupt, or the branch was cancelled. Every later step is a
+   *  no-op, so a loop with no other end checks this:
+   *  `while (!s.halted) { await s.step(...) }`. */
+  readonly halted: boolean;
 };
 
 const STEP_RESULT_PREFIX = "__scope_step_";
@@ -165,6 +179,7 @@ export async function withResumableScope<T>(
     decisions: runtime.decisions,
     log: runtime.log,
     state: freshState(),
+    calls: countCalls(stack, ""),
     callsite: { moduleId, scopeName: opts.name, stepPath: "" },
     ...lineageOf(runtime),
   };
@@ -173,13 +188,24 @@ export async function withResumableScope<T>(
     step: async <U>(fn: () => U | Promise<U>): Promise<U> => {
       const id = nextStepId++;
       const key = `${STEP_RESULT_PREFIX}${id}`;
+      let paused: U | undefined;
+      // `runner.step` makes the step's own run and makes it the current
+      // one, so `agency.current()` on the first line of `fn` gives it.
       await runner.step(id, bodyRun, async () => {
-        stack.locals[key] = await fn();
+        const result = await fn();
+        if (hasInterrupts(result)) {
+          paused = result;
+          runner.halt(result);
+          return;
+        }
+        if (result !== undefined) {
+          stack.locals[key] = result;
+        }
       });
       // After a no-op short-circuit (halted, replayed substep), the
       // cached value persists from the previous execution. Returns
       // `undefined as U` for steps that never ran (e.g. after halt).
-      return stack.locals[key] as U;
+      return paused ?? (stack.locals[key] as U);
     },
 
     setLocal: <U>(key: string, value: U): void => {
@@ -195,10 +221,15 @@ export async function withResumableScope<T>(
     halt: (result: unknown): void => {
       runner.halt(result);
     },
+
+    get halted(): boolean {
+      return runner.halted;
+    },
   };
 
   try {
     const bodyResult = await withRun(bodyRun, () => body(scope));
+    runner.refuseSkippedCalls(runtime);
     return runner.halted ? (runner.haltResult as T) : bodyResult;
   } finally {
     stateStack.release(stack);

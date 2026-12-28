@@ -40,9 +40,8 @@
     },
     {
       "nodeName": "pausesInsideAnd",
-      "interruptHandlers": [{ "action": "approve" }],
-      "expectedError": "Resume desync",
-      "description": "The check that a resumed call claims its own saved state"
+      "expectedError": "interrupt rejected: `confirmed` paused, and this step called `ready` before it",
+      "description": "The refusal of a pause that could not be resumed"
     }
   ]
 }

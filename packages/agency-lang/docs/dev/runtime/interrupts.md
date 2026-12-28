@@ -580,10 +580,10 @@ Two limits:
   made before the pause (the determinism rules in
   `docs/site/guide/ts-helpers.md`). If a helper called an Agency function
   that paused, and does not call it on the resume, that function's saved
-  frame stays unclaimed. No guard on that stack trips for the rest of that
-  resume, and only a root budget still ends the run. The next Agency call
-  usually fails with a `Resume desync` error, because it is handed the frame
-  that was left.
+  frame stays unclaimed, and no guard on that stack trips while it does.
+  That does not last: the resume fails with an error when the helper's step
+  ends, because the paused call was not made again
+  (`StateStack.refuseSkippedCall`).
 
 ## Time limits and stops
 
@@ -810,15 +810,17 @@ the tree the user wrote.
 Resume replay re-runs the statement that was in progress at the pause.
 Before 2026-07, that replay also re-executed helper calls inside that
 statement which had already completed — `llm(msg, llmOptions(...))`
-re-ran `llmOptions()` — and each re-run consumed a saved frame from the
-positional restore queue that belonged to a still-live function. The
+re-ran `llmOptions()`. The
 `hoistCalls` preprocessor pass (docs/dev/compiler/hoist-calls.md) rewrites every
 such helper into its own `const __hoist_N = ...` statement, so on
 resume the helper's completed step is skipped and its value read back
-from the frame instead of recomputed. As a backstop, frames are stamped
-with their owner's scope name at claim time, and a mismatched claim on
-replay throws a "Resume desync" error instead of silently corrupting
-state.
+from the frame instead of recomputed.
+
+The pass does not reach every shape, and it does not see TypeScript
+helpers, so a step can still make two calls. When the first has finished
+and the second raises an interrupt no handler settles, the raise is
+rejected and nobody is asked. See "Refusing a pause that could not be
+resumed" in `docs/misc/stateStack.md`.
 
 ## Code fingerprints on resume
 

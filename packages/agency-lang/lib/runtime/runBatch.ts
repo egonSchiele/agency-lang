@@ -66,6 +66,7 @@ import type { DecisionCollector, DecisionScope } from "./decision/collector.js";
 import { AgencyCancelledError, makeAbortCause } from "./errors.js";
 import { isAborted } from "./abortedResult.js";
 import { hasInterrupts, type Interrupt } from "./interrupts.js";
+import { countRootCalls } from "./state/calledFrom.js";
 import type { RuntimeContext } from "./state/context.js";
 import { GlobalStore } from "./state/globalStore.js";
 import type { BranchState, State, StateStack } from "./state/stateStack.js";
@@ -394,6 +395,7 @@ function startInvoke<T>(
     .runInBranchContext(parentSpanStack, (spans) =>
       runInBranchAlsFrame(
         opts.run,
+        { frame: opts.parentFrame, stack: opts.parentStack },
         t.branch,
         shareGlobals,
         shareThreads,
@@ -455,6 +457,7 @@ function branchLog(parent: Run, globals: GlobalStore, spans: SpanContext[]): Sta
 
 function runInBranchAlsFrame<T>(
   parent: Run,
+  holder: { frame: State; stack: StateStack },
   branch: BranchState,
   shareGlobals: boolean,
   shareThreads: boolean,
@@ -501,6 +504,7 @@ function runInBranchAlsFrame<T>(
       ? parent.threads.restoreBranchView(branch.activeStack, log)
       : parent.threads.forkBranchView(log, branchLog(parent, parent.globals, spans));
 
+  branch.stack.holder = holder;
   return withRun(
     {
       ctx: parent.ctx,
@@ -512,6 +516,9 @@ function runInBranchAlsFrame<T>(
       // that installs none (a tool-dispatch batch) inherits the outer
       // frame's scope, so its tools keep registering under this arm.
       decisions: decisions ?? parent.decisions,
+      // The branch's stack starts empty, so its first call has no caller on
+      // it. The branch key is what brings a resume back to this stack.
+      calls: countRootCalls(),
       log,
       state: freshState(),
       ...lineageOf(parent),
@@ -982,6 +989,7 @@ async function runRaceResume<T>(
     value = await ctx.statelogClient.runInBranchContext(parentSpanStack, (spans) =>
       runInBranchAlsFrame(
         opts.run,
+        { frame: parentFrame, stack: parentStack },
         branch,
         shareGlobals,
         shareThreads,

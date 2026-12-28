@@ -61,5 +61,5 @@ export function replyToChild(args: {
     unanswered: ctx.unansweredChildInterrupts,
     outcome: args.outcome,
   });
-  return outcomeForRunThatCannotPause(ctx, args.effect, sentOn);
+  return outcomeForRunThatCannotPause(args.session.branchRun, args.effect, sentOn);
 }

@@ -136,7 +136,8 @@ The new rule, per argument, when a call takes a saved frame: if the passed value
 | A resume that overrides an argument (`overrides.args`, `agency resume --arg`, `setArg`) | the old value | the new value | saved |
 | `gather([])` after `found.push("seen")` | `[]` | `["seen"]` | saved |
 | `addTo(tasks)`, where `addTo` pushes after the pause | the caller's list | an equal copy | passed, so the push reaches the caller |
-| A value the checkpoint cannot bring back whole (a JavaScript function, a class instance) | the value | a marker or a plain object | passed, always |
+| A JavaScript function, a class instance or a block, passed again unchanged | the value | nothing, a plain object with the same fields, or a stand-in | passed, because the two are equal in checkpoint form |
+| A record that holds a class instance, after the function changed another field | the caller's record | the changed record, with a plain object for the instance | saved |
 
 `restore(cp, { args })` is applied after this, as today.
 

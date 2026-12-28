@@ -1,0 +1,58 @@
+{
+  "tests": [
+    {
+      "nodeName": "returnedFromFunction",
+      "description": "A pipe returned from a function resumes at the stage that paused",
+      "input": "",
+      "expectedOutput": "{\"value\":{\"__type\":\"resultType\",\"success\":true,\"value\":23},\"callCount\":1}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "expectedMessage": "How much extra?",
+          "resolvedValue": 3
+        }
+      ]
+    },
+    {
+      "nodeName": "returnedFromNode",
+      "description": "A pipe returned from a node resumes at the stage that paused",
+      "input": "",
+      "expectedOutput": "{\"__type\":\"resultType\",\"success\":true,\"value\":23}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "expectedMessage": "How much extra?",
+          "resolvedValue": 3
+        }
+      ]
+    },
+    {
+      "nodeName": "passedAsArgument",
+      "description": "A pipe passed as an argument resumes at the stage that paused",
+      "input": "",
+      "expectedOutput": "{\"value\":23,\"callCount\":1}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "expectedMessage": "How much extra?",
+          "resolvedValue": 3
+        }
+      ]
+    }
+  ]
+}

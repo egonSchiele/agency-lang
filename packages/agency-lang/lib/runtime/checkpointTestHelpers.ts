@@ -1,4 +1,4 @@
-import { Checkpoint } from "./state/checkpointStore.js";
+import { Checkpoint, CHECKPOINT_FORMAT } from "./state/checkpointStore.js";
 import { GlobalStore } from "./state/globalStore.js";
 import { StateStack } from "./state/stateStack.js";
 
@@ -15,6 +15,7 @@ export function makeCheckpoint(
   frame.moduleId = "";
 
   return new Checkpoint({
+    format: CHECKPOINT_FORMAT,
     stack: stack.toJSON(),
     globals: new GlobalStore().toJSON(),
     nodeId: "main",

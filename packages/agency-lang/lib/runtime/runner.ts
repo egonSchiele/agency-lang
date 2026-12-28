@@ -15,6 +15,7 @@ import { makeScrubReplacer, statelogScrubRules } from "./redactForStatelog.js";
 import { runBatch } from "./runBatch.js";
 import { DecisionCollector } from "./decision/collector.js";
 import { repairReopenedThread } from "./threadRepair.js";
+import { countCalls } from "./state/calledFrom.js";
 import type { SourceLocationOpts } from "./state/checkpointStore.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { BranchState, State } from "./state/stateStack.js";
@@ -164,31 +165,64 @@ export class Runner {
    *  `stack`, and `threads`, the callsite of the current step, and this
    *  Runner. `run` is the run the step was called under, and it must be the
    *  current one. The child keeps everything else `run` had: its globals,
-   *  its tool invocation stack, its decision scope, and its lineage.
+   *  its tool invocation stack, its decision scope, and its lineage. The
+   *  child counts the calls of this step from zero.
    *
    *  A Runner built without a stack or a thread store (some unit tests)
    *  makes no child, and `fn` runs under `run` itself. */
-  private runInScope<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
-    if (this.stack && this.threads) {
-      assertUsable(run, "run a step");
-      return withChildRun(
+  private async runInScope<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
+    if (!this.stack || !this.threads) {
+      return fn(run);
+    }
+    assertUsable(run, "run a step");
+    const stepPath = this.path.join(".");
+    try {
+      const result = await withChildRun(
         run,
         {
           ctx: this.ctx,
           stack: this.stack,
           threads: this.threads,
-          callsite: {
-            moduleId: this.moduleId,
-            scopeName: this.scopeName,
-            stepPath: this.path.join("."),
-          },
+          calls: countCalls(this.frame, stepPath),
+          callsite: { moduleId: this.moduleId, scopeName: this.scopeName, stepPath },
           runner: this,
         },
-        `step ${this.path.join(".")} of ${this.scopeName}`,
+        `step ${stepPath} of ${this.scopeName}`,
         fn,
       );
+      this.refuseSkippedCalls(run, stepPath);
+      return result;
+    } catch (error) {
+      // A helper that raises an interrupt of its own ends its step this way.
+      // It must not pause here while another call of the step waits. A resume
+      // has only the answers to the last pause, so the raise and the call
+      // would take turns asking, and neither would find its answer.
+      if (error instanceof HaltSignal) {
+        this.refuseSkippedCall(run, stepPath);
+      }
+      throw error;
     }
-    return fn(run);
+  }
+
+  private refuseSkippedCall(run: Run, stepPath?: string): void {
+    if (this.stack && !this.stack.abortSignal?.aborted) {
+      this.stack.refuseSkippedCall(this.frame, run.log, stepPath);
+    }
+  }
+
+  /** Throw when a step or a scope ended on a resume without making the call
+   *  it had paused in. With a `stepPath` it looks at the calls of that step,
+   *  without one at every call of the scope. Generated code calls it with
+   *  none at the end of every body: a resumed loop that ends early skips the
+   *  step that had paused, and no step's own check sees that.
+   *
+   *  A scope that is pausing again, for a debugger stop, has yet to reach the
+   *  call, and so has a step in it. The next resume looks again. A cancelled
+   *  branch stops where it is, so it may have ended before the call too. */
+  refuseSkippedCalls(run: Run, stepPath?: string): void {
+    if (!(this.halted && this.isPaused())) {
+      this.refuseSkippedCall(run, stepPath);
+    }
   }
 
   /** Whether this runner is driving a graph-node body (vs. a function or
@@ -237,6 +271,12 @@ export class Runner {
   halt(result: any): void {
     this.halted = true;
     this.haltResult = result;
+    this.frame.paused = this.isPaused();
+  }
+
+  /** Whether the scope stopped on interrupts, and not on a result. */
+  private isPaused(): boolean {
+    return hasInterrupts(this.nodeContext ? this.haltResult?.data : this.haltResult);
   }
 
   /** Resume any paused guards on the active stack. Idempotent — a
@@ -339,6 +379,7 @@ export class Runner {
     if (!this.stack) return false;
     if (this.stack.firstRaisableTrip() === null) return false;
     return raiseGuardTripsAtStep({
+      frame: this.frame,
       run,
       ctx: this.ctx,
       stack: this.stack,

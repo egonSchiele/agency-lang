@@ -1,0 +1,39 @@
+import { getMutable, setMutable } from "../../helpers/mutableVar.js"
+
+// A pipe that is returned, or passed as an argument, runs one step for each
+// stage, the way an assigned pipe does. A pause in a later stage resumes
+// there, and the stages before it do not run again.
+
+def countAndDouble(x: number): number {
+  setMutable("returnedPipeCalls", getMutable("returnedPipeCalls", 0) + 1)
+  return x * 2
+}
+
+def interruptingAdd(x: number, y: number): number {
+  const extra = interrupt("How much extra?")
+  return x + y + extra
+}
+
+def pipedTotal(): Result {
+  return success(5) |> countAndDouble |> interruptingAdd.partial(y: 10)
+}
+
+node returnedFromFunction() {
+  setMutable("returnedPipeCalls", 0)
+  const total = pipedTotal()
+  return { value: total, callCount: getMutable("returnedPipeCalls", 0) }
+}
+
+node returnedFromNode() {
+  return success(5) |> countAndDouble |> interruptingAdd.partial(y: 10)
+}
+
+def valueOr(piped: Result, fallback: number): number {
+  return piped catch fallback
+}
+
+node passedAsArgument() {
+  setMutable("returnedPipeCalls", 0)
+  const total = valueOr(success(5) |> countAndDouble |> interruptingAdd.partial(y: 10), -1)
+  return { value: total, callCount: getMutable("returnedPipeCalls", 0) }
+}

@@ -2,7 +2,7 @@ import { describe, it as baseIt, expect } from "vitest";
 import { TimeGuard, GuardExceededError } from "./guard.js";
 import { raiseGuardTripsUntilClear } from "./guardTripInterrupt.js";
 import { RuntimeContext } from "./state/context.js";
-import { StateStack } from "./state/stateStack.js";
+import { State, StateStack } from "./state/stateStack.js";
 import type { HandlerEntry } from "./types.js";
 import { inFrameOf, withTestFrame } from "./__tests__/testHelpers.js";
 
@@ -43,7 +43,7 @@ describe("in-handler guard trips refuse to surface", () => {
     const key = `__guardTrip_${time.guardId}#time@${time.currentLimit()}`;
     stack.other[key] = "stale-interrupt-id"; // open question, no recorded answer
     await expect(
-      inFrameOf(ctx, stack, (run) => raiseGuardTripsUntilClear(run, stack, () => err)),
+      inFrameOf(ctx, stack, (run) => raiseGuardTripsUntilClear(run, stack, new State(), () => err)),
     ).rejects.toBe(err);
     expect(guardTripKeys(stack)).toEqual([]); // stale key dropped, nothing new persisted
   });
@@ -55,7 +55,7 @@ describe("in-handler guard trips refuse to surface", () => {
     // empty: this is the lost-lineage shape from the issue-616
     // investigation. The stack-read refusal must hold on its own.
     await expect(
-      inFrameOf(ctx, stack, (run) => raiseGuardTripsUntilClear(run, stack, () => err)),
+      inFrameOf(ctx, stack, (run) => raiseGuardTripsUntilClear(run, stack, new State(), () => err)),
     ).rejects.toBe(err);
     expect(guardTripKeys(stack)).toEqual([]);
     expect(ctx.checkpoints.getSorted()).toEqual([]);

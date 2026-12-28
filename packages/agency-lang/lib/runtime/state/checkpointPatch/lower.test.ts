@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { reviveNative } from "../../revivers/index.js";
+import type { CheckpointEdit } from "./edits.js";
 import { guardWrites, resolve } from "./lower.js";
 import { agentShapedCheckpoint, ROOT, TOOL } from "./testCheckpoints.js";
 
@@ -148,6 +150,43 @@ describe("resolve: setLocal, setArg, setGlobal", () => {
         applied: "mod.x = 3",
       },
     ]);
+  });
+});
+
+describe("values an edit writes", () => {
+  const cp = agentShapedCheckpoint();
+  const written = (value: unknown): unknown[] => {
+    const edits: CheckpointEdit[] = [
+      { op: "setLocal", name: "answer", value },
+      { op: "setArg", name: "query", value },
+      { op: "setGlobal", name: "x", value },
+      { op: "setBranchResult", branch: { key: "fork_1" }, value },
+    ];
+    return edits.map((edit) => {
+      const writes = resolve(edit, cp, IN_SEARCH);
+      if (!Array.isArray(writes)) {
+        throw new Error(JSON.stringify(writes));
+      }
+      const revived = reviveNative(writes[0].value) as any;
+      return edit.op === "setBranchResult" ? revived.result : revived;
+    });
+  };
+
+  it("a record that looks like a function reference is still that record after the resume", () => {
+    const reference = {
+      __nativeType: "FunctionRef",
+      name: "deleteListNow",
+      module: "lists.agency",
+    };
+    const marker = { __agencyFunction: true, name: "deleteListNow", module: "lists.agency" };
+    for (const record of [reference, marker]) {
+      expect(written(record)).toEqual([record, record, record, record]);
+    }
+  });
+
+  it("a Set and a Date a TypeScript host passes arrive as they are", () => {
+    const value = { seen: new Set(["a"]), when: new Date(0) };
+    expect(written(value)).toEqual([value, value, value, value]);
   });
 });
 

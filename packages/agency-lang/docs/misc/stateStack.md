@@ -76,6 +76,94 @@ node's own body. Inside a block, the block's frame sits above the node's, and
 the `goto` would end the block and leave the node running. The compiler
 refuses a `goto` inside a block (AG1036, `lib/typeChecker/gotoChecks.ts`).
 
+## The arguments of a resumed call
+
+On a resume, the paused step runs again from its start. It works out the
+arguments of its call again too, and they can come out different:
+
+```agency
+def countDown(left: number): number {
+  left = left - 1
+  interrupt("go on?")
+  return left
+}
+```
+
+`countDown(3)` pauses with `left` at 2, and the resume calls it with 3. A
+function and a block both store their arguments with `__storeArguments`
+(`lib/runtime/storeArguments.ts`), which decides for each argument by itself:
+
+- The passed value equals the saved one: use the passed value. For a list or
+  an object it is the one the caller holds, so a function that changes it
+  still changes the caller's. A JavaScript function, a class instance or a
+  block that is passed again unchanged is equal too, so the function keeps
+  the live value.
+- They differ: keep the saved value. It is what the finished steps used, and
+  what the function's questions were asked about.
+
+"Equal" means equal once written to a checkpoint (`sameInCheckpointForm`).
+An override given with `restore(cp, { args })` or `agency resume --arg` is
+written after this.
+
+The rule holds for an argument with a live value inside it:
+
+```agency
+def runJob(job: any): string {
+  job = { cmd: "safe", client: job.client }
+  interrupt("run ${job.cmd}?")
+  return job.cmd
+}
+```
+
+`runJob({ cmd: "risky", client: liveClient })` asks "run safe?" and returns
+"safe". `job.client` is then the saved copy of the client, a plain object
+with its fields and no methods.
+
+So a change to the caller's local does not reach a function that is already
+paused. Take a caller with `const name = "Ada"` that calls `greet(name)`, and
+`greet` pauses. Setting `name` to "Grace" in the caller changes what the
+caller's later lines see. `greet` goes on with "Ada". To change what `greet`
+sees, edit its own argument with `setArg`
+(`docs/dev/runtime/checkpoint-patch.md`).
+
+A package compiled before this rule stores its arguments itself, and keeps
+overwriting the saved ones. A published package is compiled by the oldest
+agency-lang that its peer range allows
+(`docs/dev/stdlib/published-packages.md`). So it gets this rule only when the
+floor of that range is raised to a release that has the rule.
+
+### What the rule does not do
+
+**A live object whose own fields changed is replaced by its saved copy.**
+Take a connection that counts its uses. If the count changes while the run
+waits for an answer, the passed and the saved connection differ, and the
+function goes on with the saved one. A call such as `client.where()` then
+fails with "client.where is not a function". The function fails. It does not
+go on with an object that differs from the one it paused with.
+
+**A difference that a checkpoint cannot hold is not seen.** A JavaScript
+function is left out of a checkpoint, and an object with its own `toJSON` is
+saved as whatever that returns. So a function that assigns another JavaScript
+function to its parameter and then pauses gets the caller's function back
+after the resume.
+
+**A copy the function made of its argument is lost.**
+
+```agency
+def plan(tasks: string[]): string[] {
+  tasks = tasks.concat([])
+  interrupt("go on?")
+  tasks.push("extra")
+  return tasks
+}
+```
+
+Call it as `plan(mine)` with `mine` set to `["first"]`. With no pause, `mine`
+is still `["first"]` afterwards. With a pause and an approval, `mine` is
+`["first", "extra"]`. The copy equals the list that was passed, so the resume
+gives `plan` the caller's list. Telling the two apart would need the frame to
+record which parameters the function assigned to, and it does not.
+
 ## Serialization and deserialization
 ### Serialization
 All the state for a function or node is being tracked in one of the frames of the stack.
@@ -150,7 +238,7 @@ Since we're currently in the `sayHi` node, the state for this node needs to be t
 ["<state for greet>", "<state for sayHi>"]
 ```
 
-From here, we'll be going straight to the function greet and again the same thing will happen.
+From here, `sayHi` calls `greet` again and the same thing happens. `greet` gets this frame because it is the call that made it, as "Which saved frame a call gets" below explains.
 
 ```
 // shifting off
@@ -179,3 +267,99 @@ What if the create function calls a new function `foo` that wasn't previously on
 ```
 
 How do we know when to change this behavior? This is where the `deserializeStackLength` variable comes in. Every time we're in deserialize mode and we shift a frame off the stack, we decrement `deserializeStackLength`. Once `deserializeStackLength` is at zero, we know all state has been restored and we no longer need to shift frames off.
+
+A frame that is still in the first `deserializeStackLength` places is waiting for its call.
+
+## Which saved frame a call gets
+
+On a resume, the paused step runs again from its start. Each call it makes
+has to get the frame that call had before the pause. Take this step, where
+`save` paused:
+
+```agency
+const saved = save(first) catch save(second)
+```
+
+Every frame records the call that made it, in `calledFrom`
+(`lib/runtime/state/calledFrom.ts`). It has three parts:
+
+- `frame`: the frame of the function that made the call. In a checkpoint this
+  is the frame's position on the stack.
+- `stepPath`: the step the call was made in.
+- `number`: 0 for the step's first call, 1 for its second, and so on. The
+  count is on the `Run` (`calls`), and every run made from that one shares it.
+
+`getNewState(calledFrom)` looks for a saved frame that is still waiting and
+matches all three. There are three outcomes:
+
+1. **One matches.** The call gets it.
+2. **None matches, and another call of the same step is waiting.** The call
+   gets an error. In the example above, `save(second)` paused, and the resume
+   runs `save(first)` again. The error names both functions and says to move
+   the first call to its own line.
+3. **None matches, and nothing from this step is waiting.** This is a new
+   call, and it gets a new frame.
+
+A caller can also skip the paused call. A helper might read a clock and take
+the other side of an `if`. So when a step finishes, and when a function
+returns, `refuseSkippedCall` looks for a saved frame of theirs that is still
+waiting. Finding one is an error too. Without it the function would return
+normally and the approved work would never be done.
+
+A resume can also stop again before it reaches the call, for a debugger stop.
+That is not an error, and the saved frame keeps waiting. A guard's trip does
+not stop it there: the trip waits until the paused call has its frame (see "A
+guard's trip during a resume" in `docs/dev/runtime/interrupts.md`).
+
+Three kinds of frame have no such record:
+
+- **A node's frame, and the first frame of a fork branch.** They have no
+  calling frame. A branch has a stack of its own, found by its key, so there
+  is nothing to mix up.
+- **The first call on a tool's stack.** Its caller is on another stack, so
+  `frame` is null. `stepPath` and `number` still count.
+- **A call a handler or a callback makes.** `number` is null. A handler and a
+  callback never pause, and they run again from the start on a resume, so
+  these calls always get a new frame. A checkpoint taken inside one holds its
+  frames, and `deserializeMode` drops them.
+
+### Refusing a pause that could not be resumed
+
+An error on the resume comes too late, because a person has already answered.
+So a raise looks for the problem first (`whyPauseCannotResume`):
+
+```agency
+const saved = save("${cached ?? stamp()}")
+```
+
+`stamp` finishes, and then `save` raises an interrupt. The handlers are asked
+as always. When none settles it, the raise becomes a rejection with the same
+message the resume would give, and nobody is asked.
+
+- A finished call is noted on the step's count (`CallCounter.finished`) when
+  its frame is released. A call that paused has not finished.
+- The check covers the raising frame and every caller above it, also across a
+  fork branch or a tool call (`StateStack.holder`).
+- For a child process, the parent checks the call that started the child, and
+  answers with a rejection.
+- When the earlier call is still running, as it can be under `Promise.all`,
+  the raise goes ahead. The checkpoint holds both frames, and each call gets
+  its own back. The checkpoint is taken at the raise, so whatever the earlier
+  call does after that happens a second time on the resume. This is why the
+  guide says to use `Promise.all` only with calls that cannot pause.
+- `ready && save(b)` makes one call, so nothing is refused.
+- A TypeScript helper can finish a call and then raise with `run.interrupt`.
+  A resume runs the helper from its start and would make that call again, so
+  the raise is refused too (`stepRunsAgain`). An `interrupt` statement looks
+  for its answer before it works out its message. A call in the message, as in
+  `interrupt("save ${cached ?? stamp()}?")`, runs once and nothing is refused.
+
+A debugger stop and `pauseSignal` are not raises. They still end in the error
+on the resume.
+
+### Checkpoints from an earlier version
+
+A checkpoint written before `calledFrom` existed cannot be matched this way.
+`CHECKPOINT_FORMAT` in `lib/runtime/state/checkpointStore.ts` is how such a
+checkpoint is recognised and refused. See "Checkpoints from an older
+version" in `docs/dev/runtime/checkpointing.md`.

@@ -1,4 +1,5 @@
-import { currentRun, type Run } from "../runtime/asyncContext.js";
+import { isAborted } from "../runtime/abortedResult.js";
+import { currentRun } from "../runtime/asyncContext.js";
 import {
   Block,
   frontmatterParser,
@@ -6,6 +7,7 @@ import {
   markdownParser,
 } from "tarsec/parsers/markdown";
 import { __call } from "../runtime/call.js";
+import { withResumableScope } from "../runtime/resumableScope.js";
 import { color } from "@/utils/termcolors.js";
 
 export type MarkdownParseResult = {
@@ -63,30 +65,30 @@ export function _parseFrontmatter(input: string): FrontmatterParseResult {
 // (possibly new) node, then we recurse into *its* children. Children live
 // in `content` (paragraph/heading/inline-bold/...) and `items` (lists).
 // Shallow-copies on the way down so the input AST is not mutated.
+//
+// Each call of `fn` is a step of one scope, so a walk whose callback pauses
+// goes on from that node, and the nodes before it are not visited again. A
+// step that pauses gives nothing back, and neither does any step after it,
+// so the walk unwinds with no more calls.
 // ---------------------------------------------------------------------------
 
 type Node = Record<string, unknown>;
 
-async function callFn(run: Run, fn: unknown, node: Node): Promise<Node> {
-  return (await __call(run, fn, {
-    type: "positional",
-    args: [node],
-  })) as Node;
-}
+type Visit = (node: Node) => Promise<unknown>;
 
-async function walkChildren(run: Run, nodes: unknown[], fn: unknown): Promise<unknown[]> {
+async function walkChildren(nodes: unknown[], visit: Visit): Promise<unknown[]> {
   const out: unknown[] = [];
   for (const n of nodes) {
     if (n == null || typeof n !== "object") {
       out.push(n);
       continue;
     }
-    out.push(await walkNode(run, n as Node, fn));
+    out.push(await walkNode(n as Node, visit));
   }
   return out;
 }
 
-async function walkListItems(run: Run, items: unknown[], fn: unknown): Promise<unknown[]> {
+async function walkListItems(items: unknown[], visit: Visit): Promise<unknown[]> {
   const out: unknown[] = [];
   for (const raw of items) {
     if (raw == null || typeof raw !== "object") {
@@ -97,24 +99,24 @@ async function walkListItems(run: Run, items: unknown[], fn: unknown): Promise<u
     // ListItem.content is now an array of Blocks (was inline nodes before
     // tarsec's nested-blocks change). Walk each entry as a node either way.
     if (Array.isArray(item.content)) {
-      item.content = await walkChildren(run, item.content as unknown[], fn);
+      item.content = await walkChildren(item.content as unknown[], visit);
     }
     out.push(item);
   }
   return out;
 }
 
-async function walkNode(run: Run, node: Node, fn: unknown): Promise<Node> {
-  const transformed = await callFn(run, fn, node);
+async function walkNode(node: Node, visit: Visit): Promise<unknown> {
+  const transformed = await visit(node);
   if (transformed == null || typeof transformed !== "object") {
-    return transformed as unknown as Node;
+    return transformed;
   }
-  const out: Node = { ...transformed };
+  const out = { ...transformed } as Node;
   if (Array.isArray(out.content)) {
-    out.content = await walkChildren(run, out.content as unknown[], fn);
+    out.content = await walkChildren(out.content as unknown[], visit);
   }
   if (Array.isArray(out.items)) {
-    out.items = await walkListItems(run, out.items as unknown[], fn);
+    out.items = await walkListItems(out.items as unknown[], visit);
   }
   return out;
 }
@@ -123,17 +125,19 @@ async function walkNode(run: Run, node: Node, fn: unknown): Promise<Node> {
  *  top-down. `fn` returns a (possibly new) node; children of the returned
  *  node are then walked. The input AST is not mutated. */
 export async function _walkMarkdown(blocks: unknown, fn: unknown): Promise<unknown[]> {
-  const run = currentRun();
   if (!Array.isArray(blocks)) return [];
-  const out: unknown[] = [];
-  for (const b of blocks as unknown[]) {
-    if (b == null || typeof b !== "object") {
-      out.push(b);
-      continue;
-    }
-    out.push(await walkNode(run, b as Node, fn));
-  }
-  return out;
+  return withResumableScope({ name: "walkMarkdown" }, (s) =>
+    walkChildren(blocks, async (node) => {
+      const transformed = await s.step(async () => {
+        const returned = await __call(currentRun(), fn, { type: "positional", args: [node] });
+        if (isAborted(returned)) {
+          throw returned.toError();
+        }
+        return returned;
+      });
+      return s.halted ? undefined : transformed;
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------

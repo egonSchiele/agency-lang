@@ -1,0 +1,129 @@
+{
+  "folder": {
+    "asked": [
+      [
+        "Are you sure you want to run this command?"
+      ]
+    ],
+    "did": [],
+    "ended": "sub"
+  },
+  "reassigned": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": 2
+  },
+  "gathers": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": [
+      "seen",
+      "after"
+    ]
+  },
+  "adds": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": [
+      "first",
+      "added"
+    ]
+  },
+  "blockReassigns": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": 4
+  },
+  "edited": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "hello Grace"
+  },
+  "callerEdited": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "hello Ada, says Grace"
+  },
+  "restored": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "hello Bob"
+  },
+  "liveInside": {
+    "asked": [
+      [
+        "run safe?"
+      ]
+    ],
+    "did": [],
+    "ended": "safe"
+  },
+  "liveUnchanged": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "DB://LIVE"
+  },
+  "updates": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [
+      "the block runs"
+    ],
+    "ended": {
+      "__type": "resultType",
+      "success": true,
+      "value": {
+        "n": 2,
+        "before": true
+      }
+    }
+  },
+  "updatesAfterAChange": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [
+      "the block runs"
+    ],
+    "ended": {
+      "failed": "This key changed while the update waited for an answer, so nothing was saved. Call updateData again to work from what is there now."
+    }
+  }
+}

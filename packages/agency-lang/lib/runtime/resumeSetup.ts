@@ -5,14 +5,24 @@ import {
   __initAllRegisteredStatics,
 } from "./crossModuleInitRegistry.js";
 import { composeCallbacks, type AgencyCallbacks } from "./hooks.js";
-import { CheckpointEditError, CheckpointError, type RestoreSignal } from "./errors.js";
+import {
+  CheckpointEditError,
+  CheckpointError,
+  CheckpointFormatError,
+  type RestoreSignal,
+} from "./errors.js";
 import type { Policy } from "./policy.js";
 import { loadConfiguredProviders } from "#platform";
 import { assertCodeUnchanged } from "./referencedModules.js";
+import { reviveNative } from "./revivers/index.js";
 import { installRootBudget, reinstallRootBudget } from "./rootBudget.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
 import { freezeRuntimeForAgencyOnly } from "./agencyFunction.js";
-import type { Checkpoint, CheckpointJSON } from "./state/checkpointStore.js";
+import {
+  CHECKPOINT_FORMAT,
+  type Checkpoint,
+  type CheckpointJSON,
+} from "./state/checkpointStore.js";
 import type { PendingArgOverrides, RuntimeContext } from "./state/context.js";
 import { GlobalStore } from "./state/globalStore.js";
 import type { StateStack } from "./state/stateStack.js";
@@ -149,6 +159,12 @@ export function applyRestoreOverrides(
   }
 }
 
+function assertCurrentFormat(checkpoint: Checkpoint): void {
+  if (checkpoint.format !== CHECKPOINT_FORMAT) {
+    throw new CheckpointFormatError();
+  }
+}
+
 /** React to a `restore(cp)` the program made mid-run: count it against
  *  `maxRestores`, put the checkpoint's state back, and return the node to run
  *  next. Every run loop goes through here, so the limit holds on a fresh run,
@@ -169,6 +185,7 @@ export function applyRestoreSignal(
     );
   }
   const cp = signal.checkpoint;
+  assertCurrentFormat(cp);
   execCtx.rootLog.checkpointRestored({
     checkpointId: cp.id,
     restoreCount: execCtx._restoreCount,
@@ -209,7 +226,7 @@ async function initStaticsForResume(
   checkpoint: Checkpoint,
 ): Promise<void> {
   const runGlobals = execCtx.globals;
-  const staticGlobals = GlobalStore.fromJSON(checkpoint.globals).clone();
+  const staticGlobals = GlobalStore.fromJSON(reviveNative(checkpoint.globals));
   staticGlobals.restoreTokenStats(runGlobals.getTokenStats());
   const stack = execCtx.stateStack;
   const guardCount = stack.guards.length;
@@ -228,6 +245,8 @@ export async function restoreForResume(
   request: ResumeRequest,
 ): Promise<Checkpoint> {
   const settings = execCtx.host.settings;
+  // Before the edits, which are checked against the shape of this format.
+  assertCurrentFormat(request.checkpoint);
   const checkpoint = applyResumeEdits(
     request.checkpoint,
     { overrides: request.overrides, edits: request.edits, at: request.at },

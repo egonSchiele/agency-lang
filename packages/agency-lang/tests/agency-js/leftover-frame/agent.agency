@@ -1,0 +1,251 @@
+import { parse, walk } from "std::markdown"
+import {
+  askInsteadOnResume,
+  callThenAsk,
+  askThenFinish,
+  note,
+  bothAtOnce,
+  firstTime,
+  saveEach,
+  saveEachInSteps,
+  saveFirstTimeOnly,
+} from "./helpers.mjs"
+
+effect demo::write { what: string }
+
+def save(what: string): string {
+  raise demo::write("write?", { what: what })
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return what
+}
+
+def saveAsked(what: string): string {
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return what
+}
+
+// Asks about "draft 1", then "draft 2", then "secret", which the handler
+// rejects. The approval of a draft must never be taken for the secret.
+//
+// `inNode`, `inTool` and `inFork` call this. A `for` over a fixed list
+// resumed correctly before a frame recorded its call, so these three gave
+// the same result then. They guard against a regression, and the cases
+// further down are the ones that show the change.
+def saveDrafts(): string {
+  handle {
+    for (round in [1, 2]) {
+      save("draft ${round}")
+    }
+    save("secret")
+  } with (writeRequest) {
+    if (writeRequest.effect != "demo::write") {
+      return propagate()
+    }
+    note("asked about ${writeRequest.data.what}")
+    if (writeRequest.data.what == "secret") {
+      return reject()
+    }
+    return approve()
+  }
+  return "done"
+}
+
+node inNode() {
+  return saveDrafts()
+}
+
+node inTool() {
+  return llm("save the drafts", { tools: [saveDrafts] })
+}
+
+node inFork() {
+  return fork([1, 2]) as branch {
+    return saveDrafts()
+  }
+}
+
+node helperLoops() {
+  return saveEach(saveAsked, ["a", "b"])
+}
+
+node helperSteps() {
+  return saveEachInSteps(saveAsked, ["a", "b"])
+}
+
+def saveOrFail(what: string): Result<string> {
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return failure("could not save ${what}")
+}
+
+node inCatch() {
+  const saved = saveOrFail("a") catch saveAsked("b")
+  return saved
+}
+
+def stamp(): string {
+  note("stamped")
+  return "today"
+}
+
+// `stamp` is called before `save` in one step, so an approval of the save
+// could never be used. It is refused before anyone is asked.
+node inArgument() {
+  const cached: string | null = null
+  return saveAsked("x ${cached ?? stamp()}")
+}
+
+// The helper finishes a call and then asks. The resume would run the helper
+// from its start and make the call again.
+node helperCallsThenAsks() {
+  return callThenAsk(stamp)
+}
+
+node helperAsksHandler() {
+  handle {
+    return callThenAsk(stamp)
+  } with approve
+}
+
+// An `interrupt` statement looks for its answer before it works out its
+// message, so `stamp` runs once.
+node callInMessage() {
+  const cached: string | null = null
+  interrupt("save ${cached ?? stamp()}?")
+  note("SAVED")
+  return "done"
+}
+
+// The save is the only call of its step.
+node afterAnd() {
+  const ready = true
+  return ready && saveAsked("b")
+}
+
+// The handler still hears the write. The question after it, which the
+// handler leaves to a person, is the one refused.
+node handlerFirst() {
+  const cached: string | null = null
+  handle {
+    return save("x ${cached ?? stamp()}")
+  } with (writeRequest) {
+    if (writeRequest.effect != "demo::write") {
+      return propagate()
+    }
+    note("asked about ${writeRequest.data.what}")
+    return approve()
+  }
+}
+
+def slowStamp(what: string): string {
+  sleep(50ms)
+  note("stamped ${what}")
+  return what
+}
+
+// `slowStamp` is still running when `saveAsked` asks, so the question goes
+// to a person. The checkpoint holds both frames, and each call gets its own.
+// The checkpoint is taken while `slowStamp` sleeps, so the resume runs the
+// rest of it again: the fixture has "stamped a" twice.
+node onePauses() {
+  return bothAtOnce(slowStamp, saveAsked)
+}
+
+// The raise is inside a fork inside the second call of the step.
+def saveInBranches(what: string): string[] {
+  return fork([1, 2]) as branch {
+    return saveAsked("${what} ${branch}")
+  }
+}
+
+node inBranchesOfSecondCall() {
+  const cached: string | null = null
+  return saveInBranches("x ${cached ?? stamp()}")
+}
+
+node helperSkips() {
+  return saveFirstTimeOnly(saveAsked)
+}
+
+node helperAsksInstead() {
+  return askInsteadOnResume(saveAsked)
+}
+
+def describe(what: string): string {
+  note("described ${what}")
+  return "a write of ${what}"
+}
+
+// The handler calls a function. On the resume, the helper asks again
+// before it reaches the call that paused, so the handler runs while the
+// frame of `finish` waits.
+def finish(what: string): string {
+  interrupt("sure about ${what}?")
+  note("WROTE ${what}")
+  return what
+}
+
+node handlerCalls() {
+  handle {
+    askThenFinish(finish)
+  } with (writeRequest) {
+    if (writeRequest.effect != "demo::write") {
+      return propagate()
+    }
+    note(describe(writeRequest.data.what))
+    return approve()
+  }
+  return "done"
+}
+
+// The handler approves the write the first time and leaves it to a person
+// the second time. The resume then raises the write before it reaches the
+// call that had paused. Pausing there would never end: a resume has only the
+// answers to the last pause, so the write and the call would take turns.
+node handlerChangesItsMind() {
+  handle {
+    return askThenFinish(finish)
+  } with (writeRequest) {
+    if (writeRequest.effect == "demo::write" && firstTime()) {
+      return approve()
+    }
+    return propagate()
+  }
+}
+
+// A resume enters the thread block again, so the callback fires again,
+// while the frame of `saveAsked` waits.
+node callbackCalls() {
+  callback("onThreadStart") as data {
+    note(describe("a thread"))
+  }
+  thread {
+    saveAsked("a")
+  }
+  return "done"
+}
+
+def greet(name: string): string {
+  interrupt("go on?")
+  return "hello ${name}"
+}
+
+node greets() {
+  return greet("Ada")
+}
+
+node walks() {
+  const result = parse("# one\n\ntwo\n")
+  let visited = 0
+  const walked = walk(result.blocks) as part {
+    visited += 1
+    note("visit ${visited}")
+    if (visited == 3) {
+      interrupt("go on?")
+    }
+    return { ...part, seen: true }
+  }
+  return [visited, walked[0].seen, walked[1].seen]
+}

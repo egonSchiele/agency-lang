@@ -17,7 +17,14 @@ function holdsRawFunction(value: unknown): boolean {
 /** Whether this version can restore the checkpoint. Older versions kept live
  *  functions in a checkpoint, so saving one with `JSON.stringify` wrote only
  *  the function's fields. Those look the same as a record a model wrote, so
- *  they are not turned back into a function. */
+ *  they are not turned back into a function, and the run would fail at its
+ *  next call to one. A block is a function in an argument of the call it was
+ *  passed to, so a pause inside a block holds such fields too.
+ *
+ *  A function reference in an older checkpoint that was written with tags is
+ *  restored: it still names a registered function, so it still works. An
+ *  older version stored the same reference for a record it had already
+ *  turned into a function, and nothing in the file tells the two apart. */
 export function canRestore(checkpoint: Checkpoint): boolean {
   if (checkpoint.format !== undefined) {
     return true;

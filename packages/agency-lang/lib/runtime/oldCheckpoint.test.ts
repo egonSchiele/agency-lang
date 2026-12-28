@@ -26,6 +26,13 @@ describe("a checkpoint from an older version", () => {
     expect(canRestore(checkpoint)).toBe(false);
   });
 
+  // `map(names) as name { ... }` passes the block to `map` as `func`.
+  it("is refused when it paused inside a block, which is a function in an argument", () => {
+    const checkpoint = older({ names: ["a", "b"] });
+    checkpoint.stack.stack[0].args = { arr: ["a", "b"], func: { ...rawCopy, name: "__block_0" } };
+    expect(canRestore(checkpoint)).toBe(false);
+  });
+
   it("can be restored when its functions are references or still live", () => {
     const reference = { __nativeType: "FunctionRef", name: "search", module: "agent.agency" };
     expect(canRestore(older({ reference, note: "text", nothing: null }))).toBe(true);

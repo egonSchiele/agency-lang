@@ -40,9 +40,9 @@ describe("LlmJudge", () => {
   });
 
   it("uses an inline goal and defaults to the bundled judge file", async () => {
-    let captured: { agencyFile: string; argsString: string } | undefined;
+    let captured: { agencyFile: string; args: unknown[] } | undefined;
     const runAgency = new AgencyRunner({}, async (a) => {
-      captured = { agencyFile: a.agencyFile, argsString: a.argsString };
+      captured = { agencyFile: a.agencyFile, args: a.args };
       return { data: { score: 0.8, reasoning: "ok" } };
     });
     const judge = new LlmJudge({ goal: "Return the capital." }); // no agencyFile, no goalPath
@@ -53,13 +53,13 @@ describe("LlmJudge", () => {
     });
     expect(grade.score).toEqual({ kind: "scalar", value: 0.8 });
     expect(captured?.agencyFile.endsWith("eval/goalJudge.agency")).toBe(true); // default file
-    expect(captured?.argsString).toBe('"Return the capital.", "Paris", ""'); // inline goal; no expected → ""
+    expect(captured?.args).toEqual(["Return the capital.", "Paris", ""]); // inline goal; no expected → ""
   });
 
   it("reads the goal from the input via goalPath when no inline goal is given", async () => {
-    let captured: string | undefined;
+    let captured: unknown[] | undefined;
     const runAgency = new AgencyRunner({}, async (a) => {
-      captured = a.argsString;
+      captured = a.args;
       return { data: { score: 1, reasoning: "" } };
     });
     const judge = new LlmJudge({}); // default goalPath ["goal"]
@@ -68,13 +68,13 @@ describe("LlmJudge", () => {
       run: loadedRun("x"),
       runAgency,
     });
-    expect(captured).toBe('"from input", "x", ""');
+    expect(captured).toEqual(["from input", "x", ""]);
   });
 
   it("passes the input's expected answer to the judge as the third arg", async () => {
-    let captured: string | undefined;
+    let captured: unknown[] | undefined;
     const runAgency = new AgencyRunner({}, async (a) => {
-      captured = a.argsString;
+      captured = a.args;
       return { data: { score: 1, reasoning: "" } };
     });
     const judge = new LlmJudge({ goal: "Return the capital." }); // default expectedPath ["expected"]
@@ -83,7 +83,7 @@ describe("LlmJudge", () => {
       run: loadedRun("New Delhi"),
       runAgency,
     });
-    expect(captured).toBe('"Return the capital.", "New Delhi", "New Delhi"');
+    expect(captured).toEqual(["Return the capital.", "New Delhi", "New Delhi"]);
   });
   it("validateInput refuses a must-pass judge with no threshold before any call", () => {
     const judge = new LlmJudge({ name: "goal", goal: "g", mustPass: true });

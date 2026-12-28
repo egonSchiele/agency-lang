@@ -31,7 +31,7 @@
  * should use the existing checkpoint reset machinery instead.
  */
 
-import type { Run } from "./asyncContext.js";
+import { refuseWhileModuleLoads, type Run } from "./asyncContext.js";
 
 /** An init function the compiler wrote. It takes the run it is called under. */
 type InitFn = (run: Run) => Promise<unknown>;
@@ -75,12 +75,14 @@ export function __registerCallbacksInit(moduleId: string, fn: InitFn): void {
  * safety net).
  */
 export async function __awaitStaticInit(moduleId: string, run: Run): Promise<void> {
+  refuseWhileModuleLoads(run, "initialize an imported file");
   const fn = staticInits[moduleId];
   if (!fn) return;
   await fn(run);
 }
 
 export async function __awaitGlobalsInit(moduleId: string, run: Run): Promise<void> {
+  refuseWhileModuleLoads(run, "initialize an imported file");
   const fn = globalsInits[moduleId];
   if (!fn) return;
   await fn(run);

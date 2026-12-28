@@ -173,16 +173,13 @@ const defaultCallModel: MutatorModelCaller = async (args) => {
       config,
       agencyFile: path.join(getAgentsDir(), "optimize", "mutatePrompt.agency"),
       nodeName: "mutatePrompt",
-      hasArgs: true,
-      argsString: [
+      args: [
         args.sections.targets,
         args.sections.goals,
         args.sections.feedback,
         args.sections.history,
         args.sections.diagnostics,
-      ]
-        .map((value) => JSON.stringify(value))
-        .join(", "),
+      ],
       scratchDir,
       quietCompile: true,
       // mutatePrompt is a bundled agent with a precompiled .js in dist; reuse it.

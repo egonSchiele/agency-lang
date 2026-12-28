@@ -7,7 +7,7 @@ import { loadManifest, MANIFEST_DIR_NAME } from "./buildManifest.js";
 import { _internal as parseCacheInternal } from "../parseCache.js";
 import { RunStrategy } from "../importStrategy.js";
 import { SymbolTable } from "../symbolTable.js";
-import { CompileClosureError } from "./compileClosure.js";
+import type { CompiledToRun } from "./compiledToRun.js";
 import { compile, resetCompilationCache } from "./defaultSession.js";
 import { getStdlibDir } from "../importPaths.js";
 import { deepFreezeTable } from "../symbolTableTestUtils.js";
@@ -23,6 +23,23 @@ function writeTempDir(files: Record<string, string>): string {
     fs.writeFileSync(path.join(dir, name), contents);
   }
   return dir;
+}
+
+/** The output path of a compile that must succeed. */
+function outputOf(compiled: CompiledToRun<string | null>): string | null {
+  if (!compiled.ok) {
+    throw new Error(compiled.errors.join("\n"));
+  }
+  return compiled.scriptPath;
+}
+
+/** The error text of a compile that must fail. */
+function errorOf(compiled: CompiledToRun<string | null>): string {
+  if (compiled.ok) {
+    throw new Error(`expected a failed compile, got ${compiled.scriptPath}`);
+  }
+  // eslint-disable-next-line no-control-regex
+  return compiled.errors.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
 }
 
 // Back-date a file so any re-emit measurably moves its mtime, independent
@@ -45,34 +62,21 @@ afterEach(() => {
 });
 
 describe("the ? refusals run with the type checker off", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  test("a ? on the right of && exits with AG1021, never the codegen tripwire", () => {
+  test("a ? on the right of && fails with AG1021, never the codegen tripwire", () => {
     const dir = writeTempDir({
       "gate.agency":
         "def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = true && g()?\n  return success(r)\n}\n\nnode main() {\n  return f()\n}\n",
     });
-    const printed: string[] = [];
-    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
-      printed.push(args.map(String).join(" "));
-    });
-    const exit = vi.spyOn(process, "exit").mockImplementation((() => {
-      throw new Error("exit");
-    }) as never);
-    const session = createBuildSession();
-    expect(() =>
-      session.compile(
+    const error = errorOf(
+      createBuildSession().compile(
         { typechecker: { enabled: false } },
         { entries: [path.join(dir, "gate.agency")], quiet: true },
       ),
-    ).toThrow("exit");
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(printed.join("\n")).toContain("AG1021");
+    );
+    expect(error).toContain("AG1021");
     // The `?` is on line 6, column 21 of gate.agency; the message must say so.
-    expect(printed.join("\n")).toContain(`${path.join(dir, "gate.agency")}:6:21 - `);
-    expect(printed.join("\n")).not.toContain("toolchain bug");
+    expect(error).toContain(`${path.join(dir, "gate.agency")}:6:21 - `);
+    expect(error).not.toContain("toolchain bug");
   });
 });
 
@@ -80,7 +84,9 @@ describe("createBuildSession", () => {
   test("compiles a single file and returns the output path", () => {
     const dir = writeTempDir({ "main.agency": TRIVIAL });
     const session = createBuildSession();
-    const out = session.compile({}, { entries: [path.join(dir, "main.agency")], quiet: true });
+    const out = outputOf(
+      session.compile({}, { entries: [path.join(dir, "main.agency")], quiet: true }),
+    );
     expect(out).toBe(path.join(dir, "main.js"));
     expect(fs.existsSync(out!)).toBe(true);
   });
@@ -123,7 +129,7 @@ describe("createBuildSession", () => {
     expect(fs.statSync(path.join(dir, "main.js")).mtimeMs).toBeGreaterThan(stamped);
   });
 
-  test("compileMany compiles the shared import exactly once (union closure)", () => {
+  test("many entries compile a shared import exactly once (union closure)", () => {
     const dir = writeTempDir({
       "helper.agency": HELPER,
       "a.agency": IMPORTS_HELPER,
@@ -151,7 +157,7 @@ describe("createBuildSession", () => {
       "b.agency": IMPORTS_HELPER,
     });
     const spy = vi.spyOn(console, "log");
-    const result = createBuildSession().compile({}, { entries: [dir] });
+    const result = outputOf(createBuildSession().compile({}, { entries: [dir] }));
     expect(result).toBeNull();
     for (const out of ["a.js", "b.js", "helper.js"]) {
       expect(fs.existsSync(path.join(dir, out))).toBe(true);
@@ -159,23 +165,17 @@ describe("createBuildSession", () => {
     expect(emitCount(spy, "helper.agency")).toBe(1);
   });
 
-  test("multi-entry compile throws CompileClosureError for programmatic callers", () => {
-    // The throw contract belongs to the union-closure path (2+ entries);
-    // a single entry keeps the legacy exit-on-closure-error behavior.
+  test("a multi-entry compile with a missing import returns the error", () => {
     const dir = writeTempDir({
       "ok.agency": TRIVIAL,
       "main.agency":
         'import { gone } from "./missing.agency"\n\nnode main() {\n  return gone()\n}\n',
     });
-    expect(() =>
-      createBuildSession().compile(
-        {},
-        {
-          entries: [path.join(dir, "ok.agency"), path.join(dir, "main.agency")],
-          quiet: true,
-        },
-      ),
-    ).toThrow(CompileClosureError);
+    const compiled = createBuildSession().compile(
+      {},
+      { entries: [path.join(dir, "ok.agency"), path.join(dir, "main.agency")], quiet: true },
+    );
+    expect(errorOf(compiled)).toContain("missing.agency");
   });
 
   test("allowTestImports gates import test compilation", () => {
@@ -185,7 +185,7 @@ describe("createBuildSession", () => {
         'import test { secret } from "./lib.agency"\n\nnode main() {\n  return secret()\n}\n',
     });
     const files = [path.join(dir, "main.agency")];
-    expect(() => createBuildSession().compile({}, { entries: files, quiet: true })).toThrow(
+    expect(errorOf(createBuildSession().compile({}, { entries: files, quiet: true }))).toMatch(
       /only allowed under the test harness/,
     );
     createBuildSession().compile({}, { entries: files, quiet: true, allowTestImports: true });
@@ -202,9 +202,8 @@ describe("createBuildSession", () => {
     const previousCwd = process.cwd();
     try {
       process.chdir(dir);
-      const out = createBuildSession().compile(
-        { outDir },
-        { entries: ["main.agency"], quiet: true },
+      const out = outputOf(
+        createBuildSession().compile({ outDir }, { entries: ["main.agency"], quiet: true }),
       );
       expect(out).toBe(path.join(outDir, "main.js"));
       expect(fs.existsSync(out!)).toBe(true);
@@ -219,12 +218,12 @@ describe("createBuildSession", () => {
       {},
       { entries: [path.join(dir, "a.agency")], quiet: true },
     );
-    expect(single).toBe(path.join(dir, "a.js"));
+    expect(outputOf(single)).toBe(path.join(dir, "a.js"));
     const multi = createBuildSession().compile(
       {},
       { entries: [path.join(dir, "a.agency"), path.join(dir, "b.agency")], quiet: true },
     );
-    expect(multi).toBeNull();
+    expect(outputOf(multi)).toBeNull();
   });
 
   test("outputFile with multiple entries throws", () => {
@@ -271,30 +270,225 @@ describe("findCrossConfigConflicts", () => {
 });
 
 describe("compileGroups", () => {
-  test("asserts loudly when differing configs share a module", () => {
+  const EVAL_HELPER = 'export def helper(): string {\n  return eval("1")\n}\n';
+
+  test("a config conflict fails only the files that import the shared module", () => {
     const dir = writeTempDir({
       "helper.agency": HELPER,
       "a.agency": IMPORTS_HELPER,
       "b.agency": IMPORTS_HELPER,
+      "c.agency": TRIVIAL,
     });
+    const [a, b, c] = ["a", "b", "c"].map((name) => path.join(dir, `${name}.agency`));
     const groups = [
-      { label: "a", config: {}, files: [path.join(dir, "a.agency")] },
-      { label: "b", config: { verbose: false }, files: [path.join(dir, "b.agency")] },
+      { label: "one", config: {}, files: [a, c] },
+      { label: "two", config: { verbose: false }, files: [b] },
     ];
-    expect(() => createBuildSession().compileGroups(groups, { quiet: true })).toThrow(
-      /helper\.agency/,
+    const failures = createBuildSession().compileGroups(groups, { quiet: true });
+    expect(Object.keys(failures).sort()).toEqual([a, b]);
+    expect(failures[a][0]).toContain("helper.agency\n    reachable from: one, two");
+    expect(fs.existsSync(path.join(dir, "a.js"))).toBe(false);
+    expect(fs.existsSync(path.join(dir, "c.js"))).toBe(true);
+  });
+
+  test("every file that imports a broken helper fails, and the others compile", () => {
+    const dir = writeTempDir({
+      "helper.agency": EVAL_HELPER,
+      "a.agency": IMPORTS_HELPER,
+      "b.agency": IMPORTS_HELPER,
+      "c.agency": TRIVIAL,
+    });
+    const [a, b, c, helper] = ["a", "b", "c", "helper"].map((n) => path.join(dir, `${n}.agency`));
+    const failures = createBuildSession().compileGroups(
+      [{ label: "all", config: {}, files: [a, b, helper, c] }],
+      { quiet: true },
     );
+    expect(Object.keys(failures).sort()).toEqual([a, b, helper]);
+    expect(failures[b][0]).toContain("AG4014");
+    expect(fs.existsSync(path.join(dir, "c.js"))).toBe(true);
+  });
+
+  test("files that break the shared import graph are found, and the others compile", () => {
+    const names = ["a", "b", "c", "d", "e", "f", "g"];
+    const dir = writeTempDir({
+      ...Object.fromEntries(names.map((name) => [`${name}.agency`, TRIVIAL])),
+      "b.agency": "node main( {\n",
+      "f.agency": `type Result = number\n\n${TRIVIAL}`,
+    });
+    const files = names.map((name) => path.join(dir, `${name}.agency`));
+    const failures = createBuildSession().compileGroups([{ label: "all", config: {}, files }], {
+      quiet: true,
+    });
+    expect(Object.keys(failures).sort()).toEqual([files[1], files[5]]);
+    expect(failures[files[5]][0]).toContain("'Result' is a reserved built-in type");
+    const compiled = names.filter((name) => fs.existsSync(path.join(dir, `${name}.js`)));
+    expect(compiled).toEqual(["a", "c", "d", "e", "g"]);
   });
 
   test("compiles compatible groups", () => {
     const dir = writeTempDir({ "main.agency": TRIVIAL });
     const groups = [{ label: "<base config>", config: {}, files: [path.join(dir, "main.agency")] }];
-    createBuildSession().compileGroups(groups, { quiet: true });
+    expect(Object.keys(createBuildSession().compileGroups(groups, { quiet: true }))).toEqual([]);
     expect(fs.existsSync(path.join(dir, "main.js"))).toBe(true);
   });
 });
 
-describe("commands.ts delegates", () => {
+describe("a program that does not compile is returned as errors", () => {
+  function failureOf(files: Record<string, string>, config = {}): string {
+    const dir = writeTempDir(files);
+    return errorOf(
+      createBuildSession().compile(config, {
+        entries: [path.join(dir, "main.agency")],
+        quiet: true,
+      }),
+    );
+  }
+
+  test.each([
+    ["a parse error", { "main.agency": "node main( {\n" }, "Failed to parse"],
+    ["a missing file", {}, "main.agency' not found"],
+    [
+      "an unknown import name",
+      {
+        "helper.agency": HELPER,
+        "main.agency": `import { nope } from "./helper.agency"\n\n${TRIVIAL}`,
+      },
+      "nope",
+    ],
+    ["eval", { "main.agency": 'node main() {\n  return eval("1")\n}\n' }, "AG4014"],
+    [
+      "a goto to a node that does not exist",
+      { "main.agency": "node main() {\n  goto nowhere()\n}\n" },
+      "main.agency - error: goto target 'nowhere' is not a node",
+    ],
+    [
+      "a reserved type name",
+      { "main.agency": `type Result = number\n\n${TRIVIAL}` },
+      "'Result' is a reserved built-in type",
+    ],
+    [
+      "a re-export cycle",
+      {
+        "a.agency": 'export { x } from "./b.agency"\n',
+        "b.agency": 'export { x } from "./a.agency"\n',
+        "main.agency": `import { x } from "./a.agency"\n\n${TRIVIAL}`,
+      },
+      "Re-export cycle detected",
+    ],
+  ])("%s", (_name, files: Record<string, string>, expected) => {
+    const error = failureOf(files);
+    expect(error).toContain(expected);
+    expect(error).not.toMatch(/^\s+at /m); // a user mistake prints no stack
+  });
+
+  test("a type error in strict mode", () => {
+    const error = failureOf(
+      { "main.agency": 'node main() {\n  const x: number = "a"\n  return x\n}\n' },
+      { typechecker: { enabled: true, strict: true } },
+    );
+    expect(error).toContain("AG2");
+    expect(error).toContain("agency explain");
+  });
+
+  test("a TypeError keeps its stack, since it may be a compiler bug", () => {
+    const error = failureOf(
+      {
+        "main.agency":
+          'type T = Omit<string, "a">\n\nnode main() {\n  const x: T = 1\n  return x\n}\n',
+      },
+      { typechecker: { enabled: true, strict: true } },
+    );
+    expect(error).toContain("Omit expects an object type");
+    expect(error).toMatch(/^\s+at /m);
+  });
+});
+
+describe("a session after a failed compile", () => {
+  const BROKEN_B = 'export def x(): number {\n  return eval("1")\n}\n';
+  const FIXED_B = 'import { y } from "./c.agency"\n\nexport def x(): number {\n  return y()\n}\n';
+  const C = "export def y(): number {\n  return 2\n}\n";
+
+  test("the broken import is not reported as compiled", () => {
+    const dir = writeTempDir({
+      "a.agency": 'import { x } from "./b.agency"\n\nnode main() {\n  return x()\n}\n',
+      "b.agency": BROKEN_B,
+    });
+    const session = createBuildSession();
+    for (const name of ["a.agency", "b.agency", "a.agency"]) {
+      const compiled = session.compile({}, { entries: [path.join(dir, name)], quiet: true });
+      expect(errorOf(compiled)).toContain("AG4014");
+    }
+  });
+
+  test("a fix that adds an import compiles", () => {
+    const dir = writeTempDir({
+      "a.agency": 'import { x } from "./b.agency"\n\nnode main() {\n  return x()\n}\n',
+      "b.agency": BROKEN_B,
+      "c.agency": C,
+    });
+    const session = createBuildSession();
+    errorOf(session.compile({}, { entries: [path.join(dir, "a.agency")], quiet: true }));
+    fs.writeFileSync(path.join(dir, "b.agency"), FIXED_B);
+    const compiled = session.compile({}, { entries: [path.join(dir, "b.agency")], quiet: true });
+    expect(outputOf(compiled)).toBe(path.join(dir, "b.js"));
+  });
+
+  test("the build manifest records the imports the fix added", () => {
+    const dir = writeTempDir({
+      "a.agency":
+        'import { x } from "./b.agency"\nimport { y } from "./c.agency"\n\n' +
+        "node main() {\n  return x() + y()\n}\n",
+      "b.agency": BROKEN_B,
+      "c.agency": C,
+    });
+    const session = createBuildSession();
+    const entry = path.join(dir, "a.agency");
+    errorOf(session.compile({}, { entries: [entry], quiet: true }));
+    fs.writeFileSync(path.join(dir, "b.agency"), FIXED_B);
+    outputOf(session.compile({}, { entries: [entry], quiet: true }));
+    expect(loadManifest(dir).entries["b.agency"].deps).toEqual(["c.agency"]);
+  });
+
+  test("the next build compiles only what is missing", () => {
+    const dir = writeTempDir({ "ok.agency": TRIVIAL, "zbroken.agency": BROKEN_B });
+    const entries = ["ok.agency", "zbroken.agency"].map((name) => path.join(dir, name));
+    errorOf(createBuildSession().compile({}, { entries, quiet: true }));
+    const stamped = backdate(path.join(dir, "ok.js"));
+    fs.writeFileSync(entries[1], C);
+    outputOf(createBuildSession().compile({}, { entries, quiet: true }));
+    expect(fs.statSync(path.join(dir, "ok.js")).mtimeMs).toBe(stamped);
+    expect(fs.existsSync(path.join(dir, "zbroken.js"))).toBe(true);
+  });
+});
+
+test("verbose output goes to stderr", () => {
+  const dir = writeTempDir({ "main.agency": TRIVIAL });
+  const stdout = vi.spyOn(console, "log");
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+  outputOf(
+    createBuildSession().compile(
+      { verbose: true },
+      { entries: [path.join(dir, "main.agency")], quiet: true },
+    ),
+  );
+  expect(stdout).not.toHaveBeenCalled();
+  expect(stderr).toHaveBeenCalled();
+});
+
+describe("defaultSession.ts", () => {
+  test("compile prints the errors of a failed compile and exits 1", () => {
+    const dir = writeTempDir({ "main.agency": 'node main() {\n  return eval("1")\n}\n' });
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("exit");
+    }) as never);
+    expect(() => compile({}, path.join(dir, "main.agency"), undefined, { quiet: true })).toThrow(
+      "exit",
+    );
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(String(printed.mock.calls[0][0])).toContain("AG4014");
+  });
+
   test("module-level compile + resetCompilationCache re-emits", () => {
     const dir = writeTempDir({ "main.agency": TRIVIAL });
     const entry = path.join(dir, "main.agency");
@@ -356,7 +550,7 @@ describe("manifest read path (incremental skip)", () => {
     parseCacheInternal.clear();
     const before = { ...parseCacheInternal.stats };
     const out = createBuildSession().compile({}, { entries: [entry], quiet: true });
-    expect(out).toBe(path.join(dir, "main.js"));
+    expect(outputOf(out)).toBe(path.join(dir, "main.js"));
     expect(fs.statSync(path.join(dir, "main.js")).mtimeMs).toBe(stamped);
     expect(parseCacheInternal.stats.misses).toBe(before.misses);
     expect(parseCacheInternal.stats.hits).toBe(before.hits);
@@ -481,7 +675,7 @@ describe("review hardening (PR #468)", () => {
       {},
       { entries: [entry], quiet: true, outputFile: requested },
     );
-    expect(out).toBe(requested);
+    expect(outputOf(out)).toBe(requested);
     expect(fs.existsSync(requested)).toBe(true); // must exist — never a skipped phantom path
   });
 
@@ -489,7 +683,7 @@ describe("review hardening (PR #468)", () => {
     const dir = writeTempDir({ "main.agency": TRIVIAL });
     createBuildSession().compile({}, { entries: [dir], quiet: true });
     const out = createBuildSession().compile({}, { entries: [dir], quiet: true });
-    expect(out).toBeNull(); // matches the compile path directory contract
+    expect(outputOf(out)).toBeNull(); // matches the compile path directory contract
   });
 });
 
@@ -601,9 +795,11 @@ describe("symbol tables are built once per run", () => {
       return table;
     });
     // A write into the frozen table throws a TypeError, which fails the compile.
-    createBuildSession().compile(
-      { outDir },
-      { entries: [path.join(getStdlibDir(), "ui")], quiet: true, ts: true },
+    outputOf(
+      createBuildSession().compile(
+        { outDir },
+        { entries: [path.join(getStdlibDir(), "ui")], quiet: true, ts: true },
+      ),
     );
     expect(frozen).toBe(1);
   });

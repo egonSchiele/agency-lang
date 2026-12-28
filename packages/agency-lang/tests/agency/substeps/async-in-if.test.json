@@ -3,7 +3,7 @@
     {
       "nodeName": "main",
       "description": "Async calls inside if body use correct branch keys",
-      "input": "10",
+      "args": { "x": 10 },
       "expectedOutput": "[20,22]",
       "evaluationCriteria": [
         {
@@ -14,7 +14,7 @@
     {
       "nodeName": "main",
       "description": "Else branch returns default when condition is false",
-      "input": "3",
+      "args": { "x": 3 },
       "expectedOutput": "[0,0]",
       "evaluationCriteria": [
         {

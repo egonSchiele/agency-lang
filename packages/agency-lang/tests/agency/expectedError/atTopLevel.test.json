@@ -1,0 +1,3 @@
+{
+  "tests": [{ "nodeName": "main", "expectedError": "no config found" }]
+}

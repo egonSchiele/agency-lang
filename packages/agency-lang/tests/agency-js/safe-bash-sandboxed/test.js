@@ -24,7 +24,6 @@ function lookupAnswer(command, cwd) {
     "--is-bare-repository": answer(0, "false\n"),
     "--show-toplevel": answer(0, `${cwd}\n`),
     remote: answer(0, "origin\n"),
-    "core.hooksPath": answer(1, ""),
     "--git-common-dir": answer(0, ".git\n"),
   };
   return answers[command.args[command.args.length - 1]] ?? null;

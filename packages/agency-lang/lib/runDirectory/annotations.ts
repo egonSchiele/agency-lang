@@ -127,6 +127,13 @@ export type RunPayload = {
   agentName?: string;
 };
 
+/** True for a run made with `eval run --no-agent-statelog`: the harness wrote
+ *  its statelog, so LLM calls, tool calls, tokens, and cost are unknown, and
+ *  the zeros in the trace mean nothing. */
+export function ranWithoutAgentStatelog(run: Pick<RunPayload, "flags">): boolean {
+  return run.flags.agentStatelog === false;
+}
+
 export type RunReported = Pick<
   TraceDigest,
   "models" | "startedAtMs" | "durationMs" | "lastEventAt"

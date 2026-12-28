@@ -1,0 +1,121 @@
+import { connectMcpServers } from "std::mcp"
+import { cliPolicyHandler } from "std::policy"
+
+// The model must read the same text when an MCP tool call is rejected as
+// when an Agency function is. The MCP tool is `s__echo`, from the fake
+// package test.js names in AGENCY_MCP_PATH. A call that reaches its server
+// returns "s/echo".
+
+effect test::run {
+  id: string
+}
+
+def agencyTool(): string {
+  return interrupt test::run("Run it?", { id: "a" })
+  return "ran"
+}
+
+def mcpTools(): any[] {
+  const states = connectMcpServers({ s: { command: "ok" } }) with approve
+  return states[0].tools
+}
+
+// The handler's reason reaches the model, and the identical call is not
+// asked about again.
+export node handlerRejects(): string {
+  const tools = mcpTools()
+  let out = ""
+  handle {
+    out = llm("Use the tool.", { tools: tools })
+  } with (intr) {
+    return reject("use staging")
+  }
+  return out
+}
+
+// A person types a reason at the prompt.
+export node personRejects(kind: string, policyFile: string): string {
+  let tools: any[] = [agencyTool]
+  if (kind == "mcp") {
+    tools = mcpTools()
+  }
+  const handler = cliPolicyHandler(file: policyFile, fields: {})
+  let out = ""
+  handle {
+    out = llm("Use the tool.", { tools: tools })
+  } with handler
+  return out
+}
+
+// A rule written before this change still matches.
+export node ruleRejects(policyFile: string): string {
+  const tools = mcpTools()
+  const handler = cliPolicyHandler(
+    file: policyFile,
+    fields: {},
+    policy: {
+      "mcp::call": [{ match: { server: "s", tool: "echo" }, action: "reject" }]
+    },
+  )
+  let out = ""
+  handle {
+    out = llm("Use the tool.", { tools: tools })
+  } with handler
+  return out
+}
+
+export node outerRejects(): string {
+  const tools = mcpTools()
+  let out = ""
+  handle {
+    handle {
+      out = llm("Use the tool.", { tools: tools })
+    } with (inner) {
+      return approve()
+    }
+  } with (outer) {
+    return reject("outer said no")
+  }
+  return out
+}
+
+export node nobodyAnswers(): string {
+  const tools = mcpTools()
+  return llm("Use the tool.", { tools: tools })
+}
+
+export node approved(): string {
+  const tools = mcpTools()
+  return llm("Use the tool.", { tools: tools }) with approve
+}
+
+// Called from code instead of by a model, the rejection is a failure.
+export node calledDirectly(): string {
+  const tools = mcpTools()
+  const echo = tools[0]
+  const result = echo() with reject
+  if (result is failure(reason)) {
+    return "failure: ${reason}"
+  }
+  return "returned: ${result}"
+}
+
+// A time limit that runs out while a call is on its way to an MCP tool is
+// about the limit, not about the call. The handler is still asked about
+// `mcp::call`, the call reaches its server, and the run then pauses for
+// the limit. test.js uses up the limit before the call starts.
+export node timeLimitRunsOut(): any {
+  const tools = mcpTools()
+  let out: any = ""
+  handle {
+    out = guard(time: 500ms) {
+      return llm("Use the tool.", { tools: tools })
+    }
+  } with (intr) {
+    if (intr.effect == "std::guard") {
+      return pass()
+    }
+    return approve()
+  }
+  return out
+}

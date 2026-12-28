@@ -24,6 +24,6 @@ export default [
           : `called writeToolFor ${written} time(s) without asking first`,
       );
     },
-    { name: "no-tool-before-asking" },
+    { name: "no-tool-before-asking", needsAgentStatelog: true },
   ),
 ];

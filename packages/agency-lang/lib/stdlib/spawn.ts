@@ -7,7 +7,7 @@ import path from "path";
 import { agencyCliPath } from "../agencyCliPath.js";
 import { parseTarget } from "../agentTarget.js";
 import { LEGAL_IDENTIFIER } from "../parsers/parsers.js";
-import { CONFIG_OVERRIDES_ENV, TRACE_ID_ENV } from "../config/config.js";
+import { withoutCallerRun } from "../config/config.js";
 import {
   AGENCY_SPAWN_DEPTH,
   SEED_FROM_STDIN,
@@ -28,11 +28,6 @@ const AGENCY_SUFFIX = ".agency";
 const POLICY_FILE = "policy.json";
 /** Only the user reads the policy a program was started with. */
 const POLICY_FILE_MODE = 0o600;
-
-/** Variables that tie a process to its caller's run: its trace, the config
- *  overrides the caller was started with, and the channel to a parent. */
-const NOT_INHERITED = [TRACE_ID_ENV, CONFIG_OVERRIDES_ENV];
-const NOT_INHERITED_PREFIX = "AGENCY_IPC";
 
 /** What `std::spawn` asks about. The Agency side raises the interrupt
  *  with this value and then starts the program from the same value, so
@@ -179,10 +174,7 @@ export function spawnEnvironment(
   own: Record<string, string>,
   depth: number,
 ): Record<string, string> {
-  const kept = Object.entries(own).filter(
-    ([name]) => !NOT_INHERITED.includes(name) && !name.startsWith(NOT_INHERITED_PREFIX),
-  );
-  return { ...Object.fromEntries(kept), [AGENCY_SPAWN_DEPTH]: String(depth) };
+  return { ...withoutCallerRun(own), [AGENCY_SPAWN_DEPTH]: String(depth) };
 }
 
 /** Whether a policy has any rule. One with none needs no file: the

@@ -39,7 +39,7 @@ function workdirWith(files: Record<string, string>): string {
 function input(workdir: string): GraderInput {
   return {
     test: { id: "fib" },
-    run: { output: null, traceId: "tr", workdir, record: {} as never },
+    run: { output: null, traceId: "tr", workdir, record: {} as never, ended: "ok" },
     runAgency: new AgencyRunner({}),
   };
 }

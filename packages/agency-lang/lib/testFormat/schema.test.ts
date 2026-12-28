@@ -4,6 +4,7 @@ import * as path from "path";
 import {
   caseArgs,
   caseArgsText,
+  expectedResult,
   parseTestFileSandbox,
   parseTestFileFull,
   parseTestFileEvalHarness,
@@ -329,6 +330,79 @@ describe("parseTestFileFull", () => {
       expect(() => caseWith({ input })).toThrow(/input must be JSON values.*use args/);
     },
   );
+
+  test("expectedError takes the place of expectedOutput and evaluationCriteria", () => {
+    const none = { expectedOutput: undefined, evaluationCriteria: undefined };
+    expect(expectedResult(caseWith({ ...none, expectedError: "too big" }))).toEqual({
+      kind: "error",
+      error: "too big",
+    });
+    expect(expectedResult(caseWith({}))).toEqual({
+      kind: "output",
+      output: "1",
+      criteria: [{ type: "exact" }],
+    });
+    expect(() => caseWith(none)).toThrow(
+      /expectedOutput: required, unless.*evaluationCriteria: required, unless/,
+    );
+    expect(() => caseWith({ expectedError: "too big" })).toThrow(
+      /expectedOutput: cannot be combined with expectedError/,
+    );
+    expect(() => caseWith({ evaluationCriteria: undefined, expectedError: "x" })).toThrow(
+      /expectedOutput: cannot be combined/,
+    );
+  });
+
+  test("an empty expected error is refused, because it would match any failure", () => {
+    const none = { expectedOutput: undefined, evaluationCriteria: undefined };
+    expect(() => caseWith({ ...none, expectedError: "" })).toThrow(/must not be empty/);
+    expect(() =>
+      parseTestFileFull(JSON.stringify({ expectedCompileError: "" }), "x.test.json"),
+    ).toThrow(/expectedCompileError must not be empty/);
+  });
+
+  test("testFile() and eval harnesses refuse expectedError by name", () => {
+    const text = JSON.stringify({ tests: [{ nodeName: "n", expectedError: "x" }] });
+    // The whole message. The case has no expectedOutput, which is not the problem.
+    expect(() => parseTestFileSandbox(text, "x.test.json")).toThrow(
+      /^x\.test\.json: test 1 \(n\): expectedError is not supported in sandboxed test files$/,
+    );
+    expect(() => parseTestFileEvalHarness(text, "x.test.json", "x.agency")).toThrow(
+      /expectedError is not allowed in an eval harness/,
+    );
+  });
+
+  test("a tool.test.json written by std::toolbox means the same to both runners", () => {
+    const text = JSON.stringify({
+      sourceFile: "tool.agency",
+      tests: [
+        {
+          nodeName: "main",
+          args: { request: { city: "Oslo" } },
+          expectedOutput: "1",
+          evaluationCriteria: [{ type: "exact" }],
+        },
+      ],
+    });
+    const full = parseTestFileFull(text, "tool.test.json").tests![0];
+    const sandboxed = parseTestFileSandbox(text, "tool.test.json").cases[0];
+    expect(caseArgs(full)).toEqual({ request: { city: "Oslo" } });
+    expect(sandboxed.args).toEqual(caseArgs(full));
+  });
+
+  test("an argument named __proto__ is refused, not dropped", () => {
+    const text = `{"tests":[{"nodeName":"n","args":{"__proto__":1,"a":2},"expectedError":"x"}]}`;
+    expect(() => parseTestFileFull(text, "x.test.json")).toThrow(
+      /tests\.0\.args: an argument cannot be named "__proto__"/,
+    );
+    const sandboxed = text.replace(
+      `"expectedError":"x"`,
+      `"expectedOutput":"1","evaluationCriteria":[{"type":"exact"}]`,
+    );
+    expect(() => parseTestFileSandbox(sandboxed, "x.test.json")).toThrow(
+      /tests\.0\.args: an argument cannot be named "__proto__"/,
+    );
+  });
 
   test("a case with both args and input is refused", () => {
     expect(() => caseWith({ args: {}, input: "" })).toThrow(/args or input, not both/);

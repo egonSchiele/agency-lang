@@ -104,7 +104,11 @@ The agent needs `@agency-lang/mcp` 0.0.7 or newer. `mcpPackageProblem()` returns
 ## Interrupts
 
 - Connecting to a server, or starting a login to one, raises `mcp::connect`. `openUrl` raises `std::openUrl`, and `logoutMcpServer` raises `mcp::logout`. The session's policy answers all three like any other interrupt, or the person is asked: each is raised during a turn, in the session run, or during a slash command, under the shell run's handler. Nothing raises at startup.
-- Each MCP tool call raises `mcp::call`, because `std::mcp` gates every tool it hands out.
+- Each MCP tool call raises `mcp::call` before it reaches its server, because `std::mcp` wraps every tool it hands out (`callToolWithInterrupt` in `lib/stdlib/mcpCallInterrupt.ts`). Every handler is asked, and only an approval sends the call to the server.
+- The raise asks the handlers directly (`interruptWithHandlers`) and has no step of its own. A step can stop for other reasons, a time limit that ran out or a debugger stop, and each of those is an interrupt too. With no step, the only interrupt that can come back is the `mcp::call` itself, so neither of the others is taken for a call nobody answered. A time limit that runs out during the call is noticed at the next step after it.
+- A rejected MCP call gives the same failure as a rejected Agency function, marked `rejected`. The model reads the reason, an identical retry is refused, and rejections in a row remove the tool (`docs/dev/agents/tool-loop-guards.md`, "Rejected calls"). Agency code that calls the tool directly gets that failure too.
+- An MCP call that no handler answers is refused. An Agency function would pause the run for a person there. An MCP tool cannot, because a checkpoint does not restore it (issue #1730), so the call could not run after the answer. The model reads `Nobody approved "mcp::call", and this call cannot pause to ask.`, and the log records the interrupt as rejected.
+- The same refusal happens in the REPL of `agency agent` when no policy rule decides `mcp::call`. While a line runs, the handler leaves an undecided interrupt unanswered so the run can pause and save a checkpoint (`deferUndecided`, `docs/dev/agents/approval-policies.md`). An MCP call cannot pause, so it is refused and the person is not asked (issue #1741). A rule that approves `mcp::call`, such as `--approve mcp::call`, lets the calls through.
 - Finishing and cancelling a login raise nothing. A login only finishes when a person completes it in their browser.
 - A tool call on a server with no connection never reconnects it. This happens when the model still holds a tool from earlier in the same turn, after a log out or a disconnect. The call fails with `MCP server "<name>" needs a new login.` when the record says so, and otherwise with `MCP server "<name>" is not connected. Reconnect it first.` A reconnect there would read the stored config, which `configureMcpServers` can replace without asking, so it could start a command nobody approved (`docs/dev/security/roadmap.md`, A4). Servers that only `mcp()` and `mcpRaw()` touched still reconnect, as they did in 0.0.5.
 - Nothing here is saved in a checkpoint. Server states and the stored config live in the package, and handlers are not skipped on any path, since no step here resumes from a checkpoint.
@@ -118,7 +122,8 @@ The agent needs `@agency-lang/mcp` 0.0.7 or newer. `mcpPackageProblem()` returns
 | `packages/mcp/src/oauthConnector.ts` | Connect, the two-step login, and the fetch that records a rejected refresh token. |
 | `packages/mcp/src/callbackServer.ts` | The local page the browser returns to, its timeout, and cancel. |
 | `packages/mcp/src/mcp.ts` | The 0.0.6 exports. |
-| `lib/stdlib/mcp.ts`, `stdlib/mcp.agency` | The `std::mcp` functions, the gating of tools, the version check, `mcp::connect`, and `mcp::logout`. |
+| `lib/stdlib/mcp.ts`, `stdlib/mcp.agency` | The `std::mcp` functions, the version check, `mcp::connect`, and `mcp::logout`. |
+| `lib/stdlib/mcpCallInterrupt.ts` | `callToolWithInterrupt`: raises `mcp::call` before each tool call, and turns a rejection into a failure. |
 | `lib/stdlib/mcpVersion.ts` | The minimum package version. |
 | `lib/runtime/mcpTool.ts` | `mcpToolToAgencyFunction`: one MCP tool as an Agency function. The package imports it from here. |
 | `lib/agents/agency-agent/lib/mcp.agency` | Startup and `getMcpTools`. |

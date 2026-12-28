@@ -107,7 +107,7 @@ export function buildRunRowFromDirectory(snapshot: RunDirectorySnapshot, source:
       score: summary.latestScore,
       gatesPassed: summary.gatesPassed,
       status: summary.ended === "ok" ? "ok" : "failed",
-      costUsd: summary.costUsd,
+      costUsd: summary.usageUnknown === true ? null : summary.costUsd,
       durationMs: summary.durationMs,
       startedAtMs: summary.startedAtMs,
       models: namesOf(summary.models),

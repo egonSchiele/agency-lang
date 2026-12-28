@@ -407,6 +407,7 @@ enabled, disabled, and tested as a unit, and makes it cheap to add a new one.
 | `toolBlockBinding.ts` | `checkToolBlockBindings` | At each `llm(...)` with a known tools array, require every function-typed parameter to be bound. |
 | `validateStaticInit.ts` | `validateStaticInit` | Validate static initializers and `static <bare>` statements. |
 | `paramRedeclaration.ts` | `checkParameterRedeclarations` | A `let`/`const` may not reuse a parameter name (AG4012). Codegen keeps parameters and locals in different slots and resolves later reads to the parameter, so the redeclare would be invisible. |
+| `loopVariableChecks.ts` | `loopVariableRefusals` | A `for` loop's variable may not be assigned (AG4005) or declared again (AG4015) inside its loop. The compile path calls it too, so it applies when the checker is off. |
 | `valueArgReferences.ts` | `checkValueArgReferences` | A value argument to a value-parameterized type must be a literal, a `static const`, an import, or a value parameter of the enclosing alias (AG7007). The generated validator is module-level JavaScript, and a plain top-level variable, a parameter, or a local is not an identifier there. Walks every type-bearing AST position with the checker's scopes; a name that resolves to nothing is reported through the undefined-variable severity. |
 
 ### Import errors that are not diagnostics

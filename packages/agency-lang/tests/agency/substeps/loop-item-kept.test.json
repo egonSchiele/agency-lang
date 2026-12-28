@@ -176,6 +176,99 @@
           "expectedMessage": "b2?"
         }
       ]
+    },
+    {
+      "nodeName": "setFieldBeforeAndAfter",
+      "description": "Fields set before and after a pause both reach the list",
+      "input": "",
+      "expectedOutput": "[{\"started\":true,\"done\":true},{\"started\":true,\"done\":true}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "sure?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "sure?"
+        }
+      ]
+    },
+    {
+      "nodeName": "setFieldToAnswer",
+      "description": "A field of the item can be set to an interrupt's answer",
+      "input": "",
+      "expectedOutput": "[{\"v\":\"blue\"}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "blue",
+          "expectedMessage": "value?"
+        }
+      ]
+    },
+    {
+      "nodeName": "setFieldFromPausedCall",
+      "description": "A field of the item can be set from a call that pauses",
+      "input": "",
+      "expectedOutput": "[{\"v\":\"named a\"},{\"v\":\"named b\"}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "name a?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "name b?"
+        }
+      ]
+    },
+    {
+      "nodeName": "setFieldFromPausedLlm",
+      "description": "A field of the item can be set from an llm() call whose tool pauses",
+      "input": "",
+      "expectedOutput": "[{\"v\":\"finished\"}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "toolCalls": [
+            {
+              "name": "askThenName",
+              "args": {
+                "name": "z"
+              }
+            }
+          ]
+        },
+        {
+          "return": "finished"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "name z?"
+        }
+      ]
     }
   ]
 }

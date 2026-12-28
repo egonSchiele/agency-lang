@@ -43,6 +43,21 @@ export type Operator =
   | "|>"
   | "catch";
 
+/** Operators that mutate their left operand. Compound assigns (`+=` etc.)
+ *  and postfix `++`/`--` all desugar to writes back to the left side, so a
+ *  target that cannot be reassigned cannot be their left side either. */
+export const MUTATING_OPERATORS: Operator[] = [
+  "+=",
+  "-=",
+  "*=",
+  "/=",
+  "&&=",
+  "||=",
+  "??=",
+  "++",
+  "--",
+];
+
 export const PRECEDENCE: Record<string, number> = {
   "|>": -1,
   catch: 0,

@@ -60,6 +60,7 @@ import { parseDurationMs } from "@/duration.js";
 import { BinOpArgument, BinOpExpression, Operator, PRECEDENCE, PREFIX_OPS } from "@/types/binop.js";
 import { MessageThread } from "@/types/messageThread.js";
 import { walkNodes } from "@/utils/node.js";
+import { blockOwnsName, loopVarNames } from "@/utils/loopVariables.js";
 import { isAsyncFlagged } from "@/types/asyncCall.js";
 import { AccessChainElement, ValueAccess } from "../types/access.js";
 import { AgencyArray, AgencyObject, AgencyObjectKV } from "../types/dataStructures.js";
@@ -174,7 +175,7 @@ import {
   type CompiledScopeFinalize,
 } from "./typescriptBuilder/finalizeCodegen.js";
 import { PipeChainEmitter } from "./typescriptBuilder/pipeChainEmitter.js";
-import { AssignmentEmitter } from "./typescriptBuilder/assignmentEmitter.js";
+import { AssignmentEmitter, type AssignmentTarget } from "./typescriptBuilder/assignmentEmitter.js";
 import {
   assembleSections,
   displayModuleId,
@@ -183,6 +184,12 @@ import {
 import { resolveNamedArgs } from "./typescriptBuilder/namedArgsResolver.js";
 
 const DEFAULT_PROMPT_NAME = "__promptVar";
+
+/** Where the reply of an `llm()` call goes when the program assigns it to
+ *  nothing, as in `return llm("hi")`. */
+function promptTarget(scope: ScopeType): AssignmentTarget {
+  return { scope, variableName: DEFAULT_PROMPT_NAME };
+}
 
 /** Maps Agency compound-assignment operators to their underlying binary
  *  operator. Used to lower `foo <op>= rhs` into a get/set pair when `foo`
@@ -317,6 +324,8 @@ export class TypeScriptBuilder {
   private isInsideGraphNode: boolean = false;
 
   // Threading & control flow
+  /** The names that mean a `for` loop's variable at the point being
+   *  compiled. Read it through `isLoopVar`. */
   private loopVars: string[] = [];
   private insideHandlerBody: boolean = false;
   // Handler bodies emit all their statements into a single arrow-function
@@ -339,11 +348,11 @@ export class TypeScriptBuilder {
   // expression-match regions, every one of which routes through
   // `processMatchExpressionPlain` in a handler, and (b) the builder never
   // switches OUT of plain mode within the IIFE — it does not reset
-  // `insideHandlerBody` anywhere except at block boundaries, where `stepped()`
-  // resets THIS flag too. Both flags must always be reset together — otherwise
-  // a stepped match inside a block in a plain arm would emit a bare `return`
-  // inside a step callback (value discarded, `_matchExit` never set: a silent
-  // wrong answer).
+  // `insideHandlerBody` anywhere except at block boundaries, where
+  // `compileBlockBody()` resets THIS flag too. Both flags must always be
+  // reset together — otherwise a stepped match inside a block in a plain arm
+  // would emit a bare `return` inside a step callback (value discarded,
+  // `_matchExit` never set: a silent wrong answer).
   private insidePlainMatchExpr: boolean = false;
 
   private _sourceMapBuilder: SourceMapBuilder = new SourceMapBuilder();
@@ -425,6 +434,7 @@ export class TypeScriptBuilder {
       buildCallDescriptor: (call) => this.buildCallDescriptor(call),
       buildStateConfig: () => this.buildStateConfig(),
       resolveBlockFrameVar: (blockDepth: number) => this.scopes.blockFrameVar(blockDepth),
+      isLoopVar: (name: string) => this.isLoopVar(name),
     });
     this.finalize = new FinalizeCodegen(this.scopes, moduleId, (body, stepBase) =>
       this.processBodyAsParts(body, stepBase),
@@ -1160,7 +1170,7 @@ export class TypeScriptBuilder {
         // reads the undefaulted local while the default lands in the stack
         // slot. See issue #453.
         const isBuiltinVar = BUILTIN_VARIABLES.includes(literal.value) && importedOrUnknownScope;
-        const isLoopVar = this.loopVars.includes(literal.value);
+        const isLoopVar = this.isLoopVar(literal.value);
         if (importedOrUnknownScope || isBuiltinVar || isLoopVar) {
           // Agency imports may resolve to a `static const` in the source
           // module, whose value is `__UNINIT_STATIC` until its initializer
@@ -1476,7 +1486,7 @@ export class TypeScriptBuilder {
       return this.processNode(node.call as AgencyNode);
     }
     return ts.statements([
-      this.processLlmCall(DEFAULT_PROMPT_NAME, undefined, node.call, "local", "return"),
+      this.processLlmCall(promptTarget("local"), undefined, node.call, "return"),
       ts.return(ts.scopedVar(DEFAULT_PROMPT_NAME, "local", this.moduleId)),
     ]);
   }
@@ -1646,14 +1656,21 @@ export class TypeScriptBuilder {
     });
   }
 
+  /** True when `name` means a `for` loop's variable here. The generated loop
+   *  body gets the variable as a JavaScript parameter, so reads and writes
+   *  both use the bare name and not a slot on the frame. */
+  private isLoopVar(name: string): boolean {
+    return this.loopVars.includes(name);
+  }
+
   private processForLoopWithSteps(node: ForLoop): TsNode {
     const id = this.steps.currentId();
 
-    // Register loop variables so they bypass scope resolution
-    this.loopVars.push(node.itemVar as string);
-    if (node.indexVar) {
-      this.loopVars.push(node.indexVar);
-    }
+    // Register loop variables so they bypass scope resolution. The list from
+    // before the loop is put back after it, so an inner loop that uses an
+    // outer loop's name does not remove the outer loop's entry.
+    const outerLoopVars = this.loopVars;
+    this.loopVars = [...outerLoopVars, ...loopVarNames(node)];
 
     const subKey = this.steps.joined();
 
@@ -1661,8 +1678,7 @@ export class TypeScriptBuilder {
     const bodyNodes = this.processBodyAsParts(node.body);
     this.steps.popLoop();
 
-    // Unregister loop variables
-    this.loopVars = this.loopVars.filter((v) => v !== node.itemVar && v !== node.indexVar);
+    this.loopVars = outerLoopVars;
 
     // For range form, build an array expression: Array.from({length: end - start}, (_, i) => i + start)
     // Actually, the Runner's loop() takes an array of items. For range loops,
@@ -1947,17 +1963,24 @@ export class TypeScriptBuilder {
    * must be `runner.halt(...)`, not the handler's plain `return` (which would
    * exit a step callback and drop the value). Resets both plain-mode flags
    * for the duration of `compile` and restores them after.
+   *
+   * The names the block owns are left out of the loop variables for the same
+   * time. In `for (x in rows) { map(ys) as y { let x = 1 } }`, `x` inside the
+   * `map` block is the block's own variable.
    */
-  private stepped<T>(compile: () => T): T {
+  private compileBlockBody<T>(block: BlockArgument, compile: () => T): T {
     const prevHandler = this.insideHandlerBody;
     const prevMatch = this.insidePlainMatchExpr;
+    const prevLoopVars = this.loopVars;
     this.insideHandlerBody = false;
     this.insidePlainMatchExpr = false;
+    this.loopVars = prevLoopVars.filter((name) => !blockOwnsName(block, name));
     try {
       return compile();
     } finally {
       this.insideHandlerBody = prevHandler;
       this.insidePlainMatchExpr = prevMatch;
+      this.loopVars = prevLoopVars;
     }
   }
 
@@ -1994,7 +2017,7 @@ export class TypeScriptBuilder {
       declaredYieldType: block.declaredYieldType,
     });
     this._sourceMapBuilder.enterBlockScope(this.moduleId, blockName, this.steps.snapshot().length);
-    const compiledFinalize = this.stepped(() =>
+    const compiledFinalize = this.compileBlockBody(block, () =>
       this.finalize.compileScope({
         body: block.body,
         scopeName: blockName,
@@ -2055,7 +2078,7 @@ export class TypeScriptBuilder {
     const parentScopeName = this.scopes.currentName();
     this.scopes.push({ type: "block", blockName });
     this._sourceMapBuilder.enterBlockScope(this.moduleId, blockName, this.steps.snapshot().length);
-    const compiledFinalize = this.stepped(() =>
+    const compiledFinalize = this.compileBlockBody(block, () =>
       this.finalize.compileScope({
         body: block.body,
         scopeName: blockName,
@@ -2993,7 +3016,7 @@ export class TypeScriptBuilder {
 
     if (node.functionName === "llm") {
       // Standalone llm() call (not assigned to variable)
-      return this.processLlmCall(DEFAULT_PROMPT_NAME, this.scopes.returnType(), node, "local");
+      return this.processLlmCall(promptTarget("local"), this.scopes.returnType(), node);
     }
 
     if (this.names.isGraphNode(node.functionName)) {
@@ -3269,7 +3292,7 @@ export class TypeScriptBuilder {
     this.steps.enterForkBlock();
     this.scopes.push({ type: "block", blockName });
     this._sourceMapBuilder.enterBlockScope(this.moduleId, blockName, this.steps.snapshot().length);
-    const bodyParts = this.stepped(() => this.processBodyAsParts(block.body));
+    const bodyParts = this.compileBlockBody(block, () => this.processBodyAsParts(block.body));
     this._sourceMapBuilder.exitBlockScope();
     this.scopes.pop();
     this.steps.exitForkBlock();
@@ -3652,10 +3675,9 @@ export class TypeScriptBuilder {
       // back to a string-typed structured-output schema.
       if (node.value.type === "functionCall" && node.value.functionName === "llm") {
         const llmNode = this.processLlmCall(
-          DEFAULT_PROMPT_NAME,
+          promptTarget("block"),
           this.scopes.returnType(),
           node.value,
-          "block",
         );
         return ts.statements([llmNode, ts.runnerHalt(ts.self(DEFAULT_PROMPT_NAME))]);
       }
@@ -3672,10 +3694,9 @@ export class TypeScriptBuilder {
       }
       if (node.value.type === "functionCall" && node.value.functionName === "llm") {
         const llmNode = this.processLlmCall(
-          DEFAULT_PROMPT_NAME,
+          promptTarget("local"),
           this.scopes.returnType(),
           node.value,
-          "local",
         );
         return ts.statements([
           llmNode,
@@ -3693,10 +3714,9 @@ export class TypeScriptBuilder {
       return this.processInterruptStatement(node.value as InterruptStatement);
     } else if (node.value.type === "functionCall" && node.value.functionName === "llm") {
       const llmNode = this.processLlmCall(
-        DEFAULT_PROMPT_NAME,
+        promptTarget("local"),
         this.scopes.returnType(),
         node.value,
-        "local",
       );
       return ts.statements([
         llmNode,
@@ -3863,7 +3883,7 @@ export class TypeScriptBuilder {
     }
 
     if (value.type === "functionCall" && value.functionName === "llm") {
-      return this.processLlmCall(variableName, typeHint, value, node.scope!);
+      return this.processLlmCall(node, typeHint, value);
     } else if (this.isInterruptExpression(value)) {
       const { effect, messageExpr, dataExpr } = this.extractInterruptFields(
         value as InterruptStatement,
@@ -3957,10 +3977,10 @@ export class TypeScriptBuilder {
    * response format from type hints, and tools from config object.
    */
   private processLlmCall(
-    variableName: string,
+    // Where the reply goes.
+    target: AssignmentTarget,
     variableType: VariableType | undefined,
     node: FunctionCall,
-    scope: ScopeType,
     // What the generated code does when the call paused on an interrupt:
     // halt the scope here, or return the interrupts to the function that
     // wraps the call (see triedCallBody).
@@ -4064,12 +4084,21 @@ export class TypeScriptBuilder {
       .call([ts.runtime.run, ts.obj(runPromptEntries)])
       .done();
 
-    const varRef = ts.scopedVar(variableName, scope, this.moduleId);
+    const { scope, variableName, accessChain, blockDepth = 0 } = target;
+    const varRef = this.assigns.lhs(scope!, variableName, accessChain, blockDepth);
     const stmts: TsNode[] = [
       ts.assign(this.removedToolsSlot(), ts.binOp(this.removedToolsSlot(), "||", ts.arr([]))),
     ];
 
-    stmts.push(ts.assign(varRef, ts.await(runPromptCall)));
+    stmts.push(
+      this.assigns.scopedAssign(
+        scope!,
+        variableName,
+        ts.await(runPromptCall),
+        accessChain,
+        blockDepth,
+      ),
+    );
     if (this.insideHandlerBody) {
       stmts.push(
         ts.if(

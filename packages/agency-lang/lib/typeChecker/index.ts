@@ -30,6 +30,7 @@ import { checkUnwraps } from "./unwrapChecks.js";
 import { asyncRefusals } from "./asyncChecks.js";
 import { docStringRefusals, nodeDocStringErrors } from "./docStringConstants.js";
 import { gotoRefusals } from "./gotoChecks.js";
+import { loopVariableRefusals } from "./loopVariableChecks.js";
 import { buildFlowGraphs } from "./flowBuilder.js";
 import { checkScopes } from "./checker.js";
 import { isAssignable as _isAssignable } from "./assignability.js";
@@ -425,6 +426,9 @@ export class TypeChecker {
     ctx.errors.push(...asyncRefusals(ctx.programNodes));
     // A `goto` inside a block (AG1036). Tree-only too.
     ctx.errors.push(...gotoRefusals(ctx.programNodes));
+    // A `for` loop's variable is not assigned or declared again in its loop
+    // (AG4005, AG4015). Tree-only too.
+    ctx.errors.push(...loopVariableRefusals(ctx.programNodes));
 
     // Defaulted parameters must come last (positional binding makes a
     // required-after-defaulted parameter silently unfillable).

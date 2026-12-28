@@ -1,9 +1,15 @@
-import type { AgencyNode, ScopeType } from "../../types.js";
+import type { AgencyNode, Assignment, ScopeType } from "../../types.js";
 import { UNWRAP_REACHED_CODEGEN } from "../../types/access.js";
 import type { AccessChainElement } from "../../types/access.js";
 import type { FunctionCall } from "../../types/function.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { $, ts } from "../../ir/builders.js";
+
+/** What an assignment writes to: `x`, or a field such as `task.summary`. */
+export type AssignmentTarget = Pick<
+  Assignment,
+  "scope" | "variableName" | "accessChain" | "blockDepth"
+>;
 
 /**
  * Callbacks AssignmentEmitter needs from the parent TypeScriptBuilder.
@@ -20,6 +26,8 @@ export type AssignmentEmitterDeps = {
   /** Resolve a relative block depth to the owning block's frame binding
    *  (`__bframe_<blockName>`), or undefined for the current block. */
   resolveBlockFrameVar: (blockDepth: number) => string | undefined;
+  /** True when the name means a `for` loop's variable at this point. */
+  isLoopVar: (name: string) => boolean;
 };
 
 /**
@@ -71,13 +79,18 @@ export class AssignmentEmitter {
     return ts.assign(this.lhs(scope, varName, accessChain, blockDepth), value);
   }
 
-  /** Build the assignment target node (no value) for `scope.varName.chain`. */
+  /** Build the assignment target node (no value) for `scope.varName.chain`.
+   *  A `for` loop's variable is a JavaScript parameter of the loop body, so
+   *  it has no slot on a frame and its base is the bare name. */
   lhs(
     scope: ScopeType,
     variableName: string,
     chain?: AccessChainElement[],
     blockDepth = 0,
   ): TsNode {
+    if (this.deps.isLoopVar(variableName)) {
+      return this.accessChain(ts.id(variableName), chain);
+    }
     const blockFrameVar =
       scope === "block" || scope === "blockArgs"
         ? this.deps.resolveBlockFrameVar(blockDepth)

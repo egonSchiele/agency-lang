@@ -515,6 +515,8 @@ effect app::shell { command: string }
 
   reassignToConst: `A \`const\` binding is fixed after its initial value: it cannot be reassigned. This assignment targets a name that was declared \`const\`.
 
+A \`for\` loop's variable cannot be reassigned inside its loop either: \`for (n in xs) { n += 10 }\` is refused, whether or not the type checker is on. Declare a new variable for the changed value: \`const changed = n + 10\`. Setting a field of the item, as in \`task.done = true\`, is allowed.
+
 **How to fix:** declare it with \`let\` if it needs to change, or assign to a different variable.
 
 \`\`\`agency
@@ -549,6 +551,20 @@ This check reads what the source spells. It is not a security boundary: a proper
   parameterRedeclared: `A \`let\` or \`const\` inside a function or node body reuses the name of one of its parameters. Parameters and locals live in different slots at runtime, and a read after the redeclare still resolves to the parameter slot, so the new value would silently never be seen.
 
 Assign to the parameter instead (\`u = { tag: "b", n: 1 }\`), or give the local a different name.`,
+  loopVariableRedeclared: `A \`let\` or \`const\` inside a \`for\` loop reuses the name of the loop's variable. Every read of that name in the loop gets the loop's item, so the new value would never be seen.
+
+\`\`\`agency
+for (n in [1, 2]) {
+  let n = 99          // AG4015
+  const changed = 99  // use another name
+}
+\`\`\`
+
+A name that a destructuring pattern or a \`match\` arm binds counts as a declaration too. A block inside the loop, such as \`map(xs) as x { ... }\`, has its own variables, so it may declare the name again.
+
+This check runs whether or not the type checker is on.
+
+**How to fix:** give the new variable a different name.`,
   undefinedVariable: `The type checker walks every scope — nodes, function bodies, blocks — and resolves each name to a declaration. This error means a name was used with no \`let\`, \`const\`, parameter, or import that introduces it in reach.
 
 **How to fix:** declare it before use (\`let x = …\` / \`const x = …\`), fix a typo in the name, or import it if it lives in another module. Agency has no implicit variables: a bare assignment like \`x = 5\` without a prior \`let\`/\`const\` is not a declaration.`,

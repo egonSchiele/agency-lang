@@ -52,6 +52,8 @@ A function was called that has no definition in scope and is not a built-in. The
 
 A `const` binding is fixed after its initial value: it cannot be reassigned. This assignment targets a name that was declared `const`.
 
+A `for` loop's variable cannot be reassigned inside its loop either: `for (n in xs) { n += 10 }` is refused, whether or not the type checker is on. Declare a new variable for the changed value: `const changed = n + 10`. Setting a field of the item, as in `task.done = true`, is allowed.
+
 **How to fix:** declare it with `let` if it needs to change, or assign to a different variable.
 
 ```agency
@@ -163,3 +165,24 @@ const make = total.constructor.constructor           // AG4014
 **How to fix:** write the code directly. To write code with code, use a splice (`$( ... )`) or a template, which run when the program is compiled. A function you define or import under the name `eval` or `Function` is not refused.
 
 This check reads what the source spells. It is not a security boundary: a property key built at run time gets past it. To run code you do not trust, use `--agency-only`.
+
+<a id="ag4015"></a>
+
+## AG4015 — Cannot declare '&#123;name&#125;' inside the `for` loop that has '&#123;name&#125;' as its variable. Reads after the declaration would still get the loop's item. Pick a different name.
+
+*Default severity: error.*
+
+A `let` or `const` inside a `for` loop reuses the name of the loop's variable. Every read of that name in the loop gets the loop's item, so the new value would never be seen.
+
+```agency
+for (n in [1, 2]) {
+  let n = 99          // AG4015
+  const changed = 99  // use another name
+}
+```
+
+A name that a destructuring pattern or a `match` arm binds counts as a declaration too. A block inside the loop, such as `map(xs) as x { ... }`, has its own variables, so it may declare the name again.
+
+This check runs whether or not the type checker is on.
+
+**How to fix:** give the new variable a different name.

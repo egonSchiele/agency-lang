@@ -5,3 +5,141 @@ node main() {
   }
   return sum
 }
+
+// Writes to a field, an index, and a slice of the item reach the list
+// (issue #1754).
+node setFieldAndIndex() {
+  let tasks = [{ done: false, tags: ["x"], marks: [1, 2, 3] }, { done: false, tags: ["z"], marks: [4, 5, 6] }]
+  for (task in tasks) {
+    task.done = true
+    task.tags[0] = "y"
+    task.marks[0:2] = [9]
+  }
+  return tasks
+}
+
+// The same with the two-variable form, for a list and for a record.
+node setWithTwoVariables() {
+  let rows = [[0], [0]]
+  for (row, i in rows) {
+    row[0] = i + 5
+  }
+  let boxes = { red: { v: "" }, blue: { v: "" } }
+  for (name, box in boxes) {
+    box.v = name
+  }
+  return { rows: rows, boxes: boxes }
+}
+
+node setFromBlock() {
+  let rows = [{ v: 0 }, { v: 0 }]
+  for (row in rows) {
+    map([1, 2]) as n {
+      row.v = row.v + n
+    }
+  }
+  return rows
+}
+
+// An outer variable shares the loop variable's name. The write goes to the
+// item, and the outer variable keeps its value.
+node outerVariableSameName() {
+  let row = { v: 0 }
+  let rows = [{ v: 1 }, { v: 2 }]
+  for (row in rows) {
+    row.v = 9
+  }
+  return { row: row, rows: rows }
+}
+
+def summarize(name: string): string {
+  return "sum ${name}"
+}
+
+node setFieldFromCall() {
+  let rows = [{ name: "a", s: "" }, { name: "b", s: "" }]
+  for (row in rows) {
+    row.s = summarize(row.name)
+  }
+  return rows
+}
+
+node setFieldFromLlm() {
+  let rows = [{ name: "a", s: "" }, { name: "b", s: "" }]
+  for (row in rows) {
+    row.s = llm("Summarize ${row.name}")
+  }
+  return rows
+}
+
+// A field set from llm() with no loop.
+node llmFieldWithoutLoop() {
+  let obj = { s: "", v: 1 }
+  obj.s = llm("hi")
+  return obj
+}
+
+// The field of a variable the enclosing block owns.
+node llmFieldFromNestedBlock() {
+  const out = map([1]) as n {
+    let obj = { s: "", v: n }
+    map([1]) as m {
+      obj.s = llm("hi")
+    }
+    return obj
+  }
+  return out
+}
+
+// The inner loop uses the same name. After it, the name is the outer
+// loop's item again.
+node writeAfterNestedLoop() {
+  let outers = [{ v: 0 }, { v: 0 }]
+  let inners = [{ v: 1 }]
+  for (x in outers) {
+    for (x in inners) {
+      x.v = 7
+    }
+    x.v = 5
+  }
+  return { outers: outers, inners: inners }
+}
+
+// A block's own variable hides the loop's, for reads and for writes.
+node blockVariableSameName() {
+  let rows = [{ v: 0 }]
+  let seen: number[] = []
+  for (x in rows) {
+    map([1]) as q {
+      let x = { v: 50 }
+      x.v = 7
+      seen.push(x.v)
+    }
+    seen.push(x.v)
+  }
+  return { rows: rows, seen: seen }
+}
+
+// The same for a block's parameter, and for a comprehension's variable.
+node blockParamSameName() {
+  let rows = [{ v: 0 }]
+  let others = [{ v: 1 }]
+  let letters: string[] = []
+  for (x in rows) {
+    map(others) as x {
+      x.v = 7
+    }
+    letters = ["${x}${i}" for x, i in ["p", "q"]]
+  }
+  return { rows: rows, others: others, letters: letters }
+}
+
+let reply = ""
+let report = { summary: "", version: 1 }
+
+// llm() assigned to a module variable, and to a field of one.
+node llmModuleVariable() {
+  reply = llm("hi")
+  report.summary = llm("hi again")
+  return { reply: reply, report: report }
+}

@@ -1330,12 +1330,6 @@ export class Runner {
     const forkId = nanoid(12);
     const forkStartTime = performance.now();
     const forkSpanId = run.log.startSpan(mode === "all" ? "forkAll" : "race");
-    run.log.forkStart({
-      forkId,
-      mode,
-      branchCount: items.length,
-    });
-
     this.path.push(id);
     let result: any;
     // Capture winnerIndex inside the try block: it's stored under a key
@@ -1347,6 +1341,15 @@ export class Runner {
     // the current path. Safe to call only inside the try block.
     const readWinner = () => this.frame.locals[this.raceWinnerKey(id)] as number | undefined;
     try {
+      // This has to come after the push above, because the branch keys are
+      // built from `this.path`.
+      items = this.itemsOfBranches(id, items);
+      run.log.forkStart({
+        forkId,
+        mode,
+        branchCount: items.length,
+      });
+
       // Both runForkAll and runRace are now thin adapters over runBatch.
       // The race adapter internally handles "first run" vs. "resume only
       // the winner" via the persisted __race_winner_<id> key, so the
@@ -1376,6 +1379,13 @@ export class Runner {
 
       // Clean up branch state after successful completion
       this.frame.popBranches();
+    } catch (error) {
+      // `try fork(...)` in a loop reaches this fork again on the same frame.
+      // The next run must not find the branches of this one. A pause does not
+      // come through here: interrupts are returned, so a paused fork keeps
+      // its branches.
+      this.frame.popBranches();
+      throw error;
     } finally {
       this.path.pop();
       // Each branch ran inside its own AsyncLocalStorage span context, so
@@ -1398,6 +1408,19 @@ export class Runner {
     this.clearDebugFlag(id);
     this.setCounter(id + 1);
     return result;
+  }
+
+  /** The items to run branches for: one per saved branch when this fork is
+   *  being resumed, and `items` otherwise.
+   *
+   *  The program can change the list while the fork is running. A resume runs
+   *  the branches the fork started, so the length of the list no longer
+   *  matters. A branch past the end of the list is handed no item, and its
+   *  block keeps the item it paused with (`storeArguments`). */
+  private itemsOfBranches(id: number, items: any[]): any[] {
+    const positions = this.frame.savedBranchPositions(this.forkBranchKeyPrefix(id));
+    if (positions.length === 0) return items;
+    return Array.from({ length: Math.max(...positions) + 1 }, (_, position) => items[position]);
   }
 
   /** Run all branches in parallel (fork mode). Returns an array of values,
@@ -1607,7 +1630,11 @@ export class Runner {
   }
 
   private forkBranchKey(id: number, index: number): string {
-    return this.path.length === 0 ? `fork_${id}_${index}` : `fork_${this.key()}_${id}_${index}`;
+    return `${this.forkBranchKeyPrefix(id)}${index}`;
+  }
+
+  private forkBranchKeyPrefix(id: number): string {
+    return this.path.length === 0 ? `fork_${id}_` : `fork_${this.key()}_${id}_`;
   }
 
   private forkResultKey(id: number): string {

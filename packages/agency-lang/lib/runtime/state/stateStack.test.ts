@@ -231,6 +231,24 @@ describe("StateStack branches serialization", () => {
   });
 });
 
+describe("State.savedBranchPositions", () => {
+  it("lists the positions of the branches saved under one key prefix", () => {
+    const frame = new StateStack().getNewState();
+    frame.newBranch("fork_2_2_0");
+    frame.newBranch("fork_2_2_10");
+    // Other forks and a tool call on the same frame.
+    frame.newBranch("fork_2_2_1_3");
+    frame.newBranch("fork_12_2_2_4");
+    frame.newBranch("tool_5_call");
+
+    expect(frame.savedBranchPositions("fork_2_2_")).toEqual([0, 10]);
+  });
+
+  it("is empty for a frame that never had a branch", () => {
+    expect(makeFrame().savedBranchPositions("fork_2_2_")).toEqual([]);
+  });
+});
+
 describe("advanceDebugStep", () => {
   it("increments stack.step for a top-level stepPath", () => {
     const stack = new StateStack([makeFrame({ step: 3 })]);

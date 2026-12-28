@@ -1,0 +1,26 @@
+// Round one starts three branches: "a" and "b" ask a question, and "bad"
+// throws, so the fork fails and nobody is asked. Round two runs the same
+// fork over one item. It must start one branch and ask one question. If
+// round one's branches were still saved, round two would start three.
+def ask(item: string): string {
+  interrupt("write ${item}?")
+  return "did ${item}"
+}
+
+node main() {
+  let all = []
+  for (items in [["a", "b", "bad"], ["x"]]) {
+    const result = try fork(items) as item {
+      if (item == "bad") {
+        JSON.parse(item)
+      }
+      return ask(item)
+    }
+    if (isSuccess(result)) {
+      all.push(result.value)
+    } else {
+      all.push("failed")
+    }
+  }
+  return all
+}

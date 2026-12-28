@@ -1,0 +1,15 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "A handler around a fork rejects the raise of a branch past the end of the shortened list",
+      "input": "",
+      "expectedOutput": "{\"results\":[\"did a\",\"b: rejected\"],\"written\":[\"a\"]}",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [
+        { "action": "approve", "expectedMessage": "plan a?" },
+        { "action": "approve", "expectedMessage": "plan b?" }
+      ]
+    }
+  ]
+}

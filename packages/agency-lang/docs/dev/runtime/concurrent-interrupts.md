@@ -362,6 +362,28 @@ The mechanism: `BranchState.result` and `BranchState.interruptId` survive across
 
 This works for arbitrary cycle counts and any mix of completed/interrupted branches.
 
+### Which branches a resume runs
+
+```ts
+let list = ["a", "b"]
+const results = fork(list) as item {
+  if (item == "a") {
+    list.pop()
+  }
+  return ask(item)
+}
+```
+
+Both branches pause. By the time a person answers, the list has one item. The resume still runs two branches, because a resumed fork or race runs the branches it started.
+
+`Runner.fork` counts them from the saved branch keys: the highest saved position plus one (`itemsOfBranches`). It makes its own list of that length before it builds the children, so everything after that point sees the same count. Three cases follow:
+
+- **The list got shorter.** A branch past the end of the list is handed no item. Its block keeps the item it paused with, by the rule in `storeArguments.ts`.
+- **The list got longer.** The new items get no branch. The same program with a handler that approves never pauses, and it does not run branches for them either.
+- **A `race`.** The checkpoint holds only the winner's branch, so the count reaches as far as the winner. `runBatch` then runs the winner alone.
+
+The count is read from the frame, so a fork must never leave its branches behind when it is done. `Runner.fork` removes them when it returns its results and when it throws. The second case matters for `try fork(...)` in a loop, where the next round runs the same fork on the same frame. A paused fork returns its interrupts, so its branches stay.
+
 ---
 
 ## Race resume (folded into `runBatch`)
@@ -526,9 +548,10 @@ If you change anything in this area, make sure these still hold:
 ## Test locations
 
 - Fork basics, multi-interrupt, multi-cycle: `tests/agency/fork/` (top-level files like `fork-multi-cycle-interrupt`). Several interrupts surfaced and answered as one batch: `tests/agency-js/fork/fork-parallel-interrupts`.
-- Fork organised by category: `tests/agency/fork/{nested,multi-cycle,control-flow,handlers,llm-tools,race}/`.
+- Fork organised by category: `tests/agency/fork/{nested,multi-cycle,control-flow,handlers,llm-tools,race,changed-list}/`.
 - The deepest fork+tool composition: `tests/agency/fork/fork-llm-tool-nested.test.json` (the regression test for the slice-only capture fix).
 - Multi-tool batching: `tests/agency/fork/llm-tools/multi-tool-{all-interrupt,mixed}.test.json` and `tool-multi-cycle.test.json` in the same directory.
+- The list changes while the fork is paused, and a fork that runs again after a throw: `tests/agency/fork/changed-list/`.
 - Race + interrupt: `tests/agency/fork/race-interrupt.test.json`, `tests/agency/fork/race/race-{multi-cycle,reject-winner,with-fork-inside,mixed-completion}.test.json`.
 - TypeScript-side API: `tests/agency-js/interrupts/{interrupt-approve,interrupt-reject,interrupt-overrides,interrupt-batched-overrides,interrupt-respond-mismatch,interrupt-respond-by-data}/`.
 - Fork batching: `tests/agency-js/fork/{fork-parallel-interrupts,fork-nested-interrupts,fork-mixed-responses}/`.

@@ -1,0 +1,14 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "After a fork throws, the next run of the same fork over one item asks one question",
+      "input": "",
+      "expectedOutput": "[\"failed\",[\"did x\"]]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [
+        { "action": "approve", "expectedMessage": "write x?" }
+      ]
+    }
+  ]
+}

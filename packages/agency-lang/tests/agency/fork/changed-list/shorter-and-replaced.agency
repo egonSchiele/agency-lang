@@ -1,0 +1,18 @@
+// Branch "a" replaces the list with a shorter one while the fork is
+// running, and then both branches pause. The resume has to finish both
+// branches, each with the item it started with.
+def ask(item: string): string {
+  interrupt("write ${item}?")
+  return "did ${item}"
+}
+
+node main() {
+  let list = ["a", "b"]
+  const results = fork(list) as item {
+    if (item == "a") {
+      list = ["x"]
+    }
+    return ask(item)
+  }
+  return results
+}

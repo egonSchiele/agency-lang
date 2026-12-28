@@ -16,7 +16,7 @@ Test cases are defined in `.test.json` files with the following structure:
   "tests": [
     {
       "nodeName": "nodeName",
-      "input": "arguments as string",
+      "args": { "parameterName": "value" },
       "expectedOutput": "expected result as JSON string",
       "evaluationCriteria": [
         { "type": "exact" }
@@ -69,7 +69,7 @@ Create a test file `example.test.json`:
   "tests": [
     {
       "nodeName": "main",
-      "input": "\"delete database\"",
+      "args": { "action": "delete database" },
       "expectedOutput": "\"Operation completed: delete database\"",
       "evaluationCriteria": [{ "type": "exact" }],
       "interruptHandlers": [
@@ -81,7 +81,7 @@ Create a test file `example.test.json`:
     },
     {
       "nodeName": "main",
-      "input": "\"delete database\"",
+      "args": { "action": "delete database" },
       "expectedOutput": "\"rejected\"",
       "evaluationCriteria": [{ "type": "exact" }],
       "interruptHandlers": [

@@ -1,0 +1,56 @@
+// Runs that fail inside the node, for `expectedError` in a .test.json.
+import { boom, quit } from "./errors.mjs"
+
+effect test::ask { }
+
+def ask(): string {
+  interrupt test::ask("May I?", {})
+  return "yes"
+}
+
+def ready(): boolean {
+  return true
+}
+
+def confirmed(value: boolean): boolean {
+  interrupt test::ask("May I?", {})
+  return value
+}
+
+node throws(message: string) {
+  return boom(message)
+}
+
+node fails() {
+  return failure("times must be positive")
+}
+
+node asks() {
+  return ask()
+}
+
+node wraps() {
+  const answer: any = ask() with reject
+  if (isFailure(answer)) {
+    return failure("could not ask: ${answer.error}")
+  }
+  return answer
+}
+
+node runsOutOfTime() {
+  return guard(time: 50ms) as {
+    sleep(5s)
+    return 1
+  }
+}
+
+node quits() {
+  return quit("stopped by hand")
+}
+
+// A call inside `&&` is not lifted into its own statement, so a pause in it
+// cannot be resumed. The runtime has to notice and stop.
+node pausesInsideAnd() {
+  const isReady = true
+  return isReady && confirmed(ready())
+}

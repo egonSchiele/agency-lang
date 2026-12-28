@@ -3,7 +3,7 @@
     {
       "nodeName": "main",
       "description": "Interrupt inside nested if resumes both inner and outer correctly",
-      "input": "10, 5",
+      "args": { "x": 10, "y": 5 },
       "expectedOutput": "[\"start\",\"outer\",\"inner\",\"confirmed inner\",\"done\"]",
       "evaluationCriteria": [
         {

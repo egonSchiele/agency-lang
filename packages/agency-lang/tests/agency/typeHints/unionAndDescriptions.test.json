@@ -2,7 +2,7 @@
   "tests": [
     {
       "nodeName": "analyzeSentiment",
-      "input": "\"I am so happy and excited today!\"",
+      "args": { "text": "I am so happy and excited today!" },
       "expectedOutput": "",
       "evaluationCriteria": [
         {
@@ -15,7 +15,7 @@
     },
     {
       "nodeName": "analyzeSentiment",
-      "input": "\"This is terrible and I am very sad\"",
+      "args": { "text": "This is terrible and I am very sad" },
       "expectedOutput": "",
       "evaluationCriteria": [
         {

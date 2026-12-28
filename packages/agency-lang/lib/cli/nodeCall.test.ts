@@ -2,42 +2,10 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bindNodeArgs, runNodeCall, type CompiledProgram, type NodeCall } from "./nodeCall.js";
+import { recordNodeCall, type CompiledProgram, type NodeCall } from "./nodeCall.js";
 import { safeDeleteDirectoryWithin } from "../utils.js";
 
-describe("bindNodeArgs", () => {
-  it("puts named arguments in parameter order", () => {
-    expect(bindNodeArgs("add", ["a", "b"], { b: 2, a: 1 })).toEqual([1, 2]);
-  });
-
-  it("leaves a missing argument undefined, so its default applies", () => {
-    expect(bindNodeArgs("add", ["a", "b"], { b: 2 })).toEqual([undefined, 2]);
-    expect(bindNodeArgs("add", ["a", "b"], [1])).toEqual([1, undefined]);
-  });
-
-  it("keeps null, which is a value and does not trigger a default", () => {
-    expect(bindNodeArgs("add", ["a"], { a: null })).toEqual([null]);
-  });
-
-  it("does not read a missing argument from Object.prototype", () => {
-    expect(bindNodeArgs("make", ["constructor"], {})).toEqual([undefined]);
-  });
-
-  it("refuses a name the node does not have, and lists the ones it does", () => {
-    expect(() => bindNodeArgs("add", ["a", "b"], { c: 3 })).toThrow(
-      'Node "add" has no parameter "c". Its parameters are: a, b.',
-    );
-    expect(() => bindNodeArgs("main", [], { policy: {} })).toThrow(/It takes none/);
-  });
-
-  it("refuses more values than the node has parameters", () => {
-    expect(() => bindNodeArgs("main", [], [{ policy: {} }])).toThrow(
-      'Node "main" takes 0 argument(s), but the call passes 1.',
-    );
-  });
-});
-
-describe("runNodeCall", () => {
+describe("recordNodeCall", () => {
   let dir: string;
   let resultsFile: string;
   beforeEach(() => {
@@ -65,15 +33,17 @@ describe("runNodeCall", () => {
   };
 
   async function call(overrides: Partial<NodeCall>): Promise<unknown> {
-    await runNodeCall(program, {
+    await recordNodeCall(program, {
       nodeName: "asks",
       args: {},
       ignoreScriptedApprovals: false,
       resultsFile,
       ...overrides,
     });
-    return JSON.parse(fs.readFileSync(resultsFile, "utf-8")).data;
+    return ending().result.data;
   }
+
+  const ending = () => JSON.parse(fs.readFileSync(resultsFile, "utf-8"));
 
   it("always passes empty options after the node's own parameters", async () => {
     expect(await call({ nodeName: "echo", args: { a: 1, b: 2 } })).toEqual([1, 2, {}]);
@@ -84,7 +54,11 @@ describe("runNodeCall", () => {
       'There is no node "notANode" in the compiled program. Its nodes are: echo, asks.',
     );
     await expect(call({ nodeName: "approve" })).rejects.toThrow(/There is no node "approve"/);
-    expect(fs.existsSync(resultsFile)).toBe(false);
+    expect(ending()).toEqual({
+      ended: "stopped",
+      by: "runner",
+      error: expect.stringContaining('There is no node "approve"'),
+    });
   });
 
   it("answers an interrupt with the next handler", async () => {
@@ -108,5 +82,32 @@ describe("runNodeCall", () => {
     await expect(call({ interruptHandlers: [approve, approve] })).rejects.toThrow(
       "Expected 2 interrupts but only 1 occurred.",
     );
+  });
+
+  it("records a node that returned, and one that paused", async () => {
+    await call({ nodeName: "echo" });
+    expect(ending().ended).toBe("returned");
+    await call({});
+    expect(ending().ended).toBe("paused");
+  });
+
+  it("records what stopped the call, and still throws", async () => {
+    const overBudget = Object.assign(new Error("over budget"), {
+      agencyCause: { kind: "guardTrip" },
+    });
+    program.__stopsNodeParams = ["error"];
+    program.stops = async (error: unknown) => {
+      throw error;
+    };
+    const stop = (args: unknown[]) => call({ nodeName: "stops", args });
+
+    await expect(stop([new Error("kaboom")])).rejects.toThrow("kaboom");
+    expect(ending()).toEqual({ ended: "stopped", by: "program", error: "kaboom" });
+    await expect(stop([overBudget])).rejects.toThrow("over budget");
+    expect(ending()).toEqual({ ended: "stopped", by: "budget", error: "over budget" });
+    await expect(stop([1, 2])).rejects.toThrow("takes 1 argument(s)");
+    expect(ending().by).toBe("runner");
+    await expect(call({ interruptHandlers: [] })).rejects.toThrow("Unexpected interrupt");
+    expect(ending().by).toBe("runner");
   });
 });

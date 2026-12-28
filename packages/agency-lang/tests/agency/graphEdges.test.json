@@ -3,7 +3,7 @@
     {
       "nodeName": "classify",
       "description": "Greeting input should route to respondGreeting node",
-      "input": "\"Hey there!\"",
+      "args": { "message": "Hey there!" },
       "expectedOutput": "\"hello\"",
       "evaluationCriteria": [
         {
@@ -18,7 +18,7 @@
     {
       "nodeName": "classify",
       "description": "Farewell input should route to respondFarewell node",
-      "input": "\"Bye, see you later!\"",
+      "args": { "message": "Bye, see you later!" },
       "expectedOutput": "\"goodbye\"",
       "evaluationCriteria": [
         {

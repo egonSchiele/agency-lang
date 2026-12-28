@@ -1,0 +1,8 @@
+// Code at the top level of a file throws before the node starts.
+import { boom } from "./errors.mjs"
+
+const value = boom("no config found")
+
+node main() {
+  return value
+}

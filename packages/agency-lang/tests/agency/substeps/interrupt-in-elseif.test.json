@@ -3,7 +3,7 @@
     {
       "nodeName": "main",
       "description": "Interrupt inside else-if branch resumes correctly after approve",
-      "input": "7",
+      "args": { "x": 7 },
       "expectedOutput": "[\"big\",\"confirmed big\"]",
       "evaluationCriteria": [
         {

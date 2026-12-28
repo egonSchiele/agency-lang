@@ -152,8 +152,8 @@ function errorResult(err: unknown, logger: Logger, what: string): RouteResult {
     logger.error(`${what}: ${formatBudgetExceeded(cause)}`);
     return budgetExceeded(cause);
   }
-  // A conflict with the deployed code, not a server fault; the fixed message
-  // is safe to surface.
+  // The checkpoint conflicts with what is deployed. The server is not at
+  // fault, and the fixed message is safe to surface.
   if (err instanceof CheckpointCodeChangedError || err instanceof CheckpointFormatError) {
     logger.error(`${what}: ${err.message}`);
     return { status: 409, body: { success: false, error: err.message } };

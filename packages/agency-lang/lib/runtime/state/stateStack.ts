@@ -3,6 +3,7 @@ import type { HandlerEntry } from "../types.js";
 import type { QueuedReplyAttachment } from "../replyAttachments.js";
 import { guardFromJSON, TimeGuard } from "../guard.js";
 import { Checkpoint } from "../index.js";
+import { toTaggedJSON } from "../revivers/index.js";
 import { deepClone } from "../utils.js";
 import { type Clock, realClock } from "../clock.js";
 import type { StatelogClient } from "../../statelogClient.js";
@@ -302,26 +303,22 @@ export class State {
     }
   }
 
+  /** The frame as a checkpoint stores it, with every value in its tagged
+   *  form. `fromJSON` takes live values, so `reviveNative` runs between. */
   toJSON(): StateJSON {
     const json: StateJSON = {
-      args: deepClone(this.args),
-      locals: deepClone(this.locals),
-      threads: this.threads ? deepClone(this.threads) : null,
+      args: toTaggedJSON(this.args),
+      locals: toTaggedJSON(this.locals),
+      threads: this.threads ? toTaggedJSON(this.threads) : null,
       step: this.step,
       scopeName: this.scopeName,
       moduleId: this.moduleId,
     };
     if (this.scopedCallbacks && this.scopedCallbacks.length > 0) {
-      // Pass `fn` through as a reference — the outer serializer (with
-      // nativeTypeReplacer) handles AgencyFunctions correctly via the
-      // functionRef registry. deepClone-ing here would lose plain functions.
-      json.scopedCallbacks = this.scopedCallbacks.map((cb) => ({
-        name: cb.name,
-        fn: cb.fn,
-      }));
+      json.scopedCallbacks = toTaggedJSON(this.scopedCallbacks);
     }
     if (this.savedDraft !== undefined) {
-      json.savedDraft = deepClone(this.savedDraft);
+      json.savedDraft = toTaggedJSON(this.savedDraft);
     }
     if (this.branches) {
       json.branches = {};
@@ -335,8 +332,8 @@ export class State {
         }
 
         if (branch.interruptId) branchJson.interruptId = branch.interruptId;
-        if (branch.interruptData) branchJson.interruptData = branch.interruptData;
-        if (branch.result !== undefined) branchJson.result = deepClone(branch.result);
+        if (branch.interruptData) branchJson.interruptData = toTaggedJSON(branch.interruptData);
+        if (branch.result !== undefined) branchJson.result = toTaggedJSON(branch.result);
         // Per-branch globals + activeStack snapshots captured by
         // `runInBranchAlsFrame` so a resumed branch sees its own
         // pre-interrupt state instead of a freshly-cloned parent.
@@ -344,7 +341,9 @@ export class State {
         // (runPrompt tool dispatch + user `shared: true`) skips the
         // globals snapshot; `shareThreads: true` (runPrompt only)
         // skips the activeStack snapshot.
-        if (branch.globalsJSON !== undefined) branchJson.globalsJSON = branch.globalsJSON;
+        if (branch.globalsJSON !== undefined) {
+          branchJson.globalsJSON = toTaggedJSON(branch.globalsJSON);
+        }
         if (branch.activeStack !== undefined) branchJson.activeStack = branch.activeStack;
         json.branches[key] = branchJson as BranchStateJSON;
       }
@@ -1392,7 +1391,7 @@ export class StateStack {
         ...frame.toJSON(),
         calledFrom: this.calledFromJSON(frame.calledFrom),
       })),
-      other: deepClone(this.other),
+      other: toTaggedJSON(this.other),
       mode: this.mode,
       deserializeStackLength: this.deserializeStackLength,
       nodesTraversed: [...this.nodesTraversed],

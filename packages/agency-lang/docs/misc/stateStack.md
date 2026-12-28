@@ -273,5 +273,5 @@ on the resume.
 
 A checkpoint written before `calledFrom` existed cannot be matched this way.
 `CHECKPOINT_FORMAT` in `lib/runtime/state/checkpointStore.ts` is how such a
-checkpoint is recognised and refused. See "The format number" in
-`docs/dev/runtime/checkpointing.md`.
+checkpoint is recognised and refused. See "Checkpoints from an older
+version" in `docs/dev/runtime/checkpointing.md`.

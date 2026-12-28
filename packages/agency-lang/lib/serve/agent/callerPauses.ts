@@ -183,15 +183,17 @@ function answersProblem(interrupts: Interrupt[], answers: WireHeldAnswer[]): str
   return `the run waits on ${interrupts.length} interrupts, and each needs exactly one answer`;
 }
 
-/** A resume fails this way when the program was compiled again after the
- *  run paused, or paused under another version of Agency. Told by name: the
- *  compiled program has its own copy of the runtime's error classes. */
-function codeChanged(outcome: NodeOutcome): boolean {
+const UPDATED_ERRORS = ["CheckpointCodeChangedError", "CheckpointFormatError"];
+
+/** A resume fails this way when the program was compiled again, or Agency was
+ *  upgraded, after the run paused. Told by name: the compiled program has its
+ *  own copy of the runtime's error classes. */
+function updatedSincePause(outcome: NodeOutcome): boolean {
   if (outcome.status !== "threw") {
     return false;
   }
   const name = (outcome.error as { name?: unknown } | null)?.name;
-  return name === "CheckpointCodeChangedError" || name === "CheckpointFormatError";
+  return UPDATED_ERRORS.some((known) => known === name);
 }
 
 /** `POST /answers`: a caller answers a paused run it is the parent of. */
@@ -229,7 +231,7 @@ export function createCallerAnswers(config: CallerAnswersConfig): CallerAnswers 
     );
     wait.onRunStarted?.("stream");
     const finish = async (outcome: NodeOutcome): Promise<AgentReply> => {
-      if (codeChanged(outcome)) {
+      if (updatedSincePause(outcome)) {
         logger.error(
           `a paused run of ${callerLabel(connection.caller)} cannot resume: its code changed`,
         );

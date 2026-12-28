@@ -140,14 +140,23 @@ assignment throws, since compiled modules run in strict mode, and
 a copy with a changed label, is a private method. `toolRefs` reads the same
 properties as before, which the runtime now guarantees.
 
-The runtime's own check, `isAgencyFunction`, still reads the `__agencyFunction`
-marker, now an own non-writable property. The runtime relies on a raw JSON
-copy of a function (its own enumerable properties, no prototype) still
-reading as one, so that the next checkpoint rebuilds it from the registry by
-`name` and `module`. The marker and the label survive such a copy; the brand
-does not, which is why the two checks differ. Checkpoints are otherwise
-unaffected: a function serializes as its name and module, and revives to the
-object the registry holds, which the runtime built.
+The runtime's own check, `isAgencyFunction`, reads the `__agencyFunction`
+marker, now an own non-writable property, and requires a callable `invoke`,
+which nothing made from JSON has. It does not read the brand, because a process
+can load two copies of the runtime, and each copy has its own.
+
+**A fake that a checkpoint makes real.** Until issue #1365, the runtime rebuilt
+a function from a record of its fields whenever it copied state: for a fork, a
+checkpoint, or a resume. So a model could write the record above and hold the
+real `deleteListNow` after the next pause. Now only a branded function is
+stored as a function, and a program's record that looks like a stored function
+is escaped (`docs/dev/runtime/checkpointing.md`, "How a value is stored"). The
+values a resume edits or overrides are escaped too.
+
+This stops data inside a running program. It does not stop a person who can
+edit a saved checkpoint, who can change any part of the program's state. A
+checkpoint's signature is the defence there
+(`docs/dev/runtime/checkpoint-integrity.md`).
 
 This is the object-capability rule: authority travels only as references,
 and a reference cannot be made from data. Hardened JavaScript's compartments,

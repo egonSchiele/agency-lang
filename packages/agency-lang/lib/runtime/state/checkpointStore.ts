@@ -4,6 +4,7 @@ import type { HostSettings } from "../../host/host.js";
 import { CheckpointError } from "../errors.js";
 import { collectModuleFingerprints } from "../referencedModules.js";
 import type { ModuleFingerprint } from "../moduleFingerprintRegistry.js";
+import { toTaggedJSON } from "../revivers/index.js";
 import { deepClone } from "../utils.js";
 import type { RuntimeContext } from "./context.js";
 import type { GlobalStoreJSON } from "./globalStore.js";
@@ -16,7 +17,7 @@ import type { MessageThreadJSON, QueuedMessage } from "./messageThread.js";
 import type { StateStack } from "./stateStack.js";
 import type { RunUsage } from "../invocationUsage.js";
 import { copyHeldJob, type HeldJob } from "../jobs/heldJobs.js";
-import { copyHeldConnection, type HeldConnection } from "../connections/heldConnections.js";
+import type { HeldConnection } from "../connections/heldConnections.js";
 
 /** Label used for pinned checkpoints created at function entry for Result error handling. */
 export const RESULT_ENTRY_LABEL = "result-entry";
@@ -24,7 +25,8 @@ export const RESULT_ENTRY_LABEL = "result-entry";
 /** The format of the checkpoints this version writes, and the only one it
  *  restores. Raise it when a change to the state on the stack means an older
  *  checkpoint would resume wrongly. A checkpoint with no number is from
- *  before frames recorded which call they belong to. */
+ *  before frames recorded which call they belong to, and its values may not
+ *  be in tagged form (`toTaggedJSON`). */
 export const CHECKPOINT_FORMAT = 2;
 
 let globalCheckpointCounter = 0;
@@ -896,7 +898,7 @@ export class Checkpoint implements SourceLocation {
     const args: CheckpointArgs = {
       format: CHECKPOINT_FORMAT,
       stack: stackJson,
-      globals: ctx.globals.toJSON(),
+      globals: ctx.globals.toTaggedJSON(),
       nodeId,
       usage,
       traceId: ctx.runId ?? undefined,
@@ -912,7 +914,7 @@ export class Checkpoint implements SourceLocation {
       args.heldJobs = ctx.heldJobs.map(copyHeldJob);
     }
     if (ctx.heldConnections.length > 0) {
-      args.heldConnections = ctx.heldConnections.map(copyHeldConnection);
+      args.heldConnections = toTaggedJSON(ctx.heldConnections);
     }
     if (ctx.unansweredChildInterrupts === "propagate") {
       args.sendsOnChildInterrupts = true;

@@ -21,7 +21,12 @@ const cloneQueue = (q: QueuedMessage[]): QueuedMessage[] => JSON.parse(JSON.stri
 /** `AgencyFunction.isAgencyFunction`, without importing the class at run
  *  time: agencyFunction.ts imports the runtime, which imports this file. */
 function isAgencyFunctionValue(value: unknown): value is AgencyFunction {
-  return typeof value === "object" && value !== null && (value as any).__agencyFunction === true;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as any).__agencyFunction === true &&
+    typeof (value as any).invoke === "function"
+  );
 }
 
 export type MessageThreadJSON = {

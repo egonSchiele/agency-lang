@@ -11,10 +11,11 @@ import {
 import { capOutput } from "./outputCap.js";
 import { takeLaunchSettings } from "./launchSettings.js";
 import { verifyCheckpointChecksum } from "./checkpointChecksum.js";
+import { CheckpointFormatError } from "./errors.js";
 import { exitProcessNow } from "./exitProcess.js";
 import type { ResumeOverrides } from "./resumeSetup.js";
 import { checkpointEditsSchema, type CheckpointEdit } from "./state/checkpointPatch/index.js";
-import { Checkpoint } from "./state/checkpointStore.js";
+import { Checkpoint, CHECKPOINT_FORMAT } from "./state/checkpointStore.js";
 
 const DEFAULT_ENTRY_NODE = "main";
 
@@ -125,6 +126,14 @@ export async function runCliEntry<T>(args: CliEntryArgs<T>): Promise<T> {
   const checkpoint = Checkpoint.fromJSON(raw);
   if (!checkpoint) {
     throw new Error(`Checkpoint file "${filename}" does not contain a valid Agency checkpoint`);
+  }
+  // Before the signature check, which such a checkpoint may also fail. The
+  // program did not crash, so print the reason alone: a thrown error
+  // would get the crash banner and a stack trace.
+  if (checkpoint.format !== CHECKPOINT_FORMAT) {
+    console.error(new CheckpointFormatError().message);
+    // Nothing has run, so there are no logs to send.
+    exitProcessNow(1);
   }
   if (
     checkpoint.signature !== undefined &&

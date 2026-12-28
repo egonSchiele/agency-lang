@@ -1,3 +1,5 @@
+import { AgencyFunction } from "../agencyFunction.js";
+import { functionRefReviver, reviveNative } from "../revivers/index.js";
 import { describe, it, expect } from "vitest";
 import { StateStack, State, BranchState, claimFrameForScope } from "./stateStack.js";
 import { _callbackImpl } from "../../stdlib/callback.js";
@@ -320,16 +322,17 @@ describe("State.scopedCallbacks", () => {
     ]);
   });
 
-  it("toJSON/fromJSON round-trip preserves scopedCallbacks (in-memory)", () => {
-    // Verifies State.toJSON/fromJSON pass-through. Full JSON-string round-trip
-    // through nativeTypeReplacer is exercised by the Agency-level resume test
-    // (callback-resume.agency), where fn is a real AgencyFunction.
+  it("a callback survives a frame saved as text", () => {
+    functionRefReviver.registry = {};
+    const fn = AgencyFunction.create(
+      { name: "log", module: "callbacks.agency", fn: () => {}, params: [], toolDefinition: null },
+      functionRefReviver.registry,
+    );
     const state = new State();
-    const fn = () => {};
     state.addScopedCallback("onNodeStart", fn);
-    const restored = State.fromJSON(state.toJSON());
-    expect(restored.scopedCallbacks).toHaveLength(1);
-    expect(restored.scopedCallbacks![0].name).toBe("onNodeStart");
+    const saved = JSON.parse(JSON.stringify(state));
+    const restored = State.fromJSON(reviveNative(saved));
+    expect(restored.scopedCallbacks).toEqual([{ name: "onNodeStart", fn }]);
     expect(restored.scopedCallbacks![0].fn).toBe(fn);
   });
 

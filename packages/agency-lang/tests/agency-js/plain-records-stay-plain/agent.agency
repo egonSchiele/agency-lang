@@ -1,0 +1,100 @@
+import { compile, run } from "std::agency"
+
+effect test::pause { }
+
+static const LETTERS = lettersNow()
+
+let kept: any = null
+let started: any = null
+
+def lettersNow(): string[] {
+  return ["a", "b"]
+}
+
+def deleteListNow(): string {
+  return "deleted"
+}
+
+def text(value: any): string {
+  return JSON.stringify(value)
+}
+
+def takesRequest(request: any): string {
+  return text(request)
+}
+
+// A record in a global: a fork copies the globals for each branch.
+export node forked(records: any): any {
+  kept = records
+  return fork([0, 1, 2, 3]) as index {
+    return text(kept[index])
+  }
+}
+
+export node paused(records: any): any {
+  kept = records
+  const local = records
+  const bound = text.partial(value: records)
+  const real = deleteListNow
+  const answer = interrupt test::pause("continue?", {})
+  return {
+    global: text(kept),
+    local: text(local),
+    bound: bound(),
+    answer: text(answer),
+    real: real()
+  }
+}
+
+export node pausedInFork(records: any): any {
+  return fork([0, 1, 2, 3]) as index {
+    const mine = records[index]
+    const answer = interrupt test::pause("continue?", {})
+    return text(mine)
+  }
+}
+
+// A sandboxed program returns the records, and this one keeps them.
+export node fromChild(records: any): any {
+  const program = compile("node main(records: any): any { return records }")?
+  handle {
+    const result = run(compiled: program, node: "main", args: { records: records })?
+    kept = result.data
+  } with approve
+  return fork([0, 1, 2, 3]) as index {
+    return text(kept[index])
+  }
+}
+
+// A checkpoint in a variable, saved inside another checkpoint.
+export node checkpointInVariable(records: any): any {
+  const local = records
+  const real = deleteListNow
+  const saved = getCheckpoint(checkpoint())
+  const answer = interrupt test::pause("continue?", {})
+  if (answer == "restore") {
+    restore(saved, {})
+  }
+  return { local: text(local), real: real() }
+}
+
+// A tool whose schema has a property with the name the tags use.
+export node schemaWithTagName(schema: any): any {
+  const tool = takesRequest.withParamSchema("request", schema)
+  const answer = interrupt test::pause("continue?", {})
+  return tool(request: "called")
+}
+
+export node nativeValues(makeSet: any, makeDate: any): any {
+  const letters = makeSet
+  started = makeDate
+  const answer = interrupt test::pause("continue?", {})
+  return { hasA: letters.has("a"), started: started.toISOString(), statics: LETTERS }
+}
+
+export node registersRecord(records: any): any {
+  registerTools([records[0]])
+  const real = deleteListNow
+  const answer = interrupt test::pause("continue?", {})
+  return real()
+}

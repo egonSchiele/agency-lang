@@ -14,6 +14,7 @@ import {
 import type { Policy } from "./policy.js";
 import { loadConfiguredProviders } from "#platform";
 import { assertCodeUnchanged } from "./referencedModules.js";
+import { reviveNative } from "./revivers/index.js";
 import { installRootBudget, reinstallRootBudget } from "./rootBudget.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
 import { freezeRuntimeForAgencyOnly } from "./agencyFunction.js";
@@ -225,7 +226,7 @@ async function initStaticsForResume(
   checkpoint: Checkpoint,
 ): Promise<void> {
   const runGlobals = execCtx.globals;
-  const staticGlobals = GlobalStore.fromJSON(checkpoint.globals).clone();
+  const staticGlobals = GlobalStore.fromJSON(reviveNative(checkpoint.globals));
   staticGlobals.restoreTokenStats(runGlobals.getTokenStats());
   const stack = execCtx.stateStack;
   const guardCount = stack.guards.length;
@@ -244,12 +245,13 @@ export async function restoreForResume(
   request: ResumeRequest,
 ): Promise<Checkpoint> {
   const settings = execCtx.host.settings;
+  // Before the edits, which are checked against the shape of this format.
+  assertCurrentFormat(request.checkpoint);
   const checkpoint = applyResumeEdits(
     request.checkpoint,
     { overrides: request.overrides, edits: request.edits, at: request.at },
     settings,
   );
-  assertCurrentFormat(checkpoint);
   assertCodeUnchanged(checkpoint.moduleFingerprints);
   installRunPolicyHandler(execCtx, request.policy);
   // Layer 3: freeze the runtime's reachable classes on a resume too, so a

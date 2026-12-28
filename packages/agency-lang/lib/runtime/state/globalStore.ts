@@ -1,4 +1,4 @@
-import { nativeTypeReplacer, nativeTypeReviver } from "../revivers/index.js";
+import { nativeTypeReplacer, nativeTypeReviver, toTaggedJSON } from "../revivers/index.js";
 // Value import only; redactForStatelog imports GlobalStore type-only, so this is
 // a one-way runtime edge (no cycle). Keeps the default marker single-sourced.
 import { REDACTED } from "../redactForStatelog.js";
@@ -288,17 +288,19 @@ export class GlobalStore {
     this.initializedModules.add(moduleId);
   }
 
+  private contents(): GlobalStoreJSON {
+    return { store: this.store, initializedModules: [...this.initializedModules] };
+  }
+
+  /** A copy that holds live values, for `clone`. A checkpoint stores
+   *  `toTaggedJSON()` instead. */
   toJSON(): GlobalStoreJSON {
-    return JSON.parse(
-      JSON.stringify(
-        {
-          store: this.store,
-          initializedModules: [...this.initializedModules],
-        },
-        nativeTypeReplacer,
-      ),
-      nativeTypeReviver,
-    );
+    return JSON.parse(JSON.stringify(this.contents(), nativeTypeReplacer), nativeTypeReviver);
+  }
+
+  /** The globals as a checkpoint stores them. */
+  toTaggedJSON(): GlobalStoreJSON {
+    return toTaggedJSON(this.contents());
   }
 
   getTokenStats(): any {

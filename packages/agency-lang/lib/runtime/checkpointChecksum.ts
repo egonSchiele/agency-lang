@@ -1,7 +1,6 @@
 import { defaultHost } from "#default-host";
 import { canonicalize } from "@/utils/canonicalize.js";
 import type { HostSettings } from "../host/host.js";
-import { nativeTypeReplacer } from "./revivers/index.js";
 import { resolveKey, resolveOldKeys, signatureMatches, signText } from "./signing.js";
 import type { Checkpoint, CheckpointJSON } from "./state/checkpointStore.js";
 
@@ -27,13 +26,7 @@ function checkpointJson(cp: SignableCheckpoint): Record<string, unknown> {
 function canonicalString(cp: SignableCheckpoint): string {
   const json = checkpointJson(cp);
   delete json.signature;
-  // A checkpoint is signed while it holds live values (a Date, a Set) and
-  // verified after a trip through a file, where they are written in the
-  // tagged form of `nativeTypeReplacer`. Both are hashed in the tagged
-  // form. Hashed as they are, a live Set would hash as `{}`, whatever it
-  // holds.
-  const encoded: unknown = JSON.parse(JSON.stringify(json, nativeTypeReplacer));
-  return canonicalize(encoded);
+  return canonicalize(json);
 }
 
 /** Embed a checksum in `cp.signature` when `settings`, the settings of the

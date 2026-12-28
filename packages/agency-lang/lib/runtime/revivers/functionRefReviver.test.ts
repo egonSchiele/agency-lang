@@ -117,6 +117,17 @@ describe("created function references", () => {
     });
   });
 
+  it("rejects an executor that is only a record with the marker", () => {
+    const { tool } = createdFixture();
+    const reviver = new FunctionRefReviver();
+    reviver.registry = {};
+    const created = reviver.serialize(tool).created as { executor: unknown };
+    const executor = { __agencyFunction: true, name: "execute", module: "fixture", params: [] };
+    expect(() =>
+      reviver.revive({ name: "lookup", module: "fixture", created: { ...created, executor } }),
+    ).toThrow(/Invalid created function reference/);
+  });
+
   it("rejects an unknown created-reference shape with a diagnostic", () => {
     const reviver = new FunctionRefReviver();
     reviver.registry = {};

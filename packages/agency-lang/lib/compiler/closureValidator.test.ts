@@ -47,6 +47,68 @@ describe("validateClosure", () => {
     }
   });
 
+  // Agency import strings are raw, so these paths are written as they appear.
+  test.each([
+    "./x.js?y.agency",
+    "./x.js#y.agency",
+    "./%78.agency",
+    "./%zz.agency",
+    "./a?/../helper.agency",
+    "./a\\..\\y.agency",
+    "./x\ty.agency",
+    "helper.agency",
+    "#x.agency",
+    "data:text/javascript,1//x.agency",
+  ])("an import Node would load as another file is refused: %s", (importPath) => {
+    const dir = makeDir(".cv-url-");
+    try {
+      const file = path.join(dir, importPath);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, HELPER);
+      fs.writeFileSync(
+        path.join(dir, "main.agency"),
+        `import { helperValue } from "${importPath}"\nexport node main(): number { return helperValue() }\n`,
+      );
+      const violations = violationsOf(() =>
+        validateClosure({ entry: { file: "main.agency" }, dir }),
+      );
+      expect(violations.join("\n")).toContain(`imports '${importPath}', which Node would not load`);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test.each(["./a b.agency", "./é.agency", "./a (1) & [2].agency", "./sub/../helper.agency"])(
+    "an import with an ordinary path is accepted: %s",
+    (importPath) => {
+      const dir = makeDir(".cv-plain-");
+      try {
+        fs.writeFileSync(path.join(dir, importPath.replace("sub/../", "")), HELPER);
+        fs.writeFileSync(
+          path.join(dir, "main.agency"),
+          `import { helperValue } from "${importPath}"\nexport node main(): number { return helperValue() }\n`,
+        );
+        expect(() => validateClosure({ entry: { file: "main.agency" }, dir })).not.toThrow();
+      } finally {
+        cleanup(dir);
+      }
+    },
+  );
+
+  test.each(["x.js?y.agency", "x.js#y.agency", "%78.agency"])(
+    "an entry file with such a name is refused: %s",
+    (file) => {
+      const dir = makeDir(".cv-entryurl-");
+      try {
+        fs.writeFileSync(path.join(dir, file), "export node main(): number { return 1 }\n");
+        const violations = violationsOf(() => validateClosure({ entry: { file }, dir }));
+        expect(violations.join("\n")).toContain("Node can read as a different file");
+      } finally {
+        cleanup(dir);
+      }
+    },
+  );
+
   test("import escaping the dir via .. is refused", () => {
     const parent = makeDir(".cv-esc-");
     try {

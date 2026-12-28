@@ -3,7 +3,7 @@ import type { AgencyConfig } from "@/config/config.js";
 import { createBuildSession, type BuildSession, type CompileOptions } from "./buildSession.js";
 
 // The default session backing the module-level entry points
-// (compile/compileMany/resetCompilationCache). Deliberately the ONLY
+// (compile/resetCompilationCache). Deliberately the ONLY
 // compile-pipeline state in this file: processes are single-session by
 // nature, and watch mode resets it between rebuilds. All pipeline logic
 // lives in buildSession.ts.
@@ -24,31 +24,11 @@ export function resetCompilationCache(): void {
 }
 
 /**
- * Compile a set of entry files under ONE union closure, like the
- * directory branch of `compile()` does. Callers with many entry points
- * (the test runner's precompile pass) use this instead of per-file
- * `compile()` calls, which would rebuild the closure once per entry.
- *
- * Unlike the CLI directory branch, closure errors THROW
- * (`CompileClosureError`) instead of exiting, so programmatic callers
- * can attach context. Parse/typecheck failures inside per-file
- * `compile()` keep their existing exit behavior.
- */
-export function compileMany(
-  config: AgencyConfig,
-  files: string[],
-  options?: {
-    quiet?: boolean;
-    allowTestImports?: boolean;
-  },
-): void {
-  getDefaultSession().compile(config, { entries: files, ...options });
-}
-
-/**
- * Compile an .agency file (or directory of them) to JavaScript. Thin
- * delegate over the default BuildSession — all pipeline logic and caching
- * state live in buildSession.ts.
+ * Compile an .agency file (or directory of them) to JavaScript. A program
+ * that does not compile prints its errors and ends the process, which is
+ * what a command wants when it compiles before its real work starts. A
+ * caller that has more to do after a failure uses
+ * `createBuildSession().compile`, which returns the errors.
  */
 export function compile(
   config: AgencyConfig,
@@ -56,9 +36,14 @@ export function compile(
   _outputFile?: string,
   options?: CompileOptions,
 ): string | null {
-  return getDefaultSession().compile(config, {
+  const compiled = getDefaultSession().compile(config, {
     entries: [inputFile],
     outputFile: _outputFile,
     ...options,
   });
+  if (!compiled.ok) {
+    console.error(compiled.errors.join("\n"));
+    process.exit(1);
+  }
+  return compiled.scriptPath;
 }

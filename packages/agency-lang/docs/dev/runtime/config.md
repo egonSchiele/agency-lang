@@ -98,7 +98,7 @@ A command that edits config gets its file from `writeTarget` and reads only that
 
 ### Test fixtures
 
-`mergeFixtureConfig` (`lib/cli/commands.ts`) merges a fixture directory's config files over the CLI config. It applies `--refuse-splices` again after the merge, so a fixture cannot cancel it. `agency test`, `agency test js`, and the precompile step all use it.
+`mergeFixture` (`lib/cli/commands.ts`) merges a fixture directory's config files over the CLI config. It applies `--refuse-splices` again after the merge, so a fixture cannot cancel it. `agency test`, `agency test js`, and the precompile step all use it. A config file it cannot read is returned as an error, and only that fixture fails.
 
 ### MCP servers
 

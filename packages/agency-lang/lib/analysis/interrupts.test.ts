@@ -275,6 +275,31 @@ node main() {
     );
   });
 
+  it("reports every handler of a list, on the line of its `handle`", () => {
+    withSingleFile(
+      `
+def first(data) {
+  return pass()
+}
+def second(data) {
+  return reject()
+}
+node main() {
+  handle {
+    interrupt std::read("hi")
+  } with (first, second)
+}
+`,
+      (file) => {
+        const result = analyzeInterrupts(file, {});
+        expect(result.sites).toHaveLength(1);
+        const { handlers } = result.sites[0];
+        expect(handlers.map((h) => h.functionName).sort()).toEqual(["first", "second"]);
+        expect(handlers.map((h) => h.line)).toEqual([9, 9]);
+      },
+    );
+  });
+
   it("collects handle blocks nested across function boundaries", () => {
     // Outer handle is in main; inner handle is in foo. Both must appear.
     withSingleFile(

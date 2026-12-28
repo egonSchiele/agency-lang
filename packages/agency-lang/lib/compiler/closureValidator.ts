@@ -27,6 +27,7 @@
 import * as fs from "fs";
 import { rootPath } from "../host/roots.js";
 import * as path from "path";
+import { fileURLToPath, pathToFileURL } from "url";
 import { nanoid } from "nanoid";
 import { parseAgency } from "@/parser.js";
 import { getAllImports } from "@/analysis/imports.js";
@@ -235,6 +236,12 @@ class ClosureWalker {
       this.walkTrustedImport(label, importPath, resolved, canonical, trustedEntry, importer);
       return;
     }
+    // A trusted import is exempt: the compiler writes the host's own path to
+    // the compiled file in its place.
+    if (!nodeLoadsSameFile(importPath, path.dirname(base))) {
+      this.violations.push(`${label} imports '${importPath}', ${URL_REFUSAL}`);
+      return;
+    }
     if (!isStrictDescendant(this.root, canonical)) {
       this.violations.push(
         `${label}: import '${importPath}' resolves to '${canonical}', which is outside the sandbox dir '${this.root}'`,
@@ -370,6 +377,31 @@ class ClosureWalker {
   }
 }
 
+const URL_REFUSAL =
+  "which Node would not load as that file. Start the path with './' or '../', and leave " +
+  "?, #, %, backslashes and control characters out of file names";
+const ENTRY_NAME_REFUSAL =
+  "has a name that Node can read as a different file. Leave ?, #, %, backslashes and " +
+  "control characters out of file names";
+
+/** Whether Node loads the file this validator read. The compiled program
+ *  imports `./helper.js` where the source said `./helper.agency`, and Node
+ *  reads that as a URL. In `./evil.js?x.js` it takes `?x.js` as a query and
+ *  loads `evil.js`, a file nothing checked. A path without a leading `./` is
+ *  looked up in `node_modules`. */
+function nodeLoadsSameFile(importPath: string, fromDir: string): boolean {
+  if (!importPath.startsWith("./") && !importPath.startsWith("../")) {
+    return false;
+  }
+  const importer = pathToFileURL(path.join(fromDir, "importer.js"));
+  try {
+    return fileURLToPath(new URL(importPath, importer)) === path.resolve(fromDir, importPath);
+  } catch {
+    // Not the address of a file, such as `%zz` or an encoded slash.
+    return false;
+  }
+}
+
 function isRegularFile(file: string): boolean {
   try {
     return fs.lstatSync(file).isFile();
@@ -400,6 +432,9 @@ export function validateClosure(args: ValidateClosureArgs): ValidatedClosure {
       ]);
     }
     const resolved = path.resolve(root, args.entry.file);
+    if (!nodeLoadsSameFile(`./${path.relative(root, resolved)}`, root)) {
+      throw new ClosureValidationError([`entry '${args.entry.file}' ${ENTRY_NAME_REFUSAL}`]);
+    }
     // Refuse an escaping entry BEFORE reading it: lexical containment first,
     // realpath containment after.
     if (!isStrictDescendant(root, resolved) && resolved !== root) {

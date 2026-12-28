@@ -102,6 +102,8 @@ import { parseAgency } from "@/parser.js";
 import { parseTarget } from "@/agentTarget.js";
 import { TypescriptPreprocessor } from "@/preprocessors/typescriptPreprocessor.js";
 import { buildCompilationUnit } from "@/compilationUnit.js";
+import { CompileClosureError } from "@/compiler/compileClosure.js";
+import { compileErrorText } from "@/compiler/compiledToRun.js";
 import { describeDiagnostic, isSpliceRefusal, prepareProgram } from "@/compiler/prepareProgram.js";
 import { repeatsDecoratorStage } from "@/preprocessors/decoratorDesugar.js";
 import { withSourcePath } from "@/compiler/typecheck.js";
@@ -3254,9 +3256,12 @@ export async function runCli(
     // A bad import (a re-export of a name the source lacks, an uninstalled
     // pkg::) is a user error: print its message, not a stack trace. The
     // compiler throws it rather than exiting so programmatic callers can
-    // catch it; this is the one place the CLI turns it into an exit.
-    if (!(error instanceof ImportResolutionError)) throw error;
-    console.error(formatImportResolutionError(error));
+    // catch it; this is the one place the CLI turns it into an exit. A
+    // program that does not compile (`agency pack`) is the same.
+    const isUserMistake =
+      error instanceof ImportResolutionError || error instanceof CompileClosureError;
+    if (!isUserMistake) throw error;
+    console.error(compileErrorText(error));
     process.exit(1);
   }
 }

@@ -783,16 +783,16 @@ describe("runSuite", () => {
 
     // The test folder is gone; the run still grades, and the judge reads the stored notes.
     expect(safeDeleteDirectoryWithin(proj, testDir).success).toBe(true);
-    let seenArgs = "";
+    let seenArgs: unknown[] = [];
     const scorecard = await gradeRun(runDir, {
       graders: { kind: "snapshot" },
       runAgency: new AgencyRunner({}, async (a) => {
-        seenArgs = a.argsString;
+        seenArgs = a.args;
         return { data: { points: [{ name: "done", pass: true, evidence: "done" }], note: "" } };
       }),
       config: {},
     });
-    expect(seenArgs).toBe('["says done"], "done", "the notes"');
+    expect(seenArgs).toEqual([["says done"], "done", "the notes"]);
     expect(scorecard.objective()).toBe(1);
   });
 

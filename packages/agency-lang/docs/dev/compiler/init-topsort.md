@@ -437,6 +437,34 @@ registration has already completed. Compile-time topsort guarantees
 no var-level cycles inside the init graph, so the await chain
 always terminates.
 
+### The pass that runs while a file loads
+
+There is one exception to "init runs during agent execution". A tool
+description is built when its file loads, so a file with this docstring
+needs `toolVersion` before any run exists:
+
+```ts
+const toolVersion = "2.0"
+write("log.txt", "loaded") with approve
+
+def greet(name: string): string {
+  """Greets someone. Version ${toolVersion}."""
+  return "hello ${name}"
+}
+```
+
+The compiled file calls `__initializeGlobals` once as it loads, through
+`runWhileModuleLoads` (`lib/runtime/asyncContext.ts`). No policy is
+installed at that moment. So the run it passes refuses to start
+anything: a call, an interrupt, or another file's init. Here the pass sets
+`toolVersion` and stops at `write`. Each real run then runs both lines,
+and its policy decides the write.
+
+The pass stops, where it could have rejected the interrupt and gone on,
+because of statics. They are set once per process. If the pass started an
+imported file's `static const saved = write(...) with approve`, the
+rejection would be the static's value in every later run.
+
 ### Statics on a resume
 
 A checkpoint holds the globals and the list of modules marked
@@ -576,9 +604,9 @@ bugs.
     `tests/agency/topsort/cycles/` and are driven by the vitest
     runner in
     [`lib/runtime/topsortCycleErrors.test.ts`](../../../lib/runtime/topsortCycleErrors.test.ts) —
-    The agency test framework has no "expected compile error"
-    assertion, so these go through vitest's interception of
-    `process.exit` and `console.error`.
+    They call `compile` from `lib/compiler/defaultSession.ts`, which
+    prints the errors and exits, so the tests intercept `process.exit`
+    and `console.error`.
   - **Plan-driven assertions** live in
     [`lib/compiler/compileClosure.test.ts`](../../../lib/compiler/compileClosure.test.ts).
     Add a test here whenever you change `phasePlanFor` /

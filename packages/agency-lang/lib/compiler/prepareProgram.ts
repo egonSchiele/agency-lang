@@ -22,6 +22,7 @@ import { decoratorProblems } from "@/preprocessors/decoratorDesugar.js";
 import { prunePreludeShadows } from "@/preprocessors/prunePreludeShadows.js";
 import { resolveReExports } from "@/preprocessors/resolveReExports.js";
 import { SymbolTable } from "@/symbolTable.js";
+import { isInternalBug } from "./compiledToRun.js";
 import { formatSpliceDiagnostic } from "./splice/report.js";
 import type { SpliceDiagnostic } from "./splice/types.js";
 
@@ -141,19 +142,6 @@ function withOwnPreludeImports(program: AgencyProgram): AgencyProgram {
       : node,
   );
   return { ...program, nodes };
-}
-
-/** A bug in the pipeline, as opposed to a mistake in the program being
- *  prepared. Import machinery raises a plain `Error` for plenty of real user
- *  mistakes (an uninstalled `pkg::`, a re-export cycle), so the class is what
- *  separates them: nothing here raises these deliberately. Reporting one as
- *  an import error would hide the stack in the one case that needs it.
- *  `SyntaxError` is left out on purpose — `JSON.parse` on a malformed
- *  package.json raises one, and that is the user's file, not our bug. */
-function isInternalBug(error: unknown): boolean {
-  return (
-    error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError
-  );
 }
 
 export function prepareProgram(

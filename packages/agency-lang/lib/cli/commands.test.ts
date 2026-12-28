@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { forEachSource, loadConfig, mergeFixtureConfig, resolveInputSources } from "./commands.js";
+import { forEachSource, loadConfig, mergeFixture, resolveInputSources } from "./commands.js";
 import { fileTarget, projectTarget } from "../config/target.js";
 import { safeDeleteDirectoryWithin } from "../utils.js";
 
@@ -92,25 +92,44 @@ describe("loadConfig diagnostics", () => {
   });
 });
 
-describe("mergeFixtureConfig", () => {
+describe("mergeFixture", () => {
   it("merges a fixture's config over the base", () => {
     const dir = makeTempDir();
     fs.writeFileSync(path.join(dir, "agency.local.json"), JSON.stringify({ verbose: true }));
-    expect(mergeFixtureConfig({ outDir: "base" }, dir)).toEqual({ outDir: "base", verbose: true });
+    expect(mergeFixture({ outDir: "base" }, undefined, dir)).toEqual({
+      ok: true,
+      config: { outDir: "base", verbose: true },
+      configDir: undefined,
+    });
     expect(safeDeleteDirectoryWithin(os.tmpdir(), dir).success).toBe(true);
   });
 
   it("returns the base unchanged when the fixture has no config", () => {
     const dir = makeTempDir();
     const base = { outDir: "base", refuseSplices: true };
-    expect(mergeFixtureConfig(base, dir)).toEqual(base);
+    expect(mergeFixture(base, "/base", dir)).toEqual({
+      ok: true,
+      config: base,
+      configDir: "/base",
+    });
     expect(safeDeleteDirectoryWithin(os.tmpdir(), dir).success).toBe(true);
   });
 
   it("keeps a refusal from the command line", () => {
     const dir = makeTempDir();
     fs.writeFileSync(path.join(dir, "agency.json"), JSON.stringify({ refuseSplices: false }));
-    expect(mergeFixtureConfig({ refuseSplices: true }, dir).refuseSplices).toBe(true);
+    expect(mergeFixture({ refuseSplices: true }, undefined, dir)).toMatchObject({
+      ok: true,
+      config: { refuseSplices: true },
+    });
+    expect(safeDeleteDirectoryWithin(os.tmpdir(), dir).success).toBe(true);
+  });
+
+  it("returns the error for a config that is not JSON", () => {
+    const dir = makeTempDir();
+    fs.writeFileSync(path.join(dir, "agency.json"), "{ not json");
+    const merged = mergeFixture({}, undefined, dir);
+    expect(merged).toMatchObject({ ok: false, error: expect.stringContaining("agency.json") });
     expect(safeDeleteDirectoryWithin(os.tmpdir(), dir).success).toBe(true);
   });
 });

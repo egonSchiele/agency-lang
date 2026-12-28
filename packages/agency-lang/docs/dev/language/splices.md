@@ -41,15 +41,15 @@ Two consequences worth keeping in mind when changing this code. The cache is wha
 
 A path that skips this step hands on a program with the splice still in it, and reports a generated function as undefined. `agency tc` did that when splices shipped.
 
-"Expand" here means calling `expandSplices`, which refuses unless its caller passes `refuseSplices: false`. Three callers do: `expandSplicesOrExit` and `compileSource`, which are builds, and `runDiagnostics`, for the editor. A new caller that forgets the option refuses.
+"Expand" here means calling `expandSplices`, which refuses unless its caller passes `refuseSplices: false`. Three callers do: `expandSplicesOrThrow` and `compileSource`, which are builds, and `runDiagnostics`, for the editor. A new caller that forgets the option refuses.
 
-Expansion is now a step of `prepareProgram`, which five of the six paths call. See `docs/dev/compiler/prepare-program.md`. `lib/compiler/buildSession.ts` still expands on its own, in `expandSplicesOrExit`.
+Expansion is now a step of `prepareProgram`, which five of the six paths call. See `docs/dev/compiler/prepare-program.md`. `lib/compiler/buildSession.ts` still expands on its own, in `expandSplicesOrThrow`.
 
 To find every path, search for callers of `buildCompilationUnit`. That is the step which inventories what a file declares, so it is the one that needs the splice already expanded. Most of the call sites it returns only want metadata, and "Blast radius" below lists them as deliberately not expanding.
 
 | Where | On failure |
 | --- | --- |
-| `lib/compiler/buildSession.ts` (`compileEntry`) | Print and `process.exit(1)`, matching how this path already reports parse and typecheck failures. |
+| `lib/compiler/buildSession.ts` (`compileFile`) | Return the error from `BuildSession.compile`, as this path does for parse and typecheck failures. |
 | `lib/compiler/compile.ts` (`compileSource`) | Return a `CompileFailure`. This module returns errors as data and never exits. |
 | `lib/compiler/typecheck.ts` (`runCheckerPipeline`) | Always refuses, and the refusal (`AG8016`) throws. See "Declining generator execution". |
 | `lib/analysis/interrupts.ts` (`analyzeOneFile`) | Always refuses, and analyzes the program as written. The command warns that its list may be missing sites. |
@@ -124,7 +124,7 @@ Things that are easy to get wrong here:
 - **A generator rarely crashes the child.** The runtime converts an exception inside an Agency function into a Failure `Result` and returns it normally, so the ordinary way a generator fails arrives as a value under `.data`, not as a nonzero exit. Both `Result` shapes are recognized by their `__type` tag, since the value crossed a process boundary as plain JSON and carries no class identity.
 - **A node returns an envelope**, `{ messages, data, tokens }`. The generator's value is under `data`.
 - **Detect a timeout kill with `err.signal === "SIGTERM"`**, not `err.killed`, which comes back `undefined`. The memory limit surfaces as `SIGABRT`.
-- **The runner compiles with the typechecker off.** `compileEntry` reports a type error with `process.exit(1)`, which would take the user's whole build down instead of reporting AG8008.
+- **The runner compiles with the typechecker off.** The runner is generated code, and the generator module's own type errors are reported when that file is checked. A generator that does not compile gives AG8008.
 - **The child writes its result to a file, not stdout.** A generator may `print`, and that output would corrupt the payload.
 
 ## Blast radius

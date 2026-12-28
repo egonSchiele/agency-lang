@@ -192,6 +192,15 @@ raise, so the parent's policy or handlers decide it
 (`tests/agency/subprocess/handler-reject-child-top-level.agency`).
 Test: `tests/agency-js/policy-top-level` pins both policy sources against a
 top-level `with approve`.
+That fix covered the run's own setup and missed a second path. A file with a
+docstring that interpolates a value, such as `"""Version ${toolVersion}."""`,
+also ran its top-level code once while it loaded, before any run existed. A
+top-level `write(...) with approve` wrote its file at that moment under
+`--reject '*'` and under `--agency-only`, and when `agency serve` started.
+Fixed: `runWhileModuleLoads` (`lib/runtime/asyncContext.ts`) gives that pass a
+run that can start nothing. The fix is in the runtime, so it also covers files
+compiled by an older version. Test: `tests/agency-js/docstring-import-policy`,
+which looks for the written file from outside the process.
 Residual: `rewindFrom` (`lib/runtime/rewind.ts`) installs neither the policy
 handler nor the root budget, yet runs user code (`__initAllRegisteredCallbacks`
 and the replay itself) — the same bypass class. Reachable only from the local
@@ -383,6 +392,21 @@ A fix has to tell an approved path from any other after a pause, a fork join,
 and a trip to a child process, and it changes what a TypeScript caller may
 pass to a node.
 
+### C10. A test file or a file name could run JavaScript (#881) — FIXED
+
+<https://github.com/egonSchiele/agency-lang/issues/881>. `agency test` pasted a
+case's `nodeName` and `input`, and the tested file's name, into the script it
+ran. So a `.test.json` could run JavaScript under `--agency-only --reject '*'`.
+Two more ways in did not need the paste. An extra argument landed in the
+node's options and replaced the policy. An import such as
+`./evil.js?x.agency` was checked as one file and loaded by Node as another,
+which worked in `agency run` as well.
+Fixed: the script gets the case as JSON, the arguments are checked against the
+node's parameters, and `--agency-only` refuses a path that Node would load as a
+different file. See "Test files and file names are data" in
+`docs/dev/cli/test-cli-sandbox.md`. Tests: `injected.mjs` in
+`tests/agency-js/test-cli-agency-only`.
+
 ## D. Hosted execution (statelog)
 
 Statelog compiles uploads with plain `compileSource` and imports the result
@@ -548,6 +572,7 @@ it is what lets them become total denial rather than workdir-scoping.
 | C7 a child ignores its parent's capabilities and shell sandbox | none | fixed; a custom `network` is open |
 | C8 a child's `llm()` can send data to any server | none | fixed, behind `sandbox.restrictChildModelCalls` |
 | C9 a hand-written attachment is sent with no question | none | open, except behind `sandbox.restrictChildModelCalls` |
+| C10 test files and file names ran as JavaScript | #881 | fixed |
 | D statelog hosted execution | statelog #11 (containment only) | open |
 | F1 refuse `eval`/`Function` everywhere | #991 | done |
 | F2 bind-check default-on (warning first) | #992 | open |

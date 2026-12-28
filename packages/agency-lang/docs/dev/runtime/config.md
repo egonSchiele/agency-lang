@@ -141,8 +141,12 @@ choosing a field; the helper never needs to know which command called it.
 ### `--refuse-splices`
 
 `refuseSplices` declines compile-time generator execution: a file containing a
-`$( ... )` fails with `AG8016` instead of the generator being run. Off by
-default; see `docs/dev/language/splices.md`.
+`$( ... )` fails with `AG8016` instead of the generator being run. It is off
+by default and matters to builds and to the editor. Commands that only check
+code, such as `agency tc`, refuse splices whatever the setting says, so
+`"refuseSplices": false` in a project's `agency.json` cannot turn generators
+on. `agency tc` still accepts the flag and ignores it. See
+`docs/dev/language/splices.md`.
 
 Worth knowing when adding any refusing flag: because it is config, anything
 that merges another config **over** the CLI-derived one cancels it. That is how

@@ -855,13 +855,13 @@ The rule looks at files, not at what the generator calls. Running a generator lo
 
 **How to fix:** if the generator does not need the JavaScript, move it into its own \`.agency\` file that imports only \`std::\` modules and other \`.agency\` files. If it does need a JavaScript library, set \`allowNonAgencyGenerators: true\` in your config. That switches the check off for every generator in the project, and a generator can then do whatever the libraries it loads can do.`,
 
-  spliceRefused: `This file contains a splice, and generator execution was declined for this compile.
+  spliceRefused: `This file contains a splice, and Agency did not run the function that generates its code.
 
-Compiling a \`$( ... )\` runs its generator, so compiling a file you have not read runs code you have not read. Declining is for when you would rather not, such as inspecting a repository you just cloned.
+Running a \`$( ... )\` runs its generator, so checking a file you have not read would run code you have not read. \`agency tc\`, \`agency interrupts\`, \`agency mcp\`, and the \`std::agency\` functions that check code all refuse it. This does not mean the splice is wrong.
 
 The generator was never compiled or run. Its file may still have been read, because building the symbol table crawls imports first.
 
-**How to fix:** compile again without \`--refuse-splices\`. Sandboxed compilation (\`--agency-only\`, \`std::agency compile\`) refuses splices with no flag to drop.`,
+**How to fix:** if a command that only checks code reported this, compile the file with \`agency compile\`, which runs its generators. Compiling reports type errors when your \`agency.json\` sets \`"typechecker": { "strict": true }\`. If \`agency compile\`, \`agency run\`, or \`agency test run\` reported this, it was told to refuse: drop \`--refuse-splices\`, or remove \`"refuseSplices": true\` from your \`agency.json\`. Sandboxed compilation (\`--agency-only\`, \`std::agency compile\`) refuses splices with no flag to drop.`,
 
   spliceFragmentKindMismatch: `A generator returned a piece of code that does not fit where the splice sits.
 

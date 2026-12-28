@@ -52,6 +52,8 @@ agency policy gen foo.agency
 
 Analyzes the Agency file and generates an interrupt policy for it. The generated policy lists the interrupts the agent can produce, with sensible defaults that you can then tweak by hand.
 
+`agency policy gen` does not run the generators behind [splices](/guide/splices). If the file or a file it imports contains a `$( ... )`, the command prints `AG8016` and a warning, because the policy may be missing the interrupts that the generated code raises.
+
 ### Options
 
 - `-o, --output <path>` — output path for the generated policy file. Defaults to `policy.json`.

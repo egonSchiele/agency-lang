@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { DiagnosticSeverity, DiagnosticTag } from "vscode-languageserver-protocol";
 import * as fs from "fs";
@@ -6,15 +6,69 @@ import * as os from "os";
 import * as path from "path";
 import { nanoid } from "nanoid";
 import { safeDeleteDirectory } from "../utils.js";
-import { runDiagnostics } from "./diagnostics.js";
+import { runDiagnostics, type DiagnosticsOptions } from "./diagnostics.js";
 import { lintSource } from "../linter/registry.js";
 import { SymbolTable } from "../symbolTable.js";
+import type { AgencyConfig } from "../config/config.js";
 
 function makeDoc(content: string, uri = "file:///test.agency") {
   return TextDocument.create(uri, "agency", 1, content);
 }
 
 const emptySymbolTable = new SymbolTable();
+
+describe("runDiagnostics on a file with a splice", () => {
+  const HOST = `import { makeGreet } from "./gen.agency"\n\n$( makeGreet() )\n\nnode main() {\n  const g: Greeting = greet()\n  print(g)\n}\n`;
+  let dir: string;
+
+  beforeEach(() => {
+    dir = path.join(process.cwd(), ".agency-tmp", `lsp-splice-${nanoid()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "gen.agency"),
+      `import { Code } from "std::agency"\n\nexport def makeGreet(): Code {\n  return [|\n    type Greeting = string\n\n    def greet(): Greeting {\n      return "hi"\n    }\n  |]\n}\n`,
+    );
+    fs.writeFileSync(path.join(dir, "host.agency"), HOST);
+  });
+
+  afterEach(() => {
+    safeDeleteDirectory(dir, false);
+  });
+
+  function messages(config: AgencyConfig, options: DiagnosticsOptions = {}): string[] {
+    const file = path.join(dir, "host.agency");
+    const table = SymbolTable.build(file, config);
+    const doc = makeDoc(HOST, `file://${file}`);
+    return runDiagnostics(doc, file, config, table, options).diagnostics.map(
+      (found) => found.message,
+    );
+  }
+
+  it("refuses the splice unless the caller asks for generators", () => {
+    // `agency mcp` calls this with the config of the project being read,
+    // which may be one the user just cloned. That config must not be able
+    // to turn its own generators on.
+    // Only the refusal is reported, not "Function 'greet' is not defined" as
+    // well: greet is fine, and nothing generated it.
+    const found = messages({ refuseSplices: false });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("AG8016");
+  });
+
+  it("does not refuse the splice for a caller that asks, as the language server does", () => {
+    // Shown with a generator that is turned away for importing JavaScript.
+    // That check comes after the refusal, and no generator runs here, so the
+    // editor's 3-second limit cannot fail this test on a busy machine.
+    fs.appendFileSync(path.join(dir, "gen.agency"), `\nimport { join } from "node:path"\n`);
+    expect(messages({}, { refuseSplices: false })[0]).toContain("reaches non-Agency code");
+  });
+
+  it("refuses for a caller that asks when the config refuses", () => {
+    const found = messages({ refuseSplices: true }, { refuseSplices: false });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("AG8016");
+  });
+});
 
 describe("runDiagnostics", () => {
   it("returns empty diagnostics for valid code", () => {
@@ -35,11 +89,13 @@ describe("runDiagnostics", () => {
       const main = path.join(dir, "main.agency");
       const source = 'import { g } from "./gen.agency"\n\nnode main() {\n  return $( g() )\n}\n';
       fs.writeFileSync(main, source);
+      // Asks for generators, as the language server does.
       const { diagnostics } = runDiagnostics(
         makeDoc(source),
         main,
         {},
         SymbolTable.build(main, {}),
+        { refuseSplices: false },
       );
       const found = diagnostics.filter((d) => d.message.includes("AG4014"));
       expect(found).toHaveLength(1);

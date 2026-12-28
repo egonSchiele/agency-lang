@@ -51,7 +51,15 @@ node main(): string {
 
 !! Important !!
 
-It's important to understand that splices run at compile time, not at runtime. That means that the generator runs while your file is still being compiled. It also means that in order to typecheck your code, the compiler has to run your generator first. **If you use the Agency plugin, the generators run every time the plugin needs to typecheck your file.** So it is important that your generators are fast and deterministic.
+It's important to understand that splices run at compile time, not at runtime. That means that the generator runs while your file is still being compiled. It also means that a file with a splice can't be fully typechecked without running its generator.
+
+`agency typecheck` does not run generators, because you might be checking code you haven't read. It reports `AG8016` for a file with a splice and checks your other files. To check a file with a splice, compile it. Compiling reports type errors if you turn on strict type checking in your `agency.json`:
+
+```json
+{ "typechecker": { "strict": true } }
+```
+
+**If you use the Agency plugin, your editor does run generators**, every time it needs to typecheck your file. So it is important that your generators are fast and deterministic. It also means that opening a file in a project you don't trust can run that project's code.
 
 ## Where a splice can go
 
@@ -72,7 +80,7 @@ It's important to understand that splices run at compile time, not at runtime. T
 
 5. **Generated code may use only names it declares or imports.**
 
-6. **Generated declarations cannot be exported.** They work in the file that spliced them and are invisible everywhere else. This is because as outlined above, generators need to run quite often – whenever you typecheck your file, or whenever your code editor plugin does so. So if declarations could be exported, that would expand the potential blast radius, and we'd need to run generators more often, which would be slow. So we don't allow it.
+6. **Generated declarations cannot be exported.** They work in the file that spliced them and are invisible everywhere else. This is because as outlined above, generators need to run quite often – whenever you compile your file, or whenever your code editor plugin typechecks it. So if declarations could be exported, that would expand the potential blast radius, and we'd need to run generators more often, which would be slow. So we don't allow it.
 
 ```ts
 export def makeThing(): Code {
@@ -87,7 +95,7 @@ export def makeThing(): Code {
 
 7. **Generated declarations may not take a name already in use.** Two functions with the same name is an error in Agency.
 
-8. Finally, **generators must be fast and deterministic.** They run every time you typecheck your file, so they need to be fast. They also need to produce the same code every time, because if they don't, your file will compile sometimes and not others.
+8. Finally, **generators must be fast and deterministic.** They run every time you compile your file and while you edit it, so they need to be fast. They also need to produce the same code every time, because if they don't, your file will compile sometimes and not others.
 
 ## How generators run
 

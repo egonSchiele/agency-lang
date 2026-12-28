@@ -3,8 +3,14 @@
  * Returns diagnostics as data — never calls process.exit() or console.log().
  */
 import type { AgencyConfig } from "@/config/config.js";
+import { ENTRY_SOURCE } from "./closureValidator.js";
 import { toTypeCheckError } from "./splice/report.js";
-import { prepareProgram, throwImportFailures, type PipelineDiagnostic } from "./prepareProgram.js";
+import {
+  isSpliceRefusal,
+  prepareProgram,
+  throwImportFailures,
+  type PipelineDiagnostic,
+} from "./prepareProgram.js";
 import { SymbolTable } from "@/symbolTable.js";
 import { typeCheck } from "@/typeChecker/index.js";
 import { nanoid } from "nanoid";
@@ -90,11 +96,9 @@ function toDiagnostic(err: TypeCheckErrorShape): TypeCheckDiagnostic {
 // that directory. Otherwise a fresh tempdir is used and relative imports
 // will not resolve.
 /** A throw from this pipeline means "could not check this": a parse
- *  failure, a bad import, a callback block that cannot be lifted, or a splice
- *  the caller refused to run. A REFUSAL is not a splice that failed to
- *  expand. It is the caller saying "do not run this", and carrying on with
- *  the unexpanded program would report every generated name as undefined.
- *  Every other splice failure is tolerated. */
+ *  failure, a bad import, a callback block that cannot be lifted, or a
+ *  splice. This pipeline refuses every splice, and carrying on with the
+ *  unexpanded program would report every generated name as undefined. */
 function failIfNotCheckable(
   diagnostics: PipelineDiagnostic[],
   sourcePath: string | undefined,
@@ -107,8 +111,14 @@ function failIfNotCheckable(
     ) {
       throw new Error(diagnostic.message);
     }
-    if (diagnostic.stage === "splice" && diagnostic.splice.diagnostic === "spliceRefused") {
-      const error = toTypeCheckError(diagnostic.splice, sourcePath);
+    if (isSpliceRefusal(diagnostic)) {
+      // Source with no path was checked at a made-up one, and that file's
+      // name means nothing to the reader.
+      const splice =
+        sourcePath === undefined
+          ? { ...diagnostic.splice, params: { ...diagnostic.splice.params, file: ENTRY_SOURCE } }
+          : diagnostic.splice;
+      const error = toTypeCheckError(splice, sourcePath);
       throw new Error(`${error.code}: ${error.message}`);
     }
   }
@@ -137,15 +147,13 @@ function runCheckerPipeline<T>(
   const syntheticPath = sourcePath ?? unwrittenSourcePath();
   const sources = sourcePath ? overrides : { ...overrides, [syntheticPath]: source };
   {
-    // `keepGoing` for the splices: a splice that cannot expand is left in
-    // place rather than reported. This pipeline answers what the code checks
-    // as; the compile paths report splice failures with a position.
+    // `keepGoing` so that every problem is collected before
+    // failIfNotCheckable picks the one to throw.
     //
-    // This pipeline RUNS generators: `sourcePath` is a real path for
-    // std::agency typecheckFile, so a splice resolves its generator against
-    // that directory and executes it. "Type checking is read-only" holds
-    // only for files without splices. `config` reaches here so a caller can
-    // decline that.
+    // This pipeline never runs a generator: prepareProgram refuses splices
+    // by default, and failIfNotCheckable turns the refusal into a throw.
+    // std::agency typecheck, getEffects, and describe reach this without
+    // raising an interrupt, so type checking has to stay read-only.
     //
     // It is also agent-reachable (std::agency typecheck/getEffects), so it
     // must agree with execution: `import test` stays denied, which is
@@ -237,17 +245,13 @@ export function getEffectsFromSource(source: string, config: AgencyConfig = {}):
  * empty list reads as "safe to run at compile time".
  */
 /**
- * Effects for a file on disk. Takes `config` for the same reason its
- * siblings do: this reads a REAL path, so a splice here resolves its
- * generator and runs it, and a caller must be able to decline.
+ * Effects for a file on disk. A file with a splice throws, like every
+ * function on this pipeline.
  *
  * Test-only today — `lib/analysis/effects.test.ts`, `effectsOracle.test.ts`
  * and `typecheckEffects.test.ts` are the only callers, and it is not part of
- * the package's public API. The parameter is defaulted so those keep
- * working, and so the next production caller does not inherit the hole
- * silently. The production path that reads a real path is
- * `getEffectsFromSourceAt` below, which `_describe` calls with splices
- * refused.
+ * the package's public API. The production path that reads a real path is
+ * `getEffectsFromSourceAt` below, which `_describe` calls.
  */
 export function getEffectsFromFile(filePath: string, config: AgencyConfig = {}): EffectsByExport {
   const absolute = path.resolve(filePath);
@@ -257,10 +261,8 @@ export function getEffectsFromFile(filePath: string, config: AgencyConfig = {}):
 /**
  * The same map for source text that lives at `sourcePath`, so its relative
  * imports resolve against that file's folder. The entry's own text is
- * `source`, not what is on disk. With a real path the pipeline can expand
- * splices, which runs their generators, so a caller holding text it does
- * not trust checks the imports first and passes `refuseSplices`, as
- * `_describe` does.
+ * `source`, not what is on disk. A caller holding text it does not trust
+ * checks the imports first, as `_describe` does.
  */
 export function getEffectsFromSourceAt(
   source: string,

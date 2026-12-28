@@ -126,14 +126,29 @@ host (`Function`, `eval`, `globalThis`, `Reflect`, `Proxy`, `process`,
 
 ### A3. Compile-time code execution via splices (#995)
 
-Known and documented (`docs/dev/language/splices.md`): `agency tc`, the
-language server, `ast`, `fmt`, `doc`, `preprocess`, and `interrupts` all run
-splice generators, and only `run`, `compile`, `typecheck`, and `test` offer
-`--refuse-splices`. The `recommended` policy approves
-`exec("agency tc ...")`, so untrusted code under that policy can reach a
-generator through the shell. Decide whether `--refuse-splices` becomes the
-default for anything that is not an explicit build, and whether generators
-run through `compileSandboxed`.
+Partly fixed. `agency tc`, `agency interrupts`, `agency mcp`, and the
+`std::agency` functions that check code refuse a splice instead of running its
+generator (`docs/dev/language/splices.md`). Every built-in policy approves
+`exec("agency tc ...")`, and `typecheck()` raises nothing, so an agent used to
+be able to run a generator with nobody asked. `ast`, `fmt`, `doc`, and
+`preprocess` never ran generators.
+
+Two parts are open:
+
+- `agency lsp` still runs generators. It takes its config from the project of
+  the open file, so a cloned repository that sets `allowNonAgencyGenerators`
+  can run its own JavaScript when someone opens a file in the editor. A coding
+  agent set up with `agency lsp setup` starts the same server, so it runs
+  generators when it reads a file.
+- A build runs a generator with full authority. Decide whether generators run
+  through `compileSandboxed`.
+
+`agency coverage report` is a build too, though it reads like a command that
+only inspects. It compiles each file, which runs its generators, and then
+imports the compiled file, which loads every JavaScript file the program
+imports. Refusing splices there would not be enough. The report would have to
+read the source map without importing the file. No built-in policy approves
+`agency coverage`.
 
 ### A4. A reconnect inside the MCP package starts a stdio command without `mcp::connect` — FIXED
 
@@ -549,7 +564,7 @@ it is what lets them become total denial rather than workdir-scoping.
 |---|---|---|
 | A1 JS globals reachable | #971 | open |
 | A2 review `JS_GLOBALS` | #994 | open |
-| A3 splice execution in non-build commands | #995 | open |
+| A3 splice execution in non-build commands | #995 | fixed for `tc`, `interrupts`, `mcp`, and `std::agency`; the editor is open |
 | A4 MCP package reconnect restarts a stdio command without `mcp::connect` | none | fixed |
 | A5 saved MCP login sent to any address with the same name | none | fixed |
 | B1 top-level `with approve` before policy | #966 | fixed |

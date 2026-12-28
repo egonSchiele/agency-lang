@@ -1034,7 +1034,8 @@ export idempotent def typecheck(
   Type-check Agency source and return errors and warnings. To check a file
   already on disk, call typecheckFile with its path instead of pasting its
   contents. A clean report does not mean compile or run will accept the code
-  unless strict is true.
+  unless strict is true. Source with a compile-time splice cannot be
+  checked, because that would run the splice's generator.
 
   @param ignoreCodes - Diagnostic codes, such as AG3009, to omit from errors and warnings.
   @param dir - Resolve relative imports within this directory, or leave empty when no local imports are needed.
@@ -1070,17 +1071,18 @@ export type EffectsByExport = Record<string, string[]>
 
 /**
   Includes effects propagated through statically known calls. Bare
-  interrupts appear as `unknown`. Compile-time generated code, functions
-  received as parameters, and function references passed through variables
-  can escape the analysis. Use this to inspect a program, with those limits
-  in mind.
+  interrupts appear as `unknown`. Code that an imported file generates at
+  compile time, functions received as parameters, and function references
+  passed through variables can escape the analysis. Use this to inspect a
+  program, with those limits in mind.
 */
 @capabilities(fileRead)
 export idempotent def getEffects(source: string): Result<EffectsByExport> {
   """
   List the interrupt effects each exported function or node can raise.
   Dynamic calls can escape the analysis, so an empty list does not prove
-  that execution has no effects.
+  that execution has no effects. Source with a compile-time splice returns
+  a failure.
   """
   return try _getEffects(source)
 }
@@ -1142,7 +1144,8 @@ export type ModuleInfo = {
 export idempotent def describe(source: string, dir: string = "", filename: string = ""): Result<ModuleInfo> {
   """
   Describe an Agency module's public exports, signatures, documentation,
-  and statically known effects.
+  and statically known effects. Source with a compile-time splice returns a
+  failure.
 
   @param source - Module source text matching the file exactly when a filename is supplied.
   @param dir - Supply with filename to resolve local imports within this directory.
@@ -1170,7 +1173,8 @@ export idempotent def typecheckFile(
   disallowedFiles: string[] = [],
 ): Result raises <std::read> {
   """
-  Type-check an Agency file on disk.
+  Type-check an Agency file on disk. A file with a compile-time splice
+  returns a failure, because checking it would run the splice's generator.
 
   @param file - Path to the Agency file
   @param allowedDirs - Folders the file must be in; empty means any

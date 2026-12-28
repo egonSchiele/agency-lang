@@ -16,28 +16,32 @@ Expansion happens before `buildCompilationUnit` inventories what the file declar
 
 Generated declarations are therefore **file-local**: usable in the file that spliced them, invisible to importers. A generated declaration marked `export` is refused outright (`AG8013`) rather than left to fail as a confusing "not defined" in the importing file. Lifting this is issue #687, and the shape of the fix is an interface artifact like the one GHC writes, so a module's exports can be read without re-deriving them from source.
 
-## Typechecking runs your generator
+## Who runs generators
 
-Worth stating plainly, because it surprises people: **`agency tc` and the language server execute generator code.**
+A command that builds code in order to run it runs generators: `compile`, `run`, `pack`, `test`, `debug`, `serve`, and the rest. `agency coverage report` is one of them, though it reads like a command that only inspects. It compiles each file to read its source map, and then imports the compiled file, which loads every JavaScript file the program imports. **The language server runs them too.** Everything that only checks code refuses a splice with `AG8016`: `agency tc`, `agency interrupts`, `agency mcp`, and `typecheck`, `typecheckFile`, `getEffects`, and `describe` in `std::agency`.
 
-They have to. The typechecker needs to know that `greet` exists, and the only way to find that out is to run `makeGreeter`. GHC does the same thing for Template Haskell, running splices before typechecking, and Haskell Language Server evaluates them in the editor for the same reason.
+The type checker needs to know that `greet` exists, and the only way to find that out is to run `makeGreeter`. GHC runs Template Haskell splices before typechecking for the same reason. We refuse instead, because checking code is what people and agents do to code they have not read. Every built-in approval policy approves `agency tc`, and `typecheck()` raises no interrupt, so an agent could otherwise run a generator with nobody asked.
+
+`agency tc` has no flag to run generators. Those policies approve `agency tc` with any arguments, so an agent could add the flag. A user who wants a file with a splice checked compiles it with `"typechecker": { "strict": true }` in `agency.json`, which reports what plain `tc` would. It stops at the first file with an error, where `tc` carries on. `agency compile --strict` is different: it also requires a type on every variable.
+
+The language server takes its config from the project of the open file. A cloned repository can set `allowNonAgencyGenerators`, so opening a file in the editor can run that repository's JavaScript. That gap is roadmap A3.
 
 Measured on this machine, one splice whose generator returns a small fragment:
 
 | | Time |
 | --- | --- |
-| `agency tc` on a file with no splice | ~0.7s |
-| `agency tc` on a file with one splice | ~2.7s |
 | First expansion inside a running process | ~660ms |
 | Later expansions, cache hit | ~0.1ms |
 
-So a splice costs about **two seconds per `tc` invocation**, every time, because each invocation is a fresh process and the cache does not survive it. Inside the language server the cache does survive, so the cost lands once per generator edit rather than once per keystroke.
+The cache does not survive a process, so each `agency compile` pays for the first expansion again. Inside the language server it does survive, so the cost lands once per generator edit rather than once per keystroke.
 
 Two consequences worth keeping in mind when changing this code. The cache is what makes the editor usable, so anything that weakens its key makes the editor forkstorm. And `execFileSync` blocks a single-threaded server, which is why the editor path passes `EDITOR_WALL_CLOCK_MS` (3 seconds) instead of the build's `WALL_CLOCK_MS` (30 seconds). Both live in `runGenerator.ts`.
 
 ## Every path that must expand
 
-Missing one is the failure mode to worry about. It produces a file that works through one entry point and misbehaves through another. `agency tc` was missed when splices shipped, and it reported a generated function as undefined.
+A path that skips this step hands on a program with the splice still in it, and reports a generated function as undefined. `agency tc` did that when splices shipped.
+
+"Expand" here means calling `expandSplices`, which refuses unless its caller passes `refuseSplices: false`. Two callers always do: `expandSplicesOrThrow` and `compileSource`, which are builds. `runDiagnostics` takes the same option from its own caller and passes it on, and only the language server sets it. A new caller that forgets the option refuses.
 
 Expansion is now a step of `prepareProgram`, which five of the six paths call. See `docs/dev/compiler/prepare-program.md`. `lib/compiler/buildSession.ts` still expands on its own, in `expandSplicesOrThrow`.
 
@@ -47,10 +51,10 @@ To find every path, search for callers of `buildCompilationUnit`. That is the st
 | --- | --- |
 | `lib/compiler/buildSession.ts` (`compileFile`) | Return the error from `BuildSession.compile`, as this path does for parse and typecheck failures. |
 | `lib/compiler/compile.ts` (`compileSource`) | Return a `CompileFailure`. This module returns errors as data and never exits. |
-| `lib/compiler/typecheck.ts` (`runCheckerPipeline`) | Keep the unexpanded program. This pipeline answers "what does this check as"; reporting belongs to the compile paths. The one exception is a refusal (`AG8016`), which throws — see "Declining generator execution". |
-| `lib/analysis/interrupts.ts` (`analyzeOneFile`) | Keep the unexpanded program. Refusing to analyze interrupts because a splice failed would be worse than analyzing what is there. |
-| `lib/lsp/diagnostics.ts` (`runDiagnostics`) | Report it as an editor diagnostic. This is the only path where the user is looking at the file while the generator is broken. |
-| `scripts/agency.ts` (the `typecheck`/`tc` command) | Print, mark the run failed, and skip type checking that file. Stdin is checked at a temporary path, so a generator imported by relative path does not resolve there. |
+| `lib/compiler/typecheck.ts` (`runCheckerPipeline`) | Always refuses, and the refusal (`AG8016`) throws. See "Declining generator execution". |
+| `lib/analysis/interrupts.ts` (`analyzeOneFile`) | Always refuses, and analyzes the program as written. The command warns that its list may be missing sites. |
+| `lib/lsp/diagnostics.ts` (`runDiagnostics`) | Report it as an editor diagnostic. This is the only path where the user is looking at the file while the generator is broken. It refuses unless its caller passes `refuseSplices: false`, which only `lib/lsp/server.ts` does. `agency mcp` also calls this and does not pass it, and then the refusal is the only error reported. |
+| `scripts/agency.ts` (the `typecheck`/`tc` command) | Always refuses. Print, mark the run failed, and skip type checking that file. |
 
 `TypeScriptBuilder.build` has a tripwire for this. A splice reaching code generation means expansion did not run. Without the tripwire the symptom is a raw `Unhandled Agency node type` stack trace that says nothing about the actual mistake. It lives in `TypeScriptBuilder.build` in `lib/backends/typescriptBuilder.ts`, and its comment still says seven paths must expand rather than six.
 
@@ -62,7 +66,7 @@ Because no real compile path can reach the tripwire, its only coverage is `lib/b
 
 Compiling a `$( ... )` runs its generator. That is bounded — a generator may import only `std::` modules and other `.agency` files, and compilation installs no interrupt handlers, so anything dangerous cannot complete — but it is still execution, and a caller may prefer to decline it rather than rely on the argument. Inspecting a freshly cloned repository is the usual reason.
 
-`refuseSplices` in `AgencyConfig` (and `--refuse-splices` on `compile`, `run`, `typecheck` and `test run`) refuses `AG8016` instead of expanding. It is off by default.
+`expandSplices` refuses with `AG8016` unless its caller passes `refuseSplices: false`. A caller that does leaves the answer to `refuseSplices` in `AgencyConfig`, which `--refuse-splices` sets on `compile`, `run`, and `test run`. That setting is off by default. Either one can refuse, and the config cannot undo the caller's refusal, because the config may come from the repository being checked.
 
 **The refusal happens before the generator is resolved**, at the top of `expandSplices`, not as one of the `CHECKS` in `decide` ("The three phases" below). That is a deliberate exception to the rule that a new refusal is an entry in `CHECKS`, for two reasons. Resolution parses the generator's module, which is work the refusal exists to avoid; and resolution can fail on its own, so a file with both a broken import and the setting on would report `AG8005` in preference to the refusal. `calleeName` reads the callee straight off the syntax, so the message still names the generator without opening its file.
 
@@ -74,7 +78,7 @@ The tests in `expandSplices.test.ts` deliberately do not write a generator file.
 
 Sandboxed compilation (`compileSandboxed`, behind `agency run --agency-only` and `std::agency compile`) refuses splices unconditionally through the closure validator and never consults this setting. That refusal is structural — the mirror-and-compile machinery assumes a validated closure — and is not a general judgement that splices are unsafe. "The safety argument, and what carries it" below is that judgement, and this flag does not change it.
 
-On the type-checking pipeline a refusal **throws** rather than becoming a diagnostic. `runCheckerPipeline` otherwise tolerates a splice that will not expand, keeping the unexpanded program — but a refusal is the caller saying "do not run this", and answering as though the file had no splice would report every generated name as undefined. Throwing joins that pipeline's existing rule that a throw means "could not check this". Every other splice failure keeps the tolerant behaviour.
+On the type-checking pipeline a refusal **throws** rather than becoming a diagnostic. Answering as though the file had no splice would report every generated name as undefined. Throwing joins that pipeline's existing rule that a throw means "could not check this".
 
 ## The three phases
 
@@ -125,9 +129,9 @@ Things that are easy to get wrong here:
 
 ## Blast radius
 
-Six paths run generator code: the two compile paths, the two typecheck paths, the editor, and interrupt analysis. Everything that only builds a symbol table or reads metadata does not, which covers `agency doc`, `pack`, `bundle`, `serve`, `policy`, and the MCP tools.
+Three paths run generator code: the two compile paths and the editor. Building a symbol table or reading metadata does not, which covers `agency doc`, `fmt`, `ast`, `preprocess`, `lint`, and `policy`.
 
-"Compiling runs your code" is therefore close to accurate, with typechecking as the honest addition. That was not true of an earlier draft, which expanded inside `SymbolTable.build`; see the section above for why that changed.
+"Compiling runs your code" is therefore accurate, with the editor as the one addition. That was not true of an earlier draft, which expanded inside `SymbolTable.build`; see the section above for why that changed.
 
 ## What is checked, and what is not
 

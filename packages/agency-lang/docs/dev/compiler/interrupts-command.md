@@ -131,7 +131,7 @@ The typechecker only knows about one file's local definitions at a time — `sco
 
 To analyze the whole import closure, `loadCallGraph` builds the symbol table once and then runs the typechecker on **every** `.agency` file in `symbolTable.filePaths()`, calling `Object.assign(merged, cg)` to merge the per-file call graphs into one. The merge is collision-free because every key is a `QualifiedKey` of the form `${file}:${name}`. Two files declaring the same top-level name produce distinct entries.
 
-`analyzeOneFile` parses the file, expands splices, and lifts callback blocks before building the compilation unit. Splice expansion is best-effort here: if a splice fails to expand, the analysis runs over the unexpanded program rather than refusing to report anything.
+`analyzeOneFile` parses the file and lifts callback blocks before building the compilation unit. It does not run splice generators. For a file with a splice, the analysis covers the code as written, and the command prints a warning that the list may be missing interrupt sites. No command prints the complete list for such a file.
 
 ### Blocks run under their callee's handlers
 

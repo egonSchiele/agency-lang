@@ -228,9 +228,9 @@ child (`--permission`; see the roadmap).
 ## Related, older hardening
 
 - **`--refuse-splices`** (#908, #910) refuses compile-time splice generators,
-  which run arbitrary code at compile time. Available on `run`, `compile`,
-  `typecheck`, `test`; making it the default outside explicit builds is roadmap
-  A3. Depth: `docs/dev/language/splices.md`.
+  which run arbitrary code at compile time. It is the default for every command
+  that only checks code, and a flag on `run`, `compile`, and `test run`. The
+  editor still runs generators, and that is roadmap A3. Depth: `docs/dev/language/splices.md`.
 - **`@always` approve scopes** (#963) let an effect declaration mark scopes that
   are approved without prompting, as data on the effect rather than scattered in
   handlers. Depth: `docs/dev/language/effect-always-tag.md`.

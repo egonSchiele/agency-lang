@@ -7,6 +7,7 @@ import { parseAgency } from "../parser.js";
 import { walkNodesArray } from "../utils/node.js";
 import { clearSpliceCache } from "../compiler/splice/cache.js";
 import { expandSplices } from "./expandSplices.js";
+import type { AgencyConfig } from "../config/config.js";
 import type { AgencyProgram } from "../types.js";
 
 let dir: string;
@@ -36,16 +37,16 @@ function parse(source: string): AgencyProgram {
   return result.result;
 }
 
-/** Parse `source` as the host file and expand it. */
-function expand(source: string) {
+/** Parse `source` as the host file and expand it, the way a build does. */
+function expand(source: string, config: AgencyConfig = {}) {
   const hostPath = write("host.agency", source);
-  return expandSplices(parse(source), hostPath, {});
+  return expandSplices(parse(source), hostPath, config, { refuseSplices: false });
 }
 
-/** The same, with generator execution declined. */
-function expandRefusing(source: string) {
+/** The same, with nothing said about splices, so the default refuses. */
+function expandByDefault(source: string, config: AgencyConfig = {}) {
   const hostPath = write("host.agency", source);
-  return expandSplices(parse(source), hostPath, { refuseSplices: true });
+  return expandSplices(parse(source), hostPath, config);
 }
 
 /** A generator module returning a program fragment declaring `greet`. */
@@ -74,15 +75,15 @@ describe("expandSplices", () => {
     expect(result.value).toBe(program);
   });
 
-  // `refuseSplices` — declining compile-time generator execution.
+  // Declining compile-time generator execution, which is the default.
   //
   // These deliberately do NOT write a generator file. If the refusal ever
   // moved after generator resolution, these would fail with AG8005
   // (generator not imported) instead of AG8016, which is exactly the
   // regression the placement is guarding against.
-  describe("with refuseSplices on", () => {
+  describe("refusing", () => {
     it("refuses a declaration splice and names the generator", () => {
-      const result = expandRefusing(
+      const result = expandByDefault(
         `import { makeGreet } from "./gen.agency"\n\n$( makeGreet() )\n`,
       );
       expect(result.ok).toBe(false);
@@ -93,7 +94,7 @@ describe("expandSplices", () => {
     });
 
     it("refuses an expression splice too", () => {
-      const result = expandRefusing(
+      const result = expandByDefault(
         `import { two } from "./gen.agency"\n\ndef f(): number {\n  return $( two() )\n}\n`,
       );
       expect(result.ok).toBe(false);
@@ -105,7 +106,28 @@ describe("expandSplices", () => {
     it("refuses without opening the generator's file", () => {
       // No gen.agency on disk at all. Resolution would fail; refusal does not
       // reach resolution, so the refusal is what comes back.
-      const result = expandRefusing(`import { nope } from "./missing.agency"\n\n$( nope() )\n`);
+      const result = expandByDefault(`import { nope } from "./missing.agency"\n\n$( nope() )\n`);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.diagnostic.diagnostic).toBe("spliceRefused");
+    });
+
+    it("refuses for a build whose config asks for it", () => {
+      const result = expand(`import { makeGreet } from "./gen.agency"\n\n$( makeGreet() )\n`, {
+        refuseSplices: true,
+      });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.diagnostic.diagnostic).toBe("spliceRefused");
+    });
+
+    it("refuses even when the config sets refuseSplices to false", () => {
+      // The config can come from a cloned repository. It must not be able to
+      // turn its own generators on in a command that only checks code.
+      const result = expandByDefault(
+        `import { makeGreet } from "./gen.agency"\n\n$( makeGreet() )\n`,
+        { refuseSplices: false },
+      );
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.diagnostic.diagnostic).toBe("spliceRefused");

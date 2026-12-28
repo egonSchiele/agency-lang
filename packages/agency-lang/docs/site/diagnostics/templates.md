@@ -199,17 +199,17 @@ This also covers names from the file the template is written in. A template beco
 
 <a id="ag8016"></a>
 
-## AG8016 — `&#123;file&#125;` contains a splice, and generator execution was declined for this check, so `&#123;name&#125;` was not run.
+## AG8016 — `&#123;file&#125;` contains a splice, and its generator `&#123;name&#125;` was not run, so the file was not fully checked.
 
 *Default severity: error.*
 
-This file contains a splice, and generator execution was declined for this compile.
+This file contains a splice, and Agency did not run the function that generates its code.
 
-Compiling a `$( ... )` runs its generator, so compiling a file you have not read runs code you have not read. Declining is for when you would rather not, such as inspecting a repository you just cloned.
+Running a `$( ... )` runs its generator, so checking a file you have not read would run code you have not read. `agency tc`, `agency interrupts`, `agency mcp`, and the `std::agency` functions that check code all refuse it. This does not mean the splice is wrong.
 
 The generator was never compiled or run. Its file may still have been read, because building the symbol table crawls imports first.
 
-**How to fix:** compile again without `--refuse-splices`. Sandboxed compilation (`--agency-only`, `std::agency compile`) refuses splices with no flag to drop.
+**How to fix:** if a command that only checks code reported this, compile the file with `agency compile`, which runs its generators. Compiling reports type errors when your `agency.json` sets `"typechecker": { "strict": true }`. If `agency compile`, `agency run`, or `agency test run` reported this, it was told to refuse: drop `--refuse-splices`, or remove `"refuseSplices": true` from your `agency.json`. Sandboxed compilation (`--agency-only`, `std::agency compile`) refuses splices with no flag to drop.
 
 <a id="ag8017"></a>
 

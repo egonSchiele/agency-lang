@@ -10,10 +10,11 @@ import {
   realpathSync,
 } from "fs";
 import { tmpdir } from "os";
-import { join } from "path";
+import { basename, join } from "path";
 import {
   _compileFile,
   _describe,
+  _getEffects,
   _parseAST,
   _writeAST,
   _format,
@@ -557,6 +558,52 @@ node main() { return 1 }`;
     const result = _filterImports(src, [], [], ["stdlib"], []);
     expect(result.filtered).toBe(false);
     expect(result.source).toBe(_format(src));
+  });
+});
+
+// These three raise no interrupt, so an agent can call them on code it was
+// handed with nobody asked. The generator works, so any of them that ran it
+// would return a clean answer instead of throwing.
+describe("checking source with a splice", () => {
+  let dir: string;
+
+  beforeAll(() => {
+    dir = join(process.cwd(), ".agency-tmp", `stdlib-splice-${Date.now()}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "gen.agency"),
+      `import { Code } from "std::agency"\n\nexport def makeGreet(): Code {\n  return [|\n    def greet(): string {\n      return "hi"\n    }\n  |]\n}\n`,
+    );
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function source(generatorPath: string): string {
+    return `import { makeGreet } from "${generatorPath}"\n\n$( makeGreet() )\n\nexport def f(): string {\n  return greet()\n}\n`;
+  }
+
+  it("_typecheck refuses", () => {
+    expect(() => _typecheck(source("./gen.agency"), dir, false)).toThrow(/AG8016/);
+  });
+
+  // The draft is checked at a made-up path inside dir. A model reads this
+  // message, and would go looking for a file with that name.
+  it("_typecheck names the draft as the entry source", () => {
+    expect(() => _typecheck(source("./gen.agency"), dir, false)).toThrow(
+      /AG8016: `<entry source>` contains a splice/,
+    );
+  });
+
+  // With no directory, the source is checked at a made-up path one folder
+  // below .agency-tmp, so a relative import can still find a real file.
+  it("_getEffects refuses", () => {
+    expect(() => _getEffects(source(`../${basename(dir)}/gen.agency`))).toThrow(/AG8016/);
+  });
+
+  it("_describe refuses", () => {
+    expect(() => _describe(source(`../${basename(dir)}/gen.agency`))).toThrow(/AG8016/);
   });
 });
 

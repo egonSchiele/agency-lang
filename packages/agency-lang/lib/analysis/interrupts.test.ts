@@ -17,6 +17,31 @@ function withSingleFile(source: string, fn: (file: string) => void) {
 }
 
 describe("analyzeInterrupts", () => {
+  it("lists the written sites and warns when a splice was not run", () => {
+    // The generator does not return Code, so running it would report a
+    // different code.
+    withSingleFile(
+      `
+import { makeGreet } from "./gen.agency"
+
+$( makeGreet() )
+
+node main() {
+  interrupt std::read("hi")
+}
+`,
+      (file) => {
+        writeFileSync(
+          path.join(path.dirname(file), "gen.agency"),
+          `export def makeGreet(): number {\n  return 1\n}\n`,
+        );
+        const result = analyzeInterrupts(file, {});
+        expect(result.sites.map((found) => found.site.effect)).toEqual(["std::read"]);
+        expect(result.warnings.join("\n")).toContain("AG8016");
+      },
+    );
+  });
+
   it("reports a direct interrupt with the right handler identity", () => {
     withSingleFile(
       `

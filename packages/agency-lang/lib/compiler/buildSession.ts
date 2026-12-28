@@ -718,13 +718,14 @@ function parseFileOrThrow(
 }
 
 /** Expand compile-time splices. A splice that cannot expand leaves a program
- *  that cannot compile, so it throws the way a parse failure does. */
+ *  that cannot compile, so it throws the way a parse failure does. A build
+ *  runs generators unless the config refuses. */
 function expandSplicesOrThrow(
   program: AgencyProgram,
   absPath: string,
   config: AgencyConfig,
 ): AgencyProgram {
-  const expanded = expandSplices(program, absPath, config);
+  const expanded = expandSplices(program, absPath, config, { refuseSplices: false });
   if (!expanded.ok) {
     throw new CompileClosureError(formatSpliceDiagnostic(expanded.diagnostic, absPath));
   }

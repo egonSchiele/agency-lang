@@ -4,7 +4,7 @@ import { VERSION } from "@/stdlib/version.js";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { execFile } from "child_process";
+import { execFile, spawnSync } from "child_process";
 import { promisify } from "util";
 import type { Command } from "@/vendor/commander/index.js";
 import { safeDeleteDirectoryWithin } from "@/utils.js";
@@ -76,7 +76,13 @@ const scheduleLocalMocks = vi.hoisted(() => {
 });
 vi.mock("@/cli/schedule/index.js", () => scheduleLocalMocks);
 
-import { createProgram, parseNonNegativeInt, parsePositiveInt, runCli } from "./agency.js";
+import {
+  createProgram,
+  nameStdin,
+  parseNonNegativeInt,
+  parsePositiveInt,
+  runCli,
+} from "./agency.js";
 import { confirmQuestion } from "@/cli/confirmQuestion.js";
 import { promptSecretValue } from "@/cli/remote/confirmation.js";
 
@@ -298,6 +304,31 @@ describe("agency CLI command tree", () => {
     const logsCommand = program.commands.find((command) => command.name() === "logs");
     const optionNames = logsCommand?.options.map((option) => option.long) ?? [];
     expect(optionNames).toContain("--csv");
+  });
+});
+
+describe("nameStdin", () => {
+  const temporary = "/tmp/agency-x/agency_abc123.agency";
+
+  it("renames the temporary file whether a line gives its path or only its name", () => {
+    expect(nameStdin(`${temporary}:1:1 - error: bad import`, temporary)).toBe(
+      "<stdin>:1:1 - error: bad import",
+    );
+    expect(nameStdin("AG8016: `agency_abc123.agency` contains a splice", temporary)).toBe(
+      "AG8016: `<stdin>` contains a splice",
+    );
+  });
+});
+
+describe.skipIf(!HAS_BUILT_CLI)("typecheck from stdin (integration, requires build)", () => {
+  it("names the source <stdin> when it refuses a splice", () => {
+    const result = spawnSync("node", [CLI, "tc"], {
+      input: `import { makeGreet } from "./gen.agency"\n\n$( makeGreet() )\n`,
+      encoding: "utf-8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("AG8016: `<stdin>` contains a splice");
+    expect(result.stderr).not.toContain("agency_");
   });
 });
 

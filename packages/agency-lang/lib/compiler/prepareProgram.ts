@@ -37,6 +37,9 @@ export type VetFailure = { stage: "vet"; message: string };
 
 export type SpliceFailure = { stage: "splice"; splice: SpliceDiagnostic };
 
+/** A splice whose generator the caller or the config declined to run. */
+export type SpliceRefusal = SpliceFailure & { splice: { diagnostic: "spliceRefused" } };
+
 /** A failed symbol table build, re-export, or import. `error` is whatever
  *  was thrown, which is not always an ImportResolutionError. */
 export type ImportFailure = { stage: "imports"; error: unknown };
@@ -63,6 +66,9 @@ export type PrepareOptions = {
    *  resolve, so the rest of the file is still checked. An editor and the
    *  analysis commands want this. A build does not. Default false. */
   keepGoing?: boolean;
+  /** Refuse a splice instead of running its generator. Default true. Pass
+   *  false to let the `refuseSplices` config setting decide. */
+  refuseSplices?: boolean;
   /** The editor uses a shorter limit than the build. */
   spliceWallClockMs?: number;
   /** Leave a relative import alone instead of resolving it. For source
@@ -184,6 +190,7 @@ export function prepareProgram(
   // program before anything looks names up in it.
   const spliced = expandSplices(parsed, filePath, config, {
     symbolTable,
+    refuseSplices: options.refuseSplices,
     wallClockMs: options.spliceWallClockMs,
   });
   if (!spliced.ok) {
@@ -277,6 +284,13 @@ export function prepareProgram(
   }
   diagnostics.push(...decoratorFailures);
   return { ok: true, program, info, symbolTable, parsed, diagnostics };
+}
+
+/** Whether a splice was refused, as opposed to one that failed to expand.
+ *  The names it would have generated are missing from the program, so type
+ *  errors about them are false. */
+export function isSpliceRefusal(found: PipelineDiagnostic): found is SpliceRefusal {
+  return found.stage === "splice" && found.splice.diagnostic === "spliceRefused";
 }
 
 /** Rethrow what an "imports" failure caught. For callers whose contract is

@@ -653,6 +653,12 @@ export const DIAGNOSTICS = {
     message:
       "Cannot redeclare parameter '{name}' with '{declKind}'. Reads after the redeclare would still see the parameter. Assign to it instead, or pick a different name.",
   },
+  loopVariableReassigned: {
+    code: "AG4016",
+    severity: "error",
+    message:
+      "Cannot assign to '{name}' inside the `for` loop that has '{name}' as its variable. Use a new variable for the changed value.",
+  },
   loopVariableRedeclared: {
     code: "AG4015",
     severity: "error",

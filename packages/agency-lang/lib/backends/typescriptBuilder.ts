@@ -3749,14 +3749,16 @@ export class TypeScriptBuilder {
   private processAssignment(node: Assignment): TsNode {
     const result = this._processAssignmentInner(node);
     // If the type annotation has !, wrap the assigned value in __validateType
-    // (or __validateChainRecursive if the type carries @validate tags).
+    // (or __validateChainRecursive if the type carries @validate tags). In
+    // `obj.v: number! = 5` that is the field, not the whole object.
     if (node.validated && node.typeHint) {
-      const blockFrameVar =
-        node.scope === "block" || node.scope === "blockArgs"
-          ? this.scopes.blockFrameVar(node.blockDepth ?? 0)
-          : undefined;
-      const varRef = ts.scopedVar(node.variableName, node.scope!, this.moduleId, blockFrameVar);
-      const validateStmt = ts.assign(varRef, this.validateExpr(node.typeHint, varRef));
+      const target = this.assigns.lhs(
+        node.scope!,
+        node.variableName,
+        node.accessChain,
+        node.blockDepth ?? 0,
+      );
+      const validateStmt = ts.assign(target, this.validateExpr(node.typeHint, target));
       if (result.kind === "statements") {
         return ts.statementsPush(result, validateStmt);
       }

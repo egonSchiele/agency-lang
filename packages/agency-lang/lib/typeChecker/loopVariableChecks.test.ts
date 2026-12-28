@@ -16,9 +16,9 @@ const compilePathCodes = (source: string) => {
 };
 
 const loopCodes = (source: string) =>
-  allCodes(source).filter((code) => code === "AG4005" || code === "AG4015");
+  allCodes(source).filter((code) => code === "AG4016" || code === "AG4015");
 
-describe("assigning a for loop's variable inside its loop (AG4005)", () => {
+describe("assigning a for loop's variable inside its loop (AG4016)", () => {
   const refused: [string, string][] = [
     ["an assignment", inLoop("n = 5")],
     ["`+=`", inLoop("n += 1")],
@@ -55,8 +55,8 @@ describe("assigning a for loop's variable inside its loop (AG4005)", () => {
 
   for (const [where, source] of refused) {
     it(`is refused: ${where}`, () => {
-      expect(loopCodes(source)).toEqual(["AG4005"]);
-      expect(compilePathCodes(source)).toEqual(["AG4005"]);
+      expect(loopCodes(source)).toEqual(["AG4016"]);
+      expect(compilePathCodes(source)).toEqual(["AG4016"]);
     });
   }
 });

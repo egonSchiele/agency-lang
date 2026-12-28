@@ -134,6 +134,23 @@ node blockParamSameName() {
   return { rows: rows, others: others, letters: letters }
 }
 
+// `!` on a field checks the field, and leaves the rest of the object alone.
+node validatedField() {
+  let rows: any[] = [{ v: 0, w: 1 }, { v: 0, w: 2 }]
+  for (row in rows) {
+    row.v: number! = 5
+  }
+  let own: any = { v: 0, w: 3 }
+  own.v: number! = "five"
+  return {
+    checked: [isSuccess(row.v) for row in rows],
+    values: [row.v.value for row in rows],
+    others: [row.w for row in rows],
+    refused: isFailure(own.v),
+    ownOther: own.w
+  }
+}
+
 let reply = ""
 let report = { summary: "", version: 1 }
 

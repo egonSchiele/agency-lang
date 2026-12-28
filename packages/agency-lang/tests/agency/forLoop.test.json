@@ -153,6 +153,17 @@
       ]
     },
     {
+      "nodeName": "validatedField",
+      "description": "`!` on a field of an object checks the field and keeps the object",
+      "input": "",
+      "expectedOutput": "{\"checked\":[true,true],\"values\":[5,5],\"others\":[1,2],\"refused\":true,\"ownOther\":3}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
       "nodeName": "llmModuleVariable",
       "description": "llm() can be assigned to a module variable and to a field of one",
       "input": "",

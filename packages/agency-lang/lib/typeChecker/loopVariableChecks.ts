@@ -6,11 +6,11 @@ import { diagnostic } from "./diagnostics.js";
 import type { TypeCheckError } from "./types.js";
 
 /**
- * A `for` loop's variable cannot be assigned (AG4005) or declared again
+ * A `for` loop's variable cannot be assigned (AG4016) or declared again
  * (AG4015) inside its loop:
  *
  *     for (n in xs) {
- *       n += 10       // AG4005
+ *       n += 10       // AG4016
  *       let n = 99    // AG4015
  *     }
  *
@@ -32,7 +32,7 @@ export function loopVariableRefusals(programNodes: AgencyNode[]): TypeCheckError
     const declares = node.type === "assignment" && node.declKind !== undefined;
     errors.push(
       diagnostic(
-        declares ? "loopVariableRedeclared" : "reassignToConst",
+        declares ? "loopVariableRedeclared" : "loopVariableReassigned",
         { name },
         node.loc ?? null,
       ),

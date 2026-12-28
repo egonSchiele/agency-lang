@@ -515,8 +515,6 @@ effect app::shell { command: string }
 
   reassignToConst: `A \`const\` binding is fixed after its initial value: it cannot be reassigned. This assignment targets a name that was declared \`const\`.
 
-A \`for\` loop's variable cannot be reassigned inside its loop either: \`for (n in xs) { n += 10 }\` is refused, whether or not the type checker is on. Declare a new variable for the changed value: \`const changed = n + 10\`. Setting a field of the item, as in \`task.done = true\`, is allowed.
-
 **How to fix:** declare it with \`let\` if it needs to change, or assign to a different variable.
 
 \`\`\`agency
@@ -551,6 +549,21 @@ This check reads what the source spells. It is not a security boundary: a proper
   parameterRedeclared: `A \`let\` or \`const\` inside a function or node body reuses the name of one of its parameters. Parameters and locals live in different slots at runtime, and a read after the redeclare still resolves to the parameter slot, so the new value would silently never be seen.
 
 Assign to the parameter instead (\`u = { tag: "b", n: 1 }\`), or give the local a different name.`,
+  loopVariableReassigned: `A \`for\` loop's variable cannot be given a new value inside its loop. The loop passes the item in again when a paused program resumes, so a new value would be lost.
+
+\`\`\`agency
+for (n in [1, 2]) {
+  n += 10                // AG4016
+  const changed = n + 10 // use a new variable
+}
+\`\`\`
+
+Setting a field of the item, as in \`task.done = true\`, is allowed, because it changes the item and not the variable. A block inside the loop, such as \`map(xs) as x { ... }\`, may declare its own variable with the same name and assign that.
+
+This check runs whether or not the type checker is on.
+
+**How to fix:** declare a new variable for the changed value.`,
+
   loopVariableRedeclared: `A \`let\` or \`const\` inside a \`for\` loop reuses the name of the loop's variable. Every read of that name in the loop gets the loop's item, so the new value would never be seen.
 
 \`\`\`agency

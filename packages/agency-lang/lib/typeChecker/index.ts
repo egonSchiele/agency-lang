@@ -427,7 +427,7 @@ export class TypeChecker {
     // A `goto` inside a block (AG1036). Tree-only too.
     ctx.errors.push(...gotoRefusals(ctx.programNodes));
     // A `for` loop's variable is not assigned or declared again in its loop
-    // (AG4005, AG4015). Tree-only too.
+    // (AG4015, AG4016). Tree-only too.
     ctx.errors.push(...loopVariableRefusals(ctx.programNodes));
 
     // Defaulted parameters must come last (positional binding makes a

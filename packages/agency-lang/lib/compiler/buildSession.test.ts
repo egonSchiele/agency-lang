@@ -93,11 +93,11 @@ describe("tree refusals run with the type checker off", () => {
     expect(error).toContain(`${file}:6:`);
   });
 
-  test("assigning a for loop's variable fails with AG4005 (#1754)", () => {
+  test("assigning a for loop's variable fails with AG4016 (#1754)", () => {
     const { file, error } = refusal(
       "node main() {\n  for (n in [1, 2]) {\n    n += 10\n    print(n)\n  }\n}\n",
     );
-    expect(error).toContain("AG4005");
+    expect(error).toContain("AG4016");
     expect(error).toContain(`${file}:3:`);
   });
 

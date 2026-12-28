@@ -854,8 +854,8 @@ export class TypescriptPreprocessor {
         this.resolveBlockScopes(node.body, nodeName, lookupScope);
 
         // A docstring's blocks get the same treatment, but under the module
-        // scope (`""`) rather than this callable's: the docstring is built
-        // when the module loads, so a name in it sees top-level names only.
+        // scope (`""`) rather than this callable's: the docstring is fixed
+        // when the file is compiled, so a name in it sees top-level names only.
         // Without this a `let` inside one of its blocks reaches the catch-all
         // pass below with no scope and is emitted as a bare assignment.
         if (node.docString) {

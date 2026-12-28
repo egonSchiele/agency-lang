@@ -10,7 +10,7 @@ def versionedGreet(name: string): string {
 }
 
 @guarded(time: 1m)
-def guardedGreet(name: string): string {
+def guardedGreet(name: string): Result<string> {
   """
   Greets under a guard. Tool version: ${toolVersion}.
   """

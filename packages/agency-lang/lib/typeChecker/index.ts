@@ -28,7 +28,7 @@ import { decoratorLookup, desugarDecorators } from "../preprocessors/decoratorDe
 import { checkCastPositions } from "./castPositions.js";
 import { checkUnwraps } from "./unwrapChecks.js";
 import { asyncRefusals } from "./asyncChecks.js";
-import { docStringParamRefusals, docStringRefusals } from "./docStringConstants.js";
+import { docStringRefusals, nodeDocStringErrors } from "./docStringConstants.js";
 import { gotoRefusals } from "./gotoChecks.js";
 import { buildFlowGraphs } from "./flowBuilder.js";
 import { checkScopes } from "./checker.js";
@@ -321,11 +321,11 @@ export class TypeChecker {
     this.checkValidatedParamReturns();
     this.checkExpectedFunctionReturns();
     this.checkParameterAliases();
-    // What a docstring interpolates (AG6002, AG6047). Tree-only, and called
-    // from the compile path too. A node's docstring never reaches generated
-    // code, so its parameter check runs only here.
+    // What a docstring interpolates (AG6002, AG6047). Tree-only. The compile
+    // path calls the first too. A node's docstring never reaches generated
+    // code, so only the type checker reports the second.
     this.errors.push(...docStringRefusals(ctx.programNodes));
-    this.errors.push(...Object.values(this.nodeDefs).flatMap(docStringParamRefusals));
+    this.errors.push(...nodeDocStringErrors(ctx.programNodes));
 
     // Infer return types
     inferReturnTypes(ctx);

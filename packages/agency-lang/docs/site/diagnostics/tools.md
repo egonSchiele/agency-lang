@@ -523,7 +523,9 @@ def greet(name: string): string {
 }
 ```
 
-A function call, a `let`, an imported name, a calculation such as `max * 2`, a field such as `config.version`, and a duration or amount such as `30s` or `$5` are all refused.
+A function call, a `let`, an imported name, a calculation such as `max * 2`, a field such as `config.version`, and a duration or amount such as `30s` or `$5` are all refused. So is a name the top level sets twice, such as `const v = "a"` followed by `let v = "b"`.
+
+A node's doc string follows the same rule. It is not sent to the LLM, so the type checker reports the error and the file still compiles.
 
 **How to fix:** declare a `const` with the value written out. If the value is only known when the program runs, build the description there with `.describe(...)`, and pass the new tool to the model:
 

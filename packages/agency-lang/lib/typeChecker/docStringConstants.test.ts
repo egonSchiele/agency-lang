@@ -30,7 +30,9 @@ describe("a constant in a docstring", () => {
   it.each([
     ["a string", 'const v = "2.0"', "2.0"],
     ["a joined string", 'const v = "2" + ".0"', "2.0"],
-    ["a number, as written", "const v = 1.0", "1.0"],
+    ["a number, as an interpolation prints it", "const v = 1.0", "1"],
+    ["a number with no leading digit", "const v = .5", "0.5"],
+    ["a number with a trailing zero", "const v = 10.50", "10.5"],
     ["a negative number", "const v = -1", "-1"],
     ["a boolean", "const v = true", "true"],
     ["a static const", 'static const v = "s"', "s"],
@@ -41,6 +43,11 @@ describe("a constant in a docstring", () => {
       "a string that uses an earlier constant",
       'const n = 3\nconst v = "at most ${n}"',
       "at most 3",
+    ],
+    [
+      "a string that uses a number, with the string's own value",
+      'const price = 10.50\nconst v = "costs ${price}"',
+      "costs 10.5",
     ],
     ["a multi-line string, unchanged", 'const v = """one\n    two"""', "one\n    two"],
   ])("writes in %s", (_name, declaration, text) => {
@@ -92,6 +99,11 @@ describe("AG6047: a docstring that interpolates anything else", () => {
     ["a JavaScript global", "", "process.env.HOME"],
     ["a string that uses a let", 'let n = 1\nconst v = "x${n}"', "v"],
     ["a name that every object has", "", "constructor"],
+    ["a constant whose name a let declares again", 'const v = "first"\nlet v = "second"', "v"],
+    ["a constant whose name a call sets again", 'const v = "first"\nconst v = tagOf(1)', "v"],
+    ["a string that uses a name set twice", 'const n = 1\nlet n = 2\nconst v = "x${n}"', "v"],
+    ["a negative constant, named as written", "const v = 5", "-v"],
+    ["a negated constant, named as written", "const v = true", "!v"],
   ])("refuses %s", (_name, declaration, expression) => {
     const source = program(declaration, `Up to \${${expression}}.`);
     expect(refused(source)).toEqual([["AG6047", [expression]]]);
@@ -122,12 +134,30 @@ describe("AG6002: a docstring that interpolates a parameter", () => {
   it("wins over a constant with the same name, and is the only error", () => {
     expect(refused(program("const name = 10", "Greets ${name}"))).toEqual([["AG6002", ["name"]]]);
   });
+});
 
-  it("leaves a node alone, whose docstring never reaches generated code", () => {
-    const source = 'node main(user: string) {\n  """Greets ${user} ${tagOf(1)}"""\n  return 1\n}\n';
+describe("a node's docstring", () => {
+  const node = (docString: string) =>
+    `const version = "2.0"\nlet label = "x"\n\nnode main(user: string) {\n  """${docString}"""\n  return 1\n}\n`;
+  const docStringCodes = (source: string) =>
+    typecheckSource(source, {})
+      .map((error) => error.code)
+      .filter((code) => code === "AG6002" || code === "AG6047");
+
+  it("is not refused by the compile path, because it never reaches generated code", () => {
+    const source = node("Greets ${user} ${tagOf(1)}");
     expect(refused(source)).toEqual([]);
     expect(() =>
       generateTypeScript(parsed(source), undefined, undefined, "test.agency"),
     ).not.toThrow();
+  });
+
+  it.each([
+    ["a constant", "Version ${version}", []],
+    ["a let", "Greets ${label}", ["AG6047"]],
+    ["a call", "Greets ${tagOf(1)}", ["AG6047"]],
+    ["a parameter", "Greets ${user}", ["AG6002"]],
+  ])("follows the same rule in the type checker: %s", (_name, docString, codes) => {
+    expect(docStringCodes(node(docString))).toEqual(codes);
   });
 });

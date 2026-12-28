@@ -105,7 +105,7 @@ node main() {
 
 **`null` is refused.** Nobody needs the word "null" in a tool description.
 
-**A node's docstring is left alone.** It never reaches generated code, so refusing `"""Processes ${user}."""` on a node with default settings would break a harmless program. The type checker still reports it, as it does today.
+**A node's docstring follows the same rule, and only the type checker reports it.** It never reaches generated code, so refusing `"""Processes ${user}."""` on a node with default settings would break a harmless program. The type checker reports AG6002 and AG6047 for a node as it does for a function.
 
 **The constants are kept in an object with no prototype** (`Object.create(null)`), because they are looked up by names from the program. With a plain `{}`, `${toString}` crashed the compiler. The symbol table and the parse cache already do this for tables keyed by user names.
 
@@ -117,7 +117,6 @@ node main() {
 
 - User programs may use the refused forms. In this repo, four files interpolate a docstring. Three use a `const` literal, and the fourth is a sandbox fixture that must be refused.
 - That fixture, `bound-docstring.agency`, is now refused by AG6047 first. It would pass even if the sandbox's own docstring check broke, so a unit test looks for the sandbox's error.
-- A number goes in as written: `const v = 1.0` gives `1.0`, where today it gives `1`.
 - If a constant's text holds an `@param` line, the line now moves onto the argument. Today it stays in the description.
 - `rewindFrom` also runs code without the policy. The roadmap tracks it separately.
 

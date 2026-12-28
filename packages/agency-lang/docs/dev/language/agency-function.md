@@ -35,6 +35,33 @@ a `@param` line, a default, or both:
   `docStringWithConstants` (`lib/typeChecker/docStringConstants.ts`)
   writes the constant's text in first. An entry for a name that is not a
   schema argument (a block parameter, a typo) stays too.
+- **A docstring interpolates constants only.** The rule, the constants,
+  and both errors live in `lib/typeChecker/docStringConstants.ts`:
+
+  ```ts
+  const maxResults = 10
+
+  def search(query: string): string[] {
+    """Returns at most ${maxResults} results."""
+    return []
+  }
+  ```
+
+  - A constant is a top-level `const` or `static const` set to a string,
+    number, or boolean. A name the top level sets twice is not a constant,
+    because the first value is not what the program reads.
+  - A number is written as an interpolation prints it at run time, so
+    `10.50` is `10.5` in a docstring and in every other string.
+  - A parameter is AG6002. Anything else that is not a constant is AG6047.
+  - For a function, `docStringRefusals` reports both errors on every
+    compile path, with the type checker on or off, and the builder throws
+    if one reaches it.
+  - For a node, the rule is the same, and only the type checker reports it
+    (`nodeDocStringErrors`). A node's docstring never reaches generated
+    code, so the compile paths have nothing to refuse.
+  - `agency doc` and `describe` in `std::agency` print a docstring with the
+    constants written in (`docStringWithConstantsWritten`), so a reader
+    sees the text the model sees.
 - **Three sources are joined, in this order:** the `@param` text, a
   description a `@jsonSchema` tag put on the parameter's type, and
   `Default: <value>`. The first two are joined with a newline. A string

@@ -439,9 +439,13 @@ always terminates.
 
 ### The pass that runs while a file loads
 
-There is one exception to "init runs during agent execution". A tool
-description is built when its file loads, so a file with this docstring
-needs `toolVersion` before any run exists:
+There is one exception to "init runs during agent execution", and only a
+file compiled by an older version has it. The compiler now writes a
+constant's text into the tool description
+(`lib/typeChecker/docStringConstants.ts`), so a newly compiled file runs
+nothing while it loads. An older compiler built the description when the
+file loaded, so its output for this docstring needs `toolVersion` before
+any run exists:
 
 ```ts
 const toolVersion = "2.0"
@@ -453,7 +457,8 @@ def greet(name: string): string {
 }
 ```
 
-The compiled file calls `__initializeGlobals` once as it loads, through
+That older compiled file calls `__initializeGlobals` once as it loads.
+The call is to the runtime's `runInBootstrapFrame` export, which is now
 `runWhileModuleLoads` (`lib/runtime/asyncContext.ts`). No policy is
 installed at that moment. So the run it passes refuses to start
 anything: a call, an interrupt, or another file's init. Here the pass sets

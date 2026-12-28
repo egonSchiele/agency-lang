@@ -3384,11 +3384,14 @@ export class TypeScriptBuilder {
     });
 
     return ts.statements([
+      // Work out the arguments first. One of them can pause, and the resume
+      // needs the node's frame to come back to this line.
+      ts.constDecl("__next", ts.goToNode(functionName, goToArgs)),
       // Release the node's own frame before transitioning, since the node is
       // not re-entered on resume. `__stack` is the node's frame because a
       // `goto` inside a block is refused (AG1036).
       ts.raw("__run.stack.release(__stack)"),
-      ts.functionReturn(ts.goToNode(functionName, goToArgs)),
+      ts.functionReturn(ts.id("__next")),
     ]);
   }
 

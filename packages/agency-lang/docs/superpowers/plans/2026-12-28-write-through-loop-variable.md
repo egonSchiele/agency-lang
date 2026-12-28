@@ -1,5 +1,7 @@
 # Writing through a `for` loop's variable (issue #1754)
 
+Second version, after the review in `2026-12-28-write-through-loop-variable-review.md`. The two rules are unchanged. What changed: rule 2 is a check that always runs, not a type checker error; `task.summary = llm(...)` is fixed too; the compiler's list of loop variables is corrected for nested loops and blocks; and the tests moved into existing files.
+
 ## The problem
 
 Setting a field on the loop variable crashes:
@@ -26,40 +28,60 @@ await runner.loop(2, __run3, async (__run4) => __stack.locals.tasks, async (task
 
 The compiler keeps a list of the loop variables in scope (`loopVars` in `lib/backends/typescriptBuilder.ts`). The code that builds a read looks at the list. The code that builds a write target (`AssignmentEmitter.lhs`) does not.
 
-## What I found by running programs on main (`76321af21`)
+When another variable has the same name, there is no crash, which is worse. The write goes to that variable and the list is unchanged:
 
-The issue names one form. These all go wrong, and they share the cause:
+```
+let row = { v: 0 }
+for (row in rows) {
+  row.v = 9
+}
+// rows is unchanged, and the outer row is now { v: 9 }
+```
 
-- `task.done = true` crashes.
-- `task.tags[0] = "y"` crashes.
-- `row[0] = i` with `for (row, i in rows)` crashes.
-- A write from a block inside the loop crashes: `map([1]) as x { row.v = row.v * 2 }`.
-- `name = "changed"` does nothing. The next read of `name` still gives the item. No error, no warning.
-- `let n = 99` inside the loop does nothing either. Reads of `n` still give the item.
-- `n += 10` works until the run pauses. `for (n in [1, 2]) { n += 10; interrupt(...); seen.push(n) }` returns `[11, 12]` when a handler approves and `[1, 2]` when a person does, because a resume hands the body the item again.
+## What goes wrong on main (`76321af21`)
 
-`task.count += 1` works today. It is built by other code, which does look at the list.
+I ran the first seven. The reviewer ran all of them.
 
-A destructured loop variable is already handled: `for ({ name, age } in people) { age = age + 1 }` is refused with `AG4005: Cannot reassign to constant 'age'`.
+- `task.done = true`, `task.tags[0] = "y"`, `row[0:2] = [9]`, and `row[0] = i` with `for (row, i in rows)` crash.
+- So do `row.v = interrupt("value?")`, `row.v = mk()`, and a write from a block inside the loop.
+- `name = "changed"` does nothing. The next read of `name` still gives the item.
+- `let n = 99` inside the loop does nothing either.
+- `n += 10` and `n++` work until the run pauses. `for (n in [1, 2]) { n += 10; interrupt(...); seen.push(n) }` returns `[11, 12]` when a handler approves and `[1, 2]` when a person does, because a resume hands the body the item again.
+- `task.summary = llm("...")` calls the model and loses the reply, with no error. The generated code is `__stack.locals.task = await runPrompt(...)`: the `.summary` is gone. This one also happens with no loop. `obj.s = llm("hi")` replaces the whole of `obj` with the reply.
+- After an inner loop that uses the same name, the outer loop's variable is forgotten: `for (x in a) { for (x in b) { }; x.v = 5 }`.
+
+`task.count += 1` works today. A block parameter (`map(rows) as x { x.v = 9 }`, `fork`) has none of these problems.
 
 ## The fix
 
-Two rules, one for each kind of write.
+**Rule 1. A write to a field or index of the loop variable goes to the item.**
 
-**1. A write to a field or index of the loop variable goes to the item.** `AssignmentEmitter.lhs` uses the bare parameter as its base when the name is a loop variable, as a read does. The builder passes the emitter one function that answers "is this name a loop variable here", and the read path uses the same function, so the two cannot disagree again.
+- `AssignmentEmitter.lhs` uses the bare parameter as its base when the name is a loop variable. The builder gives the emitter one function that answers "is this name a loop variable here", and the read path uses the same function.
+- `processLlmCall` takes its target from `AssignmentEmitter.lhs`, with the access chain. Today it builds its own target and drops the chain. This fixes `task.summary = llm(...)` and `obj.s = llm(...)`.
+- The list of loop variables is kept correctly:
+  - A loop saves the list before its body and puts the saved list back after. Today it removes its names with a filter, which also removes an outer loop's entry of the same name.
+  - While a block's body is compiled, the names the block declares or takes as parameters are left out of the list, and the list is put back after. Without this, rule 1 would send a block's own `x.v = 7` to the row.
 
-**2. The loop variable itself cannot be assigned or declared again inside its loop.** The type checker refuses it:
+**Rule 2. The loop variable itself cannot be assigned or declared again inside its loop.**
 
-- `name = "changed"` and `n += 10`: the existing error `AG4005: Cannot reassign to constant`. The type checker declares the loop's item and second variable as constants while it checks the body. This is what a destructured loop variable gets today.
-- `let n = 99`: a new error modelled on the existing `parameterRedeclared`, which refuses `let` on a parameter name for the same reason: "Reads after the redeclare would still see the parameter."
+`name = "changed"`, `n += 10`, `n++`, and `let n = 99` in the loop body are refused when the file is compiled. To change the item, the program declares a new variable: `const changed = n + 10`.
 
-To change the item, the program declares a new variable: `const changed = n + 10`.
+This is a check on the tree, written beside `gotoRefusals` and `asyncRefusals` and called from `checkTreeRefusalsOrThrow` in `lib/compiler/buildSession.ts` and from the type checker, as those are. For each assignment, `+=`, or `++` it asks whether the nearest owner of the name is a `for` loop. It keeps no state. A block inside the loop that declares its own variable of the same name is accepted, since that variable now works.
+
+## The decision in rule 2
+
+**Rule 2 always runs. It does not depend on the type checker's settings.** The type checker is off unless a project turns it on, and with `enabled: true` it prints errors and the program still runs. A rule that lived only there would leave `n += 10` giving two different answers for most programs, with nothing printed.
+
+The cost: a program that reassigns a loop variable compiles today and will not after this. The reviewer parsed all 2,293 tracked `.agency` files in the repo and the published packages, and none does.
+
+It is also stricter than a destructured loop variable (`for ({ name, age } in people) { age = age + 1 }`), which is reported as AG4005 only when the type checker is on. I am leaving that as it is. Its variables are real locals, so reassigning one works and survives a pause.
+
+I made this decision in the owner's place, so the PR waits for the owner's review before it merges.
 
 ## Steps
 
-- Rule 1 in the compiler. Effort: small. Impact: high, this is the crash.
-- Rule 2 in the type checker: constant for the body, and the redeclare error with its entry in the diagnostics registry and explanations. Effort: small. Impact: medium, it turns three silent wrong results into compile errors.
-- Fix any program in `stdlib/`, `lib/agents/`, the published packages, and the tests that rule 2 now refuses. I do not know of any. `make` will show them. Effort: unknown until built, expected small.
+- Rule 1: the emitter, `processLlmCall`, and the two corrections to the list. Effort: small. Impact: high.
+- Rule 2: the tree check, its message, and its two call sites. Effort: small. Impact: medium.
 - Tests (below). Effort: small.
 - One paragraph in `docs/site/guide/basic-syntax.md`, under the `for` loop: fields of the loop variable can be set, the variable cannot be reassigned. Effort: small.
 
@@ -67,35 +89,36 @@ One PR.
 
 ## Decisions
 
-- **Refuse reassigning, do not make it work.** To make `n += 10` survive a pause, the loop variable would have to be a real local saved on the frame. That is a larger change: it touches how a loop resumes, which PR #1751 changed two days ago, and every program's checkpoints would grow by one copy of the item per loop. Refusing it is small, and matches what a destructured loop variable does today. Making the loop variable a real local would also remove the `loopVars` list entirely, which is the cleaner design. I am not proposing it here because the crash should not wait for it.
-- **Rule 2 breaks programs that compile today.** `n += 10` on a loop variable works now when the run never pauses. After this it is a compile error. I think that is right: the program gives a different answer depending on whether a handler or a person approved, and nothing tells the author.
-- **Constant only for the body.** The type checker keeps one scope per function, so a constant mark would outlive the loop. `let n = 5; for (n in items) { }; n = 7` compiles today and returns 7. The mark is removed when the body has been checked, so this still compiles.
-- **Reuse AG4005 for reassigning.** A destructured loop variable already reports it. One message for both forms.
+- **Refuse reassigning, do not make it work.** To make `n += 10` survive a pause, the loop variable would have to be a real local saved on the frame. That changes how a loop resumes, which PR #1751 changed two days ago, and the crash should not wait for it. It is the cleaner design: it would remove the list of loop variables, and every place that has to consult it. A call through a loop variable (`f()` inside `for (f in fns)`) has the same confusion today and is not fixed here.
+- **The validated form is left alone.** `obj.v: number! = 5` also drops the access chain and replaces the whole object. It is rare and gets its own issue.
 
 ## Risks
 
-- **Other places that build a write target.** `lib/backends/typescriptBuilder.ts` calls `ts.scopedVar` for a write in a few places outside the emitter (the validated assignment near line 3735, and near lines 4067 and 4132). Each needs a look. With rule 2 in place, those that only handle a bare `name = value` cannot be reached for a loop variable.
-- **Comprehensions.** `[row.v for row in rows]` binds a variable too. A comprehension body is an expression, so I expect no assignment can appear there. The builder should confirm it.
-- **`fork` and other blocks have parameters, not loop variables.** I did not test writes through a block parameter. If they crash too, that is a separate issue to file, not part of this PR.
+- **The fix has not been built.** Every statement about behaviour after the change comes from reading the code.
+- **A `static const` with the loop variable's name** (`static const row` and `for (row in rows) { row.v = 9 }`) is refused today before the builder runs. It should stay refused.
+- **Not looked at:** `race` blocks, and writes through a loop variable inside a `finalize` block.
 
 ## Tests
 
-`tests/agency/loops/` (or the nearest existing folder for `for` loops), one file, one node per case:
+In `tests/agency/forLoop.agency`:
 
-- Set a field. Set an index. Set through the second variable form (`for (row, i in rows)`).
-- Set a field inside an `if` in the loop, and from a block inside the loop.
-- Set a field, pause, set another field: `task.count = 1; interrupt(...); task.done = true`. After a person approves, both fields are set on the items in the list. This checks the write after a resume lands on the list's own item.
+- Set a field and an index in one node. Set through the second variable form.
+- A field set from a block inside the loop.
+- An outer variable with the loop variable's name: the list changes and the outer variable does not.
+- `row.s = llm("...")` with a mocked reply, and `obj.s = llm("...")` with no loop.
+- A field write after a nested loop that uses the same name.
+- A block inside the loop with its own `let` of the same name: the row is unchanged.
 
-Type checker unit tests: `name = x`, `n += 1`, and `let n = 1` on a loop variable are each refused; setting a field is accepted; `let n = 5; for (n in xs) { }; n = 7` is accepted.
+In `tests/agency/substeps/loop-item-kept.agency`: set a field, pause, set another field. After a person approves, both fields are set on the items in the list.
 
-A builder test for the generated write target is not needed: the execution tests fail on a wrong target.
+Unit tests for the tree check: `name = x`, `n += 1`, `n++`, `let n = 1`, `i = 0` on the second variable, and `n += 1` inside `if (n != null)` are refused; a field write is accepted; a block's own `n` is accepted; `let n = 5; for (n in xs) { }; n = 7` is accepted. One test that the refusal happens with the type checker off.
 
 ## Files
 
-1. The new execution test file and its `.test.json`
-2. `lib/typeChecker/scopes.ts` and its test
-3. `lib/typeChecker/scope.ts`
-4. `lib/typeChecker/diagnostics.ts`, `diagnosticExplanations.ts`
-5. `lib/backends/typescriptBuilder/assignmentEmitter.ts`
-6. `lib/backends/typescriptBuilder.ts`
+1. `tests/agency/forLoop.agency` and its `.test.json`
+2. The new tree check and its test, beside `gotoRefusals`
+3. `lib/backends/typescriptBuilder.ts`
+4. `lib/backends/typescriptBuilder/assignmentEmitter.ts`
+5. `lib/compiler/buildSession.ts`, and the type checker's call site
+6. `tests/agency/substeps/loop-item-kept.agency` and its `.test.json`
 7. `docs/site/guide/basic-syntax.md`

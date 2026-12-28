@@ -549,6 +549,8 @@ Say `save` for the second item asks the user something. After the answer, the he
 `save` paused, and this step called `save` before it.
 ```
 
+The same goes for a helper that finishes a call and then asks with `run.interrupt`. The answer is a rejection, and it says to use a step for each.
+
 An interrupt that a handler approves does not pause, so it works as usual.
 
 Give each call a step:

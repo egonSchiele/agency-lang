@@ -58,9 +58,26 @@ export async function askInsteadOnResume(save) {
   return `asked instead: ${answer.type}`;
 }
 
+/** Wrong: finishes a call and then asks, in one step. */
+export async function callThenAsk(finish) {
+  const run = agency.current();
+  await run.call(finish);
+  const answer = await run.interrupt({ effect: "demo::own", message: "go on?", data: {} });
+  return answer.type === "approve" ? "approved" : `rejected: ${answer.value}`;
+}
+
 /** Raises on every run of the step, then makes the one call that pauses. */
 export async function askThenFinish(finish) {
   const run = agency.current();
   await agency.interrupt({ effect: "demo::write", message: "write?", data: { what: "a" } });
   return run.call(finish, "a");
+}
+
+let asked = false;
+
+/** True the first time it is called. */
+export function firstTime() {
+  const first = !asked;
+  asked = true;
+  return first;
 }

@@ -218,6 +218,9 @@ returns, `refuseSkippedCall` looks for a saved frame of theirs that is still
 waiting. Finding one is an error too. Without it the function would return
 normally and the approved work would never be done.
 
+A resume can also stop again before it reaches the call, for a debugger stop
+or a guard trip. That is not an error, and the saved frame keeps waiting.
+
 Three kinds of frame have no such record:
 
 - **A node's frame, and the first frame of a fork branch.** They have no
@@ -253,6 +256,11 @@ message the resume would give, and nobody is asked.
   the raise goes ahead. The checkpoint holds both frames, and each call gets
   its own back.
 - `ready && save(b)` makes one call, so nothing is refused.
+- A TypeScript helper can finish a call and then raise with `run.interrupt`.
+  A resume runs the helper from its start and would make that call again, so
+  the raise is refused too (`stepRunsAgain`). An `interrupt` statement looks
+  for its answer before it works out its message. A call in the message, as in
+  `interrupt("save ${cached ?? stamp()}?")`, runs once and nothing is refused.
 
 A debugger stop and `pauseSignal` are not raises. They still end in the error
 on the resume.

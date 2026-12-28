@@ -129,6 +129,32 @@
       "failed": "`saveAsked` paused, and this step called `stamp` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope."
     }
   },
+  "helperCallsThenAsks": {
+    "asked": [],
+    "did": [
+      "stamped"
+    ],
+    "ended": "rejected: This step called `stamp` and then raised an interrupt. A resume would call `stamp` again. Give the call and the interrupt each its own s.step(...) in agency.withResumableScope."
+  },
+  "helperAsksHandler": {
+    "asked": [],
+    "did": [
+      "stamped"
+    ],
+    "ended": "approved"
+  },
+  "callInMessage": {
+    "asked": [
+      [
+        "save today?"
+      ]
+    ],
+    "did": [
+      "stamped",
+      "SAVED"
+    ],
+    "ended": "done"
+  },
   "afterAnd": {
     "asked": [
       [
@@ -236,6 +262,17 @@
       "WROTE a"
     ],
     "ended": "done"
+  },
+  "handlerChangesItsMind": {
+    "asked": [
+      [
+        "sure about a?"
+      ]
+    ],
+    "did": [],
+    "ended": {
+      "failed": "Cannot resume: `finish` paused, and on the resume the code that had called it did not call it again. What it was doing when it paused would be lost. Code that runs before a call that can pause must make the same decisions on a resume. In a TypeScript helper, put anything that can change between the two runs in an s.step(...) of agency.withResumableScope."
+    }
   },
   "callbackCalls": {
     "asked": [

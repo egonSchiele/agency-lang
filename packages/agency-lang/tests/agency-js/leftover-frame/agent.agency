@@ -1,9 +1,11 @@
 import { parse, walk } from "std::markdown"
 import {
   askInsteadOnResume,
+  callThenAsk,
   askThenFinish,
   note,
   bothAtOnce,
+  firstTime,
   saveEach,
   saveEachInSteps,
   saveFirstTimeOnly,
@@ -90,6 +92,27 @@ node inArgument() {
   return saveAsked("x ${cached ?? stamp()}")
 }
 
+// The helper finishes a call and then asks. The resume would run the helper
+// from its start and make the call again.
+node helperCallsThenAsks() {
+  return callThenAsk(stamp)
+}
+
+node helperAsksHandler() {
+  handle {
+    return callThenAsk(stamp)
+  } with approve
+}
+
+// An `interrupt` statement looks for its answer before it works out its
+// message, so `stamp` runs once.
+node callInMessage() {
+  const cached: string | null = null
+  interrupt("save ${cached ?? stamp()}?")
+  note("SAVED")
+  return "done"
+}
+
 // The save is the only call of its step.
 node afterAnd() {
   const ready = true
@@ -168,6 +191,21 @@ node handlerCalls() {
     return approve()
   }
   return "done"
+}
+
+// The handler approves the write the first time and leaves it to a person
+// the second time. The resume then raises the write before it reaches the
+// call that had paused. Pausing there would never end: a resume has only the
+// answers to the last pause, so the write and the call would take turns.
+node handlerChangesItsMind() {
+  handle {
+    return askThenFinish(finish)
+  } with (writeRequest) {
+    if (writeRequest.effect == "demo::write" && firstTime()) {
+      return approve()
+    }
+    return propagate()
+  }
 }
 
 // A resume enters the thread block again, so the callback fires again,

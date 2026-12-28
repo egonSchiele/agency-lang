@@ -84,6 +84,13 @@
  * Agency code is not limited this way. Each `interrupt` statement has its
  * own key, and a fork or a round of tool calls raises many at once.
  *
+ * # A call before the raise
+ *
+ * On a resume the helper runs again from its first line to get back to the
+ * raise. A call it had finished before the raise would be made again. So
+ * when no handler settles the raise, and the step has already finished a
+ * call, the raise is a rejection that says to use a step for each.
+ *
  * # Halting and HaltSignal
  *
  * After `runner.halt(...)`, this function throws `HaltSignal` rather
@@ -202,6 +209,7 @@ export async function interruptFor<T = unknown>(
   const handlerResult = await interruptWithHandlers(rt, effect, opts.message, data, origin, {
     expectsValue: opts.expectsValue,
     stack,
+    stepRunsAgain: true,
   });
 
   if (isRejected(handlerResult)) return handlerResult;

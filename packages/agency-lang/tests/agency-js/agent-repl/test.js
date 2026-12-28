@@ -103,6 +103,21 @@ function savedRecords() {
   );
 }
 
+/** Whether the saved checkpoint of the only session is inside a line. The
+ *  scope that runs a line is named `agentLine`. A line that finished is
+ *  saved after its scope has returned, so a resume starts at the prompt. A
+ *  line that stopped at an approval is saved inside it. */
+function savedInsideALine() {
+  const sessionsDir = path.join(home, "sessions");
+  const [file] = readdirSync(sessionsDir).flatMap((folder) =>
+    readdirSync(path.join(sessionsDir, folder))
+      .filter((name) => name.endsWith(".json") && !name.endsWith(".meta.json"))
+      .map((name) => path.join(sessionsDir, folder, name)),
+  );
+  const { stack } = JSON.parse(readFileSync(file, "utf8"));
+  return stack.stack.some((frame) => frame.scopeName === "agentLine");
+}
+
 /** What the note holds, or "" when it was not written. */
 function noteNow() {
   const file = path.join(notes, "note.txt");
@@ -152,6 +167,7 @@ const firstNote = noteNow();
 const goodbye = await close(first);
 const shown = stripAnsi(first.printed);
 const afterFirst = record();
+const finishedLineSavedInside = savedInsideALine();
 
 // The second sitting continues the session, and is closed with an
 // approval on screen.
@@ -163,6 +179,7 @@ const askedInSecond = await printedSince(second, 0, "approval needed");
 second.child.kill("SIGKILL");
 await second.exited;
 const afterSecond = record();
+const stoppedLineSavedInside = savedInsideALine();
 
 // The third sitting continues it, and is asked the same approval with
 // nothing typed.
@@ -223,7 +240,8 @@ writeFileSync(
 );
 const continued = sitting("--continue");
 await started(continued);
-// The conversation is printed on a resume, each reply once.
+// The conversation is printed on a resume, each reply once. This does not
+// cover when the checkpoint is taken: see `savedInsideALine`.
 const repliesOnContinue =
   stripAnsi(continued.printed).split("> hello again").at(-1).split("stub reply").length - 1;
 const beforeOwnPolicyWrite = continued.printed.length;
@@ -259,9 +277,11 @@ writeFileSync(
       firstNote,
       goodbye,
       afterFirst,
+      finishedLineSavedInside,
       showsTheConversation,
       askedInSecond,
       afterSecond,
+      stoppedLineSavedInside,
       askedAgain,
       wroteAfterResume,
       secondNote,

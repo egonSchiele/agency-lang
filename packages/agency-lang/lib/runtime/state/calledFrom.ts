@@ -127,6 +127,16 @@ export function earlierCallMessage(paused: string | null, earlier: string | null
   );
 }
 
+/** The message for a step that made a call and then raised an interrupt
+ *  itself, from TypeScript. */
+export function earlierCallThenRaiseMessage(earlier: State): string {
+  const name = shownName(earlier.scopeName);
+  return (
+    `This step called ${name} and then raised an interrupt. A resume would call ${name} again. ` +
+    "Give the call and the interrupt each its own s.step(...) in agency.withResumableScope."
+  );
+}
+
 /** The error for a caller that went on without making the paused call. */
 export function skippedCallMessage(paused: State): string {
   const name = shownName(paused.scopeName);

@@ -190,11 +190,13 @@ export class Runner {
         `step ${stepPath} of ${this.scopeName}`,
         fn,
       );
-      this.refuseSkippedCall(run, stepPath);
+      this.refuseSkippedCalls(run, stepPath);
       return result;
     } catch (error) {
       // A helper that raises an interrupt of its own ends its step this way.
-      // Any other error is the step's own, and is the one to report.
+      // It must not pause here while another call of the step waits. A resume
+      // has only the answers to the last pause, so the raise and the call
+      // would take turns asking, and neither would find its answer.
       if (error instanceof HaltSignal) {
         this.refuseSkippedCall(run, stepPath);
       }
@@ -202,22 +204,25 @@ export class Runner {
     }
   }
 
-  /** Throw when the step at `stepPath` ended on a resume without making the
-   *  call it had paused in. A cancelled branch stops where it is, so it may
-   *  have ended before the call. */
   private refuseSkippedCall(run: Run, stepPath?: string): void {
     if (this.stack && !this.stack.abortSignal?.aborted) {
       this.stack.refuseSkippedCall(this.frame, run.log, stepPath);
     }
   }
 
-  /** The same for the whole scope, once its body has returned. A resumed
-   *  loop that ends early skips the step that had paused, and no step's own
-   *  check sees that. A scope that is pausing again has yet to reach the
-   *  call. Generated code calls this at the end of every body. */
-  refuseSkippedCalls(run: Run): void {
+  /** Throw when a step or a scope ended on a resume without making the call
+   *  it had paused in. With a `stepPath` it looks at the calls of that step,
+   *  without one at every call of the scope. Generated code calls it with
+   *  none at the end of every body: a resumed loop that ends early skips the
+   *  step that had paused, and no step's own check sees that.
+   *
+   *  A scope that is pausing again, for a debugger stop or a guard trip, has
+   *  yet to reach the call, and so has a step in it. The next resume looks
+   *  again. A cancelled branch stops where it is, so it may have ended before
+   *  the call too. */
+  refuseSkippedCalls(run: Run, stepPath?: string): void {
     if (!(this.halted && this.isPaused())) {
-      this.refuseSkippedCall(run);
+      this.refuseSkippedCall(run, stepPath);
     }
   }
 

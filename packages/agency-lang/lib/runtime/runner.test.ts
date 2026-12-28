@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, it as baseIt, expect, vi } from "vitest";
 import { Runner, stripSlug, safeStatelogValue } from "./runner.js";
 import { makeScrubReplacer, redactRule } from "./redactForStatelog.js";
+import { DebuggerState } from "../debugger/debuggerState.js";
 import { GlobalStore } from "./state/globalStore.js";
+import { nextCall } from "./state/calledFrom.js";
 import { State, StateStack } from "./state/stateStack.js";
 import { ThreadStore } from "./state/threadStore.js";
 import {
@@ -13,6 +15,7 @@ import {
   type Run,
 } from "./asyncContext.js";
 import { TimeGuard } from "./guard.js";
+import { interrupt } from "./interrupts.js";
 import { AgencyCancelledError, PauseSignal, readCause } from "./errors.js";
 import { callHook, isInsideCallback } from "./hooks.js";
 import { executingHandlers, runAsHandler } from "./executingHandlers.js";
@@ -1576,5 +1579,117 @@ describe("Runner.fork — mainThread", () => {
     const { parentActiveId, seen } = await activeIdsSeen(undefined);
     expect(seen).toHaveLength(3);
     expect(seen).not.toContain(parentActiveId);
+  });
+});
+
+describe("a step that pauses again before the call it had paused in", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  /** `if (true) { log(); "b" |> ask }`, where `ask` pauses until
+   *  `answered`. The call of `ask` belongs to step 2, which also has a
+   *  step inside it, 2.0, that has finished by then. */
+  async function runMain(
+    stack: StateStack,
+    answered: boolean,
+    opts: { debuggerState?: DebuggerState; onStepStart?: () => void } = {},
+  ) {
+    const ctx = makeMockCtx({ debuggerState: opts.debuggerState });
+    ctx.stateStack = stack;
+    const frame = stack.getNewState();
+    const threads = new ThreadStore();
+    const runner = new Runner(ctx, frame, { stack, threads });
+    const asked: unknown[] = [];
+    const error = await runInTestContext(ctx, stack, threads, (run) =>
+      runner.step(2, run, async (_runner, stepRun) => {
+        opts.onStepStart?.();
+        await runner.step(0, stepRun, async () => {});
+        await runner.pipe(1, stepRun, "b", async (value: string, pipeRun: Run) => {
+          const askFrame = stack.getNewState(nextCall(pipeRun.calls));
+          asked.push(askFrame.locals.what);
+          askFrame.locals.what = value;
+          if (answered) {
+            stack.release(askFrame);
+            return "answer";
+          }
+          return [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
+        });
+      }),
+    ).then(
+      () => undefined,
+      (thrown: Error) => thrown,
+    );
+    return { runner, asked, error };
+  }
+
+  function restored(json: unknown): StateStack {
+    const stack = StateStack.fromJSON(JSON.parse(JSON.stringify(json)));
+    stack.deserializeMode();
+    return stack;
+  }
+
+  async function pausedInAsk(): Promise<StateStack> {
+    const stack = new StateStack();
+    stack.nodesTraversed = ["main"];
+    await runMain(stack, false);
+    return restored(stack.toJSON());
+  }
+
+  /** Resumes from the checkpoint of the second pause, and expects `ask` to
+   *  get the frame it paused with at first. */
+  async function expectAskToGetItsFrame(haltResult: any): Promise<void> {
+    const json = JSON.parse(JSON.stringify(haltResult[0].checkpoint.stack));
+    const { asked, error, runner } = await runMain(restored({ ...json, guards: [] }), true);
+    expect(error).toBe(undefined);
+    expect(asked).toEqual(["b"]);
+    expect(runner.halted).toBe(false);
+  }
+
+  it("pauses for a time guard that trips once the step has started", async () => {
+    const stack = await pausedInAsk();
+    stack.pushGuard(new TimeGuard(20));
+    const { asked, error, runner } = await runMain(stack, true, {
+      onStepStart: () => vi.advanceTimersByTime(20),
+    });
+    expect(error).toBe(undefined);
+    expect(asked).toEqual([]);
+    expect(runner.haltResult[0].effect).toBe("std::guard");
+    await expectAskToGetItsFrame(runner.haltResult);
+  });
+
+  // Work that never waits keeps the guard's timer from firing. The clock
+  // alone trips the guard then, and nothing has been aborted.
+  it("pauses for a time guard that trips before its timer fires", async () => {
+    const stack = await pausedInAsk();
+    stack.pushGuard(new TimeGuard(20));
+    const { asked, error, runner } = await runMain(stack, true, {
+      onStepStart: () => {
+        const later = performance.now() + 25;
+        vi.spyOn(performance, "now").mockReturnValue(later);
+      },
+    });
+    expect(error).toBe(undefined);
+    expect(asked).toEqual([]);
+    expect(runner.haltResult[0].effect).toBe("std::guard");
+    await expectAskToGetItsFrame(runner.haltResult);
+  });
+
+  it("pauses for a debugger stop", async () => {
+    const debuggerState = new DebuggerState(10);
+    debuggerState.stepping();
+    // The first stop is at step 2 itself. The next is inside it, before
+    // the pipe.
+    const atStep = await runMain(await pausedInAsk(), true, { debuggerState });
+    const json = atStep.runner.haltResult[0].checkpoint.stack;
+    const { asked, error, runner } = await runMain(restored(json), true, { debuggerState });
+    expect(error).toBe(undefined);
+    expect(asked).toEqual([]);
+    expect(runner.haltResult[0].checkpoint.stepPath).toBe("2.1");
+    await expectAskToGetItsFrame(runner.haltResult);
   });
 });

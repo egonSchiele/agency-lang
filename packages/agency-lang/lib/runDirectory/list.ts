@@ -1,6 +1,11 @@
 import type { EventEnvelope } from "@/statelog/wireTypes.js";
 
-import { foldAnnotations, type Annotation, type EffectiveTraceAnnotations } from "./annotations.js";
+import {
+  foldAnnotations,
+  ranWithoutAgentStatelog,
+  type Annotation,
+  type EffectiveTraceAnnotations,
+} from "./annotations.js";
 import { benchmarkFromSuite } from "./benchmark.js";
 import { withFallbackReasoning, type ModelUsage } from "./modelUsage.js";
 import type { RunDirectorySnapshot } from "./runDir.js";
@@ -52,6 +57,10 @@ export type RunSummary = {
   costUsd: number;
   llmCalls: number;
   toolCalls: number;
+  /** The run was made with `eval run --no-agent-statelog`. Its cost, LLM
+   *  calls, tool calls, and tokens are unknown, and the 0 in each of those
+   *  fields means nothing. Absent on every other run. */
+  usageUnknown?: true;
   eventCount: number;
   /** The run's LLM usage, one entry per (model, reasoning level) pair,
    *  sorted by name, then reasoning. */
@@ -191,6 +200,7 @@ function summarizeDigest(parts: RunParts): RunSummary {
     costUsd: sumOf(models, "costUsd"),
     llmCalls: digest.llmCalls,
     toolCalls: digest.toolCalls,
+    ...(runRow !== null && ranWithoutAgentStatelog(runRow) ? { usageUnknown: true } : {}),
     eventCount: digest.eventCount,
     models,
     inputTokens: sumOf(models, "inputTokens"),
@@ -345,7 +355,7 @@ export function buildRunsListing(summaries: RunSummary[]): RunsListing {
   };
 }
 
-function testIdOf(runRow: RunRow | null): string | null {
+export function testIdOf(runRow: Pick<RunRow, "test"> | null): string | null {
   const test = runRow?.test;
   if (typeof test !== "object" || test === null || Array.isArray(test)) return null;
   return typeof test.id === "string" ? test.id : null;

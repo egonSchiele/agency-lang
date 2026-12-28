@@ -28,6 +28,12 @@ import { keys } from "std::object"
   tools for use in `llm()`. Calls to loaded tools raise `mcp::call` so handlers
   and policies can approve or reject them.
 
+  A rejected call does not reach its server. It returns a failure with the
+  reason, which a model that made the call reads. A call that no handler and
+  no policy rule answers is refused the same way: it does not pause the run
+  to ask a person, as a call to an Agency function would. Its failure reads
+  `Nobody approved "mcp::call", and this call cannot pause to ask.`
+
   `connectMcpServers` connects servers without ever starting a login. A server
   that needs one gets the status `needsLogin`. `startMcpLogin` and
   `finishMcpLogin` log in to it in two steps, so the program can open the
@@ -56,8 +62,8 @@ export type McpLoadResult = {
 }
 
 // The effect an MCP tool call raises before its JSON-RPC fires. Raised from TS
-// (lib/stdlib/mcpGate.ts) via agency.interrupt with this exact name; declared
-// here so handlers can match the effect and inspect its server, tool, and args.
+// (lib/stdlib/mcpCallInterrupt.ts) with this exact name; declared here so
+// handlers can match the effect and inspect its server, tool, and args.
 @always(server, tool)
 effect mcp::call {
   server: string,
@@ -144,7 +150,7 @@ export def mergeMcpServers(global: Record<string, any>, project: Record<string, 
 
 @capabilities(fileRead, fileWrite, network, subprocess)
 export def loadMcpTools(merged: Record<string, any>, onOAuthRequired?): any[] raises <mcp::connect> {
-  """Load gated MCP tools for every server in `merged`. Asks before connecting
+  """Load MCP tools for every server in `merged`. Asks before connecting
   to each server, and skips one that is not approved. Returns [] when the
   package is absent, incompatible, or no servers are configured."""
   const approval = approveConnects(merged)

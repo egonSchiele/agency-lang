@@ -2,7 +2,7 @@
   "tests": [
     {
       "nodeName": "main",
-      "input": "\"alice\", \"coffee\"",
+      "args": { "name": "alice", "item": "coffee" },
       "retry": 2,
       "expectedOutput": "\"alice wants hot spicy coffee\"",
       "evaluationCriteria": [

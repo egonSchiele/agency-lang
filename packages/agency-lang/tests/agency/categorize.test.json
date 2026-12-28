@@ -2,7 +2,7 @@
   "tests": [
     {
       "nodeName": "categorize",
-      "input": "\"Remind me to buy milk tomorrow\"",
+      "args": { "message": "Remind me to buy milk tomorrow" },
       "expectedOutput": "\"reminder\"",
       "evaluationCriteria": [
         {
@@ -15,7 +15,7 @@
     },
     {
       "nodeName": "categorize",
-      "input": "\"Todo: be awesome\"",
+      "args": { "message": "Todo: be awesome" },
       "expectedOutput": "\"todo\"",
       "evaluationCriteria": [
         {
@@ -28,7 +28,7 @@
     },
     {
       "nodeName": "categorize",
-      "input": "\"what are some good iphone apps?\"",
+      "args": { "message": "what are some good iphone apps?" },
       "expectedOutput": "\"general\"",
       "evaluationCriteria": [
         {
@@ -41,7 +41,7 @@
     },
     {
       "nodeName": "categorize",
-      "input": "\"exit\"",
+      "args": { "message": "exit" },
       "expectedOutput": "\"quit\"",
       "evaluationCriteria": [
         {

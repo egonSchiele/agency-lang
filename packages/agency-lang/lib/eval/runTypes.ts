@@ -130,6 +130,9 @@ export type SuiteRunResult = {
   errorCount: number;
   /** LLM spend summed from the finished runs' statelogs. */
   costUsd: number;
+  /** The runs were made with `--no-agent-statelog`, so `costUsd` is 0 whatever
+   *  they spent. */
+  usageUnknown?: true;
   /** True when `eval.limits.maxBatchCostUsd` was crossed: the tests after
    *  the crossing never started, so `tests` is shorter than the suite. */
   batchCostCapExceeded: boolean;

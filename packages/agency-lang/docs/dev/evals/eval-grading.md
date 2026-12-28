@@ -37,6 +37,11 @@ interrupted (a build grader can run for most of an hour), and a pass that
 Ctrl-C cut short, which is never recorded. `eval grade` still grades any run
 directory afterwards, against its stored workdir.
 
+After the suite, `eval run` lists each failed test with its error. With
+`--grade`, the report that follows gives the same error as the reason the
+run was not graded, so the list leaves that test out
+(`errorsNotInGradeReport` in `lib/cli/eval/grade.ts`).
+
 **Three flags for a tool that wraps `eval run`.** A wrapper that runs each
 test as its own `eval run` (one container per test, say) needs the pieces to
 add up to one batch. `--batch <id>` records the runs under a given batch id
@@ -239,9 +244,61 @@ the other half existed, and one where none started would pass gates
 vacuously.
 
 **A successful run with no recorded output still grades, with `output:
-null`.** Command agents emit no output event, and for terminal-bench-style
+null`.** A command agent may record no output, and for terminal-bench-style
 tests the deliverable is the FILESYSTEM — graders read the workdir. Graders
 that need the output fail on their own terms.
+
+**A score always means the same thing.** For a run made with
+`--no-agent-statelog`, every count of LLM calls, tool calls, and cost is 0
+whatever the agent did, so a grader that reads one would give free marks.
+Leaving that grader out would make the run's score come from fewer graders
+than an Agency agent's. The grader is refused instead, whether or not it is
+`mustPass` (`lib/eval/grading/agentStatelog.ts`):
+
+- **Before a run.** A grader says it needs the agent's own statelog with the
+  `needsAgentStatelog` option. The snapshot carries the names of those
+  graders, and `runSuite` refuses the suite, naming every test and grader,
+  before it creates a directory. `eval grade --suite` makes the same check
+  before it grades any run.
+- **While grading.** Nothing says what a `graders.ts` function reads. Its
+  `record` throws `AgentStatelogNeeded` when it reads an unknown field.
+  `runGrader` lets that error through, so the pass ends with nothing recorded.
+  Any other error from a grader is still a failed grade.
+
+A pass covers one run directory, so the error leaves that one run without
+grades. `eval run --grade` warns and grades the next test (`gradeInPlace` in
+`runSuite.ts`). `eval grade` does the same for each run directory it was
+given (`evalGrade` in `lib/cli/eval/grade.ts`). It lists the runs it could
+not grade at the end of its report and in `notGraded` in the `-o` summary,
+and exits 1. Exit 2 means that every run was graded and one failed a gate.
+Any other error from a pass stops `eval grade`.
+
+The fields that throw are `events`, `threads`, `interrupts`, `errors`, and
+`incomplete`, and in `metrics` everything but `promptWaitMs`. Times and
+outputs stay readable. The two tables in `agentStatelog.ts` are keyed by the
+record's own fields, so adding a field to `EvalRecord` or `Metrics` does not
+compile until it has an entry.
+
+`errors` is unknown because the agent's own errors were never logged. For an
+Agency agent the list holds every `error` event, including a failed tool call
+the agent recovered from. For these runs it holds only the error the harness
+wrote, so "no errors" would pass whatever the agent did. That is also why the
+`errors` count in `graders.json` is refused.
+
+**A grader reads how the run ended from `ended` and `error`.** Both come from
+the harness's `run` row, so they are known for every run:
+
+```ts
+grader(({ ended, error }) => ended === "timeout" || error.includes("code 3"), {
+  name: "stopped-early",
+});
+```
+
+`ended` is `ok`, `error`, `timeout`, `cost-cap`, or `killed`. For a directory
+with no `run` row it is the trace's own ending, which can also be `unknown`.
+`error` is the row's `error` text, or `""` when the row has none. A grader
+sees a run that did not end `ok` only on a `gradeWhenAgentFails` test (see
+above). `entryFor` in `gradeRun.ts` puts both on the `LoadedRun`.
 
 **Every grading pass is recorded as annotations.** `gradeSuite` reads one
 snapshot, grades it, converts each grade to a `ScoreDraft`, and calls

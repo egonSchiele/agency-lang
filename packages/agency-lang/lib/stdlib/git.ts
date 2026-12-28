@@ -5,15 +5,13 @@ import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { abortableSpawn } from "./abortable.js";
 import { assertContained } from "./assertContained.js";
 import {
-  GIT_HARDENING_FLAGS,
-  REMOTE_SUBCOMMANDS,
-  USER_CONFIG_SCOPES,
-  lastValueIn,
-  parseScopedConfig,
-  scrubEnv,
-  subcommandHardeningFlags,
-  withSshCommand,
-} from "./gitCore.js";
+  type GitConfigEntry,
+  configFlagsFor,
+  configProblem,
+  gitCommandName,
+  parseGitConfig,
+} from "./gitConfig.js";
+import { GIT_HARDENING_FLAGS, scrubEnv, subcommandHardeningFlags } from "./gitCore.js";
 
 // Re-export the pure core + parsers so stdlib/git.agency imports everything
 // from one "agency-lang/stdlib-lib/git.js".
@@ -25,52 +23,50 @@ const DEFAULT_GIT_TIMEOUT_MS = 30_000;
 // Cap returned output so an auto-approved read can't blow context/memory.
 // (spawn has no maxBuffer; we truncate the returned string.)
 const DEFAULT_MAX_OUTPUT_BYTES = 2_000_000;
-// Reading one config value is quick; a stuck read falls back to plain ssh.
-const SSH_COMMAND_READ_TIMEOUT_MS = 5_000;
+// Reading the config takes about 13 ms.
+const CONFIG_READ_TIMEOUT_MS = 5_000;
 
 /**
- * The user's own `core.sshCommand` in `cwd`, or "" when they set none: the
- * last value from their global or system config, as git would pick it.
- * Git reads every file here, includes too, so an `[includeIf "gitdir:~/work/"]`
- * block in `~/.gitconfig` that names a work key counts for a repository
- * under `~/work`. Values from the repository's own files are skipped, so a
- * repository cannot pick this command. `env` is used as given: gitRunImpl
- * passes its scrubbed env, so `GIT_CONFIG_GLOBAL` and the `-c` values a
- * parent git passes down are gone. Read on every call that reaches a
- * remote, and never cached, because the answer depends on the folder.
+ * Every setting git reads in `cwd`, with the scope each came from. Git
+ * follows includes here, so an `[includeIf "gitdir:~/work/"]` block in
+ * `~/.gitconfig` counts for a repository under `~/work`. `env` is used as
+ * given: gitRunImpl passes its scrubbed env, so the `GIT_CONFIG*` variables
+ * are gone. Never cached, because the answer depends on the folder.
+ *
+ * The values can hold secrets (`http.<url>.extraheader`), so they stay in
+ * TypeScript. No output limit is set: a config cut short would hide entries.
  */
-export async function readUserSshCommand(
+export async function readGitConfig(
   host: Host,
   cwd: string,
   env: Record<string, string>,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<GitConfigEntry[]> {
   const res = await abortableSpawn(
     host,
     "git",
-    ["config", "--includes", "--show-scope", "--get-all", "core.sshCommand"],
+    ["config", "--includes", "--show-scope", "--null", "--list"],
     {
       cwd,
       env,
       signal,
-      timeout: SSH_COMMAND_READ_TIMEOUT_MS,
+      timeout: CONFIG_READ_TIMEOUT_MS,
       sandboxed: shellSandboxOf(host) !== null,
     },
   );
-  // Exit 1 means the key is not set. Any other failure is a config file git
-  // cannot read; that also means plain ssh, and gitRunImpl's own git call
-  // reports the broken config.
+  // Git can't run a command with a config it can't read either.
   if (res.exitCode !== 0) {
-    return "";
+    throw new Error(`git: could not read the git config: ${res.stderr.trim()}`);
   }
-  return lastValueIn(parseScopedConfig(res.stdout), USER_CONFIG_SCOPES);
+  return parseGitConfig(res.stdout);
 }
 
 /**
  * Run git against an EXPLICIT repo directory. Never inherits process.cwd():
  * empty/relative/missing cwd throws, so a lost directory can never silently
- * target the process's own repo. Prepends hardening flags, scrubs the env,
- * enforces a timeout, throws on non-zero exit (stderr as message), truncates
+ * target the process's own repo. Prepends hardening flags, refuses a command
+ * the repository's config could run a program through (gitConfig.ts), scrubs
+ * the env, enforces a timeout, throws on non-zero exit (stderr as message), truncates
  * oversized output, and returns stdout.
  */
 export async function gitRunImpl(
@@ -82,6 +78,8 @@ export async function gitRunImpl(
     env?: Record<string, string | undefined>;
     timeoutMs?: number;
     maxBytes?: number;
+    /** The config of `cwd`, when the caller has just read it. */
+    config?: GitConfigEntry[];
   },
 ): Promise<string> {
   if (!cwd || !path.isAbsolute(cwd)) {
@@ -97,14 +95,15 @@ export async function gitRunImpl(
     throw new Error(`git: repo directory is not a directory: ${cwd}`);
   }
   const env = scrubEnv(opts?.env ?? host.env.all());
+  const config = opts?.config ?? (await readGitConfig(host, cwd, env, opts?.signal));
+  const command = gitCommandName(args);
+  const problem = configProblem(config, command);
+  if (problem !== "") {
+    throw new Error(`git ${command} did not run: ${problem}.`);
+  }
+  const flags = [...GIT_HARDENING_FLAGS, ...configFlagsFor(config)];
   // Bound stdout in abortableSpawn (UTF-8 bytes, kills the child once
   // exceeded) so an auto-approved read can't buffer unbounded memory.
-  // Only the repository's own core.sshCommand is ignored; the user's is kept
-  // for a command that reaches a remote. Any other command never runs ssh.
-  const sshCommand = REMOTE_SUBCOMMANDS.includes(args[0])
-    ? await readUserSshCommand(host, cwd, env, opts?.signal)
-    : "";
-  const flags = withSshCommand(GIT_HARDENING_FLAGS, sshCommand);
   const res = await abortableSpawn(host, "git", [...flags, ...args], {
     cwd,
     env,
@@ -130,12 +129,10 @@ export async function gitRunImpl(
   return res.stdout;
 }
 
-/** The flags every git command starts with, with `sshCommand` (the user's
- *  own, from the lookup pass) in place of plain `ssh` when it isn't "".
- *  safeBash puts the same list on the git commands it runs through bash, so
- *  the two paths cannot drift. */
-export function _gitHardeningFlags(sshCommand: string = ""): string[] {
-  return withSshCommand(GIT_HARDENING_FLAGS, sshCommand);
+/** The flags every git command starts with. safeBash puts the same list on
+ *  the git commands it runs through bash, so the two paths cannot drift. */
+export function _gitHardeningFlags(): string[] {
+  return [...GIT_HARDENING_FLAGS];
 }
 
 /** The flags safeBash writes right after a git subcommand's words, the

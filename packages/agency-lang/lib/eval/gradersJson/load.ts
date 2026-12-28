@@ -3,6 +3,7 @@ import * as path from "path";
 
 import { sha256Text } from "@/utils/hash.js";
 
+import { gradersNeedingAgentStatelog } from "../grading/agentStatelog.js";
 import type { BaseGrader } from "../grading/baseGrader.js";
 import type { GradersSnapshot, RecordedGraders } from "../grading/gradingModule.js";
 import { buildGraders } from "./build.js";
@@ -23,9 +24,15 @@ export async function loadGradersJson(filePath: string): Promise<BaseGrader[]> {
  *  directory stores on its own. */
 export async function snapshotGradersJson(filePath: string): Promise<GradersSnapshot> {
   const text = fs.readFileSync(filePath, "utf8");
-  await build(text, filePath, filePath);
+  const graders = await build(text, filePath, filePath);
   const jsonFile = `${sha256Text(text)}.json`;
-  return { source: filePath, jsonFile, judgeFiles: {}, files: [{ name: jsonFile, content: text }] };
+  return {
+    source: filePath,
+    jsonFile,
+    judgeFiles: {},
+    files: [{ name: jsonFile, content: text }],
+    needAgentStatelog: gradersNeedingAgentStatelog(graders),
+  };
 }
 
 /** Load graders from a run directory's stored `graders.json`. The revision

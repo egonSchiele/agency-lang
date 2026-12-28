@@ -12,8 +12,10 @@ import { grader } from "@/eval/grading/functionGrader.js";
 import { gradeRun } from "@/eval/grading/gradeRun.js";
 
 import { resetTerminatingSignalForTests, supervise } from "./childSupervisor.js";
-import { runSuite } from "./runSuite.js";
+import { runSuite, type RunSuiteOptions } from "./runSuite.js";
+import { resolveEvalTarget } from "@/agentTarget.js";
 import { loadInputs } from "@/eval/loadInputs.js";
+import type { Test } from "@/eval/runTypes.js";
 import { safeDeleteDirectoryWithin } from "@/utils.js";
 import type { HarnessRecord } from "@/runDirectory/annotations.js";
 import { makeCostCapTracker, type EvalRunnerJob } from "./subprocess.js";
@@ -1347,6 +1349,144 @@ describe("runSuite", () => {
       expect(errSpy).not.toHaveBeenCalled();
     } finally {
       errSpy.mockRestore();
+    }
+  });
+
+  describe("a command that is not an Agency program", () => {
+    /** Runs the suite for real, with `sh` as the agent. */
+    function runShellAgent(script: string, tests: Test[], options: Partial<RunSuiteOptions> = {}) {
+      return runSuite({
+        agent: resolveEvalTarget({
+          agentCmd: `sh -c '${script}' _ {input}`,
+          agentStatelog: false,
+        }),
+        inputs: tests,
+        out: path.join(proj, "runs"),
+        config: {},
+        progress: false,
+        perRun: { pipeOutput: false },
+        gradeInPlace: true,
+        ...options,
+      });
+    }
+
+    function gradersFile(specs: object[]): string {
+      const file = path.join(proj, `graders-${specs.length}.json`);
+      fs.writeFileSync(file, JSON.stringify(specs));
+      return file;
+    }
+
+    const wroteHello = { kind: "command", name: "wrote-hello", command: "grep -q hello out.txt" };
+
+    it("runs, keeps its workdir, and is graded on what it wrote and how long it took", async () => {
+      const graders = gradersFile([
+        wroteHello,
+        { kind: "number", name: "quick", measure: "agentSeconds", max: 30 },
+      ]);
+      const result = await runShellAgent('echo "$1" > out.txt', [
+        { id: "a", input: "hello", graders },
+      ]);
+
+      expect(result).toMatchObject({ okCount: 1, errorCount: 0, usageUnknown: true });
+      const grades = result.tests[0].grading?.perInput[0].grades ?? [];
+      expect(grades).toMatchObject([
+        { grader: "wrote-hello", kind: "binary", pass: true },
+        { grader: "quick", kind: "binary", pass: true },
+      ]);
+      const paths = runDirPaths(result.tests[0].runDir);
+      expect(fs.readFileSync(path.join(paths.workdirDir, "out.txt"), "utf8")).toBe("hello\n");
+      const snapshot = readRunDirectory(result.tests[0].runDir, quiet);
+      expect(snapshot.effectiveAnnotations[result.tests[0].traceId].run).toMatchObject({
+        flags: { agentStatelog: false },
+      });
+    });
+
+    it("refuses every grader that needs LLM or tool counts, and starts nothing", async () => {
+      const marker = path.join(proj, "started");
+      const needy = gradersFile([
+        wroteHello,
+        { kind: "number", name: "few-calls", measure: "llmCalls", max: 5 },
+        { kind: "count", name: "no-errors", count: "errors", max: 0 },
+      ]);
+      const attempt = runShellAgent(`touch ${marker}`, [
+        { id: "fine", input: "x", graders: gradersFile([wroteHello]) },
+        { id: "needy", input: "x", graders: needy },
+      ]);
+
+      await expect(attempt).rejects.toThrow(/needy: few-calls, no-errors/);
+      await expect(attempt).rejects.not.toThrow(/fine:/);
+      expect(fs.existsSync(marker)).toBe(false);
+      expect(fs.existsSync(path.join(proj, "runs"))).toBe(false);
+    });
+
+    it("grades a run that hit the time limit when the test asks for it", async () => {
+      const result = await runShellAgent('echo "$1" > out.txt; sleep 30', [
+        {
+          id: "a",
+          input: "hello",
+          graders: gradersFile([wroteHello]),
+          gradeWhenAgentFails: true,
+          timeoutSec: 1,
+        },
+      ]);
+      expect(result.tests[0].errorMessage).toMatch(/wall clock/);
+      expect(result.tests[0].grading?.objective).toBe(1);
+    }, 15_000);
+
+    it("does not grade a workdir the command never touched", async () => {
+      const result = await runShellAgent(
+        "",
+        [
+          {
+            id: "a",
+            input: "x",
+            graders: gradersFile([{ kind: "command", name: "always-passes", command: "true" }]),
+            gradeWhenAgentFails: true,
+          },
+        ],
+        {
+          agent: resolveEvalTarget({
+            agentCmd: "no-such-binary-xyz {input}",
+            agentStatelog: false,
+          }),
+        },
+      );
+      expect(result.tests[0].errorMessage).toMatch(/command not found/);
+      expect(result.tests[0].grading?.objective).toBe(0);
+      expect(result.tests[0].grading?.graders).toEqual([]);
+    });
+  });
+
+  it("warns when a command could read a test's input as an option", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const [agentCmd, expected] of [
+        ["node {input}", 1],
+        ["node -- {input}", 0],
+        ["node --prompt={input}", 0],
+      ] as const) {
+        warn.mockClear();
+        await runSuite(
+          {
+            agent: resolveEvalTarget({ agentCmd }),
+            inputs: [
+              { id: "plain", input: "hello" },
+              { id: "option", input: "--version" },
+            ],
+            out: path.join(proj, `runs-${agentCmd.length}`),
+            config: {},
+            progress: false,
+          },
+          { runner: traceWritingRunner("done") },
+        );
+        const warnings = warn.mock.calls.filter(([text]) => String(text).includes("as an option"));
+        expect(warnings).toHaveLength(expected);
+        if (expected === 1) {
+          expect(warnings[0][0]).toMatch(/option: option\./);
+        }
+      }
+    } finally {
+      warn.mockRestore();
     }
   });
 });

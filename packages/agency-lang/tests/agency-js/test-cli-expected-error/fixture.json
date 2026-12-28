@@ -1,0 +1,75 @@
+{
+  "doesNotCompile": {
+    "status": "compile-failed",
+    "holdsText": true,
+    "cases": [
+      "failed"
+    ]
+  },
+  "doesNotCompileAgencyOnly": {
+    "status": "compile-failed",
+    "holdsText": true,
+    "cases": [
+      "failed"
+    ]
+  },
+  "badConfig": {
+    "status": "error",
+    "holdsText": true,
+    "cases": [
+      "failed"
+    ]
+  },
+  "emptyExpectedError": {
+    "status": "error",
+    "holdsText": true,
+    "cases": []
+  },
+  "ordinary": {
+    "control": "passed",
+    "succeeded": "failed: The run succeeded, but was expected to fail with: n must be positive",
+    "otherError": "failed: The run failed, but not with the expected error.",
+    "onlyOnStdout": "failed: The run failed, but not with the expected error.",
+    "unknownArgument": "failed: The test runner stopped the case, so this is not the program's error: Node \"main\" has no parameter \"typo\". Its parameters are: n.",
+    "unknownArgumentForOutput": "failed: The test runner stopped the case: Node \"main\" has no parameter \"typo\". Its parameters are: n.",
+    "unknownNode": "failed: The test runner stopped the case, so this is not the program's error: There is no node \"missing\" in the compiled program. Its nodes are: asksModel, asks, fetches, main, readsEnv, saysThenThrows, slow, wraps.",
+    "timedOut": "failed: Test exceeded 1500 milliseconds timeout",
+    "fetchMockNeverUsed": "failed: A mock in the test file stopped the run, so this is not the program's error: No fetchMock matched GET https://api.example.com/v2/forecast. Declared: [https://api.example.com/v1/forecast]. Add an entry to fetchMocks.",
+    "noLlmMock": "failed: A mock in the test file stopped the run, so this is not the program's error: DeterministicClient: no mock provided for llm() call #1. Add an entry to llmMocks in your test.json.",
+    "paused": "failed: The run paused at an interrupt nobody answered, but was expected to fail with: May I?",
+    "wrongMessage": "failed: The test runner stopped the case, so this is not the program's error: Interrupt #1 message mismatch.",
+    "leftOverAnswer": "failed: The test runner stopped the case, so this is not the program's error: Expected 1 interrupts but only 0 occurred.",
+    "rejectedButNotNamed": "failed: An interrupt was rejected: interrupt rejected: not allowed here",
+    "wrappedButNotNamed": "failed: An interrupt was rejected: could not ask: interrupt rejected",
+    "wrappedAndNamed": "passed"
+  },
+  "otherErrorInFull": "The run failed, but not with the expected error.\nExpected the error to contain: disk full\nThe error was: n must be positive",
+  "colourCodesInTheReport": false,
+  "printedWhenTheErrorWasExpected": {
+    "passed": true,
+    "whatTheProgramPrinted": true,
+    "crashOfTheNode": false,
+    "stackTrace": false
+  },
+  "printedWhenItWasNot": {
+    "passed": false,
+    "whatTheProgramPrinted": true,
+    "crashOfTheNode": true,
+    "stackTrace": true
+  },
+  "printedWhenTheRunnerStoppedTheCase": {
+    "passed": false,
+    "whatTheProgramPrinted": false,
+    "crashOfTheNode": false,
+    "stackTrace": false
+  },
+  "overBudget": "failed: The run's own --max-cost or --max-time ran out, so this is not the program's error: Guard exceeded its time budget:",
+  "rejectedByPolicy": {
+    "notNamed": "failed: An interrupt was rejected: could not ask: interrupt rejected",
+    "named": "passed"
+  },
+  "checkCapabilities": {
+    "control": "passed",
+    "readsEnv": "failed: env.get used the env capability inside readsEnv, whose tag does not name it"
+  }
+}

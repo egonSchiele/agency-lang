@@ -23,6 +23,7 @@ import { computeCodeIdentity } from "@/runDirectory/codeIdentity.js";
 import { recordCompletedRun } from "@/runDirectory/mutations.js";
 import { harnessVersion } from "@/eval/harnessVersion.js";
 import { graderSourceForPath } from "@/eval/grading/graderSources.js";
+import { refuseGradersNeedingAgentStatelog } from "@/eval/grading/agentStatelog.js";
 import { gradersIdentityOf, type GradersSnapshot } from "@/eval/grading/gradingModule.js";
 import { snapshotHarness, type HarnessSnapshot } from "@/eval/grading/harnessSnapshot.js";
 import {
@@ -37,9 +38,10 @@ import { gradeSuite } from "@/eval/grading/gradeSuite.js";
 
 import { agentRunPaths } from "./extract.js";
 import { terminatingSignalSeen } from "./childSupervisor.js";
+import { inputsReadAsOptions } from "./commandLine.js";
 import { runAgent, SETUP_TIMEOUT_SEC, type AgentRun, type RunAgentOptions } from "./runAgent.js";
 import { seedFromAgentFile } from "./seed.js";
-import type { EvalInputRunner } from "./subprocess.js";
+import { limitsFromConfig, type EvalInputRunner } from "./subprocess.js";
 
 /** Per-run knobs forwarded verbatim to every runAgent call in the suite.
  *  Pick, not re-declaration: the compiler keeps this in sync with
@@ -97,6 +99,8 @@ export type RunSuiteOptions = {
   workdirSnapshot?: boolean;
 };
 
+const MS_PER_SECOND = 1000;
+
 /** One unit of work: a test and which repetition of it this is (1-based). */
 type RunJob = { test: Test; trial: number };
 
@@ -137,6 +141,11 @@ export async function runSuite(
   // run grades later by the graders it ran with, wherever the directory goes.
   // A broken grading module fails here, before any agent runs.
   const snapshotsByTest: Record<string, TestSnapshots> = await snapshotGraders(opts.inputs);
+  const usageUnknown = target.kind === "commandWithoutStatelog";
+  if (usageUnknown) {
+    refuseUngradableTests(snapshotsByTest);
+  }
+  warnAboutOptionInputs(target, opts.inputs);
 
   // One closure walk per suite; never per test. Command targets have no
   // closure and nothing to compile. Before any directory is created: a
@@ -154,6 +163,9 @@ export async function runSuite(
   // live `eval logs -f` view) lives here while it is still running.
   const progress = opts.progress ?? true;
   if (progress) console.error(`run dir: ${groupDir}`);
+  if (progress && usageUnknown) {
+    console.error(unknownUsageNotice(config));
+  }
 
   // Ctrl-C mid-suite must still produce a run directory the toolchain can
   // read: the in-flight test finishes as an error result (the runner kills
@@ -179,16 +191,7 @@ export async function runSuite(
   const shouldStop = () => stopping() || budget.exhausted();
 
   const parallel = Math.max(1, Math.floor(opts.parallel ?? 1));
-  // `agent` is the target's label (an agent file path or the command line),
-  // so a listing can say which agent a directory's runs came from.
-  const flags: Record<string, string | number | boolean> = {
-    parallel,
-    agent: target.label,
-    trials,
-    // Recorded so `eval grade` can tell this run from one that merely has
-    // no workdir, and leave its grades alone.
-    ...(opts.workdirSnapshot === false ? { workdirSnapshot: false } : {}),
-  };
+  const flags = runFlags(target, parallel, trials, opts.workdirSnapshot);
   const harness = { kind: "harness" as const, id: `agency-eval@${harnessVersion()}` };
 
   // One test, executed, folded into the run directory, and its staging
@@ -308,7 +311,66 @@ export async function runSuite(
     removeIfEmpty(stagingRoot);
   }
 
-  return suiteResult({ runDir: groupDir, agentLabel: target.label, results, budget });
+  return suiteResult({ runDir: groupDir, agentLabel: target.label, results, budget, usageUnknown });
+}
+
+/** The options every `run` row of this suite records. `agent` is the target's
+ *  label (an agent file path or the command line), so a listing can say which
+ *  agent a directory's runs came from. */
+function runFlags(
+  target: EvalTarget,
+  parallel: number,
+  trials: number,
+  workdirSnapshot: boolean | undefined,
+): Record<string, string | number | boolean> {
+  return {
+    parallel,
+    agent: target.label,
+    trials,
+    // Recorded so `eval grade` can tell this run from one that merely has
+    // no workdir, and leave its grades alone.
+    ...(workdirSnapshot === false ? { workdirSnapshot: false } : {}),
+    // Read back through `ranWithoutAgentStatelog`.
+    ...(target.kind === "commandWithoutStatelog" ? { agentStatelog: false } : {}),
+  };
+}
+
+/** Refuse the suite when a test's graders need the agent's own statelog, which
+ *  this run will not have. */
+function refuseUngradableTests(snapshotsByTest: Record<string, TestSnapshots>): void {
+  refuseGradersNeedingAgentStatelog(
+    Object.entries(snapshotsByTest).map(([testId, snapshots]) => ({
+      testId,
+      graders: snapshots.module?.needAgentStatelog ?? [],
+    })),
+    "Nothing was run. Remove these graders, or pick other tests with --test or --tags.",
+  );
+}
+
+/** Said once, before the first test: which limits can still stop a run. */
+function unknownUsageNotice(config: AgencyConfig): string {
+  const seconds = limitsFromConfig(config).wallClock / MS_PER_SECOND;
+  return (
+    "--no-agent-statelog: LLM calls and cost are unknown, so eval.limits.maxCostUsd and " +
+    `maxBatchCostUsd cannot stop these runs. Only the time limit applies: ${seconds}s, ` +
+    "or a test's own timeoutSec."
+  );
+}
+
+/** A suite may come from someone else, and its inputs must not turn on the
+ *  agent's options unnoticed. A warning, because only the command knows how
+ *  it reads its arguments. */
+function warnAboutOptionInputs(target: EvalTarget, tests: Test[]): void {
+  if (target.kind === "file") {
+    return;
+  }
+  const testIds = inputsReadAsOptions(target.tokens, tests);
+  if (testIds.length > 0) {
+    console.warn(
+      `These tests have an input that starts with "-", which the command may read as an option: ` +
+        `${testIds.join(", ")}. If the command supports it, write -- before {input}.`,
+    );
+  }
 }
 
 /** Grade a finished run in the workdir its agent used, with the graders its
@@ -342,6 +404,7 @@ function suiteResult(args: {
   agentLabel: string;
   results: SuiteTestResult[];
   budget: BatchBudget;
+  usageUnknown: boolean;
 }): SuiteRunResult {
   const { results } = args;
   return {
@@ -351,6 +414,7 @@ function suiteResult(args: {
     okCount: results.filter((result) => result.status === "success").length,
     errorCount: results.filter((result) => result.status === "error").length,
     costUsd: args.budget.spentUsd(),
+    ...(args.usageUnknown ? { usageUnknown: true } : {}),
     batchCostCapExceeded: args.budget.exhausted(),
   };
 }

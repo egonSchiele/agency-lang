@@ -1,0 +1,6 @@
+// The imported JavaScript throws while it loads, so nothing here runs.
+import { never } from "./throwsOnLoad.mjs"
+
+node main() {
+  return never()
+}

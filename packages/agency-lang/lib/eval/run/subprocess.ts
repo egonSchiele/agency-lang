@@ -32,7 +32,17 @@ export type EvalRunnerJob =
        *  writes a byte. */
       traceId: string;
     }
-  | { kind: "command"; argv: string[]; cwd: string; statelogPath: string; traceId: string };
+  | { kind: "command"; argv: string[]; cwd: string; statelogPath: string; traceId: string }
+  | {
+      /** A command that writes no statelog. The harness writes one for it at
+       *  `statelogPath`, which is why the job carries the input. */
+      kind: "commandWithoutStatelog";
+      argv: string[];
+      input?: string | Record<string, any>;
+      cwd: string;
+      statelogPath: string;
+      traceId: string;
+    };
 
 /** How to actually run one job. The default dispatches by kind (fork for
  *  files, spawn for commands); tests inject a fake. Must never throw —

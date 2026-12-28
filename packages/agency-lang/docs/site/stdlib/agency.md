@@ -536,7 +536,7 @@ Run a compiled program in a child process. Parent handlers and guards
 |---|---|---|---|
 | compiled | [CompiledProgram](#compiledprogram) |  | The complete value returned by compile, including its captured code. |
 | node | `string` |  | The exported entry node to execute. |
-| args | `Record<string, any>` | {} | Named arguments for the entry node. |
+| args | `Record<string, any>` | {} | Named arguments for the entry node. A name it does not take is an error. |
 | wallClock | `number \| null` | null | The execution time limit in milliseconds, up to one hour, or null for the default. |
 | memory | `number \| null` | null | The V8 heap limit in bytes, up to 4gb, or null for the default. |
 | ipcPayload | `number \| null` | null | The limit per IPC message in bytes, up to 1gb, or null for the default. |
@@ -675,7 +675,7 @@ Compiles a file and runs its exported node through `run`, with the same
 | dir | `string` |  | The directory containing the file and confining its local imports. |
 | filename | `string` |  | A relative Agency filename that stays inside dir. |
 | node | `string` |  | The exported entry node to execute. |
-| args | `Record<string, any>` | {} | Named arguments for the entry node. |
+| args | `Record<string, any>` | {} | Named arguments for the entry node. A name it does not take is an error. |
 | wallClock | `number` | 60s | The execution time limit in milliseconds, up to one hour. |
 | memory | `number` | 512mb | The V8 heap limit in bytes, up to 4gb. |
 | ipcPayload | `number` | 100mb | The limit per IPC message in bytes, up to 1gb. |
@@ -873,7 +873,7 @@ Use this when an LLM supplies source code to execute. It combines
 |---|---|---|---|
 | source | `string` |  |  |
 | node | `string` | "main" | The exported entry node to execute. |
-| args | `Record<string, any>` | {} | Named arguments for the entry node. |
+| args | `Record<string, any>` | {} | Named arguments for the entry node. A name it does not take is an error. |
 | wallClock | `number` | 60s | A positive execution time limit in milliseconds, up to one hour. |
 | memory | `number` | 512mb | A positive V8 heap limit in bytes, up to 4gb. |
 | ipcPayload | `number` | 100mb | A positive byte limit per IPC message, up to 1gb. |

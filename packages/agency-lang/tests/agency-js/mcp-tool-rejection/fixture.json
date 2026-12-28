@@ -1,0 +1,80 @@
+{
+  "handlerRejects": {
+    "result": "handler done",
+    "modelRead": [
+      "Tool call rejected: use staging\nDo not call this tool with the same arguments again; the call will not be executed.",
+      "This exact call to s__echo was already rejected and will not be executed. Do not retry it."
+    ],
+    "interruptOutcomes": [
+      "rejected"
+    ],
+    "completedToolCalls": 0
+  },
+  "personRejects": {
+    "modelRead": [
+      "Tool call rejected: The user rejected this call and wrote you this message:\nuse the staging project\nDo not call this tool with the same arguments again; the call will not be executed."
+    ],
+    "sameAsAgencyFunction": true
+  },
+  "ruleRejects": {
+    "result": "rule done",
+    "modelRead": [
+      "Tool call rejected: A rule in the approval policy rejected this call.\nDo not call this tool with the same arguments again; the call will not be executed."
+    ],
+    "interruptOutcomes": [
+      "rejected"
+    ],
+    "completedToolCalls": 0
+  },
+  "outerRejects": {
+    "result": "outer done",
+    "modelRead": [
+      "Tool call rejected: outer said no\nDo not call this tool with the same arguments again; the call will not be executed."
+    ],
+    "interruptOutcomes": [
+      "rejected"
+    ],
+    "completedToolCalls": 0
+  },
+  "nobodyAnswers": {
+    "result": "nobody done",
+    "modelRead": [
+      "Tool call rejected: Nobody approved \"mcp::call\", and this call cannot pause to ask.\nDo not call this tool with the same arguments again; the call will not be executed."
+    ],
+    "interruptOutcomes": [
+      "passed",
+      "rejected"
+    ],
+    "completedToolCalls": 0
+  },
+  "approved": {
+    "result": "approved done",
+    "modelRead": [
+      "s/echo"
+    ],
+    "interruptOutcomes": [
+      "approved"
+    ],
+    "completedToolCalls": 1
+  },
+  "calledDirectly": "failure: interrupt rejected",
+  "timeLimitRunsOut": {
+    "result": {
+      "__type": "resultType",
+      "success": true,
+      "value": "limit done"
+    },
+    "modelRead": [
+      "s/echo"
+    ],
+    "interruptOutcomes": [
+      "approved"
+    ],
+    "pausedFor": [
+      [
+        "std::guard"
+      ]
+    ]
+  },
+  "unexpectedPrompts": []
+}

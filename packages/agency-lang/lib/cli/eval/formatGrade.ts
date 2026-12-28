@@ -27,6 +27,19 @@ export function formatGradeResult(result: EvalGradeResult): string[] {
       (entry) =>
         `${ttyColor.bold(`batch ${entry.batch ?? "(none)"}`)} has no statistics: ${entry.reason}`,
     ),
+    ...formatNotGraded(result.notGraded),
+  ];
+}
+
+/** The runs that got no grades, last, so the reason for a failing exit code
+ *  is the end of the report. */
+function formatNotGraded(notGraded: EvalGradeResult["notGraded"]): string[] {
+  if (notGraded.length === 0) {
+    return [];
+  }
+  return [
+    ttyColor.red(`not graded: ${notGraded.length} ${plural(notGraded.length, "run")}`),
+    ...notGraded.flatMap((run) => [`  ${run.dir}`, `      ${run.reason}`]),
   ];
 }
 
@@ -38,15 +51,16 @@ function formatBatch(batch: BatchStatistics, headed: boolean): string[] {
     ...batch.tests.map(formatTestStatistics),
     `accuracy ${withStandardError(accuracy, batch.standardError)} over ` +
       `${batch.tests.length} ${plural(batch.tests.length, "test")} × ${batch.trials} trials, ` +
-      `$${batch.totalCostUsd.toFixed(2)}`,
+      (batch.usageUnknown === true ? "cost unknown" : `$${batch.totalCostUsd.toFixed(2)}`),
   ];
 }
 
 function formatTestStatistics(test: TestStatistics): string {
   const mean = test.mean === null ? "no scores" : formatScore(test.mean);
+  const cost = test.usageUnknown === true ? "cost unknown" : `$${test.meanCostUsd.toFixed(2)} each`;
   return (
     `${ttyColor.green(test.testId)}  score ${withStandardError(mean, test.standardError)} ` +
-    `(${test.trials} trials, $${test.meanCostUsd.toFixed(2)} each)`
+    `(${test.trials} trials, ${cost})`
   );
 }
 

@@ -141,4 +141,15 @@ describe("buildRunRowFromDirectory", () => {
     expect(rowFor(writeGradedRun(tmpDir)).agent).toBe("regex-log.agency");
     expect(rowFor(writeKilledRun(tmpDir)).agent).toBe("claude -p {task}");
   });
+
+  it("shows no cost for a run whose cost is unknown, and $0 for one that spent nothing", () => {
+    const test = { id: "a", input: "t" };
+    const unknown = writeRunDirectory(
+      { test, output: "x", agentStatelog: false },
+      path.join(tmpDir, "u"),
+    );
+    const free = writeRunDirectory({ test, output: "x" }, path.join(tmpDir, "f"));
+    expect(rowFor(unknown).costUsd).toBeNull();
+    expect(rowFor(free).costUsd).toBe(0);
+  });
 });

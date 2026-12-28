@@ -10,6 +10,7 @@ import {
   AGENCY_RESUME_OVERRIDES,
 } from "../constants.js";
 import { runCliEntry } from "./cliEntry.js";
+import { OldCheckpointError } from "./errors.js";
 import { signCheckpoint } from "./checkpointChecksum.js";
 import { defaultHost } from "#default-host";
 import { makeCheckpoint } from "./checkpointTestHelpers.js";
@@ -176,15 +177,20 @@ describe("runCliEntry", () => {
     ).resolves.toBe(1);
   });
 
-  it("tells the person what to do with an older checkpoint that holds a raw function", async () => {
+  // A thrown error would print the crash banner and a stack trace, and
+  // the program did not crash.
+  it("prints what to do with an older checkpoint that holds a raw function, and exits", async () => {
     delete process.env.AGENCY_CHECKPOINT_KEY;
     const json = makeCheckpoint({ search: { __agencyFunction: true, name: "search" } }).toJSON();
     process.env[AGENCY_RESUME_FILE] = writeCheckpoint(json);
+    const trapped = trapExit();
 
     const resume = vi.fn();
     await expect(runCliEntry({ nodeNames: [], startNode: vi.fn(), resume })).rejects.toThrow(
-      "This run was saved by an older version of Agency",
+      "exit",
     );
+    expect(trapped.code).toBe(1);
+    expect(trapped.stderr).toEqual([new OldCheckpointError().message]);
     expect(resume).not.toHaveBeenCalled();
   });
 

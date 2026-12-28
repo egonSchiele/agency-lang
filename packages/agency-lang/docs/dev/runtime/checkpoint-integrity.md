@@ -62,7 +62,8 @@ value is stored"). So the bytes signed are the bytes a file or a request holds.
 
 A signed checkpoint from an older version still verifies, unless it holds a
 raw copy of a function. That one is refused with `OldCheckpointError`, and the
-command line makes that check before the signature check.
+command line makes that check before the signature check. It prints the
+refusal as a message and exits with code 1, with no crash banner.
 
 `canonicalize` (`lib/utils/canonicalize.ts`) key-sorts objects at every depth,
 so a checkpoint that was stored, parsed, and re-serialized with different key

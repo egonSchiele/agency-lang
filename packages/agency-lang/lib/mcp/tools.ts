@@ -43,9 +43,7 @@ function createDocument(input: DocumentInput): {
 function getSymbolTableAndConfig(fsPath: string) {
   const { config } = getWorkspaceForFile(fsPath);
   const symbolTable = SymbolTable.build(fsPath, config);
-  // The config comes from the project being read, which may be one the user
-  // just cloned. Its settings must not let it run a generator.
-  return { config: { ...config, refuseSplices: true }, symbolTable };
+  return { config, symbolTable };
 }
 
 function summarizeSeverity(severity?: DiagnosticSeverity): string {

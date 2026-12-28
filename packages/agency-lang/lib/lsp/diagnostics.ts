@@ -87,16 +87,24 @@ type DiagnosticsResult = {
   lintBatchEdits: LintEdit[];
 };
 
+export type DiagnosticsOptions = {
+  /** Refuse a splice instead of running its generator. Default true, so a
+   *  caller that only reads code never runs it. The language server passes
+   *  false, and then the `refuseSplices` config setting decides. */
+  refuseSplices?: boolean;
+};
+
 export function runDiagnostics(
   doc: TextDocument,
   fsPath: string,
   config: AgencyConfig,
   symbolTable: SymbolTable,
+  options: DiagnosticsOptions = {},
 ): DiagnosticsResult {
   const source = doc.getText();
 
-  // Nothing here runs the program. The editor does run splice generators,
-  // which `agency mcp` turns off through its config (see lib/mcp/tools.ts).
+  // Nothing here runs the program. Splice generators run only for a caller
+  // that asks, which is the language server. `agency mcp` does not ask.
   //  - `applyTemplate: false` keeps positions in the buffer's own coordinates.
   //  - `allowTestImports` honors `import test` so migrated test files keep full
   //    editor support instead of dying on a single 0:0 error.
@@ -109,7 +117,7 @@ export function runDiagnostics(
     applyTemplate: false,
     allowTestImports: true,
     keepGoing: true,
-    refuseSplices: false,
+    refuseSplices: options.refuseSplices,
     spliceWallClockMs: EDITOR_WALL_CLOCK_MS,
     symbolTable,
   });

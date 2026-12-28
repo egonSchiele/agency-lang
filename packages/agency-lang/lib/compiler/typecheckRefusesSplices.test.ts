@@ -51,10 +51,17 @@ describe("type checking a file with a splice", () => {
     expect(() => check("host.agency")).toThrow(/AG8016.*makeGreet/);
   });
 
-  it("refuses when the config says not to", () => {
+  it("refuses even when the config sets refuseSplices to false", () => {
     // The config can come from a cloned repository, which must not be able
     // to run its own generator.
     expect(() => check("host.agency", { refuseSplices: false })).toThrow(/AG8016/);
+  });
+
+  it("names source that has no path as the entry source", () => {
+    // Such source is checked at a made-up path. The reader never chose that
+    // file's name, so the message must not show it.
+    const source = fs.readFileSync(path.join(dir, "host.agency"), "utf-8");
+    expect(() => typeCheckSource(source)).toThrow(/AG8016: `<entry source>` contains a splice/);
   });
 
   it("costs a splice-free file nothing", () => {

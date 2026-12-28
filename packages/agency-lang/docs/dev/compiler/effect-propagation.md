@@ -320,9 +320,9 @@ text cannot resolve, and the analysis throws `Cannot find module`.
 with the text placed at a real path, so the module's own imports resolve
 against its folder.
 
-A real path lets the pipeline expand splices, which runs their generators.
-Its one production caller, `_describe` in `lib/stdlib/agency.ts`, first checks
-the module's imports with `validateClosure`, the check a sandboxed compile
-makes, and then passes `{ refuseSplices: true }`. `std::workflow` describes
+The pipeline refuses a splice instead of running its generator, as every
+function that checks code does. Its one production caller, `_describe` in
+`lib/stdlib/agency.ts`, first checks the module's imports with
+`validateClosure`, the check a sandboxed compile makes. `std::workflow` describes
 each local tool module this way (`docs/dev/stdlib/workflow.md`, "Tool modules").
 

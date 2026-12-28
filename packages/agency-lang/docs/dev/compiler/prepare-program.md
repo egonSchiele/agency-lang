@@ -30,7 +30,7 @@ Each option is a difference between callers that someone chose. If a caller need
 | `applyTemplate: !isNonTemplatedStdlib(path)` | `agency interrupts` | It checks every file in the closure, including the stdlib files that are parsed without the template. |
 | `allowTestImports: true` | the editor, `agency tc`, `agency interrupts` | They never run the program, so honoring `import test` is safe and keeps test files checkable. Anything that compiles code to run it leaves this false. |
 | `keepGoing: true` | the editor, `agency tc`, `agency interrupts`, `typeCheckSource` | Report a broken splice or import and check the rest of the file. A build stops at the first one. |
-| `refuseSplices: false` | `compileSource`, `runDiagnostics` | Refusing is the default, so a caller that only checks code never runs a generator. A build has to run them. `runDiagnostics` serves the editor, which runs them, and `agency mcp`, which refuses through its config. With `false`, the `refuseSplices` config setting decides. |
+| `refuseSplices: false` | `compileSource`, and `runDiagnostics` for the language server | Refusing is the default, so a caller that only checks code never runs a generator. A build has to run them. `runDiagnostics` has the same option with the same default. The language server passes `false`, and `agency mcp` passes nothing, so it refuses. With `false`, the `refuseSplices` config setting decides. |
 | `spliceWallClockMs` | the editor | A runaway generator must not freeze a single-threaded language server. |
 | `symbolTable` | anyone who already has one | `agency tc` shares one table across every input file. |
 | `vet` | `compileSource` | The import policy. It refuses disallowed source before any generator runs. |

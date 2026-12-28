@@ -286,6 +286,12 @@ const DESC_REFUSE_SPLICES =
 const SPLICE_REFUSED_HINT =
   'Type checking does not run splice generators. `agency compile` runs them, and it reports type errors when agency.json sets "typechecker": { "strict": true }.';
 
+/** `line` with the temporary file that stdin was checked at called
+ *  `<stdin>`, whether the line gives its whole path or only its name. */
+export function nameStdin(line: string, sourcePath: string): string {
+  return line.replaceAll(sourcePath, "<stdin>").replaceAll(path.basename(sourcePath), "<stdin>");
+}
+
 function defaultResolveMcpCommand(): string[] {
   return ["agency", "mcp"];
 }
@@ -2090,10 +2096,11 @@ export function createProgram(deps: CliDependencies = {}): Command {
             ignoreRelativeImports: absPath === undefined,
           });
           // Stdin is checked at a temporary path. An import error carries
-          // that path, and it means nothing to the reader.
+          // that path, a refused splice carries its file name, and neither
+          // means anything to the reader.
           const problems = prepared.diagnostics
             .map((found) => describeDiagnostic(found, absPath))
-            .map((line) => (absPath ? line : line.replaceAll(sourcePath, "<stdin>")));
+            .map((line) => (absPath ? line : nameStdin(line, sourcePath)));
           return { prepared, problems };
         });
         problems.forEach(reportOnce);

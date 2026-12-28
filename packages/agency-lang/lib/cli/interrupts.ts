@@ -14,17 +14,24 @@ export function interruptsCmd(config: AgencyConfig, file: string): void {
   }
   try {
     const result = analyzeInterrupts(file, config);
-    for (const warning of result.warnings) {
-      console.error(`warning: ${warning}`);
-    }
-    if (result.warnings.length > 0) {
-      console.error("warning: the list below may be missing interrupt sites.");
+    for (const line of renderWarnings(result)) {
+      console.error(line);
     }
     process.stdout.write(renderInterrupts(result));
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
+}
+
+/** The lines for stderr: each problem as the analysis reported it, then one
+ *  warning that the list is short. A problem already carries its own label,
+ *  such as "error AG8016", so it gets no second one here. */
+export function renderWarnings(result: AnalysisResult): string[] {
+  if (result.warnings.length === 0) {
+    return [];
+  }
+  return [...result.warnings, "warning: the list below may be missing interrupt sites."];
 }
 
 export function renderInterrupts(result: AnalysisResult): string {

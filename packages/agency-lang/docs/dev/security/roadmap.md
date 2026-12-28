@@ -137,9 +137,18 @@ Two parts are open:
 
 - `agency lsp` still runs generators. It takes its config from the project of
   the open file, so a cloned repository that sets `allowNonAgencyGenerators`
-  can run its own JavaScript when someone opens a file in the editor.
+  can run its own JavaScript when someone opens a file in the editor. A coding
+  agent set up with `agency lsp setup` starts the same server, so it runs
+  generators when it reads a file.
 - A build runs a generator with full authority. Decide whether generators run
   through `compileSandboxed`.
+
+`agency coverage report` is a build too, though it reads like a command that
+only inspects. It compiles each file, which runs its generators, and then
+imports the compiled file, which loads every JavaScript file the program
+imports. Refusing splices there would not be enough. The report would have to
+read the source map without importing the file. No built-in policy approves
+`agency coverage`.
 
 ### A4. A reconnect inside the MCP package starts a stdio command without `mcp::connect` — FIXED
 

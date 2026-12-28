@@ -1,6 +1,22 @@
 import { describe, it, expect } from "vitest";
-import { renderInterrupts } from "./interrupts.js";
+import { renderInterrupts, renderWarnings } from "./interrupts.js";
 import type { AnalysisResult } from "@/analysis/interrupts.js";
+
+describe("renderWarnings", () => {
+  const refusal = "/x/a.agency:3:1 - error AG8016: `a.agency` contains a splice";
+
+  it("prints a problem as it was reported, then one warning about the list", () => {
+    // Not "warning: ... - error AG8016": one line would carry both labels.
+    expect(renderWarnings({ sites: [], warnings: [refusal] })).toEqual([
+      refusal,
+      "warning: the list below may be missing interrupt sites.",
+    ]);
+  });
+
+  it("prints nothing when the analysis had no problems", () => {
+    expect(renderWarnings({ sites: [], warnings: [] })).toEqual([]);
+  });
+});
 
 describe("renderInterrupts", () => {
   it("renders a site with no handlers as (none) under the standard header", () => {

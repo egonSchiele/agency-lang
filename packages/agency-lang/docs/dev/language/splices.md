@@ -18,7 +18,7 @@ Generated declarations are therefore **file-local**: usable in the file that spl
 
 ## Who runs generators
 
-A command that builds code in order to run it runs generators: `compile`, `run`, `pack`, `test`, `debug`, `serve`, and the rest. **The language server runs them too.** Everything that only checks code refuses a splice with `AG8016`: `agency tc`, `agency interrupts`, `agency mcp`, and `typecheck`, `typecheckFile`, `getEffects`, and `describe` in `std::agency`.
+A command that builds code in order to run it runs generators: `compile`, `run`, `pack`, `test`, `debug`, `serve`, and the rest. `agency coverage report` is one of them, though it reads like a command that only inspects. It compiles each file to read its source map, and then imports the compiled file, which loads every JavaScript file the program imports. **The language server runs them too.** Everything that only checks code refuses a splice with `AG8016`: `agency tc`, `agency interrupts`, `agency mcp`, and `typecheck`, `typecheckFile`, `getEffects`, and `describe` in `std::agency`.
 
 The type checker needs to know that `greet` exists, and the only way to find that out is to run `makeGreeter`. GHC runs Template Haskell splices before typechecking for the same reason. We refuse instead, because checking code is what people and agents do to code they have not read. Every built-in approval policy approves `agency tc`, and `typecheck()` raises no interrupt, so an agent could otherwise run a generator with nobody asked.
 
@@ -41,7 +41,7 @@ Two consequences worth keeping in mind when changing this code. The cache is wha
 
 A path that skips this step hands on a program with the splice still in it, and reports a generated function as undefined. `agency tc` did that when splices shipped.
 
-"Expand" here means calling `expandSplices`, which refuses unless its caller passes `refuseSplices: false`. Three callers do: `expandSplicesOrThrow` and `compileSource`, which are builds, and `runDiagnostics`, for the editor. A new caller that forgets the option refuses.
+"Expand" here means calling `expandSplices`, which refuses unless its caller passes `refuseSplices: false`. Two callers always do: `expandSplicesOrThrow` and `compileSource`, which are builds. `runDiagnostics` takes the same option from its own caller and passes it on, and only the language server sets it. A new caller that forgets the option refuses.
 
 Expansion is now a step of `prepareProgram`, which five of the six paths call. See `docs/dev/compiler/prepare-program.md`. `lib/compiler/buildSession.ts` still expands on its own, in `expandSplicesOrThrow`.
 
@@ -53,7 +53,7 @@ To find every path, search for callers of `buildCompilationUnit`. That is the st
 | `lib/compiler/compile.ts` (`compileSource`) | Return a `CompileFailure`. This module returns errors as data and never exits. |
 | `lib/compiler/typecheck.ts` (`runCheckerPipeline`) | Always refuses, and the refusal (`AG8016`) throws. See "Declining generator execution". |
 | `lib/analysis/interrupts.ts` (`analyzeOneFile`) | Always refuses, and analyzes the program as written. The command warns that its list may be missing sites. |
-| `lib/lsp/diagnostics.ts` (`runDiagnostics`) | Report it as an editor diagnostic. This is the only path where the user is looking at the file while the generator is broken. `agency mcp` also calls this, with `refuseSplices` on, and then the refusal is the only error reported. |
+| `lib/lsp/diagnostics.ts` (`runDiagnostics`) | Report it as an editor diagnostic. This is the only path where the user is looking at the file while the generator is broken. It refuses unless its caller passes `refuseSplices: false`, which only `lib/lsp/server.ts` does. `agency mcp` also calls this and does not pass it, and then the refusal is the only error reported. |
 | `scripts/agency.ts` (the `typecheck`/`tc` command) | Always refuses. Print, mark the run failed, and skip type checking that file. |
 
 `TypeScriptBuilder.build` has a tripwire for this. A splice reaching code generation means expansion did not run. Without the tripwire the symptom is a raw `Unhandled Agency node type` stack trace that says nothing about the actual mistake. It lives in `TypeScriptBuilder.build` in `lib/backends/typescriptBuilder.ts`, and its comment still says seven paths must expand rather than six.

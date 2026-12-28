@@ -121,7 +121,7 @@ describe("expandSplices", () => {
       expect(result.diagnostic.diagnostic).toBe("spliceRefused");
     });
 
-    it("refuses when only the config says not to", () => {
+    it("refuses even when the config sets refuseSplices to false", () => {
       // The config can come from a cloned repository. It must not be able to
       // turn its own generators on in a command that only checks code.
       const result = expandByDefault(

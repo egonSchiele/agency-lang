@@ -133,7 +133,9 @@ export function startServer(): void {
     }
 
     const { diagnostics, program, info, semanticIndex, scopes, lintFindings, lintBatchEdits } =
-      runDiagnostics(doc, fsPath, config, symbolTable);
+      // The editor runs splice generators, so that a file with a splice is
+      // still type checked while its author edits it.
+      runDiagnostics(doc, fsPath, config, symbolTable, { refuseSplices: false });
     connection.sendDiagnostics({ uri: doc.uri, diagnostics });
 
     if (program && info) {

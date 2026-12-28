@@ -47,6 +47,7 @@ import { exactVerdictValue } from "../testFormat/verdict.js";
 import { parseTestFileSandbox, type ParsedInterrupt } from "../testFormat/schema.js";
 import {
   ClosureValidationError,
+  ENTRY_SOURCE,
   openValidatedClosure,
   validateClosure,
   type ClosureEntry,
@@ -217,7 +218,24 @@ export function typecheckWithTrustedModules(
   // against dir's files (as typecheckFile's do), and its own text comes from
   // the override: nothing is written to dir.
   const draftPath = join(rootPath(root(dir)), `agency_draft_${nanoid()}.agency`);
-  return typeCheckSource(source, draftPath, config, { [draftPath]: source });
+  try {
+    return typeCheckSource(source, draftPath, config, { [draftPath]: source });
+  } catch (error) {
+    throw namingEntrySource(error, draftPath);
+  }
+}
+
+/** The draft's file name is made up, so it means nothing to the caller. An
+ *  error that names it is thrown again naming the source the way a
+ *  sandboxed compile does. Any other error comes back as it is. */
+function namingEntrySource(error: unknown, draftPath: string): unknown {
+  const draftName = basename(draftPath);
+  if (!(error instanceof Error) || !error.message.includes(draftName)) {
+    return error;
+  }
+  return new Error(
+    error.message.replaceAll(draftPath, ENTRY_SOURCE).replaceAll(draftName, ENTRY_SOURCE),
+  );
 }
 
 /**
@@ -225,9 +243,9 @@ export function typecheckWithTrustedModules(
  * errors. Strict code is code that will run sandboxed, and a clean report for
  * it must not cover an import `compile` refuses (issue #959).
  *
- * Runs before the type check on purpose: the type check expands splices, which
- * runs their generators in this process, and the validator refuses a splice
- * without running it.
+ * Runs before the type check, so strict source with a splice gets the
+ * sandbox's refusal as a type error in the report. The type check also
+ * refuses a splice, and it throws.
  *
  * Source that does not parse is left to the type check, which reports it the
  * way it always has.

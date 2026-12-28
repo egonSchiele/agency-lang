@@ -7,6 +7,8 @@ import { validatePolicy } from "../runtime/policy.js";
 import { parseAgency } from "../parser.js";
 import { buildCompilationUnit } from "../compilationUnit.js";
 import { typeCheck } from "../typeChecker/index.js";
+import { expandSplices } from "../preprocessors/expandSplices.js";
+import { formatSpliceDiagnostic } from "../compiler/splice/report.js";
 import path from "path";
 
 export function uniqueInterruptEffects(
@@ -26,6 +28,28 @@ export function uniqueInterruptEffects(
     }
   }
   return kinds;
+}
+
+/** The lines to print when one of `files` has a splice. This command does
+ *  not run generators, so the effects of generated code are missing from the
+ *  policy, and the user has to be told. Empty when no file has a splice. */
+export function spliceWarnings(files: string[], config: AgencyConfig): string[] {
+  const refused = files.flatMap((file) => {
+    const parsed = parseAgency(readFileSync(file, "utf-8"), config, false);
+    if (!parsed.success) {
+      return [];
+    }
+    // No options, so a splice is refused and nothing runs.
+    const expanded = expandSplices(parsed.result, file);
+    return expanded.ok ? [] : [formatSpliceDiagnostic(expanded.diagnostic, file)];
+  });
+  if (refused.length === 0) {
+    return [];
+  }
+  return [
+    ...refused,
+    "warning: the policy may be missing the interrupt effects of generated code.",
+  ];
 }
 
 export async function policyGen(
@@ -49,6 +73,9 @@ export async function policyGen(
 
   const symbolTable = SymbolTable.build(absoluteFile, config);
   const fileSymbols = symbolTable.getFile(absoluteFile);
+  for (const line of spliceWarnings(symbolTable.filePaths(), config)) {
+    console.error(line);
+  }
 
   // Run the type checker so we get *transitive* interrupt effects (the symbol
   // table only knows about direct `interrupt` statements; calls into stdlib

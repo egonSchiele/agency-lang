@@ -40,6 +40,9 @@ import { root, readText } from "@/host/node/nodeFiles.js";
 import type { AgencyProgram } from "@/types.js";
 import { compiledPathFor, trustedEntryFor, type TrustedModules } from "./trustedModules.js";
 
+/** What a message calls source that has no file of its own. */
+export const ENTRY_SOURCE = "<entry source>";
+
 declare const validatedClosureBrand: unique symbol;
 export type ValidatedClosure = {
   readonly [validatedClosureBrand]: true;
@@ -171,7 +174,7 @@ class ClosureWalker {
   }
 
   walkParsed(filePath: string | null, program: AgencyProgram, importer: ValidatedModule): void {
-    const label = filePath ?? "<entry source>";
+    const label = filePath ?? ENTRY_SOURCE;
     if (splicesIn(program).length > 0) {
       this.violations.push(
         `${label} contains a compile-time splice, which sandboxed compilation refuses`,

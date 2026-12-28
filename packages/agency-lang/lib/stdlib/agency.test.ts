@@ -588,6 +588,14 @@ describe("checking source with a splice", () => {
     expect(() => _typecheck(source("./gen.agency"), dir, false)).toThrow(/AG8016/);
   });
 
+  // The draft is checked at a made-up path inside dir. A model reads this
+  // message, and would go looking for a file with that name.
+  it("_typecheck names the draft as the entry source", () => {
+    expect(() => _typecheck(source("./gen.agency"), dir, false)).toThrow(
+      /AG8016: `<entry source>` contains a splice/,
+    );
+  });
+
   // With no directory, the source is checked at a made-up path one folder
   // below .agency-tmp, so a relative import can still find a real file.
   it("_getEffects refuses", () => {

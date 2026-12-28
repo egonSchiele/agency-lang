@@ -28,6 +28,11 @@ def saveAsked(what: string): string {
 
 // Asks about "draft 1", then "draft 2", then "secret", which the handler
 // rejects. The approval of a draft must never be taken for the secret.
+//
+// `inNode`, `inTool` and `inFork` call this. A `for` over a fixed list
+// resumed correctly before a frame recorded its call, so these three gave
+// the same result then. They guard against a regression, and the cases
+// further down are the ones that show the change.
 def saveDrafts(): string {
   handle {
     for (round in [1, 2]) {
@@ -142,6 +147,8 @@ def slowStamp(what: string): string {
 
 // `slowStamp` is still running when `saveAsked` asks, so the question goes
 // to a person. The checkpoint holds both frames, and each call gets its own.
+// The checkpoint is taken while `slowStamp` sleeps, so the resume runs the
+// rest of it again: the fixture has "stamped a" twice.
 node onePauses() {
   return bothAtOnce(slowStamp, saveAsked)
 }

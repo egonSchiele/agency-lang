@@ -309,13 +309,16 @@ function rewriteStatement(stmt: any, counter: Counter): AgencyNode[] {
         // interruptStatement: a `return interrupt` must stay a return of the
         // interrupt itself, which carries on when approved
         // (docs/dev/language/interrupt-as-value.md).
+        // A pipe that is the value of an assignment stays there too: that is
+        // the one place the builder gives each stage a step (see walkPipe).
         const isTail =
           TAIL_VALUE_KINDS.includes(stmt.type) &&
           i === slots.length - 1 &&
           (slot.expr as any).type !== undefined &&
-          ["functionCall", "valueAccess", "castExpression", "interruptStatement"].includes(
+          (["functionCall", "valueAccess", "castExpression", "interruptStatement"].includes(
             (slot.expr as any).type,
-          );
+          ) ||
+            (stmt.type === "assignment" && isPipe(slot.expr)));
         const walked = walk(slot.expr, counter, !isTail);
         temps.push(...walked.temps);
         out = slot.write(out, walked.expr);
@@ -415,6 +418,10 @@ function walk(node: any, counter: Counter, hoistSelf: boolean): Extraction {
     // arguments inside its error boundary, so they may still be lifted.
     const tried = walkTry(node.left, counter);
     return { temps: tried.temps, expr: { ...node, left: tried.expr } };
+  }
+
+  if (isPipe(node)) {
+    return walkPipe(node, counter, hoistSelf);
   }
 
   if (node.type === "castExpression" && node.checked) {
@@ -623,6 +630,37 @@ function lowerUnwraps(node: any, counter: Counter, hoistSelf: boolean): Extracti
   const tail = walkChain(chainSoFar([...prefix, ...trailing]), counter, hoistSelf);
   temps.push(...tail.temps);
   return { temps, expr: tail.expr };
+}
+
+function isPipe(node: any): boolean {
+  return node?.type === "binOpExpression" && node.operator === "|>";
+}
+
+/** A pipe chain, `a |> f |> g`.
+ *
+ *  The builder gives each stage a step of its own only when the chain is
+ *  the value of an assignment (PipeChainEmitter). Anywhere else the stages
+ *  run in one step, so a pause in `g` would run `f` again on the resume,
+ *  and the runtime refuses such a pause. So a chain that is returned, or
+ *  passed as an argument, becomes a temp:
+ *
+ *    return a |> f |> g
+ *
+ *  becomes
+ *
+ *    const __hoist_0 = a |> f |> g
+ *    return __hoist_0
+ *
+ *  The input on the far left is lifted as before, and the stages stay
+ *  opaque. A pipe on the left of a pipe is part of the same chain, so it
+ *  is not lifted by itself. */
+function walkPipe(node: any, counter: Counter, hoistSelf: boolean): Extraction {
+  const left = walk(node.left, counter, !isPipe(node.left));
+  const chain = left.expr === node.left ? node : { ...node, left: left.expr };
+  if (!hoistSelf) {
+    return { temps: left.temps, expr: chain };
+  }
+  return { temps: left.temps, expr: makeTemp(chain, left.temps, counter) };
 }
 
 /** Emit `const __hoist_N = <call>` into temps and return the reference

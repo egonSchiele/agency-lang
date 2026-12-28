@@ -254,7 +254,9 @@ message the resume would give, and nobody is asked.
   answers with a rejection.
 - When the earlier call is still running, as it can be under `Promise.all`,
   the raise goes ahead. The checkpoint holds both frames, and each call gets
-  its own back.
+  its own back. The checkpoint is taken at the raise, so whatever the earlier
+  call does after that happens a second time on the resume. This is why the
+  guide says to use `Promise.all` only with calls that cannot pause.
 - `ready && save(b)` makes one call, so nothing is refused.
 - A TypeScript helper can finish a call and then raise with `run.interrupt`.
   A resume runs the helper from its start and would make that call again, so

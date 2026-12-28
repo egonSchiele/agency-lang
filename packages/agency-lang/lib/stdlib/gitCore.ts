@@ -347,12 +347,14 @@ export function checkoutArgs(opts: { target: string; force: boolean }): string[]
 }
 
 export function switchArgs(opts: { branch: string; create: boolean }): string[] {
-  const args: string[] = ["switch"];
+  const branch = hardenPositional(opts.branch, "branch");
+  // `-c` takes the next word as the new branch's name, so nothing may come
+  // between them: `switch -c --end-of-options x` makes git read
+  // `--end-of-options` as the name and `x` as the commit to start from.
   if (opts.create) {
-    args.push("-c");
+    return ["switch", "-c", branch];
   }
-  args.push("--end-of-options", hardenPositional(opts.branch, "branch"));
-  return args;
+  return ["switch", "--end-of-options", branch];
 }
 
 export function branchCreateArgs(opts: { branch: string }): string[] {

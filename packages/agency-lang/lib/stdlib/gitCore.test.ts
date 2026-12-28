@@ -240,12 +240,7 @@ describe("argv builders — writes", () => {
       "main",
     ]);
     expect(switchArgs({ branch: "x", create: false })).toEqual(["switch", "--end-of-options", "x"]);
-    expect(switchArgs({ branch: "x", create: true })).toEqual([
-      "switch",
-      "-c",
-      "--end-of-options",
-      "x",
-    ]);
+    expect(switchArgs({ branch: "x", create: true })).toEqual(["switch", "-c", "x"]);
   });
   it("branchCreateArgs / branchDeleteArgs (force + protected)", () => {
     expect(branchCreateArgs({ branch: "x" })).toEqual(["branch", "--end-of-options", "x"]);

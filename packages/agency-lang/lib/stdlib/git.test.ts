@@ -26,6 +26,7 @@ import {
   readGitConfig,
   stashListArgs,
   stashPopArgs,
+  switchArgs,
 } from "./git.js";
 import { type GitConfigEntry, configFlagsFor } from "./gitConfig.js";
 
@@ -553,6 +554,13 @@ describe("format/parser round-trips against real git", () => {
     );
     expect(log.commits.length).toBeGreaterThanOrEqual(1);
   });
+  it("switch creates a branch, and refuses a name that starts with a dash", () =>
+    withSeedRepo(async (seeded) => {
+      await gitRunImpl(host, seeded, switchArgs({ branch: "made", create: true }));
+      const current = await pexec("git", ["branch", "--show-current"], { cwd: seeded });
+      expect(current.stdout.trim()).toBe("made");
+      expect(() => switchArgs({ branch: "--orphan", create: true })).toThrow(/branch/);
+    }));
   it("branchList", async () => {
     const branches = parseBranchList(await gitRunImpl(host, repo, branchListArgs()));
     expect(branches.some((b) => b.current)).toBe(true);

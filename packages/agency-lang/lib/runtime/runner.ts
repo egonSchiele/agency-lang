@@ -555,9 +555,12 @@ export class Runner {
     // non-resumable path. Raising here first turns a detectable trip
     // into a question; approve re-arms and the step proceeds, reject
     // throws exactly what shouldSkip would have thrown, and an
-    // unanswered trip halts with a checkpoint at THIS step — which is
-    // replay-safe by construction, because on resume the same boundary
-    // re-raises and applies the recorded answer before the body runs.
+    // unanswered trip halts with a checkpoint at THIS step. On the resume
+    // the answer is applied at the first step of the frame that paused,
+    // not at this step: the resume does not look for the trip until that
+    // frame is claimed (StateStack.tripWaitsForPausedFrame). Every frame
+    // has its own saved draft and the guard's block has its own frame, so
+    // any step of the paused frame is inside the block.
     if (await this.maybeRaiseGuardTrip(id, run)) return;
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);

@@ -1,10 +1,12 @@
 # Remove the TypeScript helpers that can pause
 
-Remove the ways a TypeScript helper can pause a run, so that code which can pause is written in Agency. This closes #1759, and it lets us delete the checks that exist because a helper can lose or catch an interrupt.
+Remove the ways a TypeScript helper can pause a run, so that code which can pause is written in Agency. This closes #1759 for the documented API.
+
+Revised after the review in `2026-12-28-remove-pausing-ts-helpers-review.md`. The first version deleted several runtime checks as "only helpers need them". The review ran programs with no TypeScript helper that reach two of them, so this version keeps every check that anything else can reach. See "Checks that stay".
 
 ## The part that needs your yes
 
-You named three methods: `run.call`, `run.interrupt`, and `agency.interrupt`. Three more parts of `agency.*` belong with them. I recommend removing all six in one PR, as two commits. Commit 2 can be dropped without changing commit 1.
+You named three methods: `run.call`, `run.interrupt`, and `agency.interrupt`. Three more parts of `agency.*` belong with them. I recommend removing all six in one PR, as two commits. The two belong together: if commit 2 is dropped, see "If you say no to commit 2" below.
 
 | Commit | Removed | Why |
 | --- | --- | --- |
@@ -22,16 +24,20 @@ export async function ask() {
 
 ```agency
 node main() {
-  const result = guard(cost: $0.01) {
+  const result = guard(cost: $0.000001) {
     return ask()
   }
   return result
 }
 ```
 
-The model call costs $0.05, so the guard should ask whether to approve more budget. Nobody is asked. The guard reports success, and its value is `helper got: [{"type":"interrupt","effect":"std::guard", …`. This happens on main and on the branch of PR #1767. `agency.withResumableScope` under a time guard does the same.
+With the test model a call costs $0.000002, so the guard should ask whether to approve more budget. Nobody is asked. The guard reports success, and its value is `helper got: [{"type":"interrupt","effect":"std::guard", …`. This happens on main and on the branch of PR #1767. `agency.withResumableScope` does the same when the helper uses the scope's result, as in `helper got: ${reply}`. It is correct when the helper returns the scope's result unchanged.
 
-If you drop commit 2, the guide has to say "code which can pause is written in Agency, except for `agency.llm` and `agency.withResumableScope`", and the bug above stays.
+### If you say no to commit 2
+
+There is a smaller fix for the program above: `agency.llm` passes its result through `stopOnInterrupts`, the check PR #1767 adds for every call, and the public scope does the same. It is about ten lines. The reviewer ran it for `llm`: the person is asked, and approve and reject both give the right result.
+
+It is not enough for the rule. A helper could still pause, a resume would run the helper again from its first line, and the guide would have to say "code which can pause is written in Agency, except for `agency.llm` and `agency.withResumableScope`". I recommend commit 2.
 
 ## What a user writes now
 
@@ -96,11 +102,11 @@ I ran this too. It asks again on each attempt and returns the value of the first
 
 ## The rule after this change
 
-**No method on `agency.*` can pause.** A helper can read the run, add to a thread, charge costs, install a guard, and take a lock.
+**No method on `agency.*` raises an interrupt.** A helper can read the run, add to a thread, charge costs, install a guard, and take a lock.
 
-The runtime still has functions that call an Agency function and carry its interrupts: `__call` and `withResumableScope`. Compiled Agency code is made of `__call`, and `withResumableScope` gives TypeScript the same numbered steps that the compiler writes for Agency code. They stay in the runtime and leave the documented API.
+The runtime still has functions that call an Agency function and carry its interrupts: `__call`, `callForOutcome` and `withResumableScope`. Compiled Agency code is made of `__call`, and `withResumableScope` gives TypeScript the same numbered steps that the compiler writes for Agency code. They stay in the runtime and leave the documented API.
 
-A file in `lib/` that uses them follows one of three patterns:
+A file in `lib/stdlib`, or `learnedFunction.ts`, that uses them follows one of three patterns:
 
 | Pattern | Files |
 | --- | --- |
@@ -108,7 +114,14 @@ A file in `lib/` that uses them follows one of three patterns:
 | It gives each call its own `s.step`. | `cli.ts`, `agentReplSession.ts`, `markdown.ts`, `store.ts` |
 | It runs where nothing can pause, and treats an unanswered interrupt as a refusal. | `mcpCallInterrupt.ts`, `raiseOrRefuse.ts` |
 
-One file follows none of them. `lib/stdlib/threads.ts` summarizes a thread when it ends, by calling `agency.llm` from a hook. It checks for a failure and does not check for an interrupt. Commit 2 moves it to the third pattern: an interrupt counts as a failed summary and is logged like the other failures.
+Other runtime files call Agency functions as part of the runtime's own handling of interrupts (`branchCall.ts`, `prompt.ts`, `node.ts`, `guardTripInterrupt.ts`), return the result unchanged (`createdTool.ts`, `functionRefReviver.ts`), or turn an interrupt into an error or a failure (`hiddenTools.ts`, `validateChain.ts`).
+
+Two places fit no pattern, and both are the same problem:
+
+- `lib/stdlib/threads.ts` summarizes a thread when it ends, by calling `agency.llm` from a hook. It checks for a failure and does not check for an interrupt.
+- `runtime/hooks.ts` runs an Agency `callback(...)` and ignores an interrupt it returns. It relies on the type checker refusing interrupts in callbacks, but a guard can trip inside any `llm()` call.
+
+A callback cannot pause, the same as a handler. The guard already knows what to do when a handler is running: it refuses the trip, and the trip stands as a rejection. It does not know about callbacks. The review reports a bug on main that follows from this, with a handler left unasked. That bug is a separate small PR that lands first (see "A fix that lands first"). After it, a trip inside a callback reaches `threads.ts` as an error, and commit 2 only has to import `llm` directly.
 
 I considered moving the other files to Agency and advise against it. `_withLock` and `_updateStore` release a lock in a `finally`, `_runGuarded` tracks which guard ids it owns, and the REPL drives the terminal. Agency has no equivalent for these. `markdown.ts` could move, but it is correct and tested today.
 
@@ -177,17 +190,32 @@ Every use in our tests has one. No product code uses it, and neither do perry, c
 
 This lands after #1767, as one PR based on main. `HaltSignal` is the reason for the order. On main, only `agencyInterrupt.ts` throws it. After #1767, `__call` throws it too, so it stays.
 
-These parts of #1767 exist only for helpers and go away here:
+These parts of #1767 test helpers and go away here:
 
-- `throwIfStopped` in `call.ts`, which refuses calls after a helper caught the stop.
-- The check at the end of `Runner.stoppable` for a helper that returned a value of its own.
 - The nodes `retries`, `conditionIgnoresTheStop`, and `helperIgnoresTheStop`, with `withRetry` and `ignoreErrors` in `helpers.mjs`.
-- One unit test in `call.test.ts` and one in `runner.test.ts`.
 - Its edits to `ts-helpers.md`, and the lines about helpers in `docs/dev/runtime/interrupts.md`.
 
-`stopOnInterrupts`, `haltOnInterrupts`, the rest of `stoppable`, and `callForOutcome` stay. Agency code and the REPL need them.
+## Checks that stay
 
-`throwIfPauseTaken` and `ctx.pauseTaken`, from #1762, also go. They throw a host's pause a second time when a helper caught it. A pause never lands inside a fork arm or a tool call, so nothing else depends on them. Issue #1046 would let a pause land in a branch, and that work would have to decide how to stop the other branches.
+The first version of this plan deleted these. Each is reached by something other than a documented helper, so each stays, with its tests.
+
+| Check | What reaches it without a helper |
+| --- | --- |
+| `throwIfPauseTaken`, `ctx.pauseTaken` | A host pause that lands in a `thread { }` block. `Runner.thread` fires `onThreadEnd` in a `finally`, so an Agency `callback("onThreadEnd")` starts while the pause unwinds. With the check off, the reviewer's callback ran twice. |
+| The raw-rejection branch in `prompt.ts` | An Agency tool that does `return reject("the file is protected")`. Without the branch the model read raw JSON and called the tool five times. |
+| `throwIfStopped` in `call.ts` | `__call` stays importable. A TypeScript function that catches the stop and calls again sent mail before the person answered. The check applies to every caller of `__call`. |
+| The check at the end of `Runner.stoppable` | The same route: a caller that swallows the stop and returns a value of its own. |
+| The `catch` in `Runner.runInChild` that calls `refuseSkippedCall` | After #1767, `__call` throws the same signal it catches. Its comment names helpers and is reworded. |
+
+Two of these get a new test, because no test has the shape today: a host pause inside a `thread` block with an `onThreadEnd` callback (added to `agency-js/host-pause`), and the Agency tool that returns `reject()`.
+
+Rule for any later deletion of a check that protects a handler, a pause or a rejection: show a program that reaches it today, and show that the program cannot be written after the change. "I found no other caller" is not enough.
+
+## A fix that lands first
+
+The review reports this on main, with a program: a guard trips inside the summary call of `thread(summarize: true)`, or inside an `onThreadEnd` callback that calls `llm()`. The interrupt is discarded, but the guard has recorded the question as open. The next time the guard trips, it raises the recorded question again and does not ask the handlers. A handler that would have rejected is never asked, and the person is asked instead.
+
+I could not reproduce this with my own program and have asked the reviewer for its exact one. If it holds, the fix is in `guardTripInterrupt.ts`: treat a running callback the way a running handler is treated, so the trip stands as a rejection and nothing is recorded as open. It is its own PR, held for the owner like every change to handlers.
 
 ## Issues
 
@@ -203,7 +231,7 @@ No other open issue mentions these methods.
 
 - **Delete `agencyInterrupt.ts` and take `call`, `callWith`, and `interrupt` off the handle.** Small effort, high impact. This closes #1759.
 - **Move the handler tests out of `agencyInterrupt.test.ts` before deleting it.** Small effort, high impact. Five tests under "raising inside a handler" check that a handler never hears its own raise and that nested handlers don't recurse. That is safety behavior. They move to a new `interruptWithHandlers.test.ts` and call `interruptWithHandlers(run, …)` directly.
-- **Delete the checks that only helpers need.** Small effort, medium impact. These are `throwIfStopped`, the check in `stoppable`, `throwIfPauseTaken`, `ctx.pauseTaken`, `CallCounter.raised`, `earlierCallThenRaiseMessage`, the `stepRunsAgain` option, and the branch in `prompt.ts` for a raw rejection returned by a TypeScript tool.
+- **Delete what only `agencyInterrupt.ts` sets or triggers.** Small effort, low impact. These are `CallCounter.raised`, `earlierCallThenRaiseMessage`, the `stepRunsAgain` option, and the line in `runner.ts` that clears saved values named `__interrupt_<path>`. Everything in "Checks that stay" stays.
 - **Reword two error messages in `calledFrom.ts`.** Small effort, low impact. They tell the reader to use `s.step(...)` in `agency.withResumableScope`. The checks themselves stay, because Agency callbacks and handlers can still trigger them.
 - **Delete and rewrite the tests listed below.** Medium effort, medium impact.
 - **Rewrite the guide.** Medium effort, high impact.
@@ -211,7 +239,7 @@ No other open issue mentions these methods.
 ### Commit 2: the other three
 
 - **Take `llm`, `withResumableScope`, and `withHandler` off `agency`, with their types.** Small effort, high impact. This fixes the guard program at the top.
-- **Import `llm` directly in `threads.ts`, and treat an interrupt as a failed summary.** Small effort, low impact. It is the only file in `lib/`, apart from tests, that uses any of the three through `agency.*`.
+- **Import `llm` directly in `threads.ts`.** Small effort, low impact. It is the only file in `lib/`, apart from tests, that uses any of the three through `agency.*`.
 - **Point the unit tests at the functions themselves.** Small effort, low impact.
 
 ## Tests
@@ -224,39 +252,40 @@ No other open issue mentions these methods.
 | `ts-helpers/agency-handle-rejects-ts-interrupt` | Delete | The same folder covers a rejecting handler. |
 | `ts-helpers/interrupt-handler-approve` | Delete | Same. |
 | `ts-helpers/interrupt-handler-reject` | Delete | Same. |
-| `ts-helpers/interrupt-resume-idempotency` | Delete | It tests how a raise from TypeScript stores its answer. |
-| `ts-helpers/handle-interrupt-after-await` | Delete | It tests `run.interrupt`. |
+| `ts-helpers/interrupt-resume-idempotency` | Delete | It checks that a handler is not asked again after a resume. `handleBlock` in #1767's `loops-and-blocks` covers that. |
+| `ts-helpers/handle-interrupt-after-await` | Delete | One node checks that a handler does not hear its own raise. `handler-raises-outer-approves` checks the same and counts the handler's runs. |
 | `ts-helpers/handle-second-interrupt-refused` | Delete | It tests a limit on `run.interrupt`. |
 | `ts-helpers/handle-two-calls-at-once` | Delete | It tests `run.call`. |
 | `ts-helpers/interrupt-every-round-in-loop` | Delete | `substeps/interrupt-every-round-in-nested-loop` has the same loops in Agency. |
 | `ts-helpers/handle-call-plain-after-await` | Rewrite | Keep the half that shows `agency.*` throws after an `await`. Add the three replacements above. |
-| `fork/handlers/ts-raise-in-arm-rejected` | Rewrite | Raise from an Agency function that sleeps first. It checks that one arm's `reject` stays in that arm. |
+| `fork/handlers/ts-raise-in-arm-rejected` | Rewrite | Raise from an Agency function that sleeps first, with the same 300 ms and 100 ms delays, so both arms are live. It checks that one arm's `reject` stays in that arm. |
 | `agency-js/serve-helper-interrupt-after-await` | Delete | `serve-policy` covers a policy on a served function. |
-| `agency-js/host-pause` | Delete 7 nodes | `twoCalls`, `fallback`, `throwsItsOwn`, `retriesFiveTimes`, `cancelledInCatch`, `raiseInCatch`, and `listOfALoop` test helpers that catch a pause. |
-| `agency-js/leftover-frame` | Delete 9 nodes | `helperLoops`, `helperSteps`, `helperCallsThenAsks`, `helperAsksHandler`, `onePauses`, `helperSkips`, `helperAsksInstead`, `handlerCalls`, and `handlerChangesItsMind` go through a helper. The other nodes stay. |
+| `agency-js/host-pause` | Keep | Its helper nodes are the tests of `throwIfPauseTaken`, which stays. A node that uses a removed method is rewritten to use `__call`. |
+| `agency-js/leftover-frame` | Delete 9 nodes | `helperLoops`, `helperSteps`, `helperCallsThenAsks`, `helperAsksHandler`, `onePauses`, `helperSkips`, `helperAsksInstead`, `handlerCalls`, and `handlerChangesItsMind` go through a helper. The other nodes stay, with new fixtures. Before `handlerCalls` goes, its case (a handler that calls Agency functions on a resume while an earlier call is waiting) gets a test written in Agency, or a unit test if Agency cannot reach it. |
 | `interrupts/call-positions/from-typescript` (from #1767) | Delete, after moving 3 nodes | `personAnswersBoth`, `handlerHearsBoth`, and `plainCallFirst` move to `conditions.agency`, with `confirm` as an Agency function. `whileCondition` and `whileMethod` cover the two loop nodes. |
 | `ts-helpers/resumable-scope-resume` | Delete in commit 2 | It uses `run.interrupt`, so if commit 2 is dropped it needs a rewrite instead. |
 | `ts-helpers/halt-trycatch-cleanup` | Delete in commit 2 | `resumableScope.test.ts` covers the scope. |
-| `agency-js/resumable-scope/` (3 programs) | Delete in commit 2 | Same. |
+| `agency-js/resumable-scope/` (3 programs) | Delete in commit 2 | Same. One end-to-end test of a scope that pauses and resumes through a real checkpoint is kept or added, in `walkMarkdown` or `updateData`, because the REPL and both of those depend on scopes. |
 
 `ts-helpers/cost-guard-trips` and `ts-helpers/fork-branch-isolation` stay as they are.
 
 ### New tests
 
-- A `Runner` test for a resume that skips the paused call. The deleted `helperSkips` node was the main program that reached that error. Only `StateStack` has a unit test for it.
-- A test that lists the keys of `agency` and of `agency.current()`. A method that can pause can't come back unnoticed.
-- Commit 2: a test that a guard trip during a thread summary leaves the thread without a summary and logs the reason.
+- A `Runner` test for a resume that skips the paused call, and for the `catch` in `runInChild`. The deleted `helperSkips`, `helperAsksInstead` and `handlerChangesItsMind` nodes were the programs that reached them.
+- The two programs named in "Checks that stay".
+- A test that lists the keys of `agency` and of `agency.current()`. A new method can't appear unnoticed. It does not catch an existing method that starts to raise.
 
 ## Key decisions
 
 - **Remove `llm` and the scope as well.** The benefit is a rule with no exceptions and a fix for the guard bug. The cost is that a helper which wants a model reply has to get it from Agency. None of your projects calls either one.
 - **Add no replacement for `run.call`.** The benefit is that no public method makes a pause possible again. The cost is that some helpers become two functions.
 - **Leave `__call` and the other compiled-code exports alone.** Compiled files import them from the same entry point. Moving them to a separate entry point changes every generated file, and a determined helper could import from there too.
-- **Delete `throwIfPauseTaken`.** The alternative is to keep it in case #1046 needs it. Nothing can reach it after this change, so no program could test it.
+- **Keep every check that something else can reach.** The cost is a few lines that a documented helper can no longer trigger. The benefit is that a callback, an Agency tool, or TypeScript that imports `__call` behaves as it does today.
+- **Keep `agency.withCostGuard`.** After commit 2 only `addCost` and `addTokens` charge it inside a helper, so it does less. It is harmless, and removing it is a separate question. The guide's example for it is rewritten without `agency.llm`.
 
 ## Risks and unknowns
 
-- **`fn.invoke(...)` still loses an interrupt.** It is undocumented, but a helper that finds it gets the #1759 bug.
+- **`fn.invoke(...)` still loses an interrupt.** It is undocumented, but a helper that finds it gets the #1759 bug. The comment that closes #1759 will say this route remains.
 - **`withCostGuard` stays, and its trips throw.** A helper that goes over the limit with `addCost` gets an error it can catch. It does not ask anyone. This is #567.
 - **Helpers I couldn't search for.** I checked this repo, its sibling packages, and your five projects. Someone else's helper would fail with `run.call is not a function`.
 - **I built commit 1's code but not its tests.** I also did not try the rewritten handler tests.
@@ -269,11 +298,11 @@ No other open issue mentions these methods.
 4. `lib/runtime/agencyInterrupt.ts`: deleted, about 250 lines.
 5. `tests/agency-js/leftover-frame/` and `tests/agency-js/host-pause/`: nodes, helpers, and fixtures.
 6. `docs/site/guide/unused.md`: the `agency.llm`, `withHandler`, and `withResumableScope` examples.
-7. `docs/dev/runtime/pause.md`: the section "A helper that catches a pause".
-8. `lib/runtime/agency.ts`, `call.ts`, `runner.ts`, `pause.ts`, `state/calledFrom.ts`, `interrupts.ts`, `state/context.ts`, `resumeSetup.ts`, `prompt.ts`, `portable.ts`: small deletions.
+7. `docs/dev/runtime/pause.md`: the section "A helper that catches a pause" is rewritten to give the `thread` block and callback as the reason.
+8. `lib/runtime/agency.ts`, `runner.ts`, `state/calledFrom.ts`, `interrupts.ts`, `portable.ts`: small deletions.
 9. `lib/stdlib/threads.ts`: the direct import and the interrupt check.
 10. `lib/runtime/agencyLlm.test.ts`, `agencyLlm.checkpointInfo.test.ts`, `resumableScope.test.ts`, `agency.test.ts`, and `lib/stdlib/mcp.test.ts`, `mcpCallInterrupt.test.ts`: direct imports.
-11. `docs/dev/runtime/async-context.md`, `docs/dev/runtime/interrupts.md`, `docs/dev/runtime/running-without-node.md`, `docs/dev/agents/tool-loop-guards.md`, `docs/dev/compiler/hoist-calls.md`, `docs/misc/stateStack.md`: single mentions.
+11. `docs/dev/runtime/async-context.md`, `docs/dev/runtime/interrupts.md`, `docs/dev/runtime/running-without-node.md`, `docs/dev/agents/tool-loop-guards.md`, `docs/dev/compiler/hoist-calls.md`, `docs/misc/stateStack.md`, `docs/dev/runtime/config.md`, `docs/dev/runtime/checkpoint-code-fingerprints.md`, `docs/dev/llm/decision-models.md`: single mentions.
 12. Comments in `asyncContext.ts`, `resumableScope.ts`, `guardTripInterrupt.ts`, `haltSignal.ts`, and `scripts/lint-run-reads.mjs`, plus the fixture `tests/lint-run-reads/project/lib/reported.ts`.
 13. `CHANGELOG.md`: a breaking change with the before and after example.
 
@@ -292,7 +321,7 @@ I ran these on #1767 at `51e7e41c5`:
 - Commit 1's code, as a throwaway edit: `agencyInterrupt.ts`, `throwIfStopped`, and the check in `stoppable` deleted. The typecheck passed.
 - The unit tests in `lib/runtime`, `lib/stdlib`, and `lib/backends` on that edit: 8,314 passed and 3 failed. Two failures are the two unit tests listed above. The third, in `platform.test.ts`, came from an environment variable I had set, and the file passes without it.
 - `tests/agency/interrupts`, `handlers`, `fork/handlers`, and `ts-helpers` on that edit. The only failures were programs that use the removed methods.
-- `throwIfPauseTaken` deleted as well. `host-pause` passed without its 7 helper nodes, and so did every `agency-js` folder with "pause" or "resume" in its name. The four unit tests under "a pause that has been taken" fail and would be deleted.
+- `throwIfPauseTaken` deleted as well, which this version of the plan no longer does. `host-pause` passed without its 7 helper nodes, and so did every `agency-js` folder with "pause" or "resume" in its name. The four unit tests under "a pause that has been taken" fail and would be deleted.
 
 I ran one thing for commit 2. With the three methods taken off `agency` on main, the typecheck of the product code reports one file, `lib/stdlib/threads.ts`. It stops there and never reaches the test files, so the list of unit tests comes from a search.
 

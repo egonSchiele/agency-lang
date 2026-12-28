@@ -57,7 +57,14 @@ import * as renderFunctionCatchFailure from "../templates/backends/typescriptGen
 
 import { AgencyConfig, DEFAULT_MODEL, DEFAULT_PROVIDER, defaultRoute } from "@/config/config.js";
 import { parseDurationMs } from "@/duration.js";
-import { BinOpArgument, BinOpExpression, Operator, PRECEDENCE, PREFIX_OPS } from "@/types/binop.js";
+import {
+  BinOpArgument,
+  BinOpExpression,
+  MUTATING_OPERATORS,
+  Operator,
+  PRECEDENCE,
+  PREFIX_OPS,
+} from "@/types/binop.js";
 import { MessageThread } from "@/types/messageThread.js";
 import { walkNodes } from "@/utils/node.js";
 import { blockOwnsName, loopVarNames } from "@/utils/loopVariables.js";
@@ -1368,6 +1375,9 @@ export class TypeScriptBuilder {
   }
 
   private processBinOpExpression(node: BinOpExpression): TsNode {
+    if (MUTATING_OPERATORS.includes(node.operator) && this.isNodeTransition(node.right)) {
+      return this.processNode(node.right);
+    }
     if (node.operator === "|>") {
       return this.processPipeExpression(node);
     }
@@ -1767,6 +1777,13 @@ export class TypeScriptBuilder {
    *  the match result via `runner.exitMatch` and control unwinds to the owning
    *  ifElse rather than the enclosing function. Never produced by the parser —
    *  only by pattern lowering (Task 6). */
+  /** Whether `value` calls a node. The run moves to that node and does not come
+   *  back, so the call compiles to statements that end the step. In
+   *  `const reply = second("a")` nothing is ever put in `reply`. */
+  private isNodeTransition(value: AgencyNode | MessageThread | undefined): boolean {
+    return value?.type === "functionCall" && this.names.isGraphNode(value.functionName);
+  }
+
   /** A graph-node call is a control-flow transition, not a value, so it cannot
    *  be the result of a match/if arm. `processMatchYield` catches the common
    *  case where the arm value is yielded directly; but a single-expression arm
@@ -1774,7 +1791,7 @@ export class TypeScriptBuilder {
    *  hides the call from that check — so `_processAssignmentInner` re-runs this
    *  guard on the marked binding. Shared here to keep one error message. */
   private assertMatchArmValueNotGraphNode(value: Expression | MessageThread | undefined): void {
-    if (value?.type === "functionCall" && this.names.isGraphNode(value.functionName)) {
+    if (this.isNodeTransition(value)) {
       throw new Error(
         "a match arm cannot return a graph node transition; a node call is " +
           "control flow, not a value — use if/else statements for node dispatch",
@@ -3710,7 +3727,7 @@ export class TypeScriptBuilder {
         ]);
       }
       const valueNode = this.processNode(node.value);
-      if (node.value.type === "functionCall" && this.names.isGraphNode(node.value.functionName)) {
+      if (this.isNodeTransition(node.value)) {
         return valueNode;
       }
       return ts.nodeResult(this.maybeWrapReturnValidation(valueNode));
@@ -3926,6 +3943,10 @@ export class TypeScriptBuilder {
     // call is now hidden from `processMatchYield`'s guard, so re-apply it here.
     if (node.matchArmValueTemp) {
       this.assertMatchArmValueNotGraphNode(value);
+    }
+
+    if (this.isNodeTransition(value)) {
+      return this.processNode(value);
     }
 
     if (value.type === "functionCall" && value.functionName === "llm") {

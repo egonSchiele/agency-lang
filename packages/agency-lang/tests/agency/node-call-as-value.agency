@@ -1,0 +1,70 @@
+// A call to a node moves the run to that node, and the run does not come back.
+// That holds wherever the call is written, also where a value is expected.
+effect test::ask { }
+
+def ask(): string {
+  const word: string = interrupt test::ask("Which word?", {})
+  return word
+}
+
+node second(word: string) {
+  return "second got ${word}"
+}
+
+node inAnAssignment() {
+  const value = second("a")
+  return "came back with ${value}"
+}
+
+node inAReassignment() {
+  let value = "x"
+  value = second("a")
+  return "came back with ${value}"
+}
+
+node inACompoundAssignment() {
+  let value = "x"
+  value += second("a")
+  return "came back with ${value}"
+}
+
+node inAnArgument() {
+  print(second("a"))
+  return "came back"
+}
+
+node inAList() {
+  const value = [second("a")]
+  return "came back with ${value}"
+}
+
+node inACondition() {
+  if (second("a")) {
+    return "came back"
+  }
+  return "came back too"
+}
+
+node underWith() {
+  const value = second("a") with approve
+  return "came back with ${value}"
+}
+
+// The right side does not run, so the run stays in this node.
+node rightOfAndThatIsSkipped() {
+  const go = false
+  const value = go && second("a")
+  return "stayed with ${value}"
+}
+
+node rightOfAndThatRuns() {
+  const go = true
+  const value = go && second("a")
+  return "came back with ${value}"
+}
+
+// The question is asked before the run leaves the node.
+node argumentPauses() {
+  const value = second(ask())
+  return "came back with ${value}"
+}

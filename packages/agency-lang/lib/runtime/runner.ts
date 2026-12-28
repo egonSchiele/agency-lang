@@ -394,11 +394,31 @@ export class Runner {
     });
   }
 
+  /** Whether the run can stop at a statement of this runner and go on from
+   *  there later. A host's pause and a debugger's stop both ask this. They
+   *  cannot stop:
+   *  - in a handler or callback body, which has no step address a resume can
+   *    re-enter;
+   *  - in a `finalize` block, whose value goes into an abort that no
+   *    checkpoint saves;
+   *  - while a guard is suspended, because the suspension is not saved
+   *    either. The guard would come back free to trip, at a statement where
+   *    nothing turns the trip into the guard's result.
+   *  See "Statements that cannot take a pause" in docs/dev/runtime/pause.md. */
+  private canStopHere(run: Run): boolean {
+    return (
+      this.stack !== undefined &&
+      !this.stack.hasExecutingHandlers() &&
+      !isInsideCallback(run) &&
+      !run.inFinalize &&
+      !this.stack.hasSuspendedGuard()
+    );
+  }
+
   /** Cancel wins over a pause; otherwise honour a pending pause request at
    *  this step. The flag stays set, and the next step that can take it
    *  does, when this step is:
-   *  - inside a handler or callback body, which has no step address a
-   *    resume can re-enter;
+   *  - one the run cannot stop at (`canStopHere`);
    *  - on a branch stack (a tool call, fork, or parallel block). Interrupts
    *    from a branch are re-stamped against the parent stack where the
    *    branches join, after the join saves branch threads and globals. A
@@ -413,7 +433,7 @@ export class Runner {
     if (!stack || stack !== this.ctx.stateStack || this.ctx.isInsideToolCall()) {
       return;
     }
-    if (stack.hasExecutingHandlers() || isInsideCallback(run)) {
+    if (!this.canStopHere(run)) {
       return;
     }
     await pauseAtStep({
@@ -455,13 +475,12 @@ export class Runner {
     isUserAdded: boolean = false,
   ): Promise<boolean> {
     if (!this.recordsStepCheckpoints()) return false;
-    // A handler body and a callback body have no step address, so a stop
-    // taken inside one could never be resumed; the same rule as
-    // pauseIfRequested. A tool call is ordinary stepped code on a branch
-    // stack, and a tool called from a handler body still does not stop:
-    // runBatch copies the handler mark into every branch it starts.
+    // The same rule as pauseIfRequested. A tool call is ordinary stepped
+    // code on a branch stack, and a tool called from a handler body still
+    // does not stop: runBatch copies the handler mark into every branch it
+    // starts.
     const stack = this.stack;
-    if (stack === undefined || stack.hasExecutingHandlers() || isInsideCallback(run)) {
+    if (stack === undefined || !this.canStopHere(run)) {
       return false;
     }
 

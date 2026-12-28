@@ -1,5 +1,6 @@
 import { AgencyAbort, describeAbortCause, type AbortCause } from "./errors.js";
 import type { State } from "./state/stateStack.js";
+import { withChildRun, type Run } from "./asyncContext.js";
 import { hasInterrupts } from "./interrupts.js";
 import type { StatelogClient } from "../statelogClient.js";
 
@@ -127,6 +128,12 @@ export class AbortedResult {
    *  a saved null distinct from no-partial) is internal to this class. */
   partialValueOrNull(): unknown {
     return this.partial !== undefined ? this.partial.value : null;
+  }
+
+  /** Run the body of a `finalize` block under a run marked as running one
+   *  (`Run.inFinalize`). The generated `__finalize` closure calls this. */
+  static runFinalizeBody(run: Run, body: (run: Run) => Promise<unknown>): Promise<unknown> {
+    return withChildRun(run, { inFinalize: true }, "a finalize block", body);
   }
 
   /** A finalize-bearing scope is stopping: run its finalize, and its

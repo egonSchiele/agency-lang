@@ -8,7 +8,8 @@ import { runInTestContext, withRun } from "../runtime/asyncContext.js";
 import { RuntimeContext } from "../runtime/state/context.js";
 import { StateStack } from "../runtime/state/stateStack.js";
 import { ThreadStore } from "../runtime/state/threadStore.js";
-import { AgencyAbort, makeAbortCause } from "../runtime/errors.js";
+import { AgencyAbort, AgencyCancelledError, makeAbortCause } from "../runtime/errors.js";
+import { TimeGuard } from "../runtime/guard.js";
 import { isFailure } from "../runtime/result.js";
 import { MAX_REPLY_ATTACHMENT_BYTES } from "../config/config.js";
 import { _endTurn, _handBack, _lastReply, _runGuarded, _viewFilePrecheck } from "./thread.js";
@@ -117,6 +118,28 @@ describe("_runGuarded — FailureOpts parity (C2)", () => {
       };
       await expect(_runGuarded(["gINNER"], block)).rejects.toBeInstanceOf(AgencyAbort);
     });
+  });
+
+  // `_guard` stops at a cancel, so its _popGuard statement never runs. The
+  // REPL goes on after one. A guard left on its stack would stay held, and a
+  // run never pauses while a guard is held.
+  it("takes its guards off the stack when a cancel ends the block", async () => {
+    const ctx = makeCtx();
+    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
+    const stack = execCtx.stateStack;
+    const guard = new TimeGuard(1000);
+    stack.pushGuard(guard);
+    stack.holdGuards([guard.guardId]);
+    await runInTestContext(execCtx, stack, new ThreadStore(), async () => {
+      const block = () => {
+        throw new AgencyCancelledError();
+      };
+      await expect(_runGuarded([guard.guardId], block)).rejects.toBeInstanceOf(
+        AgencyCancelledError,
+      );
+    });
+    expect(stack.guards).toEqual([]);
+    expect(stack.hasSuspendedGuard()).toBe(false);
   });
 });
 

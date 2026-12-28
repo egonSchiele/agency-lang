@@ -120,6 +120,13 @@ export type Run = {
    */
   activeCallbacks: object[];
   /**
+   * True while a `finalize` block is running on this path. The runner puts
+   * off an external pause and a debugger's stop until it is over, because
+   * what the block returns goes into the abort that started it, and an
+   * abort is not saved in a checkpoint.
+   */
+  inFinalize: boolean;
+  /**
    * Counts the calls the current step makes, so that a resumed call gets
    * its own saved frame. A step's run starts a new count. Every run made
    * from it shares the count: `run.call` in a helper, `withCallsite`, the
@@ -292,14 +299,14 @@ export function logOf(ctx: RuntimeContext<any>, globals: GlobalStore): StatelogC
 }
 
 /**
- * The four values that follow a path of calls. They are required on every
+ * The values that follow a path of calls. They are required on every
  * frame, so a frame built without them does not compile. A frame that
  * dropped them would turn off the recursion limits and the rule that a
  * handler does not hear its own raises, with no error anywhere.
  */
 export type Lineage = Pick<
   Run,
-  "callDepth" | "handlerChainDepth" | "executingHandlers" | "activeCallbacks"
+  "callDepth" | "handlerChainDepth" | "executingHandlers" | "activeCallbacks" | "inFinalize"
 >;
 
 /**
@@ -313,9 +320,16 @@ export function lineageOf(outer: Run | undefined): Lineage {
       handlerChainDepth: outer.handlerChainDepth,
       executingHandlers: outer.executingHandlers,
       activeCallbacks: outer.activeCallbacks,
+      inFinalize: outer.inFinalize,
     };
   }
-  return { callDepth: null, handlerChainDepth: 0, executingHandlers: [], activeCallbacks: [] };
+  return {
+    callDepth: null,
+    handlerChainDepth: 0,
+    executingHandlers: [],
+    activeCallbacks: [],
+    inFinalize: false,
+  };
 }
 
 /**

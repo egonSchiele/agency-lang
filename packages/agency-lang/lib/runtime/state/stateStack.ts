@@ -895,6 +895,14 @@ export class StateStack {
     this.rebuildAbortSignal();
   }
 
+  /** Whether any guard on this stack is suspended: held by `holdGuards`, or
+   *  hidden by `beginSuspension` while a handler runs or a trip is being
+   *  decided. A suspension is never saved, so a checkpoint taken now would
+   *  bring the guard back free to trip. */
+  hasSuspendedGuard(): boolean {
+    return this.suspendedGuardIds.length > 0 || this.guards.some((guard) => guard.isSuspended());
+  }
+
   /** Reviewer feedback from `approve({message})`, waiting for this
    *  branch's next model request (resumable-guards PR 4). The queue
    *  lives in `other` so it is branch-local (each fork branch has its

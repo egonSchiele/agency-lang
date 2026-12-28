@@ -1,0 +1,96 @@
+// A call that gives a slice its value can pause (PR #1757). The list must
+// stay as it was until the call has its value, and get that value once.
+
+def ask(): number[] {
+  interrupt("go?")
+  return [9]
+}
+
+node fromCall() {
+  let xs = [1, 2, 3]
+  xs[0:2] = ask()
+  return xs
+}
+
+// Two in a row, so the second one starts from the list the first one left.
+node twoCalls() {
+  let xs = [1, 2, 3, 4]
+  xs[0:2] = ask()
+  xs[1:2] = ask()
+  return xs
+}
+
+node fromLoopVariable() {
+  let rows = [[1, 2, 3], [4, 5, 6]]
+  for (row in rows) {
+    row[0:2] = ask()
+  }
+  return rows
+}
+
+node fromField() {
+  let box = { xs: [1, 2, 3] }
+  box.xs[0:2] = ask()
+  return box
+}
+
+node fromTry() {
+  let xs = [1, 2, 3]
+  xs[0:2] = try ask() catch [0]
+  return xs
+}
+
+node fromBlock() {
+  let xs = [1, 2, 3]
+  map([1]) as n {
+    xs[0:2] = ask()
+    return n
+  }
+  return xs
+}
+
+def fillSlice(xs: number[]): number[] {
+  xs[0:2] = ask()
+  return xs
+}
+
+node fromFunction() {
+  return fillSlice([1, 2, 3])
+}
+
+// A model's reply is a string, so its letters go into the list.
+node fromLlm() {
+  let xs: any = [1, 2, 3]
+  xs[0:2] = llm("hi", tools: [ask])
+  return xs
+}
+
+// When the answer is no, `ask` returns a failure, which has no items to put
+// in the list. `fillSlice` fails and the list keeps its items.
+node personRejects() {
+  let xs = [1, 2, 3]
+  const result = fillSlice(xs)
+  return { xs: xs, failed: isFailure(result) }
+}
+
+node handlerRejects() {
+  let xs = [1, 2, 3]
+  let failed = false
+  handle {
+    const result = fillSlice(xs)
+    failed = isFailure(result)
+  } with (e) {
+    return reject("no")
+  }
+  return { xs: xs, failed: failed }
+}
+
+node handlerApproves() {
+  let xs = [1, 2, 3]
+  handle {
+    xs[0:2] = ask()
+  } with (e) {
+    return approve()
+  }
+  return xs
+}

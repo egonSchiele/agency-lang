@@ -117,3 +117,46 @@ node whileInFor() {
   }
   return out
 }
+
+// The same with a field assignment on each side of the pause.
+node setFieldBeforeAndAfter() {
+  let tasks = [{ started: false, done: false }, { started: false, done: false }]
+  for (task in tasks) {
+    task.started = true
+    interrupt("sure?")
+    task.done = true
+  }
+  return tasks
+}
+
+// The item's field is set to the answer.
+node setFieldToAnswer() {
+  let tasks = [{ v: "" }]
+  for (task in tasks) {
+    task.v = interrupt("value?")
+  }
+  return tasks
+}
+
+def askThenName(name: string): string {
+  interrupt("name ${name}?")
+  return "named ${name}"
+}
+
+// The call that gives the field its value pauses.
+node setFieldFromPausedCall() {
+  let tasks = [{ v: "a" }, { v: "b" }]
+  for (task in tasks) {
+    task.v = askThenName(task.v)
+  }
+  return tasks
+}
+
+// A tool pauses while the model is answering.
+node setFieldFromPausedLlm() {
+  let tasks = [{ v: "a" }]
+  for (task in tasks) {
+    task.v = llm("name it", tools: [askThenName])
+  }
+  return tasks
+}

@@ -9,6 +9,7 @@ import {
   nodeScope,
 } from "../types.js";
 import type { SourceLocation } from "../types/base.js";
+import { MUTATING_OPERATORS } from "../types/binop.js";
 import { GLOBAL_SCOPE_KEY, scopeKey } from "../compilationUnit.js";
 import { getImportedNames } from "../types/importStatement.js";
 import { getReExportedLocalNames } from "../types/exportFromStatement.js";
@@ -340,11 +341,6 @@ function reportNotAssignable(
     ),
   );
 }
-
-// Operators that mutate their left operand. Compound assigns (`+=` etc.)
-// and postfix `++`/`--` all desugar to writes back to the left side, so a
-// const target is just as illegal as bare reassignment.
-const MUTATING_OPERATORS = ["+=", "-=", "*=", "/=", "&&=", "||=", "??=", "++", "--"];
 
 // Recursively walks `node` and reports any binOpExpression that mutates a
 // const variable. Catches nested cases like `return x++`, `if (x++ > 0)`,

@@ -152,6 +152,24 @@ for (key in person) {
 The second loop variable depends on what you're iterating: for an array it's
 the numeric **index**, and for an object it's the **value** at that key.
 
+You can set a field of the loop variable, and the item in the list changes:
+
+```ts
+for (task in tasks) {
+  task.done = true
+}
+```
+
+You cannot reassign the loop variable inside its loop, or declare another
+variable there with the same name. Use a new name for a changed value:
+
+```ts
+for (n in [1, 2]) {
+  // `n = n + 10` does not compile
+  const bigger = n + 10
+}
+```
+
 For loops can also destructure arrays and objects:
 
 ```ts

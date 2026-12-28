@@ -133,6 +133,8 @@ or suppress a type-checker one on the next line with `// @tc-ignore AG####`.
 | [AG4012](names.md#ag4012) | Cannot redeclare parameter '&#123;name&#125;' with '&#123;declKind&#125;'. Reads after the redeclare would still see the parameter. Assign to it instead, or pick a different name. |
 | [AG4013](names.md#ag4013) | &#123;violation&#125; |
 | [AG4014](names.md#ag4014) | '&#123;name&#125;' is a way to build code from a string at run time, which Agency does not allow. To write code with code, use a splice or a template. |
+| [AG4015](names.md#ag4015) | Cannot declare '&#123;name&#125;' inside the `for` loop that has '&#123;name&#125;' as its variable. Reads after the declaration would still get the loop's item. Pick a different name. |
+| [AG4016](names.md#ag4016) | Cannot assign to '&#123;name&#125;' inside the `for` loop that has '&#123;name&#125;' as its variable. Use a new variable for the changed value. |
 
 ## Match and narrowing
 

@@ -9,6 +9,179 @@
           "type": "exact"
         }
       ]
+    },
+    {
+      "nodeName": "setFieldAndIndex",
+      "description": "A field, an index, and a slice of the item can be set",
+      "input": "",
+      "expectedOutput": "[{\"done\":true,\"tags\":[\"y\"],\"marks\":[9,3]},{\"done\":true,\"tags\":[\"y\"],\"marks\":[9,6]}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "setWithTwoVariables",
+      "description": "The item can be written in the two-variable form",
+      "input": "",
+      "expectedOutput": "{\"rows\":[[5],[6]],\"boxes\":{\"red\":{\"v\":\"red\"},\"blue\":{\"v\":\"blue\"}}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "setFromBlock",
+      "description": "A block inside the loop can set a field of the item",
+      "input": "",
+      "expectedOutput": "[{\"v\":3},{\"v\":3}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "outerVariableSameName",
+      "description": "The write goes to the item, not to an outer variable with the same name",
+      "input": "",
+      "expectedOutput": "{\"row\":{\"v\":0},\"rows\":[{\"v\":9},{\"v\":9}]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "setFieldFromCall",
+      "description": "A field of the item can be set from a function call",
+      "input": "",
+      "expectedOutput": "[{\"name\":\"a\",\"s\":\"sum a\"},{\"name\":\"b\",\"s\":\"sum b\"}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "setFieldFromLlm",
+      "description": "A field of the item can be set from llm()",
+      "input": "",
+      "expectedOutput": "[{\"name\":\"a\",\"s\":\"one\"},{\"name\":\"b\",\"s\":\"two\"}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        }
+      ]
+    },
+    {
+      "nodeName": "llmFieldWithoutLoop",
+      "description": "A field set from llm() leaves the rest of the object alone",
+      "input": "",
+      "expectedOutput": "{\"s\":\"hello\",\"v\":1}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "hello"
+        }
+      ]
+    },
+    {
+      "nodeName": "llmFieldFromNestedBlock",
+      "description": "A field set from llm() in a nested block reaches the outer block's variable",
+      "input": "",
+      "expectedOutput": "[{\"s\":\"hello\",\"v\":1}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "hello"
+        }
+      ]
+    },
+    {
+      "nodeName": "writeAfterNestedLoop",
+      "description": "After an inner loop with the same name, a write reaches the outer item",
+      "input": "",
+      "expectedOutput": "{\"outers\":[{\"v\":5},{\"v\":5}],\"inners\":[{\"v\":7}]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "blockVariableSameName",
+      "description": "A block's own variable hides the loop's variable",
+      "input": "",
+      "expectedOutput": "{\"rows\":[{\"v\":0}],\"seen\":[7,0]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "blockParamSameName",
+      "description": "A block's parameter hides the loop's variable",
+      "input": "",
+      "expectedOutput": "{\"rows\":[{\"v\":0}],\"others\":[{\"v\":7}],\"letters\":[\"p0\",\"q1\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "validatedField",
+      "description": "`!` on a field of an object checks the field and keeps the object",
+      "input": "",
+      "expectedOutput": "{\"checked\":[true,true],\"values\":[5,5],\"others\":[1,2],\"refused\":true,\"ownOther\":3}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "llmModuleVariable",
+      "description": "llm() can be assigned to a module variable and to a field of one",
+      "input": "",
+      "expectedOutput": "{\"reply\":\"one\",\"report\":{\"summary\":\"two\",\"version\":1}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        }
+      ]
     }
   ]
 }

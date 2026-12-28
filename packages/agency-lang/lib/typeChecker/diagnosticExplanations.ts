@@ -549,6 +549,35 @@ This check reads what the source spells. It is not a security boundary: a proper
   parameterRedeclared: `A \`let\` or \`const\` inside a function or node body reuses the name of one of its parameters. Parameters and locals live in different slots at runtime, and a read after the redeclare still resolves to the parameter slot, so the new value would silently never be seen.
 
 Assign to the parameter instead (\`u = { tag: "b", n: 1 }\`), or give the local a different name.`,
+  loopVariableReassigned: `A \`for\` loop's variable cannot be given a new value inside its loop. The loop passes the item in again when a paused program resumes, so a new value would be lost.
+
+\`\`\`agency
+for (n in [1, 2]) {
+  n += 10                // AG4016
+  const changed = n + 10 // use a new variable
+}
+\`\`\`
+
+Setting a field of the item, as in \`task.done = true\`, is allowed, because it changes the item and not the variable. A block inside the loop, such as \`map(xs) as x { ... }\`, may declare its own variable with the same name and assign that.
+
+This check runs whether or not the type checker is on.
+
+**How to fix:** declare a new variable for the changed value.`,
+
+  loopVariableRedeclared: `A \`let\` or \`const\` inside a \`for\` loop reuses the name of the loop's variable. Every read of that name in the loop gets the loop's item, so the new value would never be seen.
+
+\`\`\`agency
+for (n in [1, 2]) {
+  let n = 99          // AG4015
+  const changed = 99  // use another name
+}
+\`\`\`
+
+A name that a destructuring pattern or a \`match\` arm binds counts as a declaration too. A block inside the loop, such as \`map(xs) as x { ... }\`, has its own variables, so it may declare the name again.
+
+This check runs whether or not the type checker is on.
+
+**How to fix:** give the new variable a different name.`,
   undefinedVariable: `The type checker walks every scope — nodes, function bodies, blocks — and resolves each name to a declaration. This error means a name was used with no \`let\`, \`const\`, parameter, or import that introduces it in reach.
 
 **How to fix:** declare it before use (\`let x = …\` / \`const x = …\`), fix a typo in the name, or import it if it lives in another module. Agency has no implicit variables: a bare assignment like \`x = 5\` without a prior \`let\`/\`const\` is not a declaration.`,

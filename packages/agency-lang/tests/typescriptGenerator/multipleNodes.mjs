@@ -248,6 +248,7 @@ runner.halt(goToNode("processGreeting", {
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(3, __run, async (__run) => {
 await callHook(__run, {
@@ -362,6 +363,7 @@ if (isAborted(__funcResult)) {
           }
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(3, __run, async (__run) => {
 await callHook(__run, {
@@ -448,6 +450,7 @@ runner.halt(goToNode("greet", {
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(2, __run, async (__run) => {
 await callHook(__run, {

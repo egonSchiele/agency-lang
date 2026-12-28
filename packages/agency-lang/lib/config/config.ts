@@ -1083,6 +1083,19 @@ export const CONFIG_OVERRIDES_ENV = "AGENCY_CONFIG_OVERRIDES";
  *  it from a shell: every subsequent run would merge into one trace. */
 export const TRACE_ID_ENV = "AGENCY_TRACE_ID";
 
+const CALLER_RUN_ENV = [TRACE_ID_ENV, CONFIG_OVERRIDES_ENV];
+const CALLER_RUN_ENV_PREFIX = "AGENCY_IPC";
+
+/** `env` without the variables that tie a process to its caller's run: its
+ *  trace, the config overrides the caller was started with, and the channel
+ *  to a parent. For starting a program that is not part of this run. */
+export function withoutCallerRun<Value>(env: Record<string, Value>): Record<string, Value> {
+  const kept = Object.entries(env).filter(
+    ([name]) => !CALLER_RUN_ENV.includes(name) && !name.startsWith(CALLER_RUN_ENV_PREFIX),
+  );
+  return Object.fromEntries(kept);
+}
+
 /** Serialize config overrides for a child process's AGENCY_CONFIG_OVERRIDES. */
 export function serializeConfigOverrides(overrides: Partial<AgencyConfig>): string {
   return JSON.stringify(overrides);

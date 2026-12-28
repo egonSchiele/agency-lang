@@ -45,8 +45,7 @@ import { CastExpression } from "@/types/castExpression.js";
 import { UNWRAP_REACHED_CODEGEN } from "@/types/access.js";
 import { CoarseKind } from "@/runtime/typeTest.js";
 import { expressionToString } from "@/utils/node.js";
-import { trimDocStringSegments } from "@/utils/docStringText.js";
-import { liftParamSegments } from "@/utils/docStringParams.js";
+import { liftParamDocs } from "@/utils/paramDocs.js";
 import { getStdlibDir, toCompiledImportPath } from "../importPaths.js";
 import * as renderImports from "../templates/backends/typescriptGenerator/imports.js";
 import * as renderInterruptAssignment from "../templates/backends/typescriptGenerator/interruptAssignment.js";
@@ -105,6 +104,12 @@ import {
 } from "./typescriptGenerator/validationDescriptor.js";
 import { tagArgToTs } from "./typescriptGenerator/tagArgToTs.js";
 import { resolveTypeDeep, safeResolveType } from "../typeChecker/assignability.js";
+import {
+  constantBindings,
+  docStringRefusals,
+  docStringWithConstants,
+} from "../typeChecker/docStringConstants.js";
+import type { ValueArgBindings } from "../typeChecker/valueParamSubstitution.js";
 import {
   containsFunction,
   containsRegex,
@@ -218,48 +223,6 @@ const COMPOUND_STATEMENT_TYPES: AgencyNode["type"][] = [
   "matchBlock",
   "messageThread",
 ];
-
-/**
- * Recursively walk a TsNode tree and flip `topLevel: true` on every
- * `scopedVar` node. Used by the tool-description docstring emission
- * path: a `description: "version ${toolVersion}"` interpolation is
- * eagerly evaluated as part of the module-load tool registration
- * object literal, BEFORE any function or node body runs and BEFORE
- * any `agencyStore.run(...)` wrap installs an ALS frame. The pretty
- * printer reads `topLevel` to emit `__globalCtx.globals.get(...)`
- * instead of `getRuntimeContext().ctx.globals.get(...)` — the strict
- * accessor would throw at module load.
- *
- * Generic walker: visits every object-valued field whose value carries
- * a `kind` discriminator, plus arrays of such values. Returns a
- * structurally cloned tree (does NOT mutate the input).
- */
-function markTopLevelScopedVars<T extends TsNode>(node: T): T {
-  return walkMarkTopLevel(node) as T;
-}
-
-/**
- * Recursive helper for `markTopLevelScopedVars`. Walks any plain
- * object (not just TsNode kinds), since some IR carriers like
- * `TsTemplatePart` and `TsObjectEntry` are plain object literals
- * without a `kind` discriminator but still hold nested TsNode
- * children (e.g. `parts[i].expr` for templateLit).
- */
-function walkMarkTopLevel(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(walkMarkTopLevel);
-  }
-  if (!value || typeof value !== "object") return value;
-  const obj = value as Record<string, unknown>;
-  if (obj.kind === "scopedVar") {
-    return { ...obj, topLevel: true };
-  }
-  const out: Record<string, unknown> = { ...obj };
-  for (const [key, v] of Object.entries(obj)) {
-    out[key] = walkMarkTopLevel(v);
-  }
-  return out;
-}
 
 /** A parameter the function checks at entry: declared with `!` and given a
  *  type to check against. The checks table, the preamble store, and the
@@ -576,6 +539,14 @@ export class TypeScriptBuilder {
       });
       throw new Error(`${DIAGNOSTICS.topLevelStatementNotAllowed.code}: ${message}`);
     }
+
+    // The same guarantee for docstrings: the compile paths report these
+    // with a location, and no codegen path can go on without the check.
+    const docStringErrors = docStringRefusals(program.nodes);
+    if (docStringErrors.length > 0) {
+      throw new Error(docStringErrors.map((error) => `${error.code}: ${error.message}`).join("\n"));
+    }
+    this.docStringConstants = constantBindings(program.nodes);
 
     // A tripwire. The async lowering (asyncDesugar.ts) turns every
     // `async f()` into a parallel block and clears the flag, and the type
@@ -1062,6 +1033,9 @@ export class TypeScriptBuilder {
 
   /** See build() — plain top-level aliases in source order. */
   private aliasEmissionOrder: { name: string; start: number }[] = [];
+
+  /** The file's constants a docstring can interpolate. Set once in build(). */
+  private docStringConstants: ValueArgBindings = {};
 
   /**
    * Aliases whose schema const is NOT yet initialized when module-load
@@ -2321,8 +2295,8 @@ export class TypeScriptBuilder {
     const pendingAliases = this.pendingAliasesFor(node.loc?.start);
     // Each `@param name - text` line of the docstring moves onto that
     // argument in the schema, and out of the tool description.
-    const lifted = liftParamSegments(
-      node.docString ? node.docString.segments : [],
+    const lifted = liftParamDocs(
+      node.docString ? docStringWithConstants(node.docString, this.docStringConstants) : "",
       parameters.filter((p) => !isFunctionTyped(p)).map((p) => p.name),
     );
     const contributions = parameters.map((p) => ({
@@ -2344,44 +2318,22 @@ export class TypeScriptBuilder {
     }
 
     const schemaArg = Object.keys(properties).length > 0 ? `{${schema}}` : "{}";
-    // Trim leading/trailing indentation from doc-string segments before
-    // emission so the LLM sees clean text, while keeping the AST
-    // untouched for faithful formatter round-trips.
-    const trimmedDocSegments = trimDocStringSegments(lifted.segments);
+    // The indentation around the docstring is not part of what the model reads.
+    const description = lifted.description.trim();
     return ts.obj({
       name: ts.str(functionName),
       description:
-        trimmedDocSegments.length > 0
-          ? // Flip `topLevel` on every TsScopedVar so the pretty-printer
-            // reads through `__globalCtx` instead of the strict ALS
-            // accessor — this subtree is eagerly evaluated at module
-            // load when no ALS frame is installed.
-            markTopLevelScopedVars(this.generateStringLiteralNode(trimmedDocSegments))
+        description !== ""
+          ? // Not `ts.str`: different output would change the code fingerprint
+            // of every file with a docstring, and a checkpoint paused in one
+            // would no longer resume.
+            this.generateStringLiteralNode([{ type: "text", value: description }])
           : ts.str("No description provided."),
       schema: $.z()
         .prop("object")
         .call([ts.raw(schemaArg)])
         .done(),
     });
-  }
-
-  /**
-   * Returns true if any function or graph node in the compilation unit
-   * has a doc string with at least one interpolation segment.
-   */
-  private hasDocStringInterpolation(): boolean {
-    const fns = Object.values(this.compilationUnit.functionDefinitions);
-    for (const fn of fns) {
-      if (fn.docString?.segments.some((s) => s.type === "interpolation")) {
-        return true;
-      }
-    }
-    for (const node of this.compilationUnit.graphNodes) {
-      if (node.docString?.segments.some((s) => s.type === "interpolation")) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**
@@ -2715,6 +2667,7 @@ export class TypeScriptBuilder {
             threads: $(ts.id("__setupData")).prop("threads").done(),
             body: [...onFunctionStartHook, ...bodyCode],
           }),
+          ts.raw("runner.refuseSkippedCalls(__run);"),
           // if (runner.halted) { if (isFailure(runner.haltResult)) { <stamp>; }
           //   return runner.haltResult; }
           // The stamp expression comes from DestructiveTracking; the halt
@@ -3542,6 +3495,7 @@ export class TypeScriptBuilder {
           threads: $(ts.id("__setupData")).prop("threads").done(),
           body: [this.nodeStartHook(nodeName, parameters), ...bodyCode],
         }),
+        ts.raw("runner.refuseSkippedCalls(__run);"),
         ts.raw("if (runner.halted) return runner.haltResult;"),
         ts.runnerHookStep({
           id: onNodeEndId,
@@ -4827,32 +4781,6 @@ export class TypeScriptBuilder {
       // through agency-lang/runtime rather than a path into dist/.
       ts.constDecl("graph", $(ts.runtime.globalCtx).prop("graph").done(), "SimpleMachine<unknown>"),
     ];
-
-    // If any function has a doc string with interpolation, the tool
-    // description is evaluated at module load time and may need to
-    // reference module globals. The codegen flips `topLevel: true` on
-    // every `TsScopedVar` in the description subtree (via
-    // `markTopLevelScopedVars`); the pretty-printer then emits
-    // `__globalCtx.globals.get(...)` for those reads. Triggering
-    // `__initializeGlobals(__globalCtx)` eagerly populates the values
-    // before the descriptions evaluate.
-    //
-    // Previously this block also emitted `const __ctx = __globalCtx;`
-    // as a module-top-level rebind so descriptions could read
-    // `__ctx.globals.get(...)`. That rebind is gone: it would now
-    // shadow the `__ctx` runtime import (which is a function in the
-    // post-ALS migration) and break every accessor call. The
-    // topLevel-flagged scopedVars handle the description case directly.
-    //
-    // Caveat: `__initializeGlobals` is async; for modules with
-    // `static` declarations or async global initializers, top-level
-    // interpolation may still see uninitialized values. Synchronous
-    // literal globals are populated before the function returns.
-    if (this.hasDocStringInterpolation()) {
-      runtimeCtxStatements.push(
-        ts.raw(`__runInBootstrapFrame(__globalCtx, (__run) => __initializeGlobals(__run));`),
-      );
-    }
 
     const runtimeCtx: TsNode = ts.statements(runtimeCtxStatements);
 

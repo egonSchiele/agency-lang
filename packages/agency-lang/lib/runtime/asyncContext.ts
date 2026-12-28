@@ -40,6 +40,7 @@ import type { HandlerEntry, HandlerFn } from "./types.js";
 import type { CallFrame } from "./callDepth.js";
 import type { DecisionScope } from "./decision/collector.js";
 import type { StatelogClient } from "../statelogClient.js";
+import { countRootCalls, type CallCounter } from "./state/calledFrom.js";
 
 export type CallsiteLocation = {
   moduleId: string;
@@ -118,6 +119,14 @@ export type Run = {
    * the list is not empty.
    */
   activeCallbacks: object[];
+  /**
+   * Counts the calls the current step makes, so that a resumed call gets
+   * its own saved frame. A step's run starts a new count. Every run made
+   * from it shares the count: `run.call` in a helper, `withCallsite`, the
+   * run of a called function until that function's first step. A handler
+   * and a callback get one that does not count.
+   */
+  calls: CallCounter;
   /**
    * The logger for this run's branch: the logging client bound to the
    * branch's tag store and span stack. Every run in a branch shares one.
@@ -475,6 +484,7 @@ export function runInTestContext<T>(
       stack,
       threads,
       globals: ctx.globals,
+      calls: countRootCalls(),
       log: logOf(ctx, ctx.globals),
       state: freshState(),
       // run-read-ok: a root run. With no run current it starts a new lineage.
@@ -562,6 +572,7 @@ function bootstrapRun(ctx: RuntimeContext<any>, state: RunState): Run {
     // sharing is exactly right: writes done by `__initializeGlobals`
     // land on the RuntimeContext's store and persist across the run.
     globals: ctx.globals,
+    calls: countRootCalls(),
     log: logOf(ctx, ctx.globals),
     state,
     // run-read-ok: a root run. With no run current it starts a new lineage.

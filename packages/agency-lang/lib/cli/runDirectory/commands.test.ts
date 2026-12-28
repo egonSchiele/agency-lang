@@ -243,6 +243,25 @@ describe("runs list NOTES column", () => {
 });
 
 describe("runs list over groups", () => {
+  it("leaves COST, LLM and TOOLS blank for a run whose usage is unknown", () => {
+    const group = tempDir("group-");
+    const test = { id: "a", input: "t" };
+    writeRunDirectory(
+      { traceId: "ta", test, output: "x", agentStatelog: false },
+      path.join(group, "a"),
+    );
+    writeRunDirectory({ traceId: "tb", test, output: "x" }, path.join(group, "b"));
+    const listed: string[] = [];
+    const summaries = runsList([group], { report: (text) => listed.push(text) });
+
+    expect(summaries.map((summary) => summary.usageUnknown)).toEqual([true, undefined]);
+    const [header, ...rows] = listed[0].split("\n");
+    const cells = rows
+      .slice(-3, -1)
+      .map((row) => row.slice(header.indexOf("COST"), header.indexOf("SCORE")).trim());
+    expect(cells).toEqual(["", expect.stringMatching(/^\$0\.00 +0 +0$/)]);
+  });
+
   it("lists a group: one row per run, TEST and AGENT columns, footer with the run count", () => {
     const { group, a } = writeGroup();
     const listed: string[] = [];

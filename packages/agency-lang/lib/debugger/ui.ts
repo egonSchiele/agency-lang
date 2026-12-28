@@ -27,6 +27,7 @@ import type { Hello } from "./attach/protocol.js";
 import { UIState } from "./uiState.js";
 import { busyText, formatElapsed, type BusyShown } from "./busy.js";
 import { coerceArg, formatValue, parseCommandInput } from "./util.js";
+import { taggedValueText } from "../runtime/revivers/index.js";
 import { uniq } from "@/utils.js";
 import { syntaxHighlight } from "@/stdlib/syntax.js";
 import {
@@ -1125,7 +1126,7 @@ export class DebuggerUI implements DebuggerIO {
   private printVariable(varName: string): void {
     const value = this.state.lookupVariable(varName);
     if (value !== undefined) {
-      this.state.log(`${varName} = ${JSON.stringify(value)}`);
+      this.state.log(`${varName} = ${taggedValueText(value)}`);
     } else {
       this.state.log(`${varName} = (not found)`);
     }

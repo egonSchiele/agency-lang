@@ -246,6 +246,7 @@ runner.halt(failure(`too young`, null, { checkpoint: __run.ctx.getResultCheckpoi
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)

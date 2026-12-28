@@ -10,6 +10,7 @@ import {
   AGENCY_RESUME_OVERRIDES,
 } from "../constants.js";
 import { runCliEntry } from "./cliEntry.js";
+import { CheckpointFormatError } from "./errors.js";
 import { signCheckpoint } from "./checkpointChecksum.js";
 import { defaultHost } from "#default-host";
 import { makeCheckpoint } from "./checkpointTestHelpers.js";
@@ -175,6 +176,26 @@ describe("runCliEntry", () => {
       runCliEntry({ nodeNames: [], startNode: vi.fn(), resume: vi.fn(async () => 1) }),
     ).resolves.toBe(1);
   });
+
+  // A thrown error would print the crash banner and a stack trace, and
+  // the program did not crash.
+  it.each([undefined, 1])(
+    "prints what to do with a checkpoint in format %s, and exits",
+    async (format) => {
+      delete process.env.AGENCY_CHECKPOINT_KEY;
+      const json = { ...makeCheckpoint({ value: 1 }).toJSON(), format };
+      process.env[AGENCY_RESUME_FILE] = writeCheckpoint(json);
+      const trapped = trapExit();
+
+      const resume = vi.fn();
+      await expect(runCliEntry({ nodeNames: [], startNode: vi.fn(), resume })).rejects.toThrow(
+        "exit",
+      );
+      expect(trapped.code).toBe(1);
+      expect(trapped.stderr).toEqual([new CheckpointFormatError().message]);
+      expect(resume).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses a tampered signed checkpoint", async () => {
     process.env.AGENCY_CHECKPOINT_KEY = "a".repeat(32);

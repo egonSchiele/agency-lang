@@ -854,8 +854,8 @@ export class TypescriptPreprocessor {
         this.resolveBlockScopes(node.body, nodeName, lookupScope);
 
         // A docstring's blocks get the same treatment, but under the module
-        // scope (`""`) rather than this callable's: the docstring is built
-        // when the module loads, so a name in it sees top-level names only.
+        // scope (`""`) rather than this callable's: the docstring is fixed
+        // when the file is compiled, so a name in it sees top-level names only.
         // Without this a `let` inside one of its blocks reaches the catch-all
         // pass below with no scope and is emitted as a bare assignment.
         if (node.docString) {
@@ -979,14 +979,11 @@ export class TypescriptPreprocessor {
     }
 
     // Resolve scope on expressions inside function/node doc string
-    // interpolations. A FUNCTION docstring executes at module load time
-    // when its tool definition is constructed (typescriptBuilder emits it
-    // as the tool description), so it only sees top-level (global /
-    // static / imported) names, never parameters or locals. A NODE
-    // docstring never reaches generated code — its only consumers are
-    // `agency doc` and the interpolation-presence check in
-    // typescriptBuilder — but it gets the same resolution so those
-    // renderers see consistent scopes.
+    // interpolations. No docstring expression reaches generated code: the
+    // compiler writes a function's constants in as text
+    // (docStringConstants.ts), and a node's docstring is only read by
+    // `agency doc`. The scopes are set so every reader of the tree sees
+    // them, and only top-level names count, never parameters or locals.
     for (const node of this.program.nodes) {
       if (node.type !== "function" && node.type !== "graphNode") continue;
       if (!node.docString) continue;

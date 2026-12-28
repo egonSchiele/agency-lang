@@ -3,6 +3,7 @@ import { success, failure, isFailure, isSuccess } from "./result.js";
 import type { ResultValue } from "./result.js";
 import { AgencyFunction } from "./agencyFunction.js";
 import { callPlain, type Run } from "./asyncContext.js";
+import { hasInterrupts } from "./isInterrupt.js";
 
 /**
  * Async validator used by `@validate(...)` chains. May be:
@@ -32,9 +33,19 @@ async function callValidator(run: Run, v: AgencyValidator, value: unknown): Prom
 
 /** Call a validator AND enforce the predicate contract: a success must carry
  *  THIS call's input — the parsed value, or the previous link's identical
- *  hand-through. */
+ *  hand-through.
+ *
+ *  A validator cannot pause. A check runs many of them in one step, one for
+ *  each part of a value, and a resume runs that step again from its start.
+ *  So an interrupt no handler answered fails the check. */
 async function runValidator(run: Run, v: AgencyValidator, value: unknown): Promise<ResultValue> {
   const outcome = await callValidator(run, v, value);
+  if (hasInterrupts(outcome)) {
+    return failure(
+      `the validator '${validatorName(v)}' raised an interrupt that no handler answered, and a validator cannot pause. ` +
+        `Raise the interrupt in the code that has the value, before the check.`,
+    );
+  }
   assertNotModified(v, value, outcome);
   return outcome;
 }

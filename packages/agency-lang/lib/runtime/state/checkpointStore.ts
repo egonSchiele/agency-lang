@@ -4,6 +4,7 @@ import type { HostSettings } from "../../host/host.js";
 import { CheckpointError } from "../errors.js";
 import { collectModuleFingerprints } from "../referencedModules.js";
 import type { ModuleFingerprint } from "../moduleFingerprintRegistry.js";
+import { toTaggedJSON } from "../revivers/index.js";
 import { deepClone } from "../utils.js";
 import type { RuntimeContext } from "./context.js";
 import type { GlobalStoreJSON } from "./globalStore.js";
@@ -16,10 +17,17 @@ import type { MessageThreadJSON, QueuedMessage } from "./messageThread.js";
 import type { StateStack } from "./stateStack.js";
 import type { RunUsage } from "../invocationUsage.js";
 import { copyHeldJob, type HeldJob } from "../jobs/heldJobs.js";
-import { copyHeldConnection, type HeldConnection } from "../connections/heldConnections.js";
+import type { HeldConnection } from "../connections/heldConnections.js";
 
 /** Label used for pinned checkpoints created at function entry for Result error handling. */
 export const RESULT_ENTRY_LABEL = "result-entry";
+
+/** The format of the checkpoints this version writes, and the only one it
+ *  restores. Raise it when a change to the state on the stack means an older
+ *  checkpoint would resume wrongly. A checkpoint with no number is from
+ *  before frames recorded which call they belong to, and its values may not
+ *  be in tagged form (`toTaggedJSON`). */
+export const CHECKPOINT_FORMAT = 2;
 
 let globalCheckpointCounter = 0;
 
@@ -169,6 +177,7 @@ export type ThreadSummary = {
 
 export type CheckpointArgs = {
   id?: number;
+  format?: number;
   stack: StateStackJSON;
   globals: GlobalStoreJSON;
   nodeId: string;
@@ -192,6 +201,8 @@ export type CheckpointArgs = {
 
 export type CheckpointJSON = {
   id: number;
+  /** Absent on a checkpoint from before `CHECKPOINT_FORMAT` was written. */
+  format?: number;
   stack: StateStackJSON;
   globals: GlobalStoreJSON;
   nodeId: string;
@@ -298,6 +309,10 @@ export function frameName(scopeName: string | null | undefined): string {
 
 export class Checkpoint implements SourceLocation {
   public id: number;
+  /** The `CHECKPOINT_FORMAT` it was written in. Checked when it is
+   *  restored and not when it is read, so the debugger and the logs viewer
+   *  still open an older one. */
+  public format?: number;
   public stack: StateStackJSON;
   public globals: GlobalStoreJSON;
   public nodeId: string;
@@ -345,6 +360,7 @@ export class Checkpoint implements SourceLocation {
 
   constructor(args: CheckpointArgs) {
     this.id = args.id ?? globalCheckpointCounter++;
+    this.format = args.format;
     this.stack = args.stack;
     this.globals = args.globals;
     this.nodeId = args.nodeId;
@@ -803,6 +819,9 @@ export class Checkpoint implements SourceLocation {
       label: this.label,
       pinned: this.pinned,
     };
+    if (this.format !== undefined) {
+      json.format = this.format;
+    }
     if (this.branchPath.length > 0) {
       json.branchPath = this.branchPath;
     }
@@ -877,8 +896,9 @@ export class Checkpoint implements SourceLocation {
     const usage: RunUsage | undefined = ctx.invocationUsage?.snapshot();
     const moduleFingerprints = collectModuleFingerprints(stackJson);
     const args: CheckpointArgs = {
+      format: CHECKPOINT_FORMAT,
       stack: stackJson,
-      globals: ctx.globals.toJSON(),
+      globals: ctx.globals.toTaggedJSON(),
       nodeId,
       usage,
       traceId: ctx.runId ?? undefined,
@@ -894,7 +914,7 @@ export class Checkpoint implements SourceLocation {
       args.heldJobs = ctx.heldJobs.map(copyHeldJob);
     }
     if (ctx.heldConnections.length > 0) {
-      args.heldConnections = ctx.heldConnections.map(copyHeldConnection);
+      args.heldConnections = toTaggedJSON(ctx.heldConnections);
     }
     if (ctx.unansweredChildInterrupts === "propagate") {
       args.sendsOnChildInterrupts = true;

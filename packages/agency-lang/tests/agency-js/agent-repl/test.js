@@ -103,6 +103,21 @@ function savedRecords() {
   );
 }
 
+/** Whether the saved checkpoint of the only session is inside a line. The
+ *  scope that runs a line is named `agentLine`. A line that finished is
+ *  saved after its scope has returned, so a resume starts at the prompt. A
+ *  line that stopped at an approval is saved inside it. */
+function savedInsideALine() {
+  const sessionsDir = path.join(home, "sessions");
+  const [file] = readdirSync(sessionsDir).flatMap((folder) =>
+    readdirSync(path.join(sessionsDir, folder))
+      .filter((name) => name.endsWith(".json") && !name.endsWith(".meta.json"))
+      .map((name) => path.join(sessionsDir, folder, name)),
+  );
+  const { stack } = JSON.parse(readFileSync(file, "utf8"));
+  return stack.stack.some((frame) => frame.scopeName === "agentLine");
+}
+
 /** What the note holds, or "" when it was not written. */
 function noteNow() {
   const file = path.join(notes, "note.txt");
@@ -152,6 +167,7 @@ const firstNote = noteNow();
 const goodbye = await close(first);
 const shown = stripAnsi(first.printed);
 const afterFirst = record();
+const finishedLineSavedInside = savedInsideALine();
 
 // The second sitting continues the session, and is closed with an
 // approval on screen.
@@ -163,6 +179,7 @@ const askedInSecond = await printedSince(second, 0, "approval needed");
 second.child.kill("SIGKILL");
 await second.exited;
 const afterSecond = record();
+const stoppedLineSavedInside = savedInsideALine();
 
 // The third sitting continues it, and is asked the same approval with
 // nothing typed.
@@ -176,11 +193,18 @@ const secondNote = noteNow();
 const goodbyeAfterResume = await close(third);
 const afterThird = record();
 
-// The fourth sitting is closed with another approval on screen. The fifth
-// continues it with `--reject std::write`: the flag given now decides the
+// The fourth sitting is closed with another approval on screen, on its
+// third line. The fifth goes on from the third line and does not run the
+// two before it again, so the session gains three turns in all. It is
+// continued with `--reject std::write`: the flag given now decides the
 // write that was waiting, so nothing is asked and nothing is written.
 const fourth = sitting("--continue");
 await started(fourth);
+for (const line of ["how are you", "and now"]) {
+  const before = fourth.printed.length;
+  type(fourth, line);
+  await printedSince(fourth, before, "stub reply");
+}
 type(fourth, "write the note once more");
 await printedSince(fourth, 0, "approval needed");
 fourth.child.kill("SIGKILL");
@@ -190,6 +214,7 @@ const refusedByTheFlag = await printedSince(fifth, 0, "the write was refused");
 const askedDespiteTheFlag = stripAnsi(fifth.printed).includes("approval needed");
 const noteAfterTheFlag = noteNow();
 await close(fifth);
+const afterFifth = record();
 
 // Started with `--policy minimal` and closed before any turn: the session
 // is never saved, so the policy file it was started with is gone too.
@@ -215,6 +240,10 @@ writeFileSync(
 );
 const continued = sitting("--continue");
 await started(continued);
+// The conversation is printed on a resume, each reply once. This does not
+// cover when the checkpoint is taken: see `savedInsideALine`.
+const repliesOnContinue =
+  stripAnsi(continued.printed).split("> hello again").at(-1).split("stub reply").length - 1;
 const beforeOwnPolicyWrite = continued.printed.length;
 type(continued, "write the note");
 const askedUnderItsOwnPolicy = await printedSince(
@@ -248,9 +277,11 @@ writeFileSync(
       firstNote,
       goodbye,
       afterFirst,
+      finishedLineSavedInside,
       showsTheConversation,
       askedInSecond,
       afterSecond,
+      stoppedLineSavedInside,
       askedAgain,
       wroteAfterResume,
       secondNote,
@@ -258,8 +289,10 @@ writeFileSync(
       afterThird,
       refusedByTheFlag,
       askedDespiteTheFlag,
+      afterFifth,
       noteAfterTheFlag,
       policyFilesLeft,
+      repliesOnContinue,
       askedUnderItsOwnPolicy,
       wroteUnderSavedPolicy,
       askedUnderSavedPolicy,

@@ -20,6 +20,7 @@ import { parentOf } from "./runParent.js";
 import { AgencyAbort, RunControlSignal, type LLMCallErrorData } from "./errors.js";
 import type { UsageEntry } from "./invocationUsage.js";
 import type { LLMCallTarget } from "./modelIdentity.js";
+import { uncountedCalls } from "./state/calledFrom.js";
 import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { CheckpointJSON, TraceEvent } from "./trace/types.js";
@@ -358,8 +359,11 @@ async function fireWithGuard(
   // a deeper fire can re-enter without changing the outer list.
   const active = [...frame.activeCallbacks, key];
   try {
-    await withChildRun(frame, { activeCallbacks: active }, "a callback", (callbackRun) =>
-      invokeCallback(callbackRun, fn, data, stateStack),
+    await withChildRun(
+      frame,
+      { activeCallbacks: active, calls: uncountedCalls() },
+      "a callback",
+      (callbackRun) => invokeCallback(callbackRun, fn, data, stateStack),
     );
   } catch (error) {
     // Never swallow real control-flow exceptions used by the runtime.

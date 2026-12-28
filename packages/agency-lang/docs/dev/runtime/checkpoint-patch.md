@@ -73,6 +73,13 @@ location is used.
 | `setGlobal`       | module, name, value         | The module's global in the store the stop reads: the root's, or a fork or parallel branch's own copy.                         |
 | `setBranchResult` | branch, value               | The branch's `result`, so the block that owns it reads the value as a returned one. A branch stopped on an interrupt, the debugger's own stop included, takes one and the resume skips it. A tool call's branch is refused.          |
 
+A value is written with `toTaggedJSON`, as creating the checkpoint would write
+it. So a `Date`, a `Set`, or a function that TypeScript code passes arrives as
+itself, and a record such as `{ "__nativeType": "FunctionRef", … }` arrives as
+that record. An edit that comes as JSON, from the debugger, the command line,
+or HTTP, can therefore set only JSON values: typing a tagged `Set` sets a
+record. The overrides of a resume are edits too, so the same holds for them.
+
 An omitted address means the stop's own: the frame the stop shows (at
 one of the loop's own stops, the caller under the loop's frame), the
 active thread, the nearest tool loop above the stop.

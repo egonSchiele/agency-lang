@@ -82,7 +82,6 @@ const __globalCtx = new RuntimeContext({
   }
 });
 const graph: SimpleMachine<unknown> = __globalCtx.graph;
-__runInBootstrapFrame(__globalCtx, (__run) => __initializeGlobals(__run));
 
 // Handler result builtins and interrupt response constructors (unified types)
 export function approve(value?: any) { return { type: "approve" as const, value }; }
@@ -233,6 +232,7 @@ await callHook(__run, {
         })
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -366,6 +366,7 @@ await callHook(__run, {
         })
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -494,6 +495,7 @@ await callHook(__run, {
         })
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -624,6 +626,7 @@ await callHook(__run, {
         })
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -734,6 +737,7 @@ await callHook(__run, {
         })
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -805,7 +809,7 @@ export const versionedTool = __AgencyFunction.create({
   params: [],
   toolDefinition: {
     name: "versionedTool",
-    description: `This tool is version ${__globalCtx.globals.get("docstrings.agency", "toolVersion")}.`,
+    description: `This tool is version 2.0.`,
     schema: z.object({})
   },
   exported: false

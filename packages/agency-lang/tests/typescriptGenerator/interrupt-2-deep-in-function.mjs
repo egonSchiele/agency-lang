@@ -276,6 +276,7 @@ runner.halt(`Kya chal raha jai, ${__stack.args.name}! You are ${__stack.args.age
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -454,6 +455,7 @@ runner.halt(__stack.locals.response)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -652,6 +654,7 @@ runner.halt({
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(7, __run, async (__run) => {
 await callHook(__run, {

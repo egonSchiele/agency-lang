@@ -75,7 +75,7 @@ The command line reads the config and carries the setting to the program as `AGE
 
 With it on, `saveHeldCheckpoint` in `lib/runtime/heldCheckpoint.ts` writes the batch's checkpoint to `~/.agency/held/<traceId>-<pid>.json` before the program starts to hold. Every interrupt in a batch carries the same checkpoint, so it writes the first one's. The folder is made with `host.files.privateDir` (mode `0700`), the file has mode `0600`, and the write refuses to replace an existing file. `removeHeldCheckpoint` deletes the file once the batch is answered, and refuses a path outside the folder.
 
-A surfaced checkpoint holds live values, such as a `Date` or a `Set` in a local variable. The file is written with `nativeTypeReplacer`, which keeps them in the form a resume revives. Plain `JSON.stringify` would turn a `Set` into `{}`.
+The file is plain `JSON.stringify` of the checkpoint, which already holds a `Date` or a `Set` in the form a resume revives.
 
 A save that fails is reported on standard error and the batch is held with no file. A removal that fails is reported and the answers are still used.
 

@@ -3338,6 +3338,76 @@ def repoRowIn(source: string, dir: string): any {
   return ["failed", resolved.error]
 }
 
+/** Set `config` in the repository the lookup pass reads, plan `source` after
+  the lookup, and give the row and whether the whole plan holds `secret`. */
+def configRow(config: string, source: string, secret: string): any {
+  makeRepoTree()
+  bash(config, cwd: REPO_ROOT) with approve
+  const row = repoRow(source)
+  const resolved = resolvedPlan(planFor(source, REPO_ROOT), source, REPO_ROOT)
+  return [row, JSON.stringify(resolved).includes(secret)]
+}
+
+/** The text a line runs as after the lookup pass, in the real repository. */
+def repoCommandText(source: string): string {
+  const resolved = resolvedPlan(planFor(source, REPO_ROOT), source, REPO_ROOT)
+  if (resolved is success(plan)) {
+    return bashTextOf(plan)
+  }
+  return "failed"
+}
+
+// A worktree add runs the filters the repository's config names, and a
+// conditional include can hide one until the new folder exists, so neither
+// has a rule. A push there still does. A token in the repository's config
+// never gets into the plan.
+node gitRepoConfigPrograms() {
+  const secret = "SECRETTOKEN"
+  const rows = [
+    configRow("git config filter.x.smudge /bin/${secret}", "git worktree add .worktrees/new b", secret),
+    configRow("git config 'includeIf.gitdir:**/worktrees/**.path' ${secret}.inc", "git worktree add .worktrees/new b", secret),
+    configRow("git config filter.x.smudge /bin/${secret}", "git push origin b", secret),
+    configRow("git config http.https://example.com/.extraheader ${secret}", "git push origin b", secret),
+    configRow("git config gpg.program /bin/${secret}", "git worktree add .worktrees/new b", secret),
+  ]
+  const proxied = "git config core.gitProxy evil && git config hook.x.command evil"
+  bash(proxied, cwd: REPO_ROOT) with approve
+  const text = repoCommandText("git fetch origin")
+  remove(REPO_TREE) with approve
+  return [rows, text.includes("-c protocol.git.allow=never"), text.includes("-c hook.x.enabled=false")]
+}
+
+// An alias in the repository's config is emptied on a fetch and a push, in
+// both spellings, since git runs an alias named `remote-<name>` or
+// `credential-<name>` as a helper. A clone reads no repository's config, so
+// it gets none of the flags the folder's config calls for.
+node gitRepoConfigAliases() {
+  makeRepoTree()
+  const config = "git config alias.remote-evil '!evil' && git config alias.credential-store.command '!evil' && git config hook.x.command evil"
+  bash(config, cwd: REPO_ROOT) with approve
+  const emptied = ["-c alias.remote-evil=", "-c alias.credential-store.command=", "-c hook.x.enabled=false"]
+  const lines = ["git fetch origin", "git push origin b", "git clone https://example.com/o/r.git"]
+  const texts = [repoCommandText(line) for line in lines]
+  remove(REPO_TREE) with approve
+  return [[text.includes(flag) for flag in emptied] for text in texts]
+}
+
+// A repository that names its own program for the remote side of a fetch or
+// a push has no rule for either. A clone there is not refused, since it
+// reads no repository's config: not for this, and not for a filter.
+node gitRepoConfigRemoteSide() {
+  makeRepoTree()
+  const config = "git config remote.origin.uploadpack evil && git config remote.origin.receivepack evil && git config filter.x.smudge evil"
+  bash(config, cwd: REPO_ROOT) with approve
+  const rows = [
+    repoRow("git fetch origin"),
+    repoRow("git push origin b"),
+    repoRow("git clone https://example.com/o/r.git"),
+  ]
+  remove(REPO_TREE) with approve
+  return rows
+}
+
 // Every way past the worktree and remote checks a reviewer found with
 // real git, and the lines that must stay narrow.
 node gitAgainstARepo() {
@@ -3498,6 +3568,8 @@ node gitFetchIntoABranch() {
   ]
 }
 
+static const USER_SSH_FLAGS: string[] = ["-c", "core.sshCommand=ssh -i '/keys/work'"]
+
 /** What the lookup pass finds in /repo when the user's ~/.gitconfig names
   an ssh command with a key. */
 static const LOOKUP_WITH_SSH: GhRepo = {
@@ -3509,7 +3581,12 @@ static const LOOKUP_WITH_SSH: GhRepo = {
   branches: [],
   hooksPath: "",
   gitDir: "/repo/.git",
-  sshCommand: "ssh -i '/keys/work'"
+  configFlags: {
+    "push": USER_SSH_FLAGS,
+    "fetch": USER_SSH_FLAGS,
+    "clone": USER_SSH_FLAGS,
+    "worktree add": USER_SSH_FLAGS
+  }
 }
 
 // A push, fetch or clone runs with the user's own ssh command from the
@@ -3521,6 +3598,28 @@ node gitUserSshCommand() {
     bashTextOf(planFor("git fetch origin main", "/repo", LOOKUP_WITH_SSH)),
     bashTextOf(planFor("git status", "/repo", LOOKUP_WITH_SSH)),
   ]
+}
+
+/** The outcome of a push, a fetch, a clone and a worktree add when the
+  lookup found `problems` with the repository's config. */
+def outcomesWith(problems: Record<string, string>): string[] {
+  const facts: GhRepo = { ...LOOKUP_WITH_SSH, gitFolder: WORKTREE_ROOT, configProblems: problems }
+  const lines = ["git push origin b", "git fetch origin", "git clone https://example.com/o/r.git", "git worktree add .worktrees/n b"]
+  return [outcomeOf(planFor(line, WORKTREE_ROOT, facts)) for line in lines]
+}
+
+// Each command that waits for the lookup has no rule when the lookup found a
+// problem for it. The others keep theirs.
+node gitConfigProblems() {
+  makeWorktreeTree()
+  const rows = [
+    outcomesWith({ "push": "refused" }),
+    outcomesWith({ "fetch": "refused" }),
+    outcomesWith({ "clone": "refused" }),
+    outcomesWith({ "worktree add": "refused" }),
+  ]
+  remove(WORKTREE_TREE) with approve
+  return rows
 }
 
 // A `test` or `[` command as the parser will give it: tarsec 0.6.1 can't

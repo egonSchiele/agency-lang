@@ -10,8 +10,7 @@ import * as path from "path";
 import { compile } from "@/compiler/defaultSession.js";
 import { hasInterrupts, isDebugger } from "@/runtime/interrupts.js";
 import { isPaused } from "@/runtime/pause.js";
-import { functionRefReviver, nativeTypeReplacer } from "@/runtime/revivers/index.js";
-import { AgencyFunction } from "@/runtime/agencyFunction.js";
+import { functionRefReviver } from "@/runtime/revivers/index.js";
 import { TestDebuggerIO, fixtureDir, freshImport, withLLMMocks } from "../testHelpers.js";
 import type { DebuggerCommand, DebuggerIO } from "../types.js";
 import { memoryChannelPair, type Channel } from "./channel.js";
@@ -273,23 +272,19 @@ describe("a debugger attached over a channel", () => {
     expect(session.driver.debuggerState.attached).toBeUndefined();
   });
 
-  it("a checkpoint holding a function is rebuilt in a process that loaded no program", async () => {
+  it("a checkpoint keeps a function as its reference in a process that loaded no program", async () => {
     const mod = await freshImport(compiledPath(fixtures.stepTest));
     const { io } = attachWithMemoryChannel(mod, [{ type: "continue" }]);
     await mod.main();
-    const wire = JSON.parse(JSON.stringify(io.renderCalls[0]!.toJSON(), nativeTypeReplacer));
-    wire.stack.stack[0].locals.fn = {
-      __nativeType: "FunctionRef",
-      name: "search",
-      module: "agent.agency",
-    };
+    const wire = JSON.parse(JSON.stringify(io.renderCalls[0]));
+    const reference = { __nativeType: "FunctionRef", name: "search", module: "agent.agency" };
+    wire.stack.stack[0].locals.fn = reference;
 
     const registry = functionRefReviver.registry;
     functionRefReviver.registry = null;
     try {
       const rebuilt = checkpointFromWire(wire);
-      expect(rebuilt).toBeDefined();
-      expect(AgencyFunction.isAgencyFunction(rebuilt!.stack.stack[0]!.locals.fn)).toBe(true);
+      expect(rebuilt?.stack.stack[0]?.locals.fn).toEqual(reference);
     } finally {
       functionRefReviver.registry = registry;
     }

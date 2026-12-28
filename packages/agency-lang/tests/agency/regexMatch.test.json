@@ -2,7 +2,7 @@
   "tests": [
     {
       "nodeName": "main",
-      "input": "\"hello world\"",
+      "args": { "input": "hello world" },
       "expectedOutput": "\"matched\"",
       "evaluationCriteria": [
         {
@@ -12,7 +12,7 @@
     },
     {
       "nodeName": "main",
-      "input": "\"goodbye world\"",
+      "args": { "input": "goodbye world" },
       "expectedOutput": "\"has world\"",
       "evaluationCriteria": [
         {
@@ -22,7 +22,7 @@
     },
     {
       "nodeName": "main",
-      "input": "\"goodbye friend\"",
+      "args": { "input": "goodbye friend" },
       "expectedOutput": "\"no world\"",
       "evaluationCriteria": [
         {

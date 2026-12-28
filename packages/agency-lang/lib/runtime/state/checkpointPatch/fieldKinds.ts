@@ -6,7 +6,15 @@
  *  under names a user's function may use for values. */
 export type FieldKind = "data" | "control" | "identity";
 
-const IDENTITY_TOP = ["id", "moduleId", "nodeId", "moduleFingerprints", "signature", "traceId"];
+const IDENTITY_TOP = [
+  "id",
+  "moduleId",
+  "nodeId",
+  "moduleFingerprints",
+  "signature",
+  "traceId",
+  "format",
+];
 const IDENTITY_LEAVES = ["id", "guardId"];
 const CONTROL_LEAVES_OF_STACK = ["nodesTraversed", "deserializeStackLength", "mode", "other"];
 const CONTROL_GUARD_FIELDS = ["spent", "elapsedMs", "grantedMs"];
@@ -29,6 +37,7 @@ export function fieldKind(path: string[], scopeName: string | null): FieldKind {
   if (path.some((segment) => segment.startsWith("__"))) return "control";
   if (isOwnVariable(path) && scopeName !== "runPrompt") return "data";
   if (isGlobal(path)) return "data";
+  if (isCalledFrom(path)) return "control";
   if (IDENTITY_LEAVES.includes(leaf)) return "identity";
   if (leaf === "step") return "control";
   const parent = path.at(-2);
@@ -57,6 +66,12 @@ function isOwnVariable(path: string[]): boolean {
 function isGlobal(path: string[]): boolean {
   const owner = path.at(-4);
   return path.at(-3) === "store" && (owner === "globals" || owner === "globalsJSON");
+}
+
+/** The record of which call a frame belongs to, or a field of it. */
+function isCalledFrom(path: string[]): boolean {
+  const at = path.at(-1) === "calledFrom" ? -1 : -2;
+  return path.at(at) === "calledFrom" && path.at(at - 2) === "stack";
 }
 
 function isGuardField(path: string[]): boolean {

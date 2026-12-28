@@ -227,6 +227,7 @@ __stack.locals.arr.splice(2, __stack.locals.arr.length - 2, ...[30])
 __stack.locals.arr.splice(0, 2 - 0, ...[40, 50])
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(5, __run, async (__run) => {
 await callHook(__run, {

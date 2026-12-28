@@ -15,9 +15,8 @@
 // it is the detach; a CLI visit's session is held by the run between
 // visits.
 //
-// A checkpoint crosses as `checkpoint.toJSON()` run through the native
-// type replacer, the way `debugStep` prepares the `onCheckpoint` payload,
-// and comes back through `Checkpoint.fromJSON` after the reviver.
+// A checkpoint crosses as plain JSON, with its values in the tagged form it
+// stores, and is read with `Checkpoint.fromJSON`.
 import { checkpointEditsSchema } from "../../runtime/state/checkpointPatch/index.js";
 import { z } from "zod";
 

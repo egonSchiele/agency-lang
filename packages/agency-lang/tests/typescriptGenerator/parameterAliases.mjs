@@ -245,6 +245,7 @@ runner.halt(__stack.args.baseUrl + __stack.args.path)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)

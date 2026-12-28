@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { RuntimeContext } from "./state/context.js";
 import { resumeFromCheckpoint } from "./interrupts.js";
-import { CheckpointCodeChangedError } from "./errors.js";
+import { CheckpointCodeChangedError, CheckpointFormatError } from "./errors.js";
 import { makeCheckpoint } from "./checkpointTestHelpers.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
 
@@ -32,6 +32,18 @@ describe("resumeFromCheckpoint", () => {
         paused: { type: "paused", checkpoint: cp, runId: "run-1" },
       }),
     ).rejects.toBeInstanceOf(CheckpointCodeChangedError);
+  });
+
+  it("refuses a checkpoint from before the format number, before any of it is restored", async () => {
+    const cp = makeCheckpoint();
+    cp.format = undefined;
+    await expect(
+      resumeFromCheckpoint({
+        ctx: makeCtx(),
+        paused: { type: "paused", checkpoint: cp, runId: "run-1" },
+      }),
+    ).rejects.toBeInstanceOf(CheckpointFormatError);
+    expect(installRunPolicyHandler).not.toHaveBeenCalled();
   });
 
   it("refuses a paused value with no run id", async () => {

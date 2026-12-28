@@ -61,22 +61,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the ? refusals run with the type checker off", () => {
-  test("a ? on the right of && fails with AG1021, never the codegen tripwire", () => {
-    const dir = writeTempDir({
-      "gate.agency":
-        "def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = true && g()?\n  return success(r)\n}\n\nnode main() {\n  return f()\n}\n",
-    });
+describe("tree refusals run with the type checker off", () => {
+  /** Compile `source` as `gate.agency`, which must be refused, and return
+   *  the file's path and the error. */
+  function refusal(source: string): { file: string; error: string } {
+    const file = path.join(writeTempDir({ "gate.agency": source }), "gate.agency");
     const error = errorOf(
       createBuildSession().compile(
         { typechecker: { enabled: false } },
-        { entries: [path.join(dir, "gate.agency")], quiet: true },
+        { entries: [file], quiet: true },
       ),
+    );
+    return { file, error };
+  }
+
+  test("a ? on the right of && fails with AG1021, never the codegen tripwire", () => {
+    const { file, error } = refusal(
+      "def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = true && g()?\n  return success(r)\n}\n\nnode main() {\n  return f()\n}\n",
     );
     expect(error).toContain("AG1021");
     // The `?` is on line 6, column 21 of gate.agency; the message must say so.
-    expect(error).toContain(`${path.join(dir, "gate.agency")}:6:21 - `);
+    expect(error).toContain(`${file}:6:21 - `);
     expect(error).not.toContain("toolchain bug");
+  });
+
+  test("a call in a docstring fails with AG6047 (#1101)", () => {
+    const { file, error } = refusal(
+      'def tagOf(x: number): string {\n  return "v${x}"\n}\n\ndef described(): string {\n  """Version ${tagOf(1)}"""\n  return "ok"\n}\n\nnode main() {\n  print(described())\n}\n',
+    );
+    expect(error).toContain("AG6047");
+    expect(error).toContain(`${file}:6:`);
   });
 });
 

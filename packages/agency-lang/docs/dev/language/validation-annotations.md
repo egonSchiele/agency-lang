@@ -360,12 +360,8 @@ checked cast; Agency code reaches it as `_schemaProblems` from
 
 ### Why step 0
 
-A `@validate` function is an Agency function, so it claims a frame from
-the state stack when it runs. On a resume the stack hands out the saved
-frames in order. A check that ran outside every step would run on every
-resume, and when the function had paused inside a callee, the validator
-would claim that callee's saved frame and the run would stop with
-`Resume desync: function "check" tried to claim the saved state of "ask"`.
+A `@validate` function is an Agency function, and it can do work of its
+own. A check that ran outside every step would run again on every resume.
 Step 0 runs once and is skipped by any resume whose counter is past it,
 so a validator never runs twice for one call.
 
@@ -408,9 +404,8 @@ args: { spec: "nope" } })` inside `plan(spec: { type: "daily" }!)` puts
 before step 0 ran (`runner.hook` can pause or trip a guard before it
 reads the counter), because the override is written first and step 0
 then checks it. The gap is #1198. Checking in place after step 0 was
-tried and dropped: a `@validate` function run during a resume replay
-claims the paused callee's saved frame, and a failed check leaves that
-callee chain queued. Restarting the function with the new arguments
+tried and dropped: a failed check would leave the saved frames of the
+paused callee waiting for a call that never comes. Restarting the function with the new arguments
 would throw away the interrupt approval the resume carries. The issue
 records the option left, a validator run on a scratch stack.
 
@@ -422,40 +417,37 @@ function through `agency resume` and `restore`.
 
 Before step 0 existed, every entry re-ran a `!` check on the argument as
 given, so a checkpoint whose argument slot had been edited by hand was
-checked again on resume. That re-run is what desynced the stack whenever
-the validator was an Agency function, so it only ever held for types
-checked by zod alone. Now a resume keeps the saved slot and skips step 0,
+checked again on resume. That only ever worked for types checked by zod
+alone. Now a resume keeps the saved slot and skips step 0,
 so an edited slot reaches the body unchecked, like every other local in
 the frame. The guard for an edited checkpoint is its signature
 (`docs/dev/runtime/checkpoint-integrity.md`); the gap is recorded under
 B2 in `docs/dev/security/roadmap.md`.
 
-### A validator that pauses
+### A validator cannot pause
 
-A checked cast, `x as T!`, supports a validator that raises an interrupt:
-the hoist pass puts the cast on its own step, the assignment's interrupt
-guard halts with the interrupts, and on resume the step re-runs and the
-validator re-enters its own saved frame. A `!` parameter check does not.
-`__checkParams` gets the interrupt list back, and halts with a failure
-that says the parameter could not be checked and points at a cast on its
-own line.
+A validator can raise an interrupt when a handler answers it. When no
+handler does, the check fails and the run goes on. The failure says:
+
+```
+the validator 'askFirst' raised an interrupt that no handler answered, and a validator cannot pause. Raise the interrupt in the code that has the value, before the check.
+```
+
+`runValidator` in `lib/runtime/validateChain.ts` does this for every
+validator, so a checked cast and a `!` parameter behave the same.
+
+The walk runs a type's validators one after another in plain TypeScript,
+in a single step. If the second one paused, the resume would run the first
+one again. A step may make one call that can pause, and a type can have any
+number of validators.
 
 A validator that was aborted is different. When the user cancels or a
 guard trips while a `@validate` function is running, the walk hands back
 an `AbortedResult`, not a failure. `__checkParams` rethrows it as the
 abort exception, so the function's catch turns it back into an aborted
 result and the abort travels up as it would from any other step. A
-checked cast does the same with `isAborted` right after its interrupt
-guard. Treating the abort as a failed check would report the parameter
+checked cast checks for one with `isAborted`. Treating the abort as a failed check would report the parameter
 as invalid and let the current step keep running on a stopped run.
-
-Adding the support would go through step 0, since a pause inside it
-leaves the counter at 0 and the hook re-runs on resume. Two gaps have to
-close first. The walk runs a type's validators one after another in plain
-TypeScript, so when the second pauses, the resume re-runs the first,
-which has no saved frame, and it claims the second's; casts have the same
-gap. And an override check that paused would leave the raw value in the
-frame with the override already consumed.
 
 ---
 

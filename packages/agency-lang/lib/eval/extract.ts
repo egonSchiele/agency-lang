@@ -28,6 +28,7 @@ import type {
   NormalizedEventBase,
   ThreadEntry,
 } from "./types.js";
+import { EVAL_MAX_VALUE_BYTES, keepStart } from "./valueCap.js";
 
 export type ExtractOptions = {
   /** Max characters for tool argsPreview / outputPreview. Default 200.
@@ -41,8 +42,6 @@ export type ExtractOptions = {
 type WithWarnings<T> = { result: T; warnings: string[] };
 
 const DEFAULT_PREVIEW_CHARS = 200;
-const DEFAULT_EVAL_MAX_VALUE_BYTES = 100_000;
-const EVAL_MAX_VALUE_BYTES = parseEvalMaxValueBytes();
 const NO_EVAL_VALUE_WARNING =
   "no evalValue() calls in trace; user input inferred from last user-role message of first promptCompletion on the top-level thread. Call evalValue(prompt) in your agent code to record the actual user input.";
 const NO_OUTPUT_ERROR =
@@ -418,33 +417,9 @@ function capValue(entry: EvalValue): EvalValue {
   const source = typeof entry.value === "string" ? entry.value : serialized;
   return {
     ...entry,
-    value: truncateStringForJsonRecord(source, suffix, EVAL_MAX_VALUE_BYTES),
+    value: keepStart(source, suffix, EVAL_MAX_VALUE_BYTES),
     truncated: true,
   };
-}
-
-function truncateStringForJsonRecord(source: string, suffix: string, maxBytes: number): string {
-  const chars = Array.from(source);
-  let lo = 0;
-  let hi = chars.length;
-  let best = suffix;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    const candidate = chars.slice(0, mid).join("") + suffix;
-    if (Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes) {
-      best = candidate;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return best;
-}
-
-function parseEvalMaxValueBytes(): number {
-  const parsed = Number(process.env.STATELOG_EVAL_MAX_VALUE_BYTES);
-  if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  return DEFAULT_EVAL_MAX_VALUE_BYTES;
 }
 
 // ────────────────────────────────────────────────────────────────────

@@ -21,6 +21,12 @@ import {
   agent working directory (see `setAgentCwd`). Pass an absolute path to target a
   different repo.
 
+  A repository's own config can name programs for git to run. The tools ignore
+  those and use the ones in your `~/.gitconfig`. Tools that read or write files,
+  such as `gitStatus` and `gitAdd`, fail in a repository with a filter that your
+  own config doesn't have. To allow one, add its `filter.<name>` settings to
+  `~/.gitconfig`. For git-lfs, run `git lfs install`.
+
   ```ts
   import { gitStatus, gitCommit } from "std::git"
 

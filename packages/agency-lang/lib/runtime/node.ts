@@ -17,6 +17,7 @@ import { PauseSignal, RestoreSignal } from "./errors.js";
 import { withExternalSignals, withInvocationSignal } from "./externalSignals.js";
 import { pausedReturnObject } from "./pause.js";
 import { applyRestoreSignal } from "./resumeSetup.js";
+import { countRootCalls, nextCall } from "./state/calledFrom.js";
 import { State, StateStack } from "./state/stateStack.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { __initAllRegistered, __initAllRegisteredCallbacks } from "./crossModuleInitRegistry.js";
@@ -113,7 +114,7 @@ export function setupFunction(run: Run): {
   // (interrupts, abort signals, restore on resume). The pre-migration
   // code preserved this with `state.stateStack ?? state.ctx.stateStack`.
   const { stack: stateStack, threads } = run;
-  const stack = stateStack.getNewState();
+  const stack = stateStack.getNewState(nextCall(run.calls));
   return { stateStack, stack, step: stack.step, self: stack.locals, threads };
 }
 
@@ -320,6 +321,7 @@ async function runExportedFunctionCore({
           stack: execCtx.stateStack,
           threads: threadStore,
           globals: execCtx.globals,
+          calls: countRootCalls(),
           log: logOf(execCtx, execCtx.globals),
           state: freshState(),
           ...lineage,
@@ -506,6 +508,7 @@ async function runNodeCore({
               stack: execCtx.stateStack,
               threads: threadStore,
               globals: execCtx.globals,
+              calls: countRootCalls(),
               log: logOf(execCtx, execCtx.globals),
               state: freshState(),
               ...lineage,

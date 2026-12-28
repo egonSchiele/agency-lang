@@ -248,12 +248,10 @@ so the transitive list is a compile-time matter only. A resume replays the
 node from the top and enters the call that was in progress again through
 `__call` and `invoke`, so a checkpoint taken on a full host and resumed on
 a smaller one is refused at the function, with the function's message, and
-the line after the approved interrupt never runs. On a resume the state
-stack hands out the paused chain's saved frames in call order, and the
-refused call would have claimed the next one; `enterCallable` calls
-`discardPausedChainFor` on the stack so that frame and everything below it
-are dropped, or the next call would claim them and fail with a resume
-desync. `tests/agency-js/host-capability-refusal` runs both raise forms, a
+the line after the approved interrupt never runs. The refused call's saved
+frame would stay waiting, and its caller would then stop with the error for
+a skipped call. So `enterCallable` calls `discardPausedCall` on the stack,
+which drops that frame and the frames of every call under it. `tests/agency-js/host-capability-refusal` runs both raise forms, a
 tagged node, a pause before the tagged function, and a pause inside it with
 the interrupt approved, all resumed on a memory host without `subprocess`,
 and checks the handler never printed and the body never ran.

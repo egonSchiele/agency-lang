@@ -77,6 +77,11 @@ are checked after the generated program is loaded, so a checkpoint cannot
 resume against changed source code. Agency-only compilation uses the original
 source paths as stable module identities and emits code fingerprints too.
 
+A checkpoint from an older version cannot be restored (`checkpointing.md`,
+"Checkpoints from an older version"). `runCliEntry` checks for one before the signature check, prints the reason,
+and exits with code 1. It does not throw, because a thrown error gets the
+crash banner and a stack trace, and the program did not crash.
+
 ## Overrides and program arguments
 
 The repeatable flags `--local-var`, `--arg`, and `--global-var` accept

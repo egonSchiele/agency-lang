@@ -52,6 +52,18 @@ export class CheckpointCodeChangedError extends Error {
   }
 }
 
+/** Thrown by a restore of a checkpoint that another version of Agency wrote
+ *  in a format this one can't resume. */
+export class CheckpointFormatError extends Error {
+  constructor() {
+    super(
+      "Cannot resume: this checkpoint was saved by another version of Agency, and this version " +
+        "can't go on from it. Run the program again from the start.",
+    );
+    this.name = "CheckpointFormatError";
+  }
+}
+
 /** The first characters of a fingerprint, enough to tell two apart in a
  *  message; a whole SHA-256 would only make the line harder to read. */
 function fingerprintPrefix(hash: string): string {

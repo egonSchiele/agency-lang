@@ -232,6 +232,7 @@ runner.halt(__validateType(__stack.args.x, z.number()))
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -378,6 +379,7 @@ if (isAborted(__funcResult)) {
           }
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(3, __run, async (__run) => {
 await callHook(__run, {

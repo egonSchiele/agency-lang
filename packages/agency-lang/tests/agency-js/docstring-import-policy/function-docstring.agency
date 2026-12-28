@@ -1,6 +1,6 @@
-// The docstring's `${label}` makes this file run its top-level code once
-// while it loads, before the run's policy exists. That pass must not be able
-// to write, print, or call anything.
+// A file compiled by an older version ran its top-level code once while it
+// loaded, because of the docstring's `${label}`, before the run's policy
+// existed. Nothing may write, print, or call anything while this file loads.
 const label = "v1"
 
 print("top level ran")

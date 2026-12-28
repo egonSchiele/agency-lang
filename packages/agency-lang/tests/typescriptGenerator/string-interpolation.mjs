@@ -218,6 +218,7 @@ await callHook(__run, {
 __stack.locals.greeting = `Hello, my name is ${name} and I am ${age} years old.`;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(2, __run, async (__run) => {
 await callHook(__run, {

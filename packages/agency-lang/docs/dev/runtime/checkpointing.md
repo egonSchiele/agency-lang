@@ -20,6 +20,7 @@ The core API has three functions:
 ```typescript
 class Checkpoint {
   id: number;               // incrementing numeric ID
+  format?: number;          // which version of this shape it was saved in
   stack: StateStackJSON;    // serialized call stack (frames, locals, step counters, threads)
   globals: GlobalStoreJSON; // serialized global variables per module
   nodeId: string;           // which graph node was active when the checkpoint was taken
@@ -42,13 +43,64 @@ the shape the runtime mints is trusted, since it names a trace file. A rewind
 (`rewindFrom`) deliberately ignores it: a rewind is a new execution in its own
 trace.
 
-A checkpoint is a deep clone of the `StateStack` and `GlobalStore` at the moment it was created, so checkpoint data is always JSON-serializable.
+A checkpoint is a copy of the `StateStack` and `GlobalStore` at the moment it was created. It is plain JSON, so saving it with `JSON.stringify` loses nothing. See "How a value is stored" below.
 
 The three source-location fields identify where in the program the checkpoint was taken. `getLocation()` renders them as `moduleId:scopeName#stepPath`, which is the key the per-location restore cap uses.
 
 `branchPath` says which stack the step ran on. It is empty for a step on the root stack and is then left out of the JSON, so a checkpoint from before the field keeps its signature. For a step inside a tool call it holds the tool's branch key, `["tool_0_call_abc"]`, and for a fork inside that tool one more key. `getCurrentFrame()` follows it: the last frame of the root, then the last frame of the named branch's stack, and so on, which is the frame the step ran in. The debugger reads a stop's locals through it and strips the stop's `__dbg_` flags from that frame only.
 
 Before `CheckpointStore.create` copies the stack it runs `ctx.beforeCheckpoint`, a list of refreshers. An `llm()` call in progress registers one that copies its live thread into its frame, so a checkpoint built while its tools run carries the replies of the tools that have already finished.
+
+### How a value is stored
+
+JSON has no `Date`, `Set`, or function, so a checkpoint stores each as a **tag**, an object with a `__nativeType` key:
+
+```
+new Set(["a"])     →  { "__nativeType": "Set", "values": ["a"] }
+deleteListNow      →  { "__nativeType": "FunctionRef", "name": "deleteListNow", "module": "lists.agency" }
+```
+
+A program can hold a record with the same keys. A model may write one, or a tool may return one. If it were stored as it is, the resume would hand the program the real `deleteListNow` (issue #1365). So a plain object with its own `__nativeType` key is stored as a list of its entries, and read back as the same record:
+
+```
+{ __nativeType: "FunctionRef", name: "deleteListNow" }
+  →  { "__nativeType": "PlainRecord", "entries": [["__nativeType", "FunctionRef"], ["name", "deleteListNow"]] }
+```
+
+Three functions make these copies. Each does one thing:
+
+| Function | From | To | Used for |
+| --- | --- | --- | --- |
+| `toTaggedJSON` | live values | tags | creating a checkpoint, and the values a checkpoint edit writes |
+| `reviveNative` | tags | live values | restoring a checkpoint |
+| `deepClone` | live values | live values | copying a value inside a run |
+
+`toTaggedJSON` and `reviveNative` are in `lib/runtime/revivers/index.ts`. Call each once: tagging a stored checkpoint again escapes its tags, and reviving it twice turns a program's own record into what its tag names. Code that only passes a checkpoint on, such as the debugger's channel or the trace writer, uses plain `JSON.stringify`.
+
+A function is recognised by `AgencyFunction.isBranded`, which no record passes. A process that loads two copies of the runtime has two brands, so a function from the other copy is stored as a record of its fields and cannot be called after a resume. Load one copy of the runtime per program.
+
+### Checkpoints from an older version
+
+Every one is refused. `format` holds the value `CHECKPOINT_FORMAT` had when the checkpoint was saved, and a checkpoint from before the field has none. A restore compares it first (`assertCurrentFormat` in `lib/runtime/resumeSetup.ts`) and throws `CheckpointFormatError` when it is not the current number.
+
+An older checkpoint cannot be resumed correctly, for two reasons:
+
+- **Its frames do not say which call they belong to.** A resume gives a saved frame only to the call that made it (`docs/misc/stateStack.md`), and an older frame has no `calledFrom` to compare.
+- **Its values may not be in tagged form.** An older checkpoint held live values, and a host that saved one with plain `JSON.stringify` kept a function's fields without the function. Those fields look the same as a record a model wrote.
+
+What each person sees:
+
+| Saved run | What happens |
+| --- | --- |
+| `agency resume` | The message alone, and exit code 1. The program did not crash, so there is no crash banner and no stack trace (`runCliEntry` in `lib/runtime/cliEntry.ts`) |
+| `agency agent --resume` | "This session was saved by an earlier version of agency agent and can't be continued." |
+| A TypeScript host | `CheckpointFormatError`, which asks the user to run the program again from the start |
+| HTTP `/resume` | Status 409 with that message, as for changed code |
+| A run paused for another agent (`agency listen`) | The reply for an agent that was updated while the caller waited |
+
+The number is checked at the restore and not when a checkpoint is read, so the debugger and the logs viewer still open an older one.
+
+Raise `CHECKPOINT_FORMAT` when a change to what a checkpoint holds means an older one cannot be resumed correctly. Raising it ends every saved `agency agent` session.
 
 ### CheckpointStore
 
@@ -176,8 +228,9 @@ was given, keyed by parameter name. For example, a saved toolbox tool is
 `runTool.partial(...).describe(...).withParamSchema("request", schema)`, and
 after a resume the model still sees the `request` type and not "any JSON
 value". The record holds JSON Schema and not the zod schema built from it,
-because zod values do not serialize. A JSON Schema is plain JSON, so
-`nativeTypeReplacer` never mistakes anything inside it for a native type.
+because zod values do not serialize. A schema may have a property named
+`__nativeType`, and then the object that holds it is escaped like any other
+record.
 
 `partial` drops the entry of each parameter it binds, the same way it drops
 that parameter from the zod shape. `withParamSchema` refuses a bound
@@ -300,8 +353,8 @@ every field a `toJSON` in the checkpoint tree writes must be named in the
 matching schema, or a checkpoint read back from JSON will lose it. Add the field
 to its schema in the same change you add it to `toJSON`. Only checkpoints that
 are stringified and reparsed hit the schema — the HTTP `/resume` round trip and
-checkpoints loaded from disk. In-process resume deep-clones the live
-`Checkpoint`, so it never touches the schema.
+checkpoints loaded from disk. An in-process resume uses the `Checkpoint` object
+itself, so it never touches the schema.
 
 ```agency
 node main() {

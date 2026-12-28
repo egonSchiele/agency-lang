@@ -399,13 +399,55 @@ def f(x: any): any {
     const body = hoistCallsInScope(
       bodyOf(`
 def f(x: any): any {
-  return load(x) |> clean |> summarize
+  const piped = load(x) |> clean |> summarize
+  return piped
 }`),
     );
-    // load(x) is the deep-left input of the nested |> chain; it is also
-    // non-tail (the tail is the outer pipe), so it hoists. Stages stay.
+    // load(x) is the deep-left input of the nested |> chain, so it hoists.
+    // Stages stay, and so does the chain: it is the value of an assignment.
     const t = temps(body) as any[];
     expect(t.map((n) => n.value.functionName)).toEqual(["load"]);
+    const assigned = (stmts(body) as any[]).find((n) => n.variableName === "piped");
+    expect(assigned.value.operator).toBe("|>");
+    expect(assigned.value.left.operator).toBe("|>");
+  });
+
+  // Only an assigned pipe gets a step for each stage. Returned as it is,
+  // the stages would run in one step, and a pause in a later stage would
+  // be refused.
+  it("makes a returned pipe a temp, so each stage gets a step", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
+def f(x: any): any {
+  return load(x) |> clean |> summarize
+}`),
+      ),
+    ) as any[];
+    expect(body.map((n) => n.type)).toEqual(["assignment", "assignment", "returnStatement"]);
+    expect(body[0].value.functionName).toBe("load");
+    // One temp for the whole chain, not one for each pipe in it.
+    expect(body[1].variableName).toBe("__hoist_1");
+    expect(body[1].value.operator).toBe("|>");
+    expect(body[1].value.right.value).toBe("summarize");
+    expect(body[1].value.left.operator).toBe("|>");
+    expect(body[1].value.left.left.value).toBe("__hoist_0");
+    expect(body[2].value.value).toBe("__hoist_1");
+  });
+
+  it("makes a pipe passed as an argument a temp", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
+def f(x: any): any {
+  return show(x |> clean |> summarize)
+}`),
+      ),
+    ) as any[];
+    expect(body.map((n) => n.type)).toEqual(["assignment", "returnStatement"]);
+    expect(body[0].value.operator).toBe("|>");
+    expect(body[1].value.functionName).toBe("show");
+    expect(body[1].value.arguments[0].value).toBe("__hoist_0");
   });
 
   it("fork branches: hoists WITHIN the branch body, nothing crosses out", () => {

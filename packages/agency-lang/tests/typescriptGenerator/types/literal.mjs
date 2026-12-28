@@ -284,6 +284,7 @@ if (hasInterrupts(__stack.locals.baz)) {
           }
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(4, __run, async (__run) => {
 await callHook(__run, {

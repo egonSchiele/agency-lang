@@ -17,7 +17,7 @@
 - **`.rename(name)`** — give a derived tool a distinct name. `.partial()` and `.describe()` keep the base name, so several tools derived from one function collide in a single `llm({ tools })` call unless you rename them.
 - **Retry-safety markers** — `markers` carries the `destructive` and `idempotent` flags the tool loop and the MCP adapter read off a registered tool.
 - **Source file** — `sourceFile` is the absolute path of the `.agency` file the function was defined in, or null. The compiler writes the path from the compiled `.js` file to its source into the module's prelude, and the module joins it to its own folder when it loads: `const __sourceFile = path.join(__dirname, "notes.agency")`. Every `def`'s `create` call passes `__sourceFile`. The path is relative so that a built project still finds its sources after it moves, and so that compiled output holds no folder names from the machine that built it. The line uses `join` because in a browser `__dirname` is a URL, and the portable `path.resolve` then reads `process.cwd()`, which throws. A Windows build machine writes the path with backslashes, which Node's `path.join` reads. In a browser, nothing reads the value. `sourceFile` is null for six kinds of function value: a block, a builtin, a tool built by `createTool`, code that `run` compiles for a subprocess, a function from a module compiled by an older Agency, and the stub `revive` builds for a function whose module the process never loaded. `toolRefs` in `lib/stdlib/workflow/tools.ts` reads it to write a workflow's imports.
-- **Marker, brand, and label** — `__agencyFunction`, `name`, `module`, `registeredName`, and `sourceFile` are own non-writable, non-configurable properties, defined in the constructor. They survive a raw JSON copy of a function, which is how the registry rebuilds such a copy, and an assignment or `Object.defineProperty` on them throws. `isAgencyFunction` reads the marker and is the runtime's own check. `isBranded` checks a private field, which nothing made from data carries, and is what `toolRefs` uses, since a workflow's imports are written from the label. `derive` is a private method (`docs/dev/security/trusted-modules.md`, decision 4).
+- **Marker, brand, and label** — `__agencyFunction`, `name`, `module`, `registeredName`, and `sourceFile` are own non-writable, non-configurable properties, defined in the constructor. An assignment or `Object.defineProperty` on them throws. `isAgencyFunction` reads the marker, requires a callable `invoke`, and is the runtime's own check; it accepts a function from another copy of the runtime. `isBranded` checks a private field, which nothing made from data carries. A checkpoint uses it to decide what to store as a function, and `toolRefs` uses it because a workflow's imports are written from the label. `derive` is a private method (`docs/dev/security/trusted-modules.md`, decision 4).
 - **Capabilities** — `capabilities` carries what the function's own `@capabilities` tag names. `invoke` checks it against the run's host before argument resolution, through `enterCallable` in [lib/runtime/capabilities.ts](../../../lib/runtime/capabilities.ts), and returns the host's refusal as the call's failure when one is missing. The body, and the handlers it would push, never begin. See [capabilities.md](./capabilities.md).
 
 ## What the model sees for each argument
@@ -30,10 +30,38 @@ a `@param` line, a default, or both:
   (`lib/utils/paramDocs.ts`) takes each `@param` entry out of the
   docstring, and the text becomes that argument's `description` in the JSON
   schema. It finds entries the way `agency doc` and `.partial()` do, so an
-  `@param` line inside a fenced example is not an entry. An entry that
-  holds a `${...}` interpolation stays in the description, because its
-  text is not known at compile time. An entry for a name that is not a
+  `@param` line inside a fenced example is not an entry. An entry may
+  hold a `${...}`: a docstring can only interpolate a constant, and
+  `docStringWithConstants` (`lib/typeChecker/docStringConstants.ts`)
+  writes the constant's text in first. An entry for a name that is not a
   schema argument (a block parameter, a typo) stays too.
+- **A docstring interpolates constants only.** The rule, the constants,
+  and both errors live in `lib/typeChecker/docStringConstants.ts`:
+
+  ```ts
+  const maxResults = 10
+
+  def search(query: string): string[] {
+    """Returns at most ${maxResults} results."""
+    return []
+  }
+  ```
+
+  - A constant is a top-level `const` or `static const` set to a string,
+    number, or boolean. A name the top level sets twice is not a constant,
+    because the first value is not what the program reads.
+  - A number is written as an interpolation prints it at run time, so
+    `10.50` is `10.5` in a docstring and in every other string.
+  - A parameter is AG6002. Anything else that is not a constant is AG6047.
+  - For a function, `docStringRefusals` reports both errors on every
+    compile path, with the type checker on or off, and the builder throws
+    if one reaches it.
+  - For a node, the rule is the same, and only the type checker reports it
+    (`nodeDocStringErrors`). A node's docstring never reaches generated
+    code, so the compile paths have nothing to refuse.
+  - `agency doc` and `describe` in `std::agency` print a docstring with the
+    constants written in (`docStringWithConstantsWritten`), so a reader
+    sees the text the model sees.
 - **Three sources are joined, in this order:** the `@param` text, a
   description a `@jsonSchema` tag put on the parameter's type, and
   `Default: <value>`. The first two are joined with a newline. A string

@@ -17,6 +17,11 @@ import { GraphNodeDefinition } from "@/types/graphNode.js";
 import { TypescriptPreprocessor, strandedTags } from "@/preprocessors/typescriptPreprocessor.js";
 import { buildCompilationUnit } from "@/compilationUnit.js";
 import { typeCheck } from "@/typeChecker/index.js";
+import {
+  constantBindings,
+  docStringWithConstantsWritten,
+} from "@/typeChecker/docStringConstants.js";
+import type { ValueArgBindings } from "@/typeChecker/valueParamSubstitution.js";
 import type { InterruptEffect } from "@/symbolTable.js";
 import type { Capability } from "@/host/host.js";
 import { heading, codeFence, bold, markdownTable, section } from "@/utils/markdown.js";
@@ -488,10 +493,13 @@ function generateDocForFile(
   const constantSection = generateConstantSection(constants, ctx);
   if (constantSection) sections.push(constantSection);
 
+  // A docstring shows a constant's text, as the tool description does.
+  const docStringConstants = constantBindings(program.nodes);
   const functions = Object.values(info.functionDefinitions);
   const functionSection = generateFunctionSection(
     functions,
     ctx,
+    docStringConstants,
     interruptEffectsByFunction,
     capabilitiesByFunction,
   );
@@ -500,6 +508,7 @@ function generateDocForFile(
   const nodeSection = generateNodeSection(
     info.graphNodes,
     ctx,
+    docStringConstants,
     interruptEffectsByFunction,
     capabilitiesByFunction,
   );
@@ -606,8 +615,11 @@ function generateParamTable(
 function formatCallableDocumentation(
   callable: FunctionDefinition | GraphNodeDefinition,
   ctx: DocContext,
+  docStringConstants: ValueArgBindings,
 ): string {
-  const description = callable.docString ? docStringText(callable.docString) : "";
+  const description = callable.docString
+    ? docStringText(docStringWithConstantsWritten(callable.docString, docStringConstants))
+    : "";
   // Only remove entries represented in the table; keep misspelled or
   // otherwise unmatched parameter names visible to the author.
   const prose = stripBoundParams(
@@ -783,6 +795,7 @@ function formatNeeds(capabilities: Capability[] | undefined): string | null {
 function generateFunctionSection(
   fns: FunctionDefinition[],
   ctx: DocContext,
+  docStringConstants: ValueArgBindings,
   interruptEffectsByFunction: Record<string, InterruptEffect[]>,
   capabilitiesByFunction: Record<string, Capability[]>,
 ): string | null {
@@ -795,7 +808,7 @@ function generateFunctionSection(
     return section(
       heading(3, declaredName(fn.functionName)),
       codeFence([...generator.decoratorLines(fn), sig].join("\n")),
-      formatCallableDocumentation(fn, ctx),
+      formatCallableDocumentation(fn, ctx, docStringConstants),
       fn.returnType ? `${bold("Returns:")} ${formatTypeLinked(fn.returnType, ctx)}` : null,
       formatThrows(interruptEffectsByFunction[declaredName(fn.functionName)]),
       formatNeeds(capabilitiesByFunction[declaredName(fn.functionName)]),
@@ -808,6 +821,7 @@ function generateFunctionSection(
 function generateNodeSection(
   nodes: GraphNodeDefinition[],
   ctx: DocContext,
+  docStringConstants: ValueArgBindings,
   interruptEffectsByFunction: Record<string, InterruptEffect[]>,
   capabilitiesByFunction: Record<string, Capability[]>,
 ): string | null {
@@ -820,7 +834,7 @@ function generateNodeSection(
     return section(
       heading(3, declaredName(node.nodeName)),
       codeFence(sig),
-      formatCallableDocumentation(node, ctx),
+      formatCallableDocumentation(node, ctx, docStringConstants),
       node.returnType ? `${bold("Returns:")} ${formatTypeLinked(node.returnType, ctx)}` : null,
       formatThrows(interruptEffectsByFunction[declaredName(node.nodeName)]),
       formatNeeds(capabilitiesByFunction[declaredName(node.nodeName)]),

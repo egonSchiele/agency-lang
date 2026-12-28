@@ -260,6 +260,7 @@ runner.halt(__stack.locals.results)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -403,6 +404,7 @@ await runner.step(0, __run, async (runner, __run) => {
 runner.halt(__bstack.args.x * 2)
 return;
   });
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } catch (__blockError) {
 // An abort stopped this block. Like a function, the block returns an
@@ -448,6 +450,7 @@ runner.halt({
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(4, __run, async (__run) => {
 await callHook(__run, {

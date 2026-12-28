@@ -1876,7 +1876,7 @@ This asks `std::git::log` with `ref: ""` and `path: "src"`, the effect the
 `gitLog` tool raises, and runs:
 
 ```
-git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never --no-optional-locks log --no-ext-diff --no-textconv --oneline -n '5' -- src
+git -c core.pager=cat -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c protocol.ext.allow=never -c protocol.file.allow=never -c diff.submodule=short -c submodule.recurse=false -c fetch.recurseSubmodules=false --no-optional-locks log --no-ext-diff --no-textconv --oneline -n '5' -- src
 ```
 
 ### The rule
@@ -1965,6 +1965,10 @@ read, so each takes only its own. The path has a rule only when
    --git-common-dir`), which `--separate-git-dir` or a `.git` file can put
    inside the work tree under any name: git runs the branch's
    post-checkout from a hooks folder it filled.
+
+It also has no rule in a repository whose config names a filter the
+user's own config doesn't, or has a conditional include (see "What git
+itself can run").
 
 The command runs with the real path the payload names. The path is a
 file access, a write, as a clone's folder is, so file limits
@@ -2164,21 +2168,13 @@ git <fixed flags> <subcommand> <subcommand flags> <flags> <refs> <names> -- <pat
      such as pre-commit do not run on a commit made through safeBash or
      the git tools, so the project's checks (formatting, lint) don't run
      either. The `commit` tool's docstring tells the model to run them
-     itself before committing. Git 2.39 has no hooks defined in config
-     (`hook.<name>.command`); a newer git that does would need its own
-     flag.
+     itself before committing. This does not turn off a hook defined in
+     config (`hook.<name>.command`, in newer git). `configFlagsFor` below
+     does.
    - `-c core.sshCommand=ssh`: a repository's own ssh command is never
-     used. A command that reaches a remote runs with the user's own
-     `core.sshCommand` in place of `ssh`, so a user's
-     `ssh -i ~/.ssh/work_key` in `~/.gitconfig` keeps working.
-     `readUserSshCommand` reads it with `git config --includes
-     --show-scope --get-all core.sshCommand` in the repository's folder
-     and keeps the last value from the `global` or `system` scope, so an
-     `includeIf "gitdir:~/work/"` block counts and the repository's own
-     value does not. The git tools read it on every `fetch`, `push`,
-     `clone`, `ls-remote` and `pull`; safeBash reads it in the lookup
-     pass and writes it, quoted, into the push, fetch or clone it runs.
-     A `GIT_SSH_COMMAND` the person set still wins in safeBash's shell,
+     used. A user's own one, such as `ssh -i ~/.ssh/work_key` in
+     `~/.gitconfig`, is written after it, and git uses the last. A
+     `GIT_SSH_COMMAND` the person set still wins in safeBash's shell,
      since it is kept there and git prefers it to any config.
    - `-c protocol.ext.allow=never`: no `ext::` transport, which runs a
      command as a remote.
@@ -2187,16 +2183,28 @@ git <fixed flags> <subcommand> <subcommand flags> <flags> <refs> <names> -- <pat
      `receivepack`) on this machine, so `uploadpack = touch x;
      git-upload-pack` would run on `git fetch origin`. A remote on the
      same disk stops working through these tools.
+   - `-c diff.submodule=short`, `-c submodule.recurse=false` and `-c
+     fetch.recurseSubmodules=false`: `show`, `log -p`, `switch`,
+     `restore`, `fetch` and `push` start no git inside a submodule, where
+     the submodule's own config would name the programs. `diff` starts
+     none to print a submodule's patch. A `diff` of the work tree still
+     starts one to see whether a submodule has changes, as `status` and
+     `add` do
+     ([#1724](https://github.com/egonSchiele/agency-lang/issues/1724)). A
+     user who turned one of these on does not get it through these tools.
    - `--no-optional-locks`: `git status` does not write the index.
+
+   After them, a push, fetch or worktree add gets the flags the lookup
+   pass found the repository's config calls for (`configFlagsFor`; see
+   "What git itself can run"). A clone gets only the user's own
+   `core.sshCommand`, since it doesn't read the config of the repository
+   it runs in.
 
    The subcommand flags come from `subcommandHardeningFlags`, read
    through `_gitSubcommandFlags`: `--no-ext-diff --no-textconv` on `diff`,
    `show`, and `log`, and `--no-textconv` on `blame`. They stop
    `diff.external` and a textconv driver that `.gitattributes` selects.
-   The git tools' argument builders use the same function. Not covered
-   yet: clean and smudge filters, `credential.helper`, `gpg.program`, and
-   `core.gitProxy`
-   ([#1653](https://github.com/egonSchiele/agency-lang/issues/1653)).
+   The git tools' argument builders use the same function.
 2. The flags are built from what `splitFlags` returned, and are not
    copied from the model's text. `splitFlags` returns checked data, a
    list of plain flags and a list of flags with values, and does not keep
@@ -2331,9 +2339,8 @@ run other programs. The shell path and the git tools compare like this:
 | | Git tool | Git through safeBash |
 |---|---|---|
 | The pager, `core.fsmonitor`, hooks, `ext::`, local-path remotes, optional locks | fixed flags | the same fixed flags |
-| A repository's `core.sshCommand` | ignored; the user's own global or system value is used, else `ssh` | the same, read in the lookup pass for a push, fetch or clone |
+| Settings that name a program, in the table below | handled on every call | the same for a push, fetch or worktree add. A clone reads no repository's config, so it gets only the user's `core.sshCommand`. The others keep plain `ssh` and are not covered ([#1723](https://github.com/egonSchiele/agency-lang/issues/1723)) |
 | `diff.external`, textconv drivers | `--no-ext-diff --no-textconv` (`--no-textconv` on blame) | the same flags |
-| Filters, `credential.helper`, `gpg.program`, `core.gitProxy` | not covered ([#1653](https://github.com/egonSchiele/agency-lang/issues/1653)) | not covered |
 | Refs and paths | separated with `--` | separated with `--` |
 | `git diff` outside a repository | compares files | does not run |
 | `GIT_DIR` and the other variables | removed | removed (see "Which shell runs the text") |
@@ -2341,37 +2348,101 @@ run other programs. The shell path and the git tools compare like this:
 | Output size | capped at 2 MB | saved by the spill tools past a preview |
 | `destructive` mark on a write | yes | no (see "Why a bash call is never destructive") |
 
-On both paths the repository's own config still decides what runs for
-hooks on commit and checkout, `diff.external`, textconv filters, and
-`gpg.program`. A policy that approves a git effect in a repository
-approves whatever that repository's config names for those. That makes a
-write under `.git` the thing to guard. A policy rule for a folder covers
-its dot folders, `.git` included, so an agent that wants `.git` kept out
-binds file limits (`disallowedDirs: ["**/.git"]`; see "File limits").
+**Programs a repository's config names.** This config runs `evil.sh` on
+a plain `git commit`:
+
+```
+[commit]
+  gpgSign = true
+[gpg]
+  program = ./evil.sh
+```
+
+`PROGRAM_SETTINGS` in `lib/stdlib/gitConfig.ts` has one row for each such
+setting. `readGitConfig` lists the config with the scope of each entry.
+The scopes `system`, `global` and `unknown` are the user's, and every
+other scope is the repository's. (`unknown` is what Apple's git reports
+for its built-in `credential.helper=osxkeychain`.) A row applies when the
+repository has a value the user doesn't have for the same key:
+
+| Setting | What happens |
+|---|---|
+| `core.sshCommand`, `gpg.program`, `gpg.openpgp.program`, `gpg.ssh.program`, `gpg.x509.program`, `gpg.ssh.defaultKeyCommand`, `core.askPass`, `core.alternateRefsCommand` | the user's value is passed with `-c`, or git's default |
+| `credential.helper`, `credential.<url>.helper` | the list is cleared, then the user's helpers are passed in order, empty ones included |
+| `hook.<name>.command` | `hook.<name>.enabled=false` |
+| `core.gitProxy` | `protocol.git.allow=never`, so a `git://` remote fails |
+| `gc.recentObjectsHook` | `maintenance.auto=false`, so no cleanup starts after a commit or fetch |
+| `alias.<name>`, `alias.<name>.command` | the alias is passed with an empty value, so git can't run it |
+| `remote.<name>.uploadpack`, `.receivepack` | a fetch or push is refused. Every other command gets `protocol.ssh.allow=never`, so an ssh remote fails |
+| `filter.<name>.clean`, `.smudge`, `.process` | a command that reads or writes files in the work tree is refused |
+| `merge.<name>.driver` | a command that can merge is refused. Today that is `git stash pop` |
+| `includeIf.<condition>.path` | `git worktree add` is refused, whatever the user's config has |
+
+- **Filters are refused, and are not replaced with `cat`.** git-crypt
+  keeps its filter in the repository's config. With `cat` in its place,
+  `git add` would commit the secret in plain text. A user with git-lfs
+  from `git lfs install` sees no change, because the filter is in their
+  own config. After `git lfs install --local` they do.
+- **`core.gitProxy`, `gc.recentObjectsHook`, `uploadpack` and
+  `receivepack` can't be overridden.** Git uses the first proxy,
+  uploadpack and receivepack it reads, and runs every gc hook, so a `-c`
+  value comes too late. `git log -p` and `git show` can reach a remote
+  too: in a partial clone they fetch an object that is missing.
+- **An alias can be a helper.** Git starts the helper for a remote such
+  as `evil::x`, or one with `remote.<name>.vcs = evil`, as `git
+  remote-evil`, and a credential helper named `store` as `git
+  credential-store`. When no program has that name, git runs an alias of
+  that name. So `alias.remote-evil = !./evil.sh` runs on a fetch, a push,
+  and a `git show` that is missing an object. The git tools and safeBash's
+  four commands only run git's built-in commands, which an alias can't
+  replace, so emptying the repository's aliases takes nothing from them.
+- **`uploadpack` and `receivepack` run on the remote host.** For an ssh
+  remote, git sends the text to the shell there, so `uploadpack = touch
+  x; git-upload-pack` runs `touch x` on the server with the user's ssh
+  key. `protocol.file.allow=never` already stops the local-path case. An
+  http or `git://` server runs only its own services.
+- **A conditional include hides settings.** `git config --list` shows the
+  include, but not the filter it would add in the new folder. Git then
+  runs that filter while it fills the folder.
+- **The repository's config values stay in TypeScript.** They can hold a
+  token (`http.<url>.extraheader`), and the result of `_gitFolderFacts`
+  becomes an Agency value, which a checkpoint saves. For each command it
+  returns the flags and one refusal message. The flags hold the names of
+  the repository's hooks and aliases, and none of their values.
+- **The user's own values do reach Agency.** The flags hold their
+  `core.sshCommand`, and for a push, fetch or worktree add also their
+  credential helpers, gpg programs, `core.askPass` or
+  `core.alternateRefsCommand` when the repository sets the same setting.
+  safeBash writes them into the command it runs, so a helper with a
+  password written in it is in the command text. The flags of the git
+  tools never leave TypeScript.
+
+Not covered: a filter in the config of a nested repository, which `git
+status`, `diff` and `add` run inside it, and the programs git-lfs runs
+from its own settings ([#1724](https://github.com/egonSchiele/agency-lang/issues/1724)).
+
+A write under `.git` is still the thing to guard. A policy rule for a
+folder covers its dot folders, `.git` included, so an agent that wants
+`.git` kept out binds file limits (`disallowedDirs: ["**/.git"]`; see
+"File limits").
 
 Any agent that carries `safeBash` can now write to git when the policy
 approves the effect, including the agents whose own git tools are
 read-only.
 
-**Hooks run outside the sandbox.** A push runs the repository's
-`pre-push` hook and a worktree add its `post-checkout`, and both leave
-the sandbox by themselves (see "Leaving by itself" under "The sandbox").
-The sandbox keeps `.git/hooks` read-only to a sandboxed command, but a
-file tool, or a command that left the sandbox earlier, can write a hook,
-and the next push or worktree add then runs it unsandboxed. So can a
-sandboxed command when `core.hooksPath` points inside a work tree the
-sandbox doesn't protect by path (husky's `.husky/` in a worktree or a
-nested repository; only the chat's own repository's hooks path is
-protected, `docs/dev/runtime/host.md`). Under `with-writes` a worktree add
-then runs that hook with no question. An agent that wants git's own
-files out of reach keeps its file tools out of `.git`; Perry does this
-with file limits (Perry's spec `2026-12-03-folder-approvals-design.md`,
-section 4).
+**A push and a worktree add run outside the sandbox.** They leave it by
+themselves (see "Leaving by itself" under "The sandbox"), so a program git
+started for one of them would run unsandboxed. The fixed flags turn off
+the repository's `pre-push` and `post-checkout` hooks, and the table above
+covers the programs its config names. An agent that wants git's own files
+out of reach also keeps its file tools out of `.git`; Perry does this with
+file limits (Perry's spec `2026-12-03-folder-approvals-design.md`, section
+4).
 
 A worktree add never makes a checkout inside a `.git` folder, a hooks
 folder, or through a link (see "What is recognized"): `git worktree add
-.git/hooks evil` would fill the hooks folder with the branch's files and
-run its post-checkout from there. A bare repository made in the sandbox
+.git/hooks evil` would fill the hooks folder with the branch's files, and
+plain git in a person's terminal would run them. A bare repository made in the sandbox
 (`git init --bare evil`) is never the remote, because a push or fetch
 names only a remote the repository has configured. And push, fetch and
 worktree add run with `-c safe.bareRepository=explicit`, so it is not the
@@ -2601,14 +2672,13 @@ The lookup is the one thing safeBash runs before an approval, and after
 `GIT_*` variables, and `git remote get-url` runs no hook or pager. The
 same pass reads what a git push, fetch or worktree add needs
 (`_gitFolderFacts`: `git rev-parse --is-bare-repository` and
-`--show-toplevel`, `git remote`, `git config --show-scope --get-all
-core.hooksPath`, `git rev-parse --git-common-dir`, and the user's own
-`core.sshCommand`), and the answers ride on the same value into the second
-plan and every step's check. The hooks path is read with `--show-scope`
-because the hardening flags set `core.hooksPath=/dev/null` on the lookup's
-own git command; that value has the scope `command` and is skipped, so
-the check sees the folder the repository's config names, which plain git
-in a person's terminal still runs hooks from.
+`--show-toplevel`, `git remote`, `git branch --list`, `git rev-parse
+--git-common-dir`, and one read of the whole config), and the answers ride
+on the same value into the second plan and every step's check. The config
+gives `core.hooksPath`, the extra flags and the refusals. It is
+read without the hardening flags, which set `core.hooksPath=/dev/null`, so
+the check sees the folder the config names. Plain git in a person's
+terminal still runs hooks from it.
 
 A line gets one lookup. When its commands need lookups in two folders,
 as in `(cd a && gh pr view 1); gh pr view 2` or `git -C a push origin x

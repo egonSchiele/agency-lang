@@ -836,8 +836,9 @@ export async function _runGuarded(ids: string[], block: unknown): Promise<Result
     // fire, flip a computed success into a failure. The guards are
     // popped at the very next step. A hold is never serialized, so a
     // checkpoint taken during the _popGuard step resumes with the guards
-    // free. The window then reopens for that one replayed step, which
-    // can re-ask; harmless, and not worth a serialized flag.
+    // free. Only a pause request or a debugger stop can take one there. If
+    // the guard is over its limit, that one replayed step asks about work
+    // that is already done, and a rejection leaves the node as an abort.
     stack.holdGuards(ids);
   }
 }

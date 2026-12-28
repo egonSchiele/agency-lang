@@ -61,7 +61,7 @@ export default [
       const calls = record.metrics.llmCalls;
       return scalar(1 - Math.min(calls, 30) / 30, `${calls} LLM calls`);
     },
-    { name: "llm-calls", weight: 0.1 },
+    { name: "llm-calls", weight: 0.1, needsAgentStatelog: true },
   ),
 
   grader(
@@ -77,6 +77,6 @@ export default [
       const cost = record.metrics.costUsdTotal;
       return scalar(1 - Math.min(cost, 2.5) / 2.5, `$${cost.toFixed(2)}`);
     },
-    { name: "cost-usd", weight: 0.1 },
+    { name: "cost-usd", weight: 0.1, needsAgentStatelog: true },
   ),
 ];

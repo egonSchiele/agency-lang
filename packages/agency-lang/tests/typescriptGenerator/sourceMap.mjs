@@ -249,6 +249,7 @@ runner.halt(__stack.locals.result)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -387,6 +388,7 @@ __stack.locals.z = item;
           });
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(4, __run, async (__run) => {
 await callHook(__run, {

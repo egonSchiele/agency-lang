@@ -3,7 +3,7 @@
     {
       "nodeName": "main",
       "description": "Checkpoint with match block restores and re-enters correct branch",
-      "input": "\"go\"",
+      "args": { "action": "go" },
       "expectedOutput": "\"before,go,before,go,\"",
       "evaluationCriteria": [
         {

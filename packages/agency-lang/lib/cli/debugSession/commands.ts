@@ -5,6 +5,7 @@
 // readers are pure functions of the checkpoint the visit was shown
 // (`readers.ts`), and a moving verb answers the pending request and
 // prints `where` at the stop that follows.
+import { taggedValueText } from "@/runtime/revivers/index.js";
 import { editsFor, listEdits, listingText, viewOf, type EditRequest } from "./editVerb.js";
 import type { AttachRecord } from "@/debugger/attach/registry.js";
 import { checkpointFromWire } from "@/debugger/attach/serveIO.js";
@@ -173,7 +174,7 @@ function read(
 }
 
 function cut(value: unknown, limit = 400): string {
-  const text = JSON.stringify(value) ?? String(value);
+  const text = taggedValueText(value);
   return text.length > limit ? `${text.slice(0, limit)}… (${text.length} characters)` : text;
 }
 

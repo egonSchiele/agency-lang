@@ -1,0 +1,7 @@
+{
+  "paused": false,
+  "finalData": [
+    "the validator 'askFirst' raised an interrupt that no handler answered, and a validator cannot pause. Raise the interrupt in the code that has the value, before the check.",
+    1
+  ]
+}

@@ -3,7 +3,7 @@
     {
       "nodeName": "forInIf",
       "description": "A for loop inside an if asks in every round and keeps each answer",
-      "input": "true",
+      "args": { "yes": true },
       "expectedOutput": "[\"answer a\",\"answer b\",\"answer c\"]",
       "evaluationCriteria": [
         {
@@ -31,7 +31,7 @@
     {
       "nodeName": "whileInIf",
       "description": "A while loop inside an if asks in every round and keeps each answer",
-      "input": "true",
+      "args": { "yes": true },
       "expectedOutput": "[\"answer 0\",\"answer 1\",\"answer 2\"]",
       "evaluationCriteria": [
         {

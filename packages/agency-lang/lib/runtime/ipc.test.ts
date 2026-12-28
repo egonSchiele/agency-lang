@@ -40,6 +40,7 @@ import {
   type ParentSettings,
 } from "./parentSettings.js";
 import type { HandlerChainOutcome, InterruptSource } from "./interrupts.js";
+import { countCalls, countRootCalls, nextCall } from "./state/calledFrom.js";
 import { State, StateStack } from "./state/stateStack.js";
 import { InvocationUsageMeter } from "./invocationUsage.js";
 import { AgencyAbort, AgencyCancelledError } from "./errors.js";
@@ -1221,6 +1222,12 @@ describe("resolveNodeCallArgs", () => {
     expect(result).toMatchObject({ error: expect.stringContaining("mutually exclusive") });
   });
 
+  it("without a task, refuses an argument the node does not have", () => {
+    expect(resolveNodeCallArgs({ node: "main", args: { typo: 1 } }, ["n"])).toEqual({
+      error: 'Node "main" has no parameter "typo". Its parameters are: n.',
+    });
+  });
+
   it("without a task, maps named args positionally as before", () => {
     expect(resolveNodeCallArgs({ node: "main", args: { b: 2, a: 1 } }, ["a", "b"])).toEqual({
       args: [1, 2],
@@ -1643,8 +1650,9 @@ describe("replyToChild", () => {
   const reply = async (overrides: { cannotPause: boolean }): Promise<HandlerChainOutcome> => {
     const ctx = await propagatingContext().createExecutionContext({ runId: "run-1" });
     ctx.cannotPause = overrides.cannotPause;
+    const branchRun = { ctx, stack: new StateStack(), calls: countRootCalls() } as Run;
     return replyToChild({
-      session: { source: undefined, branchRun: { ctx } as Run },
+      session: { source: undefined, branchRun },
       effect: "std::write",
       outcome: { kind: "noResponse" },
     });
@@ -1659,6 +1667,21 @@ describe("replyToChild", () => {
   it("rejects it in a run that cannot pause", async () => {
     const told = await reply({ cannotPause: true });
     expect(told.kind).toBe("rejected");
+  });
+
+  it("rejects it when an earlier call of the asking step has finished", async () => {
+    const ctx = await propagatingContext().createExecutionContext({ runId: "run-1" });
+    const stack = new StateStack();
+    const step = countCalls(stack.getNewState(), "1");
+    stack.release(stack.getNewState(nextCall(step)));
+    const asking = stack.getNewState(nextCall(step));
+    const branchRun = { ctx, stack, calls: countCalls(asking, "0") } as Run;
+    const told = replyToChild({
+      session: { source: undefined, branchRun },
+      effect: "std::write",
+      outcome: { kind: "noResponse" },
+    });
+    expect(told).toEqual({ kind: "rejected", value: expect.stringContaining("before it") });
   });
 
   it("a hostConfig turns the setting on for one run", async () => {

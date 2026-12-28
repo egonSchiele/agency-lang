@@ -1,0 +1,189 @@
+import { compile, run } from "std::agency"
+import { now } from "std::date"
+
+import { grantAndRecord } from "./helpers.mjs"
+
+// A guard's trip, answered or found after the run paused and resumed. The
+// resume runs the node again from its first step, and the guard's trip must
+// wait until the resume is back in the frame that paused (issue #1694).
+//
+// Every loop here runs far longer than its guard allows and ends by itself,
+// so a broken guard fails the test and does not hang it.
+
+def spin(ms: number): number {
+  const started = now()
+  let rounds = 0
+  while (now() - started < ms) {
+    rounds += 1
+  }
+  return rounds
+}
+
+def writeReport(): string {
+  saveDraft("the first half")
+  spin(5000)
+  return "the whole report"
+}
+
+def publish(): string {
+  interrupt("publish the report?")
+  return "published"
+}
+
+def describe(report: Result): string {
+  if (isFailure(report)) {
+    return "stopped: ${report.data.type}"
+  }
+  return report.value
+}
+
+// The person's rejection gives the block its saved draft. The draft is on
+// writeReport's frame, so this also fails if the rejection is applied in an
+// outer frame.
+node withDraft(): string {
+  const report = guard(time: 300ms, label: "report") {
+    return writeReport()
+  }
+  return describe(report)
+}
+
+node withoutDraft(): string {
+  const report = guard(time: 300ms, label: "report") {
+    spin(5000)
+    return "finished"
+  }
+  return describe(report)
+}
+
+// Each branch of a fork replays on its own stack.
+node inBranches(): string[] {
+  return fork(["left", "right"]) as name {
+    const report = guard(time: 300ms, label: name) {
+      return writeReport()
+    }
+    return "${name}: ${describe(report)}"
+  }
+}
+
+const asked = []
+
+// The run pauses at publish(). The test then puts the saved guard over its
+// limit, so the trip is found on the resume. The handler around the guard
+// must be asked about it, and not the person.
+node handlerIsAsked() {
+  handle {
+    const report = guard(time: 60s, label: "report") {
+      return publish()
+    }
+    return { report: describe(report), asked: asked }
+  } with (e) {
+    if (e.effect == "std::guard") {
+      asked.push(e.data.label)
+      return reject()
+    }
+    return pass()
+  }
+}
+
+// The run pauses at publish(). The test then puts both this guard and the
+// run's own --max-time limit over their limits. The run's limit must end the
+// run at the resume's first step, before the resume looks for this guard's
+// trip. The handler would grant any guard more time, so it must be asked
+// about neither trip. It is a TypeScript function because an Agency one could
+// be stopped by the run's limit before it recorded anything.
+node rootLimitAtResume(): string {
+  handle {
+    const report = guard(time: 60s, label: "report") {
+      return publish()
+    }
+    return describe(report)
+  } with grantAndRecord
+}
+
+// The run pauses in the last round of a loop inside the guard. `round` is
+// already 2, so only going back into the paused round reaches publish()
+// again. The test puts the guard over its limit at that pause, and the
+// handler around the guard must be asked.
+node loopInGuard() {
+  handle {
+    const report = guard(time: 60s, label: "report") {
+      let round = 0
+      while (round < 2) {
+        round += 1
+        publish()
+      }
+      return "finished"
+    }
+    return { report: describe(report), asked: asked }
+  } with (e) {
+    if (e.effect == "std::guard") {
+      asked.push(e.data.label)
+      return reject()
+    }
+    return pass()
+  }
+}
+
+// The same, with the guard and its handler inside the loop's last round.
+// The handler is registered again only when the resume goes back into that
+// round.
+node handlerInLastRound() {
+  let round = 0
+  let reports = []
+  while (round < 2) {
+    round += 1
+    handle {
+      const report = guard(time: 60s, label: "round ${round}") {
+        return publish()
+      }
+      reports.push(describe(report))
+    } with (e) {
+      if (e.effect == "std::guard") {
+        asked.push(e.data.label)
+        return reject()
+      }
+      return pass()
+    }
+  }
+  return { reports: reports, asked: asked }
+}
+
+// The guard is in a program that run() starts as a child. Nothing answers
+// its trip, so the parent pauses, and the person's rejection goes back to
+// the child. The child's guard block must get its failure there.
+node inChild(): string {
+  const source = """
+import { now } from "std::date"
+
+node main() {
+  const report = guard(time: 300ms, label: "child") {
+    const started = now()
+    let rounds = 0
+    while (now() - started < 5000) {
+      rounds += 1
+    }
+    return "finished"
+  }
+  if (isFailure(report)) {
+    return "stopped: " + report.data.type
+  }
+  return report.value
+}
+"""
+  const compiled = compile(source)
+  if (isFailure(compiled)) {
+    return "compile failed: ${compiled.error}"
+  }
+  handle {
+    const result = run(compiled: compiled.value, node: "main")
+    if (isFailure(result)) {
+      return "run failed: ${result.error}"
+    }
+    return result.value.data
+  } with (e) {
+    if (e.effect == "std::run") {
+      return approve()
+    }
+    return pass()
+  }
+}

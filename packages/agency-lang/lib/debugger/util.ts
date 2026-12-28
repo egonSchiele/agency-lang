@@ -1,4 +1,5 @@
 import type { FunctionParameter } from "../types.js";
+import { taggedValueText } from "../runtime/revivers/index.js";
 import type { UiCommand } from "./types.js";
 
 export function formatValue(value: unknown): string {
@@ -7,9 +8,8 @@ export function formatValue(value: unknown): string {
   if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "object") {
     try {
-      const s = JSON.stringify(value);
-      if (s.length > 60) return s.slice(0, 57) + "...";
-      return s;
+      const text = taggedValueText(value);
+      return text.length > 60 ? text.slice(0, 57) + "..." : text;
     } catch {
       return "[object]";
     }

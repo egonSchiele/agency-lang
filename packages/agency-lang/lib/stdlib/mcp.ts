@@ -3,7 +3,7 @@ import { currentHost } from "../runtime/currentHost.js";
 import { isPlainObject } from "../utils/isPlainObject.js";
 import * as mcpBridge from "./mcpBridge.mjs";
 import { isMcpAvailable, exposeResolvedMcpPath } from "./mcpResolver.js";
-import { gate } from "./mcpGate.js";
+import { callToolWithInterrupt } from "./mcpCallInterrupt.js";
 import { packageProblem, MCP_NOT_INSTALLED, MCP_VERSION_UNREADABLE } from "./mcpVersion.js";
 import { leafCancel } from "./abortable.js";
 import { currentRun } from "../runtime/asyncContext.js";
@@ -93,8 +93,8 @@ export async function _loadMcpToolsForServer(
     return [];
   }
   const { tools, callTool } = res.value;
-  const gated = gate(callTool);
-  return tools.map((tool) => mcpToolToAgencyFunction(tool, gated));
+  const raisingCall = callToolWithInterrupt(callTool);
+  return tools.map((tool) => mcpToolToAgencyFunction(tool, raisingCall));
 }
 
 /** Load every configured server and report per-server status. Returns flat
@@ -236,8 +236,8 @@ function failedState(name: string, message: string): McpServerState {
   return { name, status: "failed", message, tools: [] };
 }
 
-/** A package state as an Agency value. A connected server's tools are gated,
- *  so each call raises `mcp::call`. */
+/** A package state as an Agency value. Each call to a connected server's
+ *  tools raises `mcp::call`. */
 async function toServerState(
   name: string,
   state: mcpBridge.BridgeServerState,
@@ -248,8 +248,8 @@ async function toServerState(
   if (state.status === "needsLogin") {
     return { name, status: "needsLogin", message: "", tools: [] };
   }
-  const gated = gate(state.callTool);
-  const tools = state.tools.map((tool) => mcpToolToAgencyFunction(tool, gated));
+  const raisingCall = callToolWithInterrupt(state.callTool);
+  const tools = state.tools.map((tool) => mcpToolToAgencyFunction(tool, raisingCall));
   return { name, status: "connected", message: "", tools };
 }
 

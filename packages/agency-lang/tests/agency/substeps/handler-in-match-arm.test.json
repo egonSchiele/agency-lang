@@ -18,14 +18,14 @@
     {
       "nodeName": "skippedOnEarlyReturn",
       "description": "A mid-arm return inside an if yields the match before the handle statement is reached, so the handler never registers and never fires",
-      "input": "true",
+      "args": { "early": true },
       "expectedOutput": "[\"early\",[]]",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
       "nodeName": "skippedOnEarlyReturn",
       "description": "Control: when the early-return branch is not taken, the handle statement IS reached and the handler fires normally",
-      "input": "false",
+      "args": { "early": false },
       "expectedOutput": "[\"late\",[\"handler-fired\",\"handler-body\"]]",
       "evaluationCriteria": [{ "type": "exact" }]
     }

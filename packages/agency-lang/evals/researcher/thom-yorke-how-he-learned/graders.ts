@@ -118,7 +118,7 @@ const noRepeatedRetrieval = grader(
       `${repeats.length} repeated retrieval calls${lines ? `\n${lines}` : ""}`,
     );
   },
-  { name: "no-repeated-retrieval", weight: NO_REPEAT_WEIGHT },
+  { name: "no-repeated-retrieval", weight: NO_REPEAT_WEIGHT, needsAgentStatelog: true },
 );
 
 export default [...buildGraders(specs), noRepeatedRetrieval, citationsResolve()];

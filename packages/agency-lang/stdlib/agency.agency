@@ -259,7 +259,7 @@ export def run(
 
   @param compiled - The complete value returned by compile, including its captured code.
   @param node - The exported entry node to execute.
-  @param args - Named arguments for the entry node.
+  @param args - Named arguments for the entry node. A name it does not take is an error.
   @param wallClock - The execution time limit in milliseconds, up to one hour, or null for the default.
   @param memory - The V8 heap limit in bytes, up to 4gb, or null for the default.
   @param ipcPayload - The limit per IPC message in bytes, up to 1gb, or null for the default.
@@ -503,7 +503,7 @@ export def runFile(
   @param dir - The directory containing the file and confining its local imports.
   @param filename - A relative Agency filename that stays inside dir.
   @param node - The exported entry node to execute.
-  @param args - Named arguments for the entry node.
+  @param args - Named arguments for the entry node. A name it does not take is an error.
   @param wallClock - The execution time limit in milliseconds, up to one hour.
   @param memory - The V8 heap limit in bytes, up to 4gb.
   @param ipcPayload - The limit per IPC message in bytes, up to 1gb.
@@ -979,7 +979,7 @@ export def runCode(
   failure without running anything; fix the source and call again.
 
   @param node - The exported entry node to execute.
-  @param args - Named arguments for the entry node.
+  @param args - Named arguments for the entry node. A name it does not take is an error.
   @param wallClock - A positive execution time limit in milliseconds, up to one hour.
   @param memory - A positive V8 heap limit in bytes, up to 4gb.
   @param ipcPayload - A positive byte limit per IPC message, up to 1gb.

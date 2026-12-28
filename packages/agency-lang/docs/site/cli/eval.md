@@ -86,6 +86,8 @@ Options:
 - `--test <pattern>`, `--tags <tags>`: run a subset of the suite (a glob over test ids, or tests carrying every listed tag). Preview the selection with `agency eval ls`.
 - `-o, --out <dir>`: the run directory. It must not exist yet. Defaults to `runs/<timestamp>-<random suffix>` (or under `eval.runsDir` from `agency.json`), so run directories list in creation order.
 - `-n, --parallel <count>`: run up to this many tests at once. Above 1, per-agent output is replaced by a live status board on stderr with each test's name, state, elapsed time and cost so far. Drill into a live run with `agency eval logs <runDir> -f`.
+- `--agent-cmd '<command with {input}>'`: run a command as the agent instead of an `.agency` file (see [Command agents](#command-agents)).
+- `--no-agent-statelog`: the command is not an Agency program (see [Agents that are not Agency programs](#agents-that-are-not-agency-programs)).
 - `--trials <count>`: run every test this many times, each repetition in its own run directory at `<out>/<test>/<trial>`.
 
 Agent configuration (strict types, tool-loop caps) comes from the `agency.json` beside the agent, not from eval flags.
@@ -134,12 +136,14 @@ from the input's `files` plus the invoking directory's `agency.json`/`.env`
 (so two machines running the same benchmark see the same config); there is
 no agent closure and nothing is compiled.
 
-**Agency CLIs only.** The harness hands the command's process the statelog
+**The command writes a statelog.** The harness hands the command's process the statelog
 path via `AGENCY_CONFIG_OVERRIDES` and a shared trace id via
 `AGENCY_TRACE_ID` — every compiled Agency process honors both, so the
 agent's own execution record (tool calls, cost, interrupts, its whole
 process tree) becomes the eval record, and grading/judging work unchanged.
-A non-Agency command writes no statelog and the run fails saying so.
+Any other program writes no statelog, and the run fails saying so. Pass
+`--no-agent-statelog` to run one (see
+[Agents that are not Agency programs](#agents-that-are-not-agency-programs)).
 
 Rules that follow from the mechanism:
 
@@ -158,6 +162,14 @@ Rules that follow from the mechanism:
 - **Keep credentials in the environment, never in the command.** The
   command string is recorded verbatim in the run directory's annotations;
   the child inherits your environment, so API keys need no argv.
+- **Write `--` before `{input}` when the command supports it.** The input
+  stays one argument, but a program can still read an argument that starts
+  with `-` as one of its options. `node {input}` with the input `--version`
+  prints Node's version. `eval run` warns when a test's input starts with `-`
+  and there is no `--` before it.
+- **What the command leaves running is stopped.** When the command exits, or
+  hits the time limit, the harness kills everything in its process group. A
+  process that moved to its own group can outlive the run.
 - **Limits:** the wall clock applies (enforced by the harness); memory is
   capped via `NODE_OPTIONS --max-old-space-size` (V8 heap of Node
   processes — weaker than the file-target sandbox). `eval.limits.memoryMb`
@@ -166,6 +178,96 @@ Rules that follow from the mechanism:
   Output is drained and capped for display but never fails the run.
 - `eval optimize` does not accept `--agent-cmd`: the optimizer mutates
   agent files, which a command target does not expose.
+
+### Agents that are not Agency programs
+
+Add `--no-agent-statelog` to run an agent such as Claude Code or Codex, or
+any other program:
+
+```bash
+agency eval run \
+  --agent-cmd 'claude -p -- {input}' --no-agent-statelog \
+  --suite my-suite --grade --out ~/eval-runs/claude-1
+```
+
+The harness then writes the run's statelog itself. It records:
+
+- the test's input;
+- the command's stdout, as the output that graders and judges read;
+- how long the command took;
+- the exit code and the end of stderr, when the command fails.
+
+The workdir is stored as usual. `eval grade`, `label`, `runs list`, and
+`--trials` work on the run.
+
+**Cost and LLM calls are unknown.** The harness cannot see the agent's LLM
+calls, tool calls, tokens, or cost. It cannot see the errors the agent logged
+either, such as a failed tool call.
+
+- `runs list` leaves those columns blank. In `runs list --json`, the summary
+  has `usageUnknown: true`. Its `costUsd`, `llmCalls`, and `toolCalls` are 0,
+  and mean nothing.
+- `maxCostUsd` and `maxBatchCostUsd` cannot stop the run. Only the time limit
+  can. Its default of 60 seconds is short for a coding agent, so set
+  `timeoutSec` in the test or `eval.limits.wallClockSec` in `agency.json`.
+- `memoryMb` does not apply either.
+
+**Some graders are refused.** A grader that needs LLM calls, tool calls,
+cost, or the agent's errors stops the run before any test starts, and the
+error names it. These work:
+
+| Grader | Works |
+|---|---|
+| `command`, and Agency test pairs | yes |
+| `goal`, `checklist`, and the match graders | yes, on stdout |
+| `number` with `agentSeconds` | yes |
+| `number` with any other measure, and `count` | no |
+| a function in `graders.ts` | yes, unless it reads one of the unknown fields |
+
+The harness cannot tell what a function reads before it runs. Give such a
+grader `needsAgentStatelog: true`, and the run is refused at the start:
+
+```ts
+grader(({ record }) => record.metrics.costUsdTotal < 0.05, {
+  name: "cheap",
+  needsAgentStatelog: true,
+}),
+```
+
+Without it, reading an unknown field ends the grading of that run with
+nothing recorded. The other runs are still graded. `eval grade` lists the
+runs it could not grade at the end of its report and exits 1. Fix the grader
+and run `eval grade --suite`. A run made with `--no-workdir-snapshot` cannot
+be graded again.
+
+The unknown fields are `record.events`, `record.threads`,
+`record.interrupts`, `record.errors`, `record.incomplete`, and everything in
+`record.metrics` but `promptWaitMs`. To check how the run ended, read `ended`
+and `error` (see [Pass and fail](#pass-and-fail)). Those two are known for
+every run.
+
+**Long output keeps its end.** Graders see about the last 100,000 bytes of
+stdout, after a note saying how much was dropped.
+
+**If you need a shell,** name one and pass the input as an argument:
+
+```bash
+--agent-cmd "sh -c 'mytool -- \"\$1\" 2>/dev/null' _ {input}"
+```
+
+Never put `{input}` inside the script text. There, the test's text would run
+as shell code.
+
+Before you run a suite this way, check three things:
+
+- **Environment.** The command inherits every environment variable you have,
+  provider keys included. The project's `.env` file is not copied into the
+  workdir.
+- **Where the runs go.** The default run directory is inside your project.
+  Some agents read instruction files from parent folders, and `git` commands
+  there act on your repository. Use an `--out` outside the project.
+- **The suite.** A test's `files` can hold settings your agent obeys, such as
+  `.claude/settings.json`. Only run suites you trust.
 
 
 ## Test files and suites
@@ -316,7 +418,7 @@ A test names its module with `"graders"` in its spec, or, in the
 test-directory form, by a `graders.ts` beside its `test.json`. Graders are
 test-side, like `goal` and `expected`: there is no suite-wide module.
 
-A grader function receives `{ output, test, workdir, record, judge }` and returns
+A grader function receives `{ output, test, workdir, record, ended, error, judge }` and returns
 a number from 0 to 1, a boolean, or a full `Grade`. A `Grade` pairs a score with
 the reasoning that is stored next to it, and its score is tagged with its kind:
 
@@ -356,6 +458,18 @@ can say so. Do not use it for a test graded by a judge reading the agent's
 reply, because a judge cannot tell that the reply was cut short. For the same
 reason, a test that sets it must have graders of its own: one with none would
 be graded by the default goal judge, so it is refused when the suite loads.
+
+A grader on such a test can read how the run ended:
+
+```ts
+grader(({ ended, error }) => ended === "timeout" || error.includes("code 3"), {
+  name: "stopped-early",
+}),
+```
+
+`ended` is `"ok"`, `"error"`, `"timeout"`, `"cost-cap"`, or `"killed"`.
+`error` is the harness's message for a run that did not end `"ok"`, with the
+exit code or the limit the run hit. It is `""` for a run that ended `"ok"`.
 
 The field covers the test's own graders only. `eval grade --suite` reads it
 from the suite as it is now, so adding or removing it changes how earlier

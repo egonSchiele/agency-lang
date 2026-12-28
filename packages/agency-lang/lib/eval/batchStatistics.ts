@@ -18,6 +18,8 @@ export type TestStatistics = {
   /** Sample standard deviation / √n; null below two scored trials. */
   standardError: number | null;
   meanCostUsd: number;
+  /** Set when any trial's usage is unknown, which makes `meanCostUsd` too low. */
+  usageUnknown?: true;
   meanDurationMs: number;
 };
 
@@ -31,6 +33,8 @@ export type BatchStatistics = {
   /** Sample standard deviation of the per-trial batch means / √k; null below two trials. */
   standardError: number | null;
   totalCostUsd: number;
+  /** Set when any run's usage is unknown, which makes `totalCostUsd` too low. */
+  usageUnknown?: true;
   totalDurationMs: number;
 };
 
@@ -43,6 +47,8 @@ export type BatchUsage = {
   cachedInputTokens: number;
   cacheCreationInputTokens: number;
   outputTokens: number;
+  /** Set when any run's usage is unknown, which makes these sums too low. */
+  usageUnknown?: true;
   /** The runs' entries summed per (model, reasoning level). */
   models: ModelUsage[];
 };
@@ -63,6 +69,7 @@ export function batchUsage(runs: readonly RunSummary[]): BatchUsage {
     cachedInputTokens: sumOf(runs.map((run) => run.cachedInputTokens)),
     cacheCreationInputTokens: sumOf(runs.map((run) => run.cacheCreationInputTokens)),
     outputTokens: sumOf(runs.map((run) => run.outputTokens)),
+    ...unknownUsage(runs),
     models: sumModelUsage(runs.map((run) => run.models)),
   };
 }
@@ -135,6 +142,7 @@ export function batchStatistics(runs: readonly RunSummary[]): BatchStatistics {
     accuracy: scored.length === 0 ? null : meanOf(scored.map((run) => run.score ?? 0)),
     standardError: standardErrorOf(trialMeans),
     totalCostUsd: sumOf(runs.map((run) => run.costUsd)),
+    ...unknownUsage(runs),
     totalDurationMs: sumOf(runs.map((run) => run.durationMs)),
   };
 }
@@ -213,8 +221,15 @@ function testStatistics(test: TestRuns): TestStatistics {
     mean: scores.length === 0 ? null : meanOf(scores),
     standardError: standardErrorOf(scores),
     meanCostUsd: meanOf(test.runs.map((run) => run.costUsd)),
+    ...unknownUsage(test.runs),
     meanDurationMs: meanOf(test.runs.map((run) => run.durationMs)),
   };
+}
+
+/** `--batch` can put runs of both kinds in one batch, and one run with an
+ *  unknown cost makes the whole sum unknown. */
+function unknownUsage(runs: readonly RunSummary[]): { usageUnknown?: true } {
+  return runs.some((run) => run.usageUnknown === true) ? { usageUnknown: true } : {};
 }
 
 function sumOf(values: readonly number[]): number {

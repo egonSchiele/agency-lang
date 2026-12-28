@@ -85,6 +85,22 @@ describe("resolveEvalTarget", () => {
     });
   });
 
+  it("--no-agent-statelog makes the command its own kind, and is refused where it would do nothing", () => {
+    expect(resolveEvalTarget({ agentCmd: "claude -p {input}", agentStatelog: false })).toEqual({
+      kind: "commandWithoutStatelog",
+      tokens: ["claude", "-p", "{input}"],
+      label: "claude -p {input}",
+    });
+    expect(() => resolveEvalTarget({ agent: "a.agency", agentStatelog: false })).toThrow(
+      /--no-agent-statelog goes with --agent-cmd/,
+    );
+  });
+
+  it("a command without a statelog must still receive the tests' input", () => {
+    const target = resolveEvalTarget({ agentCmd: "claude -p hello", agentStatelog: false });
+    expect(() => assertTargetMatchesInputs(target, [{ input: "t" }])).toThrow(/\{input\}/);
+  });
+
   it("rejects both and neither; a command without {input} is fine here (the input check decides)", () => {
     expect(() => resolveEvalTarget({ agent: "a.agency", agentCmd: "x {input}" })).toThrow(
       /exactly one of/,

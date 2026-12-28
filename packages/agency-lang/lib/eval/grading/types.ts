@@ -1,5 +1,7 @@
 import type { Test, TestInput } from "@/eval/runTypes.js";
 import type { EvalRecord } from "@/eval/types.js";
+import type { RunOutcome } from "@/runDirectory/annotations.js";
+import type { TraceEnding } from "@/runDirectory/evalRecord.js";
 
 import type { AgencyRunner } from "./agencyRunner.js";
 
@@ -20,6 +22,12 @@ export type LoadedRun = {
   traceId: string; // which trace in the run directory this is
   workdir: string; // the agent's workdir snapshot ("" when none was captured)
   record: EvalRecord; // the trace's eval record, computed from the statelog
+  /** How the run ended: what the harness's `run` row says, or the trace's own
+   *  ending when the directory has no such row. */
+  ended: RunOutcome | TraceEnding;
+  /** The harness's error for a run that did not end `ok`: the exit code, the
+   *  time limit, or the cost cap it stopped at. */
+  error?: string;
 };
 
 /** A grader's score: pass/fail or a continuous value. */
@@ -45,6 +53,10 @@ export type GraderOptions = {
    *  not run beside another grader that does. Graders with this set run
    *  one after another, in the order they are listed. */
   needsWorkdirToItself?: boolean;
+  /** The grader reads LLM calls, tool calls, cost, or anything else only the
+   *  agent's own statelog records. `eval run --no-agent-statelog` refuses a
+   *  suite holding one, because its counts would all be 0. */
+  needsAgentStatelog?: boolean;
 };
 
 /** What a grader's `_run` receives. */

@@ -128,7 +128,7 @@ export function roundsUsed(): AgentGrader {
       const rounds = record.metrics.llmCalls;
       return scalar(1 - Math.min(rounds, 100) / 100, `${rounds} LLM calls`);
     },
-    { name: "rounds-used", weight: 0.1 },
+    { name: "rounds-used", weight: 0.1, needsAgentStatelog: true },
   );
 }
 

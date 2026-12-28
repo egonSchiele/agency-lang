@@ -57,6 +57,12 @@ Each kind answers one question about a run.
   without blocking the grading pass, so the LLM judges grading beside it go
   on receiving their responses while it runs.
 
+A run made with `eval run --no-agent-statelog` has no LLM calls, tool calls,
+or cost on record. `count` graders, and `number` graders other than
+`agentSeconds`, set `needsAgentStatelog` in `build.ts`, and a suite that holds
+one is refused for such a run ("A score always means the same thing" in
+`eval-grading.md`).
+
 Every kind has `name`, `weight` (default 1), and `mustPass` (default
 false). Names are unique within a file, because score rows are keyed by
 grader name.

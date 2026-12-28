@@ -1,0 +1,48 @@
+{
+  "tests": [
+    {
+      "nodeName": "throws",
+      "args": { "message": "disk full on /tmp" },
+      "expectedError": "disk full",
+      "description": "An error thrown in the node"
+    },
+    {
+      "nodeName": "fails",
+      "expectedError": "must be positive",
+      "description": "A returned failure"
+    },
+    {
+      "nodeName": "asks",
+      "interruptHandlers": [{ "action": "reject", "expectedMessage": "May I?" }],
+      "expectedError": "interrupt rejected",
+      "description": "A rejected interrupt, which the case has to name"
+    },
+    {
+      "nodeName": "asks",
+      "interruptHandlers": [{ "action": "reject", "value": "not today" }],
+      "expectedError": "interrupt rejected: not today",
+      "description": "A rejected interrupt with a reason"
+    },
+    {
+      "nodeName": "wraps",
+      "expectedError": "could not ask: interrupt rejected",
+      "description": "A rejection inside an error of the program's own"
+    },
+    {
+      "nodeName": "runsOutOfTime",
+      "expectedError": "exceeded its time budget",
+      "description": "A guard in the program"
+    },
+    {
+      "nodeName": "quits",
+      "expectedError": "stopped by hand",
+      "description": "process.exit, matched on stderr"
+    },
+    {
+      "nodeName": "pausesInsideAnd",
+      "interruptHandlers": [{ "action": "approve" }],
+      "expectedError": "Resume desync",
+      "description": "The check that a resumed call claims its own saved state"
+    }
+  ]
+}

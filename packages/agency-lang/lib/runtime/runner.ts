@@ -272,6 +272,16 @@ export class Runner {
     else this.frame.locals[`__substep_${this.key()}`] = val;
   }
 
+  /** Move past statement `id`, which has completed. A statement the run
+   *  could not stop at does not count as getting back to where a resume
+   *  stopped: a handler or a callback can run on the way there. */
+  private completeStatement(id: number, run: Run): void {
+    this.setCounter(id + 1);
+    if (this.canStopHere(run)) {
+      this.stack?.noteStatementCompleted();
+    }
+  }
+
   // ── Halt ──
 
   /** Stop this runner: every later step is skipped. A halt never pauses a
@@ -432,6 +442,8 @@ export class Runner {
    *  this step. The flag stays set, and the next step that can take it
    *  does, when this step is:
    *  - one the run cannot stop at (`canStopHere`);
+   *  - on the way back to where the program stopped, on a resume
+   *    (`StateStack.isReentering`);
    *  - in a call that its caller's step made after another call. A resume
    *    runs that step again and would make the first call a second time, so
    *    it refuses. A raise asks the same question before a person sees it;
@@ -449,7 +461,10 @@ export class Runner {
     if (!stack || stack !== this.ctx.stateStack || this.ctx.isInsideToolCall()) {
       return;
     }
-    if (!this.canStopHere(run) || stack.whyPauseCannotResume(this.frame) !== null) {
+    if (!this.canStopHere(run) || stack.isReentering()) {
+      return;
+    }
+    if (stack.whyPauseCannotResume(this.frame) !== null) {
       return;
     }
     await pauseAtStep({
@@ -663,7 +678,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: hook ──
@@ -708,7 +723,7 @@ export class Runner {
     }
 
     if (this.halted) return;
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   async debugger(id: number, run: Run, label: string): Promise<void> {
@@ -720,7 +735,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: pipe ──
@@ -751,7 +766,7 @@ export class Runner {
     }
 
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
     return result;
   }
 
@@ -958,7 +973,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: handle ──
@@ -1026,7 +1041,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: ifElse ──
@@ -1094,7 +1109,7 @@ export class Runner {
 
       if (this.halted) return;
       this.clearDebugFlag(id);
-      this.setCounter(id + 1);
+      this.completeStatement(id, run);
     } finally {
       // The owning ifElse consumes the pending match exit — even when the
       // branch body threw — so subsequent steps resume normally.
@@ -1247,7 +1262,7 @@ export class Runner {
     this._break = false;
     this._continue = false;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: whileLoop ──
@@ -1314,7 +1329,7 @@ export class Runner {
     this._break = false;
     this._continue = false;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: fork/race (parallel execution with isolation) ──
@@ -1435,7 +1450,7 @@ export class Runner {
 
     this.frame.locals[this.forkResultKey(id)] = result;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
     return result;
   }
 

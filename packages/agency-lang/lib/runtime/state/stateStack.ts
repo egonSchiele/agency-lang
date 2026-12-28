@@ -1225,9 +1225,29 @@ export class StateStack {
     return !guard.isRootBudget && this.hasUnclaimedFrames();
   }
 
+  /** Live-only: true from the start of a resume until it has got back to
+   *  where the program stopped. A pause waits for that. The answers a person
+   *  gave are not in a checkpoint, so one stamped on the way back would lose
+   *  them, and the next resume would ask again. */
+  private reentering = false;
+
+  isReentering(): boolean {
+    return this.reentering;
+  }
+
+  /** A statement on this stack has completed. The first one to complete with
+   *  no saved frame still waiting for its call is where the program stopped,
+   *  or something that statement called. */
+  noteStatementCompleted(): void {
+    if (!this.hasUnclaimedFrames()) {
+      this.reentering = false;
+    }
+  }
+
   /** A resume from an interrupt re-enters the statement in progress in
    *  every frame; see `State.restoredCounters`. */
   markReentry(): void {
+    this.reentering = true;
     this.stack.forEach((frame) => frame.markReentry());
   }
 

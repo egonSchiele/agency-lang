@@ -75,11 +75,14 @@
  * is shown only the second interrupt, and on resume both raises return its
  * answer.
  *
- * So TypeScript code raises one interrupt per run, and `interruptFor`
- * refuses a second. That covers `agency.interrupt()` called twice in one
- * step, and the handle from `agency.current()`, which raises every
- * interrupt on the one run it captured. Splitting interrupts across
- * `s.step(...)` calls is the only safe pattern.
+ * So TypeScript code raises one interrupt per step, and `interruptFor`
+ * refuses a second, even one a handler would approve. The mark is kept on
+ * the step's `CallCounter`, which every run made from the step shares. That
+ * covers `agency.interrupt()` called twice, the handle from
+ * `agency.current()`, and a raise inside each `run.call` or
+ * `agency.withCallsite` of a loop, which all get a run of their own
+ * (issue #1749). Splitting interrupts across `s.step(...)` calls is the
+ * only safe pattern.
  *
  * Agency code is not limited this way. Each `interrupt` statement has its
  * own key, and a fork or a round of tool calls raises many at once.
@@ -173,12 +176,13 @@ export async function interruptFor<T = unknown>(
     );
   }
 
-  // One raise from TypeScript per run. Every raise on a run is stored under
-  // the key below, so a second raise would share it with the first, whether
-  // it comes after the first or at the same time. On resume it would be
-  // handed the other one's answer, with nobody asked about it. This check
-  // comes before the lookup for that reason.
-  if (rt.state.raisedFromTypeScript) {
+  // One raise from TypeScript per step. Every raise in a step is stored
+  // under the key below, so a second raise would share it with the first,
+  // whether it comes after the first or at the same time. On resume it would
+  // be handed the other one's answer, with nobody asked about it. This check
+  // comes before the lookup for that reason. The mark is on the step's call
+  // count and not on the run, because `run.call` makes a new run each time.
+  if (rt.calls.raised) {
     throw new Error(
       "This TypeScript code has already raised an interrupt in this step, and it can raise one. " +
         "A second raise would be stored under the same key as the first, and on " +
@@ -188,7 +192,7 @@ export async function interruptFor<T = unknown>(
         "the first line of that step.",
     );
   }
-  rt.state.raisedFromTypeScript = true;
+  rt.calls.raised = true;
 
   const key = `__interrupt_${callsite.stepPath}`;
 

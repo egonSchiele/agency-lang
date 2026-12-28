@@ -13,6 +13,21 @@
       "input": "",
       "expectedOutput": "{\"result\":{\"firstAnswer\":\"approve\",\"secondRaise\":\"refused\"},\"askedAbout\":[\"test::first\"]}",
       "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "rejectedThenAnother",
+      "description": "A helper raises once per item, each raise inside its own run.call. A handler rejects the first. The second raise is refused, so the run never pauses and nothing is written. Before the fix the run paused on the second item, and on the resume the first raise took the second one's approval.",
+      "input": "",
+      "expectedOutput": "{\"written\":[],\"secondRaise\":\"refused\"}",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "approvedThenAnother",
+      "description": "The same helper with no handler. The first raise pauses and is approved. On the resume the first item is written and the second raise is refused.",
+      "input": "",
+      "expectedOutput": "{\"written\":[\"one\"],\"secondRaise\":\"refused\"}",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [{ "action": "approve", "expectedMessage": "write one?" }]
     }
   ]
 }

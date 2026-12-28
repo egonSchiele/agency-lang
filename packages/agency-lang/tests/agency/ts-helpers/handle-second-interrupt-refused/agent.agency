@@ -1,7 +1,8 @@
-import { askOneAfterTheOther, askBothAtOnce } from "./helper.js"
+import { askOneAfterTheOther, askBothAtOnce, writeEach } from "./helper.js"
 
 effect test::first { asked: string }
 effect test::second { asked: string }
+effect test::write { what: string }
 
 // The helper raises `test::first`, gets an answer, and then tries to raise
 // `test::second` through the same handle. The handler here would approve
@@ -30,4 +31,28 @@ node bothAtOnce() {
     return approve()
   }
   return { result: result, askedAbout: askedAbout }
+}
+
+// The helper raises once for each item, each raise in its own `run.call`.
+// The handler rejects `secret` and leaves `draft` to a person. If the second
+// raise were allowed, the run would pause on `draft`, and on the resume the
+// raise for `secret` would get the answer given for `draft` (issue #1749).
+node rejectedThenAnother() {
+  let result: any = null
+  handle {
+    result = writeEach(["secret", "draft"])
+  } with (intr) {
+    if (intr.data.what == "secret") {
+      return reject()
+    }
+    return propagate()
+  }
+  return result
+}
+
+// No handler. The first raise pauses and a person approves it. On the resume
+// the helper writes the first item and its second raise is refused.
+node approvedThenAnother() {
+  const result = writeEach(["one", "two"])
+  return result
 }

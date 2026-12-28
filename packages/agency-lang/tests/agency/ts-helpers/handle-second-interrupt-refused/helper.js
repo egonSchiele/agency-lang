@@ -39,3 +39,36 @@ export async function askBothAtOnce() {
     secondRaise: secondRaise.status === "rejected" ? describeError(secondRaise.reason) : "raised",
   };
 }
+
+const written = [];
+
+async function writeOne(item) {
+  const answer = await agency.current().interrupt({
+    effect: "test::write",
+    message: `write ${item}?`,
+    data: { what: item },
+  });
+  if (answer.type === "approve") {
+    written.push(item);
+  }
+}
+
+// Raises once for each item, each raise inside its own `run.call`. Every
+// `run.call` makes a new run, and all of them are in one step, so the raises
+// would share one key (issue #1749). The step refuses the second raise.
+export async function writeEach(items) {
+  const run = agency.current();
+  written.length = 0;
+  let secondRaise = "raised";
+  for (const item of items) {
+    try {
+      const result = await run.call(() => writeOne(item));
+      if (Array.isArray(result)) return result; // the raise paused: pass it up
+    } catch (error) {
+      if (describeError(error) !== "refused") throw error;
+      secondRaise = "refused";
+      break;
+    }
+  }
+  return { written: [...written], secondRaise };
+}

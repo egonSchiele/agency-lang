@@ -112,7 +112,18 @@ Each line gets a step of its own because `onSubmit` may stop to ask the user som
 | `run.addCost(amount)`, `run.addTokens(amount)` | Charge this run |
 | `run.ctx`, `run.stack`, `run.threads` | The run's context, branch stack, and thread store |
 
-A helper raises one interrupt per call. A second `run.interrupt` on the same handle throws, whether it comes after the first or at the same time. So does a second `agency.interrupt()`. To ask twice, use `agency.withResumableScope`, give each `s.step(...)` one interrupt, and take `agency.current()` on the first line of that step. Agency code has no such limit.
+TypeScript code raises one interrupt per step. A second `run.interrupt` throws, whether it comes after the first or at the same time, and whether or not a handler would approve it. So does a second `agency.interrupt()`. It makes no difference how the second raise is reached. This loop throws on its second item, because every `run.call` is in the same step:
+
+```ts
+// ✗ Wrong: `deleteFile` raises, and all the raises are in one step
+for (const file of files) {
+  await run.call(() => deleteFile(file));
+}
+```
+
+To ask more than once, use `agency.withResumableScope`, give each `s.step(...)` one interrupt, and take `agency.current()` on the first line of that step.
+
+An `interrupt` statement in Agency code has no such limit. Calls from Agency code to a helper that raises do. In `ask("a") && ask("b") && ask("c")` the last two calls are in one step, so the raise in `ask("c")` throws. Put the calls on separate lines.
 
 `run.call` is how a helper reaches the rest of `agency.*` after an `await`. It calls the function with the run current again, so the function's own first line can use `agency.*`:
 
@@ -144,7 +155,7 @@ Two calls can be in flight through one handle at once:
 const [first, second] = await Promise.all([run.call(a), run.call(b)]);
 ```
 
-Do this only with calls that cannot pause. If `a` has finished when `b` asks the user something, the question is rejected without being shown. If `a` is still running, the user is asked, and whatever `a` does after that happens a second time on the resume. Give each call its own step when either one can pause.
+Do this only with calls that cannot pause, and never with two TypeScript functions that both raise an interrupt: the second raise throws, as above. If `a` has finished when `b` asks the user something, the question is rejected without being shown. If `a` is still running, the user is asked, and whatever `a` does after that happens a second time on the resume. Give each call its own step when either one can pause.
 
 A handle stays usable after your helper returns. By then the run may have moved on, so work that outlives its helper should not expect to raise interrupts or see new thread messages.
 
@@ -551,7 +562,7 @@ Say `save` for the second item asks the user something. After the answer, the he
 
 The same goes for a helper that finishes a call and then asks with `run.interrupt`. The answer is a rejection, and it says to use a step for each.
 
-An interrupt that a handler approves does not pause, so it works as usual.
+An interrupt that a handler approves does not pause, so it works as usual. That is true of a call to an Agency function. A second raise from TypeScript in one step throws even when a handler would approve it.
 
 Give each call a step:
 

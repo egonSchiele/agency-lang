@@ -89,6 +89,11 @@ My first version said the helper "fails the first time it is run, not after some
 
 One PR.
 
+## Changed while building
+
+- **`CHANGELOG.md` is not edited.** The changelog is written when a version is released, so the note is in the PR description for the next release.
+- **`ask("a") && ask("b")` does not throw.** The first call is moved to its own step. With three calls, the last two share a step and the third raise throws. I ran both. The guide uses the three-call form.
+
 ## Other decisions
 
 - **Do not give each raise its own key.** The issue suggested numbering the raises in a step. A resume runs the helper again from its first line. If a handler approved the first item and the second paused, the resume would write the first item a second time. `withResumableScope` exists so that finished steps are not run again.

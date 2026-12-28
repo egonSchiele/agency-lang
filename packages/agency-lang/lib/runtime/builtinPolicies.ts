@@ -4,7 +4,7 @@ import {
   HOME_PLACEHOLDER as HOME,
   type Policy,
   type PolicyRule,
-  escapeGlob,
+  folderAndBelow,
   REST_OF_LIST,
 } from "./policy.js";
 
@@ -253,14 +253,6 @@ export const recommendedAutoApprovePolicy: Policy = {
   "std::github::checkRunAnnotations": approve,
 };
 
-// Glob matching a directory and everything under it — same convention
-// std::policy's buildScopedMatch uses for "approve-always-here". `baseDir` is
-// escaped so only the brace/`**` in THIS pattern are treated as globs.
-function dirScope(baseDir: string): string {
-  const b = escapeGlob(baseDir);
-  return `{${b},${b}/**}`;
-}
-
 // The agent's own policy files, left to the prompt ahead of with-writes'
 // scope. That scope reaches them when the agent home is inside `baseDir`:
 // AGENCY_AGENT_HOME set to a folder in the project, or the agent run from
@@ -307,7 +299,7 @@ function ownPolicyPathRules(fields: string[]): PolicyRule[] {
 // field: `dir` (write/edit/mkdir), `target` (remove), `src`+`dest`
 // (copy/move), `cwd` (git).
 export function withWritesPolicy(baseDir: string): Policy {
-  const scope = dirScope(baseDir);
+  const scope = folderAndBelow(baseDir);
   const dirRule: PolicyRule[] = [
     ...ownPolicyFileRules(),
     ...agentScratchApprove("dir"),

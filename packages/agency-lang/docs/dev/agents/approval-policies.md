@@ -1199,6 +1199,12 @@ text, `\\-rf` used to match `-rf`, `rm \\-rf*` used to match `rm -rf x`, and
 `a\\.b` used to match `a.b`. A reject rule like that now lets the value
 through. Write `rm -rf*`, with no backslash.
 
+Inside braces picomatch reads `..` as a range, as in `{a..z}`. A rule
+written as `{v1..v2,v1..v2/**}` matches `/` and `q`, and not the folder
+`v1..v2`. `folderAndBelow` writes the dots of a saved folder as `[.][.]`,
+because a backslash before each dot does not stop the range. Write them
+the same way in a rule by hand.
+
 A question's field can hold a glob. `cat config/*.json` through safeBash
 asks `std::read { dir: ".../config", filename: "*.json" }`, and bash, not
 the read, expands the glob. So a reject or propagate rule matches a scalar

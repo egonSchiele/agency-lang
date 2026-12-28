@@ -782,6 +782,19 @@ describe("the fields another agent sends with its interrupt", () => {
     }
   });
 
+  it("save a rule that covers the folder the person saw, when its name holds `..`", () => {
+    const scope = [exact("tool"), under("folder")];
+    for (const folder of ["..", "a..z", "v1..v2", "/srv/a..b"]) {
+      const open = (where: string) => sent({ tool: "git", folder: where }, scope);
+      const { policy } = resolved({ intr: open(folder), key: "ap" });
+      expect(decides(policy, open(folder)), folder).toBe("approve");
+      expect(decides(policy, open(`${folder}/docs`)), folder).toBe("approve");
+      for (const other of ["/", "q", "/etc"]) {
+        expect(decides(policy, open(other)), `${folder} ${other}`).toBe("propagate");
+      }
+    }
+  });
+
   it("give no scoped option, and never a shorter rule, when one of them cannot be pinned", () => {
     const data = { book: "B", list: ["a"], object: { a: 1 }, folder: ".", home: "<home>/x" };
     const cannotPin = [

@@ -63,6 +63,15 @@ export function escapeGlob(s: string): string {
   return s.replace(/[\\*?{}()[\]!@+|,^$"]/g, "\\$&");
 }
 
+/** The pattern for a folder and everything below it: `{/proj,/proj/**}`.
+ *  Inside braces picomatch reads `..` as a range, so `{v1..v2,v1..v2/**}`
+ *  would match `/` and `q` and not the folder. It reads a range even when
+ *  the dots have backslashes, so each dot goes in brackets. */
+export function folderAndBelow(folder: string): string {
+  const literal = escapeGlob(folder).replaceAll("..", "[.][.]");
+  return `{${literal},${literal}/**}`;
+}
+
 /** The keys of a rule's `match` that say which other agent the rule is
  *  for. They are read from the interrupt's `from`, which this program's
  *  runtime sets, and never from its data, which the other agent wrote. A

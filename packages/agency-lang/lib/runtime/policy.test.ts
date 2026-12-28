@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   checkPolicy as checkPolicyWith,
   checkPolicyExplicit,
+  folderAndBelow,
   FROM_KEYS,
   MAX_PATTERN_LENGTH,
   PolicySchema,
@@ -962,13 +963,27 @@ describe("escapeGlob", () => {
   });
 
   it("keeps a brace-expanded subpath scope working around an escaped base", () => {
-    const base = escapeGlob("/tmp/[x]");
     const policy = {
-      "std::read": [{ match: { dir: `{${base},${base}/**}` }, action: "approve" as const }],
+      "std::read": [{ match: { dir: folderAndBelow("/tmp/[x]") }, action: "approve" as const }],
     };
     expect(checkPolicy(policy, intr("std::read", { dir: "/tmp/[x]/sub" })).type).toBe("approve");
     expect(checkPolicy(policy, intr("std::read", { dir: "/tmp/x/sub" })).type).not.toBe("approve");
   });
+
+  it.each(["..", "a..z", "v1..v2", "a...b", "/srv/a..b", "/srv/*..[x]"])(
+    "covers the folder %s and what is below it, and nothing else",
+    (folder) => {
+      const policy = {
+        "std::read": [{ match: { dir: folderAndBelow(folder) }, action: "approve" as const }],
+      };
+      const decides = (dir: string) => checkPolicy(policy, intr("std::read", { dir })).type;
+      expect(decides(folder)).toBe("approve");
+      expect(decides(`${folder}/sub`)).toBe("approve");
+      for (const other of ["/", "a", "q", "z", "v", "/etc", "/srv", "/srv/q"]) {
+        expect(decides(other), other).toBe("propagate");
+      }
+    },
+  );
 });
 
 describe("a value that holds backslashes", () => {

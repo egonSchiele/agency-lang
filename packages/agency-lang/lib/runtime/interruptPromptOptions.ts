@@ -26,7 +26,7 @@ import type { Intr } from "./interruptPrompts.js";
 import { approve, reject } from "./interruptResponse.js";
 import type { InterruptResponse } from "./interruptResponse.js";
 import { canSaveRuleFor } from "./interruptSource.js";
-import { checkPolicy, escapeGlob, isScalar, MAX_PATTERN_LENGTH } from "./policy.js";
+import { checkPolicy, escapeGlob, folderAndBelow, isScalar, MAX_PATTERN_LENGTH } from "./policy.js";
 import { namesLocalFolder, rulesFor, tooBroad } from "./policy.js";
 import type { MatchPattern, Policy, PolicyDirs, PolicyRule } from "./policy.js";
 import { insertApproveRule, insertRejectRule } from "./policyUpdate.js";
@@ -264,14 +264,13 @@ function fieldPattern(
     return null;
   }
   const text = `${value as string}`;
-  const literal = escapeGlob(text);
   // A folder a rule never covers (the home folder, the agent home, a
   // folder holding either, a root) is pinned alone: `{~,~/**}` would reach
   // `~/.ssh`, since every rule now reaches dot folders. Another agent's
   // path is held to this too, though it names a folder on that agent's
   // machine: the two are often one machine, and the test only narrows.
   const wide = path.isAbsolute(text) && tooBroad(text, dirs);
-  const pattern = spec.matchSubpaths && !wide ? `{${literal},${literal}/**}` : literal;
+  const pattern = spec.matchSubpaths && !wide ? folderAndBelow(text) : escapeGlob(text);
   return fitsInRule(pattern) ? pattern : null;
 }
 

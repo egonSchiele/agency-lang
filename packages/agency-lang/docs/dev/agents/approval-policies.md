@@ -1202,8 +1202,13 @@ through. Write `rm -rf*`, with no backslash.
 Inside braces picomatch reads `..` as a range, as in `{a..z}`. A rule
 written as `{v1..v2,v1..v2/**}` matches `/` and `q`, and not the folder
 `v1..v2`. `folderAndBelow` writes the dots of a saved folder as `[.][.]`,
-because a backslash before each dot does not stop the range. Write them
-the same way in a rule by hand.
+because a backslash before each dot does not stop the range. The run's own
+folders (`.`, `<home>`, `<agent-home>`, `<agency>`) get the same when they
+stand inside braces. Write them the same way in a rule by hand.
+
+A rule for a folder does not cover a path that climbs out of it. `**`
+matches no `..` part, so `notes/../../etc` asks. A folder that is itself
+`..`, or has a `..` part, is pinned as that text and is not resolved.
 
 A question's field can hold a glob. `cat config/*.json` through safeBash
 asks `std::read { dir: ".../config", filename: "*.json" }`, and bash, not

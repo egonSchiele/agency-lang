@@ -719,6 +719,10 @@ describe("<agent-home> dir patterns", () => {
   });
 
   it("escapes glob characters in the resolved home", () => {
+    // Only braces need the dots changed. File limits read the rest as bash does.
+    expect(expandAgentHomeDir("<agent-home>/{x,y}/**", () => "/opt/a..b")).toBe(
+      "/opt/a..b/{x,y}/**",
+    );
     expect(expandAgentHomeDir("<agent-home>/skills/**", () => "/opt/v*1")).toBe(
       "/opt/v\\*1/skills/**",
     );
@@ -984,6 +988,46 @@ describe("escapeGlob", () => {
       }
     },
   );
+
+  it("does not let a `..` part climb out of a covered folder", () => {
+    for (const folder of ["notes", "/srv/notes", "..", "/srv/../notes"]) {
+      const policy = {
+        "std::read": [{ match: { dir: folderAndBelow(folder) }, action: "approve" as const }],
+      };
+      for (const climb of ["/..", "/../..", "/../../etc", "/a/../../../etc"]) {
+        const dir = folder + climb;
+        expect(checkPolicy(policy, intr("std::read", { dir })).type, dir).toBe("propagate");
+      }
+    }
+  });
+
+  it("covers the run's own folders when their names hold `..`, inside braces and out", () => {
+    const dirs = {
+      cwd: "/work/v1..v2",
+      home: "/Users/m..e",
+      agentHome: "/Users/m..e/.agency-agent",
+      agencyInstallDir: "/opt/a..b",
+    };
+    const patterns: [string, string][] = [
+      ["{.,./**}", dirs.cwd],
+      ["./**", dirs.cwd],
+      ["{/other,<home>/x/**}", `${dirs.home}/x`],
+      ["{<agent-home>/a/**,<agent-home>/b/**}", `${dirs.agentHome}/b`],
+      ["{<agency>/stdlib/**,<agency>/dist/**}", `${dirs.agencyInstallDir}/dist`],
+      ["<agency>/dist/**", `${dirs.agencyInstallDir}/dist`],
+    ];
+    for (const [pattern, folder] of patterns) {
+      for (const action of ["approve", "reject"] as const) {
+        const policy: Policy = { "std::read": [{ match: { dir: pattern }, action }] };
+        const decides = (dir: string) =>
+          checkPolicyWith(policy, intr("std::read", { dir }), dirs).type;
+        expect(decides(`${folder}/sub`), pattern).toBe(action);
+        for (const other of ["/", "/etc", "/work", "/work/v1", "/Users"]) {
+          expect(decides(other), `${pattern} ${other}`).toBe("propagate");
+        }
+      }
+    }
+  });
 });
 
 describe("a value that holds backslashes", () => {

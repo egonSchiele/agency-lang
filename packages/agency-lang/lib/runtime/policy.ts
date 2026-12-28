@@ -63,13 +63,34 @@ export function escapeGlob(s: string): string {
   return s.replace(/[\\*?{}()[\]!@+|,^$"]/g, "\\$&");
 }
 
-/** The pattern for a folder and everything below it: `{/proj,/proj/**}`.
- *  Inside braces picomatch reads `..` as a range, so `{v1..v2,v1..v2/**}`
- *  would match `/` and `q` and not the folder. It reads a range even when
- *  the dots have backslashes, so each dot goes in brackets. */
+/** `escapeGlob`, for text that goes inside braces. picomatch reads `..`
+ *  there as a range, so `{v1..v2,v1..v2/**}` would match `/` and `q` and
+ *  not the folder. It reads a range even when the dots have backslashes,
+ *  so each dot goes in brackets. */
+function escapeInBraces(text: string): string {
+  return escapeGlob(text).replaceAll("..", "[.][.]");
+}
+
+/** The pattern for a folder and everything below it: `{/proj,/proj/**}`. */
 export function folderAndBelow(folder: string): string {
-  const literal = escapeGlob(folder).replaceAll("..", "[.][.]");
+  const literal = escapeInBraces(folder);
   return `{${literal},${literal}/**}`;
+}
+
+/** `folder` as literal text for the place in a pattern that follows
+ *  `before`. Its dots change only inside braces: `fileLimits.ts` also
+ *  compares a pattern with bash's rules, where `[.]` is not a plain dot. */
+function folderAfter(before: string, folder: string): string {
+  const syntax = before.replace(/\\./g, "");
+  const inBraces = syntax.split("{").length > syntax.split("}").length;
+  return inBraces ? escapeInBraces(folder) : escapeGlob(folder);
+}
+
+/** `pattern` with each `placeholder` replaced by `folder` as literal text. */
+function substituteFolder(pattern: string, placeholder: string, folder: string): string {
+  return pattern.replaceAll(placeholder, (_match, offset: number) =>
+    folderAfter(pattern.slice(0, offset), folder),
+  );
 }
 
 /** The keys of a rule's `match` that say which other agent the rule is
@@ -190,7 +211,8 @@ export function substituteDot(pattern: string, resolvedCwd: string): string {
   // would otherwise be interpreted as replacement-string syntax.
   return pattern.replace(
     /(^|\{|,)\.(?=$|\/|,|\})/g,
-    (_match, prefix) => prefix + escapeGlob(resolvedCwd),
+    (_match, prefix: string, offset: number) =>
+      prefix + folderAfter(pattern.slice(0, offset) + prefix, resolvedCwd),
   );
 }
 
@@ -203,10 +225,10 @@ export const AGENCY_INSTALL_DIR_PLACEHOLDER = "<agency>";
 /** Replace `<agency>` with the resolved install directory, escaped so a
  *  path containing glob or brace characters stays literal. */
 export function substituteInstallDir(pattern: string, installDir: string | null): string {
-  if (installDir === null || !pattern.includes(AGENCY_INSTALL_DIR_PLACEHOLDER)) {
+  if (installDir === null) {
     return pattern;
   }
-  return pattern.split(AGENCY_INSTALL_DIR_PLACEHOLDER).join(escapeGlob(installDir));
+  return substituteFolder(pattern, AGENCY_INSTALL_DIR_PLACEHOLDER, installDir);
 }
 
 /** In a `dir` pattern, `<agent-home>` stands for the agent home directory
@@ -218,10 +240,7 @@ export const AGENT_HOME_PLACEHOLDER = "<agent-home>";
 
 /** Replace `<agent-home>` with the resolved home, escaped the same way. */
 export function substituteAgentHome(pattern: string, agentHome: string): string {
-  if (!pattern.includes(AGENT_HOME_PLACEHOLDER)) {
-    return pattern;
-  }
-  return pattern.split(AGENT_HOME_PLACEHOLDER).join(escapeGlob(agentHome));
+  return substituteFolder(pattern, AGENT_HOME_PLACEHOLDER, agentHome);
 }
 
 /** In a `dir` pattern, `<home>` stands for the user's home directory. The
@@ -230,10 +249,7 @@ export const HOME_PLACEHOLDER = "<home>";
 
 /** Replace `<home>` with the resolved home, escaped the same way. */
 export function substituteHome(pattern: string, home: string): string {
-  if (!pattern.includes(HOME_PLACEHOLDER)) {
-    return pattern;
-  }
-  return pattern.split(HOME_PLACEHOLDER).join(escapeGlob(home));
+  return substituteFolder(pattern, HOME_PLACEHOLDER, home);
 }
 
 /** Every directory placeholder in `pattern` replaced by what it means for

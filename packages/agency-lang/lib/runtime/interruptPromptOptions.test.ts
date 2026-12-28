@@ -795,6 +795,26 @@ describe("the fields another agent sends with its interrupt", () => {
     }
   });
 
+  it("save a rule that matches its own interrupt, whatever text the value holds", () => {
+    const names = ["notes", "..", "...", "v1..v2", "a....b", "../x", "/srv/../x", "/srv/a..b"];
+    const odd = ["{a,b}", "{1..3}", "[x]", "*", "a\\..\\b", "\\..", "!(a)", "a b", "$HOME", "~/x"];
+    for (const value of [...names, ...odd]) {
+      for (const field of [exact("value"), under("value")]) {
+        const open = (text: string) => sent({ value: text }, [field]);
+        const label = `${JSON.stringify(field)} ${value}`;
+        const approved = resolved({ intr: open(value), key: "ap" }).policy;
+        expect(decides(approved, open(value)), label).toBe("approve");
+        for (const other of ["/", "q", "/etc", `${value}x`, `x${value}`]) {
+          expect(decides(approved, open(other)), `${label} ${other}`).toBe("propagate");
+        }
+      }
+      const list = sent({ value: [value, "b"] }, [prefix("value")]);
+      const { policy } = resolved({ intr: list, key: "ap", picks: { items: "exact" } });
+      expect(decides(policy, list), `list ${value}`).toBe("approve");
+      expect(decides(policy, sent({ value: ["/"] }, [prefix("value")]))).toBe("propagate");
+    }
+  });
+
   it("give no scoped option, and never a shorter rule, when one of them cannot be pinned", () => {
     const data = { book: "B", list: ["a"], object: { a: 1 }, folder: ".", home: "<home>/x" };
     const cannotPin = [

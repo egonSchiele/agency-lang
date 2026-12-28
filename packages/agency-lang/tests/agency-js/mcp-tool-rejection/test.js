@@ -3,13 +3,17 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { fileURLToPath } from "url";
 import {
+  approve,
   approved,
   calledDirectly,
   handlerRejects,
+  hasInterrupts,
   nobodyAnswers,
   outerRejects,
   personRejects,
+  respondToInterrupts,
   ruleRejects,
+  timeLimitRunsOut,
 } from "./agent.js";
 import { safeDeleteDirectoryWithin } from "../../../dist/lib/utils.js";
 
@@ -19,6 +23,27 @@ process.env.AGENCY_MCP_PATH = fileURLToPath(
 
 const LOG = "statelog.log";
 const dir = mkdtempSync(join(tmpdir(), "mcp-tool-rejection-"));
+
+// Every prompt a run showed that its test did not script an answer for.
+// Each one is answered "r", which rejects, so no call runs on an answer
+// nobody gave. The list is in the result, and the fixture has it empty.
+const unexpectedPrompts = [];
+
+function logEvents() {
+  return existsSync(LOG)
+    ? readFileSync(LOG, "utf-8")
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => JSON.parse(line).data)
+    : [];
+}
+
+// What the log says became of each `mcp::call` interrupt, in order.
+function mcpCallOutcomes(events) {
+  return events
+    .filter((e) => e?.type === "interruptResolved" && e.interrupt?.effect === "mcp::call")
+    .map((e) => e.outcome);
+}
 
 // Runs one node. Gives the tool messages the model read, in order, the
 // result, and what the statelog recorded about the model's tool calls.
@@ -31,25 +56,62 @@ async function run(node, args = [], answers = []) {
         read = messages.filter((m) => m.role === "tool").map((m) => m.content);
       },
     },
-    inputOverride: async () => {
-      if (answers.length === 0) throw new Error("Unexpected extra input() call");
+    inputOverride: async (prompt) => {
+      if (answers.length === 0) {
+        unexpectedPrompts.push(prompt);
+        return "r";
+      }
       return answers.shift();
     },
   });
-  const events = existsSync(LOG)
-    ? readFileSync(LOG, "utf-8")
-        .split("\n")
-        .filter((line) => line.trim() !== "")
-        .map((line) => JSON.parse(line).data)
-    : [];
-  const resolved = events.filter(
-    (e) => e?.type === "interruptResolved" && e.interrupt?.effect === "mcp::call",
-  );
+  const events = logEvents();
   return {
     result: outcome.data,
     modelRead: read,
-    interruptOutcomes: resolved.map((e) => e.outcome),
+    interruptOutcomes: mcpCallOutcomes(events),
     completedToolCalls: events.filter((e) => e?.type === "toolCall").length,
+  };
+}
+
+// Keeps the process busy, so a time limit runs out with no step in between.
+function busyWait(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {}
+}
+
+// Runs `timeLimitRunsOut`. Its 500ms limit is used up after the model asks
+// for the tool and before the call starts. Each pause is answered with an
+// approval that lifts the limit. Gives what the run paused for, too.
+async function runPastTimeLimit() {
+  rmSync(LOG, { force: true });
+  let read = [];
+  let waited = false;
+  const callbacks = {
+    onLLMCallStart: ({ messages }) => {
+      read = messages.filter((m) => m.role === "tool").map((m) => m.content);
+    },
+    onToolCallStart: () => {
+      if (!waited) {
+        waited = true;
+        busyWait(700);
+      }
+    },
+  };
+  const pausedFor = [];
+  let outcome = await timeLimitRunsOut({ callbacks });
+  while (hasInterrupts(outcome.data) && pausedFor.length < 3) {
+    pausedFor.push(outcome.data.map((interrupt) => interrupt.effect));
+    outcome = await respondToInterrupts(
+      outcome.data,
+      outcome.data.map(() => approve({ disarm: ["time"] })),
+      { metadata: { callbacks } },
+    );
+  }
+  return {
+    result: outcome.data,
+    modelRead: read,
+    interruptOutcomes: mcpCallOutcomes(logEvents()),
+    pausedFor,
   };
 }
 
@@ -74,6 +136,8 @@ try {
   results.nobodyAnswers = await run(nobodyAnswers);
   results.approved = await run(approved);
   results.calledDirectly = (await run(calledDirectly)).result;
+  results.timeLimitRunsOut = await runPastTimeLimit();
+  results.unexpectedPrompts = unexpectedPrompts;
 
   writeFileSync("__result.json", JSON.stringify(results, null, 2));
 } finally {

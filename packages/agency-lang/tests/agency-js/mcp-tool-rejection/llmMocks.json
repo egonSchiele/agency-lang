@@ -19,5 +19,8 @@
   { "return": "nobody done" },
 
   { "toolCall": { "name": "s__echo", "args": {} } },
-  { "return": "approved done" }
+  { "return": "approved done" },
+
+  { "toolCall": { "name": "s__echo", "args": {} } },
+  { "return": "limit done" }
 ]

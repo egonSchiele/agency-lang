@@ -57,5 +57,24 @@
     ],
     "completedToolCalls": 1
   },
-  "calledDirectly": "failure: interrupt rejected"
+  "calledDirectly": "failure: interrupt rejected",
+  "timeLimitRunsOut": {
+    "result": {
+      "__type": "resultType",
+      "success": true,
+      "value": "limit done"
+    },
+    "modelRead": [
+      "s/echo"
+    ],
+    "interruptOutcomes": [
+      "approved"
+    ],
+    "pausedFor": [
+      [
+        "std::guard"
+      ]
+    ]
+  },
+  "unexpectedPrompts": []
 }

@@ -99,3 +99,23 @@ export node calledDirectly(): string {
   }
   return "returned: ${result}"
 }
+
+// A time limit that runs out while a call is on its way to an MCP tool is
+// about the limit, not about the call. The handler is still asked about
+// `mcp::call`, the call reaches its server, and the run then pauses for
+// the limit. test.js uses up the limit before the call starts.
+export node timeLimitRunsOut(): any {
+  const tools = mcpTools()
+  let out: any = ""
+  handle {
+    out = guard(time: 500ms) {
+      return llm("Use the tool.", { tools: tools })
+    }
+  } with (intr) {
+    if (intr.effect == "std::guard") {
+      return pass()
+    }
+    return approve()
+  }
+  return out
+}

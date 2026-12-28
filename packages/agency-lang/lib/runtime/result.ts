@@ -86,8 +86,8 @@ export type FailureOpts = {
   /** This failure is a rejected interrupt: a handler, policy, or user
    *  said no. Its producers are the interrupt codegen templates
    *  (interruptReturn/interruptAssignment), and the stdlib code that raises
-   *  from TypeScript (raiseOrRefuse.ts, mcpGate.ts). The tool loop reads it
-   *  to tell "you may not do this" apart from "the tool broke". */
+   *  from TypeScript (raiseOrRefuse.ts, mcpCallInterrupt.ts). The tool loop
+   *  reads it to tell "you may not do this" apart from "the tool broke". */
   rejected?: boolean;
   functionName?: string;
   args?: Record<string, any>;

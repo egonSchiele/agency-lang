@@ -329,7 +329,7 @@ An error on the resume comes too late, because a person has already answered.
 So a raise looks for the problem first (`whyPauseCannotResume`):
 
 ```agency
-const saved = save("${cached ?? stamp()}")
+saved ??= save("${stamp()}")
 ```
 
 `stamp` finishes, and then `save` raises an interrupt. The handlers are asked
@@ -344,15 +344,18 @@ message the resume would give, and nobody is asked.
   answers with a rejection.
 - When the earlier call is still running, as it can be under `Promise.all`,
   the raise goes ahead. The checkpoint holds both frames, and each call gets
-  its own back. The checkpoint is taken at the raise, so whatever the earlier
-  call does after that happens a second time on the resume. This is why the
+  its own back. The checkpoint is taken at the raise, and the resume does the
+  rest of the earlier call from there. The raise stops the run, which stops a
+  `sleep` or a model call in the earlier call too. Anything the earlier call
+  still does before it stops happens a second time on the resume. This is why the
   guide says to use `Promise.all` only with calls that cannot pause.
 - `ready && save(b)` makes one call, so nothing is refused.
 - A TypeScript helper can finish a call and then raise with `run.interrupt`.
   A resume runs the helper from its start and would make that call again, so
   the raise is refused too (`stepRunsAgain`). An `interrupt` statement looks
-  for its answer before it works out its message. A call in the message, as in
-  `interrupt("save ${cached ?? stamp()}?")`, runs once and nothing is refused.
+  for its answer before it works out its message, and a call in the message has
+  a statement of its own. So `interrupt("save ${stamp()}?")` runs `stamp` once,
+  and nothing is refused.
 
 A debugger stop and `pauseSignal` are not raises. They still end in the error
 on the resume.

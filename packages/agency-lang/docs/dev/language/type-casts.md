@@ -152,9 +152,9 @@ decide where the pass lifts from:
 2. Which statement kinds it extracts from, which is
    `EXTRACTING_STATEMENT_KINDS`, plus a bare method-call statement such as
    `xs.push(a as Asked!)`, which has its own case in the pass.
-3. Which slots it skips: a slot whose eval mode is `opaque` or
-   `conditional`, skipped without being walked, so nothing beneath it is
-   lifted, block bodies included.
+3. Which slots it skips: a slot whose eval mode is `opaque`, skipped
+   without being walked, so nothing beneath it is lifted, block bodies
+   included.
 
 It reads the AST the type checker holds, with guards desugared and
 `parallel` and `seq` blocks still present. The pass runs later, after a
@@ -181,9 +181,8 @@ to pick the emit path, and the check asks it to decide whether to refuse a
 cast. If the two asked the question differently, the check could stay
 silent while codegen emitted a call to a validator.
 
-The refusal covers tagged casts only. The most common use of a checked cast
-is `raw as Person! catch fallback`, and the left side of `catch` is opaque.
-With no tags that cast is a synchronous check, so it stays legal.
+The refusal covers tagged casts only. With no tags a cast is a synchronous
+check, so `try save(raw as Person!)` stays legal.
 
 ## The target type is a type-writing position
 

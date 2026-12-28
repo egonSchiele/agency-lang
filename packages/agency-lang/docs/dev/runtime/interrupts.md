@@ -174,6 +174,38 @@ For arrays the runner re-reads `.length` each turn rather than snapshotting, so 
 
 Iteration skipping, substep counters, and the end-of-iteration reset all work exactly as in while loops.
 
+## A call that pauses stops its statement
+
+```agency
+if (ready && confirmDelete()) {
+  deleteFiles()
+}
+```
+
+`confirmDelete` raises an interrupt that nobody answers. A paused function returns its list of interrupts, and a list counts as true. So the call itself has to stop the `if`, or `deleteFiles` would run with nobody asked (issue #1763).
+
+Every call in generated code goes through `__call` or `__callMethod` (`lib/runtime/call.ts`). When the function returns interrupts, they do two things:
+
+1. They halt the runner of the statement with the interrupts (`Runner.haltOnInterrupts`).
+2. They throw `HaltSignal`, which ends the statement however deep in it the call sits.
+
+`Runner.stoppable` catches the signal at the edge of the statement. Every part of a statement that calls user code runs inside it: the body of a step, the condition of an `if` or a `while`, the list of a `for`, the options of a `thread`, and a stage of a pipe. The function then returns the interrupts to its own caller, whose `__call` does the same. So the signal never leaves the function it was thrown in.
+
+Rules:
+
+- **Do not add a check at a call site.** A new kind of statement needs `stoppable` around the part that calls user code, and nothing at the calls. The checks codegen still prints after a call (`hasInterrupts(...)`) are not reached for interrupts that came through `__call`.
+- **`stoppable` keeps the statement's id on the path while it runs.** `agency.interrupt` saves its answer under the path. Without the id, two `if` statements in a row would share one answer, and the handler would not hear the second question.
+- **`HaltSignal` is a `RunControlSignal`.** So `try`, and the catch around a generated function body, let it through.
+- **After a stop, no more calls.** A TypeScript helper can swallow the signal and go on. Its next `run.call` throws the signal again.
+- **A call with no runner returns the interrupts.** Code at the top level of a file has no statement to stop.
+- **`callForOutcome` stops nothing.** It returns a value or interrupts, for code that does something with the interrupts of a call. The REPL prints that a turn stopped, and the agent saves its session at an approval. `__call` is `callForOutcome` and then the check.
+
+A stop leaves the statement unfinished, so the resume runs it again from its start. That is only correct when no other call in it has finished. [hoist-calls.md](../compiler/hoist-calls.md) explains how the compiler gives each call a statement of its own.
+
+A `goto` works out its arguments before it releases the node's frame. An argument can pause, and the resume needs that frame to come back to the `goto`.
+
+`tests/agency/interrupts/call-positions/` has a program for each position a call can be in.
+
 ## Callback hook firing
 
 Codegen-emitted hook sites (`onFunctionStart`, `onFunctionEnd`,

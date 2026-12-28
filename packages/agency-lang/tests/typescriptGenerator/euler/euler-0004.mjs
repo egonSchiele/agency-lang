@@ -393,13 +393,38 @@ await runner.whileLoop(1, __run, async (__run) => __stack.locals.j >= 100, async
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.product = __stack.locals.i * __stack.locals.j;
             });
-await runner.ifElse(1, __run, [
+await runner.step(1, __run, async (runner, __run) => {
+__stack.locals.__hoist_0 = __stack.locals.product > __stack.locals.largest;
+            });
+await runner.ifElse(2, __run, [
 
   {
-    condition: async (__run) => __stack.locals.product > __stack.locals.largest && await __call(__run, isPalindrome, {
-                  type: "positional",
-                  args: [__stack.locals.product]
-                }),
+    condition: async (__run) => __stack.locals.__hoist_0,
+    body: async (runner, __run) => {
+await runner.step(0, __run, async (runner, __run) => {
+__stack.locals.__hoist_0 = await __call(__run, isPalindrome, {
+                      type: "positional",
+                      args: [__stack.locals.product]
+                    });
+if (hasInterrupts(__stack.locals.__hoist_0)) {
+                      runner.halt({
+                        ...__state,
+                        data: __stack.locals.__hoist_0
+                      })
+                      return;
+                    }
+if (isAborted(__stack.locals.__hoist_0)) {
+                      throw __stack.locals.__hoist_0.toError()
+                    }
+                  });
+    },
+  },
+
+]);
+await runner.ifElse(3, __run, [
+
+  {
+    condition: async (__run) => __stack.locals.__hoist_0,
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.largest = __stack.locals.product;
@@ -408,7 +433,7 @@ __stack.locals.largest = __stack.locals.product;
   },
 
 ]);
-await runner.step(2, __run, async (runner, __run) => {
+await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.j = __stack.locals.j - 1;
             });
           });
@@ -522,4 +547,4 @@ Agent crashed: ${__error.message}`)
   }
 }
 export default graph
-export const __sourceMap = {"euler-0004.agency:isPalindrome":{"1":{"line":4,"col":2},"2":{"line":5,"col":2},"3":{"line":6,"col":2},"4":{"line":7,"col":2},"5":{"line":14,"col":2},"4.0.0":{"line":9,"col":6},"4.0":{"line":8,"col":4},"4.1":{"line":11,"col":4},"4.2":{"line":12,"col":4}},"euler-0004.agency:main":{"1":{"line":18,"col":2},"2":{"line":19,"col":2},"3":{"line":20,"col":2},"4":{"line":31,"col":2},"3.0":{"line":21,"col":4},"3.1.0":{"line":23,"col":6},"3.1.1.0":{"line":25,"col":8},"3.1.1":{"line":24,"col":6},"3.1.2":{"line":27,"col":6},"3.1":{"line":22,"col":4},"3.2":{"line":29,"col":4}}};
+export const __sourceMap = {"euler-0004.agency:isPalindrome":{"1":{"line":4,"col":2},"2":{"line":5,"col":2},"3":{"line":6,"col":2},"4":{"line":7,"col":2},"5":{"line":14,"col":2},"4.0.0":{"line":9,"col":6},"4.0":{"line":8,"col":4},"4.1":{"line":11,"col":4},"4.2":{"line":12,"col":4}},"euler-0004.agency:main":{"1":{"line":18,"col":2},"2":{"line":19,"col":2},"3":{"line":20,"col":2},"4":{"line":31,"col":2},"3.0":{"line":21,"col":4},"3.1.0":{"line":23,"col":6},"3.1.1":{"line":24,"col":10},"3.1.2.0":{"line":24,"col":31},"3.1.2":{"line":24,"col":10},"3.1.3.0":{"line":25,"col":8},"3.1.3":{"line":24,"col":6},"3.1.4":{"line":27,"col":6},"3.1":{"line":22,"col":4},"3.2":{"line":29,"col":4}}};

@@ -75,13 +75,13 @@ describe("tree refusals run with the type checker off", () => {
     return { file, error };
   }
 
-  test("a ? on the right of && fails with AG1021, never the codegen tripwire", () => {
+  test("a ? in an argument of a tried call fails with AG1021, never the codegen tripwire", () => {
     const { file, error } = refusal(
-      "def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = true && g()?\n  return success(r)\n}\n\nnode main() {\n  return f()\n}\n",
+      "def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = try String(g()?)\n  return success(r)\n}\n\nnode main() {\n  return f()\n}\n",
     );
     expect(error).toContain("AG1021");
-    // The `?` is on line 6, column 21 of gate.agency; the message must say so.
-    expect(error).toContain(`${file}:6:21 - `);
+    // The `?` is on line 6, column 24 of gate.agency; the message must say so.
+    expect(error).toContain(`${file}:6:24 - `);
     expect(error).not.toContain("toolchain bug");
   });
 

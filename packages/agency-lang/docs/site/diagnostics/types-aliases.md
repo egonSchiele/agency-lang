@@ -170,7 +170,7 @@ In TypeScript, `as` binds looser than arithmetic and comparison: `a + b as T` me
 
 *Default severity: error.*
 
-A checked cast to a type with `@validate` tags runs validator functions, and a validator can raise an interrupt that pauses the program. When a paused program resumes, the statement it paused in runs again, so Agency lifts anything that can pause onto its own line first. It cannot lift out of the right side of `&&`, `||` or `??`, a `catch` or `try` expression, an if-expression branch, a pipe stage, or a statement under `with` or `static`. A checked cast to a type with no `@validate` tags cannot pause and is allowed in these positions.
+A checked cast to a type with `@validate` tags runs validator functions, and a validator can raise an interrupt that pauses the program. When a paused program resumes, the statement it paused in runs again, so Agency lifts anything that can pause onto its own line first. It cannot lift out of the call after `try`, a pipe stage, or the right side of `??=`, `||=` or `&&=`. A checked cast to a type with no `@validate` tags cannot pause and is allowed in these positions.
 
 **How to fix:** write the cast on its own line and use the variable.
 
@@ -210,7 +210,7 @@ A checked cast to a type with `@validate` tags runs validator functions, and a v
 
 *Default severity: error.*
 
-The `?` operator becomes an early return, so the compiler moves the expression before it onto its own line as a step. It cannot do that from the right side of `&&`, `||` or `??`, from either side of `catch`, from a pipe stage, or from a `try` operand, because code there may not run at all.
+The `?` operator becomes an early return, so the compiler moves the expression before it onto its own line as a step. It cannot do that from a pipe stage, from an argument of the call after `try`, or from the right side of `??=`, `||=` or `&&=`. On the left of `catch`, the early return would leave the function before `catch` could use its fallback.
 
 **How to fix:** write the unwrap on its own line and use the variable.
 

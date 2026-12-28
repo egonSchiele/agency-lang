@@ -112,6 +112,7 @@ import {
   type LockRelease,
   type WithLockOptions,
 } from "./lock.js";
+import { bindNodeArgs } from "./nodeArgs.js";
 import { failure, type ResultFailure } from "./result.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -420,7 +421,8 @@ export type RunInstruction = SubprocessIdentity & {
  * describe the task, not the agent). Exactly one parameter, checked loudly
  * before the node runs; a mismatch must never become a silent undefined.
  *
- * Everything else maps the named `args` record through the parameter list.
+ * Everything else maps the named `args` record through the parameter list,
+ * and refuses a name the node does not have.
  * Lives here (not in the bootstrap, which has import-time side effects) so
  * tests can exercise it; the bootstrap turns an error into an IPC reply.
  */
@@ -429,7 +431,7 @@ export function resolveNodeCallArgs(
   paramNames: string[],
 ): { args: unknown[] } | { error: string } {
   if (msg.input === undefined) {
-    return { args: paramNames.map((p) => msg.args[p]) };
+    return bindNodeArgs(msg.node, paramNames, msg.args);
   }
   if (Object.keys(msg.args ?? {}).length > 0) {
     return {

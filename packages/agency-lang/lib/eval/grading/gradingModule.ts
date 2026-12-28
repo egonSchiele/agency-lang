@@ -9,6 +9,7 @@ import { build, stop as stopEsbuild, type BuildOptions } from "esbuild";
 import type { AgencyConfig } from "@/config/config.js";
 import type { GradersIdentity } from "@/runDirectory/annotations.js";
 import { registerAgencyLangResolver } from "@/cli/runShim/registerResolver.mjs";
+import { gradersNeedingAgentStatelog } from "./agentStatelog.js";
 import type { BaseGrader } from "./baseGrader.js";
 import { toGrader, type Grader } from "./functionGrader.js";
 
@@ -66,6 +67,9 @@ export type GradersSnapshot = {
   jsonFile?: string;
   judgeFiles: Record<string, string>;
   files: { name: string; content: string }[];
+  /** The names of the graders that need the agent's own statelog, so a suite
+   *  can be refused before a command that writes none runs. Not stored. */
+  needAgentStatelog: string[];
 };
 
 /** Bundle a grading module and collect its external files. Loads the module
@@ -87,7 +91,8 @@ export async function snapshotGradingModule(filePath: string): Promise<GradersSn
       if (!files.some((entry) => entry.name === name)) files.push({ name, content });
     }
   }
-  return { source: bundle.source, bundleFile, judgeFiles, files };
+  const needAgentStatelog = gradersNeedingAgentStatelog(graders);
+  return { source: bundle.source, bundleFile, judgeFiles, files, needAgentStatelog };
 }
 
 /** The run row's record of a test's graders: the source, the one stored

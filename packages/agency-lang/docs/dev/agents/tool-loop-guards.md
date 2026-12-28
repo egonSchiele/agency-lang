@@ -274,7 +274,9 @@ call. The tool loop tells rejections apart from failures by the
 the handler-reject and the resume-reject template branches set it, so an
 interactive `reject("reason")` carries its reason too. A TS tool that
 returns the raw `InterruptResponse` from `agency.interrupt` takes the
-same path.
+same path. An MCP tool returns the marked failure itself
+(`callToolWithInterrupt` in `lib/stdlib/mcpCallInterrupt.ts`), so Agency
+code that calls it directly sees a failure too.
 
 A rejection is not a tool error (`recordRejection` in `prompt.ts`):
 
@@ -609,6 +611,11 @@ says why. Fixing a parser belongs in the server
   in one round (`twoHandoffs`), a guard between the batches
   (`feedbackBeforeHandoff`, `guardStopsHandoff`), and a rejected handoff
   call (`rejectHandoff`).
+- Rejected MCP calls: `tests/agency-js/mcp-tool-rejection` checks that the
+  model reads the same text as for an Agency function. Its
+  `timeLimitRunsOut` node uses up a time limit before the call starts, and
+  checks that the call still runs once its handler approves it and that
+  the run then pauses for the limit.
 - Rejections: `tests/agency-js/tool-rejection` scripts a handler reject
   (reason + identical-retry gate), an interactive reject with a reason,
   five consecutive rejections removing the tool, an approval resetting

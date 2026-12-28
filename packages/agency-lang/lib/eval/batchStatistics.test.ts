@@ -319,4 +319,18 @@ describe("batchUsage", () => {
     expect(() => batchStatistics(uneven)).toThrow();
     expect(batchUsage(uneven).inputTokens).toBe(7);
   });
+
+  it("one run with an unknown cost makes the batch's and its test's cost unknown", () => {
+    const runs = [
+      run({ testId: "a", trial: 1, costUsd: 0, usageUnknown: true }),
+      run({ testId: "a", trial: 2 }),
+      run({ testId: "b", trial: 1 }),
+      run({ testId: "b", trial: 2 }),
+    ];
+    expect(batchUsage(runs).usageUnknown).toBe(true);
+    const statistics = batchStatistics(runs);
+    expect(statistics.usageUnknown).toBe(true);
+    expect(statistics.tests.map((test) => test.usageUnknown)).toEqual([true, undefined]);
+    expect(batchUsage(runs.slice(1))).not.toHaveProperty("usageUnknown");
+  });
 });

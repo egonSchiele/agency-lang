@@ -3,7 +3,7 @@
     {
       "nodeName": "main",
       "description": "Interrupt inside else body resumes correctly after approve",
-      "input": "3",
+      "args": { "x": 3 },
       "expectedOutput": "[\"start\",\"small\",\"confirmed small\"]",
       "evaluationCriteria": [
         {

@@ -11,12 +11,14 @@ import type {
   GradersIdentity,
   HarnessRecord,
 } from "@/runDirectory/annotations.js";
+import { ranWithoutAgentStatelog } from "@/runDirectory/annotations.js";
 import { evalRecordFor, traceEnding } from "@/runDirectory/evalRecord.js";
 import { humanFeedbackFor, type HumanFeedback } from "@/runDirectory/humanFeedback.js";
 import { readRunDirectory, runDirPaths, type RunDirectorySnapshot } from "@/runDirectory/runDir.js";
 import type { Trace } from "@/runDirectory/traces.js";
 
 import type { AgencyRunner } from "./agencyRunner.js";
+import { AgentStatelogNeeded, withUnknownsGuarded } from "./agentStatelog.js";
 import type { BaseGrader } from "./baseGrader.js";
 import { LlmJudge } from "./graders/llmJudge.js";
 import { AgencyTestGrader } from "./agencyTestGrader.js";
@@ -359,30 +361,33 @@ function entryFor(snapshot: RunDirectorySnapshot, trace: Trace, ctx: GradingCont
     snapshot.effectiveAnnotations[trace.traceId];
   const runRow = effective?.run ?? null;
   const test = testOf(runRow, trace.traceId);
-  const record: EvalRecord = evalRecordFor(trace, snapshot.dir);
+  const harnessWroteTrace =
+    runRow !== null && runRow.kind === "run" && ranWithoutAgentStatelog(runRow);
+  const wholeRecord: EvalRecord = evalRecordFor(trace, snapshot.dir);
+  const record = harnessWroteTrace ? withUnknownsGuarded(wholeRecord) : wholeRecord;
   const outputs = record.evalOutputs ?? [];
   const workdir = ctx.workdirOverride ?? runDirPaths(snapshot.dir).workdirDir;
+  const ended = runRow !== null && runRow.kind === "run" ? runRow.ended : traceEnding(trace);
+  const error = runRow !== null && runRow.kind === "run" ? runRow.error : undefined;
   const run: LoadedRun = {
     output: outputs.length === 0 ? null : (outputs[outputs.length - 1].value as Json),
     traceId: trace.traceId,
     workdir: fs.existsSync(workdir) ? workdir : "",
     record,
+    ended,
+    ...(error === undefined ? {} : { error }),
   };
   const humanFeedback = humanFeedbackFor(snapshot, trace.traceId);
   const graders = runRow !== null && runRow.kind === "run" ? runRow.graders : undefined;
   const harness = runRow !== null && runRow.kind === "run" ? runRow.harness : undefined;
   const graderFiles = runRow !== null && runRow.kind === "run" ? runRow.graderFiles : undefined;
-  const ended = runRow !== null && runRow.kind === "run" ? runRow.ended : traceEnding(trace);
   // The run row still says how a run ended; letting the graders see a run
   // that stopped early gives up only the automatic zero. A void run broke
   // for reasons that say nothing about the agent, so it is never graded.
   if (ended === "ok" || (ended !== "void" && gradesFailedRuns(test, ctx.graders))) {
     return { test, run, humanFeedback, graders, harness, graderFiles };
   }
-  const detail =
-    runRow !== null && runRow.kind === "run" && runRow.error !== undefined
-      ? `: ${runRow.error}`
-      : "";
+  const detail = error === undefined ? "" : `: ${error}`;
   return {
     test,
     humanFeedback,
@@ -467,11 +472,13 @@ async function gradeInput(
   // with another doing the same, so those take turns, in the order listed.
   const inTurn = advisory.filter((grader) => grader.needsWorkdirToItself());
   const together = advisory.filter((grader) => !grader.needsWorkdirToItself());
-  const [turnGrades, togetherGrades] = await Promise.all([
+  const togetherRuns = together.map(async (grader) => ({
+    grader,
+    grade: await runGrader(grader, input, test),
+  }));
+  const [turnGrades, togetherGrades] = await allFinished([
     runInTurn(inTurn, input, test),
-    Promise.all(
-      together.map(async (grader) => ({ grader, grade: await runGrader(grader, input, test) })),
-    ),
+    allFinished(togetherRuns),
   ]);
   // Reported in the order the graders were listed, whichever way they ran.
   // By position, not by looking the grader up: one grader may be listed twice.
@@ -482,6 +489,16 @@ async function gradeInput(
   );
 
   return { test, run, grades: [...gateGrades, ...advisoryGrades], gatesPassed: true };
+}
+
+/** `Promise.all`, except that a failure is thrown only once every promise has
+ *  finished. The caller may delete the workdir when grading fails, and a
+ *  command grader must not still be running in it. */
+async function allFinished<Values extends unknown[]>(promises: {
+  [Index in keyof Values]: Promise<Values[Index]>;
+}): Promise<Values> {
+  await Promise.allSettled(promises);
+  return (await Promise.all(promises)) as Values;
 }
 
 async function runInTurn(
@@ -511,15 +528,32 @@ function gatePasses(grader: BaseGrader, grade: Grade, test: Test): boolean {
 /** A grader that throws (a judge whose structured reply failed validation,
  *  a missing file) fails with the error as feedback, so one bad grade does
  *  not end the whole grading pass. The fail is binary so a crashed gate
- *  short-circuits the test without needing a threshold. */
+ *  short-circuits the test without needing a threshold.
+ *
+ *  A grader that read something unknown for this run is the exception. A 0
+ *  for it would say something about the agent, so it ends the pass with
+ *  nothing recorded. */
 async function runGrader(grader: BaseGrader, input: GraderInput, test: Test): Promise<Grade> {
   try {
     return await grader.run(input);
   } catch (error) {
+    if (error instanceof AgentStatelogNeeded) {
+      throw new AgentStatelogNeeded(error.field, unknownReadMessage(error, grader, test));
+    }
     const message = error instanceof Error ? error.message : String(error);
     warn(`${test.id}: grader ${grader.name()} failed: ${message}`);
     return binary(false, `grader failed: ${message}`);
   }
+}
+
+function unknownReadMessage(error: AgentStatelogNeeded, grader: BaseGrader, test: Test): string {
+  return (
+    `${test.id ?? "(no id)"}: grader ${grader.name()} read ${error.field}, which is unknown for a run ` +
+    `made with --no-agent-statelog. Nothing was recorded. ` +
+    `Give the grader needsAgentStatelog: true, so such a run is refused before it starts, or ` +
+    `change it not to read that field and grade this run again with: agency eval grade --suite. ` +
+    `A run made with --no-workdir-snapshot cannot be graded again.`
+  );
 }
 
 function warn(message: string): void {

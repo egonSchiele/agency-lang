@@ -33,6 +33,17 @@ describe("compileSource", () => {
     expect(result.errors.join("\n")).toContain("AG4014");
   });
 
+  // #1101: this used to compile, and crash when the program loaded.
+  it.each([
+    ["a call", "AG6047", 'def tagOf(): string { return "v" }\ndef f() {\n  """V ${tagOf()}"""\n}'],
+    ["a parameter", "AG6002", 'const max = 1\ndef f(max: string) {\n  """V ${max}"""\n}'],
+  ])("refuses %s in a docstring with the type checker off", (_name, code, source) => {
+    const result = compileSource(`${source}\nnode main() { return 1 }\n`, {});
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.errors.join("\n")).toContain(code);
+  });
+
   // Each would be what the code the compiler writes calls: every guard, or
   // every tool another agent calls. The type checker reports it too, but
   // its errors stop a compile only under --strict.

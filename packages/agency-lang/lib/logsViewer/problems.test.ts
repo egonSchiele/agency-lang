@@ -172,6 +172,43 @@ describe("runPauses", () => {
     expect(pauses[0].pausedAt).toBe(2000);
   });
 
+  // An MCP tool call no handler answered cannot pause, so the run refuses
+  // it: the log has the pass, then a rejection that names no person.
+  it("has no pause when the run refused an interrupt it could not pause for", () => {
+    const root = trace([
+      start(0),
+      leaf("interruptThrown", 1000, { interruptId: "i1" }),
+      leaf("interruptResolved", 1000, { interruptId: "i1", outcome: "passed", resolvedBy: null }),
+      leaf("interruptResolved", 1000, {
+        interruptId: "i1",
+        outcome: "rejected",
+        resolvedBy: null,
+      }),
+      leaf("agentEnd", 2000, { result: "ok" }),
+    ]);
+    expect(runPauses(root)).toEqual([]);
+  });
+
+  it("keeps the pause of another interrupt the run refused nothing about", () => {
+    const root = trace([
+      start(0),
+      leaf("interruptResolved", 1000, { interruptId: "i1", outcome: "passed", resolvedBy: null }),
+      leaf("interruptResolved", 1000, {
+        interruptId: "i1",
+        outcome: "rejected",
+        resolvedBy: null,
+      }),
+      leaf("interruptResolved", 2000, { interruptId: "i2", outcome: "passed", resolvedBy: null }),
+      leaf("interruptResolved", 5000, {
+        interruptId: "i2",
+        outcome: "rejected",
+        resolvedBy: "user",
+      }),
+    ]);
+    expect(runPauses(root).map((pause) => pause.interruptId)).toEqual(["i2"]);
+    expect(waits(root)).toEqual([3000]);
+  });
+
   it("has no pause when a handler answered with no prompt", () => {
     const root = trace([
       start(0),

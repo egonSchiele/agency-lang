@@ -99,6 +99,11 @@ annotations. The rules:
 - A run with no events takes its usage and times from the `run` row's
   `reported` field when there is one. An importer fills it for an agent
   that writes no trace, such as Pi.
+- `usageUnknown`: true for a run made with `--no-agent-statelog`. The harness
+  wrote its trace, so its cost, tokens, and LLM and tool counts are 0 and mean
+  nothing. `BatchStatistics`, `TestStatistics`, and `BatchUsage` carry it when
+  any of their runs does, since `--batch` can mix both kinds of run. Statelog
+  shows $0.00 for these runs until it reads the field.
 - `latestScore` is the weighted mean of the scores on record; `score` is
   what the run counts as in a mean: the effective score when the run ended
   `ok`, null when it ended `void` (so accuracy leaves it out), and

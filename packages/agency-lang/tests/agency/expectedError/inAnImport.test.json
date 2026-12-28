@@ -1,0 +1,3 @@
+{
+  "tests": [{ "nodeName": "main", "expectedError": "cannot load this module" }]
+}

@@ -671,8 +671,9 @@ export def gitCloneEffect(payload: GitClonePayload, lookup: string | null = null
   (false for a bare repository), its configured remotes (`git remote`),
   its local branches (`git branch --list`), the real path of its
   `core.hooksPath` ("" when unset), the real path of its git folder, and
-  the user's own `core.sshCommand` ("" when none), which a push, fetch or
-  clone runs with. The type keeps its gh name: it is the one value
+  for each of those commands the extra `-c` flags its config calls for
+  (such as the user's own `core.sshCommand`) and why its config refuses it
+  ("" when it doesn't). The type keeps its gh name: it is the one value
   planning carries from the lookup to every step. */
 export type GhRepo = {
   owner: string;
@@ -683,7 +684,8 @@ export type GhRepo = {
   branches?: string[];
   hooksPath?: string;
   gitDir?: string;
-  sshCommand?: string
+  configFlags?: Record<string, string[]>;
+  configProblems?: Record<string, string>
 }
 
 export type GhNumberPayload = {

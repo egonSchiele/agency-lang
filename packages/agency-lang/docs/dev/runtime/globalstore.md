@@ -64,10 +64,6 @@ return __globals()!.get("foo.agency", "counter");
 
 This is produced by the `ts.scopedVar(name, "global", moduleId)` IR node, which the pretty printer renders as `__globals()!.get(moduleId, name)`.
 
-### Top-level reads (`scope: "topLevel"`)
-
-There's one exception: eager tool-description docstrings that run at module-load time before any ALS frame is installed. Those emit `__globalCtx.globals.get(...)` against the bootstrap context directly — the `__globals()` accessor would throw a "no active frame" error in that context.
-
 ### `__initializeGlobals` writes against the param
 
 Inside `__initializeGlobals(__ctx)` itself, top-level global-assignment statements emit `__ctx.globals.set(...)` (using the function param, not the ALS accessor) so writes land deterministically on the canonical store regardless of any outer per-branch frame that might exist when the function happens to be invoked.

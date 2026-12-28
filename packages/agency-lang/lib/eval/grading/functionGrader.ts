@@ -6,7 +6,7 @@ import { rubricJudgeFile } from "./rubricJudgeFile.js";
 import { readWorkdirFile } from "./workdirFile.js";
 import type { EvalRecord } from "@/eval/types.js";
 
-import type { Grade, GraderInput, GraderOptions, Test, JSON } from "./types.js";
+import type { Grade, GraderInput, GraderOptions, LoadedRun, Test, JSON } from "./types.js";
 import type { TestInput } from "../runTypes.js";
 
 /** What a metric function receives. `test` is the typed Test: what the agent
@@ -24,6 +24,13 @@ export type GraderContext<T = TestInput> = {
   graderFiles: string;
   /** The parsed eval record: events, metrics, tool counts, interrupts, cost. */
   record: EvalRecord;
+  /** How the run ended, as the harness recorded it: "ok", "error", "timeout",
+   *  "cost-cap", or "killed". A grader sees a run that did not end "ok" only
+   *  when its test sets `gradeWhenAgentFails`. */
+  ended: LoadedRun["ended"];
+  /** The harness's error for a run that did not end "ok": the exit code, the
+   *  time limit, or the cost cap it stopped at. "" when there is none. */
+  error: string;
   /** The bundled LLM judges, one per question a grader can ask. Each
    *  returns a full Grade (the 0..1 score, the reasoning as `feedback`), so
    *  a metric can return it directly and the rationale is stored with the
@@ -115,6 +122,8 @@ export class FunctionGrader<T = TestInput> extends BaseGrader {
       workdirFile: (relativePath) => readWorkdirFile(run.workdir, relativePath),
       graderFiles: graderFiles ?? "",
       record: run.record,
+      ended: run.ended,
+      error: run.error ?? "",
     });
     return coerce(result);
   }

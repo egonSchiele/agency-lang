@@ -62,6 +62,22 @@ export function tokenizeCommand(command: string): string[] {
   return result.result;
 }
 
+/** The ids of the tests whose input the command could read as one of its
+ *  options: it starts with `-`, and starts an argument of its own with no
+ *  `--` before it. */
+export function inputsReadAsOptions(
+  tokens: string[],
+  tests: { id?: string; input?: unknown }[],
+): string[] {
+  const position = tokens.findIndex((token) => token.startsWith(INPUT_PLACEHOLDER));
+  if (position === -1 || tokens.slice(0, position).includes("--")) {
+    return [];
+  }
+  return tests
+    .filter((test) => typeof test.input === "string" && test.input.startsWith("-"))
+    .map((test) => test.id ?? "(no id)");
+}
+
 /** Replace every {input} occurrence with the test's input. Objects
  *  serialize as JSON. With an input, at least one
  *  occurrence is required — a command that never receives the input is the

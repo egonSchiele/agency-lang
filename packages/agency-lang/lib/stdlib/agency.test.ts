@@ -621,6 +621,34 @@ describe("_describe (reify)", () => {
     expect(save?.docstring).toBe(null);
   });
 
+  it("writes a constant's text where a docstring interpolates it", () => {
+    const info = _describe(
+      [
+        "const maxResults = 10",
+        "",
+        "export def search(query: string): string[] {",
+        '  """',
+        "  Returns at most ${maxResults} results.",
+        "",
+        "  @param query - At most ${maxResults} words",
+        '  """',
+        "  return []",
+        "}",
+        "",
+        "export node entry(folder: string) {",
+        '  """Searches for at most ${maxResults} results."""',
+        "  return search(folder)",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const search = info.exports.find((entry) => entry.name === "search");
+    expect(search?.docstring).toContain("Returns at most 10 results.");
+    expect(search?.params[0].description).toBe("At most 10 words");
+    const entry = info.exports.find((exported) => exported.name === "entry");
+    expect(entry?.docstring).toBe("Searches for at most 10 results.");
+  });
+
   it("reports transitive effects with the same names getEffects uses", () => {
     const info = _describe(source);
     const save = info.exports.find((e) => e.name === "saveNote");

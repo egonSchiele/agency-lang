@@ -53,6 +53,19 @@ const fullInterruptSchema = z.strictObject({
   resolvedValue: z.unknown().optional(),
 });
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** A case's arguments by parameter name. zod leaves a key named `__proto__`
+ *  out of a record without a word, so that name is refused first. */
+const argsSchema = z
+  .unknown()
+  .refine((args) => !isObject(args) || !Object.hasOwn(args, "__proto__"), {
+    message: 'an argument cannot be named "__proto__"',
+  })
+  .pipe(z.record(z.string(), z.unknown()));
+
 const positiveMs = (field: string) =>
   z.number().positive({ message: `${field} must be a positive number of milliseconds` });
 
@@ -136,7 +149,7 @@ const sandboxCriteriaSchema = z.array(z.unknown()).superRefine((criteria, ctx) =
 const sandboxCaseSchema = z
   .strictObject({
     nodeName: z.string({ message: "nodeName must be a string" }).min(1),
-    args: z.record(z.string(), z.unknown()).optional(),
+    args: argsSchema.optional(),
     expectedOutput: z.string({ message: "expectedOutput must be a string" }),
     evaluationCriteria: sandboxCriteriaSchema,
     interruptHandlers: z.array(sandboxInterruptSchema).optional(),
@@ -212,8 +225,23 @@ export function resolveSourceFile(declared: string | undefined, jsonFilename: st
   return path.basename(jsonFilename).replace(/\.test\.json$/, "") + ".agency";
 }
 
+/** Refuses `expectedError` before the schema runs. A case that has it has no
+ *  `expectedOutput`, and the schema would report that first. */
+function refuseExpectedError(raw: unknown, jsonFilename: string): void {
+  const tests = isObject(raw) && Array.isArray(raw.tests) ? raw.tests : [];
+  tests.forEach((testCase, i) => {
+    if (isObject(testCase) && testCase.expectedError !== undefined) {
+      throw new Error(
+        `${jsonFilename}: test ${i + 1} (${String(testCase.nodeName)}): ` +
+          "expectedError is not supported in sandboxed test files",
+      );
+    }
+  });
+}
+
 export function parseTestFileSandbox(jsonText: string, jsonFilename: string): ParsedTestFile {
   const raw = parseJsonOrThrow(jsonText, jsonFilename);
+  refuseExpectedError(raw, jsonFilename);
   const result = sandboxFileSchema.safeParse(raw);
   if (!result.success) {
     throw new Error(`${jsonFilename}: ${formatZodError(result.error)}`);
@@ -288,12 +316,15 @@ const inputSchema = z
 const fullCaseObject = z.strictObject({
   nodeName: z.string().min(1),
   /** Arguments by parameter name, as in the sandbox profile. */
-  args: z.record(z.string(), z.unknown()).optional(),
+  args: argsSchema.optional(),
   /** The older form of `args`: JSON values in parameter order, separated by
    *  commas. The sandbox profile refuses this field. */
   input: inputSchema.optional(),
-  expectedOutput: z.string(),
-  evaluationCriteria: fullCriteriaSchema,
+  expectedOutput: z.string().optional(),
+  evaluationCriteria: fullCriteriaSchema.optional(),
+  /** Text in the error of a run that should fail, in place of the two fields
+   *  above. Empty text would match every error. */
+  expectedError: z.string().min(1, { message: "expectedError must not be empty" }).optional(),
   interruptHandlers: z.array(fullInterruptSchema).optional(),
   description: z.string().optional(),
   retry: z.number().optional(),
@@ -313,15 +344,37 @@ const fullCaseObject = z.strictObject({
   fakeClock: z.boolean().optional(),
 });
 
-const fullCaseSchema = fullCaseObject.refine(
-  (testCase) => testCase.args === undefined || testCase.input === undefined,
-  { message: "a case takes args or input, not both" },
-);
+const OUTPUT_FIELDS = ["expectedOutput", "evaluationCriteria"] as const;
+
+const fullCaseSchema = fullCaseObject.superRefine((testCase, ctx) => {
+  if (testCase.args !== undefined && testCase.input !== undefined) {
+    ctx.addIssue({ code: "custom", message: "a case takes args or input, not both" });
+  }
+  for (const field of OUTPUT_FIELDS) {
+    if (testCase.expectedError !== undefined && testCase[field] !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message: "cannot be combined with expectedError, because a failed run has no output",
+      });
+    }
+    if (testCase.expectedError === undefined && testCase[field] === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message: "required, unless the case has expectedError",
+      });
+    }
+  }
+});
 
 const fullFileSchema = z.strictObject({
   sourceFile: z.string().optional(),
   tests: z.array(fullCaseSchema).optional(),
-  expectedCompileError: z.string().optional(),
+  expectedCompileError: z
+    .string()
+    .min(1, { message: "expectedCompileError must not be empty" })
+    .optional(),
   description: z.string().optional(),
   fetchMocks: z.array(z.unknown()).optional(),
   skip: z.boolean().optional(),
@@ -333,6 +386,22 @@ const fullFileSchema = z.strictObject({
 
 export type FullTestCase = z.infer<typeof fullCaseSchema>;
 export type FullTestFile = z.infer<typeof fullFileSchema>;
+
+/** What a case expects: an error, or an output and how to compare it. */
+export type ExpectedResult =
+  | { kind: "error"; error: string }
+  | { kind: "output"; output: string; criteria: NonNullable<FullTestCase["evaluationCriteria"]> };
+
+export function expectedResult(testCase: FullTestCase): ExpectedResult {
+  const { expectedError, expectedOutput, evaluationCriteria } = testCase;
+  if (expectedError !== undefined) {
+    return { kind: "error", error: expectedError };
+  }
+  if (expectedOutput === undefined || evaluationCriteria === undefined) {
+    throw new Error(`The case for ${testCase.nodeName} has no expected result.`);
+  }
+  return { kind: "output", output: expectedOutput, criteria: evaluationCriteria };
+}
 
 export function parseTestFileFull(jsonText: string, jsonFilename: string): FullTestFile {
   const raw = parseJsonOrThrow(jsonText, jsonFilename);
@@ -357,6 +426,7 @@ const EVAL_HARNESS_REFUSED_FILE_FIELDS = [
   "expectedCompileError",
 ] as const;
 const EVAL_HARNESS_REFUSED_CASE_FIELDS = [
+  "expectedError",
   "interruptHandlers",
   "llmMocks",
   "fetchMocks",
@@ -402,7 +472,7 @@ export function parseTestFileEvalHarness(
       }
     }
     const criteria = testCase.evaluationCriteria;
-    if (criteria.length !== 1 || criteria[0].type !== "exact") {
+    if (criteria?.length !== 1 || criteria[0].type !== "exact") {
       refuse(
         `${where}: evaluationCriteria must be exactly [{ "type": "exact" }] in an eval harness`,
       );

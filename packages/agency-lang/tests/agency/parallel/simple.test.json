@@ -2,7 +2,7 @@
   "tests": [
     {
       "nodeName": "categorize",
-      "input": "\"Remind me to buy groceries\"",
+      "args": { "message": "Remind me to buy groceries" },
       "expectedOutput": "",
       "evaluationCriteria": [
         {

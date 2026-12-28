@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MAX_COMMAND_BYTES, runCommandInSpawn } from "./spawnRunner.js";
 import type { RunLimits } from "@/runtime/ipc.js";
@@ -185,4 +185,53 @@ describe("runCommandInSpawn", () => {
     await Promise.all(runs);
     expect(process.listenerCount("SIGINT")).toBe(idle);
   });
+
+  it("a child in its own process group does not hold up the time limit", async () => {
+    // The group kill misses it and it holds the output pipes, so waiting for
+    // them to close would wait for the whole 20 seconds.
+    const script = `
+      const { spawn } = require("child_process");
+      const child = spawn("sleep", ["20"], { detached: true, stdio: "inherit" });
+      require("fs").writeFileSync("child.pid", String(child.pid));
+      setInterval(() => {}, 1000);
+    `;
+    const cwd = tmp();
+    const startedAt = Date.now();
+    const result = await runCommandInSpawn(
+      base({ argv: ["node", "-e", script], cwd, limits: { ...LIMITS, wallClock: 1_000 } }),
+    );
+    const tookMs = Date.now() - startedAt;
+    process.kill(Number(fs.readFileSync(path.join(cwd, "child.pid"), "utf8")), "SIGKILL");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errorMessage).toMatch(/wall clock limit exceeded/);
+    }
+    expect(tookMs).toBeLessThan(10_000);
+  }, 25_000);
+
+  it("a command that finished is a success, and what it left running is killed", async () => {
+    const cwd = tmp();
+    const result = await runCommandInSpawn(
+      base({
+        argv: ["sh", "-c", "sleep 30 & echo $! > child.pid; echo done"],
+        cwd,
+        limits: { ...LIMITS, wallClock: 4_000 },
+      }),
+    );
+    expect(result).toEqual({ ok: true });
+
+    const pid = Number(fs.readFileSync(path.join(cwd, "child.pid"), "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
+  }, 10_000);
+
+  it("a command that failed keeps its own exit code when it leaves something running", async () => {
+    const result = await runCommandInSpawn(
+      base({
+        argv: ["sh", "-c", "sleep 30 & exit 7"],
+        limits: { ...LIMITS, wallClock: 4_000 },
+      }),
+    );
+    expect(result).toEqual({ ok: false, errorMessage: "command exited with code 7" });
+  }, 10_000);
 });

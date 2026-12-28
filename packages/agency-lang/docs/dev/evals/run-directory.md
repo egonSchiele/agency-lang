@@ -211,6 +211,13 @@ checklist sign-off's note. `traceInputText` / `traceOutputText`
 (`traceText.ts`) are the one rule for what "the input" and "the output" of a
 trace are when shown to a person (listings, the labeling screen).
 
+A run made with `eval run --no-agent-statelog` has `flags.agentStatelog: false`
+on its `run` row. The harness wrote its trace, so the LLM and tool counts,
+tokens, and cost in the summary are 0 and unknown. The summary then has
+`usageUnknown: true`, and `runs list` leaves COST, LLM, and TOOLS blank.
+`costUsd` stays a number, because statelog validates and sums it as one. Read
+the flag only through `ranWithoutAgentStatelog` (`annotations.ts`).
+
 A `RunSummary`'s `models` is the run's LLM usage, one entry per model and
 reasoning level, with calls, token counts and cost (`modelUsageOf` in
 `modelUsage.ts`, summed over the `promptCompletion` events). A call's level is

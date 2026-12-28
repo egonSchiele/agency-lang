@@ -7,6 +7,7 @@ import { z } from "zod";
 import { AgencyFunction, type FuncParam } from "./agencyFunction.js";
 import { isPlainObject } from "../utils/isPlainObject.js";
 import { jsonSchemaTool, objectSchema, type ObjectSchema } from "./jsonSchemaTool.js";
+import type { ResultFailure } from "./result.js";
 
 /** A tool as an MCP server lists it. `name` is `<server>__<tool>`. */
 export type McpTool = {
@@ -23,6 +24,12 @@ export type McpCallTool = (
   tool: string,
   args: Record<string, unknown>,
 ) => Promise<string>;
+
+/** An `McpCallTool` that may answer with a failure instead of sending the
+ *  call. `std::mcp` returns one when the call was rejected. */
+export type McpCallToolOrFailure = (
+  ...call: Parameters<McpCallTool>
+) => Promise<string | ResultFailure>;
 
 /** The keywords that say where a schema's shared types live and how to read them. */
 const SHARED_TYPE_KEYWORDS = ["$schema", "$defs", "definitions"];
@@ -88,7 +95,10 @@ function paramFor(name: string, schema: ObjectSchema): FuncParam {
 
 /** The tool as an Agency function that sends each call through `callTool`.
  *  Only the arguments the caller gave are sent. */
-export function mcpToolToAgencyFunction(tool: McpTool, callTool: McpCallTool): AgencyFunction {
+export function mcpToolToAgencyFunction(
+  tool: McpTool,
+  callTool: McpCallToolOrFailure,
+): AgencyFunction {
   const prefix = `${tool.serverName}__`;
   if (!tool.name.startsWith(prefix)) {
     throw new Error(`Invalid MCP tool name "${tool.name}": expected prefix "${prefix}"`);

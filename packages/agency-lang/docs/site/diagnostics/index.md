@@ -146,7 +146,7 @@ or suppress a type-checker one on the next line with `// @tc-ignore AG####`.
 | Code | Message |
 | --- | --- |
 | [AG6001](tools.md#ag6001) | 'regex' cannot appear in an llm() structured-output type (&#123;context&#125;); LLMs can't return regex values through JSON. |
-| [AG6002](tools.md#ag6002) | Cannot interpolate parameter '&#123;param&#125;' in doc string — parameter values are not known when the tool description is sent to the LLM. Use a global variable instead. |
+| [AG6002](tools.md#ag6002) | Cannot interpolate parameter '&#123;param&#125;' in doc string — parameter values are not known when the tool description is sent to the LLM. |
 | [AG6003](tools.md#ag6003) | .partial() requires named arguments, e.g. fn.partial(a: 5). |
 | [AG6004](tools.md#ag6004) | Unknown parameter '&#123;name&#125;' in .partial() call. '&#123;fn&#125;' has parameters: &#123;params&#125;. |
 | [AG6005](tools.md#ag6005) | Argument type '&#123;actual&#125;' is not assignable to parameter type '&#123;expected&#125;' in .partial() call to '&#123;fn&#125;'. |
@@ -191,6 +191,7 @@ or suppress a type-checker one on the next line with `// @tc-ignore AG####`.
 | [AG6044](tools.md#ag6044) | '&#123;name&#125;' is not a decorator, so '@&#123;name&#125;' cannot go on '&#123;target&#125;'. Declare it as `decorator def &#123;name&#125;(...)`. |
 | [AG6045](tools.md#ag6045) | '&#123;name&#125;' has a decorator's parameters but is not declared as one: a parameter with a default comes before its last two, which only the call record and the block may follow. Declare it as `decorator def &#123;name&#125;(...)`, or put the defaulted parameter last. |
 | [AG6046](tools.md#ag6046) | This `return` leaves the enclosing function. It does not set '&#123;variable&#125;', which holds the thread block's list of messages. To keep a value from the block, assign it to a variable declared before the block. |
+| [AG6047](tools.md#ag6047) | Cannot interpolate '&#123;expr&#125;' in a doc string. A doc string can only interpolate the name of a constant declared in this file: a `const` or `static const` set to a string, number, or boolean. For any other value, build the description when the program runs, with `.describe(...)`. |
 
 ## Static init, config, and imports
 

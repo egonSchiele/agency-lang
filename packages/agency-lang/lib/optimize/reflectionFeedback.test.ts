@@ -17,7 +17,7 @@ const fakeGrader = (name: string) =>
 function entry(record: EvalRecord): InputGrades {
   return {
     test: { id: "q1", input: { question: "capital of France?" } },
-    run: { output: "Paris", traceId: "t1", workdir: "", record },
+    run: { output: "Paris", traceId: "t1", workdir: "", record, ended: "ok" },
     gatesPassed: true,
     grades: [
       {

@@ -166,6 +166,41 @@ function captureStderr(run: () => void): string[] {
 }
 
 describe("generateDoc", () => {
+  it("writes a constant's text where a docstring interpolates it", () => {
+    const inputDir = path.join(tmpDir, "input-docstring-constants");
+    const outputDir = path.join(tmpDir, "output-docstring-constants");
+    fs.mkdirSync(inputDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(inputDir, "notes.agency"),
+      `const maxResults = 10
+
+export def search(query: string): string[] {
+  """
+  Searches the notes. Returns at most \${maxResults} results.
+
+  @param query - At most \${maxResults} words
+  """
+  return []
+}
+
+export node entry(folder: string) {
+  """
+  Runs a search for at most \${maxResults} results.
+  """
+  return search(folder)
+}
+`,
+    );
+
+    generateDoc({}, path.join(inputDir, "notes.agency"), outputDir);
+    const output = fs.readFileSync(path.join(outputDir, "notes.md"), "utf-8");
+
+    expect(output).toContain("Searches the notes. Returns at most 10 results.");
+    expect(output).toContain("| query | `string` |  | At most 10 words |");
+    expect(output).toContain("Runs a search for at most 10 results.");
+    expect(output).not.toContain("maxResults}");
+  });
+
   it("shows a parameter's aliases on the signature and in the parameter table", () => {
     const inputDir = path.join(tmpDir, "input-aliases");
     const outputDir = path.join(tmpDir, "output-aliases");

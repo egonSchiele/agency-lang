@@ -1221,6 +1221,12 @@ describe("resolveNodeCallArgs", () => {
     expect(result).toMatchObject({ error: expect.stringContaining("mutually exclusive") });
   });
 
+  it("without a task, refuses an argument the node does not have", () => {
+    expect(resolveNodeCallArgs({ node: "main", args: { typo: 1 } }, ["n"])).toEqual({
+      error: 'Node "main" has no parameter "typo". Its parameters are: n.',
+    });
+  });
+
   it("without a task, maps named args positionally as before", () => {
     expect(resolveNodeCallArgs({ node: "main", args: { b: 2, a: 1 } }, ["a", "b"])).toEqual({
       args: [1, 2],
